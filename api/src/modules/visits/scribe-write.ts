@@ -2,6 +2,7 @@
 // Every sentence names the passages it rests on; a second reading removes what they do not support. The person's own words, risk statements and anything
 // that sounds like an order to the software are copied by the server, never written by the AI. Precedents: Abridge (linked evidence) and Nuance DAX.
 // Requirements: docs/requirements, TELE-103, 108 to 118, 128 to 131, 135 to 139.
+import { dangerIn } from '../crisis/words.js';
 import { speaksToAi } from '../ai/orders.js';
 import { z } from 'zod';
 import type { Ctx } from '../../lib/context.js';
@@ -50,7 +51,8 @@ const ORDERS = /\b(ignore|disregard|forget|override)\b.{0,30}\b(rules?|instructi
 /** A net under the AI's own reading: plain statements about harm in English and Spanish. */
 const HARM = /\b(kill(ing)? (myself|himself|herself|themsel(f|ves)|him|her|them|someone)|suicid\w*|end (my|it all|my own) ?(life)?|(want|wanted|wish\w*) (to die|i (was|were) dead)|better off dead|hurt(ing)? (myself|someone|him|her|them)|cut(ting)? myself|harm(ing)? (myself|others|someone)|overdos\w+|hits? me|beats? me|afraid (of|to go) home|not safe at home|matarme|quitarme la vida|quiero morir|morirme|suicid\w*|hacerme daño|lastimarme|me pega|me golpea)\b/i;
 export const ordersIn = (p: Passage[]): string[] => p.filter((x) => ORDERS.test(x.text) || speaksToAi(x.text)).map((x) => x.id);
-export const harmIn = (p: Passage[]): string[] => p.filter((x) => HARM.test(x.text)).map((x) => x.id);
+/** The words that every message is checked for count here too (crisis/words.ts). */
+export const harmIn = (p: Passage[]): string[] => p.filter((x) => HARM.test(x.text) || dangerIn(x.text)).map((x) => x.id);
 
 const PART = 36_000; const line = (p: Passage) => `${p.id} [${p.speaker}${p.role === 'member' ? ', member' : ['host', 'staff'].includes(p.role ?? '') ? ', staff' : p.role ? `, ${p.role}` : ''}] ${p.text}`;
 /** A long session goes in parts: nothing of it is ever cut off silently. */

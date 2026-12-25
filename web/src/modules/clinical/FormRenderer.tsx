@@ -18,7 +18,7 @@ import { DatePicker, TimePicker } from '../../platform/pickers';
 import { DATE_FORMATS, TIME_FORMATS } from '../../lib/dates-input';
 import dayjs from 'dayjs';
 import { API_URL } from '../../config';
-import { ageOn, applyMask, displayValue, evaluateForm, isEmpty, isInput, isSignature, languageTag, directionOf, maskPattern, normalizeYesNo, otherKey, pipe, tr, formWords, type Answers, type BodyMark, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
+import { ageOn, applyMask, displayValue, evaluateForm, isEmpty, isHidden, isInput, isSignature, languageTag, directionOf, maskPattern, normalizeYesNo, otherKey, pipe, tr, formWords, type Answers, type BodyMark, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
 import { PhraseArea } from './notes/phrases';
 import '../../styles/clinical.css';
 
@@ -79,6 +79,16 @@ export function useFormEvaluation(def: FormDefinition | undefined, answers: Answ
     if (!def) return null;
     try { return evaluateForm(def, answers, { ctx, today, lang }); } catch { return null; }
   }, [def, answers, ctx, today, lang]);
+}
+
+/**
+ * The evaluation of a saved response as it stands on screen. Where an answer is hidden from this person, the browser cannot work out what follows from it:
+ * what shows, the scores and the warnings are then the server's, which read the real answer. What is typed here is still checked here.
+ */
+export function withHiddenAnswers(local: FormEvaluation | null, server: FormEvaluation | null | undefined, answers: Answers, stored?: FormEvaluation['scores'] | null): FormEvaluation | null {
+  if (!server || !Object.values(answers).some(isHidden)) return local ?? server ?? null;
+  const worked = Object.fromEntries(Object.entries(server.values).filter(([key, value]) => !(key in answers) && !isHidden(value)));
+  return { ...server, ...(stored ? { scores: stored } : {}), values: { ...worked, ...answers }, ...(local ? { errors: local.errors.filter((e) => server.visible[e.field.split('.')[0]!] !== false), required: local.required, complete: local.complete } : {}) };
 }
 
 export const fieldDomId = (prefix: string, key: string) => `${prefix}-${key.replace(/[^A-Za-z0-9_-]/g, '_')}`;
@@ -486,6 +496,7 @@ function ReadValue({ field, value, lang, t, open }: { field: FormField; value: u
     const s = value as SignatureValue;
     return <div className="cl-sign-read">{s.image && <img src={s.image} alt={`Signature of ${s.name ?? 'the signer'}`} className="cl-sign-image" />}<div>{s.name}{s.signedAt ? `, ${formatDate(s.signedAt)}` : ''}</div></div>;
   }
+  if (isHidden(value)) return <span>{t.restricted}</span>;
   if (field.type === 'date') return <span>{formatDate(value)}{field.showAge && <Age value={value} t={t} />}</span>;
   if (field.type === 'time') return <span>{formatTime(value)}</span>;
   return <span className="ss-longtext">{displayValue(field, value, lang, t)}</span>;
@@ -503,8 +514,10 @@ export function ScoreDisplay({ evaluation, scoreKey, words, large }: { evaluatio
   if (!score || score.value === null) return <span className="ss-empty">{t.noScore}</span>;
   // A follow-up question that the answers never asked is not a question left open.
   const open = score.missing.filter((path) => evaluation?.visible[path.split('.')[0]!] !== false).length;
+  // A low total says nothing good while a safety answer was given: the number stands without a color.
+  const danger = evaluation?.alerts.some((a) => a.severity === 'critical') && (score.severity === 'none' || score.severity === 'low');
   return (
-    <div className={`cl-score cl-sev-${score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
+    <div className={`cl-score cl-sev-${danger ? 'unknown' : score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
       <span className="cl-score-value ss-num">{score.value}</span>
       {score.max !== null && <span className="cl-score-max">{t.outOf} {score.max}</span>}
       {score.band && <span className="cl-score-band">{score.band}</span>}
@@ -585,7 +598,10 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     const mark = marks?.[field.key] ?? (prefill.has(field.key) && !isEmpty(answers[field.key]) && !locked ? `${t.prefilled} ${prefillSourceLabel(prefill.get(field.key)!.source)}${field.key === firstFilled ? `. ${t.check}` : ''}` : null);
     const span = field.layout?.span ?? (['long_text', 'rich_text', 'matrix', 'table', 'signature', 'initials', 'address', 'multi_choice', 'single_choice', 'scale', 'file', 'person_name', 'grid', 'ranking', 'body_map', 'terms'].includes(field.type) ? 4 : 2);
     let body: ReactNode;
-    if (field.type === 'calculated') body = <div className="cl-calc ss-num" id={id}>{isEmpty(evaluation?.values[field.key]) ? <span className="ss-empty">—</span> : String(evaluation?.values[field.key])}</div>;
+    // An answer this person may not read is an answer all the same: it says so, and can be given again.
+    const hidden = field.type !== 'score' && isHidden(evaluation?.values[field.key] ?? answers[field.key]);
+    if (hidden) body = <div id={id} className="cl-ff-read">{t.restricted}{!locked && isHidden(answers[field.key]) && <Button type="link" size="small" onClick={() => set(field.key, undefined)}>{t.answerAgain}</Button>}</div>;
+    else if (field.type === 'calculated') body = <div className="cl-calc ss-num" id={id}>{isEmpty(evaluation?.values[field.key]) ? <span className="ss-empty">—</span> : String(evaluation?.values[field.key])}</div>;
     else if (field.type === 'score') body = <div id={id}><ScoreDisplay evaluation={evaluation} scoreKey={field.score} words={t} /></div>;
     else if (field.wordingPending) body = <div className="cl-ff-pending" id={id}>The wording of this question is not loaded yet.</div>;
     else if (locked) body = <div id={id} className="cl-ff-read">{wordsOf?.(field.key) ?? <ReadValue field={field} value={evaluation?.values[field.key] ?? answers[field.key]} lang={lang} t={t} open={openWords?.get(field.key)} />}{field.options?.some((o) => o.other) && !isEmpty(answers[otherKey(field.key)]) && <span>: {String(answers[otherKey(field.key)])}</span>}</div>;
@@ -626,11 +642,11 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     while (i < fields.length) {
       const field = fields[i]!;
       const group = field.layout?.group;
-      if (editable && group && field.type === 'single_choice' && !field.wordingPending) {
+      if (editable && group && field.type === 'single_choice' && !field.wordingPending && !isHidden(answers[field.key])) {
         const signature = JSON.stringify((field.options ?? []).map((o) => o.value));
         const run: FormField[] = [];
         let j = i;
-        while (j < fields.length && fields[j]!.layout?.group === group && fields[j]!.type === 'single_choice' && JSON.stringify((fields[j]!.options ?? []).map((o) => o.value)) === signature) { run.push(fields[j]!); j++; }
+        while (j < fields.length && fields[j]!.layout?.group === group && fields[j]!.type === 'single_choice' && !isHidden(answers[fields[j]!.key]) && JSON.stringify((fields[j]!.options ?? []).map((o) => o.value)) === signature) { run.push(fields[j]!); j++; }
         if (run.length > 1) {
           out.push(
             <div key={`grid-${field.key}`} className="cl-span-4">
@@ -651,7 +667,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   };
 
   const renderSection = (section: FormSection) => {
-    const fields = section.fields.filter((f) => visible(f.key));
+    // A score is for staff, who go over it with the member: whoever fills the form in on their own does not see it.
+    const fields = section.fields.filter((f) => visible(f.key) && (signedIn || f.type !== 'score'));
     if (!fields.length) return null;
     // A section marked collapsible opens in place; one with a problem stays open.
     if (section.collapsible && section.title && !readOnly) return <div key={`${section.key}-${Boolean(showErrors && fields.some((f) => errors[f.key]))}`} data-section={section.key}><Fold title={words(section.title)} open={fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold></div>;
@@ -664,9 +681,11 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     );
   };
 
+  const lead = words(def.instructions);
   const pages = def.pages.filter((page) => (pageKey ? page.key === pageKey : evaluation?.pages.find((p) => p.key === page.key)?.reachable !== false));
   return (
     <div className={`cl-form${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={languageTag(lang)} dir={directionOf(lang)}>
+      {lead && <p className="cl-form-lead">{lead}</p>}
       {pages.map((page) => (
         <div key={page.key} data-page={page.key} className="cl-form-page">
           {page.title && (!pageKey || def.pages.length > 1) && <Typography.Title level={4} className="cl-form-page-title">{tr(page.title, lang)}</Typography.Title>}

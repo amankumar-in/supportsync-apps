@@ -2,11 +2,14 @@ import { API_URL } from '../config';
 import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
 import { giveOpeningReason } from './opening-reason';
+import { askToGoOn, type MedicationWarning } from './medication-warning';
+import { hearSupport } from './support';
+import { askWhatWasDone } from './what-was-done';
 import { askToWait } from './paused';
 import { askApproval } from './template-approval';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
-import { lost, reached } from './connection';
+import { lost, nobody, reached } from './connection';
 import { announceChange, fillsPanel } from './refresh';
 import { showAtOnce } from './at-once';
 import { once, onlyAsks } from './once';
@@ -69,7 +72,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   } catch (e) {
     takeBack(); lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
-  reached(); hearSpanish(response);
+  if (!nobody(response)) reached(); hearSpanish(response); hearSupport(response);
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
@@ -95,6 +98,14 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity((body.fields as Array<{ path: string }> | undefined)?.some((f) => f.path === 'meaning'))) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
     // A restricted record says why it is opened first.
     if (response.status === 428 && body?.code === 'opening_reason' && await giveOpeningReason(body.details)) return send<T>(path, init, key);
+    // The chart speaks against a medication: the person says why they go on, and the same request goes again with that reason.
+    if (response.status === 409 && body?.code === 'medication_warning') {
+      const reason = await askToGoOn(body.details.warnings as MedicationWarning[]);
+      if (reason) return send<T>(path, { ...init, headers: { ...(extra as Record<string, string> | undefined), 'x-medication-reason': encodeURIComponent(reason) } }, key);
+      throw new ApiError(409, 'not_saved', 'Not saved.');
+    }
+    // The task of a possible crisis closes with a word on what was done.
+    if (response.status === 428 && body?.code === 'what_was_done') { const words = await askWhatWasDone(); if (words) return send<T>(path, { ...init, json: { ...(json as object), outcome: words } }, key && `${key}:done`); throw new ApiError(428, 'not_closed', 'Still open. Write down what was done to close it.'); }
     // The template is not approved for real members: it can be approved here, and the same request goes again.
     if (response.status === 409 && body?.code === 'template_not_approved' && body.details?.template_id && await askApproval(body.details)) return send<T>(path, init, key);
     // SupportSync has the service off: the send may wait until it is back.
@@ -141,6 +152,12 @@ async function fileOf(path: string, json?: unknown): Promise<{ blob: Blob; name:
   try { return await fetchFile(path, json, way.signal); }
   catch (e) { if (way.signal.aborted) throw new ApiError(0, 'canceled', 'Canceled. No file was downloaded.'); throw e instanceof ApiError ? e : new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); } finally { over(); }
 }
+/** The name a download came with. The full name (`filename*`, any letters) goes before the plain stand-in. */
+export function fileNameOf(header: string | null): string | null {
+  const full = /filename\*=UTF-8''([^;]+)/i.exec(header ?? '')?.[1];
+  if (full) { try { return decodeURIComponent(full); } catch { /* a broken name falls back to the plain one */ } }
+  return /filename="([^"]+)"/.exec(header ?? '')?.[1] ?? null;
+}
 async function fetchFile(path: string, json: unknown, signal: AbortSignal): Promise<{ blob: Blob; name: string }> {
   const response = await fetch(`${API_URL}${path}`, { signal, credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
@@ -150,6 +167,6 @@ async function fetchFile(path: string, json: unknown, signal: AbortSignal): Prom
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json, signal); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
   }
-  const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download';
+  const name = fileNameOf(response.headers.get('content-disposition')) ?? 'download';
   return { blob: await response.blob(), name };
 }

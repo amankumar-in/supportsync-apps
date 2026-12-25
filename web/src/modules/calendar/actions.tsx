@@ -234,17 +234,20 @@ function ConflictDialog({ state, tz }: { state: ConflictState; tz: string }) {
   const rest = unique.filter((w) => !state.canSkip || !w.occurrence);
   const refusedDate = (key: string) => unique.some((w) => w.occurrence === key && w.blocking);
   const refused = rest.some((w) => w.blocking);
-  const needsReason = rest.length > 0 || kept.length > 0;
+  // A question only (an unusually long visit): yes is enough.
+  const question = state.warnings.length > 0 && state.warnings.every((w) => w.ask);
+  const needsReason = !question && (rest.length > 0 || kept.length > 0);
   const canSave = !refused && (!needsReason || state.canOverride);
-  const save = () => { setTried(true); if (needsReason && !text) return; state.resolve({ ...(needsReason ? { reason: text } : {}), ...(dates.length ? { skip: dates.filter((d) => !kept.includes(d)) } : {}) }); };
+  const save = () => { setTried(true); if (needsReason && !text) return; state.resolve({ ...(needsReason ? { reason: text } : question ? { reason: 'Length confirmed' } : {}), ...(dates.length ? { skip: dates.filter((d) => !kept.includes(d)) } : {}) }); };
   const notAllowed = <Tag color="red" variant="filled" className="cal-inline-tag">Not allowed</Tag>;
   return (
+    // Above whatever asked: a dialog opened from a popover or another dialog stands higher than a plain one.
     <Modal
-      open centered title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {dates.length ? `Conflicts on ${dates.length} ${dates.length === 1 ? 'date' : 'dates'}` : unique.length === 1 ? 'Scheduling conflict' : `${unique.length} scheduling conflicts`}</span>}
+      open centered zIndex={2300} title={<span><ExclamationCircleFilled className="cal-warn-icon" /> {question ? 'Long visit' : dates.length ? `Conflicts on ${dates.length} ${dates.length === 1 ? 'date' : 'dates'}` : unique.length === 1 ? 'Scheduling conflict' : `${unique.length} scheduling conflicts`}</span>}
       onCancel={() => state.resolve(null)} destroyOnHidden width={620}
       footer={[
         <Button key="back" onClick={() => state.resolve(null)}>Back</Button>,
-        canSave ? <Button key="ok" type="primary" danger={needsReason} onClick={save}>{needsReason ? 'Schedule anyway' : `Skip ${dates.length} ${dates.length === 1 ? 'date' : 'dates'}`}</Button> : null,
+        canSave ? <Button key="ok" type="primary" danger={needsReason} onClick={save}>{question ? 'Save' : needsReason ? 'Schedule anyway' : `Skip ${dates.length} ${dates.length === 1 ? 'date' : 'dates'}`}</Button> : null,
       ]}
     >
       {rest.length > 0 && <List size="small" className="cal-conflict-list" dataSource={rest} renderItem={(w) => <List.Item><span>{w.occurrence ? <strong>{shortDate(dayFromKey(w.occurrence))}: </strong> : null}{w.message}{w.blocking ? notAllowed : null}</span></List.Item>} />}
@@ -288,7 +291,7 @@ function ConfirmDialog({ state, tz, format }: { state: ConfirmState; tz: string;
   const [notify, setNotify] = useState(false);
   const noun = state.event.kind === 'appointment' ? 'appointment' : 'event';
   return (
-    <Modal open centered width={420} title={state.title} okText={state.what === 'delete' ? 'Delete' : 'Save'} okButtonProps={{ danger: state.what === 'delete' }} onOk={() => state.resolve({ scope: state.needsScope ? scope : undefined, notify })} onCancel={() => state.resolve(null)} destroyOnHidden>
+    <Modal open centered width={420} zIndex={2250} title={state.title} okText={state.what === 'delete' ? 'Delete' : 'Save'} okButtonProps={{ danger: state.what === 'delete' }} onOk={() => state.resolve({ scope: state.needsScope ? scope : undefined, notify })} onCancel={() => state.resolve(null)} destroyOnHidden>
       <Typography.Paragraph type="secondary" className="ss-tight">
         {state.event.title} · {state.event.all_day ? shortDate(state.event.start_date ?? dayOf(state.event.start_at, tz)) : `${shortDate(dayOf(state.event.start_at, tz))}, ${timeRange(state.event.start_at, state.event.end_at, tz, format)}`}
       </Typography.Paragraph>

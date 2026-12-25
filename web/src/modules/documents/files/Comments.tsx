@@ -7,31 +7,31 @@ import { UserInput } from '../../../platform/FieldInput';
 import { act, errorText } from '../api';
 import { documentsKey } from './data';
 
-interface Comment { id: string; parent_id: string | null; body: string; by_name: string | null; created_at: string; resolved_at: string | null }
+interface Comment { id: string; parent_id: string | null; words: string; by_name: string; created_at: string; resolved_at: string | null }
 
 export function Comments({ id, editable }: { id: string; editable: boolean }) {
   const { message } = App.useApp();
   const client = useQueryClient();
   const key = [...documentsKey, 'comments', id];
-  const q = useQuery({ queryKey: key, queryFn: () => act<Comment[]>('list_document_comments', { document_id: id }) });
+  const q = useQuery({ queryKey: key, queryFn: () => act<Comment[]>('list_document_comments', { object: 'document', record_id: id }) });
   const [body, setBody] = useState('');
   const [mentions, setMentions] = useState<string[]>([]);
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const run = async (name: string, input: Record<string, unknown>) => {
     setBusy(true);
-    try { client.setQueryData(key, await act<Comment[]>(name, { document_id: id, ...input })); return true; }
+    try { await act(name, { object: 'document', record_id: id, ...input }); await client.invalidateQueries({ queryKey: key }); return true; }
     catch (error) { void message.error(errorText(error)); return false; }
     finally { setBusy(false); }
   };
-  const post = () => run('add_document_comment', { body: body.trim(), parent_id: replyTo, mentions }).then((ok) => { if (ok) { setBody(''); setMentions([]); setReplyTo(null); } });
+  const post = () => run('comment_on_document', { words: body.trim(), reply_to: replyTo, mentions }).then((ok) => { if (ok) { setBody(''); setMentions([]); setReplyTo(null); } });
   if (q.isLoading) return <Skeleton active />;
   if (q.error) return <p role="alert">{errorText(q.error)}</p>;
   const all = q.data ?? [];
   const one = (c: Comment) => (
     <div className="dx-comment">
-      <b>{c.by_name ?? 'Unknown'}</b> <small>{formatDateTime(c.created_at)}</small>
-      <p>{c.body}</p>
+      <b>{c.by_name}</b> <small>{formatDateTime(c.created_at)}</small>
+      <p>{c.words}</p>
     </div>
   );
   return (
@@ -43,8 +43,8 @@ export function Comments({ id, editable }: { id: string; editable: boolean }) {
           <div className="dx-replies">{all.filter((r) => r.parent_id === c.id).map((r) => <div key={r.id}>{one(r)}</div>)}</div>
           {editable && (
             <span>
-              <Button type="link" size="small" onClick={() => setReplyTo(c.id)}>Reply</Button>
-              <Button type="link" size="small" loading={busy} onClick={() => void run('resolve_document_comment', { comment_id: c.id, resolved: !c.resolved_at })}>{c.resolved_at ? 'Reopen' : 'Resolve'}</Button>
+              {!c.resolved_at && <Button type="link" size="small" onClick={() => setReplyTo(c.id)}>Reply</Button>}
+              <Button type="link" size="small" loading={busy} onClick={() => void run('resolve_comment', { id: c.id, resolved: !c.resolved_at })}>{c.resolved_at ? 'Reopen' : 'Resolve'}</Button>
             </span>
           )}
         </section>

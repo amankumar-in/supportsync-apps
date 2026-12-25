@@ -3,6 +3,7 @@
 // title or a notification. Precedents: MyChart (to-dos first, then visits, messages, documents) and the plan's own
 // member portals; the safety behaviors (neutral messages) follow domestic-violence service sites.
 import { choosePlace, HOME, usePlaces } from '../lib/sign-in';
+import { SupportNow } from '../ui/SupportNow';
 import { CheckInPage } from './checkin';
 import { clearWaitingForms } from '../modules/clinical/forms/Filling';
 import { ClosedPage, PublicService, ServiceLines } from '../shell/Service';
@@ -231,6 +232,7 @@ export function PortalApp() {
         {/* Its own App, so that questions and short messages are as large as the pages and speak their language. */}
         <App component={false}>
         <ClosedPage />
+        <SupportNow lang={lang} />
         <PublicService lang={lang} />
         <Routes>
           <Route path="start" element={<SheetPage />} />

@@ -8,7 +8,7 @@ import { DataTable } from '../../../platform/DataTable';
 import { Notice } from '../../../ui/Page';
 
 interface Home {
-  today: string; canManage: boolean; staff: { active: number; onboarding: number; leaving: number; no_supervisor: number };
+  today: string; canManage: boolean; staff: { active: number; /** Added, but has not joined yet. */ invited: number; onboarding: number; leaving: number; no_supervisor: number };
   credentials: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; incomplete: number; pending_verification: number; current: number } | null;
   screeningDue: number | null; openMatches: number | null; training: Record<string, number>; timeOff: { toDecide: number; upcoming: Array<{ id: string; user_id: string; name?: string; person?: string; type: string; start_date: string; end_date: string }> }; notConfirmed: string[];
 }
@@ -27,6 +27,7 @@ export function StaffHomePage() {
         <div className="wf-stack">
           <section aria-label="Staff" className="wf-figures">
             <Figure value={h.staff.active} label="Active staff" to="/workforce/staff" />
+            {h.staff.invited > 0 && <Figure value={h.staff.invited} label="Invited" to="/workforce/staff?status=invited" />}
             <Figure value={h.staff.onboarding} label="Onboarding" to="/workforce/onboarding" />
             <Figure value={h.staff.leaving} label="Offboarding" to="/workforce/onboarding" />
             <Figure value={h.staff.no_supervisor} label="No supervisor" to="/workforce/staff" alert />

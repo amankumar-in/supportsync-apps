@@ -10,7 +10,7 @@ import { cellSwitches, switchedOff, type AiFeature } from '../platform-console/s
 
 export type { AiFeature };
 /** The feature a call is counted under and switched off with, from the kind it is logged as. */
-export const featureOf = (kind: string): AiFeature => (kind === 'assistant' ? 'assistant' : kind === 'captions' ? 'captions' : kind === 'transcription' ? 'transcripts' : kind.startsWith('draft_') ? 'drafts' : kind.startsWith('scribe_') || kind === 'session_brief' ? 'notes' : 'writing');
+export const featureOf = (kind: string): AiFeature => (kind === 'assistant' ? 'assistant' : kind === 'captions' ? 'captions' : kind === 'danger' ? 'danger' : kind === 'transcription' ? 'transcripts' : kind.startsWith('draft_') ? 'drafts' : kind.startsWith('scribe_') || kind === 'session_brief' ? 'notes' : 'writing');
 
 const stop = (message: string) => new HttpError(503, 'switched_off', message);
 export async function assertAiOn(agencyId: string, feature: AiFeature): Promise<void> { const off = await switchedOff('ai', agencyId, feature); if (off) throw stop(off.message); }

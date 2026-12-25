@@ -1,5 +1,6 @@
 // The member app's own data: accounts, invitations, helper grants, to-dos, messages and choices.
 // Authorization is decided in access.ts; this file loads the facts, asks access.ts, then reads or writes.
+import { usDays } from '../../lib/words.js';
 import { count, keepTally, type Door, type Tally } from './visibility.js';
 import { refuseWhileReadOnly } from '../platform-console/read-only.js';
 import { switchedOff } from '../platform-console/switches.js';
@@ -246,6 +247,8 @@ export interface View {
   door?: Door;
 }
 const views = new WeakMap<FastifyRequest, View>();
+/** The view this request worked with, if it had one. */
+export const viewOn = (request: FastifyRequest): View | undefined => views.get(request);
 /** Called as each answer leaves: keeps what was shown and refused, and why. */
 export async function keepSeen(request: FastifyRequest): Promise<void> {
   const v = views.get(request); if (!v?.seen?.size || v.preview) return;
@@ -507,7 +510,7 @@ export async function flagOverdueTodos(): Promise<number> {
     const ctx = portalCtx(agency, 'Member website', '', member.care_manager_id);
     const task = await createRecord(ctx, 'task', {
       subject: `Reach the member about the overdue to-do “${todo.title}”`.slice(0, 200), type: 'follow_up', status: 'open', priority: 'normal', member_id: member.id, assignee_id: member.care_manager_id ?? member.backup_care_manager_id ?? todo.created_by,
-      due_date: todayIn(agency.timezone), description: `It was due ${todo.due_on} and has no answer. That is not a no: try to reach them another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
+      due_date: todayIn(agency.timezone), description: `It was due ${usDays(String(todo.due_on))} and has no answer. That is not a no: try to reach them another way.`, source: 'Member website', source_key: todoKey(todo.id, 'overdue'),
     }, { system: true });
     const claimed = await query(`update portal_todo set overdue_task_id = $2 where id = $1 and overdue_task_id is null returning id`, [todo.id, task.id]);
     if (claimed.length) made += 1;
@@ -685,7 +688,9 @@ export async function listMessages(view: View, proven = true) {
   }).sort((a, b) => b.last_at.getTime() - a.last_at.getTime());
   // Staff appear by first name and what they are to the member.
   const roleOf = await teamRole(view);
+  const support = view.preview ? null : await (await import('../crisis/crisis.js')).supportFor(view.agency, personOf(view).id);
   return {
+    /** They wrote something that may mean danger: how to get help now stays on the page while the mark stands. */ support,
     can_write: view.preview || (await mayWrite(view.agency.id, personOf(view))), topics: view.settings.message_topics ? MESSAGE_TOPICS : [],
     threads: threads.map(({ from, ...x }) => ({ ...x, from: { team: from.team, name: from.name, role: roleOf(from.user_id) } })),
     messages: rows.filter((m) => proven || !m.guarded).map((m) => ({ id: m.id, thread_id: m.thread_id, from_team: m.direction === 'out', name: m.direction === 'out' ? m.author_name.split(' ')[0] : m.author_name, role: m.direction === 'out' ? roleOf(m.author_user_id) : null, body: m.body, at: m.created_at, unread: m.direction === 'out' && !m.read_at, files: m.attachments.map((a) => ({ id: a.id, name: a.name, mime: a.mime ?? null })) })),

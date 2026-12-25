@@ -5,7 +5,7 @@ import { Avatar, Button, Segmented, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
-import { initials } from '../lib/format';
+import { count, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { DataTable } from '../platform/DataTable';
 import { Count, Nothing, Section, Status } from '../ui/Page';
@@ -16,7 +16,7 @@ interface Data {
   lists: Record<string, string[]>; counts: Record<string, number>; rejected: Array<{ cause: string | null; n: number }>;
   workload: Array<{ user_id: string; caseload: number; high_acuity: number; backup: number | null; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number; clocks_at_risk: number; holds: number }>;
   clocks: Array<{ label: string | null; confirmed: boolean; at_risk: number; due: number; overdue: number; met: number; missed: number }>;
-  returnFile: { id: string; status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null } | null;
+  returnFile: { id: string; status: string; number: string; rows_to_fix: number; period_start: string | null } | null;
 }
 interface Line { key: string; label: string; to?: string; late?: boolean; n?: number }
 const SOURCES: Record<string, string> = { LAW: 'Law', DHCS: 'DHCS', PLAN: 'Health plan', AGENCY: 'Agency' };
@@ -74,9 +74,6 @@ export function SupervisorHome() {
             { key: 'referralsOlder', label: 'Over 90 days', to: '/o/referral', late: true }, { key: 'noStatus', label: 'No status update for more than 31 days', to: '/o/referral', late: true },
           ])}
         </Section>
-        <Section title="Waiting for approval">
-          {waiting([{ key: 'approvals', label: 'Pending approvals', to: '/approvals' }, { key: 'reviews', label: 'Notes and forms to review', to: '/supervision' }, { key: 'cosign', label: 'Notes pending co-signature', to: '/o/note' }])}
-        </Section>
         <Section title="Plan forms on hold">
           {waiting([{ key: 'holds', label: 'Open holds', to: '/o/plan_form' }, { key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }])}
         </Section>
@@ -112,7 +109,7 @@ export function SupervisorHome() {
         />
       </Section>
       <Section title="Monthly return file">
-        {file ? <ul className="hm-lines"><li><Link to={`/exchange/files/${file.id}`}>{file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{Boolean(file.error_count) && <span className="dy-late">{file.error_count} errors</span>}</li></ul>
+        {file ? <ul className="hm-lines"><li><Link to={`/exchange/files/${file.id}`}>{file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{file.rows_to_fix > 0 && <span className="dy-late">{count(file.rows_to_fix, 'row')} to fix</span>}</li></ul>
           : <p className="dy-none">No return file. <Link to="/exchange?tab=send">Start return file</Link></p>}
       </Section>
     </>

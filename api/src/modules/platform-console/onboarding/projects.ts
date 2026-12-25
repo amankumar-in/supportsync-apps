@@ -18,6 +18,7 @@ import { getSetting, listCells, setSetting } from '../readiness/cells.js';
 import { legalPack, loadQuestionnaire } from '../readiness/questionnaire.js';
 import { platformInfo } from '../tenant-info.js';
 import { DEFAULT_TEMPLATE, isOpen, projectHealth, templateProblem, type AutoKey, type Side, type TaskStatus, type TemplateStage } from './template.js';
+import { AGENCY_COUNTS, profileLacks } from '../../setup/agency-facts.js';
 
 registerDdl(
   `create table if not exists ob_project (
@@ -80,21 +81,21 @@ export async function startProject(input: { agencyId: string; startOn?: string |
 
 // ---------- What the product can see for itself ----------
 async function facts(agencyId: string, wanted: Set<AutoKey>): Promise<Set<AutoKey>> {
-  const [n] = await query<Record<string, number | null> & { settings: Record<string, unknown>; identity: boolean }>(
-    `select a.settings, (a.legal_name is not null and a.npi is not null and a.tax_id is not null and a.address ->> 'street' is not null) as identity,
-       (select count(*)::int from o_site where agency_id = a.id and deleted_at is null) as site, (select count(*)::int from o_program where agency_id = a.id and deleted_at is null) as program,
+  const [n] = await query<Record<string, number | null> & { settings: Record<string, unknown> } & Record<'legal_name' | 'npi' | 'tax_id' | 'phone' | 'address', unknown>>(
+    `select a.settings, a.legal_name, a.npi, a.tax_id, a.phone, a.address,
+       ${AGENCY_COUNTS.sites('a.id')} as site, ${AGENCY_COUNTS.programs('a.id')} as program,
        (select count(*)::int from o_payer_contract where agency_id = a.id and deleted_at is null and terms_confirmed) as contract, (select count(*)::int from o_billing_provider where agency_id = a.id and deleted_at is null and tax_id is not null) as provider,
-       (select count(*)::int from membership m where m.agency_id = a.id and m.status in ('active', 'invited')) as staff,
-       (select count(*)::int from membership m join role r on r.id = m.role_id where m.agency_id = a.id and m.status = 'active' and 'agency_admin' = any(held_role_keys(m.agency_id, m.user_id))) as admins,
-       (select count(*)::int from membership m join "user" u on u.id = m.user_id where m.agency_id = a.id and m.status = 'active' and not coalesce(u.two_factor_enabled, false)) as no_two_factor,
-       (select count(*)::int from membership m where m.agency_id = a.id and m.status = 'active') as active,
+       ${AGENCY_COUNTS.invited('a.id')} as invited,
+       ${AGENCY_COUNTS.administrators('a.id')} as admins,
+       ${AGENCY_COUNTS.no_two_factor('a.id')} as no_two_factor,
+       ${AGENCY_COUNTS.staff('a.id')} as active,
        (select count(*)::int from mig_project where agency_id = a.id and signed_off_at is not null) as migrated, (select count(*)::int from mig_project where agency_id = a.id and signed_off_at is null and closed_at is null) as moving, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.golive_status = 'approved') as approved, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as production
       from agency a where a.id = $1`, [agencyId]);
   const out = new Set<AutoKey>();
   if (!n) return out;
   const yes = (key: AutoKey, value: unknown) => { if (value) out.add(key); };
-  yes('baa', platformInfo({ settings: n.settings }).baaReference); yes('identity', n.identity); yes('site', n.site); yes('program', n.program); yes('contract', n.contract); yes('billing_provider', n.provider);
-  yes('staff', (n.staff ?? 0) > 1); yes('admin_joined', n.admins); yes('two_factor', (n.active ?? 0) > 1 && n.no_two_factor === 0); yes('golive_approved', n.approved); yes('production_on', n.production);
+  yes('baa', platformInfo({ settings: n.settings }).baaReference); yes('identity', !profileLacks(n).length); yes('site', n.site); yes('program', n.program); yes('contract', n.contract); yes('billing_provider', n.provider);
+  yes('staff', (n.active ?? 0) + (n.invited ?? 0) > 1); yes('admin_joined', n.admins); yes('two_factor', (n.active ?? 0) > 1 && n.no_two_factor === 0); yes('golive_approved', n.approved); yes('production_on', n.production);
   // The imported records count as approved once the four approvals of every open migration are signed. Without a migration a person ticks the step.
   yes('members', n.migrated && !n.moving);
   if (wanted.has('clearance')) {

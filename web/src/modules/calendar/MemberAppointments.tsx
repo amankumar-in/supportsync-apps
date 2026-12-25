@@ -1,7 +1,7 @@
 // On a member's (or episode's) record: the next appointment at a glance, and every appointment
 // across staff and sites the person may see, with booking from the record.
 import { SessionList } from '../visits/HistoryPage';
-import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
+import { CalendarOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty, Segmented, Skeleton, Space, Typography } from 'antd';
 import { StatLine } from '../clinical/shared';
@@ -39,10 +39,10 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   return (
     <div className="cal-member-tab">
       <Space wrap className="cal-member-tab-head">
-        <StatLine items={[{ label: 'completed', value: data!.counts.completed }, { label: 'no-shows', value: data!.counts.no_show, tone: data!.counts.no_show ? 'warn' : undefined }, { label: data!.counts.late_cancel ? `canceled (${data!.counts.late_cancel} late)` : 'canceled', value: data!.counts.cancelled }]} />
+        <StatLine items={[{ label: 'completed', value: data!.counts.completed }, { label: 'no-shows', value: data!.counts.no_show, tone: data!.counts.no_show ? ('warn' as const) : undefined }, { label: data!.counts.late_cancel ? `canceled (${data!.counts.late_cancel} late)` : 'canceled', value: data!.counts.cancelled }].filter((i) => i.value > 0)} />
         <span className="ss-toolbar-spacer" />
         <Segmented value={which} onChange={(w) => setWhich(w as 'upcoming' | 'past')} options={[{ value: 'upcoming', label: `Upcoming (${data!.upcoming.length})` }, { value: 'past', label: `Past (${data!.past.length})` }]} />
-        {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
+        {boot?.permissions.calendar_event.create && <Button type="link" onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
       </Space>
       <DataTable opens={{ run: (e) => host.showEvent(e) }}
         size="small" rowKey="instance_id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 720 }}
@@ -57,12 +57,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
           { title: '', key: 'act', width: 120, render: (_, e: CalEvent) => <RowActions event={e} get={get} label={e.title} /> },
         ]}
       />
-      {!episode && (
-        <section aria-label="Video sessions">
-          <Typography.Title level={5}>Video sessions</Typography.Title>
-          <SessionList memberId={memberId} compact />
-        </section>
-      )}
+      {!episode && <SessionList memberId={memberId} compact title="Video sessions" />}
       {reschedule.dialog}
     </div>
   );

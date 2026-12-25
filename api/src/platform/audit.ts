@@ -1,3 +1,4 @@
+import { usDays } from '../lib/words.js';
 import { keepWords } from './audit-words.js';
 import { afterwards, query } from '../db/client.js';
 import { now } from '../lib/clock.js';
@@ -54,7 +55,7 @@ async function write(entry: AuditEntry, at: ReturnType<typeof scopeNow>, q: type
        case when $2::text is not null and $1::uuid is not null and $6 = 'member' then (select e.id from emergency_access e where e.agency_id = $1 and e.user_id = $2 and e.member_id::text = $7 and e.started_at <= $4 and coalesce(e.ended_at, e.expires_at) > $4 order by e.started_at desc limit 1) end)`,
     [
       entry.agencyId ?? null, entry.userId ?? null, entry.userName && assistantScope() ? `${entry.userName} (assistant)` : entry.userName ?? null, now(), entry.action, entry.object ?? null,
-      entry.recordId ?? null, entry.recordLabel ?? null, entry.summary ?? null, changes ? JSON.stringify(changes) : null,
+      entry.recordId ?? null, entry.recordLabel ?? null, entry.summary ? usDays(entry.summary) : null, changes ? JSON.stringify(changes) : null,
       as?.support && !entry.reason?.startsWith('Support access') ? [`Support access ${as.support}`, entry.reason].filter(Boolean).join('. ') : entry.reason ?? null, entry.ip ?? null, entry.userAgent ?? null, entry.restricted || null, typeof entry.rows === 'number' ? entry.rows : null,
       entry.outcome ?? (/refused/.test(entry.action) ? 'refused' : 'allowed'), as?.role ?? null, as?.session ?? null, as?.device ?? null, as?.clock ?? null,
     ],

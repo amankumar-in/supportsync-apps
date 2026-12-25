@@ -20,7 +20,7 @@ import { BILLING_FIELDS, EditorFields, missingField, useEditorFields } from './E
 import { caseDefaults } from './caseDefaults';
 import { confirmPast, whenLabel } from './past';
 import { ColorSwatches, DayPicker, RecordSelect, RemindersEditor, StaffAvatar, StaffSelect, TimeSelect, ZoneSelect } from './shared';
-import { addDays, clock, dayOf, instantAt, longDate, minuteOf, shortDate, timeRange, today as todayIn, weekday, zoneLabel, type Day } from './time';
+import { addDays, clock, dayOf, diffDays, instantAt, longDate, minuteOf, shortDate, timeRange, today as todayIn, weekday, zoneLabel, type Day } from './time';
 import type { Attendee, CalEvent, Reminder, Scope } from './types';
 import { EligibilityMarker } from '../eligibility/Marker';
 
@@ -251,12 +251,15 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   useEffect(() => { const h = (e: BeforeUnloadEvent) => { if (dirty) e.preventDefault(); }; window.addEventListener('beforeunload', h); return () => window.removeEventListener('beforeunload', h); }, [dirty]);
 
   // ----- Pieces -----
+  // Moving the start moves the end with it, so that the length stays.
   const setStart = (day: Day, min: number) => {
     const length = (endAt.getTime() - startAt.getTime()) / 60000;
     const next = instantAt(day, min, shownTz);
-    const end = new Date(next.getTime() + Math.max(length, 15) * 60000);
+    const end = new Date(next.getTime() + (length > 0 ? length : type?.default_duration ?? boot?.settings.default_duration ?? 60) * 60000);
     patch({ start_day: day, start_min: min, end_day: dayOf(end, v.end_time_zone ?? shownTz), end_min: minuteOf(end, v.end_time_zone ?? shownTz) });
   };
+  // Whether the end is less than a day after the start: its list then counts from the start, and offers the next day by name.
+  const endsWithinADay = v.end_day === v.start_day || (v.end_day === addDays(v.start_day, 1) && v.end_min <= v.start_min);
   const repeatOptions = [{ value: '', label: 'Does not repeat' }, ...presets(v.start_day), ...(v.rrule && !presets(v.start_day).some((p) => p.value === v.rrule) ? [{ value: v.rrule, label: describe(v.rrule, v.start_day) }] : []), { value: '__custom', label: 'Custom…' }];
   const preview = useQuery({ queryKey: ['cal', 'rrule-preview', v.rrule, startAt.toISOString(), shownTz], queryFn: () => calendarApi.recurrencePreview(v.rrule!, startAt.toISOString(), shownTz, 6), enabled: Boolean(v.rrule), staleTime: 60_000 });
   // How many visits the series makes, and how many the authorization covers.
@@ -283,10 +286,10 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       <div className="cal-editor-main">
         <Field icon={<CalendarOutlined />} label="Date and time">
           <div className="cal-editor-when">
-            <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: v.end_day < d ? d : v.end_day }) : setStart(d, v.start_min))} className="cal-editor-date" ariaLabel="Start date" />
+            <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: addDays(d, Math.max(0, diffDays(v.start_day, v.end_day))) }) : setStart(d, v.start_min))} className="cal-editor-date" ariaLabel="Start date" />
             {!v.all_day && <TimeSelect label="Start time" format={format} day={v.start_day} tz={shownTz} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
             <span className="cal-editor-to">to</span>
-            {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={v.end_day === v.start_day ? v.end_min : v.end_min + 1440} from={v.end_day === v.start_day ? v.start_min : undefined} onChange={(m) => patch({ end_min: m % 1440, end_day: m >= 1440 ? addDays(v.start_day, 1) : v.end_day === v.start_day ? v.start_day : v.end_day })} />}
+            {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={endsWithinADay && v.end_day !== v.start_day ? v.end_min + 1440 : v.end_min} from={endsWithinADay ? v.start_min : undefined} onChange={(m) => patch({ end_min: m % 1440, ...(endsWithinADay ? { end_day: m >= 1440 ? addDays(v.start_day, 1) : v.start_day } : {}) })} />}
             <DayPicker value={v.end_day} min={v.start_day} onChange={(d) => d && set('end_day', d)} className="cal-editor-date" ariaLabel="End date" />
           </div>
           <Space wrap className="cal-editor-when-opts">

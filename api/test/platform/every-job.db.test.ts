@@ -8,7 +8,7 @@ const url = process.env.TEST_DATABASE_URL; const DAY = 86_400_000;
 describe.skipIf(!url)('every job', () => {
   let pair: Pair; let db: typeof import('../../src/db/client.js'); let owner: typeof import('../../src/db/owner.js'); let clock: typeof import('../../src/lib/clock.js'); let jobs: Array<() => unknown>;
   beforeAll(async () => {
-    // The jobs are noted as on the server, and nothing starts them: only src/index.ts does.
+    // The jobs are noted as on the server, and nothing starts them: only src/server.ts does.
     pair = await twoAgencies(url!, { NODE_ENV: 'development', DISABLE_JOBS: 'false' });
     db = await import('../../src/db/client.js'); owner = await import('../../src/db/owner.js'); clock = await import('../../src/lib/clock.js'); jobs = (await import('../../src/lib/jobs.js')).waiting();
   }, 900_000);

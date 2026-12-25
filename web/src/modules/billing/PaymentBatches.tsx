@@ -1,6 +1,6 @@
 // Payment batches: add up the checks, enter each one, and post when the entries equal the total. Precedent: payment batches in
 // athenaCollector and Kareo, with a deposit slip to print.
-import { App, Button, Form, Input, InputNumber, Progress, Select, Skeleton, Tabs, Upload } from 'antd';
+import { App, Button, Form, Input, InputNumber, Progress, Select, Skeleton, Upload } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -9,11 +9,11 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { DatePicker } from '../../platform/pickers';
 import { Choose } from '../../ui/Choose';
-import { Icon } from '../../ui/Icon';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { uploadFile } from '../documents/api';
 import { useBillingRefresh } from './data';
@@ -33,19 +33,19 @@ export function PaymentBatchesPage() {
   useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 250); return () => clearTimeout(t); }, [text]);
   const input = { status: tab, ...(q ? { q } : {}), ...askedPayer(payer), ...(member ? { member_id: member } : {}), ...(dates ? { from: dates[0], to: dates[1] } : {}) };
   const list = useQuery({ queryKey: ['billing', 'payment-batches', input], queryFn: () => act<{ batches: Batch[] }>('list_payment_batches', input), enabled: allowed }); const rows = list.data?.batches ?? []; const on = [payer, member, dates].filter(Boolean).length;
+  const useHowMany = (status: string) => useQuery({ queryKey: ['billing', 'payment-batches', { status }], queryFn: () => act<{ batches: Batch[] }>('list_payment_batches', { status }), enabled: allowed }).data?.batches.length;
+  const openCount = useHowMany('open'); const postedCount = useHowMany('posted');
   if (!allowed) return <Page><NoAccess what="see payment batches" /></Page>;
   return (
-    <Page className="ss-list">
-      <Head title="Payment batches" actions={can('billing.post') && <Button type="primary" onClick={() => setAdding(true)}>New batch</Button>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && !on && !q && rows.length ? <Count n={rows.length} /> : null}</> }, { key: 'posted', label: 'Posted' }]} />
-      <div className="ss-list-toolbar">
-        <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Name, number or check" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Payment batches" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: openCount }, { key: 'posted', name: 'Posted', count: postedCount }]} />} actions={can('billing.post') && <NewButton words="New batch" onClick={() => setAdding(true)} />}>
+        <ListSearch what="name, number or check" value={text} onChange={setText} />
         <MoreFilters active={on}><PayerFilter value={payer} onChange={setPayer} /><LookupInput key={`m${member ?? ''}`} object="member" value={member} placeholder="Member" onChange={(v) => setMember((v as string | null) ?? undefined)} /><DatePicker.RangePicker aria-label="Deposit date" format={DATE_FORMATS} placeholder={['Deposited from', 'to']} value={dates ? [dayjs(dates[0]), dayjs(dates[1])] : null} onChange={(d) => setDates(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : undefined)} /></MoreFilters>
         {(on > 0 || q) && <Button type="text" onClick={() => { setText(''); setQ(''); setPayer(undefined); setMember(undefined); setDates(undefined); }}>Clear</Button>}
-      </div>
+      </ListHead>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load payment batches" /> : (
-        <DataTable<Batch> opens={{ to: (b) => paths.paymentBatch(b.id) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Control total', 'Entered', 'Deposit date', 'Status']} locale={{ emptyText: <Nothing title={on || q ? 'Nothing found' : tab === 'open' ? 'No open batches' : 'No posted batches'} /> }} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'batch', 'batches') }} columns={[
-          { title: 'Batch', key: 'n', render: (_, b) => <><b>{b.name}</b><span className="bl-under">{b.number}</span></> }, { title: 'Deposit date', key: 'd', render: (_, b) => <span className="ss-keep">{formatDate(b.deposit_date)}</span> }, { title: 'Status', key: 's', render: (_, b) => <BatchTag b={b} ok={b.check?.ok} /> },
+        <DataTable<Batch> opens={{ to: (b) => paths.paymentBatch(b.id) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Deposit date']} locale={{ emptyText: <Nothing title={on || q ? 'Nothing found' : tab === 'open' ? 'No open batches' : 'No posted batches'} /> }} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'batch', 'batches') }} columns={[
+          { title: 'Batch', key: 'n', render: (_, b) => <Named name={b.name} number={b.number} /> }, { title: 'What to do', key: 'w', className: 'ls-wide', render: (_, b) => <Cut>{b.status === 'posted' ? '' : b.check?.ok ? 'Post the batch' : b.check?.problems[0] ?? 'Enter the payments'}</Cut> }, { title: 'Deposit date', key: 'd', render: (_, b) => <span className="ss-keep">{formatDate(b.deposit_date)}</span> }, { title: 'Status', key: 's', render: (_, b) => <BatchTag b={b} ok={b.check?.ok} /> },
           { title: tab === 'open' ? 'Entered' : 'Posted', key: 'e', align: 'right', render: (_, b) => <Money value={b.check?.entered ?? b.posted_total ?? 0} /> }, { title: 'Control total', key: 'c', align: 'right', render: (_, b) => <Money value={b.control_total} strong /> },
         ]} />
       )}

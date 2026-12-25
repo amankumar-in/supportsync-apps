@@ -81,13 +81,20 @@ export function completeSets(sets: FilterSet[]): FilterSet[] {
 export const countFilters = (filters: Filter[], sets: FilterSet[]): number => filters.length + sets.reduce((n, s) => n + countFilters(s.filters, s.within ?? []), 0);
 
 /** `within`: filters in brackets, offered where the caller keeps them. */
-export function FilterBuilder({ object, only, filters, match, within, onChange, deep = 0, onRemove, start }: { /** Opened to filter now: the list of fields stands open at once. */ start?: boolean; object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
+export function FilterBuilder({ mustFill, object, only, filters, match, within, onChange, deep = 0, onRemove, start }: { /** The list is acted on and someone tried to go on: a filter without a value says so. */ mustFill?: boolean; /** Opened to filter now: the list of fields stands open at once. */ start?: boolean; object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
   const { object: getObject } = useMeta();
   const def = getObject(object)!;
   const fields = filterableFields(def).filter((f) => !only || only.includes(f.key));
   const byKey = new Map(fields.map((f) => [f.key, f])); const sets = within ?? [];
   const first = fields.find((f) => !f.offFilters) ?? fields[0]!;
   const fresh = (): Filter => ({ field: first.key, op: OPS[opKind(first)]![0]!.value });
+  // What people narrow a list by stands first; every other field follows, in the record's own order.
+  const usual = [def.stageField, 'status', 'stage', 'case_stages', 'care_manager_id', 'assignee_id', 'programs', 'program_id', 'due_date', 'deadline', 'primary_payer', 'payer_id', 'owner_id'];
+  const choices = (all: typeof fields): Array<{ value: string; label: string }> => {
+    const often = usual.flatMap((k, i) => (usual.indexOf(k) === i ? all.filter((f) => f.key === k) : [])).slice(0, 5);
+    const said = (list: typeof fields) => list.map((f) => ({ value: f.key, label: f.label }));
+    return (often.length && all.length > often.length + 3 ? [{ label: 'Often used', options: said(often) }, { label: 'All fields', options: said(all.filter((f) => !often.includes(f))) }] : said(all)) as Array<{ value: string; label: string }>;
+  };
   const update = (index: number, patch: Partial<Filter>) => onChange(filters.map((f, i) => (i === index ? { ...f, ...patch } : f)), match, sets);
   const setSets = (next: FilterSet[]) => onChange(filters, match, next);
 
@@ -101,7 +108,7 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
         </div>
       )}
       {!filters.length && !sets.length && (start
-        ? <Select className="ss-filter-field" autoFocus defaultOpen showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a field" aria-label="Field" options={fields.filter((f) => !f.offFilters).map((f) => ({ value: f.key, label: f.label }))} onChange={(key: string) => onChange([{ field: key, op: OPS[opKind(byKey.get(key)!)]![0]!.value }], match, sets)} />
+        ? <Select className="ss-filter-field" autoFocus defaultOpen showSearch={{ optionFilterProp: 'label' }} placeholder="Choose a field" aria-label="Field" options={choices(fields.filter((f) => !f.offFilters))} onChange={(key: string) => onChange([{ field: key, op: OPS[opKind(byKey.get(key)!)]![0]!.value }], match, sets)} />
         : <Typography.Text type="secondary">No filters</Typography.Text>)}
       {filters.map((filter, index) => {
         const field = byKey.get(filter.field) ?? fields[0]!;
@@ -113,12 +120,13 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
               showSearch={{ optionFilterProp: 'label' }}
               value={field.key}
               onChange={(key) => { const next = byKey.get(key)!; update(index, { field: key, op: OPS[opKind(next)]![0]!.value, value: undefined }); }}
-              options={fields.filter((f) => !f.offFilters || f.key === field.key).map((f) => ({ value: f.key, label: f.label }))}
+              options={choices(fields.filter((f) => !f.offFilters || f.key === field.key))}
               aria-label="Field"
             />
             <Select className="ss-filter-op" value={filter.op} onChange={(op) => update(index, { op, value: undefined })} options={ops} aria-label="Condition" />
             <ValueInput relative={Boolean(within)} groups={groupOf(def)} field={field} filter={filter} onChange={(value) => update(index, { value })} />
             <Button type="text" icon={<Icon name="trash" />} aria-label="Remove filter" onClick={() => onChange(filters.filter((_, i) => i !== index), match, sets)} />
+            {mustFill && !filterIsComplete(filter) && <Typography.Text type="danger" className="ss-filter-missing" role="alert">Enter a value or remove this filter.</Typography.Text>}
           </div>
         );
       })}

@@ -1,10 +1,11 @@
 // Reading the calendar: events in a range with repeating entries expanded on the server,
 // what each viewer may see of them, who is busy when, working hours, and conflict checks.
+import { usesUnitsSql } from '../billing/authorization-units.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { mayNameProgram, programWordSql, RESTRICTED } from '../../platform/program-name.js';
 import { ifMissing } from '../../lib/errors.js';
 import { now } from '../../lib/clock.js';
-import { count } from '../../lib/words.js';
+import { count, shortName } from '../../lib/words.js';
 import { computeUnits, isUnitRule, type UnitRule } from '../billing/units.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
@@ -12,7 +13,7 @@ import type { Ctx } from '../../lib/context.js';
 import { visibleNames } from '../../platform/engine.js';
 import { approvedTags, rowOpened } from '../../platform/sensitive.js';
 import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedulingSettings, type CalendarRow, type Level } from './access.js';
-import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock } from './availability.js';
+import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock, LONG_VISIT_HOURS } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
 import { readableDay } from '../workforce/logic.js';
 import { bookingWarnings } from '../billing/charge-rules.js';
@@ -353,7 +354,7 @@ export async function busyFor(agencyId: string, agencyTz: string, parties: Parti
       staff_ids: [...staff], resource_ids: [...new Set([...(r.room_id ? [r.room_id] : []), ...(r.resource_ids ?? [])])],
       member_ids: [...new Set([...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
       kind: r.kind, buffer_before_min: Number(buffer?.buffer_before ?? 0), buffer_after_min: Number(buffer?.buffer_after ?? 0),
-      guard: { private: r.visibility === 'private' || isDvService(r.group_service), outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0,
+      guard: { restricted: !rowOpened(r), private: r.visibility === 'private' || isDvService(r.group_service), outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0,
         owners: [...new Set([r.organizer_id, r.staff_id, r.created_by, personal.get(r.calendar_id), ...(r.attendees ?? []).map((a) => a.user_id)].filter((x): x is string => Boolean(x)))] },
     };
   });
@@ -435,6 +436,11 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     if (g.outside) other.title = 'Busy (outside calendar)';
     else if (g.private) other.title = 'Busy';
     else if ((g.hasMember || other.member_ids.length) && !(other.member_ids.length && other.member_ids.every((id) => open.has(id)))) other.title = 'Appointment';
+  }
+  // Whoever may open the member reads whose visit is in the way: "Walter G. · Phone check-in".
+  for (const other of others) {
+    const g = other.guard; const member = other.member_ids.length === 1 ? open.get(other.member_ids[0]!) : undefined;
+    if (member && !g?.restricted && !(g?.private && !g.owners.includes(ctx.user.id)) && !other.title.includes(shortName(member).split(' ')[0]!)) other.title = `${shortName(member)} · ${other.title}`;
   }
   const working = await workingFor(agencyId, staffIds, from, to, tz);
   const holidays = (await holidaysBetween(agencyId, localDate(from, tz), localDate(to, tz))).filter((h) => h.closed);
@@ -526,6 +532,9 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     // A room booked twice is refused where the agency says so (a room marked shareable was never checked).
     for (const w of relevant) out.push({ ...w, ...(c.occurrence ? { occurrence: c.occurrence } : {}), ...(w.code === 'room_double_booked' && rules.room_double_booking === 'block' ? { blocking: true } : {}) });
   }
+  const minutes = Math.round((first.end.getTime() - first.start.getTime()) / 60000);
+  if (first.kind === 'appointment' && !first.all_day && minutes > LONG_VISIT_HOURS * 60)
+    out.push({ code: 'long_visit', ask: true, message: `This visit lasts ${count(Math.floor(minutes / 60), 'hour')}${minutes % 60 ? ` ${count(minutes % 60, 'minute')}` : ''}. Check the start and the end.` });
   // A new visit with less notice than its type asks for. Recording one that has already begun is not late booking.
   // A new visit booked further ahead than its type takes bookings for.
   if (first.kind === 'appointment' && !first.id && Number(type?.max_advance_days) > 0 && daysBetween(parseDate(localDate(now(), tz)), parseDate(localDate(first.start, tz))) > Number(type!.max_advance_days))
@@ -602,7 +611,7 @@ async function unitsBooked(agencyId: string, authorizationId: string, auth: Auth
   const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
   const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status))); const byDay = new Map<string, number>(); let booked = 0;
   for (const i of open) { const units = computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units; booked += units; const d = localDate(new Date(i.start), tz); byDay.set(d, (byDay.get(d) ?? 0) + units); }
-  for (const l of await query<{ on: string; units: number }>(`select service_date::text as "on", sum(units)::float as units from o_service_line where agency_id = $1 and authorization_id = $2 and deleted_at is null and coalesce(auth_counted, false) and status <> 'non_billable' group by 1`, [agencyId, authorizationId])) byDay.set(l.on, (byDay.get(l.on) ?? 0) + l.units);
+  for (const l of await query<{ on: string; units: number }>(`select service_date::text as "on", sum(units)::float as units from o_service_line l where agency_id = $1 and authorization_id = $2 and ${usesUnitsSql('l')} group by 1`, [agencyId, authorizationId])) byDay.set(l.on, (byDay.get(l.on) ?? 0) + l.units);
   return { rule, committed: Number(auth.units_used ?? 0) + booked, booked, byDay };
 }
 

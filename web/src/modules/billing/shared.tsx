@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, download } from '../../lib/api';
-import { agencyToday, formatDate, formatMoney, agencyDay, formatNumber } from '../../lib/format';
+import { agencyToday, dueWords, formatMoney, agencyDay, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { Filter, RecordRow, Sort } from '../../lib/types';
 import type { Adjustment } from './types';
@@ -25,7 +25,8 @@ export const percent = (value: number | null | undefined) => (value === null || 
 export const today = () => agencyToday();
 export const shortHash = (hash: string | null | undefined) => (hash ? `${hash.slice(0, 12)}…` : '');
 
-export function Money({ value, strong, muted }: { value: unknown; strong?: boolean; muted?: boolean }) {
+export function Money({ value, strong, muted, blank }: { value: unknown; strong?: boolean; muted?: boolean; /** In a list, nothing stands where there is no money. */ blank?: boolean }) {
+  if (blank && !Number(value)) return null;
   return <span className={`ss-num bl-money${strong ? ' bl-strong' : ''}${muted ? ' bl-muted' : ''}`}>{money(value)}</span>;
 }
 
@@ -73,18 +74,16 @@ export function deadlineInfo(date: string | null | undefined, warnDays = 30): { 
   if (!date) return { text: 'No deadline', tone: 'none', days: null };
   const days = dayjs(String(date).slice(0, 10)).startOf('day').diff(dayjs(agencyToday()).startOf('day'), 'day');
   if (days < 0) return { text: `${count(-days, 'day')} overdue`, tone: 'late', days };
-  if (days === 0) return { text: 'Due today', tone: 'late', days };
+  if (days === 0) return { text: 'Due today', tone: 'warn', days };
   return { text: `${count(days, 'day')} left`, tone: days <= warnDays ? 'warn' : 'ok', days };
 }
+/** A due day in the words every list uses (dueWords): late in red, today and the days close before it in amber. */
 export function DeadlineTag({ date, warnDays, showDate = true }: { date: string | null | undefined; warnDays?: number; showDate?: boolean }) {
   const info = deadlineInfo(date, warnDays);
   if (info.tone === 'none') return <span className="ss-quiet">{info.text}</span>;
-  return (
-    <span className="bl-deadline">
-      {showDate && <span className="ss-keep">{formatDate(date)}</span>}
-      {info.tone === 'ok' ? (!showDate && <span className="ss-quiet">{info.text}</span>) : <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status>}
-    </span>
-  );
+  const { words, look } = dueWords(String(date).slice(0, 10), agencyToday());
+  // One way of saying it, as in every list: late in red, today in amber, any other day plain.
+  return <span className={look ? `ss-keep ss-due ${look}` : 'ss-keep'}>{showDate || look ? words : info.text}</span>;
 }
 /** Beside the title: only when the day is near or past. The day itself stands among the facts. */
 export function DueSoon({ date }: { date: string | null | undefined }) { const info = deadlineInfo(date, 14); return info.tone === 'late' || info.tone === 'warn' ? <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status> : null; }
@@ -93,7 +92,7 @@ export function AgeTag({ since }: { since: string | null | undefined }) {
   if (!since) return null;
   const days = Math.max(0, agencyDay().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));
   const words = days === 0 ? 'Today' : count(days, 'day');
-  return days > 30 ? <Status tone={days > 60 ? 'bad' : 'warn'}>{words}</Status> : <span className="ss-keep">{words}</span>;
+  return <span className={days > 60 ? 'ss-keep ss-due is-late' : days > 30 ? 'ss-keep ss-due is-today' : 'ss-keep'}>{words}</span>;
 }
 
 // ----- Payer reason codes in plain words -----
@@ -140,11 +139,11 @@ export const usePhone = () => useSize() === 'phone';
 
 /** The filters that do not stand in the row, behind one button that says how many are set. */
 export function MoreFilters({ active, children }: { active: number; children: ReactNode }) {
-  return <Popover trigger="click" placement="bottomLeft" content={<div className="bl-more-filters">{children}</div>}><Button icon={<Icon name="filter" />} className={active ? 'ls-on' : undefined}>Filter{active > 0 && <b>{active}</b>}</Button></Popover>;
+  return <Popover trigger="click" placement="bottomLeft" content={<div className="bl-more-filters">{children}</div>}><Button type="text" icon={<Icon name="filter" />} className={active ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{active > 0 && <b>{active}</b>}</Button></Popover>;
 }
-/** On a phone the filters fold behind one button so the list is visible; on larger screens they show in a row. */
+/** The filters fold behind one button so that the list is what is seen. */
 export function FilterFold({ active, children }: { active: number; children: ReactNode }) {
-  return usePhone() ? <MoreFilters active={active}>{children}</MoreFilters> : <>{children}</>;
+  return <MoreFilters active={active}>{children}</MoreFilters>;
 }
 
 // ----- Page frame -----

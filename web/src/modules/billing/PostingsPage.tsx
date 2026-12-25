@@ -1,6 +1,6 @@
 // Posted payments: finds claims by what was posted on them, with totals over the whole search, and shows every ledger entry of a claim with who entered it.
 // Precedent: payment posting search and the payment history print of the benchmark EHR and Tebra. The filters stand in the address, so the print page asks the same question.
-import { Button, Drawer, Input, InputNumber, Select, Skeleton } from 'antd';
+import { Button, Drawer, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -9,13 +9,14 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyToday, formatDate, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Facts, Head, MoreActions, Nothing, Notice, Page, Section } from '../../ui/Page';
 import { act } from '../cards/data';
-import { count, LoadError, money, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel } from './shared';
+import { count, LoadError, money, Money, MoreFilters, NoAccess, paths, PickTag, usePickLabel, usePhone } from './shared';
 import { askedPayer, PayerFilter } from './payerFilter';
 
 interface Found { id: string; number: string; status: string; member_id: string; member: string; payer: string | null; service_from: string; service_to: string | null; sent_on: string | null; charged: number; paid: number; adjusted: number; written_off: number; member_owes: number; balance: number; entries: number }
@@ -47,17 +48,16 @@ export function PostingsPage() {
   const rest = [<PayerFilter key="p" value={p.payer} onChange={(v) => update({ payer: v ?? null })} />, <LookupInput key={`m${p.member}`} object="member" placeholder="Member" value={p.member ?? undefined} onChange={(v) => update({ member: (v as string | null) ?? null })} />, <UserInput key="s" placeholder="Staff" value={p.staff ?? undefined} onChange={(v) => update({ staff: (v as string | null) ?? null })} />, ...(can('site.view') ? [<LookupInput key={`t${p.site}`} object="site" placeholder="Site" value={p.site ?? undefined} onChange={(v) => update({ site: (v as string | null) ?? null })} />] : []), range('serviceFrom', 'serviceTo', 'Date of service', 'Service'), range('sentFrom', 'sentTo', 'Date sent', 'Sent'), one('all', 'Claims with posted payments', [{ value: 'yes', label: 'Also claims with nothing posted' }]), one('owes', 'Who owes', OWES), one('reason', 'Write-off reason', options('write_off_reason')), one('tag', 'Tag', options('claim_tag')), amount('least', 'Balance at least'), amount('most', 'Balance at most')];
   const restOn = [p.payer, p.member, p.staff, p.site, p.serviceFrom, p.sentFrom, p.owes, p.reason, p.tag, p.least, p.most, p.all].filter((x) => x !== null).length; const mainOn = [p.postedFrom, p.type].filter(Boolean).length;
   return (
-    <Page className="ss-list">
-      <Head title="Posted payments" actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />} />
-      <div className="ss-list-toolbar">
-        <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Claim or check number" aria-label="Search posted payments" value={text} onChange={(e) => setText(e.target.value)} />
-        {phone ? <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}{asked && <Button type="text" onClick={() => { setText(''); setParams({}, { replace: true }); setPage(1); }}>Clear</Button>}
-      </div>
+    <Page className="ss-list ls-led">
+      <ListHead title="Posted payments" view={<ViewSwitch value="all" views={[{ key: 'all', name: 'Posted payments' }]} />} actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />}>
+        <ListSearch what="claim or check number" value={text} onChange={setText} />
+        <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters>{asked && <Button type="text" onClick={() => { setText(''); setParams({}, { replace: true }); setPage(1); }}>Clear</Button>}
+      </ListHead>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posted payments" /> : <>
         {t && found > 0 && <div className="bl-totals"><Facts items={totalFacts(t)} /></div>}
-        <DataTable<Found> opens={{ run: setOpen }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Claim', 'Service', 'Paid', 'Balance']} locale={{ emptyText: <Nothing title={asked ? 'Nothing found' : 'Nothing posted yet'} /> }} pagination={{ current: page, pageSize: PAGE, total: found, onChange: setPage, hideOnSinglePage: true, showTotal: (n) => count(n, 'claim') }} columns={[
-          { title: 'Member', key: 'm', render: (_, c) => <b className="ss-keep">{c.member}</b> }, { title: 'Claim', key: 'n', render: (_, c) => <><span className="ss-keep">{c.number}</span><span className="bl-under">{c.payer}</span></> }, { title: 'Service', key: 's', render: (_, c) => <span className="ss-keep">{span(c)}</span> }, { title: 'Status', key: 't', render: (_, c) => <PickTag list="claim_status" value={c.status} /> },
-          { title: 'Charged', key: 'c', align: 'right', render: (_, c) => <Money value={c.charged} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, c) => <Money value={c.paid} strong /> }, { title: 'Adjusted', key: 'a', align: 'right', render: (_, c) => <Money value={c.adjusted} /> }, { title: 'Balance', key: 'b', align: 'right', render: (_, c) => <Money value={c.balance} /> },
+        <DataTable<Found> when={(c) => formatDate(c.service_from)} opens={{ run: setOpen }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Payer', 'Service']} locale={{ emptyText: <Nothing title={asked ? 'Nothing found' : 'Nothing posted yet'} /> }} pagination={{ current: page, pageSize: PAGE, total: found, onChange: setPage, hideOnSinglePage: true, showTotal: (n) => count(n, 'claim') }} columns={[
+          { title: 'Member', key: 'm', render: (_, c) => <Named name={c.member} number={c.number} /> }, { title: 'Payer', key: 'n', className: 'ls-wide', render: (_, c) => <Cut>{c.payer ?? ''}</Cut> }, { title: 'Service', key: 's', render: (_, c) => <span className="ss-keep">{span(c)}</span> }, { title: 'Status', key: 't', render: (_, c) => <><PickTag list="claim_status" value={c.status} />{phone && <> <Money value={c.paid} strong /></>}</> },
+          { title: 'Charged', key: 'c', align: 'right', render: (_, c) => <Money value={c.charged} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, c) => <Money value={c.paid} strong /> }, { title: 'Adjusted', key: 'a', align: 'right', render: (_, c) => <Money value={c.adjusted} blank /> }, { title: 'Balance', key: 'b', align: 'right', render: (_, c) => <Money value={c.balance} blank /> },
         ]} />
       </>}
       {open && <ClaimEntries c={open} onClose={() => setOpen(null)} />}

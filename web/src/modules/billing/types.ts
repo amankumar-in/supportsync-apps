@@ -95,7 +95,7 @@ export interface BillingSettings {
 export interface SettingsResponse { settings: BillingSettings; transports: Transport[]; unitRules: string[] }
 
 export interface HoldRow { reason: string; charges: number; amount: number; oldest_service: string | null; held_since: string | null; oldestDays: number | null }
-export interface Queue { asOf: string; charges: { ready: number; /** Waiting for a person's approval, where the agency asks for one. */ to_approve: number; encounter_only: number; held: number; deadline_risk: number; ready_amount: number; held_amount: number }; claims: Array<{ status: string; count: number; amount: number }>; holds: HoldRow[] }
+export interface Queue { asOf: string; charges: { ready: number; /** Waiting for a person's approval, where the agency asks for one. */ to_approve: number; encounter_only: number; held: number; deadline_risk: number; on_claim: number; billed: number; total: number; ready_amount: number; held_amount: number }; claims: Array<{ status: string; count: number; amount: number }>; holds: HoldRow[] }
 export type AgingKey = '0_30' | '31_60' | '61_90' | '91_120' | 'over_120';
 export type Aging = Record<AgingKey | 'total', number>;
 export interface Dashboard {

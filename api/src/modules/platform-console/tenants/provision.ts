@@ -14,7 +14,7 @@ import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest, notFound, fieldError } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
-import { invalidateAgencySetup } from '../../../platform/engine.js';
+import { invalidateAgencySetup, validNpi } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
 import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
 import { inAgency, operatorWork } from '../../../db/scope.js';
@@ -28,14 +28,16 @@ import { operatorCtx } from '../packs/sections.js';
 import { openCell } from '../readiness/cells.js';
 import { clauseMissing } from '../../security/part2-mode.js';
 import { createLink } from '../readiness/questionnaire.js';
-import { loadAgency, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreements, type TenantKind } from '../tenant-info.js';
+import { loadAgency, NO_AGREEMENTS, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreements, type TenantKind } from '../tenant-info.js';
 import { addDemoStaff, loadDemoRecords, loadDemoVisits } from './demo-data.js';
 import { assignPackage } from './packages.js';
 import { closeRequest, getRequest } from './requests.js';
 import { setLimit } from '../usage.js';
+import { APPEND_ONLY } from '../../../db/shared-tables.js';
+import { AGENCY_COUNTS } from '../../setup/agency-facts.js';
 
-/** What a reset keeps: people, roles and configuration. Every other row of the agency is a fictional record. */
-const KEPT = ['audit_log', 'audit_link', 'audit_check', 'audit_reading', 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'setup_translation', 'setup_request', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
+/** What a reset keeps: people, roles and configuration, and the lists that the database only lets grow (the audit trail, the AI log). Every other row of the agency is a fictional record. */
+const KEPT = [...Object.keys(APPEND_ONLY), 'membership', 'role', 'team', 'invitation', 'custom_field', 'object_override', 'picklist_override', 'setup_change', 'setup_draft', 'setup_translation', 'setup_request', 'approval_process', 'auto_rule', 'auto_rule_version', 'dashboard', 'report', 'report_favorite', 'report_folder', 'report_home', 'report_schedule', 'report_settings', 'report_version', 'saved_view',
   'wf_definition', 'wf_definition_version', 'wf_agency_settings', 'doc_template_version', 'doc_template_next', 'doc_blob', 'lead_form', 'exchange_settings', 'calendar_connection', 'calendar_startup_step', 'code_set_edition', 'ref_icd10', 'msg_rule', 'msg_user_setting', 'counter', 'marketing_brand', 'ob_project', 'client_error',
   'o_program', 'o_payer', 'o_care_plan_set', 'approval_process', 'o_staff_profile', 'o_appointment_type', 'o_calendar', 'o_form_definition', 'o_form_version', 'o_document_template', 'o_message_template', 'o_agency_holiday', 'o_task_template', 'o_task_queue', 'o_care_plan_template', 'o_training_course', 'o_training_requirement', 'o_staff_availability', 'o_service_code', 'o_plan_form', 'o_schedule_resource', 'o_staff_checklist_template'];
 registerDdl(
@@ -58,7 +60,7 @@ registerDdl(
 
 export interface ProvisionInput {
   name: string; slug: string; kind: TenantKind; legalName?: string | null; npi?: string | null; timezone?: string | null; packageKey: string; packageFrom?: string | null; packageTo?: string | null;
-  orderReference?: string | null; baaReference?: string | null; admin?: { name: string; email: string } | null; cells?: Array<{ planId: string; program: string }>;
+  orderReference?: string | null; baaReference?: string | null; baaSignedOn?: string | null; admin?: { name: string; email: string } | null; cells?: Array<{ planId: string; program: string }>;
   endsOn?: string | null; demoRecords?: boolean; onboarding?: boolean; targetOn?: string | null; requestId?: string | null;
   /** A pack of configuration put in before anybody signs in: a template, or the setup of another agency. */
   setupPackId?: string | null; copyOf?: string | null;
@@ -70,7 +72,9 @@ export function provisionProblems(input: ProvisionInput, today: string): string[
   const out: string[] = [];
   if (input.name.trim().length < 2) out.push('Name is required.');
   if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name must be 4 to 60 lowercase letters, numbers, or dashes.');
-  if (input.npi && !/^\d{10}$/.test(input.npi)) out.push('Enter a 10-digit NPI.');
+  // The same check as on the agency profile, so that what is accepted here is accepted there.
+  if (input.npi && !validNpi(input.npi)) out.push('This is not a valid NPI. Check the 10 digits.');
+  if (input.baaSignedOn && input.baaSignedOn > today) out.push('The date the BAA was signed cannot be in the future.');
   const temporary = input.kind === 'demo' || input.kind === 'trial';
   if (temporary && !input.endsOn) out.push('End date is required for a demo or trial.');
   if (input.endsOn && input.endsOn <= today) out.push('The end date must be in the future.');
@@ -93,7 +97,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
   try {
     // Its own data key before anyone can sign in; files folder and audit chain are its own by their names (CONS-016).
     await inAgency(id, () => agencyKey(id));
-    await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
+    await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString(), agreements: { ...NO_AGREEMENTS, baaSignedOn: input.baaSignedOn || null } } : {}) });
     await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null, reason: 'First package' }, operator);
     await ensureStarterAppointmentTypes();
     await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
@@ -299,7 +303,7 @@ async function runListTenants() {
     `select a.id, a.name, a.slug, a.status, a.settings, a.created_at,
        (select count(*)::int from pc_seat s where s.agency_id = a.id and s.released_at is null) as seats, (select max::int from pc_limit l where l.agency_id = a.id and l.meter = 'seats' and l.dim = '') as seat_limit,
        (select coalesce(sum(size), 0) from doc_blob d where d.agency_id = a.id) as bytes, (select count(*)::int from pc_alert x where x.agency_id = a.id and x.state <> 'closed') as alerts,
-       (select count(*)::int from membership m where m.agency_id = a.id and m.status = 'active') as staff, (select count(*)::int from o_member m where m.agency_id = a.id and m.deleted_at is null) as members,
+       ${AGENCY_COUNTS.staff('a.id')} as staff, ${AGENCY_COUNTS.members('a.id')} as members,
        (select max(l.at) from audit_log l where l.agency_id = a.id and l.user_id is not null) as last_seen,
        (select count(*)::int from pc_cell c where c.agency_id = a.id) as cells, (select count(*)::int from pc_cell c where c.agency_id = a.id and c.production = 'on') as live
       from agency a order by lower(a.name)`);
@@ -312,7 +316,7 @@ async function runTenantDetail(agencyId: string) {
   const info = platformInfo(agency);
   const admins = await query(`select m.user_id, u.name, u.email, m.status, r.name as role, coalesce(u.two_factor_enabled, false) as two_factor, (select max(expires_at) from invitation i where i.agency_id = m.agency_id and i.email = u.email and i.accepted_at is null and i.revoked_at is null) as invitation_expires
     from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and 'agency_admin' = any(held_role_keys(m.agency_id, m.user_id)) and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
-  const [counts] = await query<{ staff: number; members: number; claims: number; message_templates: number; document_templates: number }>(`select (select count(*)::int from o_message_template where agency_id = $1 and deleted_at is null) as message_templates, (select count(*)::int from o_document_template where agency_id = $1 and deleted_at is null) as document_templates, (select count(*)::int from membership where agency_id = $1 and status = 'active') as staff, (select count(*)::int from o_member where agency_id = $1 and deleted_at is null) as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
+  const [counts] = await query<{ staff: number; members: number; claims: number; message_templates: number; document_templates: number }>(`select (select count(*)::int from o_message_template where agency_id = $1 and deleted_at is null) as message_templates, (select count(*)::int from o_document_template where agency_id = $1 and deleted_at is null) as document_templates, ${AGENCY_COUNTS.staff('$1')} as staff, ${AGENCY_COUNTS.members('$1')} as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
   const { settings, ...rest } = agency;
   return { agency: rest, info, emailHeld: !(await reachesOutside(agencyId, 'email')), entitlements: settings.entitlements ?? null, admins, counts };
 }

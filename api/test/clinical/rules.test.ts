@@ -282,7 +282,7 @@ describe('may-share check', () => {
   it('not before the form is signed, and not on or after the expiry date', () => {
     expect(share([ab133], 'sud_part2', '2026-12-14').allowed).toBe(false);
     expect(share([ab133], 'sud_part2', '2027-12-14').allowed).toBe(true);
-    expect(share([ab133], 'sud_part2', '2027-12-15')).toMatchObject({ allowed: false, reason: 'The consent expired on 2027-12-15. A new form is needed.' });
+    expect(share([ab133], 'sud_part2', '2027-12-15')).toMatchObject({ allowed: false, reason: 'The consent expired on Dec 15, 2027. A new form is needed.' });
   });
   it('a minor’s consent stops at the 18th birthday', () => {
     const minor: ConsentFacts = { ...ab133, expires_on: consentExpiry({ type: 'ascmi_ab133', signed_on: '2026-12-15', date_of_birth: '2009-06-01' }) };
@@ -292,7 +292,7 @@ describe('may-share check', () => {
   it('after a revocation, every permission is refused from the effective date; the day before is still allowed', () => {
     const revoked: ConsentFacts = { ...ab133, revocation_signed_on: '2027-02-01', revocation_received_on: '2027-02-03' };
     expect(share([revoked], 'sud_part2', '2027-02-02').allowed).toBe(true);
-    expect(share([revoked], 'sud_part2', '2027-02-03')).toMatchObject({ allowed: false, reason: 'The member took back consent. It stopped applying on 2027-02-03.' });
+    expect(share([revoked], 'sud_part2', '2027-02-03')).toMatchObject({ allowed: false, reason: 'The member took back consent. It stopped applying on Feb 3, 2027.' });
   });
   it('a new form takes effect the day it is signed and replaces the earlier answers', () => {
     const older: ConsentFacts = { ...ab133, superseded_on: '2027-03-01' };
@@ -338,7 +338,7 @@ describe('closed-loop referral statuses', () => {
     expect(loopEntryProblems([entry('pending', '2026-12-01')], { status: 'accepted', on: '2026-12-05' }, facts)).toEqual({ problems: [], warnings: [] });
     expect(loopEntryProblems([], { status: 'in_progress', on: '2026-12-05' }, facts).problems).toContain('Choose one of the five referral statuses.');
     expect(loopEntryProblems([], { status: 'accepted', on: '2026-12-21' }, facts).problems).toEqual(['The status date cannot be in the future.']);
-    expect(loopEntryProblems([entry('accepted', '2026-12-10')], { status: 'outreach_initiated', on: '2026-12-09' }, facts).problems).toEqual(['The status date cannot be earlier than the previous entry (2026-12-10).']);
+    expect(loopEntryProblems([entry('accepted', '2026-12-10')], { status: 'outreach_initiated', on: '2026-12-09' }, facts).problems).toEqual(['The status date cannot be earlier than the previous entry (Dec 10, 2026).']);
   });
   it('closing the loop needs a reason from 1 to 6', () => {
     expect(loopEntryProblems([], { status: 'loop_closed', on: '2026-12-10' }, facts).problems).toEqual(['Choose the reason the referral loop closed.']);

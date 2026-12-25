@@ -50,12 +50,15 @@ export function VisitQueuePage() {
   );
 }
 
-function stateOf(v: QueueVisit, now: number): ReactNode {
+/** What happens in the visit itself comes first; else the status of the appointment, in the words of the calendar and the day sheet. */
+function StateOf({ v, now }: { v: QueueVisit; now: number }): ReactNode {
+  const { option } = useMeta(); const at = v.appointment;
   if (v.waiting.length) return <Status tone="warn">{`Waiting ${since(v.waiting.reduce((a, w) => (w.since < a ? w.since : a), v.waiting[0]!.since), now)}`}</Status>;
   if (v.outcome) return <Status tone={v.outcome === 'Completed' ? 'good' : 'none'}>{v.outcome}</Status>;
   if (v.status === 'ended') return <Status tone="warn">Outcome not set</Status>;
   if (v.status === 'open') return <Status tone="info">In progress</Status>;
-  return new Date(v.start).getTime() < now ? <Status tone="bad">Not started</Status> : <Status tone="none">Scheduled</Status>;
+  const words = at.own ?? option('appointment_status', at.status)?.label ?? 'Scheduled'; const late = ['scheduled', 'confirmed', 'checked_in'].includes(at.status) && new Date(v.start).getTime() < now;
+  return <><Status tone={at.status === 'completed' ? 'good' : at.status === 'no_show' ? 'bad' : 'none'}>{words}</Status>{late && <>{' '}<Status tone="bad">Not started</Status></>}</>;
 }
 function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; now: number; pending: boolean; error: unknown; retry: () => void }) {
   const navigate = useNavigate(); const { message } = App.useApp(); const [scope, setScope] = useState<'mine' | 'all'>('mine'); const [opening, setOpening] = useState<string | null>(null);
@@ -72,9 +75,9 @@ function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; n
         { title: 'Time', key: 'time', render: (_, v) => `${formatClock(v.start)} to ${formatClock(v.end)}` },
         { title: 'Type', key: 'type', render: (_, v) => placeWord[v.place] },
         ...(scope === 'all' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, v: QueueVisit) => v.staffName ?? '' }] : []),
-        { title: 'Status', key: 'status', render: (_, v) => stateOf(v, now) },
+        { title: 'Status', key: 'status', render: (_, v) => <StateOf v={v} now={now} /> },
         ...(waits ? [{ title: 'Wait time', key: 'waiting', render: (_: unknown, v: QueueVisit) => v.waiting.map((w) => w.name).join(', ') }] : []),
-        { title: '', key: 'go', align: 'right', render: (_, v) => (v.outcome || v.window === 'expired' ? null : <Button type={v.waiting.length ? 'primary' : 'default'} loading={opening === v.eventRef} onClick={() => void open(v)}>{v.status === 'ended' ? 'Set outcome' : v.status === 'open' ? 'Join visit' : v.window === 'early' ? 'Prepare' : 'Start visit'}</Button>) },
+        { title: '', key: 'go', align: 'right', render: (_, v) => (v.outcome || v.window === 'expired' || (v.status === 'not_started' && ['completed', 'no_show'].includes(v.appointment.status)) ? null : <Button type={v.waiting.length ? 'primary' : 'default'} loading={opening === v.eventRef} onClick={() => void open(v)}>{v.status === 'ended' ? 'Set outcome' : v.status === 'open' ? 'Join visit' : v.window === 'early' ? 'Prepare' : 'Start visit'}</Button>) },
       ]} />
     </>
   );

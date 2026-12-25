@@ -30,8 +30,8 @@ import { act as runAction } from '../../cards/data';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
-import { formWords, languageName, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
-import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
+import { formWords, languageName, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormEvaluation, type FormField, type Lang, type Unanswered } from '../forms-eval';
+import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation, withHiddenAnswers } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
 import { MemberLink, SeverityTag, useAsk } from '../shared';
 import { OpenQuestions } from './OpenQuestions';
@@ -97,7 +97,8 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const member = useRecord('member', r.member_id).data;
   const born = member?.date_of_birth ? String(member.date_of_birth).slice(0, 10) : null;
   const ctx = useMemo(() => ({ member: { age: born ? ageOn(born, agencyToday()) : null, sex_at_birth: member?.sex_at_birth ?? null } }), [born, member]);
-  const evaluation = useFormEvaluation(def, answers, { ctx, lang }) ?? view.evaluation;
+  const local = useFormEvaluation(def, answers, { ctx, lang });
+  const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null), [local, view.evaluation, answers, r.status, r.scores]);
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
   const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.value !== null);
   const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);
@@ -379,7 +380,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         const state = miss ? 'is-miss' : count === u.fields.length ? 'is-done' : '';
         return <li key={u.key}><button type="button" className={state} onClick={() => toUnit(u)}><Icon name={miss ? 'warning' : state ? 'check' : 'clock'} /><span>{u.title}</span><em>{unitWords(u)}</em></button></li>;
       })}</ul></Side>}
-      {scores.length > 0 && !evaluation?.stop && <Side title={practice ? 'Practice result' : scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} words={formWords(def, lang)} large={scores.length === 1} />{practice && <span className="rs-quiet">For practice only</span>}</div>)}</Side>}
+      {scores.length > 0 && !evaluation?.stop && <Side title={practice ? 'Practice result' : scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} words={formWords(def, 'en')} large={scores.length === 1} />{practice && <span className="rs-quiet">For practice only</span>}</div>)}</Side>}
       <Trend memberId={r.member_id} formKey={r.form_key} name={title} />
       {mild.length > 0 && <Side title="Alerts"><ul className="rs-alerts">{mild.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /><span>{a.message}</span>{follow(a) && <small>{follow(a)}</small>}</li>)}</ul></Side>}
       {sud && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={patched} />}
@@ -461,7 +462,7 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
   const updates = answered.filter(({ f }) => targets(f.key).length); const others = answered.filter(({ f }) => !targets(f.key).length);
   // Ticked at the start: what the form itself would have saved. What needs a person to accept it, or would replace a value it should not, is left to the person.
   const accept = chosen ?? updates.filter(({ f }) => targets(f.key).every((t) => t.mode === 'overwrite' || (t.mode === 'if_empty' && !t.has))).map(({ f }) => f.key);
-  const drawn = ({ page, section, f }: (typeof places)[number]) => <FormRenderer def={{ ...def, pages: [{ ...page, title: undefined, sections: [{ ...section, title: undefined, description: undefined, collapsible: false, fields: [f] }] }] }} answers={answers} lang="en" readOnly idPrefix={`vf-${f.key}`} />;
+  const drawn = ({ page, section, f }: (typeof places)[number]) => <FormRenderer def={{ ...def, instructions: undefined, pages: [{ ...page, title: undefined, sections: [{ ...section, title: undefined, description: undefined, collapsible: false, fields: [f] }] }] }} answers={answers} lang="en" readOnly idPrefix={`vf-${f.key}`} />;
   return (
     <Modal open title="Verify member answers" okText="Confirm verified answers" confirmLoading={busy} okButtonProps={{ disabled: member.isLoading }} onCancel={onClose} width={640} wrapClassName="rs-open" destroyOnHidden
       onOk={async () => { setBusy(true); try { onDone(await cPost<ResponseView>(`/responses/${r.id}/verify`, { acceptFields: accept })); void message.success('Answers verified'); } catch (e) { void message.error(errorText(e)); setBusy(false); } }}>

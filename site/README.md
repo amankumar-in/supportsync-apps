@@ -20,6 +20,13 @@ The build stops when a link inside the site leads nowhere. With `--release` it a
 the booking page "demo" of our own app in its place, and `server/demo.mjs` books there. Contact messages and requests then become records in the app too.
 The email always goes out, and when the app does not answer, the visitor gets the request form.
 
+## The learning site
+
+`src/learning` is the page at `/learning/`: help videos, courses, learning paths and each person's progress. It is for signed-in staff, and
+SupportSync administrators change the content on the pages themselves. The pages ask the app's server (`/api/learning`), so the running
+server needs `LOGIN_URL` and the public address of that server in `LEARNING_API` (or `APP_API`), and the app's server needs `PUBLIC_SITE_URL`
+set to this website. Videos are in a private Cloudflare R2 bucket, so releases never touch them.
+
 ## Putting it online
 `Dockerfile`, with this folder as the context. One container on port 8080, `/health` for the health check.
 - Build arguments: the names in `settings.mjs`. None is secret.

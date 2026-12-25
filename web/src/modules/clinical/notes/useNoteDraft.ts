@@ -45,7 +45,7 @@ export function useNoteDraft({ view, tab, on }: { view: NoteView; tab: string; o
     const { patch, parts } = body(); const taken = new Map(parts.map((p) => [p.field, JSON.stringify(p.doc)])); const was = pending.current; pending.current = {}; dirty.current = new Set(); setSaving((s) => ({ ...s, state: 'saving', error: null }));
     const run = (async () => {
       try {
-        const r = await cPatch<{ note: NoteRow; warnings: OverlapWarning[]; billing?: BillingOutlook | null }>(`/notes/${id}/draft`, { patch, parts, version: latest.current.updated_at, keepVersion, tab: live.current.tab });
+        const r = await cPatch<{ note: NoteRow; warnings: OverlapWarning[]; billing?: BillingOutlook | null }>(`/notes/${id}/draft`, { patch, parts, version: latest.current.updated_at, keepVersion, tab: live.current.tab }, { hold: !canKeep() });
         latest.current = r.note; await letGo(true); for (const [f, d] of taken) sent.current.set(f, d);
         for (const [f, d] of docs.current) if (f.startsWith('content.') && !dirty.current.has(f) && plainField(r.note, f) !== plainOf(d)) { const doc = fromPlain(plainField(r.note, f)); docs.current.set(f, doc); sent.current.set(f, JSON.stringify(doc)); theirs.current.add(f); setTyped((now) => ({ ...now, [f]: plainOf(doc) })); setComposed((now) => ({ ...now, [f]: (now[f] ?? 0) + 1 })); } setServer(r.note); setWarnings(r.warnings); if (r.billing !== undefined) setBilling(r.billing); setLocal((now) => Object.fromEntries(Object.entries(now).filter(([k]) => k in pending.current))); setSaving({ state: waiting() ? 'dirty' : 'idle', at: r.note.autosaved_at ?? new Date().toISOString(), error: null }); return true;
       } catch (e) {

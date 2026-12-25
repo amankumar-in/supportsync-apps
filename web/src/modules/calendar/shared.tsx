@@ -48,7 +48,7 @@ export function StatusTag({ status, own }: { status: string | null | undefined; 
   const mine = own ? data?.agency_settings.agency_statuses?.find((s) => s.key === own) : undefined;
   if (mine) return <Tag color={mine.color && mine.color !== 'default' ? mine.color : undefined} className="cal-status-tag">{mine.label}</Tag>;
   const found = option('appointment_status', status);
-  return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} className="cal-status-tag">{found?.label ?? status}</Tag>;
+  return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} className={`cal-status-tag is-${status}`}>{found?.label ?? status}</Tag>;
 }
 
 /** Pick people from the agency. */
@@ -125,17 +125,20 @@ const parseClock = (text: string): number | null => {
 export function TimeSelect({ value, onChange, format, step = 15, from, id, disabled, label, day, tz }: { value: number; onChange: (minutes: number) => void; format: TimeFormat; step?: number; from?: number; id?: string; disabled?: boolean; label: string; day?: Day; tz?: string }) {
   const [text, setText] = useState<string | null>(null);
   const options = useMemo(() => {
-    const out: Array<{ value: string; label: ReactNode }> = [];
+    const out: Array<{ value: string; label: ReactNode; at: number }> = [];
     for (let m = from !== undefined ? from + step : 0; m < (from !== undefined ? from + 1440 : 1440); m += step) {
       // Leave out clock times that do not exist that day (the hour skipped when daylight saving starts).
       if (day && tz) { const d = m >= 1440 ? addDays(day, 1) : day; if (minuteOf(instantAt(d, m % 1440, tz), tz) !== m % 1440) continue; }
       const span = from !== undefined ? m - from : 0;
-      out.push({ value: clock(m, format), label: from !== undefined ? <span>{clock(m, format)} <Typography.Text type="secondary">({span < 60 ? `${span} min` : `${Math.round((span / 60) * 100) / 100} hr`}{m >= 1440 ? ', next day' : ''})</Typography.Text></span> : clock(m, format) });
+      out.push({ value: clock(m, format), at: m, label: from !== undefined ? <span>{clock(m, format)} <Typography.Text type="secondary">({span < 60 ? `${span} min` : `${Math.round((span / 60) * 100) / 100} hr`}{m >= 1440 ? ', next day' : ''})</Typography.Text></span> : clock(m, format) });
     }
     return out;
   }, [format, step, from, day, tz]);
-  const commit = (raw: string) => { const parsed = parseClock(raw); setText(null); if (parsed !== null) onChange(from !== undefined && parsed <= from % 1440 && from < 1440 ? parsed + (parsed < from ? 1440 : 0) : parsed); };
-  return <AutoComplete id={id} disabled={disabled} aria-label={label} className="cal-time-select" value={text ?? clock(value, format)} options={options} onChange={(v) => setText(v)} onSelect={(v) => commit(String(v))} onBlur={() => { if (text !== null) commit(text); }} popupMatchSelectWidth={170} />;
+  // A time chosen from the list carries its day. A typed one stays on the day of the start, so that an earlier time is said to be
+  // wrong and never moves to the next day unseen; only an end that is already past midnight stays there.
+  const commit = (raw: string) => { const parsed = parseClock(raw); setText(null); if (parsed !== null) onChange(from !== undefined && value >= 1440 && parsed <= from ? parsed + 1440 : parsed); };
+  const pick = (m: number) => { setText(null); onChange(m); };
+  return <AutoComplete id={id} disabled={disabled} aria-label={label} className="cal-time-select" value={text ?? clock(value, format)} options={options} onChange={(v) => setText(v)} onSelect={(_, option) => pick((option as { at: number }).at)} onBlur={() => { if (text !== null) commit(text); }} onInputKeyDown={(e) => { if (e.key === 'Enter' && text !== null) commit(text); }} popupMatchSelectWidth={170} />;
 }
 
 export function ZoneSelect({ value, onChange, allowClear, placeholder, id }: { value?: string | null; onChange?: (zone: string | null) => void; allowClear?: boolean; placeholder?: string; id?: string }) {

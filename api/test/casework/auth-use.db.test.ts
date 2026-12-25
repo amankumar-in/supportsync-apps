@@ -47,11 +47,19 @@ describe.skipIf(!url)('authorization use', () => {
     const seen = (await use.authUse(cm, a.id)) as any; expect(seen.flags.map((f: any) => f.on)).toEqual(['2026-12-15']); const [f1, f2] = await flags(p.member);
     await expect(act(cm, 'link_services_to_authorization', { authorization_id: a.id, flag_ids: [f1!.id] })).rejects.toThrow('not covered by this authorization'); expect(await act(cm, 'link_services_to_authorization', { authorization_id: a.id, flag_ids: [f2!.id] })).toEqual({ linked: 1 });
     expect((await flags(p.member))[1]).toMatchObject({ state: 'linked', authorization_id: a.id }); expect(await read('service_line', late.id)).toMatchObject({ authorization_id: a.id, auth_counted: true }); expect((await read('authorization', a.id)).units_used).toBe(1); expect(await reasons(late.id)).not.toContain('authorization');
-    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and member_id = $2 and source_key like 'authflag:%:open'`, [admin.agency.id, p.member]))[0]!.n).toBe(2);
+    // Two services, one missing authorization: one task (billing/blockers.ts).
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and member_id = $2 and source_key like 'blocker:authorization:%'`, [admin.agency.id, p.member]))[0]!.n).toBe(1);
     // The plan's own answer clears the other one. A care manager may not decide that.
     await expect(act(cm, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' })).rejects.toThrow('Your role does not allow this'); await act(sup, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' }); expect(await reasons(early.id)).not.toContain('no_authorization'); expect((await flags(p.member))[0]).toMatchObject({ state: 'cleared' });
     // A service inside the approved period from the start needs no flag.
     const next = await service(p, '2026-12-18'); expect((await flags(p.member)).filter((f) => f.service_line_id === next.id)).toEqual([]); expect(await read('service_line', next.id)).toMatchObject({ authorization_id: a.id });
+  });
+
+  it('links the chosen held charges to the authorization of each member that covers them, as far as its units go', async () => {
+    const one = await person(); const two = await person(); const l1 = await service(one, '2026-12-01'); const l2 = await service(two, '2026-12-02'); const l3 = await service(two, '2026-12-03');
+    const a1 = await authorization(one, { start_date: '2026-11-01', end_date: '2027-04-30', units_authorized: 10 }); const a2 = await authorization(two, { start_date: '2026-11-01', end_date: '2027-04-30', units_authorized: 1 });
+    expect(await act(cm, 'link_charge_authorizations', { charge_ids: [l1.id, l2.id, l3.id] })).toMatchObject({ linked: 2, left: 1, why: expect.stringContaining('no units left') });
+    expect([(await read('service_line', l1.id)).authorization_id, (await read('service_line', l2.id)).authorization_id, (await read('service_line', l3.id)).authorization_id]).toEqual([a1.id, a2.id, null]);
   });
 
   it('shows overlaps, what is left, and warns once when the units run low', async () => {

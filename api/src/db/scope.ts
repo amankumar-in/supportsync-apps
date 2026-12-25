@@ -13,6 +13,7 @@ export const WAYS = {
   controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',
   'audit-log': 'Writing an entry that belongs to no agency, or to another agency than the one at work',
   keys: 'The wrapped keys of all agencies: read when the server starts and every few minutes, made for a new agency, renewed each year (platform/keys.ts)',
+  learning: 'The learning site: content that is the same for everybody, and a person’s own watching, asked for by that person’s ID, after the person was checked',
   jobs: 'Background work that looks for what is due in all agencies',
   'shared-data': 'Background work on what all agencies share, such as new editions of documents. It runs with the account of an agency’s work and names none, so the database shows it no row of any agency and lets it change nothing shared',
   'start-up': 'What the server repairs or adds once when it starts',
@@ -21,7 +22,7 @@ export const WAYS = {
 } as const;
 export type Way = keyof typeof WAYS;
 
-export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
+export interface Scope { agency: string | null; way: Way | null; /** Changing tables, at start-up only. */ owner?: boolean; /** At start-up: whether a statement about the tables can be left out, because it ran before (platform/schema-made.ts). */ leaveOut?: (text: string) => Promise<boolean>; /** Of one request: it may still find out which agency it is for. */ request?: boolean;
   /** Which sensitive tags are open (db/tags.ts): `*`, or "<member or record>:<tag>,<tag>;…". Work of a request starts with none, also what it calls. */ tags?: string;
   /** A SupportSync Operator asks: the database refuses every row of a member (db/isolation.ts), or shows only the members that an agency approved for a support access. */ operator?: true | string[];
   /** Who the request is for, so that a notice can say who did it. */ user?: string;
@@ -112,7 +113,7 @@ export function inAgency<T>(agencyId: string, run: () => T): T {
 /** Work over all agencies, by one of the named ways. Keep what runs inside as small as the reason for it. */
 export const across = <T>(way: Way, run: () => T): T => current.run({ agency: null, way, ...kept() }, run);
 /** Creating and changing tables, with the account that owns them. Used by db/migrate.ts and platform/ddl.ts only; a test refuses other places. */
-export const asOwner = <T>(run: () => T): T => current.run({ agency: null, way: null, owner: true }, run);
+export const asOwner = <T>(run: () => T, leaveOut?: Scope['leaveOut']): T => current.run({ agency: null, way: null, owner: true, leaveOut }, run);
 
 /** A request starts closed: until someone is recognized it reaches no agency at all. `way` is for addresses that have no sign-in. */
 export const requestScope = (way: Way | null): Scope => ({ agency: null, way, request: true, tags: '', trace: { audited: false } });

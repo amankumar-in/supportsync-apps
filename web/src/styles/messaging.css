@@ -90,6 +90,9 @@
 .msg-row-button { flex: 1; min-width: 0; display: grid; gap: 2px; border: 0; background: none; padding: 10px 12px; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .msg-row-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
 .msg-row-who { display: inline-flex; align-items: center; gap: var(--ant-margin-xxs); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.msg-danger { margin-top: var(--ss-4); color: var(--ant-color-error-text); font-size: var(--ss-text-small); font-weight: 600; }
+/* A possible crisis stands at the top of the list, on red. */
+.msg-row-crisis { background: var(--ant-color-error-bg); }
 .msg-row-unread .msg-row-who, .msg-row-unread .msg-row-subject { font-weight: 650; }
 .msg-row-time { color: var(--ant-color-text-tertiary); font-size: 12px; white-space: nowrap; }
 .msg-row-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -251,6 +254,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 
 /* ----- Messages tab on a record ----- */
 .msg-record-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.msg-record-title { margin: 0; margin-inline-end: auto; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
 .msg-record-row:hover { background: var(--ant-color-fill-quaternary); }
 .msg-record-preview { color: var(--ant-color-text-tertiary); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 
@@ -292,6 +296,10 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 @media (max-width: 767px) {
   .msg-conv-head { flex-wrap: nowrap; padding: var(--ss-8) var(--ss-pad); }
   .msg-conv-title { min-width: 0; }
+  /* The head takes as little of the screen as it can: the facts run on beside each other, and a title that only repeats the name is left out. */
+  .msg-conv-who .pg-who { display: contents; }
+  .msg-conv-who { font-size: var(--ss-text-small); }
+  .msg-conv-title .msg-conv-subject.is-default { display: none; }
   .msg-compose-row { flex-wrap: wrap; }
   .msg-compose-row > .ant-radio-group { margin-inline-start: 38px; }
   .msg-compose .msg-compose-field { flex-basis: calc(100% - 38px); }
@@ -369,8 +377,8 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
 .msg-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .msg-address { display: flex; gap: var(--ss-8); }
-.msg-record { display: inline-flex; align-items: flex-start; gap: var(--ss-4); max-width: var(--ss-panel); }
-.msg-record code { overflow-wrap: anywhere; white-space: normal; }
+.msg-dns-record { display: inline-flex; align-items: flex-start; gap: var(--ss-4); max-width: var(--ss-panel); }
+.msg-dns-record code { overflow-wrap: anywhere; white-space: normal; }
 .msg-found { max-width: var(--ss-card); overflow-wrap: anywhere; color: var(--ant-color-text-secondary); }
 .msg-hours { display: grid; gap: var(--ss-8); }
 .msg-hours-day { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; gap: var(--ss-4) var(--ss-12); min-height: 34px; }
@@ -481,3 +489,8 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-no-way-act { display: flex; flex-wrap: wrap; gap: 8px; }
 .msg-why { margin-bottom: var(--ss-8); }
 .msg-why > summary { cursor: pointer; color: var(--ant-color-text-secondary); }
+/* Between the lists there is little room: the sentence keeps the whole width and the buttons stand below it. */
+.msg-conversation > .pg-notice { flex: none; margin: 0; padding: var(--ss-4) var(--ss-16) var(--ss-8); border-radius: 0; }
+.msg-conversation > .pg-notice li { flex-wrap: wrap; }
+.msg-conversation > .pg-notice li > div:first-of-type { flex: 1 1 calc(100% - 28px); }
+.msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; }

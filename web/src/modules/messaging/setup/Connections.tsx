@@ -25,7 +25,7 @@ function Lost({ data, onSaved }: { data: SettingsData; onSaved: () => Promise<un
 function One({ c, data }: { c: Connection; data: SettingsData }) {
   const sms = c.channel === 'sms'; const from = c.from ? (sms && c.from.startsWith('+') ? formatPhone(c.from) : c.from) : 'Not set'; const s = data.settings;
   return (
-    <Section title={sms ? 'Texting' : 'Email'} extra={<Status tone={c.connected ? 'good' : c.mode === 'simulator' ? 'warn' : 'bad'}>{c.connected ? 'Connected' : 'Not connected'}</Status>}>
+    <Section title={sms ? 'Texting' : 'Email'} extra={<Status tone={c.connected ? 'good' : c.mode === 'simulator' ? 'warn' : 'bad'}>{c.connected ? 'Connected' : c.mode === 'simulator' && !c.missing.length ? 'Test only' : 'Not connected'}</Status>}>
       <Facts items={[['Sends from', c.connected ? from : sms ? (data.numbers.length ? data.numbers.map((n) => formatPhone(n.address)).join(', ') : 'Not set') : (s.inboundEmail ?? 'Not set')]]} />
       <Folds><Fold title="Webhook addresses" summary={sms ? 'Incoming texts, delivery reports' : 'Delivery reports, incoming email'}>
         <Facts items={sms ? [['Incoming texts', <Address key="in" text={data.webhooks.smsInbound} />], ['Delivery reports', <Address key="st" text={data.webhooks.smsStatus} />]] : [['Delivery, bounce and complaint reports', <Address key="st" text={data.webhooks.emailReports} />], ['Report check', data.webhooks.emailReportsSigned ? 'On' : 'Off: reports are refused until ZEPTOMAIL_WEBHOOK_KEY is set'], ['Incoming email', <Address key="in" text={data.webhooks.emailInbound} />], ['Incoming email check', data.webhooks.emailSigned ? 'On' : 'Off: incoming email is refused until RESEND_WEBHOOK_SECRET is set']]} />
@@ -33,13 +33,13 @@ function One({ c, data }: { c: Connection; data: SettingsData }) {
     </Section>
   );
 }
-const OUTBOX: Array<[string, string]> = [['delivered', 'Delivered'], ['sent', 'Sent'], ['queued', 'Queued'], ['blocked', 'Blocked'], ['failed', 'Not delivered']];
+const OUTBOX: Array<[string, string]> = [['delivered', 'Delivered'], ['sent', 'Sent'], ['simulated', 'Simulated'], ['queued', 'Queued'], ['blocked', 'Blocked'], ['failed', 'Not delivered']];
 /** One line for the whole page about what is not connected; what is missing for each is folded away. */
 function NotConnected({ data }: { data: SettingsData }) {
-  const off = data.connections.filter((c) => !c.connected);
+  const off = data.connections.filter((c) => !c.connected && c.missing.length); const practice = data.connections.filter((c) => c.mode === 'simulator' && !c.missing.length);
   const stuck = off.some((c) => c.mode !== 'simulator');
   const words = (c: Connection) => (c.channel === 'sms' ? 'Texts' : 'Emails');
-  return <Notice of={[{ tone: stuck ? 'warn' : 'info',
+  return <Notice of={[...practice.map((c) => ({ tone: 'info' as const, title: c.message })), { tone: stuck ? 'warn' : 'info',
     title: off.length ? `${[...off.map((c, i) => (i ? words(c).toLowerCase() : words(c))), 'mailboxes'].join(', ')} and phone lines are not connected` : 'Mailboxes and phone lines are not connected',
     why: off.length ? 'SupportSync sets up the connections. Until then, nothing is sent.' : 'SupportSync sets up the connections.',
     details: <>{off.map((c) => <p key={c.channel}>{words(c)} also need a signed agreement with the provider that covers health information{c.channel === 'sms' ? ', and a number registered for business texting' : ''}. Missing: {c.missing.map((k) => NEEDED[k] ?? k).join(', ')} ({c.missing.join(', ')}).</p>)}<p>Until then nothing arrives automatically. A saved email, a fax PDF, or a voicemail recording can be added by hand.</p></> }]} />;

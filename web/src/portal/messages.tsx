@@ -2,6 +2,7 @@
 // the conversation says when the person who answers is away, and a message that meets a weak signal waits and goes once.
 // Precedent: MyChart messages ("Message Center") and their topics.
 import { announce } from '../lib/announce';
+import { SupportCard } from '../ui/SupportNow';
 import { useTyped } from '../lib/typed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Input, Radio, Tag } from 'antd';
@@ -16,7 +17,7 @@ import { Row } from './todos';
 
 interface Message { id: string; thread_id: string; from_team: boolean; name: string; role: string | null; body: string; at: string; files: Array<{ id: string; name: string; mime: string | null }> }
 interface Thread { id: string; topic: string | null; last_at: string; preview: string; unread: number; saved: boolean; hidden: boolean; replies_off: boolean; locked?: boolean; from: { team: boolean; name: string; role: string | null }; away: { name: string; until: string | null; cover: string | null } | null }
-interface Data { messages: Message[]; threads: Thread[]; topics: string[]; can_write: boolean; response_time_text?: string; language_help?: string | null }
+interface Data { messages: Message[]; threads: Thread[]; topics: string[]; can_write: boolean; /** They wrote something that may mean danger, and staff are on it. */ support?: { line: string | null } | null; response_time_text?: string; language_help?: string | null }
 
 export function MessagesPage({ me }: { me: Me }) {
   const { t, lang } = usePortal();
@@ -32,7 +33,7 @@ export function MessagesPage({ me }: { me: Me }) {
   if (q.isLoading) return <Loading />;
   if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
   const data = q.data;
-  const emergency = <p className="pt-emergency">{t.emergency} <a href="tel:911">911</a>. {t.crisis} <a href="tel:988">988</a>. {t.notWatched}</p>;
+  const emergency = data.support ? <SupportCard inPage lang={lang} support={{ line: data.support.line, told: true }} /> : <p className="pt-emergency">{t.emergency} <a href="tel:911">911</a>. {t.crisis} <a href="tel:988">988</a>. {t.notWatched}</p>;
   const sent = async (id: string | null) => { const fresh = (await q.refetch()).data; const thread = fresh?.messages.find((m) => m.id === id)?.thread_id; setParams(thread ? { t: thread } : {}); };
   const topicName = (topic: string | null) => (topic ? t.msgTopics[topic as keyof typeof t.msgTopics] ?? topic : t.team);
 

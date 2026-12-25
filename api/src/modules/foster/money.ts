@@ -20,15 +20,15 @@ import { openTags } from '../../db/scope.js';
 
 export const STATEMENT = 'foster_statement';
 export type Kind = 'county' | 'family';
-export interface Line { placement_id: string; placement: string; member_id: string; member: string; case_number: string | null; home_id: string; home: string; month: string; from: string; to: string; days: number; unpaid: number; undecided: number; rate_id: string | null; rate: string | null; unit: string | null; rate_amount: number | null; amount: number; problem: string | null; adjustment: boolean }
+export interface Line { placement_id: string; placement: string; member_id: string; member: string; case_number: string | null; home_id: string; home: string; month: string; from: string; to: string; days: number; unpaid: number; undecided: number; rate_id: string | null; rate: string | null; unit: string | null; rate_amount: number | null; amount: number; problem: string | null; adjustment: boolean; note?: string | null }
 const pays = (ctx: Ctx) => { if (!ctx.can('foster.pay')) throw forbidden('Your role cannot manage placement payments.'); };
 const cents = (n: number) => Math.round(n * 100) / 100;
 
-interface Placed { id: string; number: string; member_id: string; member: string; home_id: string; home: string; home_type: string; start_on: string; end_on: string | null; placing_agency_id: string | null; organization: string | null; external_id: string | null; level_of_care: string | null; rate_id: string | null }
+interface Placed { id: string; number: string; member_id: string; member: string; home_id: string; home: string; home_type: string; start_on: string; end_on: string | null; placing_agency_id: string | null; organization: string | null; external_id: string | null; level_of_care: string | null; rate_id: string | null; approved_on: string | null }
 interface Rate extends RateRow { name: string; unit: string; county_amount: number; family_amount: number }
 
 async function facts(ctx: Ctx, from: string, to: string) {
-  const placements = await openTags('billing', () => query<Placed>(`select p.id, p.number, p.member_id, m.number as member, p.home_id, h.name as home, h.home_type, p.start_on::text as start_on, p.end_on::text as end_on, p.placing_agency_id, o.name as organization, p.external_id, p.level_of_care, p.rate_id
+  const placements = await openTags('billing', () => query<Placed>(`select p.id, p.number, p.member_id, m.number as member, p.home_id, h.name as home, h.home_type, p.start_on::text as start_on, p.end_on::text as end_on, p.placing_agency_id, o.name as organization, p.external_id, p.level_of_care, p.rate_id, h.approved_on::text as approved_on
       from o_foster_placement p join o_foster_home h on h.id = p.home_id join o_member m on m.id = p.member_id left join o_organization o on o.id = p.placing_agency_id
      where p.agency_id = $1 and p.deleted_at is null and p.status in ('placed','ended') and p.start_on <= $3::date and (p.end_on is null or p.end_on > $2::date) order by p.start_on, p.number`, [ctx.agency.id, from, to]));
   const absences = await query<{ placement_id: string; from_on: string; to_on: string | null; paid: string }>(`select placement_id, from_on::text as from_on, to_on::text as to_on, paid from o_foster_absence where agency_id = $1 and deleted_at is null and from_on <= $3::date and (to_on is null or to_on >= $2::date)`, [ctx.agency.id, from, to]);
@@ -38,14 +38,18 @@ async function facts(ctx: Ctx, from: string, to: string) {
 /** The lines of one placement in one month. A rate that changes during the month makes a second line. */
 function linesOf(p: Placed, f: Awaited<ReturnType<typeof facts>>, from: string, to: string, kind: Kind): Line[] {
   const base = { placement_id: p.id, placement: p.number, member_id: p.member_id, member: p.member, case_number: p.external_id, home_id: p.home_id, home: p.home, month: from.slice(0, 7), adjustment: false };
-  const first = p.start_on > from ? p.start_on : from; const last = p.end_on && addDays(p.end_on, -1) < to ? addDays(p.end_on, -1) : to;
-  const parts: Array<{ from: string; to: string; rate: Rate | 'several' | null }> = [];
+  // No day before the home was approved is paid, whatever date the placement carries.
+  const since = p.approved_on && p.approved_on > p.start_on ? p.approved_on : p.start_on; const early = since > from ? placementDays({ start_on: p.start_on, end_on: p.end_on && p.end_on < since ? p.end_on : since }, [], from, to).days : 0;
+  const note = early && since !== p.start_on ? `${count(early, 'day')} before the home was approved on ${us(since)} ${early === 1 ? 'is' : 'are'} not paid.` : null;
+  const first = since > from ? since : from; const last = p.end_on && addDays(p.end_on, -1) < to ? addDays(p.end_on, -1) : to;
+  const parts: Array<{ from: string; to: string; rate: Rate | 'several' | 'outside' | null }> = [];
   for (let d = first; d <= last; d = addDays(d, 1)) { const rate = pickRate(f.rates, p, d); const open = parts.at(-1); if (open && open.rate === rate) open.to = d; else parts.push({ from: d, to: d, rate }); }
   const away = f.absences.filter((a) => a.placement_id === p.id);
-  return parts.map((part) => {
-    const n = placementDays(p, away, part.from, part.to); const rate = part.rate === 'several' ? null : part.rate; const amount = rate ? (kind === 'county' ? rate.county_amount : rate.family_amount) : null;
-    const problem = part.rate === 'several' ? 'More than one rate fits. Choose the rate on the placement.' : !rate ? 'No rate is in effect.' : !rate.confirmed_on ? `The rate “${rate.name}” is not confirmed.` : n.undecided ? `Decide whether ${count(n.undecided, 'absence day is', 'absence days are')} paid.` : null;
-    return { ...base, from: part.from, to: part.to, ...n, rate_id: rate?.id ?? null, rate: rate?.name ?? null, unit: rate?.unit ?? null, rate_amount: amount, amount: amount === null ? 0 : amountFor({ unit: rate!.unit, amount }, n.days, daysIn(from, to)), problem };
+  if (!parts.length && note) return [{ ...base, from: first > to ? from : first, to, days: 0, unpaid: early, undecided: 0, rate_id: null, rate: null, unit: null, rate_amount: null, amount: 0, problem: null, note }];
+  return parts.map((part, i) => {
+    const n = placementDays(p, away, part.from, part.to); const rate = typeof part.rate === 'string' ? null : part.rate; const amount = rate ? (kind === 'county' ? rate.county_amount : rate.family_amount) : null;
+    const problem = part.rate === 'several' ? 'More than one rate fits. Choose the rate on the placement.' : part.rate === 'outside' ? `The rate “${f.rates.find((r) => r.id === p.rate_id)?.name}” chosen on the placement is not in effect from ${us(part.from)} to ${us(part.to)}. Change the rate on the placement or its dates.` : !rate ? 'No rate is in effect.' : !rate.confirmed_on ? `The rate “${rate.name}” is not confirmed.` : n.undecided ? `Decide whether ${count(n.undecided, 'absence day is', 'absence days are')} paid.` : null;
+    return { ...base, from: part.from, to: part.to, ...n, rate_id: rate?.id ?? null, rate: rate?.name ?? null, unit: rate?.unit ?? null, rate_amount: amount, amount: amount === null ? 0 : amountFor({ unit: rate!.unit, amount }, n.days, daysIn(from, to)), problem, note: i === 0 ? note : null };
   });
 }
 
@@ -53,7 +57,7 @@ export async function linesFor(ctx: Ctx, kind: Kind, payer: string, month: strin
   const { from, to } = monthOf(month); const mine = (p: Placed) => (kind === 'county' ? p.placing_agency_id : p.home_id) === payer;
   const f = await facts(ctx, from, to); const lines = f.placements.filter(mine).flatMap((p) => linesOf(p, f, from, to, kind));
   // Past months already billed: what they should be now, less every line billed for them.
-  const past = await query<{ id: string; status: string; period_from: string; lines: Line[] }>(`select id, status, period_from::text as period_from, lines from o_foster_statement where agency_id = $1 and deleted_at is null and kind = $2 and "${kind === 'county' ? 'organization_id' : 'home_id'}" = $3 and status in ('approved','sent','paid') and id is distinct from $4 and period_from < $5::date`, [ctx.agency.id, kind, payer, statementId, from]);
+  const past = await query<{ id: string; status: string; period_from: string; lines: Line[] }>(`select id, status, period_from::text as period_from, lines from o_foster_statement where agency_id = $1 and deleted_at is null and kind = $2 and "${kind === 'county' ? 'organization_id' : 'home_id'}" = $3 and status in ('approved','sent','part_paid','paid') and id is distinct from $4 and period_from < $5::date`, [ctx.agency.id, kind, payer, statementId, from]);
   const billed = past.flatMap((s) => s.lines ?? []);
   for (const s of past) {
     if (s.period_from < addMonths(from, -12)) continue;
@@ -90,10 +94,12 @@ async function file(ctx: Ctx, r: RecordRow): Promise<void> {
   const lines = (r.lines as Line[]) ?? []; const payer = await getRecord(ctx, r.kind === 'county' ? 'organization' : 'foster_home', String(r.kind === 'county' ? r.organization_id : r.home_id), { system: true });
   const title = r.kind === 'county' ? 'Placement statement' : 'Resource family payment statement';
   const body = [`# ${title}`, '', `Number: ${r.number}`, `${r.kind === 'county' ? 'To' : 'Payee'}: ${r.kind === 'county' ? payer.name : payer.payee_name || payer.name}`, `Period: ${us(day(r.period_from)!)} to ${us(day(r.period_to)!)}`, '',
-    ...lines.map((l) => `- ${l.adjustment ? `Adjustment for ${l.month}: ` : ''}${l.placement}${r.kind === 'county' && l.case_number ? `, case ${l.case_number}` : ''}, ${us(l.from)} to ${us(l.to)}, ${count(l.days, 'day')}${l.rate_amount === null ? '' : ` at ${usd(l.rate_amount)} per ${l.unit}`}: ${usd(l.amount)}`), '', `Total: ${usd(Number(r.total))}`].join('\n');
+    ...lines.map((l) => `- ${l.adjustment ? `Adjustment for ${l.month}: ` : ''}${l.placement}${r.kind === 'county' && l.case_number ? `, case ${l.case_number}` : ''}, ${us(l.from)} to ${us(l.to)}, ${count(l.days, 'day')}${l.rate_amount === null ? '' : ` at ${usd(l.rate_amount)} per ${l.unit}`}: ${usd(l.amount)}${l.note ? `. ${l.note}` : ''}`), '', `Total: ${usd(Number(r.total))}`].join('\n');
   await createDocumentFromBuffer(ctx, await textToPdf({ title, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }), { name: `${title} ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object: STATEMENT, recordId: r.id }], text: body });
 }
 
+interface Payment { paid_on: string; amount: number; reference: string; note: string | null }
+const left = (r: RecordRow) => cents(Number(r.total) - Number(r.paid_amount ?? 0));
 const past = { max: 0 } as const; const can = (_r: RecordRow, ctx: Ctx) => ctx.can('foster.pay');
 export const statementSteps: FosterStep[] = [
   {
@@ -104,14 +110,25 @@ export const statementSteps: FosterStep[] = [
       if (values.total !== Number(r.total) || values.days !== Number(r.days)) throw badRequest('The records changed after this was prepared. Recalculate it first.');
       const problems = [...new Set(values.lines.filter((l) => l.problem).map((l) => `${l.placement}: ${l.problem}`))]; if (problems.length) throw badRequest(problems.join(' '));
       if (!values.lines.length) throw badRequest('This statement has no lines.');
-      await file(ctx, { ...r, ...values }); return { patch: { status: 'approved', approved_by: ctx.user.id, approved_on: agencyToday(ctx), ...values }, note: usd(values.total) };
+      await file(ctx, { ...r, ...values }); return { patch: { status: 'approved', approved_by: ctx.user.id, approved_on: agencyToday(ctx), ...values, balance: values.total }, note: usd(values.total) };
     },
   },
   { key: 'recalculate', label: 'Recalculate', open: (r, ctx) => r.status === 'draft' && can(r, ctx), run: async (ctx, r) => { const values = totals(await linesFor(ctx, r.kind as Kind, String(r.kind === 'county' ? r.organization_id : r.home_id), day(r.period_from)!, r.id)); return { patch: { ...values, prepared_by: ctx.user.id }, note: usd(values.total) }; } },
   { key: 'sent', label: 'Record as sent', primary: true, open: (r, ctx) => r.status === 'approved' && r.kind === 'county' && can(r, ctx), asks: (_r, ctx) => [{ ...date('sent_on', 'Sent date', { required: true, ...past }), initial: agencyToday(ctx) }, text('how', 'Sent by', { required: true, help: 'For example, the county portal or email.' })], run: async (_ctx, _r, v) => ({ patch: { status: 'sent', sent_on: v.sent_on }, note: v.how as string }) },
   {
-    key: 'paid', label: 'Record payment', primary: true, open: (r, ctx) => can(r, ctx) && (r.status === 'sent' || (r.status === 'approved' && r.kind === 'family')), asks: (r, ctx) => [{ ...date('paid_on', 'Paid date', { required: true, ...past }), initial: agencyToday(ctx) }, { ...moneyField('paid_amount', 'Amount paid', { required: true }), initial: r.total }, text('reference', 'Payment reference', { required: true, help: 'The check or transfer number.' }), area('note', 'Note')],
-    run: async (_ctx, r, v) => { const off = cents(Number(v.paid_amount) - Number(r.total)); if (off && !v.note) throw badRequest('Note is required when the amount paid differs from the total.'); return { patch: { status: 'paid', paid_on: v.paid_on, paid_amount: v.paid_amount, reference: v.reference }, note: [off ? `${usd(Math.abs(off))} ${off < 0 ? 'under' : 'over'} the total` : null, v.note].filter(Boolean).join('. ') || null }; },
+    // Payments add up. The statement is paid only when they reach the total; until then what is left stays open on it.
+    key: 'paid', label: 'Record payment', primary: true, open: (r, ctx) => can(r, ctx) && (r.status === 'sent' || r.status === 'part_paid' || (r.status === 'approved' && r.kind === 'family') || (r.status === 'paid' && left(r) > 0 && Number(r.total) > 0)),
+    asks: (r, ctx) => [{ ...date('paid_on', 'Paid date', { required: true, ...past }), initial: agencyToday(ctx) }, { ...moneyField('paid_amount', 'Amount paid', { required: true }), initial: left(r) }, text('reference', 'Payment reference', { required: true, help: 'The check or transfer number.' }), area('note', 'Note')],
+    run: async (_ctx, r, v) => {
+      const amount = cents(Number(v.paid_amount)); const total = Number(r.total); const open = left(r); const paid = cents(Number(r.paid_amount ?? 0) + amount); const on = String(v.paid_on);
+      if (total > 0 && amount <= 0) throw badRequest('Amount paid must be more than $0.00.');
+      if (total > 0 && amount > open && !v.note) throw badRequest(`Note is required when the payment is more than the ${usd(open)} still to pay.`);
+      if (total <= 0 && amount !== total && !v.note) throw badRequest('Note is required when the amount paid differs from the total.');
+      if (on < day(r.period_from)! && !v.note) throw badRequest(`The paid date is before ${us(day(r.period_from)!)}, the start of the month on this statement. Correct the date, or say in Note why it was paid early.`);
+      const balance = total > 0 ? Math.max(0, cents(total - paid)) : 0; const last = day(r.paid_on);
+      const earlier = (r.payments as Payment[] | null) ?? (r.paid_on ? [{ paid_on: day(r.paid_on)!, amount: Number(r.paid_amount), reference: String(r.reference ?? ''), note: null }] : []);
+      return { patch: { status: balance > 0 ? 'part_paid' : 'paid', paid_on: last && last > on ? last : on, paid_amount: paid, balance, reference: v.reference, payments: [...earlier, { paid_on: on, amount, reference: v.reference as string, note: (v.note as string) || null }] }, note: [`${usd(amount)} paid`, balance > 0 ? `${usd(balance)} still to pay` : total > 0 && paid > total ? `${usd(cents(paid - total))} over the total` : null, v.note].filter(Boolean).join('. ') };
+    },
   },
   { key: 'void', label: 'Void', danger: true, open: (r, ctx) => ['draft', 'approved', 'sent'].includes(String(r.status)) && can(r, ctx), warning: 'A void statement cannot be restored. Prepare the month again to replace it.', asks: () => [text('void_reason', 'Reason', { required: true })], run: async (_ctx, _r, v) => ({ patch: { status: 'void', void_reason: v.void_reason }, note: v.void_reason as string }) },
 ];

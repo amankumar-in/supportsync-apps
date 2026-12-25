@@ -8,6 +8,8 @@ import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { OpeningReason } from '../modules/security/OpeningReason';
+import { MedicationWarningDialog } from '../modules/meds/MedicationWarning';
+import { WhatWasDone } from '../modules/crisis/CrisisMark';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App as AntApp, Button, Dropdown, Input, Spin, Watermark } from 'antd';
@@ -189,7 +191,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
       ...(can('offline.use') || kept.store !== 'off' || kept.toCheck ? [{ key: 'offline', icon: <Icon name="offline" />, label: <Link to="/offline">Offline work</Link> }] : []),
-      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock screen', onClick: () => lockScreen() },
+      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock SupportSync', onClick: () => lockScreen() },
       { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => { const n = kept.waiting.length; if (n) modal.confirm({ title: 'Sign out?', content: `${n === 1 ? '1 entry is' : `${n} entries are`} not sent yet. They stay on this device and are sent after you sign in here again.`, okText: 'Sign out', onOk: signOut }); else void signOut(); } },
     ],
   };
@@ -255,6 +257,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </AppearanceContext.Provider>
       <SigningCheck />
       <OpeningReason />
+      <MedicationWarningDialog />
+      <WhatWasDone />
       <Writing />
       <FixFirst />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}

@@ -13,8 +13,8 @@ export const phoneText = (value: string | null | undefined): string => {
 export const usDay = (iso: string) => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 /** The month of a stored day: January 2026. */
 export const usMonth = (iso: string) => new Date(`${iso.slice(0, 7)}-01T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
-/** The same for every stored day inside a sentence. */
-export const usDays = (text: string) => text.replace(/\b\d{4}-\d{2}-\d{2}\b(?!T)/g, usDay);
+/** The same for every stored day inside a sentence. A time, a number and the name of a file stay as they are. */
+export const usDays = (text: string) => text.replace(/(?<![\w-])\d{4}-\d{2}-\d{2}\b(?!T|-|\.\w)/g, usDay);
 
 const INTERNAL = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-|\([0-9a-f]{8}\)|(?:^|[\s(:“"])[a-z]+(?:_[a-z0-9]+)+(?=$|[\s):.,;”"])/;
 /** Whether a text for people holds an internal id or a stored code ("rate_not_set"). */
@@ -40,3 +40,6 @@ export const An = (noun: string): string => `A${an(noun).slice(1)}`;
 /** The names a setting has in code, as words for a history line: `['idleMinutes', 'require_mfa']` reads “idle minutes, require MFA”. */
 export const settingWords = (keys: string[]): string => keys.map((k) => k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()
   .replace(/\b(ai|mfa|sms|phi|pdf|ehr|id|url|otp|pin)\b/g, (w) => w.toUpperCase())).join(', ');
+
+/** “Walter G.”: a member's name where there is room for little, as on a calendar entry. The same is in web/src/modules/calendar/grid/appearance.ts. */
+export const shortName = (name: string): string => { const [last, first] = name.split(','); const words = (first ? `${first} ${last}` : name).trim().split(/\s+/); return words.length > 1 ? `${words.slice(0, -1).join(' ')} ${words.at(-1)![0]}.` : name; };

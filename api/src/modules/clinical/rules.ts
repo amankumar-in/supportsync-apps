@@ -1,6 +1,7 @@
 // Clinical rules as plain functions, so they can be tested without a database: note signing,
 // locking, late entry and co-signature; consent expiry, revocation and the may-share check;
 // closed-loop referral statuses; care plan comparison; small health calculations.
+import { usDays } from '../../lib/words.js';
 import { OWN_SUD_CONSENT, rules as minorRules, SUD_HOLD_WORDS, underOwnAge, type SudHold } from '../documents/minor-rules.js';
 import { createHash } from 'node:crypto';
 
@@ -70,7 +71,7 @@ export interface ClinicalSettings {
   vitalRanges: unknown[] | null;
   /** The plan has designated the agency in writing to use the DHCS screening tools for real referrals. */
   screeningDesignated: boolean;
-  crisisProtocol: string; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
+  crisisProtocol: string; /** The agency's own crisis line, answered day and night. Null: none. */ crisisPhone: string | null; flagTaskRoles: Record<string, string>; under21AssessmentReminderDays: number | null; assessmentFormDeciderId: string | null; riskFormula: { inputs: Array<{ label: string; kind: 'ed_visits' | 'admissions' | 'flag' | 'answer'; match?: string | null; points: number }>; levels: Array<{ label: string; min: number }> } | null;
   reassessmentMonths: number | null;
   /** Consents and notices the agency collects from every member (besides the ASCMI form). */
   consentChecklist: string[];
@@ -87,7 +88,7 @@ export const defaultClinicalSettings: ClinicalSettings = {
   healthSections: {}, vitalRanges: null, noteFreezeDays: null, templatesNeedApproval: false, requireNoteTimes: true, logNoteTimes: true, skipNoteStartScreen: false, riskTaskLevel: null, cosignStaff: {},
   draftVersionMinutes: 5, carePlanReviewMonths: 6, carePlanReminderDays: [30, 7], reviewers: [], reviewChecklists: {}, traineesOn: null, traineeDisclosure: '',
   carePlanLevels: { need: { label: 'Need', shown: true }, goal: { label: 'Goal', shown: true }, objective: { label: 'Objective', shown: true }, action: { label: 'Action', shown: true } }, carePlanRequiresAssessment: true, consentReminderDays: 30,
-  housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
+  housingConsentRequired: true, transitionFollowUpDays: 7, transitionAckHours: 24, transitionTasks: {}, referralStaleDays: 31, referralFollowUpDays: 14, screeningDesignated: false, reassessmentMonths: null, crisisProtocol: '', crisisPhone: null, flagTaskRoles: {}, under21AssessmentReminderDays: null, assessmentFormDeciderId: null, riskFormula: null,
   consentChecklist: ['privacy_notice', 'services', 'telehealth_video', 'telehealth_audio'], consentRules: [], housingCounties: [],
 };
 
@@ -127,6 +128,7 @@ export const clinicalSettingInfo: Record<keyof ClinicalSettings, { label: string
   referralFollowUpDays: { label: 'Default days until the first follow-up on a referral', confirmed: false, source: 'Agency policy.' },
   screeningDesignated: { label: 'The plan designated the agency in writing to use the DHCS screening tools', confirmed: false, source: 'APL 25-010 requires “designated MCP staff”. Until the designation is recorded, screening runs in practice mode, marked NOT FOR REFERRAL.' },
   crisisProtocol: { label: 'The agency’s crisis protocol, shown when a screening stops for an emergency', confirmed: false, source: 'The agency’s own protocol. DHCS 8765: handle according to existing emergency or crisis protocols.' },
+  crisisPhone: { label: 'The agency’s own crisis line', confirmed: false, source: 'Agency choice. Shown to a member who may be in danger, beside 911 and 988.' },
   flagTaskRoles: { label: 'Role that gets the urgent task for a flagged answer, by tool', confirmed: false, source: 'Agency choice. Without one, the tool’s own assignment is used.' },
   under21AssessmentReminderDays: { label: 'Reminder after the authorization decision for a member under 21 (days)', confirmed: false, source: 'Agency choice. The plan has published no due date; this is never shown as a deadline.' },
   assessmentFormDeciderId: { label: 'Who decides the assessment form when a member turns 21', confirmed: false, source: 'Agency choice. If none is set, the supervisor is asked.' },
@@ -510,14 +512,14 @@ export function mayShare(consents: ConsentFacts[], request: {
     if (!consentInEffect(own, on)) return no(consentStatus(own, on, 0) === 'revoked' ? 'The member took back their own permission.' : 'The member’s permission has ended. A new one is needed.');
     if (own.choices?.SUD_PART2 !== 'Yes') return no('The member answered “No / Does not apply to me” for this kind of information.');
     if (request.purpose && !carePurposes.includes(request.purpose)) return no('Sharing for this purpose needs a signed release of information for this recipient.');
-    return { allowed: true, reason: `The member gave their own permission, signed ${own.signed_on}.`, basis: 'ascmi_permission', consent_id: own.id ?? null, next: null };
+    return { allowed: true, reason: `The member gave their own permission, signed ${usDays(own.signed_on ?? '')}.`, basis: 'ascmi_permission', consent_id: own.id ?? null, next: null };
   }
   if (!ascmi) return no(heldBack ? SUD_HOLD_WORDS[heldBack.sud_hold!] : 'No signed consent (ASCMI form) is on file.', heldBack ? 'privacy_review' : 'offer_consent');
   const status = consentStatus(ascmi, on, 0);
   if (status === 'superseded') return no('The consent on file was replaced. Check the newer form.');
-  if (status === 'revoked') return no(`The member took back consent. It stopped applying on ${revocationEffective(ascmi.revocation_signed_on, ascmi.revocation_received_on)}.`);
-  if (status === 'ended') return no(`The consent ended on ${ascmi.ended_on}${ascmi.ended_reason ? ` (${ascmi.ended_reason})` : ''}. A new form is needed.`);
-  if (status === 'expired') return no(`The consent expired on ${ascmi.expires_on}. A new form is needed.`);
+  if (status === 'revoked') return no(`The member took back consent. It stopped applying on ${usDays(String(revocationEffective(ascmi.revocation_signed_on, ascmi.revocation_received_on)))}.`);
+  if (status === 'ended') return no(`The consent ended on ${usDays(ascmi.ended_on ?? '')}${ascmi.ended_reason ? ` (${ascmi.ended_reason})` : ''}. A new form is needed.`);
+  if (status === 'expired') return no(`The consent expired on ${usDays(ascmi.expires_on ?? '')}. A new form is needed.`);
   const type = ascmi.type as AscmiType;
   const onForm = (ascmiForms[type].permissions as readonly string[]).includes(permission);
   if (!onForm) {
@@ -530,7 +532,7 @@ export function mayShare(consents: ConsentFacts[], request: {
   const answer = ascmi.choices?.[permission];
   if (answer !== 'Yes') return no(answer ? 'The member answered “No / Does not apply to me” for this kind of information.' : 'The form on file has no answer for this kind of information.');
   if (permission === 'SUD_PART2' && ascmi.sud_hold) return no(SUD_HOLD_WORDS[ascmi.sud_hold], 'privacy_review');
-  return { allowed: true, reason: `The member gave permission on the ${ascmiForms[type].number} form signed ${ascmi.signed_on}.`, basis: 'ascmi_permission', consent_id: ascmi.id ?? null, next: null };
+  return { allowed: true, reason: `The member gave permission on the ${ascmiForms[type].number} form signed ${usDays(ascmi.signed_on ?? '')}.`, basis: 'ascmi_permission', consent_id: ascmi.id ?? null, next: null };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -553,7 +555,7 @@ export function loopEntryProblems(history: LoopEntry[], entry: { status: string;
   else {
     if (entry.on > facts.today) problems.push('The status date cannot be in the future.');
     const last = history.at(-1);
-    if (last && entry.on < last.on) problems.push(`The status date cannot be earlier than the previous entry (${last.on}).`);
+    if (last && entry.on < last.on) problems.push(`The status date cannot be earlier than the previous entry (${usDays(last.on)}).`);
   }
   if (history.some((h) => h.status === 'loop_closed')) problems.push('This referral loop is closed. Record a new linked referral for a new need.');
   if (facts.plan_authorized && !facts.authorization_decision_on) problems.push('This service needs the plan’s authorization. Record the plan’s decision before recording a referral status.');

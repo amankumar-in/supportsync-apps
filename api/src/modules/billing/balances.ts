@@ -16,7 +16,7 @@ const filters = {
 };
 async function openBalances(ctx: Ctx, i: { payer_id?: string; payer_category?: string; max_balance?: number; min_age_days?: number; self_pay?: boolean }) {
   const list = await query<Record<string, any>>(
-    `select l.id, l.number, l.member_id, concat_ws(', ', m.last_name, m.first_name) as member_name, l.payer_id, p.name as payer_name, l.claim_id, c.number as claim_number, l.service_date::text as service_date, l.service_code, l.charge::float as charge, l.balance::float as balance, ${WITH_MEMBER} as self_pay, ($2::date - l.service_date) as age_days
+    `select l.id, l.number, l.member_id, concat_ws(', ', m.last_name, m.first_name) as member_name, l.payer_id, p.name as payer_name, l.claim_id, c.number as claim_number, l.service_date::text as service_date, l.service_code, l.status as line_status, c.status as claim_status, l.charge::float as charge, l.balance::float as balance, ${WITH_MEMBER} as self_pay, ($2::date - l.service_date) as age_days
        from o_service_line l join o_member m on m.id = l.member_id left join o_payer p on p.id = l.payer_id left join o_claim c on c.id = l.claim_id
       where l.agency_id = $1 and l.deleted_at is null and (${WITH_PAYER} or ${WITH_MEMBER}) and ($3::uuid is null or l.payer_id = $3) and ($7::text is null or ${ofCategory('l.payer_id', '$7')}) and ($4::float is null or l.balance <= $4) and ($5::int is null or $2::date - l.service_date >= $5) and ($6::boolean is null or ${WITH_MEMBER} = $6)
         and not exists (select 1 from o_billing_transaction t where t.service_line_id = l.id and t.deleted_at is null and t.type = 'write_off' and t.status = 'pending_approval')

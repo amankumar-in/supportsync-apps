@@ -3,8 +3,9 @@
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
 import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
-import { useMemo, useState } from 'react';
+import { Alert, App, Button, Card, Empty, Input, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
+import { useContext, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useSearchParams } from 'react-router';
 import { API_URL } from '../../config';
 import { useMeta } from '../../lib/meta';
@@ -17,6 +18,11 @@ import { StatLine } from '../clinical/shared';
 import { addDays, isDay, longDate, today as todayIn, type Day } from './time';
 import type { CalEvent, Holiday } from './types';
 import { DataTable, type RowOpens } from '../../platform/DataTable';
+import { NameSlot } from '../../ui/Frame';
+import { Face } from '../../ui/Face';
+import { Icon } from '../../ui/Icon';
+import { ListSearch } from '../../ui/ListBar';
+import { Head, MoreActions } from '../../ui/Page';
 
 interface Agenda { time_zone: string; days: Array<{ date: Day; events: CalEvent[]; tasks: CalEvent[]; holidays: Holiday[] }> }
 
@@ -38,6 +44,7 @@ function DaySheet() {
   const [q, setQ] = useState('');
   const site = params.get('site');
   const phone = usePhone();
+  const bar = useContext(NameSlot);
   const now = useNow();
   const host = useCalHost();
   const opens: RowOpens<CalEvent> = { run: (e) => host.showEvent(e) };
@@ -121,33 +128,94 @@ function DaySheet() {
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
 
+  const counters = (
+    <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
+        label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
+        hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
+      }))} />
+  );
+  const closed = day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null;
+  // A phone (after Jobber's schedule): the day is the title in the bar, a week of days to tap, one line with search and Filter, then a row for each visit.
+  if (bar) {
+    const first = addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay()); const week = Array.from({ length: 7 }, (_, i) => addDays(first, i));
+    const narrowed = (site ? 1 : 0) + (params.get('staff') ? 1 : 0) + (filter === 'all' ? 0 : 1);
+    const states = ([['not_arrived', 'Not arrived'], ['waiting', 'Waiting'], ['in_session', 'In session'], ['done', 'Done'], ['cancelled', 'Canceled']] as const);
+    const said = ([['total', 'appointments'], ['not_arrived', 'not arrived'], ['waiting', 'waiting'], ['in_session', 'in session'], ['done', 'done'], ['no_show', 'no-shows'], ['cancelled', 'canceled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
+    const next = date === today ? shown.find((e) => !isCancelled(e) && ['scheduled', 'confirmed'].includes(e.status ?? '') && get(e).primary) : undefined;
+    return (
+      <div className="ss-page ss-list ls-led cal-subpage ds-phone">
+        <Head title="Day sheet" />
+        {createPortal(<>
+          <Popover trigger="click" placement="bottomLeft" arrow={false} content={<div className="ds-jump"><DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} /><Button type="link" disabled={date === today} onClick={() => set({ date: null })}>Today</Button></div>}>
+            <button type="button" className="ls-view" aria-label={`Day: ${longDate(date)}`}><b>{longDate(date).split(', ').slice(0, 2).map((part, i) => (i ? part.replace(/^(\w{3})\w*/, '$1') : part.slice(0, 3))).join(', ')}</b><Icon name="down" size={12} /></button>
+          </Popover>
+          <MoreActions items={[
+            { key: 'refresh', label: 'Refresh', onClick: () => { refresh(); void refetch(); } },
+            cover.data?.can_check ? { key: 'check', label: checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility', disabled: starting || checking, onClick: () => void checkAll() } : null,
+            !checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 ? { key: 'failed', label: <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link> } : null,
+            can('feature.print') ? { key: 'print', label: 'Print', onClick: () => window.print() } : null,
+            can('data.export&calendar_event.export') ? { key: 'download', label: <a href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</a> } : null,
+          ].filter((x): x is NonNullable<typeof x> => Boolean(x))} />
+        </>, bar)}
+        <div className="ds-week" role="group" aria-label="Week">
+          {week.map((d, i) => <button key={d} type="button" aria-pressed={d === date} aria-label={longDate(d)} className={d === date ? 'is-on' : d === today ? 'is-today' : undefined} onClick={() => set({ date: d === today ? null : d })}><small>{'SMTWTFS'[i]}</small><b>{Number(d.slice(8))}</b></button>)}
+        </div>
+        <div className="ss-list-toolbar">
+          <ListSearch what="appointments" value={q} onChange={setQ} />
+          <Popover trigger="click" placement="bottomRight" arrow={false} content={<div className="ds-jump">
+            <Select value={filter} onChange={setFilter} aria-label="Status" options={[{ value: 'all', label: 'Every status' }, ...states.map(([value, label]) => ({ value, label }))]} />
+            {(boot?.sites.length ?? 0) > 1 && <Select value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
+            <Select value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
+              options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All staff' }] : []), ...(boot?.staff ?? []).map((x) => ({ value: x.id, label: x.name }))]} />
+          </div>}>
+            <Button type="text" icon={<Icon name="filter" />} className={narrowed ? 'ls-on' : undefined} aria-label="Filter">{narrowed > 0 && <b>{narrowed}</b>}</Button>
+          </Popover>
+        </div>
+        {closed}
+        <p className="ds-said">{said.map(([key, label]) => `${counts[key]} ${counts[key] === 1 ? label.replace(/s$/, '') : label}`).join(', ')}{filter !== 'all' ? `. Showing: ${states.find(([value]) => value === filter)![1].toLowerCase()}` : ''}</p>
+        {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? <p className="ds-none">{all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}</p> : (
+          <ul className="ds-rows">
+            {shown.map((e) => (
+              <li key={e.instance_id} className={isCancelled(e) ? 'is-quiet' : undefined}>
+                <button type="button" className="ds-row" onClick={() => host.showEvent(e)}>
+                  <span className={late(e) ? 'ds-time calf-late' : 'ds-time'}><EventTime event={e} tz={tz} format={format} start /></span>
+                  {e.member_id && !e.is_group ? <Face name={e._labels?.member_id ?? ''} /> : <span className="ds-kind"><Icon name={e.is_group ? 'members' : 'calendar'} size={20} /></span>}
+                  <span className="ds-who"><b><EventWho event={e} link={false} /></b><span className="ds-state"><StatusTag status={e.status} /></span><small>{e.status === 'checked_in' && e.checked_in_at ? `${waitText(minutesSince(e.checked_in_at, now))} · ` : ''}<EventType event={e} /> {where(e)}{who !== 'me' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</small></span>
+                </button>
+                {e === next && <Button className="ds-next" onClick={get(e).primary!.onClick}>{get(e).primary!.label}</Button>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {reschedule.dialog}
+      </div>
+    );
+  }
   return (
     <CalPage
       title="Day sheet" subtitle={longDate(date)} wide
       extra={<>
-        <Space.Compact>
+        <div className="calf-day"><Space.Compact>
           <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => set({ date: addDays(date, -1) })} />
           <Button onClick={() => set({ date: null })} disabled={date === today}>Today</Button>
           <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
         </Space.Compact>
-        <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
+        <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} /></div>
+        <div className="calf-whose">
         {(boot?.sites.length ?? 0) > 1 && <Select className="calf-staff-select" value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
         <Select
           className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
           options={[{ value: 'me', label: 'My appointments' }, ...(boot?.me.is_scheduler || can('calendar_event.view') ? [{ value: 'all', label: 'All staff' }] : []), ...(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.name }))]}
-        />
-        <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
+        /></div>
+        <div className="calf-do"><Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
         {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility'}</Button>}
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
         {can('feature.print') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
-        {can('data.export&calendar_event.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
+        {can('data.export&calendar_event.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}</div>
       </>}
     >
-      {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}
-      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).map(([key, label, f]) => ({
-        label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
-        hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
-      }))} />
+      {closed}
+      {counters}
       {waitingRoom.length > 0 && date === today && (
         <Card size="small" title={`Waiting room (${waitingRoom.length})`} className="calf-waiting ss-gap-bottom">
           <div className="calf-waiting-list">
