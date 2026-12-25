@@ -128,3 +128,5 @@
 :root .hm-page a.hm-empty { font-size: var(--ant-font-size); line-height: var(--ant-line-height); text-decoration: none; }
 /* On a phone the figures stand as close as the lines of the other lists, and the charts come into view. */
 @media (max-width: 600px) { :root .hm-page .mw-item.hm-figure > button { min-height: var(--ss-touch); padding-block: 0; } .hm-page .hm-figures { margin-top: var(--ss-8); } }
+/* A visit with something to press, on a phone: the name and what it is keep the line, the tag and the button stand under them. */
+@media (max-width: 600px) { .hm-visit .hm-visit-end { grid-column: 3 / -1; justify-content: flex-start; } .hm-visit .hm-visit-end:empty { display: none; } }

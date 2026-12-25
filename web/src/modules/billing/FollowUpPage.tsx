@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, type MenuProps, type TableProps } from 'antd';
 import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -45,7 +45,9 @@ function Worklist() {
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const update = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('type'); for (const [k, v] of Object.entries({ tab, ...changes })) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); setChosen([]); };
   const sortKey = params.get('sort') ?? (tab === 'closed' ? '-resolved_at' : 'deadline'); const down = sortKey.startsWith('-'); const sortField = sortKey.replace(/^-/, ''); const sort: Sort[] = [{ field: sortField, dir: down ? 'desc' : 'asc' }, { field: 'number', dir: 'asc' }];
-  const payers = usePayers(); const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); const filters = [...TAB_FILTERS[tab], ...payers.filter(p.payer), ...toFilters(p)]; const files = useListExport(); const listParams = { q: q || undefined, filters, sort };
+  const payers = usePayers(); const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); // Opened from a figure elsewhere: exactly the items that it counts, with the way to all of them.
+  const location = useLocation(); const linked = (location.state as { list?: { name: string; ids: string[] } } | null)?.list;
+  const filters = [...TAB_FILTERS[tab], ...payers.filter(p.payer), ...toFilters(p), ...(linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : [])]; const files = useListExport(); const listParams = { q: q || undefined, filters, sort };
   const list = useRecords('work_item', { ...listParams, page, pageSize }, !grouped); const amounts = useAggregate('work_item', { q: q || undefined, filters, groupBy: [], sums: ['amount'] }, !grouped); const totals = useAggregate('work_item', { groupBy: ['type', 'status'] }); const rejections = useRejections(p.payer ?? null, q, can('claim.view')); const everyRejection = useRejections(null, '', can('claim.view'));
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view'));
   const views = useQuery({ queryKey: ['views', 'work_item'], queryFn: () => api<{ views: SavedView[] }>('/api/o/work_item/views') }); const saved = (views.data?.views ?? []).filter((v) => ((v.config as { followUp?: ViewState }).followUp?.tab as string | undefined) && TABS.includes((v.config as { followUp: ViewState }).followUp.tab)); const viewing = saved.find((v) => v.id === params.get('view_id'));
@@ -93,7 +95,7 @@ function Worklist() {
   const sum = chosen.reduce((s, r) => s + Number(r.amount ?? 0), 0);
   return (
     <Page className="ss-list ls-led">
-      <ListHead title="Denials and follow-up" about={[viewing?.name, phone && summed ? `${count(total, 'item')} · ${summed}` : null].filter(Boolean).join(' · ') || undefined} view={<ViewSwitch value={tab} onChange={(t) => update({ tab: t, sort: null, view_id: null })} views={[view('open', 'All open'), view('rejection', 'Rejections', true), view('denial', 'Denials', true), view('underpayment', 'Underpayments'), view('no_response', 'No answer'), view('appealed', 'Appealed'), view('closed', 'Closed')]} />} actions={<MoreActions items={menu} />}>
+      <ListHead title="Denials and follow-up" about={[linked && 'As counted on Home', viewing?.name, phone && summed ? `${count(total, 'item')} · ${summed}` : null].filter(Boolean).join(' · ') || undefined} view={<ViewSwitch value={tab} onChange={(t) => update({ tab: t, sort: null, view_id: null })} views={[view('open', 'All open'), view('rejection', 'Rejections', true), view('denial', 'Denials', true), view('underpayment', 'Underpayments'), view('no_response', 'No answer'), view('appealed', 'Appealed'), view('closed', 'Closed')]} />} actions={<MoreActions items={menu} />}>
         <ListSearch what={grouped ? 'claims' : 'follow-up'} value={text} onChange={setText} />
         <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters>
         {p.claim && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => update({ claim: null })}>Claim {rows[0] ? label(rows[0], 'claim_id', '') : ''}</Button>}

@@ -1,6 +1,7 @@
 // What waits for a care manager, clinician or intake coordinator, as one list (research appendix A, CM-S01 and CM-100; requirements TASK-221 to TASK-232).
 // Precedent: Linear's My issues and Things' Today: one list in the order of time (Late, Today, This week, Later), the kind of work as a quiet word and a filter,
 // never a page per kind. A line opens in place with what CM-S01 names (open the person, complete, log a contact, write a note, wait with a reason).
+import { useUndo } from '../lib/undo';
 import { isSafety } from '../modules/tasks/taskUtils';
 import { draftPlace, PROPOSED, useDrafts } from '../modules/ai/Drafts';
 import { Spark } from '../modules/assistant/Panel';
@@ -27,7 +28,7 @@ import { bundle, isBundle } from './work-bundles';
 
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
-  today: string; monthStart: string; weekStart: string; caseload: number; backup: number;
+  today: string; monthStart: string; weekStart: string; caseload: number; backup: number; led_ids: string[]; backup_ids: string[];
   encounters: { members: number; average: number } | null;
   sections: { tasks: Row[]; clocks: Row[]; acknowledge: Row[]; responses: Row[]; noContact: Row[]; consents: Row[]; authorizations: Row[]; proxies: Row[]; missed: Row[]; gaps?: Row[] };
   week: Row[];
@@ -193,7 +194,7 @@ export function MyWork() {
   const gaps = useGaps(); const late = useLate();
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
   const { lines, loading } = useLines(); const unread = useUnread(); const { failed } = unread;
-  const work = useMyWork();
+  const work = useMyWork(); const undo = useUndo();
   // Until the counts are in, a shorter list would read as the whole of it.
   if (work.isPending || loading) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
   if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
@@ -228,7 +229,8 @@ export function MyWork() {
   const refresh = () => void work.refetch();
 
   const complete = async (i: Item) => {
-    try { await api(`/api/o/task/${String(i.row.id)}`, { method: 'PATCH', json: { status: 'done' } }); void message.success('Completed'); setOpenKey(null); refresh(); }
+    const before = String(i.row.status ?? 'open'); const put = (status: string) => api(`/api/o/task/${String(i.row.id)}`, { method: 'PATCH', json: { status } });
+    try { await put('done'); undo('Completed.', () => put(before).then(refresh), 'Open again'); setOpenKey(null); refresh(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not complete.'); }
   };
   const memberOf = (i: Item) => (i.row.member_id ? String(i.row.member_id) : null);

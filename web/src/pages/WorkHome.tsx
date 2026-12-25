@@ -107,8 +107,8 @@ export function WorkHome({ below, beside }: { below?: ReactNode; beside?: ReactN
           {w && (w.caseload > 0 || (w.backup > 0 && !overseer)) && (
             <Panel title="Your members">
               <dl className="hm-facts">
-                {w.caseload > 0 && <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>}
-                {w.backup > 0 && !overseer && <div><dt>As backup</dt><dd>{w.backup}</dd></div>}
+                {w.caseload > 0 && <div><dt>Cases you lead</dt><dd><Link to="/o/episode" state={{ list: { name: 'Cases you lead', ids: w.led_ids } }}>{w.caseload}</Link></dd></div>}
+                {w.backup > 0 && !overseer && <div><dt>As backup</dt><dd><Link to="/o/episode" state={{ list: { name: 'Cases you back up', ids: w.backup_ids } }}>{w.backup}</Link></dd></div>}
                 {w.encounters && <div><dt>Contacts per member this month<small>The state expects 3 on average</small></dt><dd>{w.encounters.average}</dd></div>}
               </dl>
             </Panel>

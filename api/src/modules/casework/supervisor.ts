@@ -74,8 +74,8 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
     one(`select count(*)::int as n from o_review_item t where t.agency_id = $1 and t.deleted_at is null and t.status = 'pending' and (t.reviewer_id = $5 or t.reviewer_id is null)`, ctx.user.id),
     // Billing holds as a count only (CM-101); the list behind it is for people who may see charges.
     one(`select count(*)::int as n from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and ${byCase('l')}`),
-    ask<{ cause: string | null; n: number }>(
-      `select w.root_cause as cause, count(*)::int as n from o_work_item w where w.agency_id = $1 and w.deleted_at is null and w.type = 'rejection' and coalesce(w.status, 'open') not in ('resolved', 'written_off') and (${whole} or exists (select 1 from o_service_line l where l.agency_id = $1 and l.claim_id = w.claim_id and l.deleted_at is null and ${byCase('l')})) group by 1 order by 2 desc, 1`),
+    ask<{ cause: string | null; n: number; ids: string[] }>(
+      `select w.root_cause as cause, count(*)::int as n, array_agg(w.id::text) as ids from o_work_item w where w.agency_id = $1 and w.deleted_at is null and w.type = 'rejection' and coalesce(w.status, 'open') not in ('resolved', 'written_off') and (${whole} or exists (select 1 from o_service_line l where l.agency_id = $1 and l.claim_id = w.claim_id and l.deleted_at is null and ${byCase('l')})) group by 1 order by 2 desc, 1`),
     ask<{ user_id: string; caseload: number; high_acuity: number; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number; clocks_at_risk: number; holds: number }>(
       `select m.user_id, coalesce(c.caseload, 0) as caseload, coalesce(c.enrolled, 0) as enrolled, coalesce(c.contacts, 0) as contacts, coalesce(c.no_contact, 0) as no_contact, coalesce(c.high_acuity, 0) as high_acuity,
               (select count(*)::int from o_task t where t.agency_id = $1 and t.assignee_id = m.user_id and ${lateTaskSql('t', '$4::date')}) as overdue_tasks,
