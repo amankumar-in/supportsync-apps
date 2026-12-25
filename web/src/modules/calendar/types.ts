@@ -50,7 +50,7 @@ export interface CalEvent {
   /** Set on the screen only: an entry that is waiting for the server to answer. */
   _pending?: boolean;
   // Tasks and holidays share the grid.
-  task_id?: string; done?: boolean; priority?: string | null; holiday_id?: string; closed?: boolean;
+  task_id?: string; done?: boolean; workflow_step?: boolean; priority?: string | null; holiday_id?: string; closed?: boolean;
   [custom: string]: unknown;
 }
 
