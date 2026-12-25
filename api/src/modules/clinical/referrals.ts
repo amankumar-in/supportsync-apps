@@ -34,7 +34,7 @@ const stepFor = (list: PicklistOption[], usual: string, like: (o: PicklistOption
 
 async function followUpTask(ctx: Ctx, referral: Row, due: string) {
   return createTask(ctx, {
-    subject: `Follow up on referral ${referral.number}: has the member been connected?`, due_date: due, assignee_id: (referral.follow_up_owner_id as string | null) ?? ctx.user.id,
+    subject: 'Follow up on the referral: has the member been connected?', lines: [['Referral', String(referral.number)]], due_date: due, assignee_id: (referral.follow_up_owner_id as string | null) ?? ctx.user.id,
     member_id: String(referral.member_id), episode_id: referral.episode_id as string | null, type: 'follow_up', source: 'Referral out', source_key: `referral_out:${referral.id}:follow_up`,
   });
 }

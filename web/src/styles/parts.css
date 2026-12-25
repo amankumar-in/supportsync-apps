@@ -152,7 +152,8 @@
 .pg-notice-do { display: flex; flex: none; flex-wrap: wrap; gap: var(--ss-8); }
 .pg-notice-more { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-touch); margin-inline-start: 28px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
 .pg-notice-details { margin: 0 0 var(--ss-4) 28px; overflow-wrap: anywhere; font-size: var(--ss-text-small); }
-@media (max-width: 600px) { .pg-notice li { flex-wrap: wrap; } .pg-notice-do { width: 100%; padding-inline-start: 28px; } }
+/* On a phone what a line offers stands under its words, on their left edge. */
+@media (max-width: 600px) { .pg-notice li { display: grid; grid-template-columns: auto minmax(0, 1fr); } .pg-notice-do { grid-column: 2; justify-content: flex-start; } }
 /* One of a few */
 .pg-choose.is-noted { display: grid; gap: var(--ss-8); }
 .pg-choose.is-noted .ant-radio-wrapper { align-items: flex-start; }
@@ -383,7 +384,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice li { align-items: flex-start; }
   .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
   .pg-notice li > div:first-of-type { flex: 1 1 0; }
-  .pg-notice li > .pg-notice-do { flex: 1 1 100%; margin: var(--ss-4) 0 var(--ss-8) calc(var(--ss-16) + var(--ss-8)); }
+  .pg-notice li > .pg-notice-do { margin: var(--ss-4) 0 var(--ss-8); }
   /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
   .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
@@ -442,3 +443,9 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > span { flex: none; white-space: nowrap; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
 .ss-record.pg-open > .rc-notices .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+
+/* A tab that does not fit is not shown cut: it stands under "…" (ui/whole-tabs.ts). */
+.rc-tabs .ant-tabs-tab.is-cut { visibility: hidden; }
+
+/* A next step that is late says so in the late color, like the rows under it. */
+.pg-lead-words .is-late { color: var(--ss-bad); font-weight: 600; }

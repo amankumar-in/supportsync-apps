@@ -36,6 +36,7 @@ import { Drop } from '../ui/Drop';
 import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page, TitleMark } from '../ui/Page';
+import { Fits } from '../ui/ListBar';
 import { ActsSlot, NameSlot } from '../ui/Frame';
 import { createPortal } from 'react-dom';
 
@@ -402,7 +403,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   /* The views of a list (Attio's and Linear's view switcher): one control that names the view and its count. A page has one row of tabs, and that is its place's. */
   const view = urlState && !never ? (
     <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [activeView.id], onClick: ({ key }) => { setAsked([]); setViewId(key); setPage(1); }, items: allViews.map((v, i) => ({ key: v.id, label: <span className="ls-view-line"><span>{v.name}</span>{counts[i]?.data !== undefined && <small>{formatNumber(counts[i].data)}</small>}</span> })) }}>
-          <button type="button" className="ls-view" aria-label={`View: ${activeView.name}`}><b>{activeView.name}</b>{counts[allViews.findIndex((v) => v.id === activeView.id)]?.data !== undefined && <small>{formatNumber(counts[allViews.findIndex((v) => v.id === activeView.id)]!.data)}</small>}<Icon name="down" size={12} /></button>
+          <button type="button" className="ls-view" aria-label={`View: ${activeView.name}`}><Fits>{activeView.name}</Fits>{counts[allViews.findIndex((v) => v.id === activeView.id)]?.data !== undefined && <small>{formatNumber(counts[allViews.findIndex((v) => v.id === activeView.id)]!.data)}</small>}<Icon name="down" size={12} /></button>
         </Dropdown>
   ) : null;
   const toolbar = none ? null : (
