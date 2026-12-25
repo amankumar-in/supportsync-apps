@@ -1007,7 +1007,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* A head with nothing to show on this width takes no row. */
 .ls-led > .ss-list-toolbar:not(:has(> :not(.ls-sort-slot, .ss-toolbar-spacer))) { display: none; }
 /* Every list stands in one thin frame on a wide screen. */
-@media (min-width: 768px) { .ss-list.ls-led .ant-table-wrapper:not(.ant-table-wrapper .ant-table-wrapper) { margin-inline: calc(var(--ss-4) * -1 - 1px); padding: var(--ss-4); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); } }
+@media (min-width: 768px) { .ss-list.ls-led .ant-table-wrapper:not(.ant-table-wrapper .ant-table-wrapper) { width: auto; max-width: none; margin-inline: calc(var(--ss-4) * -1 - 1px); padding: var(--ss-4); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); } }
 .ls-choices > .ant-tabs-nav { margin: 0; }
 .ls-choices small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
 .ls-choices small + small { margin-inline-start: var(--ss-4); }
