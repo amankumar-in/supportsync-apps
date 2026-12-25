@@ -300,6 +300,6 @@ export async function closeWithCase(ctx: Ctx, referralId: string, endDate: strin
   const before = live(await entriesOf(ctx.agency.id, referralId)); const decision = await decisionOn(ctx, r); const at = later(endDate, before.at(-1)?.on_date, decision.on, startOf(ctx, r));
   if (closure === '7' || before.at(-1)?.status === 'loop_closed') return; const { problems } = check(ctx, r, before, { status: 'loop_closed', on: at, closure_reason: closure }, decision);
   // Without the plan's decision no status may be reported yet. The case still closes, and someone is asked to finish the referral.
-  if (problems.length) { await createTask(ctx, { subject: `Close the loop on referral ${String(r.number)}: ${problems[0]}`, assignee_id: (r.owner_id as string | null) ?? ctx.user.id, due_date: todayOf(ctx), member_id: r.member_id as string, source: 'Referrals', source_key: `referral:${referralId}:loop` }); return; }
+  if (problems.length) { await createTask(ctx, { subject: `Close the loop on the referral: ${problems[0]}`, lines: [['Referral', String(r.number)]], assignee_id: (r.owner_id as string | null) ?? ctx.user.id, due_date: todayOf(ctx), member_id: r.member_id as string, source: 'Referrals', source_key: `referral:${referralId}:loop` }); return; }
   await write(ctx, referralId, { status: 'loop_closed', on: at, closure_reason: closure, note: 'The case closed' });
 }

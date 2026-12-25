@@ -164,7 +164,7 @@ defineAction({
     else if (i.outcome === 'not_billable') { mustBeOpen(target); await setNonBillable(ctx, String(target.id), i.reason); }
     else {
       const note = await find(ctx, 'note', target.note_id); if (!note) throw badRequest('This charge has no note. Correct its times on the charge.');
-      await createTask(ctx, { subject: `Correct the time on note ${String(note.number)}`, description: i.reason, assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
+      await createTask(ctx, { subject: 'Correct the time on the note', lines: [['Note', String(note.number)], i.reason], assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
     }
     await logBilling(ctx, `Overlapping services reviewed: ${group.map((l) => l.number).join(', ')}. ${i.outcome === 'all_valid' ? 'All valid' : i.outcome === 'not_billable' ? `${target.number} is not billable` : `Time of ${target.number} to correct`}. ${i.reason}`, 'service_line', String(line.id));
     for (const l of group) if (l.id !== target.id || i.outcome !== 'not_billable') await recheckLine(ctx, String(l.id));

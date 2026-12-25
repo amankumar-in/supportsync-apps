@@ -95,5 +95,5 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   const memberId = String(record.member_id);
   const open = await leftLines(ctx, memberId); if (!open.any) return;
   const lead = (record.care_manager_id as string | null) ?? ctx.user.id;
-  await createTask(ctx, { subject: `Close what is still open on case ${String(record.number)}`, assignee_id: (record.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: record.id, source: 'Case', source_key: `episode:${record.id}:left`, lines: open.lines });
+  await createTask(ctx, { subject: 'Close what is still open on the case', assignee_id: (record.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: record.id, source: 'Case', source_key: `episode:${record.id}:left`, lines: [['Case', String(record.number)], ...(open.lines ?? [])] });
 });

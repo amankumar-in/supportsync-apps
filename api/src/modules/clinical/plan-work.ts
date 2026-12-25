@@ -176,7 +176,7 @@ defineAction({
     const plan = await getRecord(ctx, 'care_plan', i.care_plan_id); if (['superseded', 'closed'].includes(String(plan.status))) throw badRequest('This version of the plan is no longer current.'); if (i.goal_id) { const g = await getRecord(ctx, 'care_plan_goal', i.goal_id); if (g.care_plan_id !== plan.id) throw fieldError('goal_id', 'Choose a goal of this plan.'); }
     const f = await createRecord(ctx, 'flex_fund', { member_id: plan.member_id, episode_id: plan.episode_id, care_plan_id: plan.id, goal_id: i.goal_id ?? null, category: i.category, amount: i.amount, vendor: i.vendor, purpose: i.purpose || null });
     const { supervisorOf } = await import('./common.js'); const approver = await supervisorOf(ctx, ctx.user.id, String(plan.episode_id));
-    await createTask(ctx, { subject: `Approve or decline flexible funds ${String(f.number)}`, assignee_id: approver, member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', source: 'Care plan', source_key: `flex_fund:${f.id}:decide` }); return { id: f.id, number: f.number };
+    await createTask(ctx, { subject: 'Approve or decline the flexible funds request', lines: [['Request', String(f.number)]], assignee_id: approver, member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', source: 'Care plan', source_key: `flex_fund:${f.id}:decide` }); return { id: f.id, number: f.number };
   },
 });
 defineAction({

@@ -364,7 +364,7 @@ export async function returnNote(ctx: Ctx, id: string, comment: string) {
   if (comment.trim().length < 3) throw badRequest('Enter what needs to change.');
   const saved = await sysUpdate(ctx, 'note', id, { status: 'draft', signed_at: null, signed_by: null, signer_name: null, signature_credentials: null, content_hash: null, returned_at: now().toISOString(), return_comment: comment.trim() }, 'Returned for changes');
   await closeReview(ctx, 'note', id, 'cosign', 'returned', comment);
-  await createTask(ctx, { subject: `Note returned for changes: ${note.number}`, description: comment.trim(), assignee_id: String(note.author_id), member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'review', priority: 'high', source: 'Co-signature', source_key: `note_return:${id}` });
+  await createTask(ctx, { subject: 'Note returned for changes', lines: [['Note', String(note.number)], comment.trim()], assignee_id: String(note.author_id), member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'review', priority: 'high', source: 'Co-signature', source_key: `note_return:${id}` });
   return { note: saved };
 }
 

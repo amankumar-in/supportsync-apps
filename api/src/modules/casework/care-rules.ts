@@ -74,13 +74,13 @@ export async function outreachGaps(q: Q, agencyId: string, episode: Record<strin
 export async function askForFacts(ctx: Ctx, episode: RecordRow): Promise<void> {
   const key = `episode:${episode.id}:facts`; const open = await unknownFacts(query, ctx.agency.id, episode); if (!open.length) return closeTask(ctx, key);
   const [who] = await holdersOf(ctx.agency.id, 'intake_coordinator'); const ask = open.map((f) => f.ask).join(' and ');
-  await createTask(ctx, { subject: `Add the ${ask} for case ${String(episode.number)}`, assignee_id: who?.user_id ?? (episode.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: episode.member_id as string, episode_id: episode.id, source: 'Case', source_key: key });
+  await createTask(ctx, { subject: `Add the ${ask} for the case`, lines: [['Case', String(episode.number)]], assignee_id: who?.user_id ?? (episode.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: episode.member_id as string, episode_id: episode.id, source: 'Case', source_key: key });
 }
 
 /** The coverage answer is missing: one task for the person who does intake. The case shows the hold; notes, tasks and outreach go on. */
 export async function askForCoverage(ctx: Ctx, episode: RecordRow): Promise<void> {
   const [who] = await holdersOf(ctx.agency.id, 'intake_coordinator');
-  await createTask(ctx, { subject: `Check coverage for case ${String(episode.number)}`, assignee_id: who?.user_id ?? (episode.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: episode.member_id as string, episode_id: episode.id, source: 'Case', source_key: `episode:${episode.id}:coverage` });
+  await createTask(ctx, { subject: 'Check coverage for the case', lines: [['Case', String(episode.number)]], assignee_id: who?.user_id ?? (episode.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: episode.member_id as string, episode_id: episode.id, source: 'Case', source_key: `episode:${episode.id}:coverage` });
 }
 export const coverageAnswered = (ctx: Ctx, episodeId: string) => closeTask(ctx, `episode:${episodeId}:coverage`);
 
@@ -102,7 +102,7 @@ export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<numbe
   for (const { id } of open) {
     const e = await getRecord(ctx, 'episode', id, { system: true }); if (e.stage !== 'closing') await updateRecord(ctx, 'episode', id, { stage: 'closing', closure_reason: codeFor((await rulesFor(query, ctx.agency.id, e.program_id)).type, 'deceased') }, { system: true, reason: 'The member died' });
     await (await import('./closing.js')).startDecided(ctx, id, { from: 'The member died', why: 'The member died.', means: 'deceased' }); const lead = (e.care_manager_id as string | null) ?? ctx.user.id;
-    await createTask(ctx, { subject: `Finish closing case ${String(e.number)}`, assignee_id: (e.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: id, source: 'Case', source_key: `episode:${id}:death`, lines: left.lines });
+    await createTask(ctx, { subject: 'Finish closing the case', assignee_id: (e.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: id, source: 'Case', source_key: `episode:${id}:death`, lines: [['Case', String(e.number)], ...(left.lines ?? [])] });
     left = { any: false, lines: [] };
   }
   if (left.any) {

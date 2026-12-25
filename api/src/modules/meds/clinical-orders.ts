@@ -37,7 +37,7 @@ const WAITING = ['ordered', 'collected', 'in_process', 'partial']; const RESULTS
 /** People who work orders forward. Entering and following an order is staff work; signing and reviewing is a prescriber's. */
 export const worksOrders = (ctx: Ctx) => ctx.can('clinical_order.edit');
 export const reviews = (ctx: Ctx) => ctx.can('orders.sign');
-const task = (ctx: Ctx, r: RecordRow, step: string, subject: string, who: unknown, due: string | null, priority = 'normal') => (who ? createTask(ctx, { subject: `${subject} ${r.number}`, member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, assignee_id: String(who), due_date: due, priority, source: 'Orders', source_key: `${ORDER}:${r.id}:${step}` }) : null);
+const task = (ctx: Ctx, r: RecordRow, step: string, subject: string, who: unknown, due: string | null, priority = 'normal') => (who ? createTask(ctx, { subject: subject, lines: [['Order', String(r.number)]], member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, assignee_id: String(who), due_date: due, priority, source: 'Orders', source_key: `${ORDER}:${r.id}:${step}` }) : null);
 
 export async function createOrder(ctx: Ctx, input: OrderInput): Promise<RecordRow> {
   if (!ctx.can('clinical_order.create')) throw forbidden('Your role does not allow you to enter orders.');
@@ -57,7 +57,7 @@ export async function createOrder(ctx: Ctx, input: OrderInput): Promise<RecordRo
   const days = catalog.map((c) => Number(c.due_days ?? 0)).filter((n) => n > 0); const due = input.due_on ?? addDays(input.ordered_on, days.length ? Math.max(...days) : s.overdue_days);
   const name = input.ordered_by ? (await query<{ name: string }>(`select name from "user" where id = $1`, [input.ordered_by]))[0]!.name : input.ordering_name!.trim();
   const made = await sysCreate(ctx, ORDER, { ...rest, fasting: input.fasting || catalog.some((c) => c.fasting === true), summary: input.items.map((i) => i.name).join(', ').slice(0, 480), diagnoses, ordering_name: name, due_on: due, status: input.ordered_by ? 'unsigned' : 'ordered', next_on: input.repeat_every ? nextOrderDate(input.ordered_on, input.repeat_every, input.repeat_unit!) : null, steps: [], sensitive: input.sensitive === true || member.is_minor_consent === true });
-  if (made.status === 'unsigned' && made.ordered_by !== ctx.user.id) { await task(ctx, made, 'sign', 'Sign order', made.ordered_by, today, input.priority === 'routine' ? 'high' : 'urgent'); await notify(ctx, String(made.ordered_by), 'An order needs your signature', 'Open it to read and sign.', orderPath(made.id)); }
+  if (made.status === 'unsigned' && made.ordered_by !== ctx.user.id) { await task(ctx, made, 'sign', 'Sign the order', made.ordered_by, today, input.priority === 'routine' ? 'high' : 'urgent'); await notify(ctx, String(made.ordered_by), 'An order needs your signature', 'Open it to read and sign.', orderPath(made.id)); }
   return made;
 }
 
@@ -69,7 +69,7 @@ export const orderSteps: OrderStep[] = [
     key: 'sign', label: 'Sign order', primary: true, open: (r, ctx) => r.status === 'unsigned' && r.ordered_by === ctx.user.id && ctx.can('orders.sign'),
     run: async (ctx, r) => {
       const gate = await credentialGate(ctx.agency.id, ctx.user.id, 'sign'); if (!gate.allowed) throw badRequest(gate.message ?? 'Your license on file does not allow you to sign.');
-      await closeTask(ctx, `${ORDER}:${r.id}:sign`); await task(ctx, r, 'send', r.collect_here ? 'Collect the specimen for' : 'Send order', r.responsible_id, day(r.ordered_on), r.priority === 'routine' ? 'normal' : 'high');
+      await closeTask(ctx, `${ORDER}:${r.id}:sign`); await task(ctx, r, 'send', r.collect_here ? 'Collect the specimen for the order' : 'Send the order', r.responsible_id, day(r.ordered_on), r.priority === 'routine' ? 'normal' : 'high');
       return { patch: { status: 'ordered', signed_by: ctx.user.id, signed_at: now().toISOString() } };
     },
   },
@@ -152,7 +152,7 @@ export async function enterResults(ctx: Ctx, id: string, input: ResultInput, fro
   if (shown) await tellResultReady(ctx, String(r.member_id), id);
   const critical = input.lines.some((l) => l.flag === 'critical'); const abnormal = critical || input.lines.some((l) => ['high', 'low', 'abnormal'].includes(l.flag)); const who = reviewerOf(r, s) ?? String(r.responsible_id);
   await closeTask(ctx, `${ORDER}:${id}:overdue`); await closeTask(ctx, `${ORDER}:${id}:send`); await closeTask(ctx, `${ORDER}:${id}:review`);
-  const subject = reviewerOf(r, s) ? 'Review the result of' : `Send the result to the ordering provider and record the review of`;
+  const subject = reviewerOf(r, s) ? 'Review the result of the order' : 'Send the result to the ordering provider and record the review';
   if (input.status !== 'partial' || critical) await task(ctx, r, 'review', subject, who, critical ? today : addDays(today, abnormal ? 1 : 3), critical ? 'urgent' : abnormal ? 'high' : 'normal');
   if (critical) for (const p of new Set([who, String(r.responsible_id)])) await notify(ctx, p, 'A result needs review now', 'Open it to see what is needed.', orderPath(id));
   return log(ctx, id, 'results', `${input.status === 'partial' ? 'Partial result' : input.status === 'corrected' ? 'Corrected result' : 'Result'} ${from ? 'received electronically' : 'entered'}`, null, { status: input.status, completed_on: null });
@@ -186,7 +186,7 @@ export async function repeatOrder(ctx: Ctx, r: RecordRow): Promise<void> {
   const next = nextOrderDate(on, Number(r.repeat_every), String(r.repeat_unit)); await sysUpdate(ctx, ORDER, r.id, { next_on: r.repeat_until && next > day(r.repeat_until)! ? null : next });
   const keep = ['member_id', 'episode_id', 'type', 'priority', 'items', 'summary', 'diagnoses', 'reason', 'fasting', 'instructions', 'answers', 'organization_id', 'performer_name', 'ordered_by', 'ordering_name', 'responsible_id', 'collect_here', 'signed_by', 'monitoring_id', 'sensitive'];
   const made = await sysCreate(ctx, ORDER, { ...Object.fromEntries(keep.map((k) => [k, r[k] ?? null])), signed_at: r.signed_at ? iso(r.signed_at) : null, ordered_on: on, due_on: addDays(on, wait), standing_id: r.id, status: 'ordered', steps: [] });
-  await task(ctx, made, 'send', made.collect_here ? 'Collect the specimen for' : 'Send order', made.responsible_id, on);
+  await task(ctx, made, 'send', made.collect_here ? 'Collect the specimen for the order' : 'Send the order', made.responsible_id, on);
 }
 
 // ----- Paper -----

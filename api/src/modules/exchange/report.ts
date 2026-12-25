@@ -110,7 +110,7 @@ defineAction({
     const [who] = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.user_id]); if (!who) throw fieldError('user_id', 'Choose somebody who works here.');
     for (const r of open) {
       const key = gapKey(r.file_id, String(r.row_key)); await closeTask(ctx, key); const episode = r.links.find((l) => l.object === 'episode')?.id ?? null;
-      await createTask(ctx, { subject: `Complete the record for row ${r.row_index + 1} of plan file ${r.number}`, description: r.problems.map((p) => p.message).join('\n').slice(0, 2000), type: 'follow_up', priority: r.problems.some((p) => p.level === 'error') ? 'high' : 'normal', due_date: i.due_date ?? null, assignee_id: i.user_id, member_id: r.member_id, episode_id: episode, ...(episode ? { words: true as const } : {}), source: 'Plan data files', source_key: key });
+      await createTask(ctx, { subject: `Complete the record for row ${r.row_index + 1} of the plan file`, lines: [['Plan file', String(r.number)], r.problems.map((p) => p.message).join('\n').slice(0, 2000)], type: 'follow_up', priority: r.problems.some((p) => p.level === 'error') ? 'high' : 'normal', due_date: i.due_date ?? null, assignee_id: i.user_id, member_id: r.member_id, episode_id: episode, ...(episode ? { words: true as const } : {}), source: 'Plan data files', source_key: key });
     }
     await logEvent(ctx, open[0]!.file_id, 'gaps_assigned', `${count(open.length, 'row')} assigned.`); return { assigned: open.length };
   },

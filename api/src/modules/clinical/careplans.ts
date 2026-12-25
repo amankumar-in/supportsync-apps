@@ -302,7 +302,7 @@ export async function returnCarePlan(ctx: Ctx, planId: string, comment: string) 
   await closeReview(ctx, 'care_plan', planId, 'care_plan', 'returned', comment);
   // The plan goes back to its author: the reviewer's open window no longer holds it.
   await query(`delete from writing_pen where agency_id = $1 and object = 'care_plan' and record_id = $2 and user_id = $3`, [ctx.agency.id, planId, ctx.user.id]);
-  await createTask(ctx, { subject: `Care plan returned for changes: ${plan.number}`, description: comment.trim(), assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });
+  await createTask(ctx, { subject: 'Care plan returned for changes', lines: [['Care plan', String(plan.number)], comment.trim()], assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });
   return getCarePlan(ctx, planId);
 }
 

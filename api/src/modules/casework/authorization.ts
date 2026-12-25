@@ -486,7 +486,7 @@ export async function flagLateDecisions(): Promise<number> {
       ? { event: 'authorization.decision_late', kind: 'warning', title: `The plan’s decision on ${a.number} is overdue`, body: 'Check the plan’s portal and record the decision, or call the plan.', link: `/o/authorization/${a.id}` }
       : { event: 'authorization.reply_late', kind: 'warning', title: `A reply to the plan on ${a.number} is overdue`, body: 'The plan asked for more information and the reply date has passed.', link: `/o/authorization/${a.id}` });
     // Late is the plan's fault and the agency's work: somebody has to ask (ELIG-185).
-    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: `Ask the plan for its decision on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.missed, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
+    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: 'Ask the plan for its decision on the authorization', lines: [['Authorization', String(a.number)]], assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.missed, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
     await query(`update o_authorization set decision_overdue_flagged_at = $2 where id = $1`, [a.id, now()]);
   });
   return late.length;

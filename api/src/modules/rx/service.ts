@@ -115,7 +115,7 @@ async function facts(ctx: Ctx, settings: RxSettings, input: RxInput, id: string 
 
 async function askApproval(ctx: Ctx, r: RecordRow): Promise<void> {
   if (r.prescriber_id === ctx.user.id) return;
-  await createTask(ctx, { subject: `Approve prescription ${r.number}`, member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${RX}:${r.id}:approve` });
+  await createTask(ctx, { subject: 'Approve the prescription', lines: [['Prescription', String(r.number)]], member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${RX}:${r.id}:approve` });
   await notify(ctx, String(r.prescriber_id), 'A prescription needs your approval', 'Open it to read and approve.', rxPath(r.id));
 }
 
@@ -180,7 +180,7 @@ export async function returnRx(ctx: Ctx, id: string, reason: string): Promise<Re
   await sysUpdate(ctx, RX, id, { status: 'draft', return_reason: reason.trim() }, reason.trim());
   await closeTask(ctx, `${RX}:${id}:approve`);
   await logRx(ctx, { kind: 'returned', detail: `${r.number} returned: ${reason.trim()}`, prescriber_id: ctx.user.id, prescription_id: id, member_id: String(r.member_id), controlled: Boolean(r.controlled_schedule) });
-  if (r.prepared_by && r.prepared_by !== ctx.user.id) await createTask(ctx, { subject: `Change and resubmit prescription ${r.number}`, member_id: String(r.member_id), assignee_id: String(r.prepared_by), due_date: agencyToday(ctx), source: 'Prescribing', source_key: `${RX}:${id}:returned` });
+  if (r.prepared_by && r.prepared_by !== ctx.user.id) await createTask(ctx, { subject: 'Change and resubmit the prescription', lines: [['Prescription', String(r.number)]], member_id: String(r.member_id), assignee_id: String(r.prepared_by), due_date: agencyToday(ctx), source: 'Prescribing', source_key: `${RX}:${id}:returned` });
   return open(ctx, id);
 }
 
@@ -271,7 +271,7 @@ export async function toMedicationList(ctx: Ctx, r: RecordRow): Promise<void> {
   if (id) {
     ownChange.add(id);
     try { await sysUpdate(ctx, 'medication', id, order ? common : { ...common, ...directions }, `Prescription ${r.number}`); } finally { ownChange.delete(id); }
-    if (order && (Number(order.dose_amount) !== Number(r.dose_amount) || order.dose_unit !== r.dose_unit)) await createTask(ctx, { subject: `Compare ${order.number} with prescription ${r.number}`, member_id: String(r.member_id), episode_id: order.episode_id, assignee_id: await medManager(A), due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${RX}:${r.id}:compare` });
+    if (order && (Number(order.dose_amount) !== Number(r.dose_amount) || order.dose_unit !== r.dose_unit)) await createTask(ctx, { subject: 'Compare the medication order with the prescription', lines: [['Prescription', String(r.number)]], member_id: String(r.member_id), episode_id: order.episode_id, assignee_id: await medManager(A), due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${RX}:${r.id}:compare` });
   } else {
     id = (await sysCreate(ctx, 'medication', { ...common, ...directions, member_id: r.member_id, name: r.name, start_date: day(r.earliest_fill_on) ?? agencyToday(ctx) })).id;
   }
@@ -302,7 +302,7 @@ registerHeldSender('send_prescription', async (agencyId, input, userId) => {
 async function failed(ctx: Ctx, r: RecordRow, why: string): Promise<void> {
   await sysUpdate(ctx, RX, r.id, { status: 'error', transmission_error: why.slice(0, 300) });
   await logRx(ctx, { kind: 'send_failed', detail: `${r.number}: ${why.slice(0, 300)}`, prescriber_id: String(r.prescriber_id), prescription_id: r.id, member_id: String(r.member_id), controlled: Boolean(r.controlled_schedule), incident: Boolean(r.controlled_schedule) });
-  await createTask(ctx, { subject: `Resend prescription ${r.number} or send it another way`, member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Prescribing', source_key: `${RX}:${r.id}:error` });
+  await createTask(ctx, { subject: 'Resend the prescription or send it another way', lines: [['Prescription', String(r.number)]], member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Prescribing', source_key: `${RX}:${r.id}:error` });
 }
 
 /** What the network reports about a prescription it took. */
@@ -347,7 +347,7 @@ export async function cancelRx(ctx: Ctx, id: string, input: { reason: string; st
   if (tell && r.network_ref && r.route_chosen === 'electronic' && network().connected) { await network().cancel({ agencyId: ctx.agency.id, reference: String(r.network_ref), reason }); tell = false; }
   await sysUpdate(ctx, RX, id, { status: 'cancelled', cancel_reason: reason, cancelled_at: now().toISOString() }, reason);
   for (const step of ['approve', 'returned', 'error', 'compare']) await closeTask(ctx, `${RX}:${id}:${step}`);
-  if (tell) await createTask(ctx, { subject: `Tell the pharmacy that prescription ${r.number} is canceled`, member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Prescribing', source_key: `${RX}:${id}:tell_pharmacy` });
+  if (tell) await createTask(ctx, { subject: 'Tell the pharmacy that the prescription is canceled', lines: [['Prescription', String(r.number)]], member_id: String(r.member_id), assignee_id: String(r.prescriber_id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Prescribing', source_key: `${RX}:${id}:tell_pharmacy` });
   if (input.stop_on_list && r.medication_id && !draft) await sysUpdate(ctx, 'medication', String(r.medication_id), { status: 'stopped', stop_date: agencyToday(ctx), stop_reason: reason.slice(0, 200) }, `Prescription ${r.number} canceled`);
   // A request whose answer is canceled before it was signed waits again.
   if (r.request_id && draft) await sysUpdate(ctx, REQUEST, String(r.request_id), { result_id: null, replacing: false });
@@ -377,7 +377,7 @@ async function createRequest(ctx: Ctx, input: RequestInput): Promise<RecordRow> 
   if (input.received_on > agencyToday(ctx)) throw badRequest('Received cannot be in the future.');
   if (!input.message.trim()) throw badRequest('The pharmacy’s question is required.');
   const q = await sysCreate(ctx, REQUEST, { ...input, message: input.message.trim(), medication_id: medication, pharmacy_id: pharmacy, sensitive, status: 'pending', owner_id: input.prescriber_id });
-  await createTask(ctx, { subject: `Answer pharmacy request ${q.number}`, member_id: input.member_id, assignee_id: input.prescriber_id, due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${REQUEST}:${q.id}:answer` });
+  await createTask(ctx, { subject: 'Answer the pharmacy request', lines: [['Pharmacy request', String(q.number)]], member_id: input.member_id, assignee_id: input.prescriber_id, due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${REQUEST}:${q.id}:answer` });
   await notify(ctx, input.prescriber_id, 'A pharmacy request needs your answer', 'Open the prescriptions list to read it.', '/prescriptions?tab=requests');
   return q;
 }
@@ -404,7 +404,7 @@ export async function denyRequest(ctx: Ctx, id: string, reason: string): Promise
   await sysUpdate(ctx, REQUEST, id, { status: 'denied', deny_reason: reason.trim(), decided_by: ctx.user.id, decided_at: now().toISOString() }, reason.trim());
   await closeTask(ctx, `${REQUEST}:${id}:answer`);
   if (q.received_how === 'network' && network().connected) await network().answerRequest({ agencyId: ctx.agency.id, reference: String(q.number), decision: 'denied', reason: reason.trim() });
-  else await createTask(ctx, { subject: `Tell the pharmacy that request ${q.number} is denied`, member_id: String(q.member_id), assignee_id: ctx.user.id, due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${REQUEST}:${id}:tell_pharmacy` });
+  else await createTask(ctx, { subject: 'Tell the pharmacy that its request is denied', lines: [['Pharmacy request', String(q.number)]], member_id: String(q.member_id), assignee_id: ctx.user.id, due_date: agencyToday(ctx), priority: 'high', source: 'Prescribing', source_key: `${REQUEST}:${id}:tell_pharmacy` });
   return getRecord(ctx, REQUEST, id);
 }
 

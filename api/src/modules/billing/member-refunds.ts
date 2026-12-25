@@ -43,7 +43,7 @@ defineAction({
     const a = await memberAccount(ctx, i.member_id); if (i.amount > a.unapplied_credit + 0.005) throw fieldError('amount', a.unapplied_credit > 0.005 ? `The member has ${dollars(a.unapplied_credit)} of credit. Enter an amount up to that.` : 'The member has no credit. Move the payment off its charge first.');
     await needSecond(ctx, 'member_refund');
     const r = await create(ctx, 'member_refund', { member_id: i.member_id, amount: round2(i.amount), method: i.method, reason: i.reason, status: 'requested', requested_by: ctx.user.id });
-    await createTask(ctx, { subject: `Review refund ${String(r.number)} of ${dollars(i.amount)}`, assignee_id: await deciderOf(ctx, 'member_refund'), due_date: today(ctx), priority: 'high', member_id: i.member_id, source: 'Billing', source_key: taskKey(r.id, 'decide') });
+    await createTask(ctx, { subject: `Review the refund of ${dollars(i.amount)}`, lines: [['Refund', String(r.number)]], assignee_id: await deciderOf(ctx, 'member_refund'), due_date: today(ctx), priority: 'high', member_id: i.member_id, source: 'Billing', source_key: taskKey(r.id, 'decide') });
     return { id: r.id, number: r.number };
   }),
 });
@@ -56,7 +56,7 @@ defineAction({
       const r = await inState(ctx, i.member_refund_id, 'requested');
       if (i.approve && twoPeopleRequired(ctx) && r.requested_by === ctx.user.id) throw forbidden('You asked for this refund, so someone else must approve it.'); if (!i.approve && !i.note) throw fieldError('note', 'Reason is required.');
       await update(ctx, 'member_refund', r.id, { status: i.approve ? 'approved' : 'returned', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: i.note ?? null }, i.approve ? 'Refund approved' : `Refund returned: ${i.note}`); await closeTask(ctx, taskKey(r.id, 'decide'));
-      if (i.approve) await createTask(ctx, { subject: `Pay refund ${String(r.number)} of ${dollars(n(r.amount))} and record it`, assignee_id: r.requested_by, due_date: today(ctx), member_id: r.member_id, source: 'Billing', source_key: taskKey(r.id, 'send') });
+      if (i.approve) await createTask(ctx, { subject: `Pay the refund of ${dollars(n(r.amount))} and record it`, lines: [['Refund', String(r.number)]], assignee_id: r.requested_by, due_date: today(ctx), member_id: r.member_id, source: 'Billing', source_key: taskKey(r.id, 'send') });
       return { status: i.approve ? 'approved' : 'returned' };
     });
   },

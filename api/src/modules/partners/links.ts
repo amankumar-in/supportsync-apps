@@ -113,7 +113,7 @@ export async function showReferral(agency: AgencyRow, s: Session, id: string, ip
     const base = { id: r.id, number: String(r.number), sent_on: toDay(r.sent_on), ...(await stateOf(ctx, r)), outcome: closed ? await label(ctx, 'referral_out_outcome', r.outcome) : null };
     if (closed) return { ...base, shown: false as const };
     if (!may.ok) {
-      await createTask(ctx, { subject: `Check consent and agreement for referral ${String(r.number)}: the organization cannot open it`, assignee_id: (r.follow_up_owner_id ?? r.sent_by) as string | null, due_date: todayOf(ctx), member_id: String(r.member_id), source: 'Referral out', source_key: `referral_out:${r.id}:closed_to_partner` });
+      await createTask(ctx, { subject: 'Check consent and agreement for the referral: the organization cannot open it', lines: [['Referral', String(r.number)]], assignee_id: (r.follow_up_owner_id ?? r.sent_by) as string | null, due_date: todayOf(ctx), member_id: String(r.member_id), source: 'Referral out', source_key: `referral_out:${r.id}:closed_to_partner` });
       return { ...base, can: [] as Can[], shown: false as const };
     }
     const m = await getRecord(ctx, 'member', String(r.member_id), { system: true }); const reach = memberReach(m, 'print'); const part2 = may.decisions.find((d) => d.category === 'sud_part2' && d.consent_id);

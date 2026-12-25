@@ -59,7 +59,7 @@ export async function settleCharge(ctx: Ctx, old: RecordRow, replacement: Record
 async function askAboutBenefitStart(ctx: Ctx, note: RecordRow): Promise<void> {
   if (!note.episode_id) return; const e = await getRecord(ctx, 'episode', String(note.episode_id), { system: true }).catch(ifMissing(null)); if (!e || !e.benefit_start || toDay(e.benefit_start) !== toDay(note.service_date)) return;
   const { firstEcmService } = await import('../casework/gates.js'); const first = await firstEcmService(query, ctx.agency.id, e.id); if (first?.service_date === toDay(note.service_date)) return;
-  await createTask(ctx, { subject: `Check the benefit start date of case ${String(e.number)}`, assignee_id: (e.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: note.member_id as string, episode_id: e.id, source: 'Notes', source_key: `note:${note.id}:benefit`, description: `The date came from note ${String(note.number)}, which was entered in error.${first ? ` The first signed ECM service is now ${first.number} on ${first.service_date}.` : ' No other ECM service is signed.'}` });
+  await createTask(ctx, { subject: 'Check the benefit start date of the case', lines: [['Case', String(e.number)], `The date came from note ${String(note.number)}, which was entered in error.${first ? ` The first signed ECM service is now ${first.number} on ${first.service_date}.` : ' No other ECM service is signed.'}`], assignee_id: (e.care_manager_id as string | null) ?? null, due_date: agencyToday(ctx), priority: 'high', member_id: note.member_id as string, episode_id: e.id, source: 'Notes', source_key: `note:${note.id}:benefit`, });
 }
 
 // The corrected note is final: the one it corrects steps back.
