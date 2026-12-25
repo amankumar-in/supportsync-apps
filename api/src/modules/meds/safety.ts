@@ -12,6 +12,7 @@ import { continueMatch, RESTRICTED_MATCH, sameOnChart, type Same } from './chart
 import { meetsAllergy } from './drug-families.js';
 import { chartWarnings, type Warning } from './rules.js';
 import { medManager } from './settings.js';
+import { allergyName, worstAllergySql } from '../clinical/allergy-words.js';
 
 export interface Allergy { allergen: string; reaction: string | null }
 export const activeAllergies = (agencyId: string, memberId: string) => query<Allergy>(
@@ -19,9 +20,9 @@ export const activeAllergies = (agencyId: string, memberId: string) => query<All
 
 /** What stands beside a member's name wherever a medication is written or given. */
 export async function allergyLine(ctx: Ctx, memberId: string): Promise<{ text: string; some: boolean }> {
-  const rows = await query<{ allergen: string; reaction: string | null; none: boolean | null }>(`select allergen, reaction, no_known_allergies as none from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, memberId]);
+  const rows = await query<{ allergen: string; reaction: string | null; severity: string | null; none: boolean | null }>(`select allergen, reaction, severity, no_known_allergies as none from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by ${worstAllergySql()}`, [ctx.agency.id, memberId]);
   const real = rows.filter((a) => !a.none);
-  return real.length ? { text: `Allergies: ${real.map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : a.allergen)).join(', ')}`, some: true } : { text: rows.length ? 'No known allergies' : 'Allergies not recorded', some: false };
+  return real.length ? { text: `Allergies: ${real.map((a) => allergyName(a, true)).join(', ')}`, some: true } : { text: rows.length ? 'No known allergies' : 'Allergies not recorded', some: false };
 }
 
 /** The allergies on the chart that this medication meets. The caller has opened the member already. */

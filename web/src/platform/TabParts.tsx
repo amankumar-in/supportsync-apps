@@ -42,7 +42,15 @@ export function TabParts({ object, record, group, items, at, lead }: { object: s
   const href = (part: string | null) => { const next = new URLSearchParams(params); if (lead) next.delete('tab'); else next.set('tab', group.key); if (part) next.set('sub', part); else next.delete('sub'); const q = next.toString(); return q ? `?${q}` : '?'; };
   const open = group.open ?? {};
   const asked = items.find((i) => i.key === at);
-  useEffect(() => { if (asked && open[asked.key]) document.getElementById(`part-${asked.key}`)?.scrollIntoView({ block: 'start' }); }, [asked?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // The part a link asks for stays in view while what stands above it still loads and grows: for three seconds, or until the person scrolls or types.
+  useEffect(() => {
+    if (!asked || !open[asked.key]) return undefined;
+    const go = () => document.getElementById(`part-${asked.key}`)?.scrollIntoView({ block: 'start' }); go();
+    const watch = new ResizeObserver(go); const page = document.querySelector('.rc-tabs') ?? document.body; watch.observe(page);
+    const stop = () => { watch.disconnect(); window.clearTimeout(timer); for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) window.removeEventListener(e, stop); };
+    const timer = window.setTimeout(stop, 3000); for (const e of ['wheel', 'touchstart', 'keydown', 'pointerdown']) window.addEventListener(e, stop, { passive: true });
+    return stop;
+  }, [asked?.key]); // eslint-disable-line react-hooks/exhaustive-deps
   if (asked && !open[asked.key]) {
     return (
       <div className="rt-one">

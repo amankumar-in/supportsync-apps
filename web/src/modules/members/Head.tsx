@@ -23,6 +23,7 @@ import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
 import { MemberSummary } from './MemberSummary';
+import { allergyName, allergyWords } from '../../lib/allergy-words';
 
 /** Full years on a day. */
 export const yearsOld = (born: string, today: string) => Number(today.slice(0, 4)) - Number(born.slice(0, 4)) - (today.slice(5, 10) < born.slice(5, 10) ? 1 : 0);
@@ -48,7 +49,7 @@ function KeptMember({ member }: { member: RecordRow }) {
   return (
     <Kept>
       <strong>{name}</strong>{born && <span>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born {formatDate(born)}</span>}
-      {allergies && (allergies.list.length > 0 ? <span className="is-alert">Allergies: {allergies.list.slice(0, 3).map((x) => String(x.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span> : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
+      {allergies && (allergies.list.length > 0 ? <span className="is-alert">Allergies: {allergyWords(allergies.list)}</span> : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Boolean(member.safety_hold) && <span className="is-alert">Safety hold</span>}
       {Boolean(language || member.interpreter_needed) && <span>{[language, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ')}</span>}
       {plan && <span className="is-last">{plan}</span>}
@@ -77,7 +78,7 @@ function About({ member }: { member: RecordRow }) {
     member.safety_hold ? 'Safety hold' : null,
     ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? words(f)),
     ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? words(f.flag ?? f.key ?? '')),
-    allergies && allergies.list.length > 0 ? `Allergies: ${allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : null,
+    allergies && allergies.list.length > 0 ? `Allergies: ${allergyWords(allergies.list)}` : null,
   ].filter((x): x is string => Boolean(x));
   const rules = reachRules(member);
   return (
@@ -107,7 +108,7 @@ function About({ member }: { member: RecordRow }) {
               {Boolean(member.safety_hold) && <li><b>Safety hold</b>Contact details do not change on the member website while it stands.</li>}
               {safety.filter((f) => !TALK.includes(f)).map((f) => <li key={f}><b>{label('safety_flag', f) ?? words(f)}</b></li>)}
               {(chart?.flags ?? []).filter(harms).map((f, i) => <li key={i}><b>{f.label ?? words(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
-              {allergies?.list.map((a, i) => <li key={`a${i}`}><b>{String(a.allergen)}</b>{a.reaction ? String(a.reaction) : 'Allergy'}</li>)}
+              {allergies?.list.map((a, i) => <li key={`a${i}`}><b>{allergyName(a)}</b>{a.reaction ? String(a.reaction) : 'Allergy'}</li>)}
             </ul>
             {rules && <p>{rules}</p>}
             <Link to={`/o/member/${member.id}?tab=details`}>Safety section</Link>
@@ -153,7 +154,7 @@ export function MemberFacts({ id }: { id: string }) {
     <span className="pg-who">
       <KeptMember member={member} />
       {born && <span>Born {formatDate(born)}, {age}</span>}
-      {a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${a.list.slice(0, 2).map((x) => String(x.allergen)).join(', ')}${a.list.length > 2 ? ` and ${a.list.length - 2} more` : ''}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
+      {a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${allergyWords(a.list, 2)}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
       {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
       {alerts.map((n) => <span key={n.id} className="is-alert"><Icon name="warning" />{n.text}</span>)}
       <MemberSummary member={member} />

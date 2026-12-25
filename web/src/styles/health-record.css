@@ -61,3 +61,6 @@
 .hr-age { display: grid; grid-template-columns: 1fr 1.2fr; gap: var(--ss-4); }
 .hr-acts.is-start { justify-content: flex-start; }
 @media (max-width: 1220px) { .hr-ranges li { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hr-ranges li > :nth-child(6) { grid-column: 1 / -1; } .hr-ranges li > .ant-btn { grid-column: 2; justify-self: end; margin: 0 0 var(--ss-8); } }
+/* On a phone a row shows no Severity column, so a life-threatening allergy says so beside its name. A wide table has the column. */
+.hr-worst { margin-inline-start: var(--ss-8); }
+@media (min-width: 601px) { .hr-worst { display: none; } }

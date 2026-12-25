@@ -58,7 +58,8 @@ export async function blockers(ctx: Ctx, filter: BlockerFilter = {}): Promise<Bl
 }
 export const held = (n: number): string => `${count(n, 'charge')} on hold`;
 
-const taskKey = (key: string): string => (key.startsWith('contract:') ? `payer_${key}:setup` : `blocker:${key}`);
+/** The key of the one task of a problem, so that a page can tell that a notice and a task are the same work. */
+export const taskKey = (key: string): string => (key.startsWith('contract:') ? `payer_${key}:setup` : `blocker:${key}`);
 type Asked = { id: string; subject: string; source_key: string };
 /** Work that already asks for the same thing: the step of the workflow, the request after a first service, the one of a streamlined period or a new plan, the renewal, and the follow-up of an enrollment. It then says what waits for it, and the problem gets no second task. */
 async function askedElsewhere(ctx: Ctx, b: Pick<Blocker, 'kind' | 'member_id' | 'episode_id' | 'user_id' | 'payer_id'>): Promise<Asked | null> {

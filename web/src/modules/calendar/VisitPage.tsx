@@ -24,6 +24,7 @@ import { agencyToday } from '../../lib/format';
 import { useCase } from '../members/case';
 import { cal, errorText, useEvent } from './api';
 import '../../styles/visit.css';
+import { allergyWords } from '../../lib/allergy-words';
 
 const OVER = ['no_show', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
 const STATE: Record<string, [Tone, string]> = { requested: ['warn', 'Requested'], scheduled: ['none', 'Scheduled'], confirmed: ['none', 'Confirmed'], checked_in: ['info', 'Checked in'], in_session: ['info', 'In progress'], completed: ['good', 'Completed'], no_show: ['warn', 'No-show'], cancelled_by_member: ['none', 'Canceled by member'], cancelled_by_agency: ['none', 'Canceled'], rescheduled: ['none', 'Rescheduled'] };
@@ -145,7 +146,7 @@ export function VisitPage() {
                 Boolean(member?.preferred_contact || member?.best_time) && ['Best reached', [member?.preferred_contact ? `By ${label('contact_method', String(member.preferred_contact)).toLowerCase()}` : null, member?.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')],
                 where && ['Where', <span key="w">{where}{mapTo && <> <a href={mapTo} target="_blank" rel="noreferrer">Map</a></>}</span>],
                 born && ['Age', `${ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born ${formatDate(born)}`],
-                allergies && ['Allergies', <span key="a" className={allergies.list.length ? 'vs-bad' : undefined}>{allergies.list.length ? `${allergies.list.slice(0, 3).map((x) => String(x.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</span>],
+                allergies && ['Allergies', <span key="a" className={allergies.list.length ? 'vs-bad' : undefined}>{allergies.list.length ? allergyWords(allergies.list) : allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</span>],
                 Boolean(member?.safety_hold) && ['Safety', <span key="s" className="vs-bad">Safety hold</span>],
                 event.interpreter_needed && ['Interpreter', event.language ? label('language', event.language) : 'Needed'], event.transportation_needed && ['Transportation', 'Needed'],
                 event.staff_id && event.staff_id !== meta.user.id && ['With', personName(event.staff_id)],

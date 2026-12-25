@@ -15,6 +15,7 @@ import { amountText, chartWarnings, doseState, dueTimes, isTaken, NEEDS_REASON, 
 import { assertMedsOn, medManager } from './settings.js';
 import { acknowledgeAllergies } from './safety.js';
 import { askSecond, checkSecond, closeIfEmpty, gives, moveStock, SUPPLY } from './supply.js';
+import { allergyName, worstAllergiesFirst } from '../clinical/allergy-words.js';
 
 export const DOSE = 'med_dose';
 const PUT_ON_RECORD = ['active', 'held', 'completed', 'stopped', 'replaced'];
@@ -159,7 +160,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
   const ids = orders.map((o) => o.id); const people = [...new Set(orders.map((o) => String(o.member_id)))];
   const doses = await query<Record<string, unknown> & { order_id: string; due_at: Date | null; at: Date; outcome: string; follow_up_at: Date | null; effect: string | null }>(`select ${DOSE_COLUMNS} from o_med_dose d where d.agency_id = $1 and d.order_id = any($2::uuid[]) and d.deleted_at is null and d.corrected is not true and (agency_day($1, coalesce(d.due_at, d.at)) between ($3::date - 2) and $4::date)`, [ctx.agency.id, ids, input.day, until]);
   const members = await query<{ id: string; name: string; number: string; date_of_birth: string | null }>(`select id, trim(concat_ws(' ', coalesce(nullif(preferred_name, ''), first_name), last_name)) as name, number, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, people]);
-  const allergies = await query<{ member_id: string; allergen: string; reaction: string | null; no_known_allergies: boolean | null }>(`select member_id, allergen, reaction, no_known_allergies from o_allergy where agency_id = $1 and member_id = any($2::uuid[]) and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, people]);
+  const allergies = await query<{ member_id: string; allergen: string; reaction: string | null; severity: string | null; no_known_allergies: boolean | null }>(`select member_id, allergen, reaction, severity, no_known_allergies from o_allergy where agency_id = $1 and member_id = any($2::uuid[]) and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, people]);
   const isToday = input.day === agencyToday(ctx);
   const out = members.map((m) => {
     const mine = orders.filter((o) => o.member_id === m.id); const scheduled = []; const prn = [];
@@ -176,7 +177,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
     scheduled.sort((a, b) => a.due_at.localeCompare(b.due_at) || String(a.order.name).localeCompare(String(b.order.name)));
     const follow = doses.filter((d) => d.follow_up_at && !d.effect && mine.some((o) => o.id === d.order_id)).map((d) => ({ dose: d, order: mine.find((o) => o.id === d.order_id)!, state: new Date(d.follow_up_at!) <= at ? 'due' : 'later' }));
     const known = allergies.filter((a) => a.member_id === m.id);
-    return { ...m, allergies: known.filter((a) => !a.no_known_allergies).map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : String(a.allergen))), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
+    return { ...m, allergies: worstAllergiesFirst(known.filter((a) => !a.no_known_allergies)).map((a) => allergyName(a, true)), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
   }).filter((m) => m.scheduled.length || m.prn.length || m.follow_ups.length);
   out.sort((a, b) => Number(b.overdue > 0) - Number(a.overdue > 0) || Number(b.due > 0) - Number(a.due > 0) || a.name.localeCompare(b.name));
   return { settings: s, members: out, restricted };

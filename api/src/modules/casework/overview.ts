@@ -2,7 +2,7 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
-import { blockers, held, type Blocker } from '../billing/blockers.js';
+import { blockers, held, taskKey, type Blocker } from '../billing/blockers.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
 import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
@@ -124,7 +124,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const team = await safe(async () => (await listRecords(ctx, 'care_team_member', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 20 })).records, [] as RecordRow[]);
 
   // Holds: anything stopping care or payment, each with its reason and where it is fixed.
-  const holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null }> = [];
+  const holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null; task_id?: string | null }> = [];
   // A coverage hold names who settles it (ELIG-090): the person with the coverage task, or else whoever leads the case.
   const [settles] = episode ? await query<{ name: string }>(`select u.name from "user" u where u.id = coalesce((select t.assignee_id from o_task t where t.agency_id = $1 and t.source_key = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') limit 1), $3)`, [ctx.agency.id, `episode:${String(episode.id)}:coverage`, episode.care_manager_id ?? null]) : [];
   const covered = (reason: string) => holds.push({ kind: 'Coverage', reason, link: `/eligibility?member=${memberId}`, owner: settles?.name ?? null });
@@ -140,7 +140,9 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
   // A problem that holds several charges is said once, with whoever puts it right; the rest is one number.
   const shared = (await safe(async () => blockers(ctx, { memberId }), [] as Blocker[])).filter((b) => b.kind !== 'charge'); const chargeList = ctx.can('service_line.view') ? `/billing/charges?show=held&member=${memberId}` : null;
-  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? `/o/member/${memberId}?tab=case-authorization` : chargeList, owner: b.owner });
+  // The task behind each problem goes with it: the page leaves out a notice whose task is already its next step.
+  const asked = shared.length ? await safe(async () => query<{ id: string; source_key: string }>(`select id, source_key from o_task where agency_id = $1 and source_key = any($2::text[]) and status in ('open', 'in_progress', 'waiting') and deleted_at is null`, [ctx.agency.id, shared.map((b) => taskKey(b.key))]), [] as Array<{ id: string; source_key: string }>) : [];
+  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? `/o/member/${memberId}?tab=case-authorization` : chargeList, owner: b.owner, task_id: asked.find((t) => t.source_key === taskKey(b.key))?.id ?? null });
   const named = shared.length ? (await query<{ n: number }>(`select count(distinct l.id)::int as n from o_service_line l join billing_fix f on f.line_id = l.id and f.problem = any($3::text[]) where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.status = 'held'`, [ctx.agency.id, memberId, shared.map((b) => b.key)]))[0]!.n : 0;
   const rest = (charges[0]?.n ?? 0) - named;
   // The care team reads that money waits, as a number; the list of charges opens for who bills.

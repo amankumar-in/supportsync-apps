@@ -131,7 +131,7 @@ function Allergies({ chart, memberId, onAdd, onOpen, onChanged }: { chart: Chart
   return (
     <Section title="Allergies" extra={may && <Button type="link" size="small" onClick={onAdd}>Add allergy</Button>}>
         <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={a.list} pagination={false} cards={['Reaction', 'Severity']} columns={[
-          { title: 'Allergy', key: 'a', render: (_, r) => <b>{String(r.allergen ?? '')}</b> }, { title: 'Reaction', key: 'r', render: (_, r) => String(r.reaction ?? '') }, { title: 'Severity', key: 's', render: (_, r) => <PickTag list="allergy_severity" value={r.severity} /> },
+          { title: 'Allergy', key: 'a', render: (_, r) => <><b>{String(r.allergen ?? '')}</b>{r.severity === 'life_threatening' && <span className="hr-worst"><Status tone="bad">Life-threatening</Status></span>}</> }, { title: 'Reaction', key: 'r', render: (_, r) => String(r.reaction ?? '') }, { title: 'Severity', key: 's', render: (_, r) => <PickTag list="allergy_severity" value={r.severity} /> },
           { title: 'Type', key: 't', render: (_, r) => <PickTag list="allergy_type" value={r.type} /> }, { title: 'Onset', key: 'o', render: (_, r) => formatDate(r.onset_date) },
         ]} />
     </Section>
