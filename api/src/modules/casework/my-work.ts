@@ -158,7 +158,7 @@ export async function myWork(ctx: Ctx) {
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
     sections: {
       // Of the linked people's names only the words already in the subject go out, for “Names as initials”.
-      tasks: (due as Array<Record<string, unknown>>).map(({ linked_names, source_key, ...row }) => { const t: Record<string, unknown> = { ...row, named: wordsFound(String(row.subject), linked_names) }; const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
+      tasks: (due as Array<Record<string, unknown>>).map(({ linked_names, source_key, ...row }) => { const t: Record<string, unknown> = { ...row, kind: String(source_key ?? '').split(':')[0], named: wordsFound(String(row.subject), linked_names) }; const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
       noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
       missed: await openOnly('calendar_event', missed), proxies: await openOnly('member', proxies, 'member_id'),
     },

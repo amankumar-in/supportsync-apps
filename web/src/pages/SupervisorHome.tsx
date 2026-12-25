@@ -45,6 +45,7 @@ export function SupervisorHome({ part, choice, choose }: Chosen & { part: 'cases
   // Every list of counts: a row that says 0 is left out, so the rows with work are not lost among them.
   const waiting = (items: Line[]) => { const some = items.filter((t) => (t.n ?? d.counts[t.key] ?? 0) > 0); return some.length ? rows(some) : <p className="dy-none">None</p>; };
   const lines = waiting;
+  const some = (...keys: string[]) => keys.some((k) => (d.counts[k] ?? 0) > 0);
   const rows = (items: Line[]) => (
     <ul className="hm-counts">
       {items.map((t) => {
@@ -81,31 +82,30 @@ export function SupervisorHome({ part, choice, choose }: Chosen & { part: 'cases
   return (
     <>
       <div className="hm-two hm-below">
-        <Section title="Open referrals">
+        {some('referrals30', 'referrals60', 'referrals90', 'referralsOlder', 'noStatus') && <Section title="Open referrals">
           {lines([
             { key: 'referrals30', label: '0–30 days', to: '/o/referral' }, { key: 'referrals60', label: '31–60 days', to: '/o/referral' }, { key: 'referrals90', label: '61–90 days', to: '/o/referral' },
             { key: 'referralsOlder', label: 'Over 90 days', to: '/o/referral' }, { key: 'noStatus', label: 'No status update for more than 31 days', to: '/o/referral', late: true },
           ])}
-        </Section>
-        <Section title="Plan forms on hold">
+        </Section>}
+        {some('holds', 'formsReview', 'formsReturned', 'formsUnsent', 'formsRejected') && <Section title="Plan forms on hold">
           {waiting([{ key: 'holds', label: 'Open holds', to: '/o/plan_form' }, { key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }])}
-        </Section>
-        <Section title="Charges and claims on hold">
-          {(d.counts.held ?? 0) + rejected.length === 0 && <p className="dy-none">None</p>}
+        </Section>}
+        {(d.counts.held ?? 0) + rejected.length > 0 && <Section title="Charges and claims on hold">
           {(d.counts.held ?? 0) > 0 && lines([{ key: 'held', label: 'Held charges', ...(can('service_line.view') ? { to: '/billing/charges?show=held' } : {}) }])}
           {rejected.length > 0 && <><h3 className="hm-sub">Rejected claims</h3>{lines(rejected)}</>}
-        </Section>
+        </Section>}
       </div>
       <Section title="Workload" extra={<Link to="/tasks?view=workload">Workload by day</Link>}>
         <DataTable
           opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }} cards={['Cases led', 'Overdue tasks', 'No contact this month']}
           columns={[
             { title: 'Staff member', key: 'name', render: (_, w) => <span className="ss-person"><Avatar size={28} className="ss-avatar">{initials(personName(w.user_id))}</Avatar><b>{personName(w.user_id)}</b></span> },
-            { title: 'Cases led', dataIndex: 'caseload', align: 'right' }, ...(d.program_id || d.site_id ? [] : [{ title: 'Backup', dataIndex: 'backup', align: 'right' as const }]),
+            { title: 'Cases led', dataIndex: 'caseload', align: 'right', render: (n: number) => <>{n}<span className="hm-phone"> {n === 1 ? 'member' : 'members'}</span></> }, ...(d.program_id || d.site_id ? [] : [{ title: 'Backup', dataIndex: 'backup', align: 'right' as const }]),
             { title: 'Contacts per member this month', key: 'contacts', align: 'right', render: (_, w) => contacts(w) },
             { title: 'High acuity', dataIndex: 'high_acuity', align: 'right' },
-            { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
-            { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
+            { title: 'No contact this month', dataIndex: 'no_contact', align: 'right', render: (n: number) => <>{n}<span className="hm-phone"> without contact</span></> },
+            { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => <>{w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0}<span className="hm-phone"> overdue</span></> },
             { title: 'Deadlines at risk', key: 'clocks', align: 'right', render: (_, w) => (w.clocks_at_risk ? <Count n={w.clocks_at_risk} tone="late" /> : 0) },
             { title: 'Holds', dataIndex: 'holds', align: 'right' },
           ]}

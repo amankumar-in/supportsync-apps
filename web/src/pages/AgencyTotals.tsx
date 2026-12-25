@@ -56,9 +56,8 @@ export function AgencyTotals({ part }: { part: 'attention' | 'agency' }) {
   if (!pressing.length) return null;
   const all = [pressing.some((t) => t.key === 'late') && can('task.view') ? { to: '/tasks', label: 'All tasks' } : null, pressing.some((t) => t.key === 'unpaid') && can('claim.view') ? { to: '/billing/claims', label: 'All claims' } : null].filter((x) => x !== null);
   return (
-    <Panel title="Needs attention" flush>
+    <Panel title="Needs attention" flush extra={all.length > 0 && <>{all.map((x, i) => <Fragment key={x.to}>{i > 0 && ' · '}<Link to={x.to}>{x.label}</Link></Fragment>)}</>}>
       {pressing.map(row)}
-      {all.length > 0 && <p className="mw-all">{all.map((x, i) => <Fragment key={x.to}>{i > 0 && ' · '}<Link to={x.to}>{x.label}</Link></Fragment>)}</p>}
     </Panel>
   );
 }
