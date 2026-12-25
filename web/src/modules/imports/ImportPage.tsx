@@ -32,6 +32,7 @@ export function ImportPage() {
       <Head back={{ to: '/imports', label: 'Imports' }} title={b.source === 'list' ? `Update ${v.type.plural.toLowerCase()}` : `Import ${v.type.plural.toLowerCase()}`} status={<Tag tone={toneOf(STATUS[b.status][1])}>{STATUS[b.status][0]}</Tag>} about={`${b.source === 'list' ? `${formatNumber(b.row_count)} records` : `${b.file_name} · ${formatNumber(b.row_count)} rows`} · ${b.created_by_name}, ${formatDateTime(b.created_at)}`} />
       {b.source !== 'list' && !['cancelled', 'failed'].includes(b.status) && (wide ? <Steps size="small" className="im-steps" current={at} items={STEPS.map((title) => ({ title }))} /> : <Typography.Paragraph type="secondary">Step {at + 1} of 3 · {STEPS[at]}</Typography.Paragraph>)}
       {b.problem && <Alert type="error" showIcon className="ss-gap-bottom" title={b.problem} />}
+      {v.before && <Alert type="warning" showIcon className="ss-gap-bottom" title={`This file was already imported on ${formatDate(v.before.on)}, as import ${v.before.number}.`} />}
       {v.set.length > 0 && <div className="im-new"><Facts items={v.set.map((s) => { const f = v.type.fields.find((x) => x.key === s.key); return [`${f?.label ?? s.key}, new value`, s.value === null ? 'Empty' : f ? <FieldValue key={s.key} field={f} record={{ id: '', [s.key]: s.value, _labels: s.name ? { [s.key]: s.name } : {} } as unknown as RecordRow} /> : String(s.value)]; })} /></div>}
       {b.status === 'matching' ? <ColumnsStep view={v} /> : at === 1 ? <Review view={v} /> : <Outcome view={v} />}
     </Page>

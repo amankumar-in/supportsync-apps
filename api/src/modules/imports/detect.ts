@@ -52,7 +52,8 @@ export function dateOrderOf(values: string[]): DateFinding {
     const m = NUMERIC.exec(v.trim()); if (!m) continue;
     if (m[1]!.length === 4) { year = true; continue; }
     numeric++; const a = Number(m[1]); const b = Number(m[2]);
-    if (a > 12) first = true; if (b > 12) second = true;
+    // Only a date that could be one says which way the column is written: a mistyped one (13/45/1980) is left to its row.
+    if (a > 12 && a <= 31 && b >= 1 && b <= 12) first = true; if (b > 12 && b <= 31 && a >= 1 && a <= 12) second = true;
     if (a <= 12 && b <= 12 && a !== b) example ??= v.trim();
   }
   if (!numeric) return { order: year ? 'ymd' : null, ambiguous: false, mixed: false, example: null };
