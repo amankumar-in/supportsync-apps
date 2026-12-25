@@ -1499,13 +1499,13 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
 /** Marks overdue requests expired and sends the reminders that are due. Run hourly. */
 export async function signatureSweep(): Promise<{ expired: number; reminded: number }> {
   const at = now();
-  const overdue = await query<{ id: string; agency_id: string; document_id: string; owner_id: string | null }>(`select id, agency_id, document_id, owner_id from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and expires_at is not null and expires_at <= $1`, [at]);
+  const overdue = await query<{ id: string; agency_id: string; document_id: string; owner_id: string | null; number: string }>(`select id, agency_id, document_id, owner_id, number from o_signature_request where deleted_at is null and status in ('sent','viewed','partly_signed') and expires_at is not null and expires_at <= $1`, [at]);
   for (const row of overdue) await inAgency(row.agency_id, async () => {
     await query(`update o_signature_request set status = 'expired', updated_at = $2 where id = $1`, [row.id, at]);
     // The links are kept, so that a signer who opens one is told it has expired (and not that it never worked). Nothing can be done with it.
     await query(`update o_document set signature_status = null where id = $1 and signature_status = 'out'`, [row.document_id]);
     await record(row.agency_id, row.id, null, 'expired', { by_name: 'SupportSync' });
-    await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: 'The signing deadline passed before everyone signed. Send a new request if it’s still needed.', link: `/documents/signing/${row.id}` });
+    await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expired', body: `Request ${row.number}. The signing deadline passed before everyone signed. Send a new request if it’s still needed.`, link: `/documents/signing/${row.id}` });
   });
   const soon = await query<{ id: string; agency_id: string; owner_id: string | null; number: string }>(`update o_signature_request set expiry_warned_at = $1 where deleted_at is null and status in ('sent','viewed','partly_signed') and expiry_warned_at is null and coalesce(expiry_warning_days, 0) > 0 and expires_at - make_interval(days => expiry_warning_days::int) <= $1::timestamptz returning id, agency_id, owner_id, number`, [at]);
   for (const row of soon) await inAgency(row.agency_id, async () => { await notifyUsers(row.agency_id, [row.owner_id], { kind: 'action', title: 'A signature request expires soon', body: `Request ${row.number}`, link: `/documents/signing/${row.id}` }); });
