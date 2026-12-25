@@ -9,6 +9,8 @@
 .dm-words > p[data-kind='break'] { min-height: 0; height: 0; margin: var(--ss-16) 0; border-top: 1px dashed var(--ss-line); }
 .dm-chip { display: inline; padding: 1px 6px; border-radius: 4px; background: var(--ss-selected); color: var(--ss-ink); font-size: var(--ss-text-body); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .dm-chip.is-part { background: var(--ss-warn-bg); }
+/* A field that does not exist: the letter would print a hole there. */
+.dm-chip.is-wrong { background: var(--ss-bad-bg); color: var(--ss-bad); text-decoration: underline wavy; }
 .dm-chip button { padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; text-align: start; }
 .dm-chip button:hover { text-decoration: underline; }
 .dm-chip.is-picked { box-shadow: 0 0 0 2px var(--ant-color-primary); }

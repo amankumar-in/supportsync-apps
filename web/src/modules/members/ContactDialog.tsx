@@ -58,6 +58,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   // The usual ones in the order of a call, then what the agency added to its list.
   const listed = (picklist('outreach_outcome')?.options ?? []).filter((o) => o.active !== false).map((o) => o.value); const outcomes = [...OUTCOMES.filter((v) => listed.includes(v)), ...listed.filter((v) => !OUTCOMES.includes(v))];
   const d = q.data;
+  // Outreach ends with the enrollment. After it, a call is a contact, and services are not declined here but ended with the closing.
+  const enrolled = Boolean(d?.episode && !['referral', 'outreach'].includes(d.episode.stage)); const name = enrolled ? 'Log contact' : 'Log outreach attempt'; const saved = enrolled ? 'Contact logged' : 'Outreach attempt logged';
   // Meeting in person can be at the office, at home, at a shelter or on the street: the place is asked, never guessed, because the charge needs it.
   const inPerson = ['in_person', 'street'].includes(String(chosenMethod ?? ''));
   const label = (list: string, value: string) => option(list, value)?.label ?? value;
@@ -88,8 +90,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
       setLogged(true);
       setCorrecting(null);
-      if (result.next.length) notification.success({ title: 'Outreach attempt logged', description: <span className="cs-next">{result.next.map((n) => <Link key={n.path} to={n.path} onClick={() => notification.destroy()}>{n.label}</Link>)}</span>, duration: 12 });
-      else void message.success('Outreach attempt logged.');
+      if (result.next.length) notification.success({ title: saved, description: <span className="cs-next">{result.next.map((n) => <Link key={n.path} to={n.path} onClick={() => notification.destroy()}>{n.label}</Link>)}</span>, duration: 12 });
+      else void message.success(`${saved}.`);
       if (another) form.resetFields(['outcome', 'minutes', 'comment', 'nextAttemptOn', 'consentException']); else onClose(true);
     } catch (e) { setProblem(e instanceof Error ? e.message : 'Outreach attempt could not be saved.'); }
     finally { setBusy(false); }
@@ -123,7 +125,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   const used = { show: !chosenMethod || ['phone', 'text', 'email', 'video', 'collateral'].includes(String(chosenMethod)),
     options: [...new Map(numbers.filter((n) => (chosenMethod === 'email') === n.value.includes('@')).map((n) => [n.value, n])).values()] };
   return (
-    <Modal open title={d ? `Log outreach attempt: ${d.member.name}` : 'Log outreach attempt'} width={860} onCancel={() => onClose(logged)} destroyOnHidden
+    <Modal open title={d ? `${name}: ${d.member.name}` : name} width={860} onCancel={() => onClose(logged)} destroyOnHidden
       footer={d?.canLog ? [<Button key="cancel" onClick={() => onClose(logged)}>{logged ? 'Done' : 'Cancel'}</Button>, <Button data-saves key="another" loading={busy} onClick={() => void save(true)}>Save and log another</Button>, <Button key="save" type="primary" loading={busy} onClick={() => void save(false)}>Save</Button>] : [<Button key="close" onClick={() => onClose(logged)}>Close</Button>]}>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : q.error || !d ? <Alert type="error" showIcon title="Contact details could not be loaded." description={(q.error as Error | null)?.message} /> : (
         <div className="cs-contact">
@@ -157,7 +159,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
             <Typography.Title level={5}>Outreach attempts{d.episode && ['referral', 'outreach'].includes(d.episode.stage) ? `: ${d.episode.attempts}${d.episode.required ? ` of ${d.episode.required}` : ''} attempts, ${d.episode.in_person} in person` : ''}</Typography.Title>
             {d.cadence && d.episode && ['referral', 'outreach'].includes(d.episode.stage) && <Typography.Paragraph type="secondary">{[d.cadence.days && `${d.cadence.days} days of outreach`, d.cadence.spacing && `${d.cadence.spacing} days between attempts`, d.cadence.methods && `${d.cadence.methods} contact methods`].filter(Boolean).join(', ') || `${d.cadence.attempts} attempts`}. {d.cadence.confirmed ? 'Confirmed for this plan.' : 'Agency setting, not a plan deadline.'}{d.cadence.source ? ` Source: ${d.cadence.source}.` : ''}</Typography.Paragraph>}
             {d.nextAttemptOn && <Typography.Paragraph type={d.nextAttemptOn < d.today ? 'danger' : 'secondary'}>Next attempt {d.nextAttemptOn < d.today ? 'overdue' : 'due'} {formatDate(d.nextAttemptOn)}</Typography.Paragraph>}
-            {d.attempts.length === 0 ? <Typography.Text type="secondary">No outreach attempts yet</Typography.Text> : (
+            {d.attempts.length === 0 ? <Typography.Text type="secondary">{enrolled ? 'No contacts yet' : 'No outreach attempts yet'}</Typography.Text> : (
               <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id} className={d.attempts.some((x) => x.corrects_id === a.id) ? 'cs-corrected' : undefined}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome_own ?? a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}{a.consent_exception ? ` · Without consent: ${a.consent_exception}` : ''}{d.attempts.some((x) => x.corrects_id === a.id) ? ' · Corrected' : ''}{a.corrects_id ? ' · Correction' : ''}</Typography.Text>{d.canLog && !d.attempts.some((x) => x.corrects_id === a.id) && <Button type="link" size="small" onClick={() => { setCorrecting(a.id); form.setFieldsValue({ method: a.method, outcome: a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined }); }}>Correct</Button>}</li>)}</ul>
             )}
             {d.unableToReach.applies && (
@@ -197,7 +199,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               </Form.Item>
               {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
               <Form.Item name="outcome" label="Outcome" extra={!happened && voicemailGap ? 'Left message: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Outcome is required.' }]}>
-                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(meaningOf(value) === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
+                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(enrolled && !correcting && meaningOf(value) === 'declined') && !(meaningOf(value) === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
               {cannot && (
                 <Form.Item>

@@ -8,6 +8,7 @@ export const AI_TEXTS = {
   assistant_unreachable: { en: 'The assistant can’t be reached right now. You can do the task on the screen, look a rule up under Documents, Guidance, or try again in a minute.' },
   stopped: { en: 'Stopped.' },
   writing_unreachable: { en: 'The AI can’t be reached right now. Try again in a minute.' },
+  away: { en: 'AI is unavailable right now. Go on without it. It comes back by itself.' },
   writing_failed: { en: 'The AI could not write this from the record. Write it yourself, or try again.' },
   restricted_open: { en: 'Restricted records are open on this screen, and they are never sent to the AI. Close them first, or write this yourself.' },
   restricted_conversation: { en: 'This is a restricted conversation. AI does not read it.' },

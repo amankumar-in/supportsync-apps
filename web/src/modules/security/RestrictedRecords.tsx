@@ -9,6 +9,7 @@ import { formatClock, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { sameAbout, setRestrictedOpening, useRestrictedOpening, type About } from '../../lib/restricted';
 import { DataTable } from '../../platform/DataTable';
+import { OrInError } from '../../platform/EnteredInErrorPage';
 import { recordPath } from '../../platform/FieldValue';
 import { Icon } from '../../ui/Icon';
 import { Head, Lead, Page, Side } from '../../ui/Page';
@@ -39,13 +40,13 @@ export function RestrictedEntry({ memberId }: { memberId: string }) {
  *  everybody else reads what stands there for a record that does not exist. A page of a taggable kind puts it around its "not found". */
 export function OrRestricted({ object, id, status, children }: { object: string; id: string | undefined; status: unknown; children: ReactNode }) {
   const { object: objectOf } = useMeta(); const def = objectOf(object); const closed = Boolean(id && def?.fields.some((f) => f.key === 'sensitive_tags') && status instanceof ApiError && [403, 404].includes(status.status));
-  return closed ? <RestrictedRecord object={object} id={id!} title={`Restricted ${def!.label.toLowerCase()}`} other={children} whole /> : <>{children}</>;
+  return closed ? <RestrictedRecord object={object} id={id!} title={`Restricted ${def!.label.toLowerCase()}`} other={children} whole /> : status instanceof ApiError && status.status === 404 ? <OrInError object={object} id={id}>{children}</OrInError> : <>{children}</>;
 }
 
 /** The page of one restricted record before it is opened. `other` stands there for everybody else: the same words as for a record that does not exist. */
 export function RestrictedRecord({ object, id, title, back, other, whole }: { object: string; id: string; title: string; back?: { to: string; label: string }; other: ReactNode; whole?: boolean }) {
   const one = { object, record_id: id }; const q = usePresent(one); const about: About = whole && q.data?.member_id ? { member_id: q.data.member_id } : one; const client = useQueryClient(); const [asking, setAsking] = useState(false);
-  if (q.isLoading) return <Page><Skeleton active /></Page>; if (!q.data?.present) return <>{other}</>;
+  if (q.isLoading) return <Page><Skeleton active /></Page>; if (!q.data?.present) return <OrInError object={object} id={id}>{other}</OrInError>;
   return (
     <Page>
       <Head title={title} back={back} />

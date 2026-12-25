@@ -1,12 +1,14 @@
 // Small pieces used across the communication screens.
 import { withRestricted } from '../../lib/restricted';
-import { ClockCircleOutlined, LockOutlined, MailOutlined, MessageOutlined, PaperClipOutlined, PhoneOutlined, PrinterOutlined, PushpinOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, LockOutlined, MailOutlined, MessageOutlined, PaperClipOutlined, PhoneOutlined, PrinterOutlined, PushpinOutlined, StopOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Select, Spin, Tag, Tooltip } from 'antd';
 import { useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
 import { API_URL } from '../../config';
 import { activeAgency, api } from '../../lib/api';
-import { type Attachment, type Channel, CHANNEL_LABELS, fileSize, mentionParts, slaText, type Thread } from './data';
+import { useMeta } from '../../lib/meta';
+import { type Attachment, type Channel, CHANNEL_LABELS, type ChannelOption, fileSize, firstReason, mentionParts, slaText, type Thread } from './data';
 
 export const channelIcon = (channel: string | null | undefined): ReactNode =>
   channel === 'sms' ? <MessageOutlined /> : channel === 'email' ? <MailOutlined /> : channel === 'secure' ? <LockOutlined /> : channel === 'note' ? <PushpinOutlined /> : channel === 'call' || channel === 'voicemail' ? <PhoneOutlined /> : channel === 'fax' ? <PrinterOutlined /> : null;
@@ -48,6 +50,12 @@ export interface PersonChoice { object: string; id: string; name: string }
 export const OBJECT_WORD: Record<string, string> = { member: 'Member', member_contact: 'Helper', contact: 'Contact', lead: 'Lead' };
 
 /** Search members, helpers, contacts and leads the person may see. */
+/** Why each way of writing is closed, with the step that opens it. */
+export function ClosedWays({ options }: { options: ChannelOption[] }) {
+  const { can } = useMeta();
+  return <ul className="msg-channel-why">{options.filter((o) => !o.available && o.channel !== 'note').map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}{o.fix && can(o.fix.may) && <> <Link to={o.fix.to}>{o.fix.label}</Link></>}</li>)}</ul>;
+}
+
 export function PersonPicker({ value, onChange, placeholder, id, autoFocus }: { value?: PersonChoice | null; onChange?: (value: PersonChoice | null) => void; placeholder?: string; id?: string; autoFocus?: boolean }) {
   const [term, setTerm] = useState('');
   const { data, isFetching } = useQuery({ queryKey: ['messaging', 'people', term], queryFn: () => api<{ groups: Array<{ object: string; label: string; results: Array<{ id: string; name: string }> }> }>(`/api/messaging/people?q=${encodeURIComponent(term)}`), staleTime: 15_000 });

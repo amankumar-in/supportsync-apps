@@ -24,7 +24,7 @@ export interface CellTerms { payerId: string | null; programId: string | null; t
 export interface NextStep { text: string; who: 'agency' | 'supportsync'; path: string | null }
 export interface SetupCell extends CellView { research: ResearchStatus; researchLabel: string; open: string[]; locked: string[]; openRules: number; next: NextStep | null }
 
-export const RESEARCH_LABEL: Record<ResearchStatus, string> = { not_researched: 'Not yet researched', partial: 'Partly researched', complete: 'Researched' };
+export const RESEARCH_LABEL: Record<ResearchStatus, string> = { not_researched: 'Not yet read by SupportSync', partial: 'Partly read by SupportSync', complete: 'Read by SupportSync' };
 const optionLabel = (list: string, value: unknown) => getPicklist(list)?.options.find((o) => o.value === value)?.label ?? String(value ?? '');
 interface Payer { id: string; name: string; short_name: string | null; ack_window_days: number | null; ack_window_ref: string | null; form_copy: string | null; form_copy_ref: string | null; form_esign: string | null; form_esign_ref: string | null; verbal_consent: string | null; verbal_consent_ref: string | null }
 
@@ -90,7 +90,7 @@ export async function setupCells(agencyId: string): Promise<SetupCell[]> {
 
 /** The same as rows for a spreadsheet: one line for each item, so that it can be filtered. */
 export async function setupTable(agencyId: string): Promise<string[][]> {
-  const cells = await setupCells(agencyId); const s = await sources(agencyId); const rows = [['Health plan', 'Program', 'Level', 'Level name', 'Form research', 'Item', 'Answer', 'Status', 'Document reference', 'Locked until confirmed', 'Next step']];
+  const cells = await setupCells(agencyId); const s = await sources(agencyId); const rows = [['Health plan', 'Program', 'Level', 'Level name', 'Plan forms', 'Item', 'Answer', 'Status', 'Document reference', 'Locked until confirmed', 'Next step']];
   for (const c of cells) for (const t of (await termsOf(c, s)).terms) rows.push([PLANS.find((p) => p.id === c.planId)?.name ?? c.planName, c.programName, String(c.level), c.levelName, c.researchLabel, t.label, t.value ?? '', t.confirmed ? 'Confirmed' : 'Not confirmed', t.documentRef ?? '', t.confirmed ? '' : t.locks, c.next?.text ?? '']);
   return rows;
 }

@@ -60,6 +60,7 @@ const listSchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(500).optional(),
   deleted: z.boolean().optional(),
+  inError: z.boolean().optional(),
   current: z.boolean().optional(),
 });
 
@@ -161,6 +162,8 @@ export async function platformRoutes(app: FastifyInstance) {
       /** Times in which staff worked on paper: what took place then and was saved later says so. */
       outages: await recentOutages(ctx.agency.id),
       ...(waiting ? { auditorWaiting: true } : {}),
+      /** An outside auditor or our own support only reads: no screen offers them a step that changes. */
+      ...(ctx.auditor || ctx.support ? { readsOnly: true } : {}),
       permissions: waiting ? [] : [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...(ctx.auditor ? [] : ['feature.chat', 'feature.agency_pages']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
       objects: (waiting ? [] : objects).map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,

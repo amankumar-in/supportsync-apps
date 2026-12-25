@@ -21,7 +21,7 @@ export interface Signer extends SignerInput {
 export interface PlacedField { id: string; signer_id: string; type: FieldType; page: number; x: number; y: number; w: number; h: number; required: boolean; label: string | null; value?: string | null; choice?: string | null; name?: string | null; props?: FieldProps | null }
 export interface SignRequest {
   id: string; number: string; title: string; status: 'draft' | 'sent' | 'viewed' | 'partly_signed' | 'completed' | 'declined' | 'expired' | 'voided'; progress: string | null; document_id: string; template_id: string | null;
-  member_id: string | null; order_mode: 'sequential' | 'parallel'; identity_check: IdentityCheck; message: string | null; expires_at: string | null; remind_every_days: number | null;
+  member_id: string | null; related_object: string | null; related_id: string | null; order_mode: 'sequential' | 'parallel'; identity_check: IdentityCheck; message: string | null; expires_at: string | null; remind_every_days: number | null;
   require_explanation: boolean | null; verbal_allowed: boolean | null; category: string | null; source_sha256: string | null; signed_sha256: string | null; signed_document_id: string | null;
   parts: Array<{ document_id: string; name: string; from: number; to: number }> | null; first_reminder_days: number | null; expiry_warning_days: number | null; may_pass_on: boolean | null;
   sent_at: string | null; completed_at: string | null; voided_at: string | null; void_reason: string | null; last_reminded_at: string | null; owner_id: string | null; created_at: string;

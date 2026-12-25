@@ -38,7 +38,7 @@ export async function meaningOf(agencyId: string, h: Heard & { text: string; may
       return said.danger === 'none' ? null : said.danger;
     });
   } catch (e) {
-    // Turned off, or not approved for this agency: the word check stands alone. Everything else is tried again.
-    if (e instanceof HttpError && ['assistant_off', 'switched_off'].includes(e.code)) return 'off'; return 'later';
+    // Turned off by the agency, or not approved for it: the word check stands alone. Everything else passes, also a pause by SupportSync or a version that waits for approval: a person reads it now, and it is tried again.
+    if (e instanceof HttpError && e.code === 'assistant_off') return 'off'; return 'later';
   }
 }

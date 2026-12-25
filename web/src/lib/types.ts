@@ -36,6 +36,8 @@ export interface Person { id: string; name: string; email: string; image: string
 export interface Meta {
   /** An outside auditor nobody has approved: nothing is open yet. */
   auditorWaiting?: boolean;
+  /** Reads and changes nothing (an outside auditor, support). */
+  readsOnly?: boolean;
   user: { id: string; name: string; email: string };
   /** The agency's own nouns, null for the standard ones (lib/own-words.ts). */ words: OwnWords | null;
   agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; iconUrl?: string; logoNamed?: boolean; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
@@ -56,7 +58,7 @@ export interface Meta {
   /** Record types of features the agency turned off. */ off?: string[]; /** How dates and numbers read on this person’s screen. */ formats?: { date: string; number: string };
   serverTime: string;
 }
-export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }
+export interface RecordRow { id: string; _name?: string | null; _labels?: Record<string, string>; /** The member with the family name first, for a list sorted by name; `_labels` holds the name as it is said. */ _listed?: { member_id?: string }; _masked?: string[]; owner_id?: string | null; created_at: string; updated_at: string; [key: string]: unknown }
 export type FilterOp = 'eq' | 'ne' | 'contains' | 'not_contains' | 'starts_with' | 'in' | 'not_in' | 'gt' | 'gte' | 'lt' | 'lte' | 'between' | 'is_empty' | 'is_not_empty' | 'relative';
 export interface Filter { field: string; op: FilterOp; value?: unknown }
 /** Filters in brackets: they count as one beside the others. */

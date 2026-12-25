@@ -10,7 +10,7 @@ import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { Link } from 'react-router';
 import { api, ApiError, download } from '../../lib/api';
-import { agencyToday, formatClock, formatDate } from '../../lib/format';
+import { agencyToday, count, formatClock, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import { recordPath } from '../../platform/FieldValue';
@@ -35,12 +35,15 @@ const scopeNote = (notApplied: string[], people?: 'provider') => [notApplied.inc
 
 function TasksWidget() {
   const { can, object: getObject } = useMeta(); const allowed = can('task.view') && Boolean(getObject('task')); const today = agencyToday();
-  const tasks = useRecords('task', { filters: [{ field: 'assignee_id', op: 'in', value: ['me'] }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, allowed);
+  const tasks = useRecords('task', { filters: [{ field: 'assignee_id', op: 'in', value: ['me'] }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 100 }, allowed);
   if (!allowed) return <p className="ss-chart-empty">Your role can’t open tasks</p>;
   if (tasks.error) return <WidgetFailed retry={() => void tasks.refetch()} />;
   if (tasks.isLoading) return <Skeleton active />;
   if (!tasks.data?.records.length) return <p className="ss-chart-empty">No open tasks</p>;
-  return <ul className="rp-tasks">{tasks.data.records.map((t) => <li key={t.id}><Link to={recordPath('task', t.id)}>{String(t.subject)}</Link>{t.due_date ? (String(t.due_date) < today ? <Status tone="bad">Overdue {formatDate(t.due_date)}</Status> : <span>{String(t.due_date) === today ? 'Today' : formatDate(t.due_date)}</span>) : null}</li>)}</ul>;
+  // The same work for several members stands once, with how many; one task names its member. The soonest comes first.
+  const work = new Map<string, typeof tasks.data.records>();
+  for (const t of tasks.data.records) work.set(String(t.subject), [...(work.get(String(t.subject)) ?? []), t]);
+  return <ul className="rp-tasks">{[...work].slice(0, 8).map(([subject, [t, ...more]]) => <li key={t!.id}>{more.length ? <Link to="/tasks">{subject}, {count(more.length + 1, t!.member_id && new Set([t, ...more].map((x) => x!.member_id)).size === more.length + 1 ? 'member' : 'task')}</Link> : <Link to={recordPath('task', t!.id)}>{subject}{t!._labels?.member_id && !subject.includes(t!._labels.member_id) ? ` · ${t!._labels.member_id}` : ''}</Link>}{t!.due_date ? (String(t!.due_date) < today ? <Status tone="bad">Overdue {formatDate(t!.due_date)}</Status> : <span>{String(t!.due_date) === today ? 'Today' : formatDate(t!.due_date)}</span>) : null}</li>)}</ul>;
 }
 
 /** A refusal of the role is no failure to load: asking again changes nothing. */

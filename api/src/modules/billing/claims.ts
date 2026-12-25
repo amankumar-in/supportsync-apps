@@ -806,7 +806,7 @@ async function invoiceSent(ctx: Ctx, claim: Row, doc: ClaimDoc, invoice: { numbe
 export async function printedSignature(ctx: Ctx, claim: Row): Promise<string | null> { const route = await approvedRoute(ctx, String(claim.payer_id), 'claims_out'); return route?.route_type === 'paper' && route.printed_form === 'accepted' ? (route.signature_wording as string) || null : null; }
 
 /** For claims that leave by portal, paper or invoice: stores what was entered or mailed and marks the claim sent. */
-export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
+export async function recordManualSubmission(ctx: Ctx, claimId: string, input: { route: 'portal' | 'paper' | 'invoice' | 'edi_837p'; payerClaimNumber?: string | null; sentAt?: string | null; confirmation?: string | null; proofDocumentId?: string | null }): Promise<{ claim: RecordRow; submission: RecordRow }> {
   const claim = await get(ctx, 'claim', claimId);
   if (claim.status !== 'approved') throw badRequest(SENT.includes(String(claim.status)) ? 'This claim was already sent. To send it again, start a replacement.' : 'Approve the claim before recording that it was sent.');
   await notWaiting(ctx, claimId, 'so the claim isn\'t sent twice');
@@ -814,12 +814,14 @@ export async function recordManualSubmission(ctx: Ctx, claimId: string, input: {
   if (input.sentAt && new Date(input.sentAt).getTime() > now().getTime() + 600_000) throw fieldError('sentAt', 'The date submitted cannot be in the future.');
   if (input.proofDocumentId) { const { getDocument } = await import('../documents/files.js'); await getDocument(ctx, input.proofDocumentId, { viaRecord: true }); const [linked] = await query(`select 1 from doc_link where document_id = $1 and object = 'claim' and record_id = $2`, [input.proofDocumentId, claimId]); if (!linked) throw badRequest('Upload the file on this claim.'); }
   // Recording a submission needs the approved route for this way of sending (BILL-029), today or on the day it went.
-  const register = await routeForHand(ctx, claim, input.route, input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString());
+  // A claim that went out electronically outside SupportSync (the payer's own upload, a clearinghouse's screen) is recorded only where the payer's approved route is an electronic one, and with proof like every submission by hand.
+  const register = input.route === 'edi_837p' ? await requireRoute(ctx, String(claim.payer_id), 'claims_out', ['direct_edi', 'clearinghouse'])
+    : await routeForHand(ctx, claim, input.route, input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString());
   if (register) await markRouteUsed(ctx, register.id);
   const doc = await buildClaimDoc(ctx, claim);
   if (input.route === 'invoice') await oneDayOneProvider(ctx, claim, await loadClaimLines(ctx, claim));
   const invoice = input.route === 'invoice' ? { number: String(await nextControl(ctx.agency.id, 'invoice_number')).padStart(10, '0'), date: today(ctx) } : null;
-  const payload = input.route === 'portal' ? portalWorksheet(doc) : input.route === 'paper' ? (doc.facility ? ub04(doc) : cms1500(doc, await printedSignature(ctx, claim))) : await invoiceSent(ctx, claim, doc, invoice!);
+  const payload = input.route === 'edi_837p' ? { sent_outside: true, claim: doc } : input.route === 'portal' ? portalWorksheet(doc) : input.route === 'paper' ? (doc.facility ? ub04(doc) : cms1500(doc, await printedSignature(ctx, claim))) : await invoiceSent(ctx, claim, doc, invoice!);
   const text = JSON.stringify(payload);
   const at = input.sentAt ? new Date(input.sentAt).toISOString() : now().toISOString();
   const submission = await create(ctx, 'claim_submission', {

@@ -2,6 +2,7 @@
 // DeepSeek: OpenAI-style chat completions with tools; the reasoning of earlier turns must be sent back with them.
 import { assertAiOn, type AiFeature } from '../ai/gate.js';
 import { env } from '../../env.js';
+import { aiAway, answered, failed, forgetAway, lookAgain } from './away.js';
 
 export interface ToolCall { id: string; type: 'function'; function: { name: string; arguments: string } }
 export type ChatMessage =
@@ -16,25 +17,33 @@ export interface Reply { message: Extract<ChatMessage, { role: 'assistant' }>; u
 export const processor = () => ({ name: 'DeepSeek', model: env.ASSISTANT_MODEL, region: 'China', approvedForMemberData: env.ASSISTANT_APPROVED_FOR_PHI });
 export const providerReady = (): boolean => Boolean(env.DEEPSEEK_API_KEY) && env.ASSISTANT_ON;
 
-export class ProviderError extends Error { constructor(message: string, public readonly retry: boolean) { super(message); } }
+export class ProviderError extends Error { constructor(message: string, public readonly retry: boolean, /** What the service answered with, null when nothing came. */ public readonly status: number | null = null) { super(message); } }
 
 type Fetch = typeof fetch; let send: Fetch = (...a) => fetch(...a);
 /** Tests put their own model here. */
-export const setProviderFetch = (f: Fetch | null): void => { send = f ?? ((...a) => fetch(...a)); };
+export const setProviderFetch = (f: Fetch | null): void => { forgetAway(); send = f ?? ((...a) => fetch(...a)); };
 
 export async function complete(input: { agencyId: string; /** What the call is for: each feature has its own switch. */ feature: AiFeature; messages: ChatMessage[]; tools: ToolSpec[]; userKey: string; signal: AbortSignal; onText?: (delta: string) => void }): Promise<Reply> {
   await assertAiOn(input.agencyId, input.feature);
+  // Away: nobody asks but `askWhetherBack` (away.ts).
+  if (aiAway()) throw new ProviderError('The AI service is away.', false);
   for (let attempt = 0; ; attempt++) {
     let started = false;
-    try { return await once({ ...input, onText: (d) => { started = true; input.onText?.(d); } }); }
+    try { const reply = await once({ ...input, onText: (d) => { started = true; input.onText?.(d); } }); answered(); return reply; }
     catch (error) {
-      if (input.signal.aborted) throw error;
+      // A person who stopped it says nothing about the service, a time limit that ran out does.
+      if (input.signal.aborted) { if ((input.signal.reason as Error | undefined)?.name === 'TimeoutError') failed(null); throw error; }
       // Once words are on the screen a second try would repeat them.
-      if (attempt >= 2 || started || !(error instanceof ProviderError ? error.retry : true)) throw error instanceof ProviderError ? error : new ProviderError(`The AI service could not be reached: ${(error as Error).message}`, true);
+      if (attempt >= 2 || started || !(error instanceof ProviderError ? error.retry : true)) { failed(error instanceof ProviderError ? error.status : null); throw error instanceof ProviderError ? error : new ProviderError(`The AI service could not be reached: ${(error as Error).message}`, true); }
       await new Promise((r) => { setTimeout(r, 600 * (attempt + 1) ** 2); });
     }
   }
 }
+
+/** A question of a few words that holds nothing of anybody, asked now and then while the service is away. */
+export const askWhetherBack = (): Promise<void> => (providerReady() ? lookAgain(async () => {
+  try { await once({ agencyId: '', feature: 'assistant', messages: [{ role: 'user', content: 'Answer with the word yes.' }], tools: [], userKey: 'back', signal: AbortSignal.timeout(30_000) }); answered(); } catch (e) { failed(e instanceof ProviderError ? e.status : null); }
+}) : Promise.resolve());
 
 async function once(input: Parameters<typeof complete>[0]): Promise<Reply> {
   // Silence for 90 seconds means the answer is not coming.
@@ -44,7 +53,7 @@ async function once(input: Parameters<typeof complete>[0]): Promise<Reply> {
       method: 'POST', signal: AbortSignal.any([input.signal, quiet.signal]), headers: { authorization: `Bearer ${env.DEEPSEEK_API_KEY}`, 'content-type': 'application/json' },
       body: JSON.stringify({ model: env.ASSISTANT_MODEL, messages: input.messages, tools: input.tools, stream: true, stream_options: { include_usage: true }, thinking: { type: 'enabled' }, reasoning_effort: 'low', user_id: input.userKey }),
     });
-    if (!response.ok || !response.body) { const text = (await response.text().catch(() => '')).slice(0, 300); throw new ProviderError(`The AI service answered ${response.status}: ${text}`, response.status === 429 || response.status >= 500); }
+    if (!response.ok || !response.body) { const text = (await response.text().catch(() => '')).slice(0, 300); throw new ProviderError(`The AI service answered ${response.status}: ${text}`, response.status === 429 || response.status >= 500, response.status); }
     const out: Reply = { message: { role: 'assistant', content: '', reasoning_content: '' }, usage: { input: 0, cached: 0, output: 0 }, model: env.ASSISTANT_MODEL, finish: null }; const calls: ToolCall[] = [];
     const decoder = new TextDecoder(); let buffer = '';
     for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {

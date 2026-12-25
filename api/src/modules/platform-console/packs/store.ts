@@ -394,8 +394,10 @@ export function workflowItem(key: string): PackItem | null {
   if (!t) return null;
   const parsed = workflowBodySchema.safeParse(t.body);
   if (!parsed.success) return null;
+  // An agency of any health plan installs this, so it is named after the program. Where its texts name the plan, a case of another plan reads its own (task-names.ts) and the source says whose rules they are (R-056).
+  const name = t.payerName && t.programType === 'ecm' ? 'Enhanced Care Management' : t.name;
   return {
-    key: t.key, label: t.name, source: workflowSource(t), data: { name: t.name, description: t.description, subjectObject: t.subject, autoStart: true, body: parsed.data as unknown as Record<string, unknown> },
+    key: t.key, label: name, source: workflowSource(t), data: { name, description: t.description, subjectObject: t.subject, autoStart: true, body: parsed.data as unknown as Record<string, unknown> },
     // The workflow is tied to the agency's program of this type. The health plan is left for the agency to set.
     ...(t.programType ? { refs: { program: { kind: 'program' as const, name: t.programType === 'ecm' ? 'Enhanced Care Management' : t.programType === 'cs' ? 'Community Supports' : t.programType, type: t.programType } } } : {}),
   };
@@ -415,7 +417,7 @@ export function starterPackContents(): Array<{ key: string; name: string; descri
     { key: 'starter_crm', name: crm.name, description: 'For staff who work with referral partners and leads: task templates, partner emails, follow-up views, and rules that create a task when a follow-up is due, an opportunity changes stage or a lead has not been answered. Rules are installed turned off. Emails need your approval before use.', content: crm },
     make('starter_ecm', 'ECM starter', 'The ECM program with its closing checklist and task templates, the ECM workflow, the referral-to-enrollment workflow, and referral follow-up rules. Steps and deadlines that nobody has confirmed are marked “to verify”.', ['cencal_ecm', 'cencal-ecm', 'referral_to_enrollment'], 'ecm'),
     make('starter_community_supports', 'Community Supports starter', 'The Community Supports program with its closing checklist and task templates, a housing transition navigation workflow, the referral-to-enrollment workflow, and referral follow-up rules. Check each step marked “to verify” against your contract.', ['cs_housing_navigation', 'referral_to_enrollment'], 'cs'),
-    ...STARTER_PROGRAMS.filter((s) => !['ecm', 'cs'].includes(s.type)).map((s) => make(`starter_${s.type}`, `${s.name} starter`, 'The program with its closing checklist and task templates, the referral-to-enrollment workflow, and referral follow-up rules. Health plan requirements are blank for you to enter.', ['referral_to_enrollment'], s.type)),
+    ...STARTER_PROGRAMS.filter((s) => !['ecm', 'cs'].includes(s.type)).map((s) => make(`starter_${s.type}`, `${s.name} starter`, `The ${s.name} program with its closing checklist and task templates, the referral-to-enrollment workflow, and referral follow-up rules. Health plan requirements are blank for you to enter.`, ['referral_to_enrollment'], s.type)),
   ].filter((p) => Object.keys(p.content.sections).length > 0);
 }
 

@@ -12,6 +12,7 @@ import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side
 import { useSize } from '../../ui/size';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { Spark } from '../assistant/Panel';
+import { AiButton } from '../ai/AiButton';
 import { act } from '../cards/data';
 import { errorText, fetchBytes, saveBytes } from '../documents/api';
 import { ProofFields, ProofLink, type ProofFile } from '../planforms/ProofFields';
@@ -88,7 +89,7 @@ function Part({ id, section, name, fromFigures, saved, counts, editable, track, 
   const run = async (how: How) => { const mine = how === 'write' ? text : words ?? ''; setBusy(how); window.clearTimeout(timer.current); try { const r = await act<{ text: string }>('write_report_section', { id, section, words: how === 'write' || words !== null ? plainText(mine, counts) : '', how, before: how === 'write' ? null : text }); if (how === 'write') setWords(mine); setText(r.text); setAi(true); store(r.text, true); } catch (e) { void message.error(e instanceof Error ? e.message : 'The AI could not write this.'); } finally { setBusy(null); } };
   const undo = () => { const t = words ?? ''; setText(t); setAi(false); setWords(null); store(t, false); }; const empty = !text.trim();
   return (
-    <div id={`rq-${section}`} className="rq-part"><Section title={name} extra={buttons && !ai ? <Button size="small" icon={<Spark />} loading={busy === 'write'} disabled={empty && !fromFigures} title={empty && !fromFigures ? 'Enter or dictate a few words first' : undefined} onClick={() => void run('write')}>Write with AI</Button> : null}>
+    <div id={`rq-${section}`} className="rq-part"><Section title={name} extra={buttons && !ai ? <AiButton size="small" loading={busy === 'write'} disabled={empty && !fromFigures} hint={empty && !fromFigures ? 'Enter or dictate a few words first' : undefined} onClick={() => void run('write')}>Write with AI</AiButton> : null}>
       <FiguredText value={text} counts={counts} label={name} readOnly={!editable} onChange={type} />
       {ai && editable && <div className="ai-write-line"><span className="ai-spark"><Spark /></span><span>Written with AI.{/\{\{/.test(text) ? ' Shaded numbers come from the table and change with it.' : ' Check it before you send it.'}</span>{buttons && <><Button type="link" size="small" loading={busy === 'again'} disabled={busy !== null} onClick={() => void run('again')}>Try again</Button><Button type="link" size="small" disabled={busy !== null} onClick={undo}>Undo</Button></>}</div>}
     </Section></div>

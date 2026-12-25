@@ -28,7 +28,7 @@ export function ClockButton({ narrow }: { narrow?: boolean }) {
   };
   return (
     <>
-      <Button className={working ? 'tm-running' : undefined} loading={busy} icon={narrow ? undefined : <Icon name="clock" />} onClick={() => void punch()} title={working && c.since ? `Working since ${formatClock(c.since)}` : undefined}>{working ? 'Clock out' : 'Clock in'}{working && !c.stale && !narrow && minutes >= 1 && <span className="tm-worked">{hm(minutes)}</span>}</Button>
+      <Button className={working ? 'tm-running' : undefined} loading={busy} icon={<Icon name="clock" />} aria-label={narrow ? (working ? 'Clock out' : 'Clock in') : undefined} onClick={() => void punch()} title={working && c.since ? `Working since ${formatClock(c.since)}` : undefined}>{narrow ? (working && !c.stale && `${Math.floor(minutes / 60)}:${String(Math.floor(minutes % 60)).padStart(2, '0')}`) : working ? 'Clock out' : 'Clock in'}{working && !c.stale && !narrow && minutes >= 1 && <span className="tm-worked">{hm(minutes)}</span>}</Button>
       {ending && <MissingClockOut clock={c} onClose={() => setEnding(false)} />}
     </>
   );
