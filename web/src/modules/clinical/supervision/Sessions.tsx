@@ -238,7 +238,7 @@ function PersonLog({ userId, onOpen }: { userId: string; onOpen?: (id: string) =
       <Loadable query={query} rows={3}>
         {(data) => (
           <>
-            <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'supervision hours', value: data.hoursCounted }]} />
+            {data.sessions.length > 0 && <StatLine items={[{ label: data.sessions.length === 1 ? 'session' : 'sessions', value: data.sessions.length }, { label: 'signed', value: data.signedSessions }, { label: 'supervision hours', value: data.hoursCounted }]} />}
             <div className="cl-table"><DataTable opens={onOpen ? { run: (s) => onOpen(s.id) } : null} rowKey="id" size="small" columns={columns} cards={['Date', 'Supervisor']} dataSource={data.sessions} pagination={data.sessions.length > 25 ? { pageSize: 25 } : false} scroll={{ x: 'max-content' }} locale={{ emptyText: <Blank>No supervision sessions</Blank> }} /></div>
           </>
         )}
