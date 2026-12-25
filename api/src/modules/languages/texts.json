@@ -597,7 +597,7 @@
  {"key":"documents.sign.strings.STRINGS.page","part":"consents","en":"Page","es":"Página","file":"web/src/modules/documents/sign/strings.ts"},
  {"key":"documents.sign.strings.STRINGS.message","part":"consents","en":"Message from the sender","es":"Mensaje de quien lo envía","file":"web/src/modules/documents/sign/strings.ts"},
  {"key":"documents.sign.strings.STRINGS.passwordTitle","part":"consents","en":"Enter your password again","es":"Escriba su contraseña otra vez","file":"web/src/modules/documents/sign/strings.ts"},
- {"key":"documents.sign.strings.STRINGS.passwordHelp","part":"consents","en":"This document gives permission, so we need to confirm it’s you.","es":"Este documento otorga un permiso, así que necesitamos confirmar su identidad.","file":"web/src/modules/documents/sign/strings.ts"},
+ {"key":"documents.sign.strings.STRINGS.passwordHelp","part":"consents","en":"Before you sign, we need to confirm it’s you.","es":"Antes de firmar, necesitamos confirmar su identidad.","file":"web/src/modules/documents/sign/strings.ts"},
  {"key":"documents.sign.strings.STRINGS.password","part":"consents","en":"Your password","es":"Su contraseña","file":"web/src/modules/documents/sign/strings.ts"},
  {"key":"documents.sign.strings.STRINGS.tap","part":"consents","en":"Tap to agree","es":"Tocar","file":"web/src/modules/documents/sign/strings.ts"},
  {"key":"documents.sign.strings.STRINGS.tapHelp","part":"consents","en":"Tapping the button below counts as your signature.","es":"Tocar el botón de abajo cuenta como su firma.","file":"web/src/modules/documents/sign/strings.ts"},

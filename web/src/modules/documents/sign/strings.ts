@@ -72,7 +72,7 @@ const en = {
   others: 'Others signing', zoomIn: 'Larger', zoomOut: 'Smaller', page: 'Page',
   message: 'Message from the sender',
   // Added: the other kinds of box, other ways to finish, questions and files.
-  passwordTitle: 'Enter your password again', passwordHelp: 'This document gives permission, so we need to confirm it’s you.', password: 'Your password',
+  passwordTitle: 'Enter your password again', passwordHelp: 'Before you sign, we need to confirm it’s you.', password: 'Your password',
   tap: 'Tap to agree', tapHelp: 'Tapping the button below counts as your signature.', tapAgree: 'I agree', tapped: 'Agreed', saved: 'My saved signature', savedHelp: 'Enter your password or signing PIN to place it.', secret: 'Password or signing PIN',
   meaning: 'What your signature means', meanings: { author: 'I wrote it', reviewer: 'I reviewed it', approver: 'I approve it' } as Record<string, string>,
   approve: 'Approve', approveHelp: 'Read the document, then approve it or decline.', approveValues: ['Approve', 'Do not approve'] as [string, string], seen: 'I have read it', seenHelp: 'Read the document, then confirm that you read it.',
@@ -173,7 +173,7 @@ const es: Strings = {
   handBack: 'Por favor devuelva el dispositivo al personal', handBackHelp: 'Su firma está guardada. Pida su copia al personal.', staffBack: 'Personal: volver a SupportSync', backInbox: 'Volver a mi bandeja de firmas',
   others: 'Otras personas que firman', zoomIn: 'Más grande', zoomOut: 'Más pequeño', page: 'Página',
   message: 'Mensaje de quien lo envía',
-  passwordTitle: 'Escriba su contraseña otra vez', passwordHelp: 'Este documento otorga un permiso, así que necesitamos confirmar su identidad.', password: 'Su contraseña',
+  passwordTitle: 'Escriba su contraseña otra vez', passwordHelp: 'Antes de firmar, necesitamos confirmar su identidad.', password: 'Su contraseña',
   tap: 'Tocar', tapHelp: 'Tocar el botón de abajo cuenta como su firma.', tapAgree: 'Acepto', tapped: 'Aceptado', saved: 'Mi firma guardada', savedHelp: 'Escriba su contraseña o PIN de firma para agregarla.', secret: 'Contraseña o PIN de firma',
   meaning: 'Qué significa su firma', meanings: { author: 'Yo lo escribí', reviewer: 'Yo lo revisé', approver: 'Yo lo apruebo' },
   approve: 'Aprobar', approveHelp: 'Lea el documento y luego apruébelo o rechácelo.', approveValues: ['Aprobar', 'No aprobar'], seen: 'Ya lo leí', seenHelp: 'Lea el documento y luego confirme que lo leyó.',

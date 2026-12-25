@@ -34,6 +34,8 @@ definePicklist('document_category', 'Document category', [
   c('assessment', 'Assessment', 'cyan'), c('care_plan', 'Care plan', 'cyan'), c('clinical', 'Clinical record', 'cyan'),
   c('billing', 'Billing', 'gold'), c('correspondence', 'Letters and correspondence', 'default'), c('legal', 'Legal and court papers', 'red'),
   c('policy', 'Policy or procedure', 'default'), c('template', 'Template', 'default'), c('other', 'Other', 'default'),
+  // A paper sent for signature that nobody gave a category: not a consent, and signed with the same proof as one.
+  c('to_sign', 'Other paper to sign', 'default'),
 ]);
 // Locked: the software sets and reads these.
 definePicklist('document_kind', 'Document type', [
