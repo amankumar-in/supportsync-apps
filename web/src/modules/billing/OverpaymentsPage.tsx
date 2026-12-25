@@ -1,5 +1,6 @@
 // Payer money that has to go back: the list by return-by date, and one case worked in order. The notice is written, a second person approves the
 // notice and the return, and the return is recorded with its proof. The agency sends the notice and the money itself.
+import { OwnHead } from '../../platform/RecordOffers';
 import { AiText } from '../ai/AiText';
 import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -98,7 +99,7 @@ function Case({ c }: { c: RecordRow }) {
   const late = open && Boolean(c.return_by) && String(c.return_by) < agencyToday();
   return (
     <Page>
-      <Head tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={open ? left(c) : size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
+      <OwnHead of="overpayment_case" id={c.id} tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={open ? left(c) : size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
         actions={<><MoreActions items={[...(canEdit && at > 0 ? [{ key: 'notice', label: 'Change notice', onClick: () => setAsk('notice') }] : []), ...(canEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }] : []), { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('overpayment_case', c.id)) }]} />{main}</>} />
       <Stages label="Steps of the return" at={at} items={[{ key: 'write', label: 'Write notice' }, { key: 'notice', label: 'Approve notice' }, { key: 'return', label: 'Approve return' }, { key: 'back', label: 'Refund payer' }]} />
       <Notice of={[nobody, late && { tone: 'bad', title: `This was to be returned by ${formatDate(c.return_by)}` }, open && !main && (at === 1 || at === 2) && { tone: 'info', title: `Waiting for a second person to approve the ${at === 1 ? 'notice' : 'return'}`, why: 'Someone who can approve write-offs, or an administrator.' }, open && at === 3 && mine && { tone: 'info', title: 'Waiting for another person to record the return', why: 'You approved it, so another user who posts payments must record the return.' }]} />

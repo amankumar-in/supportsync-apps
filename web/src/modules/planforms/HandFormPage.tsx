@@ -1,6 +1,7 @@
 // A plan's form worked by hand. On the left what comes next and what happened, each step with its date, person, file and reference; on
 // the right the blank it was made on, the plan's times and the earlier versions. SupportSync records the steps; it sends nothing, and the
 // page says so where the sending is recorded. Precedents: CoverMyMeds (the state of one request and the next action), Stripe's event timeline.
+import { OwnHead } from '../../platform/RecordOffers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Input, Modal, Radio, Select, Skeleton, Timeline } from 'antd';
 import { useState } from 'react';
@@ -9,7 +10,7 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Head, Lead, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Lead, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { errorText, fetchBytes, saveBytes } from '../documents/api';
 import { ROUTES } from './api';
@@ -55,7 +56,7 @@ export function HandFormPage({ id }: { id: string }) {
   const times = (days: number | null) => (days ? `${days} days${v.due.confirmed ? '' : ' (Not confirmed)'}` : 'Not set'); const items = [...(v.can_edit && v.status !== 'cancelled' ? [{ key: 'task', label: 'Add task', onClick: () => start('task') }] : []), ...(v.can_edit && ['finalized', 'sent', 'acknowledged'].includes(v.status) ? [{ key: 'correct', label: 'Correct this form', onClick: () => start('correct') }] : []), ...(v.can_edit && ['sent', 'acknowledged'].includes(v.status) && !v.answer ? [{ key: 'silent', label: 'Close without an answer', onClick: () => start('silent') }] : []), ...(v.can_edit && v.status === 'draft' ? [{ key: 'cancel', label: 'Cancel form', danger: true, onClick: () => start('cancel') }] : [])];
   return (
     <Page>
-      <Head tab={`Plan form ${v.number}`} back={v.referral ? { to: `/referrals/${v.referral.id}`, label: 'Referral' } : v.member ? { to: `/o/member/${v.member.id}`, label: 'Member' } : { to: '/o/plan_form', label: 'Plan forms' }} title={v.title} status={<Status tone={status.tone}>{status.label}</Status>} about={[v.number, `Version ${v.version}`, v.payer.name, v.member?.name].filter(Boolean).join(' · ')} actions={<MoreActions items={items} />} />
+      <OwnHead of="plan_form" id={id} tab={`Plan form ${v.number}`} back={v.referral ? { to: `/referrals/${v.referral.id}`, label: 'Referral' } : v.member ? { to: `/o/member/${v.member.id}`, label: 'Member' } : { to: '/o/plan_form', label: 'Plan forms' }} title={v.title} status={<Status tone={status.tone}>{status.label}</Status>} about={[v.number, `Version ${v.version}`, v.payer.name, v.member?.name].filter(Boolean).join(' · ')} actions={<MoreActions items={items} />} />
       <Columns side={<>
         <Side title="Blank form" extra={<Button size="small" type="text" icon={<Icon name="download" label="Download blank form" />} onClick={() => void blank()} />}><Facts items={[['Edition', v.blank.edition], v.blank.number && ['Form number', v.blank.number], ['Type', v.kind_label], ['Source', /^https?:/.test(v.blank.source) ? <a href={v.blank.source} target="_blank" rel="noreferrer">{new URL(v.blank.source).host}</a> : v.blank.source]]} /></Side>
         {v.authorization && <Side title="Authorization"><Facts items={[['Request', <Link key="a" to={`/o/authorization/${v.authorization.id}`}>{v.authorization.number}</Link>], ['Status', option('auth_status', v.authorization.status)?.label ?? v.authorization.status]]} /></Side>}

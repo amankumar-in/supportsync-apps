@@ -1,5 +1,6 @@
 // One charge, in a panel beside the list: what stands in its way with the place to fix it, then the service, who pays, the money, the member's
 // other services that day, and its history. Follows the charge detail of the leading practice systems. Opened from any list with ?charge=<id>.
+import { useRecordOffers } from '../../platform/RecordOffers';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Skeleton, type MenuProps } from 'antd';
 import { useState } from 'react';
@@ -49,6 +50,7 @@ function Correcting({ charge, field, onBack }: { charge: Charge; field: string |
 }
 
 function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClose: () => void; onBuild?: (ids: string[]) => void; onCorrect: (field: string | null) => void }) {
+  const offers = useRecordOffers('service_line', charge.id);
   const { can, meta, picklist } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings(); const twice = useFundingFlag({ service: charge.id });
   const [ask, setAsk] = useState<Ask | null>(null); const [finding, setFinding] = useState<Finding | null>(null); const [busy, setBusy] = useState(false);
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
@@ -82,8 +84,9 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
   const dx = diagnosesOf(charge); const accepted = (charge.overrides ?? []) as Array<{ code: string; by_name?: string; at?: string; reason?: string; message?: string }>; const said = (code: string) => (charge.check_results?.findings ?? []).find((f) => f.code === code)?.message;
   const money = ([['Expected', charge.expected], ['Allowed', charge.allowed], ['Paid', charge.paid], ['Adjusted', charge.adjusted], ['Member owes', charge.patient_responsibility], ['Written off', charge.written_off], ['Copay', charge.copay_due]] as const).filter(([k, v]) => k === 'Expected' || Number(v)).map(([k, v]) => [k, <Money key={k} value={v} />] as [string, React.ReactNode]);
   return (
-    <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={<span className="bl-row">Charge {charge.number}<PickTag list="line_status" value={charge.status} /></span>} extra={<MoreActions items={items} />}
+    <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={<span className="bl-row">Charge {charge.number}<PickTag list="line_status" value={charge.status} /></span>} extra={<MoreActions items={items} folded={offers.menu} />}
       footer={main || (canCorrect && !inNotice) ? <div className="ss-drawer-footer">{canCorrect && !inNotice && <Button onClick={() => onCorrect(null)}>Correct</Button>}{main}</div> : null}>
+      {offers.banner}
       <div className="bl-charge-head">
         <div><h2>{codeText(charge) || !charge.charge_label ? <Service row={charge} inline /> : charge.charge_label}</h2>
           <p><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link>, {formatDate(charge.service_date)}{charge.service_to && charge.service_to.slice(0, 10) !== charge.service_date.slice(0, 10) ? ` to ${formatDate(charge.service_to)}` : ''}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? ` to ${formatTime(charge.end_time)}` : ''}` : ''}</p></div>

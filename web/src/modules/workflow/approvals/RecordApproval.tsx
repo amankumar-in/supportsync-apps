@@ -13,7 +13,7 @@ import { Ask } from '../../programs/Ask';
 import type { ApprovalProcess, ApprovalRequest } from '../types';
 import { currentStep, DecideButtons, useApprovalActions, waitingOn } from './common';
 
-const useProcesses = (object: string) => useQuery({ queryKey: ['approvals', 'processes', object], staleTime: 10 * 60_000, queryFn: () => api<{ processes: ApprovalProcess[] }>(`/api/approvals/processes?object=${encodeURIComponent(object)}`).then((r) => r.processes.filter((p) => p.enabled !== false)) });
+export const useProcesses = (object: string, enabled = true) => useQuery({ queryKey: ['approvals', 'processes', object], enabled, staleTime: 10 * 60_000, queryFn: () => api<{ processes: ApprovalProcess[] }>(`/api/approvals/processes?object=${encodeURIComponent(object)}`).then((r) => r.processes.filter((p) => p.enabled !== false)) });
 const useRequests = (object: string, recordId: string, enabled: boolean) => useQuery({ queryKey: ['approvals', 'record', object, recordId], enabled, queryFn: () => api<{ requests: ApprovalRequest[] }>(`/api/approvals/requests?object=${encodeURIComponent(object)}&recordId=${recordId}`).then((r) => r.requests) });
 
 export function SubmitForApprovalButton({ object, record }: { object: string; record: RecordRow }) {

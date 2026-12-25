@@ -1,5 +1,6 @@
 // One county referral: where it stands and the next step, the units session by session, and what the county authorized. Precedent: the authorization record of Salesforce Health
 // Cloud (units authorized, used and left, with the visits that used them) and CaseWorthy's service ledger.
+import { OwnHead } from '../../platform/RecordOffers';
 import { count } from '../../lib/format';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, InputNumber, Skeleton, type MenuProps } from 'antd';
@@ -64,7 +65,7 @@ export function ReferralPage() {
   );
   return (
     <Page>
-      <Head title={member ?? 'No member yet'} tab={`County referral ${String(r.number)}`} back={back} status={<Status tone={tone}>{word}</Status>} actions={<MoreActions items={menu} />}
+      <OwnHead of="county_authorization" id={r.id} title={member ?? 'No member yet'} tab={`County referral ${String(r.number)}`} back={back} status={<Status tone={tone}>{word}</Status>} actions={<MoreActions items={menu} />}
         about={<>{Boolean(r.member_id) && <MemberFacts id={String(r.member_id)} />}<span>{d.service_label}</span><span>{String(r.referral_number)}{Number(r.version) > 1 || d.versions.length > 1 ? `, version ${Number(r.version)}` : ''}</span></>} />
       <Notice of={[newer && { tone: 'info', title: `Version ${newer.version} is in use`, why: 'This is what the county authorized earlier.', action: <Button onClick={() => navigate(`/county-referrals/${newer.id}`)}>Open version {newer.version}</Button> }]} />
       {s && !open && <Lead icon={s.late ? 'late' : ICON[s.key]} tone={s.late ? 'bad' : ['safety', 'extend', 'close'].includes(s.key) ? 'warn' : 'here'} title={s.title} actions={step}>{[s.detail, s.due && `${s.late ? 'Was due' : 'Due'} ${formatDate(s.due)}.`].filter(Boolean).join(' ')}</Lead>}

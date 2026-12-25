@@ -1,6 +1,7 @@
 // The note as one page (/notes/:id). A draft is written on the paper: goals first, then the words, then the next steps that become tasks at signing. A signed
 // note is the same page, locked, with what was added after signing under it and, for a supervisor, the co-signature. The owner approved its pictures on
 // 2026-12-23. Precedents: Epic NoteWriter (goals first, sign and lock), Google Docs (a page, comments beside it), Notion (values in the text).
+import { OwnHead } from '../../../platform/RecordOffers';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import type { Editor as Core } from '@tiptap/react';
 import { App, Button, ConfigProvider, Dropdown, Skeleton } from 'antd';
@@ -13,7 +14,7 @@ import { useMeta } from '../../../lib/meta';
 import { DocumentEditor, type NoteCard } from '../../../ui/document/Editor';
 import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
-import { Head, MoreActions, Notice, Page, Status, type Situation } from '../../../ui/Page';
+import { MoreActions, Notice, Page, Status, type Situation } from '../../../ui/Page';
 import { useAiButtons } from '../../ai/WriteWithAi';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act } from '../../cards/data';
@@ -174,7 +175,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const comment = can('note.view') && (edit || !mayEdit);
   return (
     <div className="pl nt">
-      <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions}
+      <OwnHead of="note" id={note.id} title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions}
         about={<span className="pg-who">{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       <Notice of={situations} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
