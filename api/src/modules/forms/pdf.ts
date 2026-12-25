@@ -72,7 +72,7 @@ export async function renderPrint(agencyName: string, theme: FormTheme, p: Print
       }
     }
   }
-  if (p.scores.length) for (const s of p.scores) w.text(`${s.label}: ${s.value ?? 'Not scored'}${s.max != null ? ` of ${s.max}` : ''}${s.band ? `, ${s.band}` : ''}`, { bold: true });
+  if (p.scores.length) for (const s of p.scores) w.text(`${s.label}: ${s.restricted ? 'Restricted' : s.value ?? 'Not scored'}${s.max != null ? ` of ${s.max}` : ''}${s.band ? `, ${s.band}` : ''}`, { bold: true });
   for (const s of p.signatures) w.text(`${s.role}: ${s.name}${s.credentials ? `, ${s.credentials}` : ''}, ${s.signedAt ?? ''}`, { gap: 4 });
   for (const a of p.amendments) w.text(`Amendment by ${a.by} on ${a.at.slice(0, 10)} (${a.reason}): ${a.text}`, { gap: 4 });
   if (p.source || p.license) w.text([p.source, p.license].filter(Boolean).join('. '), { size: 8 });

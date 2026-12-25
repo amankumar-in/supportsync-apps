@@ -127,13 +127,14 @@ function Medications({ chart, member, onAdd, onOpen, onStop, onChanged }: { char
 // ----- Allergies -----
 function Allergies({ chart, memberId, onAdd, onOpen, onChanged }: { chart: ChartView; memberId: string; onAdd: () => void; onOpen: (r: RecordRow) => void; onChanged: () => void }) {
   const { can, personName } = useMeta(); const [none, setNone] = useState(false); const a = chart.allergies; const may = can('allergy.create');
-  if (!a.list.length) return <><EmptyRow name="Allergies" warn={!a.noKnownAllergies} state={a.noKnownAllergies ? `No known allergies${a.reviewed ? `, ${a.reviewed.by ? `recorded by ${personName(a.reviewed.by)}, ` : ''}${formatDate(a.reviewed.on)}` : ''}` : 'Not recorded'} items={may ? [{ key: 'add', label: 'Add allergy', onClick: onAdd }, { key: 'none', label: a.noKnownAllergies ? 'Review again' : 'No known allergies', onClick: () => setNone(true) }] : []} />{none && <NoneDialog kind="allergies" memberId={memberId} onClose={() => setNone(false)} onDone={() => { setNone(false); onChanged(); }} />}</>;
+  if (!a.list.length) return <>{a.byHand && <p className="hr-none">{a.byHand}</p>}<EmptyRow name="Allergies" warn={!a.noKnownAllergies} state={a.noKnownAllergies ? `No known allergies${a.reviewed ? `, ${a.reviewed.by ? `recorded by ${personName(a.reviewed.by)}, ` : ''}${formatDate(a.reviewed.on)}` : ''}` : 'Not recorded'} items={may ? [{ key: 'add', label: 'Add allergy', onClick: onAdd }, { key: 'none', label: a.noKnownAllergies ? 'Review again' : 'No known allergies', onClick: () => setNone(true) }] : []} />{none && <NoneDialog kind="allergies" memberId={memberId} onClose={() => setNone(false)} onDone={() => { setNone(false); onChanged(); }} />}</>;
   return (
     <Section title="Allergies" extra={may && <Button type="link" size="small" onClick={onAdd}>Add allergy</Button>}>
         <DataTable<RecordRow> opens={{ run: onOpen }} rowKey="id" dataSource={a.list} pagination={false} cards={['Reaction', 'Severity']} columns={[
           { title: 'Allergy', key: 'a', render: (_, r) => <b>{String(r.allergen ?? '')}</b> }, { title: 'Reaction', key: 'r', render: (_, r) => String(r.reaction ?? '') }, { title: 'Severity', key: 's', render: (_, r) => <PickTag list="allergy_severity" value={r.severity} /> },
           { title: 'Type', key: 't', render: (_, r) => <PickTag list="allergy_type" value={r.type} /> }, { title: 'Onset', key: 'o', render: (_, r) => formatDate(r.onset_date) },
         ]} />
+      {a.byHand && <p className="hr-none">{a.byHand}</p>}
     </Section>
   );
 }

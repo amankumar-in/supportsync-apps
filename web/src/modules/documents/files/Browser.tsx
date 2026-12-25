@@ -21,6 +21,7 @@ import { FileIcon, FolderIcon } from './FileIcon';
 import { FolderDialog } from './FolderDialog';
 import { folderTree, MoveDialog } from './MoveDialog';
 import { Preview } from './Preview';
+import { StartSigningButton } from '../sign/StartSigning';
 import { useReasonPrompt } from './reason';
 import { ScanDialog } from './Scan';
 import { ShareDialog, type ShareTarget } from './Share';
@@ -80,6 +81,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const refresh = useRefreshDocuments();
   const overview = useOverview();
   const [ask, reasonDialog] = useReasonPrompt();
+  const [toSign, setToSign] = useState<DocumentRow | null>(null);
   const [filters, setFilters] = useState<Filters>({});
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<Sort>({ key: scope.view === 'folder' && !scope.record ? 'name' : 'updated_at', dir: scope.view === 'folder' && !scope.record ? 'asc' : 'desc' });
@@ -176,6 +178,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     ...(can('document.purge') ? [{ type: 'divider' as const }, { key: 'purge', label: 'Delete permanently', danger: true, onClick: () => purge([doc.id]) }] : []),
   ] : [
     { key: 'open', label: 'Open', onClick: () => setPreview(docs.findIndex((d) => d.id === doc.id)) },
+    ...(can('signature_request.create') && doc.mime === 'application/pdf' && !doc.locked ? [{ key: 'sign', label: 'Send for signature', onClick: () => setToSign(doc) }] : []),
     ...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download([doc.id]) }] : []),
     ...(canEdit ? [{ key: 'share', label: 'Share', onClick: () => setSharing({ type: 'file', id: doc.id, name: doc.name }) }] : []),
     { key: 'details', label: 'Details', onClick: () => setDetails({ id: doc.id }) },
@@ -410,7 +413,8 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
 
       {preview !== null && docs[preview] && <Preview docs={docs} index={preview} onIndex={setPreview} onClose={() => setPreview(null)} onDetails={(doc) => { setPreview(null); setDetails({ id: doc.id }); }} />}
       {details && <Details key={details.id} id={details.id} initialTab={details.tab} onClose={() => setDetails(null)} onMade={(made) => setDetails({ id: made })} folders={overview.data?.folders ?? []} recordScope={scope.record} />}
-      {sharing && <ShareDialog target={sharing} onClose={() => setSharing(null)} />}
+      {sharing && <ShareDialog target={sharing} onClose={() => setSharing(null)} onMove={!scope.record && sharing.type === 'file' ? () => { setMoving({ ids: [sharing.id], as: 'move' }); setSharing(null); } : undefined} />}
+      {toSign && <StartSigningButton documentId={toSign.id} memberId={toSign.member_id} shown={{ open: true, onClose: () => setToSign(null) }} />}
       {sharingMany && <ShareMany docs={sharingMany} onClose={(done) => { setSharingMany(null); if (done) setSelected([]); }} />}
       {creating && scope.record && <CreateDocument record={scope.record} onClose={(made) => { setCreating(false); if (made) setDetails({ id: made }); }} />}
       {scanning && <ScanDialog target={target} onClose={() => setScanning(false)} />}

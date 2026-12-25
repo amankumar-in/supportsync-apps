@@ -13,11 +13,11 @@ export async function subjectsWithoutNumbers(): Promise<void> {
         else regexp_replace(subject, ' on referral [A-Z]+-[0-9]+', ' on the referral') end
     where deleted_at is null and status not in ('done', 'cancelled') and subject ~ '[A-Z]+-[0-9]+'
       and (source_key ~ '^authorization:[^:]+:(late|units|renew)$' or source_key ~ '^referral_out:[^:]+:follow_up$' or source_key ~ ':plan_(decision|referrer_told|member_told|closure|inquiry)$')`);
-  await query(`update o_task t set subject = regexp_replace(t.subject, ': “(From your care plan|De su plan de atención)”$', ' about the care plan step “' || replace(regexp_replace(btrim(d.question), '\\.$', ''), '\\', '') || '”')
+  await query(`update o_task t set subject = regexp_replace(t.subject, ': “[^”]*”$', ' about the care plan step “' || replace(regexp_replace(btrim(d.question), '\\.$', ''), '\\', '') || '”')
     from portal_todo d where d.agency_id = t.agency_id and t.source_key = 'todo:' || d.id || ':ask' and d.source_key like 'care_plan_action:%' and d.question is not null
-      and t.deleted_at is null and t.status not in ('done', 'cancelled') and t.subject ~ ': “(From your care plan|De su plan de atención)”$'`);
+      and t.deleted_at is null and t.status not in ('done', 'cancelled') and t.subject ~ ': “[^”]*”$'`);
   // Asking a member about their care plan says what to ask, not the heading of the member website.
   await query(`update o_task t set subject = replace(t.subject, '“' || p.title || '”', '“' || left(p.question, 160) || '”') from portal_todo p
     where t.agency_id = p.agency_id and t.source_key = 'todo:' || p.id || ':ask' and t.deleted_at is null and t.status not in ('done', 'cancelled')
-      and p.kind = 'confirm' and p.title in ('From your care plan', 'De su plan de atención') and coalesce(p.question, '') <> '' and position('“' || p.title || '”' in t.subject) > 0`);
+      and p.kind = 'confirm' and coalesce(p.question, '') <> '' and position('“' || p.title || '”' in t.subject) > 0`);
 }

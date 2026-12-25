@@ -111,13 +111,16 @@ export async function supportCtx(request: FastifyRequest, user: SessionUser, age
     user: { ...user, name }, membership: { id: NIL, role_id: NIL, team_id: null, title: 'SupportSync', credentials: null, preferences: {} }, role: { id: NIL, key: 'support', name: r.purpose === 'setup' ? 'SupportSync setup' : 'SupportSync support', record_access: r.scope === 'agency' && r.purpose !== 'setup' ? 'all' : 'own' },
     support: { id: r.id, name: nameOf(r), setup: r.purpose === 'setup', members: r.purpose === 'setup' ? [] : r.scope === 'agency' ? null : r.member_ids ?? [], tags, ends: new Date(r.expires_at!) } } };
 }
-/** An answer to support that is a file is never sent, whatever route made it. */
+/** An answer to support that is a file is never sent, whatever route made it. An outside auditor gets a file only where it is read on the screen. */
 export function supportAnswers(app: FastifyInstance): void {
   app.addHook('onSend', async (request, reply, payload) => {
-    if (!request.staff?.support || reply.statusCode >= 300 || payload === null || payload === undefined || payload === '') return payload;
-    if (String(reply.getHeader('content-type') ?? '').startsWith('application/json') && !reply.getHeader('content-disposition')) return payload;
+    const auditor = Boolean(request.staff?.auditor) && request.routeOptions.url !== '/api/documents/:id/content';
+    if (!(request.staff?.support || auditor) || reply.statusCode >= 300 || payload === null || payload === undefined || payload === '') return payload;
+    const type = String(reply.getHeader('content-type') ?? '');
+    // Pictures of the agency and of people, and the live line of notices, are part of the screen.
+    if (!reply.getHeader('content-disposition') && (type.startsWith('application/json') || (auditor && (type.startsWith('image/') || type.startsWith('text/event-stream'))))) return payload;
     reply.code(403).header('content-type', 'application/json; charset=utf-8').removeHeader('content-disposition'); reply.removeHeader('content-length');
-    return JSON.stringify({ code: 'support_read_only', message: 'Support access opens no files.' });
+    return JSON.stringify(auditor ? { code: 'auditor_read_only', message: 'An auditor reads records here. Downloads and printed copies are closed.' } : { code: 'support_read_only', message: 'Support access opens no files.' });
   });
 }
 

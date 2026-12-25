@@ -33,6 +33,7 @@ export interface EventRow {
   rrule: string | null; exdates: string[] | null; series_id: string | null; original_start: Date | null; series_until: Date | null; skip_holidays: boolean | null;
   is_group: boolean | null; capacity: number | null; roster: RosterEntry[] | null; approval_status: string | null; auto_decline: boolean | null;
   authorization_id: string | null; program_id: string | null; episode_id: string | null; note_id: string | null; confirm_token: string | null; ics_uid: string | null;
+  lead_id: string | null;
   [field: string]: unknown;
 }
 
@@ -204,10 +205,10 @@ export function findOccurrence(master: EventRow, key: string, agencyTz: string):
 
 // ---------- What a viewer gets ----------
 
-export interface Labels { users: Map<string, string>; members: Map<string, string>; phones: Map<string, string[]>; types: Map<string, { name: string; color: string | null }>; sites: Map<string, string>; resources: Map<string, string>; programs: Map<string, { name: string; tag: string | null }> }
+export interface Labels { users: Map<string, string>; members: Map<string, string>; phones: Map<string, string[]>; types: Map<string, { name: string; color: string | null }>; sites: Map<string, string>; resources: Map<string, string>; programs: Map<string, { name: string; tag: string | null }>; /** Leads that are organizations' inquiries. */ partnerLeads: Set<string> }
 
 export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers: string[] = []): Promise<Labels> {
-  const users = new Set<string>(extraUsers); const members = new Set<string>(); const types = new Set<string>(); const sites = new Set<string>(); const resources = new Set<string>(); const programs = new Set<string>();
+  const users = new Set<string>(extraUsers); const members = new Set<string>(); const types = new Set<string>(); const sites = new Set<string>(); const resources = new Set<string>(); const programs = new Set<string>(); const leads = new Set<string>();
   for (const r of rows) {
     for (const u of [r.staff_id, r.organizer_id, r.created_by]) if (u) users.add(u);
     for (const a of r.attendees ?? []) { if (a.user_id) users.add(a.user_id); if (a.member_id) members.add(a.member_id); }
@@ -219,19 +220,21 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
     if (r.room_id) resources.add(r.room_id);
     for (const x of r.resource_ids ?? []) resources.add(x);
     if (r.program_id) programs.add(r.program_id);
+    if (r.lead_id) leads.add(r.lead_id);
   }
   const uuids = (set: Set<string>) => [...set].filter((v) => /^[0-9a-f-]{36}$/i.test(v));
-  const [u, m, t, s, r, p] = await Promise.all([
+  const [u, m, t, s, r, p, l] = await Promise.all([
     users.size ? query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...users]]) : [],
     members.size ? query<{ id: string; name: string; phone: string | null; phone_alt: string | null }>(`select id, ${calledNameSql('o_member')} as name, phone, phone_alt from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(members)]) : [],
     types.size ? query<{ id: string; name: string; color: string | null }>(`select id, name, color from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(types)]) : [],
     sites.size ? query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(sites)]) : [],
     resources.size ? query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(resources)]) : [],
     programs.size ? query<{ id: string; name: string; tag: string | null }>(`select id, name, record_tag as tag from o_program where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(programs)]) : [],
+    leads.size ? query<{ id: string }>(`select id from o_lead where agency_id = $1 and id = any($2::uuid[]) and type = 'partner'`, [agencyId, uuids(leads)]) : [],
   ]);
   return {
     users: new Map(u.map((x) => [x.id, x.name])), members: new Map(m.map((x) => [x.id, x.name])), phones: new Map(m.map((x) => [x.id, [x.phone, x.phone_alt].filter((v): v is string => Boolean(v))])), types: new Map(t.map((x) => [x.id, { name: x.name, color: x.color }])),
-    sites: new Map(s.map((x) => [x.id, x.name])), resources: new Map(r.map((x) => [x.id, x.name])), programs: new Map(p.map((x) => [x.id, { name: x.name, tag: x.tag }])),
+    sites: new Map(s.map((x) => [x.id, x.name])), resources: new Map(r.map((x) => [x.id, x.name])), programs: new Map(p.map((x) => [x.id, { name: x.name, tag: x.tag }])), partnerLeads: new Set(l.map((x) => x.id)),
   };
 }
 
@@ -246,6 +249,8 @@ export function presentInstance(ctx: Ctx, instance: Instance, level: Level, labe
   // member: to them the time is simply taken.
   const memberIds = [...new Set([...(row.member_id ? [row.member_id] : []), ...(row.member_ids ?? []), ...(row.roster ?? []).map((e) => e.member_id)])];
   if (access.see === 'details' && !access.involved && memberIds.length && (!ctx.can('member.view') || memberIds.some((id) => hiddenMembers?.has(id)))) access = { ...access, see: 'busy', edit: false };
+  // Somebody who asked for help is closed the same way before they are a member.
+  if (access.see === 'details' && !access.involved && row.lead_id && !ctx.can('member.view') && !labels.partnerLeads.has(row.lead_id)) access = { ...access, see: 'busy', edit: false };
   const base = {
     id: row.id, instance_id: instanceId(instance), series_id: instance.seriesId, occurrence: instance.exception ? null : instance.key,
     is_recurring: Boolean(instance.seriesId), is_exception: instance.exception,
@@ -355,7 +360,7 @@ export async function busyFor(agencyId: string, agencyTz: string, parties: Parti
       staff_ids: [...staff], resource_ids: [...new Set([...(r.room_id ? [r.room_id] : []), ...(r.resource_ids ?? [])])],
       member_ids: [...new Set([...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
       kind: r.kind, buffer_before_min: Number(buffer?.buffer_before ?? 0), buffer_after_min: Number(buffer?.buffer_after ?? 0),
-      guard: { restricted: !rowOpened(r), private: r.visibility === 'private' || isDvService(r.group_service), outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0,
+      guard: { restricted: !rowOpened(r), private: r.visibility === 'private' || isDvService(r.group_service), outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0, lead: r.lead_id ?? null,
         owners: [...new Set([r.organizer_id, r.staff_id, r.created_by, personal.get(r.calendar_id), ...(r.attendees ?? []).map((a) => a.user_id)].filter((x): x is string => Boolean(x)))] },
     };
   });
@@ -431,11 +436,14 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   // an entry read in from an outside calendar is "Busy (outside calendar)", a private one "Busy", a member's appointment "Appointment".
   // Only somebody who may open the member learns whose appointment it is.
   const open = await visibleNames(ctx, 'member', [...new Set([...memberIds, ...others.flatMap((o) => o.member_ids)])]);
+  const leads = ctx.can('member.view') ? [] : others.flatMap((o) => (o.guard?.lead ? [o.guard.lead] : []));
+  const partners = new Set((leads.length ? await query<{ id: string }>(`select id from o_lead where agency_id = $1 and id = any($2::uuid[]) and type = 'partner'`, [agencyId, leads]) : []).map((r) => r.id));
   for (const other of others) {
     const g = other.guard;
     if (!g || g.owners.includes(ctx.user.id)) continue;
     if (g.outside) other.title = 'Busy (outside calendar)';
     else if (g.private) other.title = 'Busy';
+    else if (g.lead && !ctx.can('member.view') && !partners.has(g.lead)) other.title = 'Appointment';
     else if ((g.hasMember || other.member_ids.length) && !(other.member_ids.length && other.member_ids.every((id) => open.has(id)))) other.title = 'Appointment';
   }
   // Whoever may open the member reads whose visit is in the way: "Walter G. · Phone check-in".

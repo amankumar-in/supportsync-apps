@@ -60,7 +60,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('program_id', 'Program', 'program', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('medication_id', 'Medication on the list', 'medication'),
     pick('status', 'Status', 'med_order_status', { ...ro, default: 'unchecked' }), text('name', 'Medication', { required: true, searchable: true, maxLength: 200 }), text('strength', 'Strength', { maxLength: 60 }), pick('route', 'Route', 'med_route', { required: true }),
-    num('dose_amount', 'Dose', { required: true, min: 0 }), pick('dose_unit', 'Dose unit', 'med_unit', { required: true }), num('units_per_dose', 'Units taken from the container', { min: 0 }), text('directions', 'Directions', ro), area('instructions', 'Special instructions', { maxLength: 1000 }), text('indication', 'Reason for the medication', { required: true, maxLength: 300 }),
+    num('dose_amount', 'Dose', { required: true, min: 0 }), pick('dose_unit', 'Dose unit', 'med_unit', { required: true }), num('units_per_dose', 'Taken from the container for one dose', { min: 0 }), pick('stock_unit', 'Counted in', 'med_unit'), text('directions', 'Directions', ro), area('instructions', 'Special instructions', { maxLength: 1000 }), text('indication', 'Reason for the medication', { required: true, maxLength: 300 }),
     pick('schedule', 'Schedule', 'med_schedule', { required: true, default: 'scheduled' }), json('times', 'Times'), pick('repeat', 'Repeats', 'med_repeat', { default: 'daily' }), json('weekdays', 'Days of the week'), num('every_days', 'Every number of days', { min: 1 }), num('month_day', 'Day of the month', { min: 1, max: 31 }),
     datetime('start_at', 'Start', { required: true }), datetime('end_at', 'End'), json('holds', 'Holds', ro),
     area('prn_symptoms', 'Indicated symptoms'), num('prn_min_hours', 'Hours between doses', { min: 0 }), num('prn_max_doses', 'Maximum doses in 24 hours', { min: 1 }), pick('prn_ability', 'Member can request it', 'med_ability'), area('prn_stop_when', 'When to stop and call the prescriber'),
@@ -72,7 +72,7 @@ defineObject({
     bool('sensitive', 'Restricted', { default: false }), area('notes', 'Notes'), json('steps', 'Steps', ro),
   ],
   sections: [
-    { key: 'main', label: 'Order', columns: 2, fields: ['member_id', 'program_id', 'name', 'strength', 'route', 'dose_amount', 'dose_unit', 'units_per_dose', 'directions', 'indication', 'instructions', 'method', 'med_class', 'controlled_schedule', 'two_person', 'check_before', 'hold_when'] },
+    { key: 'main', label: 'Order', columns: 2, fields: ['member_id', 'program_id', 'name', 'strength', 'route', 'dose_amount', 'dose_unit', 'units_per_dose', 'stock_unit', 'directions', 'indication', 'instructions', 'method', 'med_class', 'controlled_schedule', 'two_person', 'check_before', 'hold_when'] },
     { key: 'prn', label: 'As needed', columns: 2, fields: ['prn_symptoms', 'prn_min_hours', 'prn_max_doses', 'prn_ability', 'prn_stop_when'] },
     { key: 'source', label: 'Prescriber', columns: 2, fields: ['origin', 'prescriber_id', 'prescriber_name', 'prescriber_phone', 'ordered_on', 'read_back', 'signed_copy_due', 'signed_copy_on', 'document_id'] },
     { key: 'authorization', label: 'Authorization for a minor', columns: 2, fields: ['authorization', 'authorization_on', 'authorization_expires', 'authorization_document_id'] },

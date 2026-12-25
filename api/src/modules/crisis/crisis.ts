@@ -125,8 +125,8 @@ async function namesOf(ids: Array<string | null>): Promise<string> {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? 'nobody yet';
 }
 /** The notice names nobody and says nothing of health. It comes through quiet hours, and nobody can turn it off. */
-async function tellTeam(agencyId: string, tasks: Array<{ id: string; assignee_id: string | null }>, body = 'Open your urgent task to see how to reach them.'): Promise<void> {
-  for (const t of tasks) await notifyMany(agencyId, [t.assignee_id], { event: 'safety.crisis', kind: 'crisis', urgent: true, title: TITLE, body, link: link(t.id) });
+export async function tellTeam(agencyId: string, tasks: Array<{ id: string; assignee_id: string | null }>, body = 'Open your urgent task to see how to reach them.', title = TITLE): Promise<void> {
+  for (const t of tasks) await notifyMany(agencyId, [t.assignee_id], { event: 'safety.crisis', kind: 'crisis', urgent: true, title, body, link: link(t.id) });
 }
 
 /** Everything a member writes comes through here. The answer says whether the word check found something, so that the page can show the help numbers at once. */
@@ -281,7 +281,7 @@ defineAction({
       `select t.id, t.subject, t.source_key, t.created_at, t.member_id, t.lead_id, concat_ws(' ', m.first_name, m.preferred_name) as first_name, m.last_name from o_task t left join o_member m on m.id = t.member_id where t.agency_id = $1 and t.assignee_id = $2 and t.source = '${CRISIS}' and t.status in ${OPEN_TASK} and t.deleted_at is null and ${taskSeenSql(ctx, 't', (v) => `$${params.push(v)}`)} order by t.created_at limit 20`, params);
     return { crises: await Promise.all(rows.map(async (r) => {
       const mark = r.source_key.replace(/:[^:]*$/, ''); const all = await openTasks(ctx.agency.id, mark);
-      return { subject: r.subject, who: /^(?:Call|Reach) (.+?)(?: safely)? now: /.exec(r.subject)?.[1] ?? null, on_me: all.some((t) => t.status === 'in_progress' && t.assignee_id === ctx.user.id), call: await numberOf(ctx, r, mark), first_name: r.first_name, last_name: r.last_name, task_id: r.id, mark: '', since: r.created_at, on_it: all.find((t) => t.status === 'in_progress')?.name ?? null, people: all.flatMap((t) => (t.name ? [t.name] : [])) };
+      return { subject: r.subject, who: /^(?:Call|Reach) (.+?)(?: safely)? now: /.exec(r.subject)?.[1] ?? (r.first_name || r.last_name ? [r.first_name, r.last_name].filter(Boolean).join(' ') : null), on_me: all.some((t) => t.status === 'in_progress' && t.assignee_id === ctx.user.id), call: await numberOf(ctx, r, mark), first_name: r.first_name, last_name: r.last_name, task_id: r.id, mark: '', since: r.created_at, on_it: all.find((t) => t.status === 'in_progress')?.name ?? null, people: all.flatMap((t) => (t.name ? [t.name] : [])) };
     })) };
   },
 });
