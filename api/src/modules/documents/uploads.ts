@@ -12,6 +12,7 @@ import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { checkRecord } from '../../platform/engine.js';
 import { assertAdds, atLeast, folderAccess } from './access.js';
 import { addVersion, allFolders, assertRecordAccess, assertWhose, createDocument, findSameName, freeName, logAccess, memberOfRecord, type DocumentRow } from './files.js';
 import { librarySettings } from './library-settings.js';
@@ -47,6 +48,8 @@ export async function uploadHome(ctx: Ctx, fields: Record<string, string>) {
     assertAdds(ctx, folders, folderId);
   }
   if (link) await assertRecordAccess(ctx, link.object, link.recordId);
+  // Attaching a proof asks what saving that record asks: whose it is and who may change it, not only the right to its type.
+  if (proof) await checkRecord(ctx, link!.object, link!.recordId, {});
   // The record is opened first, so that nobody learns whose a record is that they may not see.
   if (link && fields.member_id && (await memberOfRecord(ctx, link.object, link.recordId)) !== fields.member_id) throw badRequest('That record is not about that member. Nothing was saved.');
   if (fields.sensitive === 'true' && !ctx.can('phi.sensitive')) throw forbidden('Only people allowed to see sensitive information can mark a document as sensitive.');
