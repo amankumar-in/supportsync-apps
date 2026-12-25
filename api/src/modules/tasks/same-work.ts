@@ -30,7 +30,7 @@ export const SAME_WORK: Work[] = [
 ];
 const patterns = (w: Work, episodeId: string) => w.tasks.map((t) => t.replace('{episode}', episodeId));
 const like = (pattern: string, text: string) => new RegExp(`^${pattern.split('%').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`).test(text);
-const workOfKey = (sourceKey: string, episodeId: string) => SAME_WORK.find((w) => patterns(w, episodeId).some((p) => like(p, sourceKey))) ?? null;
+export const workOfKey = (sourceKey: string, episodeId: string) => SAME_WORK.find((w) => patterns(w, episodeId).some((p) => like(p, sourceKey))) ?? null;
 /** Which of these works a step of a workflow asks for, read from what finishes it, so it also holds for an agency's own workflow. */
 export function workOfStep(def: Pick<StepDef, 'completion' | 'key'>): string | null {
   const at = SAME_WORK.find((w) => w.at?.includes(def.key)); if (at) return at.key;

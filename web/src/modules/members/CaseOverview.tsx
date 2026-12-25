@@ -41,7 +41,7 @@ function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; bu
   const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Link to={`/o/member/${d.member.id}?tab=${PART[s.link] ?? 'case-details'}`}><Button type="primary">{s.action}</Button></Link> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
-  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{(() => { const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.detail ?? ''); if (!m) return s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const w = dueWords(dayjs(m[1]).format('YYYY-MM-DD'), d.today); const rest = s.detail!.slice(m[0].length).replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); return w.look === 'is-late' ? <><span className="is-late">{w.words}</span>{rest}</> : `Due ${w.words === 'Today' ? 'today' : w.words}${rest}`; })()}{s.rule && <Why rule={s.rule} />}</Lead>;
+  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{(() => { const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.detail ?? ''); if (!m) return s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const w = dueWords(dayjs(m[1]).format('YYYY-MM-DD'), d.today); const rest = s.detail!.slice(m[0].length).replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); return w.look === 'is-late' ? <><span className="is-late">{w.words}</span>{rest}</> : `Due ${w.words === 'Today' ? 'today' : w.words}${rest}`; })()}{s.who && !s.detail?.includes(s.who) && ` Assigned to ${s.who}.`}{s.rule && <Why rule={s.rule} />}</Lead>;
 }
 
 /** The seven core services of an ECM case this month: what a note carries, and what is still missing. */
@@ -100,7 +100,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   // A fact stands once: the task that leads the page is not listed again.
   // Two open tasks with the same words are one line here (the earlier one), and the lead is never repeated.
   const rows = (open.data?.records as typeof d.tasks.rows | undefined) ?? d.tasks.rows;
-  const tasks = rows.filter((t, i, all) => d.lead?.link !== `/tasks?task=${t.id}` && t.subject !== d.lead?.title && all.findIndex((x) => x.subject === t.subject) === i);
+  const tasks = rows.filter((t, i, all) => d.lead?.task_id !== t.id && t.subject !== d.lead?.title && all.findIndex((x) => x.subject === t.subject) === i);
   // A workflow step that already has its task is that task: the server leaves it out.
   const steps = d.steps;
   const { service } = d.authorizations;
