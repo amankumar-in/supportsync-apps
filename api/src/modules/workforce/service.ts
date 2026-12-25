@@ -1058,9 +1058,11 @@ export async function runWorkforceReminders(): Promise<number> {
     const creds = await query<Record<string, unknown>>(
       `select c.id, c.name, c.type, c.user_id, c.item_owner_id, c.expiry_date, p.supervisor_id, p.display_name as person from o_staff_credential c left join o_staff_profile p on p.agency_id = c.agency_id and p.user_id = c.user_id and p.deleted_at is null
         where c.agency_id = $1 and c.deleted_at is null and c.expiry_date is not null and c.expiry_date <= $2 and (c.user_id is null or exists (select 1 from membership m where m.agency_id = c.agency_id and m.user_id = c.user_id and m.status <> 'deactivated'))`, [agency.id, addDays(today, maxLead)]);
+    const lapsed = new Map<string, { person: string; to: string | null }>();
     for (const c of creds) {
       const expiry = dayOf(c.expiry_date)!;
       const left = daysBetween(today, expiry);
+      if (left < 0 && c.user_id) lapsed.set(String(c.user_id), { person: String(c.person ?? 'a staff member'), to: (c.supervisor_id ?? c.item_owner_id ?? null) as string | null });
       const step = left < 0 ? 0 : [...lead].sort((a, b) => a - b).find((d) => left <= d);
       if (step === undefined || !(await once(agency.id, 'credential', String(c.id), `${expiry}:${step}`))) continue;
       const title = left < 0 ? `Expired: ${String(c.name)}` : `Expires in ${count(left, 'day')}: ${String(c.name)}`;
@@ -1070,6 +1072,34 @@ export async function runWorkforceReminders(): Promise<number> {
       const owner = (c.item_owner_id ?? c.user_id) as string | null;
       if (owner && getObject('task')) await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$6 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
         [agency.id, owner, `Renew ${String(c.name)}`, expiry < today ? today : expiry, `credential:${String(c.id)}:${expiry}`, now()]);
+    }
+    // Visits already booked with somebody who may no longer see members: one task for the supervisor, as long as it is so.
+    if (lapsed.size && getObject('task')) {
+      const { clearanceFor } = await import('./clearance.js'); const { credentialGate } = await import('./checks.js'); const cleared = await clearanceFor(agency.id, [...lapsed.keys()]);
+      for (const [userId, l] of lapsed) {
+        const c = cleared.get(userId); const stopped = (c?.enforced && c.needed && !c.cleared) || !(await credentialGate(agency.id, userId, 'schedule')).allowed; if (!stopped || !l.to) continue;
+        const [booked] = await query<{ n: number }>(`select count(*)::int as n from o_calendar_event where agency_id = $1 and staff_id = $2 and kind = 'appointment' and deleted_at is null and member_id is not null and not (coalesce(status, '') = any($4::text[])) and (start_at >= $3 or rrule is not null)`, [agency.id, userId, now(), ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'completed', 'no_show']]);
+        if (!booked?.n) continue;
+        await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, description, created_at, updated_at) select $1,$2,$3,'follow_up','open','high',$4,$2,'automation',$5,$6,$7,$7 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5 and status not in ('done', 'cancelled') and deleted_at is null)`,
+          [agency.id, l.to, `Reassign or reschedule the appointments of ${l.person}: a credential has expired`, today, `not_cleared:${userId}:visits`, `Open the calendar of ${l.person}. Appointments are booked from today on, and a required credential is expired.`, now()]);
+      }
+    }
+    // Exclusion checks: one task with the whole list for the people who do them, 7 days before the first one is due and again on the day. Nobody loses access over it.
+    if (getObject('task')) {
+      const due = await query<{ name: string; due: string }>(`select u.name, (min(x.last) + $2::int)::text as due from membership m join "user" u on u.id = m.user_id
+        join lateral (select l.list, (select max(e.checked_on) from o_exclusion_screening e where e.agency_id = m.agency_id and e.user_id = m.user_id and e.list = l.list and e.deleted_at is null) as last from unnest($3::text[]) l(list)) x on x.last is not null
+        where m.agency_id = $1 and m.status = 'active' group by u.name, m.user_id having (min(x.last) + $2::int) <= $4::date order by 2, 1`, [agency.id, settings.screeningEveryDays, settings.screeningLists, addDays(today, 7)]);
+      const { systemCtx } = await import('../workflow/store.js'); const { closeTask } = await import('../clinical/common.js'); const { ableTo } = await import('../../platform/by-role.js'); const sys = await systemCtx(agency.id);
+      const first = due[0]?.due ?? null; const key = first ? `exclusion_checks:${first}` : null;
+      const old = await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and starts_with(source_key, 'exclusion_checks:') and status not in ('done', 'cancelled') and deleted_at is null`, [agency.id]);
+      if (sys) for (const o of old) if (o.source_key !== key) await closeTask(sys, o.source_key);
+      const who = first ? await ableTo(agency.id, 'credentialing.manage') : [];
+      if (first && key && who.length) {
+        const subject = `Run the exclusion checks: ${count(due.length, 'staff member')} due from ${usDay(first)}`;
+        await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, description, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$7,$7 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
+          [agency.id, who[0], subject, first, key, due.map((d) => `${d.name}: ${usDay(d.due)}`).join('\n').slice(0, 4000), now()]);
+        for (const mark of first <= today ? ['day'] : ['before']) if (await once(agency.id, 'exclusion_checks', first, mark)) for (const w of who) { await tell(agency.id, w, first <= today ? 'Exclusion checks are due' : `Exclusion checks are due on ${usDay(first)}`, `${count(due.length, 'staff member')}. Nobody loses access; the checks are late after this day.`, '/workforce/credentials?tab=screening'); sent += 1; }
+      }
     }
     const assigns = await query<Record<string, unknown>>(
       `select a.id, a.user_id, a.course_title, a.due_date, p.supervisor_id from o_training_assignment a left join o_staff_profile p on p.agency_id = a.agency_id and p.user_id = a.user_id and p.deleted_at is null
