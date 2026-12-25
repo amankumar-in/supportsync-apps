@@ -66,7 +66,7 @@
 .mw-item .dy-date, .mw-line .dy-date { text-align: end; font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
 .mw-group.is-late .dy-date { color: var(--ss-bad); }
 .mw-pieces { padding-inline-start: var(--ss-24); }
-.hm-page .mw-all a, .hm-page .mw-all a:hover { text-decoration: none; }
+.hm-page p.mw-all > a:not(.ant-btn) { text-decoration: none; }
 .mw-item > button > .ss-icon, .mw-line > .ss-icon { color: var(--ant-color-text-tertiary); }
 .mw-sign { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-none-bg); color: var(--ss-none); }
 .mw-details { display: grid; gap: var(--ss-4); padding: 0 var(--ss-sheet) var(--ss-16) calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); background: var(--ss-hover); color: var(--ant-color-text-secondary); }
