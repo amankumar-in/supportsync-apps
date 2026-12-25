@@ -25,6 +25,8 @@ export interface NoteCard { key: string; part?: string; node: ReactNode }
 /** A document made of parts (parts.ts): each belongs to a field of a record, with the page's own controls between them. */
 export interface PartsKit { slot: Extensions; /** Parts typed here and not saved yet. */ mine: (key: string) => boolean; was?: (key: string) => string | undefined; onLineEnd?: (key: string) => boolean; insert?: NonNullable<MenuProps['items']>; ready?: (editor: Core) => void; /** The page after the records' own changes came in. */ brought?: (doc: JSONContent) => void }
 export interface DocumentEditorProps {
+  /** A page that is written, like a note or a care plan: with room, nothing stands over the words (a plus beside an empty line, tools over marked words). Without it the tools are one row, as in an email. */
+  quiet?: boolean;
   parts?: PartsKit; notes?: NoteCard[]; /** What to do next: over the cards beside the page, and over the page on a small screen. */ about?: ReactNode; /** The rest about the document: beside the page while no card needs the place, else under it. */ rest?: ReactNode; /** Over the page: what waits for a decision. */ bar?: ReactNode;
   value: JSONContent; label: string; editable: boolean; /** Every change becomes a suggestion. */ suggesting?: boolean; lang?: string;
   onChange?: (doc: JSONContent) => void; onSettled?: (ids: SuggestionId[], taken: boolean) => void;
@@ -122,7 +124,7 @@ function CommentCard({ info, onReply, onResolve }: { info: CommentInfo; onReply?
 
 const extensionsFor = (slot: Extensions | undefined, on: { onLineEnd: (key: string) => boolean; newId: () => string; onRefused: () => void }) => [SnippetKeys, ...(slot ? partExtensions(slot) : documentExtensions()).map((e) => (e.name === 'parts' ? e.configure({ onLineEnd: on.onLineEnd }) : e.name === 'suggesting' ? e.configure({ newId: on.newId, onRefused: on.onRefused }) : e))];
 const NONE: NoteCard[] = [];
-export function DocumentEditor({ value, label, editable, suggesting = false, lang, onChange, onSettled, suggestions = [], comments = [], onComment, onReply, onResolve, state, tools, head, foot, me, onSuggested, onReason, parts, notes = NONE, about, rest, bar }: DocumentEditorProps) {
+export function DocumentEditor({ value, label, editable, suggesting = false, lang, onChange, onSettled, suggestions = [], comments = [], onComment, onReply, onResolve, state, tools, head, foot, me, onSuggested, onReason, parts, notes = NONE, about, rest, bar, quiet }: DocumentEditorProps) {
   // The margin needs room beside the page: by the window, and by the place the document stands in (a tab of a record is narrower).
   const size = useSize(); const root = useRef<HTMLDivElement>(null); const [narrow, setNarrow] = useState(false); const margin = (size === 'web' || size === 'tablet') && !narrow;
   useLayoutEffect(() => { const el = root.current; if (!el) return undefined; const see = new ResizeObserver(() => setNarrow(el.clientWidth < 860)); setNarrow(el.clientWidth < 860); see.observe(el); return () => see.disconnect(); }, []);
@@ -244,7 +246,7 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
   return (
     <div ref={root} className={`dc${narrow ? ' is-narrow' : ''}${margin && (cards.length || about) ? ' has-margin' : ''}${parts ? ' is-parts' : ''}`} onKeyDown={keys}>
       <span className="ss-sr-only" role="status">{aloud}</span>
-      {editable && <Toolbar editor={editor} onComment={onComment && startComment} state={state} tools={tools} parts={parts} at={size === 'phone' ? 'row' : 'text'} />}
+      {editable && <Toolbar editor={editor} onComment={onComment && startComment} state={state} tools={tools} parts={parts} at={quiet && size !== 'phone' ? 'text' : 'row'} />}
       {notice && <p className="dc-notice" role="alert"><Icon name="warning" />{notice}</p>}
       {draft && (
         <div className={margin ? 'dc-draft' : 'dc-draft dc-sheet'} onMouseDown={stay}><p className="dc-quote">“{draft.quote}”</p><Input.TextArea autoFocus autoSize={{ minRows: 2, maxRows: 6 }} value={draft.words} onChange={(e) => setDraft({ ...draft, words: e.target.value })} maxLength={2000} placeholder="Comment" aria-label="Comment" />
