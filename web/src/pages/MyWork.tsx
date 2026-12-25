@@ -178,8 +178,8 @@ export function MyWork() {
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
   const [params] = useSearchParams(); const onlyLate = params.get('waiting') === 'late'; const everything = onlyLate || params.get('waiting') === 'all';
   // Whoever pressed the late count lands on the list of exactly those.
-  const place = useRef<HTMLDivElement>(null); const ready = useRef(false);
-  useEffect(() => { if (onlyLate && ready.current) place.current?.scrollIntoView({ block: 'start' }); });
+  const place = useRef<HTMLDivElement>(null); const landed = useRef(false);
+  useEffect(() => { if (onlyLate && !landed.current && place.current) { landed.current = true; place.current.scrollIntoView({ block: 'start' }); } });
   const [openKey, setOpenKey] = useState<string | null>(null); const [bundleKey, setBundleKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
   const gaps = useGaps();
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
@@ -267,7 +267,6 @@ export function MyWork() {
   const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
   // Nothing to say is said once, under the greeting.
   if (total === 0 && !failed && !unread.loading) return null;
-  ready.current = true;
   return (
     <div ref={place} className="mw-place">
     <Panel

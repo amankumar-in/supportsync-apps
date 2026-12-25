@@ -112,4 +112,4 @@
 .pg-side .hm-counts { grid-template-columns: minmax(0, 1fr); }
 .pg-side .hm-figures { margin-top: 0; }
 .hm-hello p a.hm-late { color: var(--ss-bad); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
-.mw-place { min-width: 0; scroll-margin-top: var(--ss-64, 64px); }
+.mw-place { min-width: 0; scroll-margin-top: var(--ss-48); }
