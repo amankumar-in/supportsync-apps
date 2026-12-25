@@ -1,15 +1,16 @@
 // How a payer's reason codes are posted, and whose remittances post by themselves. A rule is asked for with its source and used after a second person
 // approves it. Precedent: posting rules by payer and adjustment code in the leading remittance automation products.
-import { App, Button, Form, Input, Select, Tabs } from 'antd';
+import { App, Button, Form, Input, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListBar, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Count, Head, MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { saveSettings, useAll, useBillingRefresh, useSettings } from './data';
 import { ReasonInput } from './RemitManual';
@@ -32,12 +33,12 @@ export function PostingRulesPage() {
   const decides = (r: Rule) => r.status === 'proposed' && q.data?.can_approve && (!r.mine || q.data.alone);
   return (
     <Page className="ss-list">
-      <Head title="Posting rules" back={{ to: paths.remittances, label: 'Remittances' }} actions={q.data?.can_ask && tab !== 'automatic' && <Button type="primary" onClick={() => setAdding(true)}>New rule</Button>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'rules' ? {} : { tab: t })} items={[{ key: 'rules', label: <>Rules{waiting ? <Count n={waiting} /> : null}</> }, { key: 'ended', label: 'Ended' }, { key: 'automatic', label: 'Automatic posting' }]} />
+      <Head title="Posting rules" back={{ to: paths.remittances, label: 'Remittances' }} actions={q.data?.can_ask && tab !== 'automatic' && <NewButton words="New rule" onClick={() => setAdding(true)} />} />
+      <ListBar><ViewSwitch value={tab} onChange={(t) => setParams(t === 'rules' ? {} : { tab: t })} views={[{ key: 'rules', name: 'Rules', count: waiting || undefined }, { key: 'ended', name: 'Ended' }, { key: 'automatic', name: 'Automatic posting' }]} /></ListBar>
       {tab === 'automatic' ? <Automatic /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posting rules" /> : (
-        <DataTable<Rule> opens={null} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Payer', 'Posted as', 'Source', 'Status']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rule') }} locale={{ emptyText: <Nothing title={tab === 'ended' ? 'No ended rules' : 'No rules yet'} /> }} columns={[
-          { title: 'Reason code', key: 'r', render: (_, r) => <span className="bl-needs"><b className="bl-code">{r.reason}</b>{r.meaning && <span className="bl-under">{r.meaning}</span>}</span> }, { title: 'Payer', key: 'p', render: (_, r) => r.payer ?? 'Every payer' }, { title: 'Posted as', key: 'a', render: (_, r) => words(r.action) }, { title: 'Source', key: 's', render: (_, r) => <span className="bl-needs">{r.note}{r.decision_note && <span className="bl-under">{r.decided_by}: {r.decision_note}</span>}</span> },
-          { title: 'Status', key: 't', render: (_, r) => <><Tag r={r} /><span className="bl-under">{r.decided_by && r.decided_at ? `${r.decided_by}, ${formatDate(r.decided_at)}` : `${r.asked_by}, ${formatDateTime(r.asked_at)}`}</span></> },
+        <DataTable<Rule> opens={null} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Posted as', 'Payer', 'Source']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rule') }} locale={{ emptyText: <Nothing title={tab === 'ended' ? 'No ended rules' : 'No rules yet'} /> }} columns={[
+          { title: 'Reason code', key: 'r', render: (_, r) => <Named name={<span className="bl-code">{r.reason}</span>} number={r.payer ?? 'Every payer'} /> }, { title: 'Posted as', key: 'a', className: 'ls-wide', render: (_, r) => <Cut title={r.meaning ?? undefined}>{words(r.action)}</Cut> }, { title: 'Source', key: 's', render: (_, r) => <Cut title={r.decision_note ? `${r.note}. ${r.decided_by}: ${r.decision_note}` : r.note}>{r.note}</Cut> },
+          { title: 'Status', key: 't', render: (_, r) => <span title={r.decided_by && r.decided_at ? `${r.decided_by}, ${formatDate(r.decided_at)}` : `${r.asked_by}, ${formatDateTime(r.asked_at)}`}><Tag r={r} /></span> },
           ...(tab === 'rules' ? [{ title: '', key: 'x', render: (_: unknown, r: Rule) => <span className="bl-actions">{decides(r) && <Button size="small" onClick={() => approve(r)}>Approve</Button>}<MoreActions label={`Steps for ${r.reason}`} items={[...(decides(r) && !r.mine ? [{ key: 'b', label: 'Return', onClick: () => setReason({ title: 'Return this rule', okText: 'Return', about: about(r), onSubmit: (note) => run('decide_posting_rule', { rule_id: r.id, approve: false, note }, 'Rule returned') }) }] : []), ...((r.status === 'approved' ? q.data?.can_approve : q.data?.can_ask && (r.mine || q.data.can_approve)) ? [{ key: 'e', label: r.status === 'proposed' ? 'Take back' : 'End rule', danger: true, onClick: () => end(r) }] : [])]} /></span> }] : []),
         ]} />
       )}

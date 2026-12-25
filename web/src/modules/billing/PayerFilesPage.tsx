@@ -1,14 +1,15 @@
 // Payer files: every electronic file sent or received, newest first, whatever part of the product it came through. Follows the file
 // history of the leading clearinghouses: one list, both directions, filters for kind and payer, and the file itself one click away.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Dropdown, Input, Select } from 'antd';
+import { Button, Dropdown, Select } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListBar, ListSearch, Named } from '../../ui/ListBar';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -41,21 +42,21 @@ function Files() {
   return (
     <Page className="ss-list">
       <Head title="Payer files" actions={can('billing.post') && <Button onClick={() => setImporting(true)}>Import acknowledgment</Button>} />
-      <div className="ss-list-toolbar">
-        <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="File name or number" aria-label="Search payer files" value={text} onChange={(e) => setText(e.target.value)} />
-        {phone ? <MoreFilters active={KEYS.filter((k) => p[k] && k !== 'to').length}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={[p.payer, p.from].filter(Boolean).length}>{rest}</MoreFilters></>}
+      <ListBar>
+        <ListSearch what="file name or number" value={text} onChange={setText} />
+        {phone ? <MoreFilters active={KEYS.filter((k) => p[k] && k !== 'to').length}>{[...main, ...rest]}</MoreFilters> : <><MoreFilters active={[p.payer, p.from].filter(Boolean).length}>{rest}</MoreFilters>{main}</>}
         {filtered && <Button type="text" onClick={() => { setText(''); narrow(Object.fromEntries(KEYS.map((k) => [k, null]))); }}>Clear</Button>}
-      </div>
+      </ListBar>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load payer files" /> : (
-        <DataTable<PayerFileRow> rowKey={(f) => `${f.source}-${f.id}`} loading={list.isLoading} dataSource={list.data?.files ?? []} scroll={{ x: 'max-content' }} opens={{ run: go }} cards={['Type', 'Result', 'Payer', 'Date']}
+        <DataTable<PayerFileRow> rowKey={(f) => `${f.source}-${f.id}`} loading={list.isLoading} dataSource={list.data?.files ?? []} scroll={{ x: 'max-content' }} opens={{ run: go }} cards={['Result', 'Type', 'Date']}
           locale={{ emptyText: <Nothing title={filtered ? 'No files found' : 'No payer files'} /> }}
           pagination={{ current: page, pageSize: SIZE, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (n) => count(n, 'file') }}
           columns={[
-            { title: 'File', key: 'file', render: (_, f) => <><b className="bl-file-name">{fileName(f)}</b>{f.name && f.number && <span className="bl-under">{f.number}</span>}</> },
-            { title: 'Type', key: 'type', render: (_, f) => FILE_KIND[f.kind] ?? f.kind },
-            { title: 'Result', key: 'result', render: (_, f) => <span className={f.attention ? 'bl-needs bl-attention' : 'bl-needs'}>{f.result}</span> },
-            { title: 'Date', key: 'at', render: (_, f) => <><span className="bl-nowrap">{f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Created'} {formatDateTime(f.at)}</span>{f.who && <span className="bl-under">{f.who}</span>}</> },
+            { title: 'File', key: 'file', render: (_, f) => <Named name={fileName(f)} number={f.name && f.number} /> },
+            { title: 'Result', key: 'result', className: 'ls-wide', render: (_, f) => <span className={f.attention ? 'bl-attention' : undefined}><Cut>{f.result ?? ''}</Cut></span> },
+            { title: 'Type', key: 'type', render: (_, f) => <span className="ss-keep">{FILE_KIND[f.kind] ?? f.kind}</span> },
             { title: 'Payer', key: 'payer', render: (_, f) => <span className="bl-nowrap">{f.payer}</span> },
+            { title: 'Date', key: 'at', render: (_, f) => <span className="bl-nowrap" title={`${f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Created'} ${formatDateTime(f.at)}${f.who ? `, ${f.who}` : ''}`}>{formatDate(f.at)}</span> },
             { title: '', key: 'more', width: 48, render: (_, f) => { const to = aboutPath(f); return to && mayOpen ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'about', label: <Link to={to}>{ABOUT[f.about!]}</Link> }] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More actions for ${fileName(f)}`} /></Dropdown> : null; } },
           ]} />
       )}

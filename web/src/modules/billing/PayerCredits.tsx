@@ -1,6 +1,6 @@
 // Payer money that is not on a charge yet: the list, and one amount with where it went. Precedent: unapplied insurance payments and refund requests in
 // Tebra. Also the dialogs that hold money, move a takeback, post a negative payment and move a balance.
-import { App, Button, Form, Input, InputNumber, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -8,9 +8,10 @@ import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListBar, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
 import { SecondPerson, useSecondPerson } from './SecondPerson';
@@ -51,13 +52,16 @@ export function UnappliedPage() {
   const all = q.data?.credits ?? []; const held = [...new Set(all.map((c) => c.payer_id))]; const wanted = payers.ids(payer); const rows = wanted ? all.filter((c) => wanted.includes(c.payer_id)) : all; const left = rows.reduce((s, c) => s + c.left_amount, 0);
   return (
     <Page className="ss-list">
-      <Head title="Unapplied money" about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <Button type="primary" onClick={() => setAdding(true)}>Hold money</Button>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && all.length ? <Count n={all.length} /> : null}</> }, { key: 'all', label: 'All' }]} />
-      {(held.length > 1 || payer) && <div className="ss-list-toolbar"><PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} /></div>}
+      <Head title="Unapplied money" about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <NewButton words="Hold money" onClick={() => setAdding(true)} />} />
+      <ListBar>
+        <ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: tab === 'open' ? all.length : undefined }, { key: 'all', name: 'All amounts' }]} />
+        {(held.length > 1 || payer) && <PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} />}
+      </ListBar>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load unapplied money" /> : (
-        <DataTable<Credit> opens={{ to: (c) => paths.unappliedItem(c.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Payer', 'Not applied', 'Received', 'Refund']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'amount') }} locale={{ emptyText: <Nothing title={tab === 'open' ? 'All payer money is applied' : 'No unapplied money yet'} /> }} columns={[
-          { title: 'Number', key: 'n', render: (_, c) => <b className="ss-keep">{c.number}</b> }, { title: 'Payer', key: 'p', render: (_, c) => <><span className="bl-payer">{c.payer}</span>{c.reference && <span className="bl-under">{c.reference}</span>}</> }, { title: 'Received', key: 'd', render: (_, c) => <span className="ss-keep">{formatDate(c.received_on)}</span> }, { title: 'Why', key: 'w', render: (_, c) => KIND[c.kind] ?? c.kind },
-          { title: 'Refund', key: 'r', render: (_, c) => (openRefund(c) ? <RefundTag move={openRefund(c)} /> : 'None') }, { title: 'Received amount', key: 'a', align: 'right', render: (_, c) => <Money value={c.amount} /> }, { title: 'Not applied', key: 'l', align: 'right', render: (_, c) => <Money value={c.left_amount} strong /> },
+        <DataTable<Credit> opens={{ to: (c) => paths.unappliedItem(c.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Why', 'Refund', 'Received']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'amount') }} locale={{ emptyText: <Nothing title={tab === 'open' ? 'All payer money is applied' : 'No unapplied money yet'} /> }} columns={[
+          { title: 'Payer', key: 'p', render: (_, c) => <Named name={c.payer} number={c.number} /> }, { title: 'Why', key: 'w', className: 'ls-wide', render: (_, c) => <Cut>{KIND[c.kind] ?? c.kind}</Cut> },
+          { title: 'Refund', key: 'r', render: (_, c) => openRefund(c) && <RefundTag move={openRefund(c)} /> }, { title: 'Check or transfer', key: 'f', render: (_, c) => c.reference ?? '' }, { title: 'Received', key: 'd', render: (_, c) => <span className="ss-keep">{formatDate(c.received_on)}</span> },
+          { title: 'Received amount', key: 'a', align: 'right', render: (_, c) => <Money value={c.amount} /> }, { title: 'Not applied', key: 'l', align: 'right', render: (_, c) => <Money value={c.left_amount} strong /> },
         ]} />
       )}
       {adding && <HoldMoney onClose={() => { setAdding(false); void q.refetch(); }} />}
