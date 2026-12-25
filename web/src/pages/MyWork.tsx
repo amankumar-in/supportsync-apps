@@ -258,7 +258,7 @@ export function MyWork() {
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
                   {i.who ? <Face name={i.who} size="small" /> : <span className="mw-sign"><Icon name={signOf(i)} size={16} /></span>}
-                  <span className="dy-what"><span>{apart(privacy ? hideName(i.title, i.row.first_name, i.row.last_name, i.row.named) : i.title).words}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, apart(i.title).number, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
+                  <span className="dy-what"><span>{apart(privacy ? hideName(i.title, i.row.first_name, i.row.last_name, i.row.named, i.row.legal_first) : i.title).words}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, apart(i.title).number, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
                   <span className="dy-date">{date(i, g)}</span>
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />
                 </button>
@@ -313,7 +313,7 @@ export function MyWork() {
                 <div key={l.key} className={open ? 'mw-item mw-bundle is-open' : 'mw-item mw-bundle'}>
                   <button type="button" aria-expanded={open} onClick={() => setBundleKey(open ? null : at)}>
                     {l.member ? <Face name={l.member} size="small" /> : <span className="mw-sign"><Icon name={l.members ? 'members' : signOf(l.items[0]!)} size={16} /></span>}
-                    <span className="dy-what"><span>{l.member ?? (privacy ? hideName(l.title, ...l.items.flatMap((i) => [i.row.first_name, i.row.last_name, i.row.named])) : l.title)}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name, l.items[0]!.row.named) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
+                    <span className="dy-what"><span>{l.member ?? (privacy ? hideName(l.title, ...l.items.flatMap((i) => [i.row.first_name, i.row.last_name, i.row.named, i.row.legal_first])) : l.title)}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name, l.items[0]!.row.named, l.items[0]!.row.legal_first) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
                     {/* where every member's piece is late, the heading says so and the count of members is enough */}
                     <span className="dy-date">{(() => { const first = l.items.map((i) => i.when).filter(Boolean).sort()[0]; return first ? date({ ...l.items[0]!, when: first, tag: null }, g.key) : date(l.items[0]!, g.key) ?? (late > 1 ? `${late} late` : null); })()}</span>
                     <Icon name={open ? 'up' : 'down'} size={12} />
