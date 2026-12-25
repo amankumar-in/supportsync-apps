@@ -486,12 +486,11 @@ function Calendar() {
   return (
     <div ref={pageRef} className={cx('cal-page', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       {nameBar ? createPortal(
-        <span className="cal-bar">
-          {dateButton(<button type="button" className="ls-view cal-bar-month" aria-label={`${title}. Go to a date`}><b>{monthName(date, true)}{date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`}</b><Icon name="down" size={12} /></button>)}
-          <span className="ss-toolbar-spacer" />
+        <>
+          {dateButton(<button type="button" className="ls-view cal-bar-month" aria-label={`${title}. Go to a date`}><b>{monthName(date)}{date.slice(0, 4) === today.slice(0, 4) ? '' : ` ${date.slice(0, 4)}`}</b><Icon name="down" size={12} /></button>)}
           {moreMenu}
           {canCreate && <Button type="text" className="ls-plus" icon={<Icon name="plus" />} aria-label="New appointment" onClick={() => createAt('appointment')} />}
-        </span>, nameBar,
+        </>, nameBar,
       ) : null}
       {(!nameBar || searchOpen || mode === 'staff' || mode === 'rooms') && (
         <header className="cal-toolbar">

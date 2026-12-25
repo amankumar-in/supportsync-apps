@@ -175,9 +175,8 @@ export function TimeGrid(props: Props) {
     if (scrolledFor.current === key) return;
     const keepMinute = scrolledFor.current ? (el.scrollTop + el.clientHeight / 2) / (hourHeight / 60) : null;
     scrolledFor.current = key;
-    const showsToday = columns.some((c) => c.day === today);
-    // Open where the day begins: half an hour before the first appointment in sight (today's when today is shown), else 8 am.
-    const starts = events.filter((e) => e.kind === 'appointment' && isTimedOnGrid(e) && columns.some((c) => c.day === dayOf(e.start_at, tz) && (!showsToday || c.day === today))).map((e) => minuteOf(e.start_at, tz));
+    // Open where the days begin: half an hour before the earliest appointment of any day in sight, else 8 am.
+    const starts = events.filter((e) => e.kind === 'appointment' && isTimedOnGrid(e) && columns.some((c) => c.day === dayOf(e.start_at, tz))).map((e) => minuteOf(e.start_at, tz));
     const minute = keepMinute ?? Math.max(0, (starts.length ? Math.min(...starts) - 30 : 8 * 60) - 10);
     el.scrollTop = keepMinute !== null ? Math.max(0, minute * (hourHeight / 60) - el.clientHeight / 2) : minute * (hourHeight / 60);
   }, [columns, firstDay, hourHeight, today, tz, events]);
