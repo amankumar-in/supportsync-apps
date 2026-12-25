@@ -1,6 +1,7 @@
 // Where an authorization stands and what happened outside one. Units come from the charges, never from a typed count. A service
 // with no authorization gets a flag that only a person clears. Precedent: the authorization worklists of athenahealth and Waystar
 // (state, days left, units left, next action in one row) and the research rules for retroactive approval.
+import { usesUnitsSql } from '../billing/authorization-units.js';
 import { publish } from '../developer/events.js';
 import { titleFor } from '../scheduling/access.js';
 import { isEcmSql } from './program-rules.js';
@@ -11,7 +12,7 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, logFailure } from '../../lib/errors.js';
+import { badRequest, ifMissing, logFailure } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, listRecords, updateRecord } from '../../platform/engine.js';
@@ -63,7 +64,7 @@ export async function authUse(ctx: Ctx, id: string) {
   const room = approved === null ? null : await authorizationRoom(ctx, id, { serviceCode: (a.service_code as string | null) ?? null, minutes: 60, excludeIds: [] }); const booked = room?.units_left === null || room === null || approved === null ? null : Math.max(0, approved - used - room.units_left);
   const [others, services, visits, flags] = await Promise.all([
     query<{ id: string; number: string; status: string; start: string | null; end: string | null; type: string | null; service_code: string | null }>(`select id, number, status, to_char(start_date, 'YYYY-MM-DD') as start, to_char(end_date, 'YYYY-MM-DD') as "end", type, service_code from o_authorization where agency_id = $1 and member_id = $2 and payer_id = $3 and id <> $4 and deleted_at is null`, [ctx.agency.id, a.member_id, a.payer_id, id]),
-    seesCharges ? query<{ id: string; number: string; on: string; units: number; status: string }>(`select id, number, to_char(service_date, 'YYYY-MM-DD') as "on", units::float as units, status from o_service_line where agency_id = $1 and authorization_id = $2 and deleted_at is null and coalesce(auth_counted, false) and status <> 'non_billable' order by service_date desc limit 200`, [ctx.agency.id, id]) : [],
+    seesCharges ? query<{ id: string; number: string; on: string; units: number; status: string }>(`select id, number, to_char(service_date, 'YYYY-MM-DD') as "on", units::float as units, status from o_service_line l where agency_id = $1 and authorization_id = $2 and ${usesUnitsSql('l')} order by service_date desc limit 200`, [ctx.agency.id, id]) : [],
     openTags('billing', () => query<{ id: string; at: string; title: string; status: string; kind: string; member_id: string | null; sensitive_tags: string[] | null }>(`select id, start_at as at, title, status, kind, member_id, sensitive_tags from o_calendar_event where agency_id = $1 and authorization_id = $2 and deleted_at is null and start_at >= $3 and coalesce(status, '') not in ('cancelled', 'no_show') order by start_at limit 100`, [ctx.agency.id, id, now()])),
     couldCover(ctx, a),
   ]);
@@ -85,15 +86,11 @@ export async function flagOutside(ctx: Ctx, line: Record<string, unknown>, why: 
   const id = String(line.id); const [had] = await query<{ id: string; state: string; why: string }>(`select id, state, why from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, id]);
   if (had && had.state === 'open') { if (had.why !== why) await sysUpdate(ctx, FLAG, had.id, { why }); return; }
   if (had?.state === 'cleared') return;
-  const [episode] = line.episode_id ? await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1 and agency_id = $2`, [line.episode_id, ctx.agency.id]) : [];
-  // The work stays as it is and the charge is held: a person gets the authorization or decides (TASK-202).
-  await createTask(ctx, { subject: 'Get an authorization for a service given without one', member_id: String(line.member_id), ...(line.episode_id ? { episode_id: String(line.episode_id) } : {}), ...(episode?.care_manager_id ? { assignee_id: episode.care_manager_id } : {}), source: 'authorization', source_key: `authflag:${id}:open` })
-    .catch(logFailure('Task for a service without an authorization'));
+  // The work stays as it is and the charge is held. The task that asks for the authorization is one for the case, not one for each service (billing/blockers.ts).
   await sysCreate(ctx, FLAG, { service_line_id: id, note_id: line.note_id ?? null, member_id: line.member_id, payer_id: line.payer_id, episode_id: line.episode_id ?? null, service_date: day(line.service_date), state: 'open', why, found_on: agencyToday(ctx) });
 }
 /** The charge no longer needs an authorization, or was voided: nothing is left to settle. */
 export async function dropFlag(ctx: Ctx, lineId: string, reason: string): Promise<void> {
-  await closeTask(ctx, `authflag:${lineId}:open`).catch(logFailure('Closing the task of a service without an authorization'));
   for (const f of await query<{ id: string }>(`select id from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null and state = 'open'`, [ctx.agency.id, lineId])) await sysUpdate(ctx, FLAG, f.id, { state: 'cleared', cleared_on: agencyToday(ctx), cleared_by: ctx.user.id.startsWith('system') ? null : ctx.user.id, reason }, reason);
 }
 /** Whether a service flagged earlier still waits for a person to link it. A later approval alone does not clear it. */
@@ -110,16 +107,35 @@ async function couldCover(ctx: Ctx, a: RecordRow) {
 defineAction({
   name: 'link_services_to_authorization', title: 'Link services to an authorization', effect: 'change', permission: ['authorization.link'], description: 'Links services that were given without an authorization to an approved one that covers them. Their charges are checked again.',
   input: z.object({ authorization_id: z.uuid().describe('The approved authorization.'), flag_ids: z.array(z.uuid()).min(1, 'Choose at least one service.').max(200).describe('The open flags of the services to link.') }),
+  run: (ctx, i) => linkServices(ctx, i.authorization_id, i.flag_ids),
+});
+async function linkServices(ctx: Ctx, authorizationId: string, flagIds: string[]): Promise<{ linked: number }> {
+  const a = await getRecord(ctx, 'authorization', authorizationId); if (!['approved', 'partial'].includes(String(a.status))) throw fieldError('authorization_id', 'Choose an approved authorization.');
+  const fits = new Map((await couldCover(ctx, a)).map((f) => [f.id, f])); const wrong = flagIds.filter((f) => !fits.has(f)); if (wrong.length) throw fieldError('flag_ids', `${count(wrong.length, 'service')} ${wrong.length === 1 ? 'is' : 'are'} not covered by this authorization. Reload the list.`);
+  const left = num(a.units_authorized) === null ? Infinity : Number(a.units_authorized) - Number(a.units_used ?? 0); const need = flagIds.reduce((n, f) => n + fits.get(f)!.units, 0); if (need > left) throw fieldError('flag_ids', `These services need ${count(need, 'unit')} and the authorization has ${Math.max(0, left)} left.`);
+  const { recheckLine } = await import('../billing/lines.js'); const linked: string[] = [];
+  for (const id of flagIds) {
+    const f = await getRecord(ctx, FLAG, id, { system: true }); await sysUpdate(ctx, FLAG, id, { state: 'linked', authorization_id: a.id, cleared_on: agencyToday(ctx), cleared_by: ctx.user.id, reason: `Covered by ${String(a.number)}` }, `Linked to ${String(a.number)}`);
+    await sysUpdate(ctx, 'service_line', String(f.service_line_id), { authorization_id: a.id }, `Linked to authorization ${String(a.number)}`); await recheckLine(ctx, String(f.service_line_id)); linked.push(id);
+  }
+  return { linked: linked.length };
+}
+defineAction({
+  name: 'link_charge_authorizations', title: 'Link charges to their authorizations', effect: 'change', permission: ['authorization.link'], description: 'For charges held because an approved authorization still has to be linked: links each to the authorization of its member that covers its date and code, and checks it again.',
+  input: z.object({ charge_ids: z.array(z.uuid()).min(1, 'Choose at least one charge.').max(200).describe('The held charges.') }),
   run: async (ctx, i) => {
-    const a = await getRecord(ctx, 'authorization', i.authorization_id); if (!['approved', 'partial'].includes(String(a.status))) throw fieldError('authorization_id', 'Choose an approved authorization.');
-    const fits = new Map((await couldCover(ctx, a)).map((f) => [f.id, f])); const wrong = i.flag_ids.filter((f) => !fits.has(f)); if (wrong.length) throw fieldError('flag_ids', `${count(wrong.length, 'service')} ${wrong.length === 1 ? 'is' : 'are'} not covered by this authorization. Reload the list.`);
-    const left = num(a.units_authorized) === null ? Infinity : Number(a.units_authorized) - Number(a.units_used ?? 0); const need = i.flag_ids.reduce((n, f) => n + fits.get(f)!.units, 0); if (need > left) throw fieldError('flag_ids', `These services need ${count(need, 'unit')} and the authorization has ${Math.max(0, left)} left.`);
-    const { recheckLine } = await import('../billing/lines.js'); const linked: string[] = [];
-    for (const id of i.flag_ids) {
-      const f = await getRecord(ctx, FLAG, id, { system: true }); await sysUpdate(ctx, FLAG, id, { state: 'linked', authorization_id: a.id, cleared_on: agencyToday(ctx), cleared_by: ctx.user.id, reason: `Covered by ${String(a.number)}` }, `Linked to ${String(a.number)}`);
-      await sysUpdate(ctx, 'service_line', String(f.service_line_id), { authorization_id: a.id }, `Linked to authorization ${String(a.number)}`); await recheckLine(ctx, String(f.service_line_id)); linked.push(id);
+    const flags = await query<{ id: string; member_id: string; payer_id: string }>(`select f.id, f.member_id, l.payer_id from o_auth_flag f join o_service_line l on l.id = f.service_line_id where f.agency_id = $1 and f.deleted_at is null and f.state = 'open' and f.service_line_id = any($2::uuid[])`, [ctx.agency.id, i.charge_ids]);
+    const approved = flags.length ? await query<{ id: string }>(`select id from o_authorization where agency_id = $1 and deleted_at is null and status in ('approved', 'partial') and member_id = any($2::uuid[]) order by end_date`, [ctx.agency.id, [...new Set(flags.map((f) => f.member_id))]]) : [];
+    let linked = 0; const open = new Set(flags.map((f) => f.id)); const why: string[] = [];
+    for (const { id } of approved) {
+      const a = await getRecord(ctx, 'authorization', id).catch(ifMissing(null)); if (!a) continue;
+      const fit = (await couldCover(ctx, a)).filter((f) => open.has(f.id)); if (!fit.length) continue;
+      // As many of them as the authorization still has units for, earliest first.
+      let left = num(a.units_authorized) === null ? Infinity : Number(a.units_authorized) - Number(a.units_used ?? 0); const take: string[] = [];
+      for (const f of fit) if (f.units <= left) { left -= f.units; take.push(f.id); } else why.push(`${String(a.number)} has no units left for some of them.`);
+      if (take.length) { linked += (await linkServices(ctx, id, take)).linked; for (const f of take) open.delete(f); }
     }
-    return { linked: linked.length };
+    return { linked, left: i.charge_ids.length - linked, why: why[0] ?? (i.charge_ids.length > linked ? 'No approved authorization covers the date and code of the others.' : null) };
   },
 });
 defineAction({

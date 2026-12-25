@@ -1,6 +1,7 @@
 // My day: one person's appointments, video visits and tasks for a day in one list, in time order. Follows Epic's
 // "My Schedule" beside the In Basket and Salesforce's Today's Events and Today's Tasks: the day is read in one place,
 // and each line opens the record it comes from.
+import { dueNowSql, myTaskCounts, TASK_ORDER } from './standing.js';
 import { taskSeenSql } from './sensitive.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { dayIn } from '../../lib/agency-date.js';
@@ -48,12 +49,10 @@ export async function myDay(ctx: Ctx, date?: string | null) {
     const params: unknown[] = [ctx.agency.id, me, day]; const seenTasks = taskSeenSql(ctx, 't', (value) => `$${params.push(value)}`);
     const rows = await query<Record<string, unknown>>(
       `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
-         from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open', 'in_progress', 'waiting') and t.due_date is not null and t.due_date <= $3 and (t.snoozed_until is null or t.snoozed_until <= $3) and ${seenTasks}
-        order by t.due_date asc, t.due_time asc nulls last, t.created_at asc limit 200`, params);
+         from o_task t where t.agency_id = $1 and t.assignee_id = $2 and ${dueNowSql('t', '$3::date')} and ${seenTasks}
+        order by (t.priority is not distinct from 'urgent') desc, ${TASK_ORDER('t')} limit 200`, params);
     // The numbers are counted, not taken from the 200 lines that are shown: somebody with 1,207 late tasks reads 1,207.
-    { const p: unknown[] = [ctx.agency.id, me, day]; const seenAll = taskSeenSql(ctx, 't', (value) => `$${p.push(value)}`);
-      const [n] = await query<{ due: number; late: number }>(`select (count(*) filter (where t.due_date = $3))::int as due, (count(*) filter (where t.due_date < $3))::int as late from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open', 'in_progress', 'waiting') and t.due_date is not null and t.due_date <= $3 and (t.snoozed_until is null or t.snoozed_until <= $3) and ${seenAll}`, p);
-      counted.due = n?.due ?? 0; counted.late = n?.late ?? 0; }
+    const n = await myTaskCounts(ctx, day); counted.due = n.due_today; counted.late = n.late;
     const memberIds = [...new Set(rows.map((r) => r.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
     const names = seen.size ? await query<{ id: string; name: string }>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];

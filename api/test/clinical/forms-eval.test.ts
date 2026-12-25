@@ -14,6 +14,12 @@ const adult = { ctx: { member: { age: 40, sex_at_birth: 'F' } }, today: '2026-12
 const youth = { ctx: { member: { age: 15 } }, today: '2026-12-20' };
 
 describe('standard forms are valid definitions', () => {
+  it('names a long question whole words at a time, and without its own colon', () => {
+    const named = (label: string) => evaluateForm({ schema: 1, key: 'zz', title: 'ZZTEST', languages: ['en'], pages: [{ key: 'p', title: 'P', sections: [{ key: 's', title: 'S', fields: [{ key: 'a', type: 'short_text', label, required: true }] }] }] } as unknown as FormDefinition, {}).errors[0]!.message;
+    expect(named('Reason for the visit:')).not.toContain('::'); expect(named('Reason for the visit:')).toMatch(/^Reason for the visit/);
+    expect(named('Describe everything the member said about the housing they had before the hospital stay and after it')).toMatch(/^Describe everything the member said about the housing they had before the…/);
+  });
+
   it('every shipped form passes the definition check', () => {
     for (const form of [...standardInstruments, ...noteTemplates, { definition: ecmAssessment }]) {
       expect(checkDefinition(form.definition), form.definition.key).toEqual([]);

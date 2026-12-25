@@ -16,7 +16,7 @@ import { FOLDER_ROUTES } from '../exchange/connections.js';
 import { eligibilitySettings, transportFor } from '../eligibility/service.js';
 import { caqhCredentials } from '../eligibility/transports.js';
 import { connected as registryConnected, registrySettings } from '../immunizations/registry.js';
-import { channelStatus } from '../messaging/adapters.js';
+import { channelOf } from '../messaging/channel.js';
 import { processorFor } from '../billing/processor.js';
 import type { Service } from '../platform-console/processors.js';
 import { switchedOff, type SwitchKey } from '../platform-console/switches.js';
@@ -45,10 +45,10 @@ export interface Connector {
 }
 const text = (v: unknown) => (v === null || v === undefined ? '' : String(v)); const n = (count: number, one: string) => `${count} ${one}${count === 1 ? '' : 's'}`;
 
-const channel = (key: 'sms' | 'email') => (ctx: Ctx): Now => {
-  const s = channelStatus(key); const facts: Array<[string, string]> = s.from ? [['Sent from', s.from]] : [];
-  if (s.mode === 'live') return isFictionalOnly(ctx.agency) && !platformInfo(ctx.agency).company ? { state: 'test', provider: s.provider, note: 'Messages are simulated in this agency.', facts } : { state: 'connected', provider: s.provider, note: s.message, facts };
-  return s.mode === 'simulator' ? { state: 'test', provider: 'Simulator', note: 'Messages are simulated and reach no one.' } : { state: 'missing', note: s.message, needs: ['An account with the messaging service'] };
+const channel = (key: 'sms' | 'email') => async (ctx: Ctx): Promise<Now> => {
+  const s = await channelOf(ctx.agency.id, key); const facts: Array<[string, string]> = s.from ? [['Sent from', s.from]] : [];
+  if (s.connected) return { state: 'connected', provider: s.provider, note: s.message, facts };
+  return s.mode === 'simulator' ? { state: 'test', provider: s.provider ?? 'Simulator', note: s.provider ? s.message : 'Messages are simulated and reach no one.', facts } : { state: 'missing', note: s.message, needs: ['An account with the messaging service'] };
 };
 const calendar = (provider: string, name: string): Connector => ({
   key: `calendar_${provider}`, name, group: 'calendars', module: 'scheduling', by: 'person', link: 'calendars', ref: provider, switch: 'calendars', setup: { label: 'Calendar settings', to: '/settings/calendar', permission: 'calendar_event.view' },

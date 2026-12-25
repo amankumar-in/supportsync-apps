@@ -122,7 +122,7 @@ async function namesOf(ids: Array<string | null>): Promise<string> {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? 'nobody yet';
 }
 /** The notice names nobody and says nothing of health. It comes through quiet hours, and nobody can turn it off. */
-async function tellTeam(agencyId: string, tasks: Array<{ id: string; assignee_id: string | null }>, body = 'Open your urgent task to see who it is and how to reach them.'): Promise<void> {
+async function tellTeam(agencyId: string, tasks: Array<{ id: string; assignee_id: string | null }>, body = 'Open your urgent task to see how to reach them.'): Promise<void> {
   for (const t of tasks) await notifyMany(agencyId, [t.assignee_id], { event: 'safety.crisis', kind: 'crisis', urgent: true, title: TITLE, body, link: link(t.id) });
 }
 

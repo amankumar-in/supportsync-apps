@@ -35,6 +35,8 @@ export function createSite({ folder, env = process.env, fetch: post = fetch, log
     const body = packed ? file[packed] : file.body
     answer(response, status, { 'content-type': file.type, 'cache-control': file.cache, 'content-length': body.length, ...(file.br ? { vary: 'accept-encoding' } : {}), ...(packed ? { 'content-encoding': packed } : {}) }, request.method === 'HEAD' ? '' : body)
   }
+  const app = env.LOGIN_URL ? new URL(env.LOGIN_URL).origin : ''
+  const learning = { api: String(env.LEARNING_API || env.APP_API || '').replace(/\/$/, ''), app: app || '/', signIn: app ? `${app}/sign-in?next=learning` : '/' }
   return createServer((request, response) => {
     let path
     try { path = decodeURIComponent(String(request.url).split('?')[0]) } catch { path = '/404.html' }
@@ -46,7 +48,9 @@ export function createSite({ folder, env = process.env, fetch: post = fetch, log
       return page(request, response, 404, files.get('/404.html'))
     }
     if (!['GET', 'HEAD'].includes(request.method)) return answer(response, 405, { allow: 'GET, HEAD' })
-    const file = path === '/404.html' ? null : files.get(path)
+    // The learning site (src/learning) is one page that draws each address under /learning/ itself. Its settings come from the server.
+    if (path === '/learning/config.json') return answer(response, 200, { 'content-type': 'application/json; charset=utf-8' }, JSON.stringify(learning))
+    const file = path === '/404.html' ? null : files.get(path) ?? (path.startsWith('/learning/') && !extname(path) ? files.get('/learning/') : undefined)
     if (file) return page(request, response, 200, file)
     if (MENUS.includes(path.replace(/\/$/, ''))) return answer(response, 302, { location: '/' })
     if (files.has(`${path}/`)) return answer(response, 301, { location: `${path}/` })

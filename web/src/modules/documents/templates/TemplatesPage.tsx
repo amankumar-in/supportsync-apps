@@ -12,6 +12,7 @@ import '../../../styles/documents-sign.css';
 import { Icon } from '../../../ui/Icon';
 import { Head, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
+import { useForms } from '../../consents/data';
 
 interface Row { id: string; name: string; kind: string; status: string; folder: string | null; program_ids: string[] | null; role_ids: string[] | null; category: string | null; version: number; times_used: number | null; updated_at: string; consent_type: string | null; lawyer_approval: string | null; approved_at: string | null }
 /** Whether the agency's own wording may go to a real member. A PDF form is its publisher's wording, and a consent form is approved on its own page. */
@@ -47,6 +48,8 @@ export function TemplatesPage() {
     finally { setBusy(false); }
   };
   const starter = () => api('/api/documents/starter', { json: {} }).then(() => q.refetch(), (e: unknown) => void message.error(errorText(e)));
+  // Whether a consent form can be given to a member is decided on Consent forms: this list says the same.
+  const forms = useForms(can('consent.view'));
   const create = can('document_template.create');
   return (
     <Page>
@@ -62,7 +65,7 @@ export function TemplatesPage() {
             { title: 'Template', render: (_, r) => <b>{r.name}</b> },
             ...(folders.length ? [{ title: 'Folder', render: (_: unknown, r: Row) => r.folder }] : []),
             { title: 'Type', render: (_, r) => KINDS.find((k) => k.value === r.kind)?.label },
-            { title: 'Status', render: (_, r) => <><Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>{r.kind === 'signable' && r.status !== 'retired' && !r.lawyer_approval && <> <Status tone="warn">Not approved for real members</Status></>}</> },
+            { title: 'Status', render: (_, r) => { const consent = forms.data?.forms.find((f) => f.key === r.id); return consent?.active && !consent.ready ? <Status tone="warn">Not ready</Status> : <><Status tone={STATUS[r.status]?.tone ?? 'none'}>{STATUS[r.status]?.label ?? r.status}</Status>{r.kind === 'signable' && r.status !== 'retired' && !r.lawyer_approval && <> <Status tone="warn">Not approved for real members</Status></>}</>; } },
             ...(rows.some((r) => approvalOf(r)) ? [{ title: 'Approval', render: (_: unknown, r: Row) => { const a = approvalOf(r); return a && <Status tone={a.tone}>{a.label}</Status>; } }] : []),
             { title: 'Category', render: (_, r) => (r.category ? option('document_category', r.category)?.label : null) },
             { title: 'Shared with', render: (_, r) => sharedWith(r) },

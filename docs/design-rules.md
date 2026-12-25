@@ -25,6 +25,8 @@ On a phone, content sits straight on the page: no card or box around a whole scr
 3. Actions at the right edge: `…` first, then at most one other button, then the **one solid button: the real next step** for this person now. Nothing to do means no solid button.
 4. No sentence that explains what the page is for. Help does that.
 
+- **Above a page stands one line at most**, and only for what stops or frames the person's work now. Passing notices and standing lines count together (`OneLine` in `ui/Frame.tsx`): an error leads and stays until it is closed or solved, then a standing line (`going` in `shell/AppShell.tsx`, in its order), then the newest notice; the rest waits behind "and 2 more". Several reminders are one line with their count. What only informs goes to Home or the bell; a paused service stands in the bell. A page never adds a bar of its own.
+
 ## 3. What leads the page
 The reader needs three answers in this order: how does it stand, what do I do now, where is the rest.
 1. **State and next step**: `Lead` on a record, "Next step" at the top of the right column on a document, nothing on a list (the rows are the answer).
@@ -88,6 +90,8 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
 - Empty: "No claims" and, when the person may add one, the button. No picture and **no column heads**: `DataTable` leaves them out by itself, so give it `locale.emptyText`. A list that never had a record shows no search, filters or views either;
   a filtered list without matches keeps them, with "Clear filters".
 
+- **The head of a list is one quiet row and no title row** (`ObjectListPage`, class `ls-led`; after Attio and Linear): the view's name with its count is the title and opens the views; then search, Filter and sort as plain signs or words, and one columns sign that also holds the preview switch, row height and grouping. A set filter or sort shows its count. On a phone the bar names the view and holds the plus (`NameSlot` in `ui/Frame.tsx`), and one light row has the search line, filter, sort and the dots. Tools over a list never have a border or a fill.
+
 ## 10. Phone (up to 600) and tablet
 - A dialog that is filled in takes the whole screen; a short question rises from the bottom. At any size a dialog over a dialog hides the lower one until it is answered (`app.css`, nothing to do per screen).
 - One main button; everything else under `…`. Nothing to press is lower than 44 pixels in a page, 32 inside a row.
@@ -96,6 +100,9 @@ the fields and never `{{codes}}`; choosing an open time, `platform/SlotPicker`; 
 - Never hidden, at any size: allergies, risk alerts, errors, deadlines, "Sign out" on the member website.
 - Nothing works only by hovering.
 - The one grid that scrolls sideways on a phone is a month of one member's medication record, inside its own box with the medication held in view.
+
+- **A person's head** (`modules/members/Head.tsx`): name, who and how to reach in two lines, and one red line in words for what can harm somebody (safety hold, safety flags, critical and high alerts, allergies), said once and opening its details. A good state has no place there. On a phone the actions are three plain signs beside the name; on a tablet they stand on a line above it.
+- On a phone a page that is no record keeps its title's line: adding is a plain plus, never a block across the screen. A notice keeps its sign beside its words and its button under them.
 
 ## 11. Words
 `docs/ui-text-brief.md` has the terms. In short: sentence case, no long dash, "Label" without a colon, one date form (Dec 22, 2026), names instead of codes, no "please", no "successfully". A button is a verb.

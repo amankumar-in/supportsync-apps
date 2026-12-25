@@ -45,7 +45,8 @@ import { officeView } from '../modules/documents/preview.js';
 import { badRequest, fieldError, forbidden, notFound, HttpError } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { lookupSearch, visibleIds } from '../platform/engine.js';
-import { channelStatus, fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature, validZeptoSignature, zeptoNotices } from '../modules/messaging/adapters.js';
+import { channelOf, channelsOf } from '../modules/messaging/channel.js';
+import { fetchReceivedEmail, fetchReceivedFiles, validSvixSignature, validTwilioSignature, validZeptoSignature, zeptoNotices } from '../modules/messaging/adapters.js';
 import { AUDIENCES, cancelBroadcast, LIST_FIELDS, previewBroadcast, startBroadcast } from '../modules/messaging/broadcast.js';
 import * as chat from '../modules/messaging/chat.js';
 import { NOTICE_FILTERS, noticeList } from '../modules/messaging/notice-list.js';
@@ -106,7 +107,7 @@ export async function messagingRoutes(app: FastifyInstance) {
       chat.chatUnread(ctx),
     ]);
     return {
-      counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: [channelStatus('sms'), channelStatus('email')], dropped: await droppedConnections(ctx.agency.id),
+      counts, queues, templates: templates.filter((t) => t.active !== false), tags: tags.map((t) => t.tag), settings: messagingSettings(ctx.agency), connections: await channelsOf(ctx.agency.id), dropped: await droppedConnections(ctx.agency.id),
       broadcastFields: LIST_FIELDS, mergeFields: MERGE_FIELDS, roles: ctx.can('setup.customize') ? await query<{ key: string; name: string }>(`select key, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]) : [], me: { signature: mine.signature, signatureDoc: mine.signature_doc, replySignatureDoc: mine.reply_signature_doc, undoSeconds: mine.undo_seconds, outOfOffice: mine.out_of_office }, chatUnread, devTools: env.NODE_ENV !== 'production',
     };
   });
@@ -382,10 +383,10 @@ export async function messagingRoutes(app: FastifyInstance) {
     const api = svc.publicApiUrl();
     return {
       settings: messagingSettings(ctx.agency), topics: TOPIC_KEYS.map((value) => ({ value, label: TOPICS[value].label, always_written: 'never' in TOPICS[value] })), defaults: DEFAULT_SETTINGS, numbers: await textNumbers(ctx.agency.id), canManage: ctx.can('setup.integrations') || ctx.can('setup.agency'),
-      discreetMembers: await discreetMembers(ctx.agency.id), connections: [channelStatus('sms'), channelStatus('email')], dropped: await droppedConnections(ctx.agency.id),
+      discreetMembers: await discreetMembers(ctx.agency.id), connections: await channelsOf(ctx.agency.id), dropped: await droppedConnections(ctx.agency.id),
       webhooks: { smsInbound: `${api}/api/messaging/webhooks/twilio/inbound`, smsStatus: `${api}/api/messaging/webhooks/twilio/status`, emailInbound: `${api}/api/messaging/webhooks/resend/inbound`, emailSigned: Boolean(process.env.RESEND_WEBHOOK_SECRET), emailReports: `${api}/api/messaging/webhooks/zeptomail`, emailReportsSigned: Boolean(env.ZEPTOMAIL_WEBHOOK_KEY) },
       push: { configured: pushConfigured(), publicKey: vapid().publicKey },
-      outbox: (await query(`select status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
+      outbox: (await query(`select case when meta ->> 'simulated' = 'true' then 'simulated' else status end as status, count(*)::int as count from outbox_message where agency_id = $1 and created_at > $2 group by 1`, [ctx.agency.id, new Date(now().getTime() - 7 * 86400_000)])),
       optOuts: ctx.can('conversation.view') ? await query(`select o.channel, o.address, o.opted_out_at, o.keyword, o.source, l.method, l.by_name from msg_optout o left join lateral (select c.method, u.name as by_name from msg_consent_log c left join "user" u on u.id = c.created_by where c.agency_id = o.agency_id and c.channel = o.channel and c.address = o.address and c.action = 'stop' order by c.created_at desc limit 1) l on true where o.agency_id = $1 order by opted_out_at desc limit 200`, [ctx.agency.id]) : [],
     };
   });
@@ -504,7 +505,7 @@ export async function messagingRoutes(app: FastifyInstance) {
   app.get('/api/messaging/broadcasts', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'broadcast.view');
-    return { broadcasts: await query(`select b.id, b.name, b.status, b.audience, b.channel, b.template_id, t.name as template_name, b.throttle_per_minute, b.scheduled_at, b.started_at, b.finished_at, b.total_count, b.sent_count, b.skipped_count, b.failed_count, b.created_at, u.name as created_by_name
+    return { broadcasts: await query(`select b.id, b.name, b.status, b.audience, b.channel, b.template_id, t.name as template_name, b.throttle_per_minute, b.scheduled_at, b.started_at, b.finished_at, b.total_count, b.sent_count, b.simulated_count, b.skipped_count, b.failed_count, b.created_at, u.name as created_by_name
                                        from o_broadcast b left join o_message_template t on t.id = b.template_id left join "user" u on u.id = b.created_by where b.agency_id = $1 and b.deleted_at is null order by b.created_at desc limit 500`, [ctx.agency.id]) };
   });
   app.get<{ Params: { id: string } }>('/api/messaging/broadcasts/:id', async (request) => {
@@ -631,7 +632,7 @@ export async function messagingRoutes(app: FastifyInstance) {
     return {
       events: notificationEvents().filter((e) => !e.always).map((e) => ({ key: e.key, label: e.label, group: e.group, ...prefFor(s.notify.events, e.key) })),
       digestHour: s.notify.digestHour, quietStart: s.notify.quietStart, quietEnd: s.notify.quietEnd, pausedUntil: s.notify.pausedUntil,
-      push: { configured: pushConfigured(), publicKey: vapid().publicKey, subscriptions: s.push_subscriptions.length }, email: channelStatus('email'), text: { connected: channelStatus('sms').connected, phone: s.notify.phone?.confirmed_at ? s.notify.phone.number : null, waiting: Boolean(s.notify.phone && !s.notify.phone.confirmed_at) },
+      push: { configured: pushConfigured(), publicKey: vapid().publicKey, subscriptions: s.push_subscriptions.length }, email: await channelOf(ctx.agency.id, 'email'), text: { connected: (await channelOf(ctx.agency.id, 'sms')).connected, phone: s.notify.phone?.confirmed_at ? s.notify.phone.number : null, waiting: Boolean(s.notify.phone && !s.notify.phone.confirmed_at) },
     };
   });
   app.patch('/api/messaging/notification-preferences', async (request) => {

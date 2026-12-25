@@ -28,6 +28,8 @@ const schema = z.object({
   /** SupportSync's own website and address for questions, at the foot of the emails that are about SupportSync itself. Without them the foot is left out. */
   PUBLIC_SITE_URL: z.url().optional(), PUBLIC_SITE_EMAIL: z.email().optional(),
   WEB_ORIGINS: list('http://localhost:5183'),
+  /** The private R2 bucket with the videos of the learning site (modules/learning). */
+  LEARNING_R2_ACCOUNT_ID: z.string().optional(), LEARNING_R2_BUCKET: z.string().optional(), LEARNING_R2_ACCESS_KEY_ID: z.string().optional(), LEARNING_R2_SECRET_ACCESS_KEY: z.string().optional(),
   /** Where uploaded documents are stored (a persistent volume in production). */
   UPLOAD_DIR: z.string().default('./uploads'),
   /** Email goes out through ZeptoMail (Zoho). All three are needed; without them email is recorded in the outbox only. The address differs by region. */

@@ -66,10 +66,11 @@ export const useMyCrises = () => { const { can } = useMeta(); return useQuery({ 
 /** On top of Home, above visits and late work: whoever got an urgent task sees the person first. */
 export function MyDanger() {
   const [privacy] = usePrivacy(); const q = useMyCrises();
-  return <Notice of={(q.data?.crises ?? []).map((c) => ({
+  // Each person stands open with the number to call: nobody in danger waits behind "and 1 more".
+  return (q.data?.crises ?? []).map((c) => <Notice key={c.task_id} of={[{
     ...crisisLine(c, () => void q.refetch())!, title: privacy ? hideName(c.subject, c.first_name, c.last_name) : c.subject,
     why: `${c.on_it ? `${c.on_it} is on it` : 'Nobody has started yet'}. Raised ${formatDateTime(c.since)}.${c.people.length > 1 ? ` ${list(c.people)} have an urgent task.` : ''}`,
-  }))} />;
+  }]} />);
 }
 
 /** One dialog in the shell for every place that can close such a task. */

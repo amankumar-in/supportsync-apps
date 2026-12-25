@@ -6,7 +6,7 @@ import { powerProblem } from '../documents/who-signs.js';
 import { contactProblem } from '../portal/access.js';
 import { CONFIDENTIAL_ADDRESS_WHY, memberReach, SAFETY_HOLD_WHY } from '../members/contact-use.js';
 import { agencyDay, agencyToday } from '../../lib/agency-date.js';
-import { count } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -105,10 +105,10 @@ export async function loadSubject(ctx: Ctx, ref: { memberId?: string | null; ref
     `select active, run_at from o_eligibility_check c where agency_id = $1 and member_id = $2 and payer_id = $3 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [A, member.id, payer.id]) : null;
   const eligFix: Fix | undefined = member ? { label: 'Check eligibility', path: `/eligibility?member=${member.id}` } : referral ? { label: 'Open the referral', path: `/referrals/${referral.id}` } : undefined;
   let identity: Subject['identity'];
-  if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${agencyDay(ctx, check.run_at)}.`, basis: { type: 'payer', source: 'Eligibility check', by: null, on: agencyDay(ctx, check.run_at) } };
-  else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${agencyDay(ctx, referral.identity_confirmed_at)}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.`, basis: { type: 'checked', source: 'Referral', by: str(referral.identity_confirmed_how), on: agencyDay(ctx, referral.identity_confirmed_at) } };
-  else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${agencyDay(ctx, check.run_at)}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
-  else if (check) identity = { ok: false, why: `The latest eligibility check (${agencyDay(ctx, check.run_at)}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
+  if (check?.active === true && now().getTime() - new Date(check.run_at).getTime() <= recheck * 86_400_000) identity = { ok: true, why: `Verified by the eligibility check of ${usDays(agencyDay(ctx, check.run_at) ?? '')}.`, basis: { type: 'payer', source: 'Eligibility check', by: null, on: agencyDay(ctx, check.run_at) } };
+  else if (referral?.identity_confirmed_at) identity = { ok: true, why: `Confirmed on the referral on ${usDays(agencyDay(ctx, referral.identity_confirmed_at) ?? '')}${referral.identity_confirmed_how ? ` (${String(referral.identity_confirmed_how)})` : ''}.`, basis: { type: 'checked', source: 'Referral', by: str(referral.identity_confirmed_how), on: agencyDay(ctx, referral.identity_confirmed_at) } };
+  else if (check?.active === true) identity = { ok: false, why: `Coverage was last checked on ${usDays(agencyDay(ctx, check.run_at) ?? '')}, more than ${count(recheck, 'day')} ago.`, fix: eligFix };
+  else if (check) identity = { ok: false, why: `The latest eligibility check (${usDays(agencyDay(ctx, check.run_at) ?? '')}) did not show active coverage with ${String(payer?.name ?? 'this payer')}.`, fix: eligFix };
   else identity = { ok: false, why: 'The member’s identity has not been verified: no eligibility answer is on file and no one has confirmed the match on the referral.', fix: eligFix };
 
   const referralDate = day(referral?.referral_date) ?? agencyDay(ctx, referral?.received_at) ?? today;

@@ -277,7 +277,6 @@ export async function approveCarePlan(ctx: Ctx, planId: string, comment?: string
   await logEvent(ctx, 'care_plan', saved, 'approve', `Approved by ${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}`);
   const tasks = await tasksFromActions(ctx, saved);
   await afterApproval(ctx, saved);
-  if (!earlier.length) await updateRecord(ctx, 'episode', String(plan.episode_id), { care_plan_done: today }, { system: true, reason: `Care plan ${plan.number} approved` });
   return { ...(await getCarePlan(ctx, planId)), tasksCreated: tasks };
 }
 

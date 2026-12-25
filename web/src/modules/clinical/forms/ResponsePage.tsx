@@ -30,8 +30,8 @@ import { act as runAction } from '../../cards/data';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
 import { cGet, cPatch, cPost, errorText, useClinical, useClinicalReference, useRefreshClinical, type ResponseView, type ScorePoint } from '../api';
-import { formWords, languageName, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormField, type Lang, type Unanswered } from '../forms-eval';
-import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation } from '../FormRenderer';
+import { formWords, languageName, isEmpty, isInput, isSignature, openQuestions, tr, unansweredWords, type Answers, type FormEvaluation, type FormField, type Lang, type Unanswered } from '../forms-eval';
+import { fieldDomId, FormRenderer, ScoreDisplay, useFormEvaluation, withHiddenAnswers } from '../FormRenderer';
 import { Phrases } from '../notes/phrases';
 import { MemberLink, SeverityTag, useAsk } from '../shared';
 import { OpenQuestions } from './OpenQuestions';
@@ -97,7 +97,8 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const member = useRecord('member', r.member_id).data;
   const born = member?.date_of_birth ? String(member.date_of_birth).slice(0, 10) : null;
   const ctx = useMemo(() => ({ member: { age: born ? ageOn(born, agencyToday()) : null, sex_at_birth: member?.sex_at_birth ?? null } }), [born, member]);
-  const evaluation = useFormEvaluation(def, answers, { ctx, lang }) ?? view.evaluation;
+  const local = useFormEvaluation(def, answers, { ctx, lang });
+  const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null), [local, view.evaluation, answers, r.status, r.scores]);
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
   const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.value !== null);
   const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);

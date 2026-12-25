@@ -14,9 +14,11 @@ export async function messageFigures(ctx: Ctx, days: number) {
      from msg_message where agency_id = $1 and direction = 'in' and created_at >= $2 and deleted_at is null`, values);
   const [escalated] = await query<{ n: number }>(
     `select count(distinct thread_id)::int as n from msg_message where agency_id = $1 and channel = 'event' and created_at >= $2 and body like 'The reply target for this conversation has passed.%'`, values);
-  const [texts] = await query<{ sent: number; numbers: number }>(
-    `select count(*)::int as sent, count(distinct to_address)::int as numbers from msg_message
-     where agency_id = $1 and channel = 'sms' and direction = 'out' and sent_at >= $2 and status not in ('failed', 'blocked', 'cancelled', 'scheduled')`, values);
+  // Every text to a person, from a conversation, a broadcast or a reminder: what left is in the outbox. A simulated one reached nobody and is counted beside them. Texts to staff and codes are left out.
+  const [texts] = await query<{ sent: number; simulated: number; numbers: number }>(
+    `select count(*) filter (where not sim)::int as sent, count(*) filter (where sim)::int as simulated, count(distinct address)::int as numbers from (
+       select coalesce(to_address, "to") as address, coalesce(meta ->> 'simulated' = 'true', false) as sim from outbox_message
+        where agency_id = $1 and channel = 'sms' and sent_at >= $2 and status in ('sent', 'delivered') and coalesce(meta ->> 'staff', '') <> 'true' and coalesce(meta ->> 'secret', '') <> 'true') x`, values);
   const blocked = await query<{ reason: string; n: number }>(
     `select coalesce(r->>'message', r->>'code', r #>> '{}') as reason, count(*)::int as n from msg_block_log b cross join lateral jsonb_array_elements(b.reasons) as r
      where b.agency_id = $1 and b.channel = 'sms' and b.outcome = 'blocked' and b.created_at >= $2 group by 1 order by 2 desc, 1`, values);
@@ -28,7 +30,7 @@ export async function messageFigures(ctx: Ctx, days: number) {
   return {
     days,
     received: opened!.messages, opened: opened!.opened, minutes_to_open: round(opened!.minutes), escalated: escalated!.n,
-    texts_sent: texts!.sent, texts_blocked: held!.n, blocked_reasons: blocked,
+    texts_sent: texts!.sent, texts_simulated: texts!.simulated, texts_blocked: held!.n, blocked_reasons: blocked,
     opt_outs: stops!.n, opt_out_percent: texts!.numbers ? Math.round((stops!.numbers / texts!.numbers) * 1000) / 10 : null,
     stop_minutes: round(stops!.minutes), stop_longest: round(stops!.longest),
   };

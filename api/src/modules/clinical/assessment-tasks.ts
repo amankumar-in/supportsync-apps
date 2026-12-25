@@ -46,7 +46,7 @@ export function dueLine(ctx: Ctx, stage: Stage): { due: string | null; text: str
 }
 
 const openWorkflowTasks = (ctx: Ctx, episodeId: string) => query<{ id: string; description: string | null }>(
-  `select id, description from o_task where agency_id = $1 and episode_id = $2 and source = 'workflow' and source_key like 'wf:%:f_assess' and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, episodeId]);
+  `select id, description from o_task t where agency_id = $1 and episode_id = $2 and source = 'workflow' and exists (select 1 from wf_step s where s.agency_id = t.agency_id and s.work = 'assessment' and t.source_key = 'wf:' || s.instance_id || ':' || s.step_key) and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, episodeId]);
 
 /** An assessment on the agency's own form has one due date too, the one on the case: the task of the workflow does not keep an earlier one of its own beside it. */
 async function sameDate(ctx: Ctx, episodeId: string): Promise<void> {
@@ -114,7 +114,7 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (type === 'deleted') return;
   if (object === 'episode') await syncAssessmentTasks(ctx, String(record.id));
   else if (object === 'authorization' && record.episode_id) await syncAssessmentTasks(ctx, String(record.episode_id));
-  else if (object === 'task' && type === 'created' && record.source === 'workflow' && String(record.source_key ?? '').endsWith(':f_assess') && record.episode_id) await syncAssessmentTasks(ctx, String(record.episode_id));
+  else if (object === 'task' && type === 'created' && record.source === 'workflow' && record.episode_id && (await openWorkflowTasks(ctx, String(record.episode_id))).some((t) => t.id === record.id)) await syncAssessmentTasks(ctx, String(record.episode_id));
 });
 
 // ----- Blank required answers -----

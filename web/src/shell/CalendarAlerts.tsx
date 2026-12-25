@@ -64,7 +64,7 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     if (due.length > 1) {
       const ids = due.map((n) => n.id);
       notification.open({
-        key: GROUP, title: `${due.length} reminders`, description: due[0]!.title, duration: 0, onClose: () => readAll(ids),
+        key: GROUP, className: 'fr-many', title: `${due.length} reminders`, description: due[0]!.title, duration: 0, onClose: () => readAll(ids),
         actions: <Button size="small" onClick={() => { notification.destroy(GROUP); navigate('/notifications'); }}>Show all</Button>,
       });
     } else notification.destroy(GROUP);

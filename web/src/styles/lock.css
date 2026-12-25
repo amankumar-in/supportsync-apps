@@ -1,7 +1,13 @@
-/* The locked screen of staff (shell/ScreenLock.tsx). */
-.ss-is-locked body > *:not(.ss-lock) { visibility: hidden !important; }
-.ss-lock { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: var(--ss-24); overflow: auto; background: var(--ant-color-bg-layout); }
-.ss-lock-box { width: 100%; max-width: 24rem; }
-.ss-lock-box h1 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
-.ss-lock-who { margin: 0 0 var(--ss-24); color: var(--ant-color-text-secondary); }
+/* SupportSync locked for staff (shell/ScreenLock.tsx): the page stays where it was, blurred until no word can be read. */
+.ss-is-locked body > *:not(.ss-lock) { filter: blur(var(--ss-24)) saturate(0.7); pointer-events: none; user-select: none; }
+.ss-lock { position: fixed; inset: 0; z-index: 5000; display: grid; place-items: center; padding: var(--ss-24); overflow: auto; background: color-mix(in srgb, var(--ss-surface-sunken) 55%, transparent); }
+.ss-lock-box { width: 100%; max-width: 24rem; padding: var(--ss-32); border-radius: var(--ss-12); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); text-align: center; }
+.ss-lock-box form { text-align: start; }
+/* Both classes: the logo's own rule (app.css) would otherwise hold it at the left. */
+.ss-lock-box .ss-lock-logo { display: flex; justify-content: center; margin: 0 0 var(--ss-24); }
+.ss-lock-box .ss-lock-logo img { height: var(--ss-32); }
+.ss-lock-box h1 { margin: 0 0 var(--ss-16); font-size: var(--ss-text-title); line-height: var(--ss-line-title); font-weight: 650; }
+.ss-lock-who { display: flex; align-items: center; justify-content: center; gap: var(--ss-12); margin: 0 0 var(--ss-24); }
 .ss-lock-other.ant-btn { margin-top: var(--ss-16); padding: 0; }
+/* Nothing of a locked page goes on paper. */
+@media print { .ss-is-locked body > *:not(.ss-lock) { display: none !important; } }

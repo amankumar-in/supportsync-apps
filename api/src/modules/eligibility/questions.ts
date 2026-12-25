@@ -1,5 +1,5 @@
 // Questions about eligibility that the stored checks answer: was a member covered on a day, how many messages went to payers, and who follows up on a run.
-import { finishedSql, newestSql } from './latest.js';
+import { answersForSql, finishedSql, mainPayerSql, newestSql } from './latest.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -26,9 +26,9 @@ export async function coveredOn(ctx: Ctx, memberId: string, on: string): Promise
 }
 type Standing = 'eligible' | 'not_eligible' | 'failed' | 'unverified';
 /** Where each coverage in force stands today, from the answer about that coverage. An answer of one payer says nothing about another one. */
-export async function coverageStandings(ctx: Ctx, memberId: string): Promise<Array<{ id: string; state: Standing; on: string | null; check_id: string | null }>> {
+export async function coverageStandings(ctx: Ctx, memberId: string): Promise<Array<{ id: string; payer: string | null; main: boolean; state: Standing; on: string | null; check_id: string | null }>> {
   return query(
-    `select c.id, coalesce(to_char(c.last_verified_on, 'YYYY-MM-DD'), k.on_day) as on, coalesce(case when k.failed then k.id end, c.last_check_id, k.id) as check_id,
+    `select c.id, (select coalesce(p.short_name, p.name) from o_payer p where p.id = c.payer_id) as payer, coalesce(${answersForSql('c', mainPayerSql('c.agency_id', 'c.member_id'))}, false) as main, coalesce(to_char(c.last_verified_on, 'YYYY-MM-DD'), k.on_day) as on, coalesce(case when k.failed then k.id end, c.last_check_id, k.id) as check_id,
             case when k.failed then 'failed' when c.last_verified_on is null or c.last_verified_on < ${verifiedSinceSql('c.agency_id', '$3::date')} then 'unverified' when c.last_verified_result ilike 'Active%' then 'eligible' else 'not_eligible' end as state
        from o_coverage c left join lateral (
          select x.id, to_char(agency_day(x.agency_id, x.run_at), 'YYYY-MM-DD') as on_day,
@@ -39,17 +39,18 @@ export async function coverageStandings(ctx: Ctx, memberId: string): Promise<Arr
       order by c.rank nulls last, c.effective_date desc nulls last`, [ctx.agency.id, memberId, todayOf(ctx)]);
 }
 /**
- * The marker beside a member wherever staff meet them (ELIG-109). It speaks about all coverage in force: “Eligible” only when every one was answered in time.
+ * The marker beside a member wherever staff meet them (ELIG-109). It speaks about the payer of the member's care: that of the open case, else the first coverage in force. With more than one coverage the payer
+ * is named, and every other one that is not known to be active is told by its own name, because Medicare not being active says nothing about Medi-Cal.
  * The notice on the member's page reads the same standings, so the two never disagree.
  */
-export async function eligibilityMarker(ctx: Ctx, memberId: string): Promise<{ state: Standing; on: string | null; check_id: string | null; covered?: boolean }> {
-  await getRecord(ctx, 'member', memberId, { audit: false }); const all = await coverageStandings(ctx, memberId);
-  if (!all.length) return { state: 'unverified', on: null, check_id: null, covered: false };
-  for (const state of ['not_eligible', 'failed'] as const) { const one = all.find((c) => c.state === state); if (one) return { state, on: one.on, check_id: one.check_id, covered: true }; }
-  const open = all.filter((c) => c.state === 'unverified'); const oldest = (open.length ? open : all).reduce((a, b) => ((a.on ?? '') <= (b.on ?? '') ? a : b));
-  return { state: open.length ? 'unverified' : 'eligible', on: oldest.on, check_id: oldest.check_id, covered: true };
+interface Mark { state: Standing; on: string | null; check_id: string | null; payer: string | null }
+export async function eligibilityMarker(ctx: Ctx, memberId: string): Promise<Mark & { covered: boolean; others: Mark[] }> {
+  await getRecord(ctx, 'member', memberId, { audit: false }); const all = await coverageStandings(ctx, memberId); const lead = all.find((c) => c.main) ?? all[0];
+  if (!lead) return { state: 'unverified', on: null, check_id: null, payer: null, covered: false, others: [] };
+  const mark = (c: typeof lead): Mark => ({ state: c.state, on: c.on, check_id: c.check_id, payer: all.length > 1 ? c.payer : null });
+  return { ...mark(lead), covered: true, others: all.filter((c) => c !== lead && c.state !== 'eligible').map(mark) };
 }
-defineAction({ name: 'get_eligibility_marker', title: 'See whether a member’s coverage is verified', effect: 'read', permission: ['eligibility_check.view'], description: 'Eligible, not eligible, check failed or unverified, from the stored answer about each coverage in force, this month and within the agency’s re-check interval.', input: z.object({ member_id: z.uuid('Member is required.').describe('The member.') }), run: (ctx, i) => eligibilityMarker(ctx, i.member_id) });
+defineAction({ name: 'get_eligibility_marker', title: 'See whether a member’s coverage is verified', effect: 'read', permission: ['eligibility_check.view'], description: 'Eligible, not eligible, check failed or unverified with the payer of the member’s open case, and the other payers whose coverage is not known to be active, from the stored answer about each coverage in force, this month and within the agency’s re-check interval.', input: z.object({ member_id: z.uuid('Member is required.').describe('The member.') }), run: (ctx, i) => eligibilityMarker(ctx, i.member_id) });
 
 defineAction({ name: 'was_member_covered_on', title: 'See whether a member was covered on a day', effect: 'read', permission: ['eligibility_check.view'], description: 'Answers from the stored eligibility checks, for each payer, with the check that proves it. No answer means no evidence for that day, not that the member was uncovered.', input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), on: z.iso.date('Date is required.').describe('The day.') }), run: (ctx, i) => coveredOn(ctx, i.member_id, i.on) });
 

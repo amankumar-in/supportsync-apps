@@ -54,11 +54,14 @@ describe.skipIf(!url)('coverage changes with a database', () => {
     const detail = await step(cm, c.id, 'use', { aid_code: true }); expect(detail.record).toMatchObject({ status: 'resolved', outcome: 'confirmed' }); expect((await read('coverage', other.coverage)).aid_code).toBe('M1');
   });
 
-  it('says Eligible only when every coverage in force was answered this month', async () => {
+  it('speaks about the payer of the member’s care and names another payer’s answer', async () => {
     const { coverageStandings, eligibilityMarker } = await import('../../src/modules/eligibility/questions.js'); const p = await person(); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'unverified', on: null, covered: true });
     await byHand(cm, p, 'active'); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'eligible', on: '2026-12-20' }); const second = await make('coverage', { member_id: p.member, payer_id: state, member_number_text: p.cin, effective_date: '2026-01-01', rank: 2, status: 'active' });
-    expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'unverified' }); expect((await coverageStandings(cm, p.member)).map((c) => [c.id, c.state])).toEqual([[p.coverage, 'eligible'], [second.id, 'unverified']]);
-    await byHand(cm, { member: p.member, coverage: second.id }, 'inactive'); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'not_eligible' });
+    const named = await eligibilityMarker(cm, p.member); expect(named).toMatchObject({ state: 'eligible', others: [{ state: 'unverified' }] }); expect(named.payer).toBeTruthy(); expect(named.others[0]!.payer).not.toBe(named.payer); expect((await coverageStandings(cm, p.member)).map((c) => [c.id, c.state])).toEqual([[p.coverage, 'eligible'], [second.id, 'unverified']]);
+    await byHand(cm, { member: p.member, coverage: second.id }, 'inactive'); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'eligible', others: [{ state: 'not_eligible' }] });
+    // The payer of the open case leads, whatever the order of the coverages.
+    const { query } = await import('../../src/db/client.js'); await query(`update o_coverage set rank = case when id = $2 then 1 else 3 end where agency_id = $3 and member_id = $1`, [p.member, second.id, cm.agency.id]); expect((await eligibilityMarker(cm, p.member)).state).toBe('not_eligible');
+    await query(`update o_coverage set rank = null where agency_id = $2 and id = $1`, [second.id, cm.agency.id]);
     const before = clock.now().getTime() - Date.now(); clock.setClockOffset(new Date('2027-01-02T18:00:00Z').getTime() - Date.now()); expect((await coverageStandings(cm, p.member)).map((c) => c.state)).toEqual(['unverified', 'unverified']); clock.setClockOffset(before);
   });
 

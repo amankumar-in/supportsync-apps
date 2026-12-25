@@ -1,6 +1,7 @@
 // The work around charges: what never became a charge or a claim, who marked what not billable, holds on whole groups,
 // and a supervisor's monthly review of one person's services. Precedents: the unbilled and missing charge worklists, claim hold rules and
 // rule builders of the leading practice systems.
+import { Cut, Named } from '../../ui/ListBar';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Select, Skeleton } from 'antd';
 import dayjs from 'dayjs';
@@ -17,7 +18,7 @@ import { act } from '../cards/data';
 import { Service } from './Service';
 import { NewChargeDrawer } from './ChargeForm';
 import { billingPost, useBillingRefresh } from './data';
-import { count, errorText, FormDialog, LoadError, Money, paths, PickTag, ReasonField, required, usePhone } from './shared';
+import { count, errorText, FormDialog, LoadError, Money, paths, PickTag, ReasonField, required, usePhone, MoreFilters } from './shared';
 
 // ----- Months -----
 const thisMonth = () => agencyToday().slice(0, 7); const monthWords = (m: string) => dayjs(`${m}-01`).format('MMMM YYYY');
@@ -40,10 +41,10 @@ export function MissingCharges() {
   const { can } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const [days, setDays] = useParam('days', '90'); const [busy, setBusy] = useState<string | null>(null); const [charging, setCharging] = useState<Missing['classes'][number] | null>(null);
   const from = dayjs(agencyToday()).subtract(Number(days) || 90, 'day').format('YYYY-MM-DD'); const q = useQuery({ queryKey: ['billing', 'missing', from], queryFn: () => act<Missing>('get_missing_charges', { from, to: agencyToday() }) }); const d = q.data;
   const make = async (id: string) => { setBusy(id); try { const r = await billingPost<{ created: boolean; line?: { number: string }; reason?: string }>(`/charges/from-note/${id}`); if (r.created) message.success(`Charge ${r.line?.number ?? ''} made`); else message.warning(r.reason ?? 'No charge was made.'); refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
-  if (q.error) return <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load missing charges" />;
+  if (q.error) return <><LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load missing charges" /></>;
   return (
     <>
-      <div className="ss-list-toolbar"><Select className="bl-filter" aria-label="Period" value={days} onChange={setDays} options={[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 6 months'], ['365', 'Last 12 months']].map(([value, label]) => ({ value: value!, label: label! }))} /></div>
+      <div className="ss-list-toolbar"><MoreFilters active={0}><Select className="bl-filter" aria-label="Period" value={days} onChange={setDays} options={[['30', 'Last 30 days'], ['90', 'Last 90 days'], ['180', 'Last 6 months'], ['365', 'Last 12 months']].map(([value, label]) => ({ value: value!, label: label! }))} /></MoreFilters></div>
       {!d ? <Skeleton active /> : !d.visits.length && !d.notes.length && !d.late.length && !d.classes.length && !d.classes_hidden ? <Nothing title="Nothing is missing" /> : (
         <>
           {d.visits.length > 0 && <Section title="Attended appointments without a charge" count={d.visits.length}>
@@ -65,7 +66,7 @@ export function MissingCharges() {
           </Section>}
           {d.late.length > 0 && <Section title={`Ready over ${count(d.target_days, 'day')}, not on a claim`} count={d.late.length}>
             <DataTable rowKey="id" dataSource={d.late} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'Since the service', 'Payer']} opens={{ to: (c) => `${paths.charges}?tab=missing&charge=${c.id}` }} columns={[
-              { title: 'Charge', render: (_, c) => <b>{c.number}</b> }, { title: 'Member', dataIndex: 'member' }, { title: 'Date', render: (_, c) => formatDate(c.date) }, { title: 'Since the service', render: (_, c) => count(c.days, 'day') }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Charge amount', align: 'right', render: (_, c) => <Money value={c.charge} /> },
+              { title: 'Member', render: (_, c) => <Named name={c.member} number={c.number} /> }, { title: 'Date', render: (_, c) => formatDate(c.date) }, { title: 'Since the service', render: (_, c) => count(c.days, 'day') }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Charge amount', align: 'right', render: (_, c) => <Money value={c.charge} /> },
             ]} />
           </Section>}
         </>
@@ -81,10 +82,10 @@ export function NotBillable({ onOpen }: { onOpen: (id: string) => void }) {
   const [month, setMonth] = useParam('month', thisMonth()); const [person, setPerson] = useParam('by', ''); const q = useQuery({ queryKey: ['billing', 'not-billable', month, person], queryFn: () => act<Decisions>('get_not_billable_decisions', { month, user_id: person || null }) }); const people = (q.data?.people ?? []).filter((p) => p.user_id);
   return (
     <>
-      <div className="ss-list-toolbar"><MonthPick value={month} onChange={setMonth} /><Select allowClear className="bl-filter" placeholder="Decided by" aria-label="Decided by" value={person || undefined} onChange={(v?: string) => setPerson(v ?? null)} showSearch={searchBox(people.length)} options={people.map((p) => ({ value: p.user_id!, label: `${p.name} (${p.decisions})` }))} /></div>
+      <div className="ss-list-toolbar"><MonthPick value={month} onChange={setMonth} /><MoreFilters active={person ? 1 : 0}><Select allowClear className="bl-filter" placeholder="Decided by" aria-label="Decided by" value={person || undefined} onChange={(v?: string) => setPerson(v ?? null)} showSearch={searchBox(people.length)} options={people.map((p) => ({ value: p.user_id!, label: `${p.name} (${p.decisions})` }))} /></MoreFilters></div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load these charges" /> : (
         <DataTable rowKey="id" loading={q.isLoading} dataSource={q.data?.decisions ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Member', 'Reason', 'Decided by', 'Decided']} opens={{ run: (d) => onOpen(d.id) }} locale={{ emptyText: <Nothing title={`No charges marked not billable in ${monthWords(month)}`} /> }} columns={[
-          { title: 'Charge', render: (_, d) => <b>{d.number}</b> }, { title: 'Member', dataIndex: 'member' }, { title: 'Date of service', render: (_, d) => formatDate(d.date) }, { title: 'Code', render: (_, d) => <Service row={d} short /> }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Decided by', render: (_, d) => d.person ?? 'SupportSync' }, { title: 'Decided', render: (_, d) => formatDateTime(d.at) }, { title: 'Charge amount', align: 'right', render: (_, d) => <Money value={d.charge} /> },
+          { title: 'Member', render: (_, d) => <Named name={d.member} number={d.number} /> }, { title: 'Date of service', render: (_, d) => formatDate(d.date) }, { title: 'Code', render: (_, d) => <Service row={d} short /> }, { title: 'Reason', className: 'ls-wide', render: (_, d) => <Cut>{d.reason}</Cut> }, { title: 'Decided by', render: (_, d) => d.person ?? 'SupportSync' }, { title: 'Decided', render: (_, d) => formatDateTime(d.at) }, { title: 'Charge amount', align: 'right', render: (_, d) => <Money value={d.charge} /> },
         ]} />
       )}
     </>

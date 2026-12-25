@@ -243,7 +243,7 @@ describe.skipIf(!url)('outside calendars and booking limits', () => {
     const id = await visit(18, 15);
     await run(ana, 'record_calendar_print', { what: 'appointment', event_id: id }); await run(ana, 'record_calendar_print', { what: 'day_sheet', date: '2027-03-18' });
     const rows = await db.query<any>(`select summary, record_id from audit_log where agency_id = $1 and action = 'print' order by at, summary`, [ana.agency.id]);
-    expect(rows).toEqual([{ summary: 'Printed an appointment', record_id: id }, { summary: 'Printed the day sheet for 2027-03-18', record_id: null }]);
+    expect(rows).toEqual([{ summary: 'Printed an appointment', record_id: id }, { summary: 'Printed the day sheet for Mar 18, 2027', record_id: null }]);
     await expect(run(ana, 'record_calendar_print', { what: 'appointment', event_id: '00000000-0000-4000-8000-000000000000' })).rejects.toThrow();
   });
 });

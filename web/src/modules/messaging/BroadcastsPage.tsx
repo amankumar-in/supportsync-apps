@@ -9,7 +9,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Page, Status } from '../../ui/Page';
 import { BroadcastForm } from './BroadcastForm';
-import { AUDIENCE, STATUS, type Broadcast, type Picked } from './broadcasts';
+import { AUDIENCE, sentWords, STATUS, type Broadcast, type Picked } from './broadcasts';
 import { errorText } from './data';
 import { CHANNEL_NAME } from './templates';
 import '../../styles/messaging.css';
@@ -29,7 +29,7 @@ export function BroadcastsPage() {
       <Tabs activeKey={tab} onChange={(key) => change({ tab: key === 'all' ? null : key })} items={TABS.map(([key, label, states]) => ({ key, label: of(states).length ? `${label} (${of(states).length})` : label }))} />
       <DataTable<Broadcast> opens={{ to: (b) => `/messages/broadcasts/${b.id}` }} rowKey="id" dataSource={of(TABS.find(([k]) => k === tab)?.[2] ?? [])} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Status', 'Audience', 'Sent']} locale={{ emptyText: 'No broadcasts' }} columns={[
         { title: 'Name', dataIndex: 'name', render: (v: string) => <strong>{v}</strong> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <Status tone={STATUS[v]?.tone ?? 'none'}>{STATUS[v]?.label ?? 'Unknown'}</Status> }, { title: 'Audience', dataIndex: 'audience', render: (v: string) => AUDIENCE[v] }, { title: 'Channel', dataIndex: 'channel', render: (v: string) => CHANNEL_NAME[v] },
-        { title: 'Sent', align: 'right', render: (_, b) => `${b.sent_count ?? 0} of ${b.total_count ?? 0}` }, { title: 'Skipped', dataIndex: 'skipped_count', align: 'right', render: (v: number | null) => v ?? 0 }, { title: 'Not delivered', dataIndex: 'failed_count', align: 'right', render: (v: number | null) => v ?? 0 },
+        { title: 'Sent', align: 'right', render: (_, b) => sentWords(b) }, { title: 'Skipped', dataIndex: 'skipped_count', align: 'right', render: (v: number | null) => v ?? 0 }, { title: 'Not delivered', dataIndex: 'failed_count', align: 'right', render: (v: number | null) => v ?? 0 },
         { title: 'Date', render: (_, b) => formatDateTime(b.scheduled_at ?? b.started_at ?? b.created_at) }, { title: 'Created by', dataIndex: 'created_by_name', render: (v: string | null) => v ?? 'Not recorded' },
       ]} />
       {creating && <BroadcastForm picked={picked} group={params.get('group')} campaign={params.get('campaign')} onClose={() => change({ new: null, group: null, campaign: null })} onStarted={(id) => { void list.refetch(); navigate(`/messages/broadcasts/${id}`, { replace: true }); }} />}

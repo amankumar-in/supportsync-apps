@@ -322,4 +322,6 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
   .ss-notices .ant-notification-notice { flex-wrap: nowrap; }
   .ss-notices .ant-notification-notice-section { flex: 1 1 0; }
   .ss-notices .ant-notification-notice-actions { flex: none; margin: 0; }
+  /* Several reminders are a count and the way to them; the first one's words have no room here. An error keeps all its words. */
+  .ss-notices .fr-many .ant-notification-notice-description { display: none; }
 }

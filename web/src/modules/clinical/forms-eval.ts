@@ -254,6 +254,8 @@ export const isSignature = (field: FormField) => field.type === 'signature' || f
 export const otherKey = (key: string) => `${key}__other`;
 export const isInput = (field: FormField) => inputTypes.has(field.type);
 
+/** A question as a message names it: without its colon at the end, and a long one cut between two words, never inside one. */
+const asNamed = (label: string, most: number): string => { const t = label.trim().replace(/[\s:.]+$/, ''); return t.length <= most ? t : `${t.slice(0, most).replace(/\s+\S*$/, '').replace(/[\s,;:(]+$/, '')}…`; };
 export function isEmpty(value: unknown): boolean {
   if (value === undefined || value === null) return true;
   if (typeof value === 'string') return value.trim() === '';
@@ -261,6 +263,10 @@ export function isEmpty(value: unknown): boolean {
   if (typeof value === 'object') return Object.values(value as object).every((v) => isEmpty(v));
   return false;
 }
+
+/** What stands in place of an answer that this person may not read. It is an answer all the same: never "No", never empty, never zero. */
+export const HIDDEN_ANSWER = '•••••';
+export const isHidden = (value: unknown): boolean => value === HIDDEN_ANSWER;
 
 /** yes/no answers are stored as "yes" / "no"; booleans from older clients are accepted. */
 export const normalizeYesNo = (value: unknown): unknown => (value === true ? 'yes' : value === false ? 'no' : typeof value === 'string' ? value.toLowerCase() : value);
@@ -838,6 +844,7 @@ export const FORM_WORDS: Record<string, { en: string; es: string; for?: readonly
   attach: { en: 'Attach a file', es: 'Adjuntar un archivo', for: ['file'] }, photo: { en: 'Take a photo', es: 'Tomar una foto', for: ['file'] }, audio: { en: 'Record audio', es: 'Grabar audio', for: ['file'] }, video: { en: 'Record video', es: 'Grabar video', for: ['file'] },
   filesStaff: { en: 'Give files to staff. They can’t be attached here.', es: 'Entregue los archivos al personal. No se pueden adjuntar aquí.', for: ['file'] }, filesNone: { en: 'No file can be attached here.', es: 'No se puede adjuntar un archivo aquí.', for: ['file'] }, saveFail: { en: 'The file could not be saved.', es: 'No se pudo guardar el archivo.', for: ['file'] },
   score: { en: 'Score', es: 'Puntuación', for: ['score'] }, outOf: { en: 'out of', es: 'de', for: ['score'] }, noScore: { en: 'Not scored yet', es: 'Aún sin puntuación', for: ['score'] }, missing: { en: 'not answered', es: 'preguntas por responder', for: ['score'] },
+  restricted: { en: 'Restricted', es: 'Restringido' }, answerAgain: { en: 'Answer again', es: 'Responder de nuevo' },
   accept: { en: 'I accept', es: 'Acepto', for: ['terms'] }, accepted: { en: 'Accepted', es: 'Aceptado', for: ['terms'] }, v_terms: { en: 'accept the terms.', es: 'acepte las condiciones.', for: ['terms'] },
   up: { en: 'Move up', es: 'Subir', for: ['ranking'] }, down: { en: 'Move down', es: 'Bajar', for: ['ranking'] },
   front: { en: 'Front', es: 'Frente', for: ['body_map'] }, side_back: { en: 'Back', es: 'Espalda', for: ['body_map'] }, mark: { en: 'Tap the picture to mark a place', es: 'Toque el dibujo para marcar un lugar', for: ['body_map'] }, note: { en: 'What is there?', es: '¿Qué hay allí?', for: ['body_map'] }, v_mark: { en: 'mark a place on the picture.', es: 'marque un lugar en el dibujo.', for: ['body_map'] },
@@ -916,7 +923,7 @@ export function richWords(value: unknown): string {
 // Evaluating a whole form
 // ---------------------------------------------------------------------------------------------
 
-export interface FiredAlert { key: string; severity: Severity; message: string; flag: string | null; task: TaskTemplate | null; notifySupervisor: boolean }
+export interface FiredAlert { key: string; severity: Severity; message: string; flag: string | null; task: TaskTemplate | null; notifySupervisor: boolean; /** Its rule reads a sensitive question: what is written for others to see uses neutral words. */ restricted?: boolean }
 export interface FormEvaluation {
   /** Answers after hidden fields are removed and calculated fields are added. */
   values: Answers;
@@ -928,7 +935,7 @@ export interface FormEvaluation {
   scores: Record<string, ScoreResult>;
   alerts: FiredAlert[];
   /** Set when a stop rule ended the form early. No total score is given. */
-  stop: { key: string; outcome: string; message: string; severity: Severity; task: TaskTemplate | null } | null;
+  stop: { key: string; outcome: string; message: string; severity: Severity; task: TaskTemplate | null; restricted?: boolean } | null;
   progress: { answered: number; total: number; percent: number };
   /** No errors: the form can be completed. */
   complete: boolean;
@@ -1027,7 +1034,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
   let stop: FormEvaluation['stop'] = null;
   for (const rule of def.stops ?? []) {
     if (testCondition(rule.when, baseScope)) {
-      stop = { key: rule.key, outcome: rule.outcome, message: tr(rule.message, lang), severity: rule.severity ?? 'high', task: rule.task ?? null };
+      stop = { key: rule.key, outcome: rule.outcome, message: tr(rule.message, lang), severity: rule.severity ?? 'high', task: rule.task ?? null, ...(readsHidden(def, rule.when) ? { restricted: true } : {}) };
       break;
     }
   }
@@ -1077,7 +1084,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
   const sectionOf = new Map(def.pages.flatMap((p) => p.sections.flatMap((s) => s.fields.map((f) => [f.key, tr(s.title ?? p.title ?? '', lang)] as const))));
   for (const field of fields) {
     if (!isInput(field) || !visible[field.key] || isSignature(field)) continue;
-    const own = tr(field.label, lang).slice(0, 80) || field.key; const label = (seen.get(tr(field.label, lang)) ?? 0) > 1 && sectionOf.get(field.key) ? `${sectionOf.get(field.key)}, ${own}` : own;
+    const own = asNamed(tr(field.label, lang), 80) || field.key; const label = (seen.get(tr(field.label, lang)) ?? 0) > 1 && sectionOf.get(field.key) ? `${sectionOf.get(field.key)}, ${own}` : own;
     const value = effective[field.key];
     const must = !stop && (field.type === 'terms' && field.required !== false ? true : Boolean(field.required) || (field.requiredIf ? testCondition(field.requiredIf, scope) : false));
     required[field.key] = must;
@@ -1085,6 +1092,8 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
     const empty = isEmpty(value);
     if (!empty) answered++;
     if (empty) { if (must) errors.push({ field: field.key, message: `${label}: ${w('v_needed')}`, level: 'error' }); continue; }
+    // A hidden answer was checked where it was given.
+    if (isHidden(value)) continue;
     if (field.type === 'table') {
       const rows = Array.isArray(value) ? (value as Array<Record<string, unknown>>) : null;
       if (!rows) { errors.push({ field: field.key, message: `${label}: ${w('v_rows')}`, level: 'error' }); continue; }
@@ -1104,11 +1113,11 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
     }
     if (field.type === 'matrix' && must) {
       const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
-      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', tr(missingRow.label, lang).slice(0, 60))}`, level: 'error' });
+      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', asNamed(tr(missingRow.label, lang), 60))}`, level: 'error' });
     }
     if (field.type === 'grid' && must) {
       const missingRow = (field.rows ?? []).find((r) => isEmpty((value as Record<string, unknown>)?.[r.key]));
-      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', tr(missingRow.label, lang).slice(0, 60))}`, level: 'error' });
+      if (missingRow) errors.push({ field: field.key, message: `${label}: ${w('v_answer', asNamed(tr(missingRow.label, lang), 60))}`, level: 'error' });
     }
     const chosen = Array.isArray(value) ? value.map(String) : [String(value)];
     if (field.options?.some((o) => o.other && chosen.includes(String(o.value))) && isEmpty(effective[otherKey(field.key)])) errors.push({ field: field.key, message: `${label}: ${w('v_other')}`, level: 'error' });
@@ -1123,7 +1132,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
 
   const alerts: FiredAlert[] = [];
   for (const rule of def.alerts ?? []) {
-    if (testCondition(rule.when, scope)) alerts.push({ key: rule.key, severity: rule.severity, message: tr(rule.message, lang), flag: rule.flag ?? null, task: rule.task ?? null, notifySupervisor: Boolean(rule.notifySupervisor) });
+    if (testCondition(rule.when, scope)) alerts.push({ key: rule.key, severity: rule.severity, message: tr(rule.message, lang), flag: rule.flag ?? null, task: rule.task ?? null, notifySupervisor: Boolean(rule.notifySupervisor), ...(readsHidden(def, rule.when) ? { restricted: true } : {}) });
   }
 
   return {
@@ -1212,9 +1221,10 @@ const written = (value: unknown, lang: Lang) => (typeof value === 'string' && /^
 
 export function displayValue(field: FormField, value: unknown, lang: Lang = 'en', words?: Record<string, string>): string {
   if (isEmpty(value)) return '';
+  if (isHidden(value)) return words?.restricted ?? (lang === 'es' ? 'Restringido' : 'Restricted');
   const optionLabel = (v: unknown) => { const o = (field.options ?? []).find((x) => String(x.value) === String(v)); return o ? tr(o.label, lang) : String(v); };
   switch (field.type) {
-    case 'yes_no': return normalizeYesNo(value) === 'yes' ? words?.yes ?? (lang === 'es' ? 'Sí' : 'Yes') : words?.no ?? 'No';
+    case 'yes_no': { const said = normalizeYesNo(value); return said === 'yes' ? words?.yes ?? (lang === 'es' ? 'Sí' : 'Yes') : said === 'no' ? words?.no ?? 'No' : words?.notAnswered ?? (lang === 'es' ? 'Sin respuesta' : 'Not answered'); }
     case 'ranking': return (value as unknown[]).map((v, i) => `${i + 1}. ${optionLabel(v)}`).join('; ');
     case 'rich_text': return richWords(value);
     case 'person_name': { const p = value as Record<string, unknown>; return [p.prefix, p.first, p.middle, p.last, p.suffix].filter((x) => !isEmpty(x)).join(' '); }
@@ -1258,11 +1268,41 @@ export interface PrintPayload {
 }
 
 /** Everything a PDF renderer needs, in reading order, with only the questions that were shown. */
+// A warning that came from a hidden answer still stands: that there is a concern and whom to ask, never what was answered.
+const readsHidden = (def: FormDefinition, when: Condition | undefined, only?: Set<string>) => { const hidden = only ?? new Set(allFields(def).filter((f) => f.sensitive).map((f) => f.key)); return conditionFields(when).some((path) => hidden.has(path.split('.')[0]!) || (path.startsWith('$score.') && (def.scoring ?? []).some((s) => s.key === path.slice(7) && (s.items ?? []).some((i) => hidden.has(i.split('.')[0]!))))); };
+export const neutralWords = (severity: Severity, flag: string | null | undefined, lang: Lang) => {
+  const safety = severity === 'critical' || severity === 'high' || flag === 'suicide_risk' || flag === 'safety';
+  if (lang === 'es') return safety ? 'Hay una preocupación de seguridad en una respuesta restringida. Siga el protocolo de crisis y avise a su supervisor.' : 'Una respuesta restringida requiere seguimiento. Pregunte a su supervisor.';
+  return safety ? 'Safety concern in a restricted answer. Follow the crisis protocol and tell your supervisor.' : 'A restricted answer needs follow-up. Ask your supervisor.';
+};
+export function neutralAlerts<T extends { key: string; severity: Severity; message: string; flag?: string | null }>(def: FormDefinition, alerts: T[], lang: Lang = 'en', only?: Set<string>): T[] {
+  const out: T[] = [];
+  for (const alert of alerts) {
+    if (!readsHidden(def, def.alerts?.find((r) => r.key === alert.key)?.when, only)) { out.push(alert); continue; }
+    const message = neutralWords(alert.severity, alert.flag, lang);
+    // The task a rule asks for names the answer too.
+    if (!out.some((a) => a.message === message && a.flag === alert.flag)) out.push({ ...alert, message, ...('task' in alert ? { task: null } : {}) });
+  }
+  return out;
+}
+export function neutralStop<T extends { key: string; severity: Severity; message: string }>(def: FormDefinition, stop: T, lang: Lang = 'en', only?: Set<string>): T {
+  return readsHidden(def, def.stops?.find((r) => r.key === stop.key)?.when, only) ? { ...stop, message: neutralWords(stop.severity, null, lang), ...('task' in stop ? { task: null } : {}) } : stop;
+}
+
 export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluation, meta: {
   lang?: Lang; version?: number | null; header?: Array<{ label: string; value: string }>; watermark?: string | null;
   signatures?: PrintPayload['signatures']; amendments?: PrintPayload['amendments']; hideSensitive?: boolean;
+  /** Why a question has no answer, as recorded when the form was completed. */
+  unanswered?: Unanswered[];
 } = {}): PrintPayload {
   const lang = meta.lang ?? 'en';
+  const why = new Map((meta.unanswered ?? []).map((u) => [u.field, unansweredWords(u)]));
+  const answered = (f: FormField) => {
+    const v = evaluation.values[f.key];
+    if (isEmpty(v)) return why.get(f.key) ?? '';
+    if (f.sensitive && meta.hideSensitive) return lang === 'es' ? 'Restringido' : 'Restricted';
+    return [displayValue(f, v, lang, def.words?.[lang]), f.options?.some((o) => o.other) ? evaluation.values[otherKey(f.key)] : ''].filter(Boolean).join(': ');
+  };
   return {
     title: tr(def.title, lang), formKey: def.key, version: meta.version ?? null, language: lang, watermark: meta.watermark ?? null,
     header: meta.header ?? [], instructions: tr(def.instructions, lang),
@@ -1272,13 +1312,13 @@ export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluatio
         title: tr(section.title, lang), description: tr(section.description, lang),
         rows: section.fields.filter((f) => evaluation.visible[f.key]).map((f) => ({
           key: f.key, number: f.number ?? null, label: tr(f.label, lang), kind: f.type, note: tr(f.note, lang),
-          value: f.sensitive && meta.hideSensitive ? (isEmpty(evaluation.values[f.key]) ? '' : 'Restricted') : [displayValue(f, evaluation.values[f.key], lang, def.words?.[lang]), f.options?.some((o) => o.other) ? evaluation.values[otherKey(f.key)] : ''].filter(Boolean).join(': '),
+          value: answered(f),
         })),
       })).filter((s) => s.rows.length),
     })),
     scores: Object.values(evaluation.scores),
-    alerts: evaluation.alerts.map((a) => ({ severity: a.severity, message: a.message })),
-    stop: evaluation.stop?.message ?? null,
+    alerts: (meta.hideSensitive ? neutralAlerts(def, evaluation.alerts, lang) : evaluation.alerts).map((a) => ({ severity: a.severity, message: a.message })),
+    stop: evaluation.stop ? (meta.hideSensitive ? neutralStop(def, evaluation.stop, lang).message : evaluation.stop.message) : null,
     resultNote: def.settings?.resultNote ? tr(def.settings.resultNote, lang) : null,
     signatures: meta.signatures ?? [], amendments: meta.amendments ?? [],
     source: def.source ? [def.source.name, def.source.edition].filter(Boolean).join(', ') : null,

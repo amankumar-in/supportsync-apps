@@ -17,6 +17,8 @@ export const usePlaces = (): Place[] => useQuery({ queryKey: ['places'], queryFn
 
 /** Where a signed-in person goes: the page asked for when the account may open it, else their one side, else the side they chose before, else the choice. */
 export async function landing(next?: string | null): Promise<string> {
+  // The learning site is on the public website, and sends people here only to sign in.
+  if (next === 'learning') { window.location.assign(`${import.meta.env.VITE_SITE_URL ?? window.location.origin.replace('//app.', '//')}/learning/`); return new Promise<string>(() => undefined); }
   const mine = await places();
   const asked = next && /^\/(?![/\\])/.test(next) && !/^\/(sign-in|choose|my\/sign-in)/.test(next) ? next : null;
   if (asked && mine.includes(sideOf(asked))) return asked;
