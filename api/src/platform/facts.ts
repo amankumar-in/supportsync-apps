@@ -2,9 +2,11 @@
 // the copy is described here once: how it is worked out, and which records it follows. No other code writes it. It is worked out again after every change of those records, at the start of the
 // server for what is on file already, and every night for what arrived without telling anybody (an import, a script). Precedent: the rollup summary fields of Salesforce.
 // test/journey/single-source.db.test.ts refuses a second writer.
+import { createHash } from 'node:crypto';
 import { query } from '../db/client.js';
 import { onOneServer } from '../db/locks.js';
 import { inAgency, openTags } from '../db/scope.js';
+import { startMark } from '../db/start-mark.js';
 import type { Ctx } from '../lib/context.js';
 import { logFailure } from '../lib/errors.js';
 import { every } from '../lib/jobs.js';
@@ -76,9 +78,12 @@ function followFacts(): void {
 
 /** Everything of one agency, after an import and once at each start and each night. It is about what happened before, so nobody gets a task or a message for it. */
 export async function settleAgency(ctx: Ctx, keys = [...copies.keys()]): Promise<number> { let moved = 0; for (const key of keys) moved += await settle(ctx, key, undefined, { quiet: true }); return moved; }
+const described = () => createHash('sha256').update(JSON.stringify([...copies.values()].map((c) => [c.key, c.object, Object.entries(c.sets ?? {}).map(([f, sql]) => [f, sql('t')]), c.when?.('t'), String(c.work), String(c.first)]))).digest('hex').slice(0, 20);
+/** Whether this release describes a copy in another way than the last complete round. Then the copies are worked out before anybody reads them. */
+export const factsChanged = async (): Promise<boolean> => (await startMark('kept_facts')) !== described();
 export async function settleEverywhere(): Promise<number> {
   const { systemCtx } = await import('../modules/workflow/store.js'); let moved = 0; const failed: unknown[] = [];
   for (const a of await query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`)) await inAgency(a.id, async () => { moved += await settleAgency(await systemCtx(a.id)); }).catch((error: unknown) => { failed.push(error); });
-  if (failed.length) throw failed[0]; return moved;
+  if (failed.length) throw failed[0]; if (await factsChanged()) await startMark('kept_facts', described()); return moved;
 }
 export const startFactsJob = () => every(() => onOneServer('kept facts', async () => { await settleEverywhere(); }).catch(logFailure('Working out the kept facts again')), 24 * 3_600_000);

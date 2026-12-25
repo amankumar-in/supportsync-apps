@@ -8,25 +8,26 @@
 //    wording is loaded from the owner's text.
 //  - DHCS 8765 A and C wording, order and points are copied from the research digest
 //    (docs/research/07-state-member-cores-forms.md, part B3), which was generated from the official forms.
-//  - No Spanish text is written here. Published translations are loaded as a new version by a person.
-import type { AlertRule, FormDefinition, FormField, FormOption, ScoreBand } from './forms-eval.js';
+//  - Spanish stands here only where the owner publishes it, copied word for word (PHQ and GAD-7: the publisher's edition "Spanish for the USA"; social needs: CMS). Never a translation of our own.
+//    AUDIT-C, DHCS 8765 A and C, and the C-SSRS screener have an official Spanish edition too; it is not loaded yet.
+import type { AlertRule, FormDefinition, FormField, FormOption, LText, ScoreBand } from './forms-eval.js';
 
 const yes = (field: string) => ({ field, op: 'eq' as const, value: 'yes' });
-const yn = (key: string, number: string, label: string, points?: number, extra: Partial<FormField> = {}): FormField => ({
+const yn = (key: string, number: string, label: LText, points?: number, extra: Partial<FormField> = {}): FormField => ({
   key, number, label, type: 'yes_no', ...(points !== undefined ? { scoreMap: { yes: points, no: 0 } } : {}), ...extra,
 });
-const choice = (key: string, number: string, label: string, options: FormOption[], extra: Partial<FormField> = {}): FormField => ({
+const choice = (key: string, number: string, label: LText, options: FormOption[], extra: Partial<FormField> = {}): FormField => ({
   key, number, label, type: 'single_choice', options, layout: { group: 'matrix' }, ...extra,
 });
 const one = (def: FormDefinition) => def;
 
 const notAtAll: FormOption[] = [
-  { value: 0, label: 'Not at all', score: 0 }, { value: 1, label: 'Several days', score: 1 },
-  { value: 2, label: 'More than half the days', score: 2 }, { value: 3, label: 'Nearly every day', score: 3 },
+  { value: 0, label: { en: 'Not at all', es: 'Ningún día' }, score: 0 }, { value: 1, label: { en: 'Several days', es: 'Varios días' }, score: 1 },
+  { value: 2, label: { en: 'More than half the days', es: 'Más de la mitad de los días' }, score: 2 }, { value: 3, label: { en: 'Nearly every day', es: 'Casi todos los días' }, score: 3 },
 ];
 const difficulty: FormOption[] = [
-  { value: 'not_difficult', label: 'Not difficult at all' }, { value: 'somewhat', label: 'Somewhat difficult' },
-  { value: 'very', label: 'Very difficult' }, { value: 'extremely', label: 'Extremely difficult' },
+  { value: 'not_difficult', label: { en: 'Not difficult at all', es: 'No ha sido difícil' } }, { value: 'somewhat', label: { en: 'Somewhat difficult', es: 'Un poco difícil' } },
+  { value: 'very', label: { en: 'Very difficult', es: 'Muy difícil' } }, { value: 'extremely', label: { en: 'Extremely difficult', es: 'Extremadamente difícil' } },
 ];
 const pfizer = {
   status: 'free_with_attribution' as const, holder: 'Pfizer Inc.',
@@ -35,27 +36,27 @@ const pfizer = {
 };
 const whoMayFill: Array<'staff' | 'member'> = ['staff', 'member'];
 
-const phqItems = [
-  'Little interest or pleasure in doing things',
-  'Feeling down, depressed, or hopeless',
-  'Trouble falling or staying asleep, or sleeping too much',
-  'Feeling tired or having little energy',
-  'Poor appetite or overeating',
-  'Feeling bad about yourself — or that you are a failure or have let yourself or your family down',
-  'Trouble concentrating on things, such as reading the newspaper or watching television',
-  'Moving or speaking so slowly that other people could have noticed? Or the opposite — being so fidgety or restless that you have been moving around a lot more than usual',
-  'Thoughts that you would be better off dead or of hurting yourself in some way',
+const phqItems: LText[] = [
+  { en: 'Little interest or pleasure in doing things', es: 'Poco interés o placer en hacer cosas' },
+  { en: 'Feeling down, depressed, or hopeless', es: 'Se ha sentido decaído(a), deprimido(a) o sin esperanzas' },
+  { en: 'Trouble falling or staying asleep, or sleeping too much', es: 'Ha tenido dificultad para quedarse o permanecer dormido(a), o ha dormido demasiado' },
+  { en: 'Feeling tired or having little energy', es: 'Se ha sentido cansado(a) o con poca energía' },
+  { en: 'Poor appetite or overeating', es: 'Sin apetito o ha comido en exceso' },
+  { en: 'Feeling bad about yourself — or that you are a failure or have let yourself or your family down', es: 'Se ha sentido mal con usted mismo(a) – o que es un fracaso o que ha quedado mal con usted mismo(a) o con su familia' },
+  { en: 'Trouble concentrating on things, such as reading the newspaper or watching television', es: 'Ha tenido dificultad para concentrarse en ciertas actividades, tales como leer el periódico o ver la televisión' },
+  { en: 'Moving or speaking so slowly that other people could have noticed? Or the opposite — being so fidgety or restless that you have been moving around a lot more than usual', es: '¿Se ha movido o hablado tan lento que otras personas podrían haberlo notado? o lo contrario – muy inquieto(a) o agitado(a) que ha estado moviéndose mucho más de lo normal' },
+  { en: 'Thoughts that you would be better off dead or of hurting yourself in some way', es: 'Pensamientos de que estaría mejor muerto(a) o de lastimarse de alguna manera' },
 ];
 
 const suicideTask = { subject: 'Suicide risk follow-up: review the screening answer with the member today', priority: 'urgent' as const, assignTo: 'author' as const, type: 'follow_up' };
 
 export const phq9 = one({
-  schema: 1, key: 'phq9', title: 'PHQ-9 (Patient Health Questionnaire-9)', languages: ['en'],
+  schema: 1, key: 'phq9', title: { en: 'PHQ-9 (Patient Health Questionnaire-9)', es: 'Cuestionario sobre la salud del paciente-9 (PHQ-9)' }, languages: ['en', 'es'],
   description: 'Nine questions about depression symptoms over the last 2 weeks.',
-  instructions: 'Over the last 2 weeks, how often have you been bothered by any of the following problems?',
+  instructions: { en: 'Over the last 2 weeks, how often have you been bothered by any of the following problems?', es: 'Durante las últimas 2 semanas, ¿qué tan seguido ha tenido molestias debido a los siguientes problemas?' },
   pages: [{ key: 'p1', sections: [
     { key: 'items', fields: phqItems.map((label, i) => choice(`q${i + 1}`, String(i + 1), label, notAtAll, { required: true })) },
-    { key: 'function', fields: [{ key: 'q10', number: '10', type: 'single_choice', options: difficulty, label: 'If you checked off any problems, how difficult have these problems made it for you to do your work, take care of things at home, or get along with other people?' }] },
+    { key: 'function', fields: [{ key: 'q10', number: '10', type: 'single_choice', options: difficulty, label: { en: 'If you checked off any problems, how difficult have these problems made it for you to do your work, take care of things at home, or get along with other people?', es: 'Si marcó cualquiera de los problemas, ¿qué tanta dificultad le han dado estos problemas para hacer su trabajo, encargarse de las tareas del hogar, o llevarse bien con otras personas?' } }] },
     { key: 'result', fields: [{ key: 'total_display', type: 'score', score: 'total', label: 'Total score' }] },
   ] }],
   scoring: [{ key: 'total', label: 'PHQ-9 total', method: 'sum', items: phqItems.map((_, i) => `q${i + 1}`), max: 27, bands: [
@@ -74,9 +75,9 @@ export const phq9 = one({
 });
 
 export const phq2 = one({
-  schema: 1, key: 'phq2', title: 'PHQ-2 (Patient Health Questionnaire-2)', languages: ['en'],
+  schema: 1, key: 'phq2', title: { en: 'PHQ-2 (Patient Health Questionnaire-2)', es: 'PHQ-2' }, languages: ['en', 'es'],
   description: 'Two-question first step depression screen.',
-  instructions: 'Over the last 2 weeks, how often have you been bothered by the following problems?',
+  instructions: { en: 'Over the last 2 weeks, how often have you been bothered by the following problems?', es: 'Durante las últimas 2 semanas, ¿qué tan seguido ha tenido molestias debido a los siguientes problemas?' },
   pages: [{ key: 'p1', sections: [{ key: 'items', fields: phqItems.slice(0, 2).map((label, i) => choice(`q${i + 1}`, String(i + 1), label, notAtAll, { required: true })) }] }],
   scoring: [{ key: 'total', label: 'PHQ-2 total', method: 'sum', items: ['q1', 'q2'], max: 6, bands: [
     { min: 0, max: 2, label: 'Negative screen', severity: 'none', result: 'negative' },
@@ -88,18 +89,22 @@ export const phq2 = one({
   source: { name: 'Patient Health Questionnaire-2 (PHQ-2)', url: 'https://www.phqscreeners.com' }, license: pfizer,
 });
 
-const gadItems = [
-  'Feeling nervous, anxious, or on edge', 'Not being able to stop or control worrying', 'Worrying too much about different things',
-  'Trouble relaxing', 'Being so restless that it is hard to sit still', 'Becoming easily annoyed or irritable',
-  'Feeling afraid, as if something awful might happen',
+const gadItems: LText[] = [
+  { en: 'Feeling nervous, anxious, or on edge', es: 'Se ha sentido nervioso(a), ansioso(a) o con los nervios de punta' },
+  { en: 'Not being able to stop or control worrying', es: 'No ha sido capaz de parar o controlar su preocupación' },
+  { en: 'Worrying too much about different things', es: 'Se ha preocupado demasiado por motivos diferentes' },
+  { en: 'Trouble relaxing', es: 'Ha tenido dificultad para relajarse' },
+  { en: 'Being so restless that it is hard to sit still', es: 'Se ha sentido tan inquieto(a) que no ha podido quedarse quieto(a)' },
+  { en: 'Becoming easily annoyed or irritable', es: 'Se ha molestado o irritado fácilmente' },
+  { en: 'Feeling afraid, as if something awful might happen', es: 'Ha tenido miedo de que algo terrible fuera a pasar' },
 ];
 export const gad7 = one({
-  schema: 1, key: 'gad7', title: 'GAD-7 (Generalized Anxiety Disorder-7)', languages: ['en'],
+  schema: 1, key: 'gad7', title: { en: 'GAD-7 (Generalized Anxiety Disorder-7)', es: 'GAD-7' }, languages: ['en', 'es'],
   description: 'Seven questions about anxiety symptoms over the last 2 weeks.',
-  instructions: 'Over the last 2 weeks, how often have you been bothered by the following problems?',
+  instructions: { en: 'Over the last 2 weeks, how often have you been bothered by the following problems?', es: 'Durante las últimas 2 semanas, ¿qué tan seguido ha tenido molestias debido a los siguientes problemas?' },
   pages: [{ key: 'p1', sections: [
     { key: 'items', fields: gadItems.map((label, i) => choice(`q${i + 1}`, String(i + 1), label, notAtAll, { required: true })) },
-    { key: 'function', fields: [{ key: 'q8', type: 'single_choice', options: difficulty, label: 'If you checked any problems, how difficult have they made it for you to do your work, take care of things at home, or get along with other people?' }] },
+    { key: 'function', fields: [{ key: 'q8', type: 'single_choice', options: difficulty, label: { en: 'If you checked any problems, how difficult have they made it for you to do your work, take care of things at home, or get along with other people?', es: 'Si marcó cualquiera de los problemas, ¿qué tanta dificultad le han dado estos problemas para hacer su trabajo, encargarse de las tareas del hogar, o llevarse bien con otras personas?' } }] },
   ] }],
   scoring: [{ key: 'total', label: 'GAD-7 total', method: 'sum', items: gadItems.map((_, i) => `q${i + 1}`), max: 21, bands: [
     { min: 0, max: 4, label: 'Minimal anxiety', severity: 'none' }, { min: 5, max: 9, label: 'Mild anxiety', severity: 'low' },
@@ -179,42 +184,42 @@ export const cssrsScreener = one({
 });
 
 const hrsnFrequency: FormOption[] = [
-  { value: 1, label: 'Never', score: 1 }, { value: 2, label: 'Rarely', score: 2 }, { value: 3, label: 'Sometimes', score: 3 },
-  { value: 4, label: 'Fairly often', score: 4 }, { value: 5, label: 'Frequently', score: 5 },
+  { value: 1, label: { en: 'Never', es: 'Nunca' }, score: 1 }, { value: 2, label: { en: 'Rarely', es: 'Rara vez' }, score: 2 }, { value: 3, label: { en: 'Sometimes', es: 'A veces' }, score: 3 },
+  { value: 4, label: { en: 'Fairly often', es: 'Bastante a menudo' }, score: 4 }, { value: 5, label: { en: 'Frequently', es: 'Frecuentemente' }, score: 5 },
 ];
-const foodOptions: FormOption[] = [{ value: 'often', label: 'Often true' }, { value: 'sometimes', label: 'Sometimes true' }, { value: 'never', label: 'Never true' }];
+const foodOptions: FormOption[] = [{ value: 'often', label: { en: 'Often true', es: 'Frecuentemente' } }, { value: 'sometimes', label: { en: 'Sometimes true', es: 'A veces' } }, { value: 'never', label: { en: 'Never true', es: 'Nunca' } }];
 const needTask = (what: string) => ({ subject: `Social needs screening: offer help with ${what}`, priority: 'normal' as const, assignTo: 'care_manager' as const, type: 'follow_up' });
 const hrsnAlert = (key: string, when: AlertRule['when'], what: string, flag: string): AlertRule => ({ key, when, severity: 'moderate', flag, message: `Need identified: ${what}.`, task: needTask(what) });
 export const ahcHrsn = one({
-  schema: 1, key: 'ahc_hrsn', title: 'Health-Related Social Needs Screening (AHC HRSN core questions)', languages: ['en'],
+  schema: 1, key: 'ahc_hrsn', title: { en: 'Health-Related Social Needs Screening (AHC HRSN core questions)', es: 'Herramienta de análisis de Necesidades Sociales Relacionadas con la Salud (HRSN)' }, languages: ['en', 'es'],
   description: 'Ten core questions on living situation, food, transportation, utilities and safety.',
   pages: [{ key: 'p1', sections: [
-    { key: 'living', title: 'Living situation', fields: [
-      { key: 'q1', number: '1', type: 'single_choice', label: 'What is your living situation today?', options: [
-        { value: 'steady', label: 'I have a steady place to live' },
-        { value: 'worried', label: 'I have a place to live today, but I am worried about losing it in the future' },
-        { value: 'none', label: 'I do not have a steady place to live (I am temporarily staying with others, in a hotel, in a shelter, living outside on the street, on a beach, in a car, abandoned building, bus or train station, or in a park)' }] },
-      { key: 'q2', number: '2', type: 'multi_choice', label: 'Think about the place you live. Do you have problems with any of the following? CHOOSE ALL THAT APPLY', options: [
-        { value: 'pests', label: 'Pests such as bugs, ants, or mice' }, { value: 'mold', label: 'Mold' }, { value: 'lead', label: 'Lead paint or pipes' },
-        { value: 'heat', label: 'Lack of heat' }, { value: 'oven', label: 'Oven or stove not working' }, { value: 'smoke', label: 'Smoke detectors missing or not working' },
-        { value: 'leaks', label: 'Water leaks' }, { value: 'none', label: 'None of the above', exclusive: true }] },
+    { key: 'living', title: { en: 'Living situation', es: 'Situación de vivienda' }, fields: [
+      { key: 'q1', number: '1', type: 'single_choice', label: { en: 'What is your living situation today?', es: '¿Cuál es su situación de vivienda en la actualidad?' }, options: [
+        { value: 'steady', label: { en: 'I have a steady place to live', es: 'Tengo un lugar estable para vivir.' } },
+        { value: 'worried', label: { en: 'I have a place to live today, but I am worried about losing it in the future', es: 'Actualmente tengo un lugar para vivir pero me preocupa perderlo en el futuro.' } },
+        { value: 'none', label: { en: 'I do not have a steady place to live (I am temporarily staying with others, in a hotel, in a shelter, living outside on the street, on a beach, in a car, abandoned building, bus or train station, or in a park)', es: 'No tengo un lugar estable para vivir (me estoy quedando temporalmente con otras personas, en un hotel, en un refugio, vivo en la calle, en la playa, en un automóvil, un edificio abandonado, en una estación de autobuses o tren, o en un parque).' } }] },
+      { key: 'q2', number: '2', type: 'multi_choice', label: { en: 'Think about the place you live. Do you have problems with any of the following? CHOOSE ALL THAT APPLY', es: 'Piense en el lugar donde vive. ¿Tiene alguno de los siguientes problemas? MARQUE TODAS LAS OPCIONES QUE CORRESPONDAN' }, options: [
+        { value: 'pests', label: { en: 'Pests such as bugs, ants, or mice', es: 'Pestes como insectos, hormigas o ratas' } }, { value: 'mold', label: { en: 'Mold', es: 'Moho' } }, { value: 'lead', label: { en: 'Lead paint or pipes', es: 'Pintura o cañerías con plomo' } },
+        { value: 'heat', label: { en: 'Lack of heat', es: 'Falta de calefacción' } }, { value: 'oven', label: { en: 'Oven or stove not working', es: 'Horno o cocina que no funciona' } }, { value: 'smoke', label: { en: 'Smoke detectors missing or not working', es: 'Falta de detectores de humo o estos no funcionan' } },
+        { value: 'leaks', label: { en: 'Water leaks', es: 'Pérdidas de agua' } }, { value: 'none', label: { en: 'None of the above', es: 'Ninguna de las anteriores' }, exclusive: true }] },
     ] },
-    { key: 'food', title: 'Food', description: 'Some people have made the following statements about their food situation. Please answer whether the statements were OFTEN, SOMETIMES, or NEVER true for you and your household in the last 12 months.', fields: [
-      { key: 'q3', number: '3', type: 'single_choice', options: foodOptions, label: 'Within the past 12 months, you worried that your food would run out before you got money to buy more.' },
-      { key: 'q4', number: '4', type: 'single_choice', options: foodOptions, label: 'Within the past 12 months, the food you bought just didn’t last and you didn’t have money to get more.' },
+    { key: 'food', title: { en: 'Food', es: 'Alimentos' }, description: { en: 'Some people have made the following statements about their food situation. Please answer whether the statements were OFTEN, SOMETIMES, or NEVER true for you and your household in the last 12 months.', es: 'Algunas personas han declarado lo siguiente con respecto a su situación alimentaria. Responda si las declaraciones fueron verdaderas FRECUENTEMENTE, A VECES o NUNCA para usted y su familia en los últimos 12 meses.' }, fields: [
+      { key: 'q3', number: '3', type: 'single_choice', options: foodOptions, label: { en: 'Within the past 12 months, you worried that your food would run out before you got money to buy more.', es: 'En los últimos 12 meses, se preocupó porque su alimentación se acabaría antes de que tuviera dinero para comprar más.' } },
+      { key: 'q4', number: '4', type: 'single_choice', options: foodOptions, label: { en: 'Within the past 12 months, the food you bought just didn’t last and you didn’t have money to get more.', es: 'En los últimos 12 meses, los alimentos que compró no alcanzaron o no tuvo dinero para comprar más.' } },
     ] },
-    { key: 'transport', title: 'Transportation', fields: [
-      yn('q5', '5', 'In the past 12 months, has lack of reliable transportation kept you from medical appointments, meetings, work or from getting things needed for daily living?'),
+    { key: 'transport', title: { en: 'Transportation', es: 'Transporte' }, fields: [
+      yn('q5', '5', { en: 'In the past 12 months, has lack of reliable transportation kept you from medical appointments, meetings, work or from getting things needed for daily living?', es: '¿En los últimos 12 meses, la falta de un medio de transporte confiable le ha impedido acudir a citas médicas, reuniones, trabajo u obtener cosas necesarias para la vida diaria?' }),
     ] },
-    { key: 'utilities', title: 'Utilities', fields: [
-      { key: 'q6', number: '6', type: 'single_choice', label: 'In the past 12 months has the electric, gas, oil, or water company threatened to shut off services in your home?', options: [
-        { value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'shut_off', label: 'Already shut off' }] },
+    { key: 'utilities', title: { en: 'Utilities', es: 'Servicios' }, fields: [
+      { key: 'q6', number: '6', type: 'single_choice', label: { en: 'In the past 12 months has the electric, gas, oil, or water company threatened to shut off services in your home?', es: '¿En los últimos 12 meses la compañía de electricidad, gas, combustible o agua amenazó con cancelar los servicios en su hogar?' }, options: [
+        { value: 'yes', label: { en: 'Yes', es: 'Sí' } }, { value: 'no', label: { en: 'No', es: 'No' } }, { value: 'shut_off', label: { en: 'Already shut off', es: 'Ya lo han cancelado' } }] },
     ] },
-    { key: 'safety', title: 'Safety', description: 'Because violence and abuse happens to a lot of people and affects their health we are asking the following questions.', fields: [
-      choice('q7', '7', 'How often does anyone, including family and friends, physically hurt you?', hrsnFrequency, { sensitive: true }),
-      choice('q8', '8', 'How often does anyone, including family and friends, insult or talk down to you?', hrsnFrequency, { sensitive: true }),
-      choice('q9', '9', 'How often does anyone, including family and friends, threaten you with harm?', hrsnFrequency, { sensitive: true }),
-      choice('q10', '10', 'How often does anyone, including family and friends, scream or curse at you?', hrsnFrequency, { sensitive: true }),
+    { key: 'safety', title: { en: 'Safety', es: 'Seguridad' }, description: { en: 'Because violence and abuse happens to a lot of people and affects their health we are asking the following questions.', es: 'Estamos haciendo las siguientes preguntas dado que muchas personas sufren violencia o abuso y esto afecta su salud.' }, fields: [
+      choice('q7', '7', { en: 'How often does anyone, including family and friends, physically hurt you?', es: '¿Cuán frecuente alguien, incluyendo su familia y amigos, la/lo lastiman físicamente?' }, hrsnFrequency, { sensitive: true }),
+      choice('q8', '8', { en: 'How often does anyone, including family and friends, insult or talk down to you?', es: '¿Cuán frecuente alguien, incluida su familia y amigos, la/lo insulta o le habla con menosprecio?' }, hrsnFrequency, { sensitive: true }),
+      choice('q9', '9', { en: 'How often does anyone, including family and friends, threaten you with harm?', es: '¿Cuán frecuente alguien, incluida su familia y amigos, la/lo amenaza con lastimarla/o?' }, hrsnFrequency, { sensitive: true }),
+      choice('q10', '10', { en: 'How often does anyone, including family and friends, scream or curse at you?', es: '¿Cuán frecuente alguien, incluida su familia y amigos, le grita o la/lo maldice?' }, hrsnFrequency, { sensitive: true }),
     ] },
   ] }],
   scoring: [
@@ -234,7 +239,7 @@ export const ahcHrsn = one({
       task: { subject: 'Social needs screening: follow up on a safety concern', priority: 'urgent', assignTo: 'author', type: 'follow_up' } },
   ],
   settings: { whoMayFill, lockedContent: true },
-  source: { name: 'Accountable Health Communities Health-Related Social Needs Screening Tool, core questions', url: 'https://www.cms.gov/priorities/innovation/files/worksheets/ahcm-screeningtool.pdf' },
+  source: { name: 'Accountable Health Communities Health-Related Social Needs Screening Tool, core questions', url: 'https://www.cms.gov/priorities/innovation/files/worksheets/ahcm-screeningtool.pdf', note: 'Spanish: https://cms.gov/priorities/innovation/media/document/ahcm-screeningtool-spanish' },
   license: { status: 'public_domain', holder: 'Centers for Medicare & Medicaid Services', attribution: 'AHC HRSN Screening Tool, Centers for Medicare & Medicaid Services.', terms: 'A United States government work. Free to use. (PRAPARE was not used: it needs a license agreement with NACHC for use inside software.)' },
 });
 

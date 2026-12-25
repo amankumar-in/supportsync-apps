@@ -9,7 +9,7 @@ import { canDrag } from '../actions';
 import { cv, cx } from '../dyncss';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, longDate, minuteOf, minutesBetween, monthName, today as todayIn, weekNumber, weekdayName, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { eventClasses, eventLabel, type LookContext, entryProps } from './appearance';
+import { eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
 import { packBanners, visibleBanners } from './layout';
 
 type Item = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday };
@@ -150,7 +150,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
       >
         {!bar && (e.kind === 'task' ? (e.done ? <CheckCircleFilled className="cal-mv-taskicon" /> : <CheckSquareOutlined className="cal-mv-taskicon" />) : <span className="cal-mv-dot" aria-hidden />)}
         {!bar && !e.all_day && <span className="cal-mv-time">{clock(minuteOf(e.start_at, tz), format)}</span>}
-        <span className="cal-mv-title">{e.title || '(No title)'}</span>
+        <span className="cal-mv-title">{eventTitle(e)}</span>
       </div>
     );
   };

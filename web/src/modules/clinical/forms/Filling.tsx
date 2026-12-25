@@ -101,9 +101,10 @@ function FillingOpen({ waiting, view, storageKey, shared, transient, lang, save,
   const timer = useRef<number | undefined>(undefined);
   const unsaved = useRef(false);
   const store = useCallback(async () => {
-    setState('saving');
+    // While the server is away the save waits; what was typed then stands on this device too, for somebody who closes the page.
+    setState('saving'); const slow = window.setTimeout(() => keep(storageKey, latest.current), 2000);
     try { const sending = latest.current; await save(sending, false, confirmedNow.current); if (sending === latest.current) { unsaved.current = false; kept.current = false; keep(storageKey, null); } setState('saved'); }
-    catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { kept.current = true; keep(storageKey, latest.current); setState('offline'); } }
+    catch (e) { if (refused(e)) { setState('saved'); setProblem(e.message); } else { kept.current = true; keep(storageKey, latest.current); setState('offline'); } } finally { window.clearTimeout(slow); }
   }, [save, storageKey]);
   const onChange = (next: Answers) => { setAnswers(next); latest.current = next; unsaved.current = true; kept.current = true; keep(storageKey, next); setProblem(''); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void store(), 1500); };
   // "Still right" is saved at once, with the answers as they stand.

@@ -35,6 +35,8 @@ export type SwitchKey = keyof typeof SWITCHES;
 export const AI_FEATURES = {
   assistant: ['Assistant', 'The assistant is paused'], writing: ['Write with AI and summaries', 'Writing with AI is paused'], drafts: ['Prepared drafts', 'Prepared drafts are paused'],
   notes: ['Notes from sessions', 'AI notes are paused'], transcripts: ['Transcripts', 'Transcripts are paused'], captions: ['Captions', 'Captions are paused'],
+  // The word check (crisis/words.ts) goes on without it.
+  danger: ['Check for danger in messages', 'Reading messages for danger is paused'],
 } as const;
 export type AiFeature = keyof typeof AI_FEATURES;
 export const FLAG_TYPES = { release: 'Release', operations: 'Operations', experiment: 'Experiment', permission: 'Permission' } as const;

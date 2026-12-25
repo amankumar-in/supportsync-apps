@@ -3,6 +3,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, ApiError } from './api';
+import { onReturn } from './connection';
 import { clearOld, dropHere, keepHere, readHere } from './device-drafts';
 import { beforeLock } from './lock';
 
@@ -24,7 +25,7 @@ export function useFormDraft(place: string | null, open: boolean, here: string |
   const onDevice = useCallback(async (text: string) => { if (here) await keepHere(`${here}:${place}`, Object.fromEntries(Object.entries(JSON.parse(text) as Record<string, unknown>).filter(([k]) => !NEVER_HERE.test(k)))); }, [here, place]);
   const flush = useCallback(async (leaving = false) => {
     window.clearTimeout(timer.current); const text = waiting.current; if (!place || text === null) return; waiting.current = null; if (!navigator.onLine) await onDevice(text);
-    try { await api(path, { method: 'PUT', json: { values: JSON.parse(text) as Record<string, unknown> }, ...(leaving && text.length < 60_000 ? { keepalive: true } : {}) }); setKept(true); if (here) void dropHere(`${here}:${place}`); }
+    try { await api(path, { method: 'PUT', hold: !here, json: { values: JSON.parse(text) as Record<string, unknown> }, ...(leaving && text.length < 60_000 ? { keepalive: true } : {}) }); setKept(true); if (here) void dropHere(`${here}:${place}`); }
     // Typed again since then: that is newer. Otherwise this one waits for the connection.
     catch (e) { if (waiting.current !== null || !(e instanceof ApiError) || e.status !== 0) return; waiting.current = text;
       await onDevice(text);
@@ -33,8 +34,8 @@ export function useFormDraft(place: string | null, open: boolean, here: string |
   useEffect(() => { void clearOld(); }, []);
   useEffect(() => {
     if (!open || !place) return undefined; const go = () => void flush(); const leave = () => void flush(true);
-    window.addEventListener('online', go); window.addEventListener('pagehide', leave); const unlock = beforeLock(() => flush());
-    return () => { window.removeEventListener('online', go); window.removeEventListener('pagehide', leave); unlock(); void flush(); };
+    const back = onReturn(go); window.addEventListener('pagehide', leave); const unlock = beforeLock(() => flush());
+    return () => { back(); window.removeEventListener('pagehide', leave); unlock(); void flush(); };
   }, [open, place, flush]);
   const keep = (values: Record<string, unknown>) => {
     if (!place) return; waiting.current = JSON.stringify(Object.fromEntries(Object.entries(values).filter(([k, v]) => v !== undefined && !NEVER.test(k)))); window.clearTimeout(timer.current); timer.current = window.setTimeout(() => void flush(), PAUSE);

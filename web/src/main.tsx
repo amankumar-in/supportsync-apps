@@ -18,6 +18,7 @@ import { App } from './App';
 import { FINISH } from './theme';
 import { fetchAuthPhotoEarly } from './pages/auth-photo';
 import { ApiError } from './lib/api';
+import { waitForServer } from './lib/connection';
 import { refreshOnChange } from './lib/refresh';
 import { showChangesAtOnce } from './lib/at-once';
 
@@ -40,7 +41,7 @@ refreshOnChange(queryClient); showChangesAtOnce(queryClient);
 document.documentElement.dataset.release = __RELEASE__;
 // The finish of the whole app (theme.ts): its values and rules apply only under this mark.
 if (FINISH !== 'plain') document.documentElement.dataset.finish = FINISH;
-installCrashHandlers();
+waitForServer(); installCrashHandlers();
 fetchAuthPhotoEarly();
 // Back never brings a page out of the browser's memory: after signing out there is nothing to go back to.
 window.addEventListener('pageshow', (e) => { if (e.persisted) location.reload(); });
