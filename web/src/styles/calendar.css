@@ -327,7 +327,7 @@ body.cal-side-open .cal-page { margin-right: calc(420px - var(--ss-page-room, 24
 .cal-sv-rows { display: grid; gap: 0; }
 .cal-sv-row { display: grid; grid-template-columns: 12px 160px 1fr auto; align-items: center; gap: 10px; padding: 6px 8px; border: 0; background: none; text-align: start; font: inherit; color: var(--ant-color-text); border-radius: var(--ant-border-radius); cursor: pointer; width: 100%; }
 .cal-sv-row:hover { background: var(--ant-color-fill-tertiary); }
-.cal-sv-holiday { grid-template-columns: 172px 1fr; color: var(--ant-color-success-text); cursor: default; }
+.cal-sv-holiday { cursor: default; }
 .cal-sv-time { color: var(--ant-color-text-secondary); font-size: 13px; }
 .cal-sv-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .cal-sv-detail { font-weight: 400; }
@@ -764,7 +764,7 @@ body.cal-side-open .cal-page { margin-right: calc(420px - var(--ss-page-room, 24
 .cal-mv-title b { font-weight: 600; }
 .cal-mv-more { white-space: nowrap; }
 .cal-page.is-phone :is(.cal-mv-time, .cal-mv-last, .cal-mv-dotted .cal-mv-dot) { display: none; }
-.cal-page.is-phone .cal-mv-chip { padding-inline: 1px; gap: 0; margin-inline: 0; }
+.cal-page.is-phone .cal-mv-chip { padding-inline: var(--ant-padding-xxs); gap: 0; margin-inline: 1px; }
 .cal-page.is-phone .cal-mv-chip .cal-mv-title { font-size: var(--ss-text-small); }
 .cal-page.is-phone .cal-mv-title { text-overflow: clip; }
 

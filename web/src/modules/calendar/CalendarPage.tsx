@@ -534,7 +534,7 @@ function Calendar() {
             e.stopPropagation(); const from = pull.current; pull.current = null; if (!from) return;
             const dx = e.changedTouches[0]!.clientX - from.x; const dy = e.changedTouches[0]!.clientY - from.y;
             if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) setMonthOpen(dy > 0);
-            else if (!monthOpen && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) step(dx < 0 ? 1 : -1);
+            else if (!monthOpen && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) go(view, addDays(date, dx < 0 ? 7 : -7));
           }}>
           {monthOpen
             ? <MiniMonth value={date} rangeFirst={date} rangeLast={date} weekStart={settings.week_start} tz={tz} onPick={(d) => { setMonthOpen(false); go(view, d); }} />

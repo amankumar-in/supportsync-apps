@@ -97,7 +97,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
               </button>
               <div className="cal-sv-rows">
                 {holidays.map((h) => (
-                  <div key={h.id} className="cal-sv-row cal-sv-holiday"><span className="cal-sv-time">All day</span><span className="cal-sv-title">{h.title}{h.closed ? ' (closed)' : ''}</span></div>
+                  <div key={h.id} className="cal-sv-row cal-sv-two cal-sv-holiday"><span className="cal-mv-dot" aria-hidden /><span className="cal-sv-title"><b>{h.title}{h.closed ? ' (closed)' : ''}</b></span><span className="cal-sv-time">All day</span></div>
                 ))}
                 {[...events.filter((e) => e.kind !== 'task'), ...(openTasks.includes(day) ? events.filter((e) => e.kind === 'task') : [])].map((e) => {
                   // Person first; under the name the state, the time and the place.
