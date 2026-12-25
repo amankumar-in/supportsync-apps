@@ -49,9 +49,9 @@ import { ScanCardButton } from '../cards/ScanCardButton';
 
 const STATUS_FLOW: Record<string, Array<{ action: string; label: string; primary?: boolean }>> = {
   requested: [{ action: 'approve', label: 'Approve', primary: true }, { action: 'confirm', label: 'Confirm' }],
-  scheduled: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'confirm', label: 'Confirm' }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Complete' }, { action: 'no_show', label: 'No-show' }],
-  confirmed: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'start', label: 'Start session' }, { action: 'complete', label: 'Complete' }, { action: 'no_show', label: 'No-show' }],
-  checked_in: [{ action: 'start', label: 'Start session', primary: true }, { action: 'complete', label: 'Complete' }, { action: 'reopen', label: 'Undo check-in' }],
+  scheduled: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'confirm', label: 'Confirm' }, { action: 'start', label: 'Start visit' }, { action: 'complete', label: 'Complete' }, { action: 'no_show', label: 'No-show' }],
+  confirmed: [{ action: 'check_in', label: 'Check in', primary: true }, { action: 'start', label: 'Start visit' }, { action: 'complete', label: 'Complete' }, { action: 'no_show', label: 'No-show' }],
+  checked_in: [{ action: 'start', label: 'Start visit', primary: true }, { action: 'complete', label: 'Complete' }, { action: 'reopen', label: 'Undo check-in' }],
   in_session: [{ action: 'complete', label: 'Complete', primary: true }, { action: 'reopen', label: 'Reopen' }],
   completed: [{ action: 'reopen', label: 'Reopen' }],
   no_show: [{ action: 'reopen', label: 'Reopen' }],
@@ -145,12 +145,16 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const visitDay = dayOf(event.start_at, tz);
   const notYet = visitDay > todayIn(tz);
   const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
-  // A visit that is over is closed next, not checked in.
-  const primary = (open === 'Not closed' ? statusActions.find((a) => a.action === 'complete') : undefined) ?? statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
+  // A visit that is over is closed next, not checked in. A call, a video visit and a visit away from the desk have nobody to check in: they start.
+  const remote = Boolean(event.location_type) && event.location_type !== 'site';
+  const startWord = event.location_type === 'phone' ? 'Start call' : 'Start visit';
+  const primary = (open === 'Not closed' ? statusActions.find((a) => a.action === 'complete') : undefined) ?? (remote ? statusActions.find((a) => a.action === 'start') : undefined) ?? statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
   // The agency's own statuses that can be reached from here.
   const REACH: Record<string, string> = { scheduled: 'reopen', confirmed: 'confirm', checked_in: 'check_in', in_session: 'start', completed: 'complete', no_show: 'no_show' };
   const ownStatuses = isAppointment && event.can_edit ? (boot?.agency_settings.agency_statuses ?? []).filter((x) => x.active !== false && x.key !== event.agency_status && (x.base === event.status || (boot?.status_from?.[REACH[x.base] ?? '']?.includes(event.status) && !(notYet && ['checked_in', 'in_session', 'completed', 'no_show'].includes(x.base))))) : [];
   const here = isAppointment && Boolean(event.member_id) && ['checked_in', 'in_session', 'completed'].includes(event.status);
+  // The appointment has a page of its own with the steps of the visit and its note.
+  const ownPage = isAppointment && Boolean(event.member_id) && !event.is_group;
   const writable = (boot?.calendars ?? []).filter((c) => c.id !== event.calendar_id && (c.level === 'edit' || c.level === 'manage' || c.is_mine) && c.type !== 'external' && c.type !== 'holiday');
   const guestEmails = (event.attendees ?? []).map((a) => a.email).filter(Boolean) as string[];
 
@@ -302,12 +306,13 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
-      {event.can_edit && (primary || noteStep || (isAppointment && !closed && !locked)) && (
+      {(ownPage || (event.can_edit && (primary || noteStep || (isAppointment && !closed && !locked)))) && (
         <div className="cal-details-flow">
-          {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
+          {event.can_edit && primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.action === 'start' ? startWord : primary.label}</Button>}
           {noteStep && <Button type="primary" onClick={toNote}>{noteStep}</Button>}
-          {isAppointment && !closed && !locked && <Button onClick={() => reschedule.open(event)}>Reschedule</Button>}
-          {isAppointment && event.member_id && !closed && !locked && <Button onClick={() => actions.cancelEvent(event)}>Cancel</Button>}
+          {ownPage && <Button onClick={() => { onClose(); navigate(`/appointments/${encodeURIComponent(event.instance_id)}`); }}>{['checked_in', 'in_session', 'completed'].includes(event.status) ? 'Open visit' : 'Open appointment'}</Button>}
+          {event.can_edit && isAppointment && !closed && !locked && <Button onClick={() => reschedule.open(event)}>Reschedule</Button>}
+          {event.can_edit && isAppointment && event.member_id && !closed && !locked && <Button onClick={() => actions.cancelEvent(event)}>Cancel</Button>}
         </div>
       )}
 

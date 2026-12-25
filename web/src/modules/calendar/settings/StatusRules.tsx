@@ -9,7 +9,7 @@ import { Row, SaveOnBlurInput, Section } from './common';
 
 const BASES = ['scheduled', 'confirmed', 'checked_in', 'in_session', 'completed', 'no_show'];
 const STEPS: Array<{ key: string; label: string; from: string[] }> = [
-  { key: 'check_in', label: 'Check in', from: ['scheduled', 'confirmed'] }, { key: 'start', label: 'Start session', from: ['scheduled', 'confirmed', 'checked_in'] },
+  { key: 'check_in', label: 'Check in', from: ['scheduled', 'confirmed'] }, { key: 'start', label: 'Start visit', from: ['scheduled', 'confirmed', 'checked_in'] },
   { key: 'complete', label: 'Complete', from: ['scheduled', 'confirmed', 'checked_in', 'in_session'] }, { key: 'no_show', label: 'No-show', from: ['scheduled', 'confirmed'] },
 ];
 const COLORS = ['blue', 'cyan', 'geekblue', 'purple', 'green', 'gold', 'orange', 'red', 'magenta', 'default'];
