@@ -283,7 +283,7 @@ export function MyWork() {
       {sections.map(({ g, rows, own, ready, grouped, few }) => {
         return (
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
-            <h3>{g.label}<Count n={rows.length + own.reduce((n, l) => n + l.n, 0) + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
+            {!onlyLate && <h3>{g.label}<Count n={rows.length + own.reduce((n, l) => n + l.n, 0) + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>}
             {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name={signAt(l.to)} size={16} /></span><span className="dy-what"><span>{l.label}</span></span><span className="dy-date">{l.n}</span><Icon name="right" size={12} /></Link>)}
             {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {((t) => t.charAt(0).toLowerCase() + t.slice(1))(privacy && d.member ? hideName(d.title, d.member) : d.title)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
             {few.map((l) => {
