@@ -19,12 +19,13 @@ import { phoneNotes } from '../../lib/phone-note';
 import { useSize } from '../../ui/size';
 import { Face } from '../../ui/Face';
 import { Icon, type IconName } from '../../ui/Icon';
-import { Columns, Facts, Head, MoreActions, Page, Panel, Stages, Status, type Tone } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Page, Panel, Stages, type Tone } from '../../ui/Page';
 import { ageWords, yearsOld } from '../members/Head';
 import { useChart } from '../clinical/api';
 import { agencyToday } from '../../lib/format';
 import { useCase } from '../members/case';
 import { cal, errorText, useEvent } from './api';
+import { StatusTag } from './shared';
 import '../../styles/visit.css';
 
 const OVER = ['no_show', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
@@ -36,7 +37,7 @@ const NAME: Record<Step, string> = { prepare: 'Prepare', check_in: 'Check in', v
 function Running({ since }: { since: string }) {
   const [, tick] = useState(0); useEffect(() => { const t = window.setInterval(() => tick((n) => n + 1), 30_000); return () => window.clearInterval(t); }, []);
   const minutes = Math.max(0, zoned().diff(zoned(since), 'minute'));
-  return <b className="vp-time">{minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}</b>;
+  return <span className="vp-time">{minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}</span>;
 }
 
 /** On a phone one fact stands to a line, what can be done with it beside it (Google Calendar's entry, Jobber's job). */
@@ -49,7 +50,7 @@ const Know = ({ label, tone, children }: { label: string; tone?: 'warn' | 'bad';
 
 export function VisitPage() {
   const { id = '' } = useParams(); const { can, option, personName, meta, object } = useMeta(); const navigate = useNavigate(); const client = useQueryClient(); const { message, modal } = App.useApp();
-  const phone = useSize() === 'phone'; const q = useEvent(id); const event = q.data?.event; const care = q.data?.care; const [busy, setBusy] = useState(false);
+  const phone = useSize() === 'phone'; const [unfolded, setUnfolded] = useState(false); const q = useEvent(id); const event = q.data?.event; const care = q.data?.care; const [busy, setBusy] = useState(false);
   const memberId = event?.member_id ?? undefined; const member = useRecord('member', memberId && can('member.view') ? memberId : undefined).data;
   const allergies = useChart(memberId && can('allergy.view') ? memberId : undefined).data?.allergies;
   const d = useCase(memberId ?? '').data; const note = useRecord('note', event?.note_id && can('note.view') ? event.note_id : undefined).data;
@@ -129,10 +130,10 @@ export function VisitPage() {
   const num = member?.phone ? String(member.phone) : null; const notes = member ? phoneNotes(member, 'phone') : [];
   const travel = [event.travel_minutes_before ? `${event.travel_minutes_before} min travel before` : null, event.travel_minutes_after ? `${event.travel_minutes_after} min after` : null].filter(Boolean).join(', ');
   return (
-    <Page open className={main && phone ? 'vs-page has-foot' : 'vs-page'}>
+    <Page open className={`vs-page${phone ? ' ss-record' : ''}${main && phone ? ' has-foot' : ''}`}>
       <Head
-        back={{ to: '/', label: 'Home' }} tab="Visit" photo={name ? <Face name={name} size="head" /> : undefined}
-        title={name ?? event.title ?? 'Appointment'} status={<Status tone={STATE[event.status]?.[0] ?? 'none'}>{STATE[event.status]?.[1] ?? event.status}</Status>}
+        back={{ to: '/', label: 'Home' }} tab="Visit" photo={name ? <span className="vp-face"><Face name={name} size="head" /></span> : undefined}
+        title={name ?? event.title ?? 'Appointment'} status={<><StatusTag of={event} />{running && event.started_at && <Running since={event.started_at} />}</>}
         about={phone ? undefined : <span className="vs-about"><span>{type}</span><span>{when}</span>{where && <span>{where}</span>}{event.staff_id && event.staff_id !== meta.user.id && <span>With {personName(event.staff_id)}</span>}</span>}
         actions={(
           <>
@@ -152,7 +153,6 @@ export function VisitPage() {
       />
       {extras.some((p) => p.banner) && <div className="rc-notices">{extras.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>)}</div>}
       {sensitive.dialog}{sendFor.dialog}
-      {running && <p className="vp-running">{event.started_at ? <Running since={event.started_at} /> : null}<span>Visit in progress</span></p>}
       {phone && !running && (
         <ul className="vp-lines">
           <Line icon="clock" sub={travel || undefined}>{when}</Line>
@@ -163,11 +163,18 @@ export function VisitPage() {
         </ul>
       )}
       {!over && !phone && <Stages label="Steps of the visit" at={steps.indexOf(now)} items={steps.map((s) => ({ key: s, label: NAME[s] }))} />}
-      {!over && phone && !running && (
-        <ol className="vp-steps" aria-label="Steps of the visit">
-          {steps.map((s, i) => { const at = steps.indexOf(now); return <li key={s} className={i === at ? 'is-now' : i < at ? 'is-done' : undefined} aria-current={i === at ? 'step' : undefined}><Icon name={i < at ? 'ok' : 'todo'} size={20} /><span>{NAME[s]}</span></li>; })}
-        </ol>
-      )}
+      {!over && phone && !running && (() => { const at = steps.indexOf(now); return (
+        <div className="vp-process">
+          {/* One row of marks with the present step named; a press opens them all. */}
+          <button type="button" className="vp-row" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
+            <span className="vp-marks" aria-hidden="true">{steps.map((s, i) => <i key={s} className={i === at ? 'is-now' : i < at ? 'is-done' : undefined} />)}</span>
+            <b>{NAME[now]}</b><small>{`Step ${at + 1} of ${steps.length}`}</small><Icon name={unfolded ? 'up' : 'down'} size={12} />
+          </button>
+          {unfolded && <ol className="vp-steps" aria-label="Steps of the visit">
+            {steps.map((s, i) => <li key={s} className={i === at ? 'is-now' : i < at ? 'is-done' : undefined} aria-current={i === at ? 'step' : undefined}><Icon name={i < at ? 'ok' : 'todo'} size={20} /><span>{NAME[s]}</span></li>)}
+          </ol>}
+        </div>
+      ); })()}
       {phone && main && <div className="vp-foot">{main}</div>}
       <Columns side={(
         <>
