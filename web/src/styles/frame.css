@@ -85,6 +85,10 @@ body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: 2050; }
 .ss-notices .ant-notification-notice-actions { flex: none; float: none; margin: 0; }
 .ss-notices .ant-notification-notice-close { inset: var(--ss-8) calc(var(--ss-pad) - 8px) auto auto; }
 @media (max-width: 600px) { .ss-notices .ant-notification-notice-section { flex-basis: 100%; } .ss-notices .ant-notification-notice-close { inset-inline-end: 6px; } }
+/* A reminder is one sentence. The rule behind it, and on a phone what can be done with it, show once the sentence is pressed. */
+.ss-notices .fr-said { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.ss-notices .fr-rem:not(.is-open) .ant-notification-notice-description { display: none; }
+@media (max-width: 600px) { .ss-notices .fr-rem:not(.is-open) .ant-notification-notice-actions { display: none; } .ss-notices .fr-rem.is-open { flex-wrap: wrap; } }
 /* A short answer to a press ("Saved") passes in the top bar. Presses go through it, except on its own link. */
 .ant-message .ant-message-notice, .ant-message .ant-message-notice * { pointer-events: none; }
 .ant-message .ant-message-notice :is(a, button), .ant-message .ant-message-notice :is(a, button) * { pointer-events: auto; }
@@ -334,8 +338,6 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
   .ss-notices .ant-notification-notice { flex-wrap: nowrap; }
   .ss-notices .ant-notification-notice-section { flex: 1 1 0; }
   .ss-notices .ant-notification-notice-actions { flex: none; margin: 0; }
-  /* Several reminders are a count and the way to them; the first one's words have no room here. An error keeps all its words. */
-  .ss-notices .fr-many .ant-notification-notice-description { display: none; }
   /* On a phone the line is a quiet strip inside the page's side margins, not a band from edge to edge: only an error keeps its color. */
   .ss-notices { padding: 0 var(--ss-pad); }
   .ss-notices .ant-notification-notice { margin: var(--ss-4) 0 !important; padding: var(--ss-4) var(--ss-32) var(--ss-4) var(--ss-12); border: 0; border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }

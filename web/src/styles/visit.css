@@ -38,3 +38,37 @@
   .vs-what > :first-child { flex: 0 1 auto; }
   .vs-what small { flex: 1 1 0; min-width: 0; font-size: var(--ss-text-body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 }
+/* The visit on a phone: one fact to a line, the steps as a list, the next step at the foot above the menu, left of the assistant. */
+.vp-lines, .vp-steps { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
+.vp-lines { margin-top: var(--ss-12); }
+.vp-lines li { display: grid; grid-template-columns: var(--ss-24) minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); min-height: var(--ss-48); }
+.vp-lines li > div { display: grid; min-width: 0; color: var(--ss-ink); overflow-wrap: anywhere; }
+.vp-lines li small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.vp-lines li > .ss-icon, .vp-steps .ss-icon { color: var(--ant-color-text-tertiary); }
+.vp-do.ant-btn { display: inline-grid; place-items: center; width: var(--ss-touch); height: var(--ss-touch); }
+.vp-process { margin-bottom: var(--ss-16); padding-top: var(--ss-4); border-top: 1px solid var(--ss-line); }
+.vp-steps { margin-bottom: 0; }
+.vp-steps li { display: flex; align-items: center; gap: var(--ss-12); min-height: 40px; color: var(--ant-color-text-secondary); }
+.vp-steps li.is-now { color: var(--ss-ink); font-weight: 600; }
+.vp-steps li.is-now .ss-icon { color: var(--ss-coral); }
+.vp-steps li.is-done .ss-icon { color: var(--ss-good); }
+/* A band of its own over the menu, so that nothing shows around the button. */
+.vp-foot { position: fixed; inset: auto 0 0 0; z-index: 89; padding: var(--ss-12) var(--ss-16) calc(var(--ss-bottom) + var(--ss-8)); background: var(--ant-color-bg-container); border-top: 1px solid var(--ss-line); }
+.vp-foot .ant-btn { width: 100%; height: var(--ss-48); }
+.vs-page.has-foot { padding-bottom: calc(var(--ss-48) + var(--ss-32)); }
+/* The steps of a visit on a phone take one row until they are asked for. */
+.vp-row { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
+.vp-row small { margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.vp-marks { display: flex; gap: var(--ss-4); }
+.vp-marks i { width: var(--ss-16); height: var(--ss-4); border-radius: var(--ss-4); background: var(--ss-line); }
+.vp-marks i.is-done { background: var(--ant-color-text-secondary); }
+.vp-marks i.is-now { background: var(--ss-coral); }
+.vs-page .pg-status .vp-time { margin-inline-start: var(--ss-8); font-size: var(--ss-text-small); font-weight: 500; color: var(--ant-color-text-secondary); }
+.vs-page .pg-status { display: inline-flex; align-items: center; vertical-align: middle; }
+/* The state's mark starts at the name's edge, and the parts stand as close as on the member page. */
+:root .vs-page .pg-status .ant-tag.cal-status-tag { margin-inline-start: 0; }
+@media (max-width: 767px) {
+  :root .vs-page .pg-main > .pg-panel { padding-block: var(--ss-8); }
+  .vs-page .pg-main .vs-rows li:last-child { padding-bottom: 0; }
+  .vs-page .pg-main .pg-panel p:last-child { margin-bottom: 0; }
+}

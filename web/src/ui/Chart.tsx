@@ -58,7 +58,8 @@ export function Chart({ kind, points: all, height, words, short, order, whole = 
   const cats = useMemo(() => { const has = new Set(points.map((p) => p.x)); return order ? [...new Set(order)].filter((x) => has.has(x)) : [...has]; }, [points, order]);
   const series = useMemo(() => (round ? cats : [...new Set(points.map((p) => p.series))]), [points, cats, round]);
   const many = allSeries.length > 1; const legend = many && kind !== 'funnel' && kind !== 'scatter';
-  const colorClass = many && !round && allSeries.every((s) => AGE.test(s)) ? stepColor(allSeries.length) : plainColor;
+  // One series is drawn in the second color of the tokens, the coral of the app; several keep the order of the tokens.
+  const colorClass = many && !round && allSeries.every((s) => AGE.test(s)) ? stepColor(allSeries.length) : many ? plainColor : () => 'is-c2';
   const seriesAt = new Map(allSeries.map((s, i) => [s, i])); const slotAt = new Map(series.map((s, i) => [s, i])); const catAt = new Map(cats.map((c, i) => [c, i]));
   const room = height - (legend ? 28 : 0);
 
@@ -94,7 +95,7 @@ export function Chart({ kind, points: all, height, words, short, order, whole = 
       if (flat) {
         const inRow = stacked ? 1 : series.length; const bar = oneLine ? 6 : inRow > 1 ? (labels ? 11 : Math.max(5, Math.min(9, 26 / inRow))) : cats.length < 4 ? Math.max(12, Math.min(32, (room - 24) / cats.length / 3)) : 12; const apart = labels && inRow > 1 ? 4 : 2; const few = cats.length < 4 && inRow === 1; const row = Math.max(Math.min((room - 24) / cats.length, oneLine ? 40 : few ? 104 : 56), 20 + (bar + apart) * inRow + 6);
         // A bar that carries its own figure needs no scale below it.
-        const plain = Boolean(labels) && !stacked; const H = Math.ceil(row * cats.length); tall = Math.max(Math.min(room, 140), H + (plain ? 4 : 24)); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
+        const plain = Boolean(labels) && !stacked; const H = Math.ceil(row * cats.length); tall = H + (plain ? 4 : 24); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
         track = (_px, py) => { const i = Math.max(0, Math.min(cats.length - 1, Math.floor(py / row))); show(Math.min(W * 0.6, width - 200), row * i + row, cats[i]!); };
         // Few figures across a narrow plot: a tick whose words would touch the one before is left out.
         const written = ticks.reduce<number[]>((kept, t) => { const before = kept.at(-1); return before === undefined || at(t) - widthOf(short(t)) / 2 > at(before) + widthOf(short(before)) / 2 + 8 ? [...kept, t] : kept; }, []);

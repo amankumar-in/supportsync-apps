@@ -10,6 +10,7 @@ import { decideRelease, releasedFile, releasesOf, requestRelease } from '../modu
 import '../modules/reports/shelf.js';
 import { imageFile, keepImage } from '../modules/reports/boards.js';
 import { runWidget } from '../modules/reports/widgets.js';
+import { seesAgencyTotals } from '../modules/home/agency-totals.js';
 import { saveView, viewsOf } from '../modules/reports/views.js';
 import { howCounted } from '../modules/reports/metrics.js';
 import { createReadStream } from 'node:fs';
@@ -21,7 +22,7 @@ import { query } from '../db/client.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, fieldError, forbidden, logFailure, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { isEcmSql } from '../modules/casework/program-rules.js';
 import { CONTENT_TYPES } from '../modules/reports/export.js';
@@ -456,8 +457,23 @@ export async function reportRoutes(app: FastifyInstance) {
     // A biller's charges stand above as lines of the list (the billing queues), so their counts are not said a second time.
     const queued = board?.library_key === 'home_biller' && ctx.can('claim.view') && [ctx.role.key, ctx.role.based_on].includes('billing_specialist');
     const again = queued ? new Set((await query<{ id: string }>(`select id::text from report where agency_id = $1 and library_key = 'unbilled_charges'`, [ctx.agency.id])).map((r) => r.id)) : null;
-    const widgets = closeUp(seen?.widgets ?? [], (w) => w.kind !== 'tasks' && w.definition?.object !== 'task' && !(again && (again.has(w.reportId ?? '') || ['Charges ready to bill', 'Charges on hold'].includes(w.title ?? ''))));
-    return { dashboard: board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false, run_as_name: await nameOf(ctx, board.run_as) } : null, chosen, canBuild: ctx.can('reports.build') };
+    // Nor the members enrolled for whoever reads the agency's totals: "Active members" there is the same count.
+    const widgets = closeUp(seen?.widgets ?? [], (w) => !(seesAgencyTotals(ctx) && w.title === 'Members enrolled now') && w.kind !== 'tasks' && w.definition?.object !== 'task' && !(again && (again.has(w.reportId ?? '') || ['Charges ready to bill', 'Charges on hold'].includes(w.title ?? ''))));
+    const dashboard = board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false, run_as_name: await nameOf(ctx, board.run_as) } : null;
+    // The figures come with the page, so that Home asks once and not once for every widget. One that fails here is asked for again by itself and says why.
+    const answers: Record<string, unknown> = {};
+    // A supervisor who pinned nothing reads the supervisor's figures instead, so these are not worked out.
+    if (dashboard && !(ctx.role.key === 'supervisor' && !chosen)) {
+      const ask = { filters: seen!.filters ?? {}, compare: seen!.compare ?? null };
+      await Promise.all(widgets.filter((w) => w.kind === 'metric' || w.kind === 'report').map(async (w) => {
+        const stored = ((board!.definition as DashboardDefinition).widgets ?? []).find((x) => x.id === w.id);
+        if (stored && (stored.reportId || stored.definition)) await runWidget(ctx, stored, ask, board).then((a) => { answers[w.id] = a; }, logFailure('A figure of Home'));
+      }));
+    }
+    // Somebody who reads only totals cannot narrow them (modules/reports/service.ts): there is then no period to choose.
+    const shown = Object.values(answers) as Array<{ result?: { totalsOnly?: boolean } }>;
+    const fixed = shown.length > 0 && shown.every((a) => a.result?.totalsOnly);
+    return { dashboard: dashboard && { ...dashboard, fixed }, answers, chosen, canBuild: ctx.can('reports.build') };
   });
   app.post('/api/dashboards/home', async (request) => {
     const ctx = await requireMember(request);
