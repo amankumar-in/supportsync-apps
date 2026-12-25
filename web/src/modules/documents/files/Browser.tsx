@@ -270,7 +270,6 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
 
   const sorted = (key: string) => ({ key, sorter: true, sortOrder: sort.key === key ? (sort.dir === 'asc' ? 'ascend' as const : 'descend' as const) : null });
   const file = (draw: (d: FileItem) => ReactNode) => (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? draw(row) : null);
-  const has = (of: (d: FileItem) => unknown) => rows.some((r) => r.rowType === 'file' && Boolean(of(r)));
   const columns: ColumnsType<BrowserRow> = [
     { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
     ...(compact ? [
