@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Dropdown, Form, Input, Segmented, Select, Skeleton, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
-import { formatDate, formatDateTime, fromNow, nearDays } from '../lib/format';
+import { agencyToday, displayTimeZone, dueWords, formatDate, formatDateTime, fromNow, nearDays } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { canKeep, keep } from '../lib/offline';
 import { htmlToText, textToHtml } from '../lib/richtext';
@@ -63,9 +63,11 @@ function Thread({ of }: { of: Entry[] }) {
   );
 }
 
+/** The agency's day of a planned thing, as the day itself. */
+const dayIn = (at: string) => { const m = /^(\d{4}-\d{2}-\d{2})(?:$|T00:00:00)/.exec(at); return m ? m[1]! : new Intl.DateTimeFormat('en-CA', { timeZone: displayTimeZone() }).format(new Date(at)); };
 interface Narrow { kind?: string | null; who?: string | null; from?: string | null; to?: string | null }
 
-export function ActivityTimeline({ object, id, canAdd, frame }: { object: string; id: string; canAdd: boolean; /** The part of the page it stands in: its buttons then stand beside the heading Activity. */ frame?: 'side' | 'panel' }) {
+export function ActivityTimeline({ object, id, canAdd, frame, only }: { object: string; id: string; canAdd: boolean; /** The part of the page it stands in: its buttons then stand beside the heading Activity. */ frame?: 'side' | 'panel'; /** `planned`: only what is late or next, as a part of its own, and nothing when there is none. `past`: everything but that. */ only?: 'planned' | 'past' }) {
   const { meta, option, object: getObject } = useMeta();
   const { message, modal } = App.useApp();
   // On a member, a call, text, email or meeting is a contact attempt: one log, read by the outreach count, clocks and billing.
@@ -125,6 +127,18 @@ export function ActivityTimeline({ object, id, canAdd, frame }: { object: string
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
+  const planned = (data?.upcoming?.length ?? 0) > 0 && (
+        <section className="at-planned" aria-label="Planned">
+          {only !== 'planned' && <h3>Planned</h3>}
+          <ul>{data!.upcoming!.map((p) => (
+            <li key={p.id}><Icon name={p.kind === 'task' ? 'tasks' : 'calendar'} size={20} /><div>
+              <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
+              <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue && p.at ? dueWords(dayIn(p.at), agencyToday()).words : p.overdue ? 'Late' : p.at ? nearDays(p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
+            </div></li>
+          ))}</ul>
+        </section>
+  );
+  if (only === 'planned') return planned ? <Panel title="Late or next" className="at-next">{planned}</Panel> : null;
   const body = (
     <div className="ss-activity">
       {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
@@ -156,17 +170,7 @@ export function ActivityTimeline({ object, id, canAdd, frame }: { object: string
           )}
         </Form>
       )}
-      {(data?.upcoming?.length ?? 0) > 0 && (
-        <section className="at-planned" aria-label="Planned">
-          <h3>Planned</h3>
-          <ul>{data!.upcoming!.map((p) => (
-            <li key={p.id}><Icon name={p.kind === 'task' ? 'tasks' : 'calendar'} size={20} /><div>
-              <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
-              <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue ? 'Overdue' : null, p.at ? (p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
-            </div></li>
-          ))}</ul>
-        </section>
-      )}
+      {only !== 'past' && planned}
       {(got.length > FIRST || set > 0) && (
         <div className="at-find">
           <Input allowClear prefix={<Icon name="search" />} aria-label="Search activity" placeholder="Search" value={find} onChange={(e) => setFind(e.target.value)} />
