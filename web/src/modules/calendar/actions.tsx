@@ -185,7 +185,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
     if (action === 'check_in' && event.member_id && !event.is_group && boot?.agency_settings.check_in_details !== false) { setCheckIn(event); return; }
     const labels: Record<string, [string, string]> = { approve: ['scheduled', 'Approved'], confirm: ['confirmed', 'Confirmed'], check_in: ['checked_in', 'Checked in'], start: ['in_session', 'Session started'], complete: ['completed', 'Completed'], reopen: ['scheduled', 'Reopened'] };
     const [status, done] = labels[action] ?? [event.status, 'Status changed'];
-    await run({ request: () => calendarApi.status(event.instance_id, action), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status } : e)), done });
+    await run({ request: (extra) => calendarApi.status(event.instance_id, action, { override_reason: extra.override_reason }), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status } : e)), done });
   }, [run, boot?.agency_settings.check_in_details]);
 
   const duplicateEvent = useCallback((event: CalEvent, calendarId?: string) => run({ request: (extra) => calendarApi.duplicate(event.instance_id, { calendar_id: calendarId, override_reason: extra.override_reason ?? null }), done: calendarId ? 'Copied to calendar' : 'Duplicated' }), [run]);

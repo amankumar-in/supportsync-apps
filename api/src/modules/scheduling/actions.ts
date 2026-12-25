@@ -19,7 +19,7 @@ import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
-import { asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
+import { INACTIVE_STATUSES, asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailBooker, emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { titleOutside } from './access.js';
 import { assertGroupService, groupLimit } from '../programs/groups.js';
@@ -813,7 +813,7 @@ async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<s
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
 
-export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean; /** Who confirmed, when it was not staff. */ confirmed_via?: string } = {}): Promise<ActionResult> {
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean; override_reason?: string | null; /** Who confirmed, when it was not staff. */ confirmed_via?: string } = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   // The agency's own status on the same fixed one: only the label moves.
   const step = action === 'agency_status' ? null : FLOW[action];
@@ -837,6 +837,12 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
   if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
   if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, cancelled_by_party: null, late_cancel: false, no_show_reason: null });
+  // A visit brought back takes its time again: somebody or something may have taken it in between.
+  if (action === 'reopen' && INACTIVE_STATUSES.includes(row.status)) {
+    const taken = (await conflictsFor(ctx, candidatesOf(ctx, { ...row, status: 'scheduled' }, { excludeId: row.id }))).filter((w) => TAKEN.has(w.code));
+    enforceWarnings(ctx, taken, { override_reason: input.override_reason });
+    if (taken.length) Object.assign(patch, { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+  }
   await undo.touch(row.id);
   await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
   // The front desk confirmed the details for the member: the same two steps of their check-in, marked as done by staff (PORT-243).
@@ -855,6 +861,16 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
     Object.assign(extra, await afterMissedVisit(ctx, (await freshRow(ctx.agency.id, row.id))!, 'no_show'));
   }
   return finish(ctx, undo, `${step.label} "${row.title}"`, [row.id], extra);
+}
+
+/** What says that a person or a room is already somewhere else at that time. */
+const TAKEN = new Set(['staff_double_booked', 'room_double_booked', 'member_double_booked', 'room_over_capacity']);
+
+/** Members put into a session who already have something else then. They are added, and whoever added them is told. */
+export async function membersTaken(ctx: Ctx, session: EventRow, memberIds: string[]): Promise<ConflictWarning[]> {
+  if (!memberIds.length) return [];
+  const found = await conflictsFor(ctx, [{ staff_ids: [], resource_ids: [], member_ids: memberIds, start: session.start_at, end: session.end_at, kind: 'appointment', show_as: session.show_as, id: session.id, seriesId: session.series_id ?? (session.rrule ? session.id : null) }]);
+  return found.filter((w) => w.code === 'member_double_booked');
 }
 
 // ---------- Cancel ----------
@@ -1163,7 +1179,8 @@ export async function changeRoster(ctx: Ctx, id: string, input: { occurrence?: s
   const left = waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted');
   if (holds?.from === 'rule' && left.length) await (await import('./classes.js')).reviewFullGroup(ctx, row, left.length, holds.limit);
   if (input.remove?.length) await releaseMakeups(ctx.agency.id, row.id, input.remove);
-  return finish(ctx, undo, `Changed the roster of "${row.title}"`, [row.id], { waitlisted: waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted'), promoted: promoted.filter((m) => !(input.add ?? []).includes(m)) });
+  const warnings = await membersTaken(ctx, row, (input.add ?? []).filter((m) => roster.find((e) => e.member_id === m)?.status === 'enrolled'));
+  return finish(ctx, undo, `Changed the roster of "${row.title}"`, [row.id], { warnings, waitlisted: waitlisted.filter((m) => roster.find((e) => e.member_id === m)?.status === 'waitlisted'), promoted: promoted.filter((m) => !(input.add ?? []).includes(m)) });
 }
 
 /** One group session (a date of a series becomes its own row), for roll call and make-ups. */
