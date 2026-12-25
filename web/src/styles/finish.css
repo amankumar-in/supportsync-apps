@@ -26,7 +26,12 @@
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-tab:hover { background: var(--ss-hover); }
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-tab-active { background: var(--ss-selected); }
 :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-list { padding: 2px 0; }
-:root[data-finish='soft'] .ant-segmented { padding: 0; background: none; }
+:root[data-finish='soft'] .ant-segmented { padding: 0; background: none; overflow: visible; }
+/* A row of tabs that scrolls keeps room for the shadow of the pill you are on, and what runs out at the right fades instead of ending at an edge. */
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-wrap { margin: calc(var(--ss-8) * -1); padding: var(--ss-8); }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-wrap::before { display: none; }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-wrap::after { width: var(--ss-32); background: linear-gradient(to right, transparent, var(--ss-surface)); box-shadow: none; }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-operations { position: relative; z-index: 1; }
 :root[data-finish='soft'] .ant-segmented .ant-segmented-group { gap: var(--ss-pill-gap); }
 :root[data-finish='soft'] .ant-segmented .ant-segmented-item { border-radius: var(--ss-radius-pill); }
 :root[data-finish='soft'] .ant-segmented .ant-segmented-item-label { min-height: var(--ss-tab); padding: 0 var(--ss-pill-pad); line-height: var(--ss-tab); }
@@ -105,8 +110,6 @@
   /* The way back is a white circle that floats, and the place it leads to is written in ink. */
   :root[data-finish='soft'] .fr-back { gap: var(--ss-12); color: var(--ss-ink); font-weight: 600; }
   :root[data-finish='soft'] .fr-back > .ss-icon { box-sizing: content-box; padding: var(--ss-12); border-radius: 50%; background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
-  /* The signs in a person's head stand together in one white pill, like the tools of the top bar. */
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions { align-items: center; height: var(--ss-sign); margin-top: calc((var(--ss-touch) - var(--ss-sign)) / 2); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   :root[data-finish='soft'] .fr-where { font-size: var(--ss-text-place); font-weight: 650; letter-spacing: var(--ss-tight-title); }
   /* Home: the greeting, its line and the switch stand apart evenly; a line of work carries initials of 36px; the button of the next visit is lower than a field. */
   :root[data-finish='soft'] .hm-hello { row-gap: var(--ss-12); padding-bottom: var(--ss-8); }
@@ -124,15 +127,21 @@
   :root[data-finish='soft'] .ant-table-wrapper .ant-table { background: none; }
   /* The search line of a list is a filled field. */
   :root[data-finish='soft'] .ls-led > .ss-list-toolbar > .ls-quiet { height: 40px; margin-inline-end: var(--ss-8); padding-inline: var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
-  /* A person's page keeps the initials beside the name, and the name stays on one line: the signs at the right stand closer. */
+  /* A person's page: initials of 44px beside the name, the signs in one white pill at the height of the name with air around it, and the lines about the person
+     under both, from the left edge. */
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head { margin-top: var(--ss-8); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--ss-8) var(--ss-12); }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main > :first-child:not(.pg-head-words) { display: block; }
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main { gap: var(--ss-8); }
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main .ss-face.is-head { width: var(--ss-face); height: var(--ss-face); margin-top: var(--ss-4); font-size: var(--ss-text-small); }
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-title { padding-inline-end: calc(var(--ss-sign) * 3 - var(--ss-8)); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main .ss-face.is-head { width: var(--ss-touch); height: var(--ss-touch); font-size: var(--ss-text-body); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main > .pg-head-words { display: contents; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-title { align-items: center; min-height: var(--ss-touch); padding-inline-end: calc(var(--ss-sign) * 3 + var(--ss-4)); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-head-words > :not(.pg-title) { grid-column: 1 / -1; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions .ant-btn { width: var(--ss-sign); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-title h1 { font-size: var(--ss-text-place); line-height: var(--ss-24); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions { inset-inline-end: 0; align-items: center; height: var(--ss-sign); margin-top: calc((var(--ss-touch) - var(--ss-sign)) / 2); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   /* The menu floats as a pill above the lower edge, and the page fades out under it. Where you are is coral on its tint. */
-  :root[data-finish='soft'] .fr-bottom { inset: auto var(--ss-16) calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)); height: var(--ss-bar-float); padding: 0 var(--ss-4); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
-  :root[data-finish='soft'] body:has(.fr-ask) .fr-bottom { inset-inline-end: calc(var(--ss-16) + var(--ss-bar-float) + var(--ss-12)); }
+  :root[data-finish='soft'] .fr-bottom { inset: auto var(--ss-pad) calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)); height: var(--ss-bar-float); padding: 0 var(--ss-4); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
+  :root[data-finish='soft'] body:has(.fr-ask) .fr-bottom { inset-inline-end: calc(var(--ss-pad) + var(--ss-bar-float) + var(--ss-12)); }
   :root[data-finish='soft'] .fr-bottom > * { align-self: center; height: calc(var(--ss-bar-float) - 10px); gap: 1px; border-radius: var(--ss-radius-pill); color: var(--ss-nav-text); font-size: var(--ss-text-nav); font-weight: 600; letter-spacing: 0; }
   :root[data-finish='soft'] .fr-bottom .is-here { background: var(--ss-coral-tint); color: var(--ss-coral-text); font-weight: 600; }
   :root[data-finish='soft'] .fr-bottom .ss-icon { color: var(--ss-ink); }
@@ -140,7 +149,7 @@
   :root[data-finish='soft'] .fr::after { content: ''; position: fixed; inset: auto 0 0; z-index: 88; height: calc(var(--ss-bottom) + var(--ss-24)); background: linear-gradient(transparent, var(--ss-surface) 45%); pointer-events: none; }
   :root[data-finish='soft'][data-typing] .fr::after { display: none; }
   /* The assistant is a circle of its own beside the menu. */
-  :root[data-finish='soft'] .fr-ask.ant-btn { inset: auto var(--ss-16) calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)) auto; z-index: 90; width: var(--ss-bar-float); height: var(--ss-bar-float); border-color: transparent; background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
+  :root[data-finish='soft'] .fr-ask.ant-btn { inset: auto var(--ss-pad) calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)) auto; z-index: 90; width: var(--ss-bar-float); height: var(--ss-bar-float); border-color: transparent; background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
   :root[data-finish='soft'] body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss-16)); }
   :root[data-finish='soft'] .fr-ask.is-away.ant-btn { translate: 0 calc(var(--ss-bottom) + var(--ss-48)); }
 }
