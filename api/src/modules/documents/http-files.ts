@@ -99,8 +99,9 @@ export async function fileRoutes(app: FastifyInstance) {
     const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'} group by tag order by 2 desc limit 60`, [ctx.agency.id]);
     const scanner = virusScanner();
     return {
-      folders: folders.filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
-      usage: await storageUsage(ctx), roles, teams, tags, tag_colors: colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
+      // An outside auditor gets no figure, folder or tag of the agency's own files.
+      folders: (ctx.auditor ? [] : folders).filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
+      usage: ctx.auditor ? null : await storageUsage(ctx), roles, teams: ctx.auditor ? [] : teams, tags: ctx.auditor ? [] : tags, tag_colors: ctx.auditor ? [] : colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
       limits: { maxBytes: librarySettings(ctx.agency).max_file_mb * 1024 * 1024, maxFiles: 10, types: Object.keys(ALLOWED_TYPES).filter((t) => !librarySettings(ctx.agency).blocked_types.includes(t)), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
       settings: documentSettings(ctx.agency), fax: faxAdapter().status(),
     };

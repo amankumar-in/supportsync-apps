@@ -40,6 +40,8 @@ function mayAsk(request: FastifyRequest): boolean {
   if (route === FILE && request.method === 'GET') { const q = (request.query ?? {}) as Record<string, unknown>; return !['true', '1'].includes(String(q.download)) && !['true', '1'].includes(String(q.print)); }
   // The list of files has its own address; what it gives is narrowed to the approval like every list.
   if (request.method === 'POST' && /^\/api\/o\/document\/(query|lookup)$/.test(route)) return true;
+  // How the agency runs its staff and its money is outside every approval. The register of licenses is in the auditor's role to read.
+  if (/^\/api\/(workforce|time|funding)(\/|$)/.test(route) && route !== '/api/workforce/credentials') return false;
   return supportMay(request.method, route, (request.params ?? {}) as Record<string, string>, ['*']);
 }
 

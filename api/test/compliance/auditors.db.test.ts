@@ -40,6 +40,8 @@ describe.skipIf(!url)('outside auditors', () => {
     expect((await call('auditor', 'GET', `/api/o/note/${id.note_in}`)).s).toBe(200);
     // The role grants the credentialing register to read; reading it is no change.
     expect((await call('auditor', 'GET', '/api/workforce/credentials')).s).toBe(200);
+    for (const path of ['/api/workforce/directory', '/api/workforce/home', '/api/funding/overview', '/api/time/team']) expect((await call('auditor', 'GET', path)).s, path).toBe(403);
+    expect((await call('auditor', 'GET', '/api/documents/overview')).b?.usage ?? null).toBeNull();
   });
   it('keeps the auditor out of staff chat: no channel, no name in a list, no notice', async () => {
     expect((await call('auditor', 'GET', '/api/chat/channels')).s).toBe(403); expect((await call('auditor', 'POST', '/api/chat/direct', { userIds: [people.worker!.id] })).s).toBe(403);
