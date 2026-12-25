@@ -141,7 +141,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
         {all && <Button className="ss-all" size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
         {front.map((x) => <Button key={x.key} size="small" type="text" icon={x.icon} onClick={x.onClick}>{x.label}</Button>)}
         {!phone && own}
-        {(rest.length > 0 || files.length > 0) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...rest.filter((x) => !x.danger), ...files, ...rest.filter((x) => x.danger)] }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label="More steps" /></Dropdown>}
+        {(rest.length > 0 || files.length > 0 || (phone && own)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...rest.filter((x) => !x.danger), ...(phone && own ? [{ key: 'own', label: own }] : []), ...files, ...rest.filter((x) => x.danger)] }}><Button size="small" type="text" icon={<Icon name="more" />} aria-label="More steps" /></Dropdown>}
       </div>
       {open === 'edit' && <BulkEdit def={def} ids={ids} names={names} run={(patch) => run('update', patch)} onClose={() => setOpen(null)} />}
       {open === 'owner' && <OwnerDialog def={def} ids={ids} names={names} run={(patch) => run('update', patch)} onClose={() => setOpen(null)} />}

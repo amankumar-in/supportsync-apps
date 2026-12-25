@@ -123,6 +123,12 @@ const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
   return ORDER.find(([words]) => words.test(column.title as string))?.[1] ?? (column.align === 'right' ? 4 : 5);
 };
 
+/** A line of the sort sheet: what is sorted by, and which way. */
+function SortWay({ title, on, props }: { title: string; on: boolean; props?: ReadonlyArray<object> }) {
+  const column = props?.find((c) => (c as { title?: unknown }).title === title) as { sortOrder?: 'ascend' | 'descend' | null } | undefined;
+  return <span className="ss-sort-line">{title}{on && column?.sortOrder && <small>{column.sortOrder === 'descend' ? 'Descending' : 'Ascending'}</small>}</span>;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
 export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, when, onAway, what, ...props }: DataTableProps<T>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone' || Boolean(aside);
@@ -240,8 +246,8 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   return (
     <>
       {sorts.length > 0 && (slot
-        ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined}>{sorted ? <b>1</b> : null}</Button></Dropdown>, slot)
-        : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
+        ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: <SortWay title={t} on={t === sorted} props={props.columns} />, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined}>{sorted ? <b>1</b> : null}</Button></Dropdown>, slot)
+        : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: <SortWay title={t} on={t === sorted} props={props.columns} />, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
       {selecting && createPortal(<div className="ss-choose-line" role="status">
         <b>{chosen ? '' : `Select ${what ?? 'rows'}`}</b>
         <Button type="link" className="ss-choose-all" onClick={chooseAll}>Select all</Button>

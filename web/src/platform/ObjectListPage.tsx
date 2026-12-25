@@ -1,7 +1,7 @@
 import { DataTable } from './DataTable';
 import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Grid, Input, Popover, Segmented, Select, Space, Switch } from 'antd';
+import { App, Button, Checkbox, Dropdown, Grid, Input, Modal, Popover, Segmented, Select, Space, Switch } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -161,7 +161,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   /** Every record of the list is chosen: the first names, for the dialogs. */
   const [everyone, setEveryone] = useState<string[] | null>(null); const [choosing, setChoosing] = useState(false);
   const [cell, setCell] = useState<string | null>(null);
-  const [importOpen, setImportOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false); const [choosingColumns, setChoosingColumns] = useState(false);
   const [viewDialog, setViewDialog] = useState<'new' | 'copy' | 'edit' | null>(null);
   const [owned, setOwned] = useState<RecordRow | null>(null);
   const [filterOpen, setFilterOpen] = useState(false);
@@ -375,6 +375,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Refresh', onClick: () => void refetch() },
+    // A phone has no room for the column button beside the search.
+    ...(!wide && layout === 'table' && !embedded ? [{ key: 'columns', icon: <Icon name="columns" />, label: 'Choose columns', onClick: () => setChoosingColumns(true) }] : []),
     // On a phone the layout stands here, so that the search keeps its row.
     ...(def.stageField && !embedded && !wide ? [{ key: 'layout', icon: <Icon name="columns" />, label: layout === 'board' ? 'Show as table' : 'Show as board', onClick: () => setLayout(layout === 'board' ? 'table' : 'board') }] : []),
     ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
@@ -497,6 +499,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!embedded && listFootFor(object)}
 
       <RecordForm object={object} open={formOpen} record={editing} defaults={defaults} defaultLabels={defaultLabels} onClose={() => setFormOpen(false)} onSaved={(saved) => { if (!editing && (openCreated || !embedded)) navigate(recordPath(object, saved.id)); }} />
+      {choosingColumns && <Modal open title="Columns" footer={null} onCancel={() => setChoosingColumns(false)}><ColumnChooser away={away} always={own && values && !inRecord ? own.title : undefined} def={def} columns={columns} group={group} onGroup={inRecord ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} /></Modal>}
       {importOpen && <StartImport object={object} types={[{ key: object, plural: def.plural }]} onClose={() => setImportOpen(false)} />}
       {massOpen && <MassUpdate def={def} list={scope} total={total} narrowed={Boolean(q || filterCount || bound.length)} onClose={() => setMassOpen(false)} />}
       {owned && <ChangeOwner def={def} record={owned} open onClose={() => setOwned(null)} />}
