@@ -46,8 +46,8 @@ const span = (columns: number | undefined) => ({ xs: 24, md: columns === 1 ? 24 
 /** Phone, email and ZIP are checked for their form while typing; the server checks them again on save (SCRM-166). */
 const FORMATS: Array<[(f: FieldDef) => boolean, RegExp, string]> = [
   [(f) => f.type === 'email', /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/, 'Enter a full email address.'],
-  [(f) => f.type === 'phone', /^(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/, 'Enter a 10-digit phone number.'],
-  [(f) => f.format === 'zip', /^\d{5}(-?\d{4})?$/, 'Enter a 5 or 9 digit ZIP code.'],
+  [(f) => f.type === 'phone', /^(\+?1[\s.-]?)?\(?\d{3}\)?[\s.-]?\d{3}[\s.-]?\d{4}$/, 'Enter a 10-digit US phone number.'],
+  [(f) => f.format === 'zip', /^\d{5}(-?\d{4})?$/, 'Enter a 5-digit or 9-digit ZIP code.'],
 ];
 const formatRules = (field: FieldDef) => FORMATS.filter(([is]) => is(field)).map(([, pattern, message]) => ({ pattern, message }));
 
