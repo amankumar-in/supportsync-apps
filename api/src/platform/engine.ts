@@ -10,6 +10,7 @@ import { mayOpenTags } from './sensitive.js';
 import { htmlWords, safeHtml } from '../lib/safe-html.js';
 import { agencyToday } from '../lib/agency-date.js';
 import { reachOf, isTrainee } from './staff-roles.js';
+import { alarmSql, CALL_CARE_TEAM, CRISIS, isAlarm, readsAlarms } from './alarm.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
@@ -256,7 +257,8 @@ async function closedCases(agencyId: string, object: { fields: FieldDef[] }, row
   const links = caseLinks(object).map(([k, table]) => ({ table, ids: [...new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string'))] })).filter((l) => l.ids.length); if (!links.length) return new Set();
   const open = new Set((await Promise.all(links.map((l) => query<{ id: string }>(`select id from ${l.table} where agency_id = $1 and id = any($2::uuid[])`, [agencyId, l.ids])))).flat().map((r) => r.id)); return new Set(links.flatMap((l) => l.ids).filter((x) => !open.has(x)));
 }
-export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.byAnswers && !(ctx.can('phi.sensitive') && !assistantScope()) ? `(case when ${alias}.score_restricted is not true then ${columnExpr(field, alias)} end)` : field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.inAlarm && !readsAlarms(ctx) ? (field.inAlarm === 'subject' ? `(case when ${alias}.source = '${CRISIS}' then '${CALL_CARE_TEAM}' else ${columnExpr(field, alias)} end)` : `(case when not ${alarmSql(alias)} then ${plainColumn(ctx, object, field, alias)} end)`) : plainColumn(ctx, object, field, alias));
+const plainColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias: string): string => (field.byAnswers && !(ctx.can('phi.sensitive') && !assistantScope()) ? `(case when ${alias}.score_restricted is not true then ${columnExpr(field, alias)} end)` : field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 type Cover = (ctx: Ctx, column: string, alias: string) => string;
 const covers = new Map<string, Cover>();
@@ -729,6 +731,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   const apart = system ? null : await apartRows(ctx.agency.id, object, rows);
   for (const row of rows) {
     const quietCase = Boolean(kept?.size && caseLinks(object).some(([k]) => kept.has(String(row[k]))));
+    const alarm = !system && isAlarm(row) && !readsAlarms(ctx);
     const told = coded ? !mayNameProgram(coded.get(String(row.program_id)), [row.member_id as string | null]) : false;
     const custom = (row.custom ?? {}) as Record<string, unknown>;
     const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=') && !k.endsWith('__match')));
@@ -741,6 +744,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         masked.push(field.key);
       }
       if (((told && field.withProgram) || (quietCase && field.withCase)) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
+      if (alarm && field.inAlarm && record[field.key] != null) { if (field.inAlarm !== 'subject') { record[field.key] = null; masked.push(field.key); } else if (row.source === CRISIS) record[field.key] = record._name = CALL_CARE_TEAM; }
       if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       if (field.apart && apart?.has(row) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
@@ -1357,6 +1361,10 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     // The same for what says as much as its name: a form that never had it sends it back empty.
     if (existing?.program_id && !options.system && !seesCodes(ctx)) for (const field of object.fields.filter((f) => f.withProgram && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
       if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only billing staff or someone who opened the restricted records can change it.`); delete next[field.key];
+    }
+    // Whoever may not read what an alarm is about gets those fields empty: sent back like that they change nothing, and other words are the care team's to write.
+    if (existing && !options.system && isAlarm(existing) && !readsAlarms(ctx)) for (const field of object.fields.filter((f) => f.inAlarm && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
+      const v = next[field.key]; if (v !== null && v !== '' && v !== CALL_CARE_TEAM && !(Array.isArray(v) && !v.length)) throw forbidden('Only the care team can close or change this task. You can say that you are on it, or give it to somebody of the care team.'); delete next[field.key];
     }
     const words = existing && !options.system ? object.fields.filter((f) => f.withCase && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key])) : [];
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {

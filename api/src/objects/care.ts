@@ -1008,17 +1008,17 @@ defineObject({
   description: 'Tasks',
   nameField: 'subject',
   fields: [
-    text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority'),
+    text('subject', 'Subject', { required: true, searchable: true, inAlarm: 'subject' }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority'),
     date('due_date', 'Due date', { quickAdd: true }), text('due_date_basis', 'Due date basis', { readOnly: true }),
     text('deadline_label', 'Deadline rests on', { readOnly: true }), text('deadline_source', 'Deadline source', { readOnly: true }),
     // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
     date('snoozed_until', 'Snoozed until', { readOnly: true }), date('working_date', 'Working date', { readOnly: true }), text('extension_reason', 'Reason for the extension', { readOnly: true, maxLength: 500 }),
     datetime('escalated_backup_at', 'Backup told', { readOnly: true }), datetime('escalated_supervisor_at', 'Supervisor told', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
-    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true, quickAdd: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), area('outcome', 'What was done', { withCase: true }), text('status_detail', 'Detailed status', { withCase: true }), pick('subject_code', 'Standard subject', 'task_subject'),
+    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true, quickAdd: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason', { inAlarm: true }), area('outcome', 'What was done', { withCase: true, inAlarm: true }), text('status_detail', 'Detailed status', { withCase: true }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member', { quickAdd: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
-    area('description', 'Details', { withCase: true }), json('description_rich', 'Formatted details', { withCase: true }), { key: 'checklist', label: 'Checklist', type: 'json', withCase: true }, tags('labels', 'Labels'),
+    area('description', 'Details', { withCase: true, inAlarm: true }), json('description_rich', 'Formatted details', { withCase: true, inAlarm: true }), { key: 'checklist', label: 'Checklist', type: 'json', withCase: true, inAlarm: true }, tags('labels', 'Labels'),
     text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)', { min: 0, max: 2400 }),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
@@ -1063,7 +1063,7 @@ defineObject({
         const [no] = await ctx.query(`select 1 from o_lead where agency_id = $1 and id = $2 and do_not_contact union all select 1 from o_contact where agency_id = $1 and id = $3 and do_not_contact`, [ctx.agencyId, callsLead, callsContact]);
         if (no) throw badRequest('This person asked not to be contacted. You can’t schedule a call.');
       }
-      assertCrisisWords(next, existing);
+      await assertCrisisWords(ctx, next, existing);
       if (existing && !ctx.system && ctx.userId && ctx.userId !== 'system-automation' && !ctx.can('task.edit_others') && existing.assignee_id !== ctx.userId && existing.created_by !== ctx.userId) await assertTeamTask(ctx, existing);
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Cancellation reason is required.');
