@@ -32,6 +32,8 @@ import { DANGERS, dangerIn, type Danger } from './words.js';
 
 registerNotificationEvent({ key: 'safety.crisis', group: 'Safety', label: 'Someone who wrote to us may be in danger', always: true, urgent: true, defaults: { in_app: true, email: 'instant', push: true, text: 'instant' } });
 
+registerNotificationEvent({ key: 'safety.read', group: 'Safety', label: 'A message could not be checked for danger', urgent: true, defaults: { in_app: true, email: 'off', push: true, text: 'off' } });
+
 /** Who wrote, and where it can be read. */
 export interface Heard {
   /** The member it is about, when known. */ memberId?: string | null; /** Whoever wrote, when it is somebody else or not a member. */ name?: string | null; phone?: string | null; email?: string | null;
@@ -155,10 +157,28 @@ async function check(agencyId: string, id: string, h: Kept): Promise<void> {
   const said = h.maybe ? null : dangerIn(h.text); if (said && !said.unsure) { await openTags('messages', () => raise(agencyId, h, said.kind, 'words')); await done(id); return; }
   const { meaningOf } = await import('./meaning.js'); const read = await meaningOf(agencyId, h);
   // Without the assistant, or when it is late, a person reads the unclear words. The rest is read later.
-  if ((read === 'off' || read === 'later') && h.maybe) await openTags('messages', () => raise(agencyId, h, h.maybe!, 'unclear'));
-  else if (read === 'later') return;
+  if ((read === 'off' || read === 'later' || read === 'unsure') && h.maybe) await openTags('messages', () => raise(agencyId, h, h.maybe!, 'unclear'));
+  // Nobody has read it yet, or the assistant could not tell: the care team is asked to read it. It stays in line, so that a late answer still counts.
+  else if (read === 'later') { await openTags('messages', () => askToRead(agencyId, id, h, 'late')); return; }
+  else if (read === 'unsure') await openTags('messages', () => askToRead(agencyId, id, h, 'unsure'));
   else if (read && read !== 'off') await openTags('messages', () => raise(agencyId, h, read, 'assistant'));
-  await done(id);
+  await done(id); if (read !== 'unsure' && read !== 'off') await readAfterAll(agencyId, id, h, Boolean(read));
+}
+const readKey = (id: string, h: Heard, why: 'late' | 'unsure') => `read:${why}:${markOf({ ...h, messageId: h.messageId ?? id })}`;
+/** One task to read the message for whoever leads the care, and a notice for everybody who would hear of danger. More messages of the same person join it. It is no alarm, and the person who wrote hears nothing. */
+const askToRead = (agencyId: string, id: string, h: Kept, why: 'late' | 'unsure'): Promise<void> => atOnce(async () => {
+  const key = readKey(id, h, why); await query(`select pg_advisory_xact_lock(hashtext($1))`, [`${agencyId}:${key}`]);
+  if ((await openTasks(agencyId, markOf({ ...h, messageId: h.messageId ?? id }))).length || (await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and status in ${OPEN_TASK} and deleted_at is null`, [agencyId, key])).length) return;
+  const ctx = await systemCtx(agencyId); const people = await whoActs(agencyId, h); const name = h.memberId ? await memberName(agencyId, h.memberId) : h.name?.trim() || (h.phone ? phoneWords(h.phone) : h.email) || 'a visitor of your website';
+  const lines: Array<Line | null> = [['Why', why === 'late' ? 'The assistant did not answer, so this message is not checked for danger yet.' : 'The assistant could not tell whether this message means danger.'], ['They wrote', `“${h.text.replace(/\s+/g, ' ').trim().slice(0, 300)}”`], ['How it came', h.where], h.threadId ? { open: 'Open conversation', to: `/inbox?c=${h.threadId}` } : h.link ?? null];
+  const task = await createRecord(ctx, 'task', { subject: `Please read the message from ${name}`.slice(0, 250), priority: 'high', type: 'follow_up', status: 'open', due_date: agencyToday(ctx), assignee_id: people[0] ?? null, member_id: h.memberId ?? null, ...h.links, description_rich: taskLines(lines), source: 'Message', source_key: key }, { system: true });
+  await whenKept(async () => { await notifyMany(agencyId, people, { event: 'safety.read', kind: 'action', title: 'Please read a message', body: why === 'late' ? 'It is not checked for danger yet.' : 'It may mean danger. The assistant could not tell.', link: h.threadId ? `/inbox?c=${h.threadId}` : link(String(task.id)) }); });
+});
+/** The assistant answered after all. The task to read it closes by itself once no other message of this person waits. */
+async function readAfterAll(agencyId: string, id: string, h: Kept, danger: boolean): Promise<void> {
+  const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and status in ${OPEN_TASK} and deleted_at is null`, [agencyId, readKey(id, h, 'late')]); if (!open.length) return;
+  if (!danger && h.memberId && (await query(`select 1 from crisis_check where agency_id = $1 and member_id = $2 limit 1`, [agencyId, h.memberId])).length) return;
+  const ctx = await systemCtx(agencyId); for (const t of open) await updateRecord(ctx, 'task', t.id, { status: 'done', outcome: danger ? 'The assistant read it later. An urgent task was made.' : 'The assistant read it later and found no danger.' }, { system: true });
 }
 /** What failed is checked again: each minute at first, for a day. */
 export async function checkAgain(agencyId?: string): Promise<number> {
