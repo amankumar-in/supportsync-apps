@@ -457,7 +457,7 @@ export function TimeGrid(props: Props) {
     }
     if (q && !q.allDay && columns[colIndex]!.key === q.columnKey) {
       nodes.push(
-        <Popover key="quick" open content={quickContent} placement="right" trigger={[]} destroyOnHidden onOpenChange={(open) => { if (!open) onQuickClose(); }} classNames={{ root: 'cal-quick-pop' }}>
+        <Popover key="quick" open={Boolean(quickContent)} content={quickContent} placement="right" trigger={[]} destroyOnHidden onOpenChange={(open) => { if (!open) onQuickClose(); }} classNames={{ root: 'cal-quick-pop' }}>
           <div className={cx('cal-ghost cal-ghost-quick', cv.top(q.startMin), cv.dur(Math.max(q.endMin - q.startMin, 15)))}><span>{clock(q.startMin, format)} – {clock(q.endMin, format)}</span></div>
         </Popover>,
       );
@@ -668,7 +668,7 @@ export function TimeGrid(props: Props) {
         </div>
       </div>
       {quick?.allDay && (
-        <Popover open content={quickContent} trigger={[]} destroyOnHidden onOpenChange={(open) => { if (!open) onQuickClose(); }} classNames={{ root: 'cal-quick-pop' }}>
+        <Popover open={Boolean(quickContent)} content={quickContent} trigger={[]} destroyOnHidden onOpenChange={(open) => { if (!open) onQuickClose(); }} classNames={{ root: 'cal-quick-pop' }}>
           <span className="cal-quick-allday-anchor" aria-hidden />
         </Popover>
       )}
