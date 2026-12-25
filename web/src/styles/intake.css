@@ -86,3 +86,13 @@
 .ri-filters-closed ~ .ss-sort { margin-top: calc(-1 * (var(--ant-control-height) + var(--ant-margin-sm))); margin-bottom: var(--ant-margin-sm); pointer-events: none; }
 .ri-filters-closed ~ .ss-sort > * { pointer-events: auto; }
 .ri-filters-closed .ri-timing { margin-left: 0; }
+/* The inbox on a phone (after Linear's list on a phone): a search line without a box, then filter, timing and sort as plain words on one line. */
+@media (max-width: 600px) {
+  .ri-toolbar { margin-bottom: 0; }
+  .ri-main { padding: 0; border: 0; border-radius: 0; background: none; }
+  .ri-search .ant-btn { border-color: transparent !important; background: none !important; box-shadow: none !important; }
+  .ri-search :is(.ant-input-affix-wrapper, .ant-input-outlined, .ant-input-search-button, .ant-input-group-addon .ant-btn) { border-color: transparent; background: none; box-shadow: none; }
+  .ri-search .ant-input-affix-wrapper, .ri-search .ant-input-outlined { padding-inline-start: 0; }
+  .ri-filters-closed .ant-btn, .ri-filters-closed ~ .ss-sort .ant-btn { padding-inline: 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
+  .ri-filters-closed { gap: var(--ss-16); }
+}
