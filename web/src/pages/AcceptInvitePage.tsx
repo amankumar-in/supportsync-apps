@@ -2,7 +2,7 @@ import { Alert, Button, Form, Input, Spin } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, activeAgency } from '../lib/api';
 import { signIn } from '../lib/sign-in';
 import { AuthLayout } from './AuthLayout';
 
@@ -29,7 +29,9 @@ export function AcceptInvitePage() {
     setBusy(true);
     setProblem(null);
     try {
-      await api(`/api/invitations/${token}/accept`, { json: values });
+      const joined = await api<{ agencyId: string }>(`/api/invitations/${token}/accept`, { json: values });
+      // The agency just joined is the one that opens, not the one this browser had last.
+      activeAgency.set(joined.agencyId);
       // An existing account signs in with its own password, which was not asked for here.
       if (data.hasAccount || !values.password) { navigate('/sign-in', { replace: true, state: { email: data.email } }); return; }
       // The same sign-in as every other: the server asks for the second step where one is set, and an agency that requires one asks to set it up before anything opens.

@@ -256,7 +256,7 @@ export async function acceptInvitation(token: string, input: { name?: string; pa
     throw error;
   }
   await joined(inv, { id: user.id, name: input.name ?? user.name }, 'Accepted invitation');
-  return { ok: true, email: inv.email };
+  return { ok: true, email: inv.email, agencyId: inv.agency_id };
 }
 
 /** Changes facts on a person's staff profile from another screen (Admin, or their own settings), with its history. */
