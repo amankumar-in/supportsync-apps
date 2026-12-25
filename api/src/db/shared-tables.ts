@@ -46,6 +46,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   learning_record: ['ways', 'Lessons a person finished'],
   platform_admin: ['ways', 'Operators'],
   pc_operator: ['ways', 'Operators and their permissions'],
+  pc_operator_paper: ['ways', 'Training certificates and signed agreements of Operators'],
   pc_confirm: ['ways', 'Password checks of Operators'],
   pc_request: ['ways', 'Requests for a new agency, before it exists'],
   pc_catalog_key: ['ways', 'Modules that packages were already told about'],

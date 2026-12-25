@@ -22,6 +22,7 @@ import { logRx } from './log.js';
 import { network, type HistoryLine } from './network.js';
 import { accessOf, controlledCredentials, prescriberProblem, twoStepOn } from './prescribers.js';
 import { continueMatch, RESTRICTED_MATCH, sameOnChart } from '../meds/chart-check.js';
+import { goOn } from '../meds/safety.js';
 import { chartChecks, directionsOf, refillProblem, seriesProblem, weightDose, type TaperStep, type Warning } from './rules.js';
 import { assertRxOn, type RxSettings } from './settings.js';
 
@@ -218,8 +219,7 @@ export async function approveRx(ctx: Ctx, id: string, input: { route: string; ov
   if (unlicensed) { await logRx(ctx, { kind: 'sign_refused', detail: `${r.number}: ${unlicensed}`, prescriber_id: ctx.user.id, prescription_id: id, member_id: String(r.member_id), controlled: Boolean(r.controlled_schedule), incident: Boolean(r.controlled_schedule) }); throw badRequest(unlicensed); }
   const refill = refillProblem(Number(r.refills), r.controlled_schedule as string | null); if (refill) throw badRequest(refill);
   const warnings = await rxWarnings(ctx, settings, r as unknown as Parameters<typeof rxWarnings>[2]);
-  const reason = input.override_reason?.trim() || null;
-  if (warnings.length && !reason) throw badRequest(`${warnings.map((w) => w.text).join('. ')}. Enter a reason for continuing.`);
+  const reason = goOn(ctx, warnings, input.override_reason);
   const kept = warnings.filter((w) => !w.restricted);
   await routeProblem(ctx, r, input.route);
   const controlled = Boolean(r.controlled_schedule); let dea: string | null = null; let license: string | null = null;

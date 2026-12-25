@@ -16,7 +16,7 @@ import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeReview, closeTask, openReview, supervisorOf, todayOf } from '../clinical/common.js';
+import { closeReview, closeTask, createTask, openReview, supervisorOf, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
 import { notify, systemCtx } from '../workflow/store.js';
 import { ENDED_FACTS, codeFor, type Means, reasonByCode, reasonsOf } from './closing-reasons.js';
@@ -408,7 +408,7 @@ export async function decideApproval(ctx: Ctx, id: string, decision: 'approved' 
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   const saved = await set(ctx, id, { status: decision === 'approved' ? 'approved' : 'in_progress', review_status: decision, reviewed_by: ctx.user.id, reviewed_by_name: ctx.user.name, reviewed_at: now(), review_comment: comment?.trim() || null });
   await closeReview(ctx, 'case_closing', id, 'closure_request', decision, comment);
-  if (decision === 'returned' && row.review_requested_by) await createRecord(ctx, 'task', { subject: 'Closure returned for changes', description: comment ?? null, assignee_id: row.review_requested_by, member_id: row.member_id, episode_id: row.episode_id, type: 'review', priority: 'high', status: 'open', due_date: todayOf(ctx), source: 'Review', source_key: `closing-returned:${id}:${Date.now()}` }, { system: true });
+  if (decision === 'returned' && row.review_requested_by) await createTask(ctx, { subject: 'Change the closing and send it for approval again', description: comment ?? null, assignee_id: String(row.review_requested_by), member_id: String(row.member_id), episode_id: String(row.episode_id), type: 'review', priority: 'high', due_date: todayOf(ctx), source: 'Review', source_key: `closing-returned:${id}` });
   return saved;
 }
 
