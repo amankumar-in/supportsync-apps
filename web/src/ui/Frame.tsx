@@ -184,7 +184,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   // A page's actions stand in the bar while the bar is wide: a desktop, with the menu and the assistant as they are. Narrower, they stand in the page.
   const bar = useRef<HTMLElement>(null); const [wide, setWide] = useState(0);
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
-  const acts = useMemo(() => ({ el: wide >= 1040 ? actsSlot : null, width: wide }), [wide, actsSlot]);
+  const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide }), [wide, actsSlot]);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [more, setMore] = useState(false); const [looking, setLooking] = useState(false);
   useEffect(() => { setMore(false); setLooking(false); }, [pathname]);
