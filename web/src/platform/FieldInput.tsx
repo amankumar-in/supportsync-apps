@@ -45,7 +45,7 @@ export function DateInput({ value, onChange, id, disabled, showTime, className =
     <DatePicker
       id={id}
       disabled={disabled} autoFocus={open} defaultOpen={open}
-      className={className} disabledDate={disabledDate || first || last ? (d: Dayjs) => outside(d) || Boolean(disabledDate?.(d)) : undefined} disabledTime={hours} refusal={words} tooLate={tooLate} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
+      className={className} disabledDate={disabledDate || first || last ? (d: Dayjs) => outside(d) || Boolean(disabledDate?.(d)) : undefined} disabledTime={hours} refusal={words} tooLate={tooLate} needsYear={Boolean(last)} placeholder={placeholder} size={size} allowClear={allowClear} aria-label={label}
       showTime={showTime ? { format: 'h:mm A', minuteStep: 5, use12Hours: true } : false}
       format={format ?? (showTime ? DATETIME_FORMATS : DATE_FORMATS)}
       value={shown}
