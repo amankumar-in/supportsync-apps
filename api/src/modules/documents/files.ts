@@ -493,6 +493,11 @@ export async function restoreVersion(ctx: Ctx, id: string, version: number, note
 
 // ---------- Changing details, moving, linking ----------
 
+/** A paper of these kinds is about one person. Without a member it would be the agency's own, and open to everybody who sees documents. A blank form of the agency is a template. */
+const ABOUT_A_MEMBER = ['consent', 'release', 'id', 'insurance', 'authorization', 'assessment', 'care_plan', 'clinical'];
+export function assertWhose(category: string | null | undefined): void {
+  if (category && ABOUT_A_MEMBER.includes(category)) throw fieldError('member_id', 'Member is required for this category. Attach the file to the member first, or file a blank form of the agency under Template.');
+}
 export interface DocumentPatch { name?: string; folder_id?: string | null; category?: string | null; description?: string | null; tags?: string[]; sensitive?: boolean; expires_on?: string | null; document_date?: string | null; starred?: boolean; member_id?: string | null; owner_id?: string | null; custom?: Record<string, unknown> }
 
 export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch): Promise<DocumentRow> {
@@ -516,6 +521,7 @@ export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch)
   }
   // Filing under a category needs the details the agency set for it.
   if (patch.category && patch.category !== doc.category) {
+    if (!(patch.member_id === undefined ? doc.member_id : patch.member_id) && !(await query(`select 1 from doc_link where agency_id = $1 and document_id = $2 limit 1`, [ctx.agency.id, id])).length) assertWhose(patch.category);
     const [setup] = await query<{ required_fields: Array<'document_date' | 'expires_on' | 'member_id' | 'description'> }>(`select required_fields from doc_category_setup where agency_id = $1 and category = $2`, [ctx.agency.id, patch.category]);
     const words = { document_date: 'Document date', expires_on: 'Expiration date', member_id: 'Member', description: 'Description' } as const;
     const missing = (setup?.required_fields ?? []).find((key) => !(patch[key] === undefined ? doc[key] : patch[key]));
@@ -553,12 +559,17 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
   const doc = await getDocument(ctx, id);
   // A letter can belong to a member outside the filer's caseload (platform/lookup-purposes.ts).
   if (object !== 'member' || !maySaveBeyond(ctx, 'document')) await assertRecordAccess(ctx, object, recordId); else await chosenMember(ctx, recordId, 'document', id);
+  await fileOn(ctx, doc, object, recordId);
+  await logAccess(ctx, doc, 'link', `Attached to ${an(getObject(object)!.label.toLowerCase())}`);
+}
+/** Puts a file on a record, and on the member the record is about. Who may do it is asked before. */
+export async function fileOn(ctx: Ctx, doc: { id: string; member_id?: unknown; sensitive_tags?: unknown }, object: string, recordId: string): Promise<void> {
+  const id = doc.id;
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
   // A file on a tagged record is as closed as the record, also when it was filed first.
   const had = (doc.sensitive_tags as string[] | null | undefined) ?? []; const tags = new Set([...had, ...(await tagsOfLinks(ctx, [{ object, recordId }]))]); if (tags.size > had.length) await closeFile(ctx, id, [...tags]);
   const memberId = await memberOfRecord(ctx, object, recordId);
   if (memberId && !doc.member_id) await openTags('inherit', () => query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]));
-  await logAccess(ctx, doc, 'link', `Attached to ${an(getObject(object)!.label.toLowerCase())}`);
 }
 
 export async function unlinkDocument(ctx: Ctx, id: string, object: string, recordId: string): Promise<void> {
