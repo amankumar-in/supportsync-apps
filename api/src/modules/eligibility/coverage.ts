@@ -5,8 +5,9 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
+import { settle } from '../../platform/facts.js';
 import { todayOf } from '../clinical/common.js';
-import { statusLabels } from './changes.js';
+import { finishedSql, newestSql, VERIFIED } from './latest.js';
 
 const id = z.uuid('Coverage is required.').describe('The coverage.');
 async function setStatus(ctx: Ctx, coverageId: string, status: 'active' | 'inactive', reason: string) { const c = await getRecord(ctx, 'coverage', coverageId, { audit: false }); if ((c.status ?? 'active') === status) throw conflict(status === 'active' ? 'This coverage is already in use.' : 'This coverage is already inactive.'); await updateRecord(ctx, 'coverage', coverageId, { status }, { reason }); return { coverage_id: coverageId, status }; }
@@ -19,8 +20,11 @@ defineAction({
   input: z.object({ coverage_id: id, check_id: z.uuid('Check is required.').describe('The eligibility check that proves it.') }),
   run: async (ctx, i) => {
     const c = await getRecord(ctx, 'coverage', i.coverage_id, { audit: false }); const k = await getRecord(ctx, 'eligibility_check', i.check_id, { audit: false }); if (k.member_id !== c.member_id || k.payer_id !== c.payer_id) throw fieldError('check_id', 'Choose a check of this member with this payer.');
-    if (k.test_check || k.replaced_by_id || k.status !== 'active' || k.active !== true) throw fieldError('check_id', 'Only a check that says the coverage is active can confirm it.'); const [d] = await query<{ on: string }>(`select to_char(agency_day($1::uuid, $2::timestamptz), 'YYYY-MM-DD') as "on"`, [ctx.agency.id, k.run_at]);
-    await updateRecord(ctx, 'coverage', i.coverage_id, { last_verified_on: d!.on, last_verified_result: `${statusLabels.active}${String(k.method).startsWith('manual') ? ' (manual)' : ''}`, last_check_id: i.check_id, imported_unverified: false }, { system: true, reason: `Confirmed with check ${String(k.number)}` }); return { coverage_id: i.coverage_id, verified_on: d!.on };
+    if (k.test_check || k.replaced_by_id || k.status !== 'active' || k.active !== true) throw fieldError('check_id', 'Only a check that says the coverage is active can confirm it.');
+    const [newer] = await query<{ number: string }>(`select x.number from o_eligibility_check x where x.agency_id = $1 and x.member_id = $2 and x.payer_id = $3 and (x.coverage_id is null or x.coverage_id = $4) and x.status in ('inactive', 'not_found') and x.run_at > $5 and ${finishedSql('x')} order by ${newestSql('x')} limit 1`, [ctx.agency.id, c.member_id, c.payer_id, c.id, k.run_at]);
+    if (newer) throw fieldError('check_id', `A newer check (${newer.number}) says that this coverage is not active. Check again first.`);
+    await updateRecord(ctx, 'coverage', i.coverage_id, { last_check_id: i.check_id, imported_unverified: false }, { system: true, reason: `Confirmed with check ${String(k.number)}` }); await settle(ctx, VERIFIED, [i.coverage_id]);
+    const [saved] = await query<{ on: string }>(`select last_verified_on::text as "on" from o_coverage where id = $1 and agency_id = $2`, [i.coverage_id, ctx.agency.id]); return { coverage_id: i.coverage_id, verified_on: saved!.on };
   },
 });
 

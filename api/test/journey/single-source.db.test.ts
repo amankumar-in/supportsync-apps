@@ -38,7 +38,7 @@ describe.skipIf(!url)('one source', () => {
   });
 
   it('lets nobody write a copy that follows its source', async () => {
-    const { allCopies } = await import('../../src/platform/facts.js'); const copies = allCopies(); expect(copies.length).toBeGreaterThan(5); const others: string[] = [];
+    const { allCopies } = await import('../../src/platform/facts.js'); const copies = allCopies().filter((c) => !c.rule); expect(copies.length).toBeGreaterThan(5); const others: string[] = [];
     for (const c of copies) for (const key of [...Object.keys(c.sets ?? {}), ...(c.workSets ?? []), ...Object.values(c.byHand ?? {})]) for (const w of writes) if (w.table === `o_${c.object}` && w.keys.includes(key) && !(COPY_REPAIRS[w.file] ?? []).includes(key)) others.push(`${w.table}.${key} is written by ${w.file}:${w.line}, but follows other records (${c.key})`);
     expect(others, 'change the record it follows, or its description with defineCopy').toEqual([]);
   });

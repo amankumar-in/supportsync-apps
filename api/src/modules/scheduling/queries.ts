@@ -14,6 +14,7 @@ import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
+import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
 import { busyByParty, busyFor, expandRows, findOccurrence, freshRow, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
 import { describeRRule } from './rrule.js';
@@ -162,7 +163,7 @@ async function careFacts(ctx: Ctx, row: EventRow) {
   const { visibleIds } = await import('../../platform/engine.js');
   if (!(await visibleIds(ctx, 'member', [row.member_id])).has(row.member_id)) return null;
   const [check] = ctx.can('eligibility_check.view') ? await query<{ id: string; status: string | null; active: boolean | null; headline: string | null; run_at: Date | null; created_at: Date; payer: string | null }>(
-    `select c.id, c.status, c.active, c.headline, c.run_at, c.created_at, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null order by coalesce(c.run_at, c.created_at) desc limit 1`, [ctx.agency.id, row.member_id]) : [];
+    `select c.id, c.status, c.active, c.headline, c.run_at, c.created_at, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [ctx.agency.id, row.member_id]) : [];
   const kind = row.location_type === 'telehealth' ? 'telehealth_video' : row.location_type === 'phone' ? 'telehealth_audio' : null;
   const today = now().toLocaleDateString('en-CA', { timeZone: ctx.agency.timezone });
   const { consentInForce } = await import('../clinical/consents.js');

@@ -15,6 +15,8 @@
 //   approved, the episode is Enrolled (enrolled on the authorization start) and the member becomes Active.
 // - An active eligibility answer updates the coverage dates and county, and the member's county when blank.
 // - A closed episode records its closing date; a member with no other open episode becomes Inactive.
+import './one-story.js';
+import { fillFromAnswer } from '../eligibility/apply.js';
 import { awaitingOutreach, hasAgreed } from './engagement.js';
 import { ifMissing, logFailure } from '../../lib/errors.js';
 import { addDays, agencyDay, agencyToday } from '../../lib/agency-date.js';
@@ -42,8 +44,6 @@ export async function contactSource(agencyId: string, episode: RecordRow): Promi
   const days = row?.days ?? NEXT_CONTACT_DAYS; const own = days !== NEXT_CONTACT_DAYS;
   return { next_contact_due: { label: 'agency', text: own ? `${days} days after the last contact, as set on the program for this acuity` : `${days} days after the last contact, the usual setting` } };
 }
-/** Medi-Cal county codes (as returned in 271 answers) for the counties in the agency's county list. */
-const COUNTY_BY_CODE: Record<string, string> = { '42': 'santa_barbara', '40': 'san_luis_obispo', '56': 'ventura', '15': 'kern', '19': 'los_angeles', '33': 'riverside', '36': 'san_bernardino', '30': 'orange', '37': 'san_diego', '27': 'monterey', '10': 'fresno' };
 
 const SYS = { system: true } as const;
 const day = (v: unknown): string | null => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v) ? v.slice(0, 10) : v instanceof Date ? v.toISOString().slice(0, 10) : null);
@@ -216,15 +216,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   if (changes.backup_care_manager_id?.to) await closeTask(ctx, `episode:${episode.id}:backup`);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
-  if (changes.stage?.to === 'enrolled' && typeof episode.member_id === 'string') {
-    const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(ifMissing(null));
-    if (member?.status === 'prospect') await updateRecord(ctx, 'member', episode.member_id, { status: 'active' }, { ...SYS, reason: 'Enrolled in an episode' });
-  }
   if (changes.stage?.to === 'closed' && typeof episode.member_id === 'string') await closeTasks(ctx, `member_id = $2 and source_key like 'MIF-termed:%'`, [episode.member_id], 'Done: the episode was closed');
-  if (changes.stage?.to === 'closed' && typeof episode.member_id === 'string' && (await openEpisodes(ctx, episode.member_id)).length === 0) {
-    const member = await getRecord(ctx, 'member', episode.member_id, SYS).catch(ifMissing(null));
-    if (member?.status === 'active') await updateRecord(ctx, 'member', episode.member_id, { status: 'inactive' }, { ...SYS, reason: 'No open episodes' });
-  }
 }
 
 /** A no ends the calls and visits still to make and the member's open to-dos for this case, without saying why to them; a wish to hear about other programs becomes a task (MEMB-210, 212). */
@@ -271,6 +263,7 @@ export async function onNote(ctx: Ctx, note: RecordRow, changes: Record<string, 
 }
 
 export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
+  if (changes.status) await (await import('./authorization.js')).followStatus(ctx, auth, changes.status.to);
   if (!['approved', 'partial'].includes(String(auth.status))) return;
   if (!changes.status && !changes.start_date && !changes.end_date && !changes.episode_id && !changes.decision_on) return;
   const episode = await episodeFor(ctx, auth);
@@ -295,21 +288,7 @@ export async function onEligibility(ctx: Ctx, check: RecordRow) {
   // Any answer about coverage lets a case with a lead go on to outreach.
   if (typeof check.active === 'boolean' && typeof check.member_id === 'string') for (const { id } of await openEpisodes(ctx, check.member_id)) { const e = await getRecord(ctx, 'episode', id, SYS); await (await import('./care-rules.js')).coverageAnswered(ctx, id); if (String(e.stage ?? 'referral') === 'referral') await patchEpisode(ctx, e, await leaveReferral(ctx, e), 'Coverage was checked'); }
   if (check.active !== true || typeof check.member_id !== 'string') return;
-  if (typeof check.coverage_id === 'string') {
-    const coverage = await getRecord(ctx, 'coverage', check.coverage_id, SYS).catch(ifMissing(null));
-    if (coverage) {
-      const patch: Record<string, unknown> = {};
-      // Only what is empty is filled. A date that differs is a coverage change, which a person decides (eligibility/apply.ts).
-      if (day(check.coverage_start) && !coverage.effective_date) patch.effective_date = day(check.coverage_start);
-      if (day(check.coverage_end) && !coverage.end_date) patch.end_date = day(check.coverage_end);
-      const county = COUNTY_BY_CODE[String(check.county_code ?? '').padStart(2, '0')];
-      if (county && !coverage.county) patch.county = county;
-      if (Object.keys(patch).length) await updateRecord(ctx, 'coverage', check.coverage_id, patch, { ...SYS, reason: `From eligibility answer ${String(check.number ?? '')}`.trim() });
-    }
-  }
-  const county = COUNTY_BY_CODE[String(check.county_code ?? '').padStart(2, '0')];
-  const member = await getRecord(ctx, 'member', check.member_id, SYS).catch(ifMissing(null));
-  if (member && county && !member.county) await updateRecord(ctx, 'member', check.member_id, { county }, { ...SYS, reason: 'County from the eligibility answer' });
+  await fillFromAnswer(ctx, check);
   await settle(ctx, ANSWERS, (await openEpisodes(ctx, check.member_id)).map((e) => e.id));
   await retryEnrollment(ctx, check.member_id);
 }

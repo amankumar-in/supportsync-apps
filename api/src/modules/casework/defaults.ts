@@ -31,7 +31,7 @@ export async function fillEpisode(ctx: HookContext, next: Row, existing: Row | n
   if (!empty(val(next, existing, 'program_id')) && !empty(val(next, existing, 'payer_id')) && !empty(val(next, existing, 'referral_id'))) return;
   const program = val(next, existing, 'program_id');
   const [referral] = await ctx.query<Row>(
-    `select id, program_id, payer_id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('converted', 'new', 'in_review') and episode_id is null ${typeof program === 'string' ? 'and program_id = $3' : ''}
+    `select id, program_id, payer_id from o_referral where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('converted', 'new', 'in_review', 'waiting', 'waitlisted') and episode_id is null and coalesce(direction, 'in') <> 'out' ${typeof program === 'string' ? 'and program_id = $3' : ''}
       order by (status = 'converted') desc, received_at desc nulls last limit 1`, typeof program === 'string' ? [ctx.agencyId, memberId, program] : [ctx.agencyId, memberId]);
   if (!referral) return;
   if (empty(val(next, existing, 'referral_id'))) next.referral_id = referral.id;

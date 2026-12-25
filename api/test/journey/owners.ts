@@ -4,7 +4,6 @@ export interface Owned { fact: string; columns: string[]; by: string[]; starts?:
 
 export const OWNED: Owned[] = [
   { fact: 'Coverage in force', columns: ['o_coverage.status', 'o_coverage.effective_date', 'o_coverage.end_date', 'o_coverage.member_number_text'], by: ['modules/eligibility/'], starts: ['modules/crm/convert.ts', 'modules/exchange/inbound.ts', 'modules/intake/', 'modules/cards/', 'modules/edi/enrollment834.ts'], owner: 'Eligibility' },
-  { fact: 'Coverage last verified', columns: ['o_coverage.last_verified_on', 'o_coverage.last_verified_result', 'o_coverage.last_check_id'], by: ['modules/eligibility/'], owner: 'Eligibility' },
   { fact: 'Lead care manager of the member, copied from the case', columns: ['o_member.care_manager_id', 'o_member.backup_care_manager_id'], by: ['modules/casework/'], owner: 'Members' },
   { fact: 'Lead care manager of the case', columns: ['o_episode.care_manager_id', 'o_episode.backup_care_manager_id'], by: ['modules/casework/', 'modules/programs/', 'modules/intake/inbox.ts'], starts: ['modules/foster/placements.ts'], owner: 'Members' },
   { fact: 'Stage of the case', columns: ['o_episode.stage', 'o_episode.enrolled_on', 'o_episode.closed_on', 'o_episode.closure_reason'], by: ['modules/casework/', 'modules/programs/', 'modules/foster/', 'modules/migration/'], owner: 'Programs' },
@@ -35,12 +34,7 @@ export const OWNED: Owned[] = [
 ];
 
 /** Second writers that stand today, each handed to the area named. The test fails on any other one, and also when one of these is gone, so that the list only gets shorter. */
-export const OPEN_WRITERS: Array<{ column: string; file: string; owner: string; why: string }> = [
-  { column: 'o_coverage.effective_date', file: 'modules/casework/engine.ts', owner: 'Eligibility', why: 'Fills empty coverage dates from an answer; eligibility/apply.ts applies answers.' },
-  { column: 'o_coverage.end_date', file: 'modules/casework/engine.ts', owner: 'Eligibility', why: 'The same.' },
-  { column: 'o_authorization.status', file: 'modules/planforms/hand.ts', owner: 'Eligibility', why: 'A plan form sent by hand writes “submitted” itself.' },
-  { column: 'o_authorization.decision_on', file: 'modules/exchange/inbound.ts', owner: 'Eligibility', why: 'A plan file changes a proposal that already exists.' },
-];
+export const OPEN_WRITERS: Array<{ column: string; file: string; owner: string; why: string }> = [];
 
 /** Two things that do the same job under two names. The test finds them by title; these stand today. */
 export const OPEN_DOUBLES: Array<{ names: [string, string]; owner: string; why: string }> = [
@@ -49,4 +43,4 @@ export const OPEN_DOUBLES: Array<{ names: [string, string]; owner: string; why: 
 ];
 
 /** Steps at the start of the server that put older rows right before the copies follow. */
-export const COPY_REPAIRS: Record<string, string[]> = { 'modules/casework/case-facts.ts': ['next_contact_set', 'prior_contact_on', 'assessment_set', 'care_plan_set', 'outreach_started_set'], 'modules/casework/program-repair.ts': ['outreach_attempts_required', 'outreach_minimum_met'] };
+export const COPY_REPAIRS: Record<string, string[]> = { /* A person chooses the check that proves the coverage. */ 'modules/eligibility/coverage.ts': ['last_check_id'], 'modules/casework/case-facts.ts': ['next_contact_set', 'prior_contact_on', 'assessment_set', 'care_plan_set', 'outreach_started_set'], 'modules/casework/program-repair.ts': ['outreach_attempts_required', 'outreach_minimum_met'] };

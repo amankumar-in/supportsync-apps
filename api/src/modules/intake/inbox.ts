@@ -28,6 +28,7 @@ import { openCoverage, resolveCoverage } from '../billing/lines.js';
 import { notify } from '../messaging/notify.js';
 import { supervisorsOn } from '../workforce/supervision.js';
 import { memberCandidates } from '../../routes/crm.js';
+import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
 import { approvedStaff } from '../../platform/sensitive.js';
@@ -242,8 +243,8 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
 /** The member's most recent eligibility answer. */
 async function latestCheck(ctx: Ctx, memberId: string) {
   const [c] = await query<{ id: string; active: boolean | null; checked_on: string; payer: string | null }>(
-    `select c.id, c.active, to_char(coalesce(c.run_at, c.created_at) at time zone $3, 'YYYY-MM-DD') as checked_on, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id
-      where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and c.active is not null order by coalesce(c.run_at, c.created_at) desc limit 1`, [ctx.agency.id, memberId, ctx.agency.timezone]);
+    `select c.id, c.active, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as checked_on, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id
+      where c.agency_id = $1 and c.member_id = $2 and c.active is not null and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [ctx.agency.id, memberId]);
   return c ?? null;
 }
 

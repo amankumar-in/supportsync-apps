@@ -19,6 +19,7 @@ export interface Copy {
   /** Field by field: the SQL that works it out, for the alias of the record's own row. */ sets?: Record<string, (row: string) => string>;
   /** Fields that SQL cannot work out: rules that lie in code. */ work?: (ctx: Ctx, row: RecordRow) => Promise<Record<string, unknown>>; workSets?: string[];
   /** Only these rows follow. A closed case keeps what it had. */ when?: (row: string) => string;
+  /** People and other steps set these fields too; this only puts right what the followed records rule out. */ rule?: boolean;
   /** A person may set the date themself: what they put stands in the field named here, and is one of the sources. */ byHand?: Record<string, string>;
   /** Which rows to work out again when a record of another type changes. */ follows: Record<string, (change: Change) => Ids>;
 }
@@ -31,7 +32,7 @@ export const both = (c: Change, field: string): Array<string | null> => [c.recor
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Works the copies out again and saves those that differ. Without IDs it goes through all rows of the agency. Answers how many rows moved. */
-export async function settle(ctx: Ctx, key: string, ids?: Array<string | null | undefined>): Promise<number> {
+export async function settle(ctx: Ctx, key: string, ids?: Array<string | null | undefined>, options: { quiet?: boolean } = {}): Promise<number> {
   const copy = copies.get(key); if (!copy) throw new Error(`No copy is called "${key}"`);
   const list = ids ? [...new Set(ids.filter((x): x is string => Boolean(x)))] : null; if (list && !list.length) return 0;
   // A copy counts every record, also one that this person may not open: it is a day or a number and says nothing of what stands behind it.
@@ -47,7 +48,7 @@ export async function settle(ctx: Ctx, key: string, ids?: Array<string | null | 
       const now = await copy.work(ctx, row); const moved = Object.fromEntries(Object.entries(now).filter(([k, v]) => !same(row[k], v))); if (Object.keys(moved).length) patches.set(row.id, { ...patches.get(row.id), ...moved });
     }
     // Without the record's own rules: they are for what somebody decides (a closing reason, a date put by hand), and nothing is decided here.
-    for (const [id, patch] of patches) await updateRecord(ctx, copy.object, id, patch, { system: true, skipHooks: true, settled: true, reason: copy.reason });
+    for (const [id, patch] of patches) await updateRecord(ctx, copy.object, id, patch, { system: true, skipHooks: true, settled: true, reason: copy.reason, ...options });
     return patches.size;
   });
 }
@@ -64,8 +65,8 @@ function followFacts(): void {
   });
 }
 
-/** Everything of one agency, after an import and once at each start and each night. */
-export async function settleAgency(ctx: Ctx, keys = [...copies.keys()]): Promise<number> { let moved = 0; for (const key of keys) moved += await settle(ctx, key); return moved; }
+/** Everything of one agency, after an import and once at each start and each night. It is about what happened before, so nobody gets a task or a message for it. */
+export async function settleAgency(ctx: Ctx, keys = [...copies.keys()]): Promise<number> { let moved = 0; for (const key of keys) moved += await settle(ctx, key, undefined, { quiet: true }); return moved; }
 export async function settleEverywhere(): Promise<number> {
   const { systemCtx } = await import('../modules/workflow/store.js'); let moved = 0; const failed: unknown[] = [];
   for (const a of await query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`)) await inAgency(a.id, async () => { moved += await settleAgency(await systemCtx(a.id)); }).catch((error: unknown) => { failed.push(error); });

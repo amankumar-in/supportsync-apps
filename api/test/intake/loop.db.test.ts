@@ -65,7 +65,7 @@ describe.skipIf(!url)('referral status history', () => {
   });
   it('asks once a day about what the plan owes and marks what nobody touched, and leaves Sobering Centers out', async () => {
     at('2026-12-20'); const p = await person(); const id = await refer(p.member); const { loopUpkeep } = await import('../../src/modules/intake/loop.js'); await loopUpkeep(admin); await loopUpkeep(admin); expect((await read('referral', id)).stale_since).toBeTruthy();
-    expect(await db.query(`select subject, assignee_id is not null as somebody from o_task where agency_id = $1 and source_key = $2`, [admin.agency.id, `referral:${id}:plan_decision`])).toEqual([{ subject: expect.stringContaining('no authorization decision is recorded'), somebody: true }]);
+    expect(await db.query(`select subject, assignee_id is not null as somebody from o_task where agency_id = $1 and source_key = $2`, [admin.agency.id, `referral:${id}:plan_decision`])).toEqual([{ subject: expect.stringContaining('Ask the plan for its authorization decision'), somebody: true }]);
     const sober = (await make('program', { name: 'ZZTEST Sobering', type: 'cs', status: 'active', services_offered: ['Sobering Centers'] })).id; expect(await view(await refer(p.member, { program_id: sober }))).toEqual({ tracked: false });
   });
 

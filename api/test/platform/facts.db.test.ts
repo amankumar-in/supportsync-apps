@@ -61,4 +61,26 @@ describe.skipIf(!url)('copies of facts', () => {
     const e = await kase(); const form = (on: string, review: string) => make('form_response', { member_id: e.member_id, episode_id: e.id, category: 'assessment', form_name: 'ZZTEST Assessment', status: 'signed', review_status: review, administered_on: on });
     await form('2026-06-02', 'pending'); expect(await kept(e.id, 'assessment_done')).toEqual([null]); await form('2026-06-03', 'approved'); await form('2026-06-19', 'approved'); expect(await kept(e.id, 'assessment_done')).toEqual(['2026-06-03']);
   });
+  it('stage, engagement, member and referral tell one story, after a step and after an import', async () => {
+    const m = await make('member', { first_name: 'ZZTEST', last_name: 'Story', status: 'prospect' }); const r = await make('referral', { member_id: m.id, program_id: ecm.id, payer_id: plan.id, direction: 'in', status: 'new', received_at: '2026-06-01T18:00:00Z' });
+    const other = await make('referral', { member_id: m.id, direction: 'out', status: 'new', received_at: '2026-06-01T18:00:00Z' });
+    const e = await make('episode', { member_id: m.id, program_id: ecm.id, payer_id: plan.id, stage: 'outreach', engagement_status: 'pending' });
+    const referral = await read(r.id, 'referral'); expect([referral.status, referral.episode_id, Boolean(referral.decided_at)]).toEqual(['converted', e.id, true]); expect((await read(other.id, 'referral')).status).toBe('new');
+    await change('episode', e.id, { stage: 'enrolled', enrolled_on: '2026-06-10' }, { quiet: true }); await facts.settleAgency(ctx);
+    expect(await kept(e.id, 'engagement_status', 'engagement_status_date')).toEqual(['accepted', '2026-06-10']); expect((await read(m.id, 'member')).status).toBe('active');
+    await change('episode', e.id, { stage: 'closed', closed_on: '2026-06-18', closure_reason: 'moved' }); const gone = await read(m.id, 'member'); expect([gone.status, gone.inactive_on]).toEqual(['inactive', '2026-06-18']);
+    await make('episode', { member_id: m.id, program_id: ecm.id, payer_id: plan.id, stage: 'referral' }); expect((await read(m.id, 'member')).status).toBe('prospect');
+  });
+  it('a member whom a person marked inactive stays so while no new case is opened, and a death stands', async () => {
+    const e = await kase(); await change('member', e.member_id, { status: 'inactive', inactive_on: '2026-06-20', inactive_reason: 'moved' }); await facts.settleAgency(ctx); expect((await read(e.member_id, 'member')).status).toBe('inactive');
+    const d = await kase(); await change('member', d.member_id, { status: 'deceased', date_of_death: '2026-06-19' }); await facts.settleAgency(ctx); expect((await read(d.member_id, 'member')).status).toBe('deceased');
+  });
+  it('a coverage is verified by the newest answer about it, and a corrected check gives the day back', async () => {
+    const m = await make('member', { first_name: 'ZZTEST', last_name: 'Covered', status: 'active' }); const c = await make('coverage', { member_id: m.id, payer_id: plan.id, status: 'active', last_verified_on: '2026-06-03', last_verified_result: 'Active' });
+    const check = (on: string, status: string, more: Record<string, unknown> = {}) => make('eligibility_check', { member_id: m.id, payer_id: plan.id, run_at: `${on}T18:00:00Z`, status, active: status === 'active' ? true : status === 'inactive' ? false : null, method: 'manual_portal', ...more });
+    const seen = async () => { const x = await read(c.id, 'coverage'); return [x.last_verified_on, x.last_check_id]; };
+    await check('2026-06-01', 'active'); expect(await seen()).toEqual(['2026-06-03', null]); const a = await check('2026-06-05', 'active'); expect(await seen()).toEqual(['2026-06-05', a.id]);
+    await check('2026-06-08', 'error'); await check('2026-06-09', 'active', { test_check: true }); expect(await seen()).toEqual(['2026-06-05', a.id]);
+    const b = await check('2026-06-10', 'inactive'); expect(await seen()).toEqual(['2026-06-10', b.id]); await change('eligibility_check', b.id, { replaced_by_id: a.id }); expect(await seen()).toEqual(['2026-06-05', a.id]);
+  });
 });

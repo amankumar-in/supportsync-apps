@@ -4,7 +4,7 @@
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { updateRecord } from '../../platform/engine.js';
+import { defineCopy } from '../../platform/facts.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { statusLabels } from './changes.js';
 
@@ -14,19 +14,25 @@ export const finishedSql = (c: string): string => `${c}.deleted_at is null and $
 export const newestSql = (c: string): string => `${c}.run_at desc, ${c}.created_at desc`;
 
 
-/**
- * "Last verified" on a coverage is a copy of its newest definite answer, written when the answer arrives. A copy can fall behind (an import, a script, a save that failed half way):
- * here it catches up with the checks on file, so the date beside a coverage is never older than the check listed under it. Returns how many coverages moved.
- */
-export async function catchUpVerifications(ctx: Ctx): Promise<number> {
-  // Rows that a script left without a time, a way or an answer say nothing. At an agency with fictional records only they are taken out of the lists.
+/** The answer that verifies a coverage: the newest definite one of this member and payer. A check about another coverage of the same payer does not count, except the one a person chose. */
+const provingSql = (c: string, what: string): string => `(select ${what} from o_eligibility_check x where x.agency_id = ${c}.agency_id and x.member_id = ${c}.member_id and x.payer_id = ${c}.payer_id and (x.coverage_id is null or x.coverage_id = ${c}.id or x.id = ${c}.last_check_id)
+  and ${finishedSql('x')} and x.status in ('active', 'inactive', 'not_found') order by ${newestSql('x')} limit 1)`;
+const dayOfSql = (x: string): string => `agency_day(${x}.agency_id, ${x}.run_at)`;
+const resultSql = `case x.status ${['active', 'inactive', 'not_found'].map((k) => `when '${k}' then '${statusLabels[k]!.replaceAll("'", "''")}'`).join(' ')} end || case when coalesce(x.method, '') like 'manual%' then ' (manual)' else '' end`;
+
+export const VERIFIED = 'coverage_verified';
+/** "Last verified" on a coverage is a copy of that answer, so the date beside a coverage always is that of the check listed under it. A date from a prior system stands until a check here is newer. */
+defineCopy({
+  key: VERIFIED, reason: 'Newest eligibility check on file', object: 'coverage',
+  when: (c) => `${provingSql(c, '1')} is not null and (${c}.last_check_id is not null or ${c}.last_verified_on is null or ${c}.last_verified_on <= ${provingSql(c, dayOfSql('x'))})`,
+  sets: { last_verified_on: (c) => provingSql(c, dayOfSql('x')), last_verified_result: (c) => provingSql(c, resultSql), last_check_id: (c) => provingSql(c, 'x.id') },
+  follows: {
+    coverage: (c) => (c.type === 'created' || c.type === 'restored' || c.changes.payer_id || c.changes.member_id || c.changes.last_check_id ? [c.record.id] : []),
+    eligibility_check: async (c) => (c.record.member_id ? (await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null`, [c.ctx.agency.id, c.record.member_id, c.record.payer_id ?? null])).map((r) => r.id) : []),
+  },
+});
+
+/** Rows that a script left without a time, a way or an answer say nothing. At an agency with fictional records only they are taken out of the lists. */
+export async function dropEmptyChecks(ctx: Ctx): Promise<void> {
   if (isFictionalOnly(ctx.agency)) await query(`update o_eligibility_check set deleted_at = updated_at where agency_id = $1 and deleted_at is null and run_at is null and status is null and method is null and created_at < $2::timestamptz - interval '1 day'`, [ctx.agency.id, now()]);
-  const behind = await query<{ id: string; check_id: string; number: string; day: string; status: string; method: string | null }>(
-    `select c.id, k.id as check_id, k.number, to_char(k.day, 'YYYY-MM-DD') as day, k.status, k.method from o_coverage c join lateral (
-       select x.id, x.number, x.status, x.method, agency_day(x.agency_id, x.run_at) as day from o_eligibility_check x
-        where x.agency_id = c.agency_id and x.member_id = c.member_id and x.payer_id = c.payer_id and (x.coverage_id is null or x.coverage_id = c.id) and ${finishedSql('x')} and x.status in ('active', 'inactive', 'not_found')
-        order by ${newestSql('x')} limit 1) k on true
-      where c.agency_id = $1 and c.deleted_at is null and (c.last_verified_on is null or c.last_verified_on < k.day) limit 500`, [ctx.agency.id]);
-  for (const b of behind) await updateRecord(ctx, 'coverage', b.id, { last_verified_on: b.day, last_verified_result: `${statusLabels[b.status] ?? b.status}${String(b.method ?? '').startsWith('manual') ? ' (manual)' : ''}`, last_check_id: b.check_id }, { system: true, reason: `Check ${b.number} is newer than the verification on file` });
-  return behind.length;
 }
