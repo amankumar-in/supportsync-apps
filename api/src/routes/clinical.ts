@@ -17,6 +17,7 @@ import '../modules/members/relationships.js';
 import '../modules/casework/assignment.js';
 import '../modules/clinical/text-phrases.js';
 import '../modules/clinical/note-actions.js';
+import '../modules/clinical/entered-in-error.js';
 import '../modules/clinical/record-signature.js';
 import '../modules/clinical/care-team-contact.js';
 import { SECTIONS } from '../modules/clinical/health-record.js';

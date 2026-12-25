@@ -17,5 +17,5 @@ export function CheckChosen({ ids, done }: { ids: string[]; done: () => void }) 
       void message.success(`Checking ${count(ids.length, 'member')}: batch ${batch.number}`); done(); navigate(`/eligibility?batch=${batch.id}`);
     } catch (e) { void message.error(e instanceof ApiError ? e.message : 'The check could not be started.'); } finally { setBusy(false); }
   };
-  return <Button icon={<SafetyCertificateOutlined />} loading={busy} onClick={() => void run()}>Check eligibility</Button>;
+  return <Button size="small" icon={<SafetyCertificateOutlined />} loading={busy} onClick={() => void run()}>Check eligibility</Button>;
 }

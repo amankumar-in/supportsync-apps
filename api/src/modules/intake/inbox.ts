@@ -313,7 +313,7 @@ export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): P
   const member = await getRecord(ctx, 'member', memberId, { system: true });
   const fill: Record<string, unknown> = {};
   const at = splitAddress(r.person_address);
-  const pairs: Array<[string, unknown]> = [['phone', r.person_phone === '0000000000' ? null : r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip]];
+  const pairs: Array<[string, unknown]> = [['phone', r.person_phone === '0000000000' ? null : r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip], ['county', r.person_county]];
   for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
   if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   // The documents that came with the referral now also belong to the member.
@@ -390,11 +390,11 @@ export async function linkMember(ctx: Ctx, id: string, input: { memberId?: strin
   const how = matches.length ? `${ctx.user.name} confirmed a new person after looking at ${matches.length} possible ${matches.length === 1 ? 'match' : 'matches'}${input.reason?.trim() ? `: ${input.reason.trim()}` : ''}` : `${ctx.user.name} confirmed a new person (no matches found)`;
   const member = await createRecord(ctx, 'member', {
     first_name: r.person_first_name, last_name: r.person_last_name, date_of_birth: r.person_dob, cin: r.person_cin ?? null, phone: r.person_phone ?? null,
-    spoken_language: r.person_language ?? null, status: 'prospect',
+    county: r.person_county ?? null, spoken_language: r.person_language ?? null, written_language: r.person_language ?? null, status: 'prospect',
   }, { reason: `Created from referral ${String(r.number)}` });
   await carryToMember(ctx, r, String(member.id));
   await matchDecided(ctx, id);
-  return updateRecord(ctx, 'referral', id, { member_id: member.id, identity_confirmed_at: now().toISOString(), identity_confirmed_how: how.slice(0, 500) }, { system: true, reason: 'Member created from the referral' });
+  return updateRecord(ctx, 'referral', id, { member_id: member.id, ...(matches.length ? { not_same_ids: [...new Set([...(Array.isArray(r.not_same_ids) ? (r.not_same_ids as string[]) : []), ...matches.map((m) => m.id)])] } : {}), identity_confirmed_at: now().toISOString(), identity_confirmed_how: how.slice(0, 500) }, { system: true, reason: 'Member created from the referral' });
 }
 
 /** Detail for the referral page (CM-S04): the record, what is missing by section, possible duplicates, and the
@@ -410,7 +410,7 @@ export async function detail(ctx: Ctx, id: string) {
       where l.agency_id = $1 and l.object = 'referral' and l.record_id = $2 order by fr.row_index limit 1`, [ctx.agency.id, id, r.member_id ?? null]);
   const planValues = r.member_id ? await query<{ field: string; value: string }>(`select field, value from exchange_plan_value where agency_id = $1 and member_id = $2`, [ctx.agency.id, r.member_id]) : [];
   // Values that disagree between the referral and the member record, shown side by side for a person to resolve.
-  const pairs: Array<[string, string, string]> = [['person_first_name', 'first_name', 'First name'], ['person_last_name', 'last_name', 'Last name'], ['person_dob', 'date_of_birth', 'Date of birth'], ['person_cin', 'cin', 'Medi-Cal ID'], ['person_phone', 'phone', 'Phone'], ['person_language', 'spoken_language', 'Language']];
+  const pairs: Array<[string, string, string]> = [['person_first_name', 'first_name', 'First name'], ['person_last_name', 'last_name', 'Last name'], ['person_dob', 'date_of_birth', 'Date of birth'], ['person_cin', 'cin', 'Medi-Cal ID'], ['person_phone', 'phone', 'Phone'], ['person_county', 'county', 'County'], ['person_language', 'spoken_language', 'Language']];
   const norm = (v: unknown) => { const t = String(v ?? '').trim().toLowerCase(); return /^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : t.replace(/[^a-z0-9]/g, ''); };
   const conflicts = member ? pairs.filter(([a, b]) => r[a] && member[b] && norm(r[a]) !== norm(member[b])).map(([a, b, label]) => ({ field: a, memberField: b, label, referral: r[a], member: member[b] })) : [];
   return {

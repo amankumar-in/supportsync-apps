@@ -839,7 +839,12 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
       const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
       expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
-      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Review the care plan after the transition', 'Review the transition for closing', 'Screen the transition for risk']);
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Review the transition for closing', 'Screen the transition for risk']);
+      // The review of the care plan is asked once for the case: a later transition joins the task that is open.
+      const review = () => db.query<{ source_key: string; description: string }>(`select source_key, description from o_task where agency_id = $1 and episode_id = $2 and source_key like 'transition:%:care_plan' and status = 'open'`, [admin.agency.id, episode.id]);
+      const [asked] = await review();
+      expect(await review()).toHaveLength(1);
+      expect(asked!.description).toContain(`Transition ${String(event.number)}.`);
       expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
       const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });
       expect(again.readmission).toBe(true);
@@ -863,6 +868,19 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(await openTasks(`transition:${event.id}:follow_up`)).toHaveLength(0);
     });
 
+    it('closing one transition leaves the care plan review for another that joined it', async () => {
+      const person = await engine.createRecord(manager, 'member', { first_name: 'Zztest', last_name: 'Twostays', date_of_birth: '1960-01-01' }, { system: true });
+      const ep = await engine.createRecord(admin, 'episode', { member_id: person.id, program_id: program.id, stage: 'enrolled', care_manager_id: manager.user.id, supervisor_id: supervisor.user.id }, { system: true });
+      const stay = (days: number) => engine.createRecord(manager, 'transition_event', { member_id: person.id, episode_id: ep.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(days + 2), discharge_date: daysAgo(days) });
+      const first = await stay(60); const second = await stay(45);
+      const review = () => db.query<{ source_key: string; status: string }>(`select source_key, status from o_task where agency_id = $1 and episode_id = $2 and source_key like 'transition:%:care_plan'`, [admin.agency.id, ep.id]);
+      expect(await review()).toEqual([{ source_key: `transition:${first.id}:care_plan`, status: 'open' }]);
+      const { runCareStep } = await import('../../src/modules/clinical/tcs.js');
+      await runCareStep(supervisor, 'transition_event', first.id, 'close', { note: 'ZZTEST closing the first stay' });
+      expect(await review()).toEqual([{ source_key: `transition:${second.id}:care_plan`, status: 'open' }]);
+      await runCareStep(supervisor, 'transition_event', second.id, 'close', { note: 'ZZTEST closing the second stay' });
+      expect(await review()).toEqual([{ source_key: `transition:${second.id}:care_plan`, status: 'done' }]);
+    });
   });
 
   describe('supervision', () => {

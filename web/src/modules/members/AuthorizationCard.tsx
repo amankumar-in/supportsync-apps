@@ -86,7 +86,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
 
         {approved && <Facts items={[
           d.payer && ['Plan', d.payer.name], ['Plan reference', a!.plan_reference ?? 'Not recorded'], ['Approved period', `${formatDate(a!.start_date)} to ${formatDate(a!.end_date)}`],
-          a!.units_authorized !== null && ['Units used', `${a!.units_used ?? 0} of ${a!.units_authorized}`], ['Decision date', formatDate(a!.decision_on)],
+          a!.units_authorized !== null && ['Units used', `${a!.units_used ?? 0} of ${a!.units_authorized}`], a!.decision_on && ['Decision date', formatDate(a!.decision_on)],
           a!.renewal_due && ['Renewal due', <span key="r" className={d.today && a!.renewal_due < d.today ? 'cs-late' : ''}>{formatDate(a!.renewal_due)}<div className="ss-quiet">From the lead time set for the payer (10 days if none is set)</div></span>], a!.status === 'partial' && a!.denial_reason && ['Not approved', a!.denial_reason],
         ]} />}
 

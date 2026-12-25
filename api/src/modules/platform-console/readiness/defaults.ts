@@ -77,9 +77,9 @@ export interface ChecklistItem { id: string; area: string; item: string; owner: 
 const ITEMS: Array<[string, string, string, ChecklistOwner, string]> = [
   ['G01', 'Contract', 'Signed plan contract (or plan letter) for this program confirmed in writing', 'agency', 'document reference'],
   ['G02', 'Contract', 'Signed business associate agreement between the agency and SupportSync', 'both', 'document reference'],
-  ['G03', 'Route', 'Plan-approved way to send recorded (portal, secure file transfer, fax or email) with the plan’s written confirmation', 'agency', 'document reference'],
+  ['G03', 'Route', 'The way the plan wants things sent (portal, secure file transfer, fax or email) is recorded, with the plan’s written confirmation', 'agency', 'document reference'],
   ['G04', 'Route', 'Named portal users listed; no shared logins', 'agency', 'user list reference'],
-  ['G05', 'Forms', 'The plan’s current forms for this program staged; edition and fingerprint recorded; mapping tested on fictional data', 'supportsync', 'test run ID'],
+  ['G05', 'Forms', 'SupportSync holds the plan’s current forms for this program and has tried filling them in with fictional data', 'supportsync', 'test run ID'],
   ['G06', 'Forms', 'No form from another plan used for this plan', 'supportsync', 'test run ID'],
   ['G07', 'Consent', 'Agency consent templates approved by the agency’s lawyer', 'agency', 'lawyer approval reference'],
   ['G08', 'Consent', 'ASCMI form version checked against the current DHCS edition', 'supportsync', 'registry ID'],
@@ -87,11 +87,11 @@ const ITEMS: Array<[string, string, string, ChecklistOwner, string]> = [
   ['G10', 'Access', 'Two-step verification on for every staff account', 'supportsync', 'settings reference'],
   ['G11', 'Safety', 'Safety hold and confidential address procedures trained', 'agency', 'training record'],
   ['G12', 'Messaging', 'Text purposes and wording approved; STOP handling tested', 'both', 'test run ID'],
-  ['G13', 'Records', 'Records-request timers and reviewer named', 'agency', 'policy reference'],
+  ['G13', 'Records', 'Deadlines for records requests set, and their reviewer named', 'agency', 'policy reference'],
   ['G14', 'Data', 'Migration approved in writing (or none)', 'agency', 'approval reference'],
   ['G15', 'Training', 'Staff trained on the workflow for this plan and program', 'agency', 'training record'],
   ['G16', 'Support', 'Incident and breach contacts exchanged; escalation tested', 'both', 'test record'],
-  ['G17', 'Fallback', 'Manual fallback (level 0) works if SupportSync is unavailable', 'both', 'test record'],
+  ['G17', 'Fallback', 'Working by hand has been tried, for a time when SupportSync cannot be reached', 'both', 'test record'],
   ['G18', 'Test', 'End-to-end dry run with a fictional member completed for this plan and program', 'supportsync', 'test run ID'],
 ];
 export const DEFAULT_CHECKLIST: ChecklistItem[] = ITEMS.map(([id, area, item, owner, evidence]) => ({ id, area, item, owner, evidence }));

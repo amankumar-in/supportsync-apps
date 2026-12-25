@@ -11,8 +11,9 @@ import '../../../styles/document.css';
 import '../../../styles/documents-merge.css';
 import { isPart, labelOf, nameOf, readCondition, readField, readTable, toDoc, toText, unpaired, writeCondition, writeField, writeTable, type Condition, type Group, type LineKind, type TableCode, type Test } from './model';
 
-interface Around { groups: Group[]; edit: (at: number, code: string) => void; editable: boolean }
-const Fields = createContext<Around>({ groups: [], edit: () => undefined, editable: false });
+interface Around { groups: Group[]; edit: (at: number, code: string) => void; editable: boolean; /** Fields the server does not know: marked in red. */ wrong: string[] }
+const NO_FIELDS: string[] = [];
+const Fields = createContext<Around>({ groups: [], edit: () => undefined, editable: false, wrong: [] });
 
 /** The list a place in the text stands in: its key, or null. */
 function insideOf(editor: Editor, at: number): string | null {
@@ -21,9 +22,9 @@ function insideOf(editor: Editor, at: number): string | null {
   return open.at(-1) ?? null;
 }
 function Chip({ node, editor, getPos, selected }: NodeViewProps) {
-  const { groups, edit, editable } = useContext(Fields); const code = String(node.attrs.code); const at = getPos(); const c = code.trim();
+  const { groups, edit, editable, wrong } = useContext(Fields); const code = String(node.attrs.code); const at = getPos(); const c = code.trim();
   const label = labelOf(code, groups, at === undefined ? null : insideOf(editor, at)); const opens = editable && !/^(else|\/|#each)/.test(c);
-  return <NodeViewWrapper as="span" className={`dm-chip${isPart(c) ? ' is-part' : ''}${selected ? ' is-picked' : ''}`}>{opens ? <button type="button" onClick={() => { const p = getPos(); if (p !== undefined) edit(p, code); }}>{label}</button> : label}</NodeViewWrapper>;
+  return <NodeViewWrapper as="span" className={`dm-chip${isPart(c) ? ' is-part' : ''}${!isPart(c) && wrong.includes(c.split('|')[0]!.trim()) ? ' is-wrong' : ''}${selected ? ' is-picked' : ''}`}>{opens ? <button type="button" onClick={() => { const p = getPos(); if (p !== undefined) edit(p, code); }}>{label}</button> : label}</NodeViewWrapper>;
 }
 const chip = (name: 'field' | 'part') => Node.create({
   name, group: 'inline', inline: true, atom: true, selectable: true,
@@ -61,7 +62,7 @@ const TESTS: Array<{ value: Test; label: string }> = [{ value: 'filled', label: 
 type Asking = { at: number | null; kind: 'field'; path: string; filters: string; fallback: string } | { at: number | null; kind: 'if'; condition: Condition } | { at: number; kind: 'raw'; code: string } | { at: number | null; kind: 'table'; table: TableCode };
 
 /** Works inside a Form.Item (value, onChange) and by itself. `message`: words and fields only, for a text or email (no headings, conditions or page breaks). `plain` is for words without a layout, such as the subject of a task: a line, or a few lines, with fields and nothing else. A letter that is already filled in passes no groups: then only its words and headings can be changed. */
-export function MergeEditor({ value = '', onChange, groups, label, disabled, id, message = false, plain }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; disabled?: boolean; id?: string; message?: boolean; plain?: 'line' | 'text' }) {
+export function MergeEditor({ value = '', onChange, groups, label, disabled, id, message = false, plain, wrong = NO_FIELDS }: { value?: string; onChange?: (text: string) => void; groups: Group[]; label: string; disabled?: boolean; id?: string; message?: boolean; plain?: 'line' | 'text'; /** Fields that do not exist, as the server named them. */ wrong?: string[] }) {
   const [ask, setAsk] = useState<Asking | null>(null); const last = useRef(value); const told = useRef(onChange); useEffect(() => { told.current = onChange; });
   const editor = useEditor({
     extensions: EXTENSIONS, content: toDoc(value, message), editable: !disabled, immediatelyRender: true,
@@ -76,7 +77,7 @@ export function MergeEditor({ value = '', onChange, groups, label, disabled, id,
   useEffect(() => { editor.setEditable(!disabled, false); }, [editor, disabled]);
   useEffect(() => { if (value !== last.current) { last.current = value; editor.commands.setContent(toDoc(value, message), { emitUpdate: false }); } }, [editor, value, message]);
   const s = useEditorState({ editor, selector: ({ editor: e }) => ({ kind: (e.state.selection.$from.parent.attrs.kind ?? 'text') as LineKind, undo: e.can().undo(), redo: e.can().redo(), inside: insideOf(e, e.state.selection.from) }) });
-  const around = useMemo<Around>(() => ({ groups, editable: !disabled && !plain, edit: (at, code) => { const c = code.trim(); if (c.startsWith('table ')) { setAsk({ at, kind: 'table', table: readTable(c) }); return; } if (!c.startsWith('#if')) { setAsk({ at, kind: 'field', ...readField(c) }); return; } const condition = readCondition(c); setAsk(condition ? { at, kind: 'if', condition } : { at, kind: 'raw', code: c.slice(4) }); } }), [groups, disabled, plain]);
+  const around = useMemo<Around>(() => ({ groups, wrong, editable: !disabled && !plain, edit: (at, code) => { const c = code.trim(); if (c.startsWith('table ')) { setAsk({ at, kind: 'table', table: readTable(c) }); return; } if (!c.startsWith('#if')) { setAsk({ at, kind: 'field', ...readField(c) }); return; } const condition = readCondition(c); setAsk(condition ? { at, kind: 'if', condition } : { at, kind: 'raw', code: c.slice(4) }); } }), [groups, wrong, disabled, plain]);
   const here = (inside: string | null) => groups.filter((g) => !g.list || g.key === inside).sort((a, b) => Number(Boolean(b.list)) - Number(Boolean(a.list)));
   const put = (code: string) => editor.chain().focus().insertContent({ type: 'field', attrs: { code } }).run();
   const surround = (start: string, end: string, list?: boolean) => {

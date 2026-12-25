@@ -1,4 +1,5 @@
 import { DataTable } from './DataTable';
+import { EnteredInError } from './EnteredInError';
 import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Checkbox, Dropdown, Grid, Input, Segmented, Select, Space, Tabs } from 'antd';
@@ -425,7 +426,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const aroundTable = (table: ReactNode) => (beside ? <Split place={`list:${object}`} label="Preview" beside={<Preview def={def} id={picked} onClose={() => setAside(false)} />}>{table}</Split> : table);
   const body = (
     <>
-      {!embedded && <Head title={title ?? def.plural} actions={<>{more}{create}</>} />}
+      {!embedded && <Head title={title ?? def.plural} actions={<><EnteredInError object={object} />{more}{create}</>} />}
       {urlState && !never && (
         <Tabs
           className="ss-view-tabs"

@@ -3,6 +3,7 @@
 import { API_URL } from '../config';
 import { activityHeader } from '../lib/activity';
 import { noteClosed } from '../lib/closed';
+import { nobody, serverBack } from '../lib/connection';
 import { keepTyped } from '../lib/typed';
 import { once } from '../lib/once';
 import { hearSpanish } from '../lib/spanish';
@@ -40,7 +41,9 @@ async function sendingAgain(send: () => Promise<Response>): Promise<Response> {
 
 type Init = { method?: string; json?: unknown; form?: FormData; headers?: Record<string, string> };
 export function papi<T>(path: string, init: Init = {}): Promise<T> {
-  const method = init.method ?? (init.json !== undefined ? 'POST' : 'GET'); if (method === 'GET' || init.form) return send<T>(path, init);
+  const method = init.method ?? (init.json !== undefined ? 'POST' : 'GET'); if (method === 'GET') return send<T>(path, init);
+  // A file carries a key of its own, so that it waits for a new version like every save.
+  if (init.form) return send<T>(path, { ...init, headers: { ...init.headers, 'x-request-key': crypto.randomUUID() } });
   return once(`${method} ${path} ${place ?? ''} ${actingMember ?? ''} ${JSON.stringify(init.json ?? null)}`, (key) => send<T>(path, { ...init, headers: { ...init.headers, 'x-request-key': key } }));
 }
 async function send<T>(path: string, init: Init): Promise<T> {
@@ -124,18 +127,21 @@ export interface HealthScore { form_id: string; name: string; explain: string; e
 export interface Health { available: boolean; scores?: HealthScore[]; medications?: HealthMed[]; results?: HealthResult[]; allergies?: Array<{ id: string; name: string; reaction: string | null }>; conditions?: Array<{ id: string; name: string }> | null; no_known_allergies?: boolean; vaccines?: Array<{ id: string; vaccine: string; given_on: string | null; next_due: string | null }> }
 
 /** A file sent with a bar that shows how far it is. The browser's own fetch cannot say that, so this uses XMLHttpRequest. */
-export function papiUpload<T>(path: string, form: FormData, onProgress: (percent: number) => void): Promise<T> {
+export function papiUpload<T>(path: string, form: FormData, onProgress: (percent: number) => void, key: string = crypto.randomUUID(), tries = 0): Promise<T> {
+  // Nobody answered because a new version starts: the same file, with its key, goes again when it runs.
+  const again = async (error: PortalError) => { if (tries < 5 && await serverBack()) return papiUpload<T>(path, form, onProgress, key, tries + 1); throw error; };
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
     request.open('POST', `${API_URL}${path}`);
     request.withCredentials = true;
-    for (const [name, value] of Object.entries(standing())) request.setRequestHeader(name, value);
+    for (const [name, value] of Object.entries({ ...standing(), 'x-request-key': key })) request.setRequestHeader(name, value);
     request.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
-    request.onerror = () => reject(new PortalError(0, 'offline', ''));
+    request.onerror = () => { again(new PortalError(0, 'offline', '')).then(resolve, reject); };
     request.onload = () => {
       let body: { code?: string; message?: string } | null = null;
       try { body = JSON.parse(request.responseText); } catch { body = null; }
       if (request.status >= 200 && request.status < 300) resolve(body as T);
+      else if ([502, 503, 504].includes(request.status) && !body) again(new PortalError(request.status, 'error', '')).then(resolve, reject);
       else reject(new PortalError(request.status, body?.code ?? 'error', body?.message ?? ''));
     };
     request.send(form);
@@ -152,6 +158,7 @@ export async function uploadPieces(start: string, file: File, onProgress: (perce
     let response: Response;
     try { response = await fetch(`${API_URL}/api/portal/uploads/${upload}?at=${at}`, { method: 'PUT', credentials: 'include', headers: { 'content-type': 'application/octet-stream', ...standing() }, body: bytes.slice(at, at + piece) }); }
     catch { throw new PortalError(0, 'offline', ''); }
+    if (nobody(response)) throw new PortalError(0, 'offline', ''); // The server is being replaced: the same piece goes again.
     const body = await response.json().catch(() => null);
     if (!response.ok) throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? '');
     return body as { received: number };

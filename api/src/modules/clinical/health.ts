@@ -5,12 +5,13 @@ import { assertMedicationsAccepted, byHand } from '../meds/safety.js';
 import { keptItems, type RecItem } from './reconciliation-items.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import type { RecordRow } from '../../platform/types.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
-import { createRecord, getRecord, listRecords, onRecordEvent, openSql, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, onRecordEvent, openSql, recordHistory, updateRecord } from '../../platform/engine.js';
 import { closeTask, createTask, logEvent, settingsOf, signerOf, sysUpdate, todayOf, visibleTo } from './common.js';
 import { codeOn, codeProblem, ensureCodes, RELEASE, searchCodes } from './icd10.js';
 import { noMedications, noneReported, sectionsFor, vitalsView } from './health-record.js';
@@ -37,6 +38,23 @@ export async function searchIcd10(ctx: Ctx, q: string, limit = 25) {
 export async function checkIcd10(ctx: Ctx, code: string): Promise<{ code: string; known: boolean; billable: boolean; description: string | null; problem: string | null }> {
   const today = todayOf(ctx); const found = await codeOn(code, today);
   return { code: code.trim().toUpperCase(), known: Boolean(found), billable: found?.billable === true, description: found?.description ?? null, problem: await codeProblem(code, today) };
+}
+
+/** For the hold and each safety flag now on the member: the newest change that added it. */
+async function whoWarned(ctx: Ctx, member: RecordRow): Promise<Record<string, { by: string | null; on: string }>> {
+  const now = [...((member.safety_flags ?? []) as string[]), ...(member.safety_hold ? ['hold'] : [])]; const found: Record<string, { by: string | null; on: string }> = {};
+  if (!now.length) return found;
+  // A new record keeps the values themselves, a change keeps what stood before and after.
+  const side = (c: unknown, k: 'from' | 'to') => (c && typeof c === 'object' && !Array.isArray(c) && ('from' in c || 'to' in c) ? (c as { from?: unknown; to?: unknown })[k] : k === 'to' ? c : null);
+  for (const e of await recordHistory(ctx, 'member', member.id) as unknown as Array<{ at: string | Date; user_name: string | null; changes: Record<string, unknown> | null }>) {
+    for (const key of now) {
+      if (found[key]) continue;
+      const change = e.changes?.[key === 'hold' ? 'safety_hold' : 'safety_flags']; if (change === undefined) continue;
+      const has = (v: unknown) => (key === 'hold' ? v === true : Array.isArray(v) && v.includes(key));
+      if (has(side(change, 'to')) && !has(side(change, 'from'))) found[key] = { by: e.user_name, on: dayIn(ctx.agency.timezone, new Date(e.at)) };
+    }
+  }
+  return found;
 }
 
 // ----- Chart summary -----
@@ -71,6 +89,8 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
     consents: consents.map((c) => ({ id: c.id, number: c.number, type: c.type, signed_on: c.signed_on, expires_on: c.expires_on, status: consentStatus(c as unknown as ConsentFacts, today, settings.consentReminderDays) })),
     screenings: responses.filter((r) => r.status !== 'draft').map((r) => ({ id: r.id, number: r.number, form_key: r.form_key, form_name: r.form_name, administered_on: r.administered_on, total_score: r.total_score, score_band: r.score_band, outcome: r.outcome, practice_mode: r.practice_mode })),
     flags: [...flags.values()].sort((a, b) => worstFirst(WARNING_RANK, a.severity, b.severity)),
+    // Who put each safety warning there and on which day, read from the record's history.
+    warnings: await whoWarned(ctx, member),
     icd10: await icd10Status(ctx),
   };
 }

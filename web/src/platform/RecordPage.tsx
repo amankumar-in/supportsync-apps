@@ -1,4 +1,5 @@
 import { Stopped } from './Stopped';
+import { useMarkInError } from './EnteredInError';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Button, Select, Skeleton, Tabs } from 'antd';
@@ -103,6 +104,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const { data: record, isLoading, error, refetch } = useRecord(object, id); useSeen(object, record?.id);
   const sendFor = useSendForReview(object, record?.id); const sensitive = useSensitiveTags(object, record ? { id, memberId: record.member_id, tags: record.sensitive_tags } : null, !def?.addOnly);
   const remove = useDeleteRecord(object);
+  const goBack = useNavigate(); const inError = useMarkInError(object, id, () => goBack(def ? listPath(def) : '/'));
   // ?edit=1 opens the form straight away (workflow steps link here to record what the step needs).
   // The address decides: a link to ?edit=1 opens the form even when the page is already showing, and closing or saving
   // takes edit=1 out of the address, so a reload does not open it again.
@@ -177,6 +179,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
   return (
     <div className="ss-page ss-record">
+      {inError.dialog}
       <Head
         back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={person || record._name || 'Untitled'} photo={own?.photo} status={own?.status ?? <AfterOutage object={object} record={record} />}
         about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
@@ -190,7 +193,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
                 ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : []),
                 ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
                 ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
-                ...sensitive.items, ...sendFor.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
+                ...sensitive.items, ...sendFor.items, ...inError.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >

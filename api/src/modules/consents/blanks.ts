@@ -55,7 +55,7 @@ export async function knownBlanks(agency: Pick<AgencyRow, 'id' | 'settings'>): P
   return out;
 }
 
-const plainWords = (blank: string) => { const w = blank.slice(1, -1).toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
+const plainWords = (blank: string) => { const w = blank.slice(1, -1).toLowerCase().replace(/medi-cal/g, 'Medi-Cal'); return w.charAt(0).toUpperCase() + w.slice(1); };
 /** Each blank of a text as a question, in the order of the text. */
 export function blankQuestions(texts: Texts, language: Language, known: Record<string, Pair>): Blank[] {
   return blanksIn(texts).map((blank) => {

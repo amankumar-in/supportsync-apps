@@ -151,12 +151,12 @@ async function addListed(ctx: Ctx, r: RecordRow, v: { plan_name: string | null; 
   const n = r.new_coverage as NewCoverage; const [has] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and (end_date is null or end_date >= $4::date) limit 1`, [ctx.agency.id, r.member_id, r.payer_id, v.from]);
   if (has) throw badRequest('This member already has coverage with this plan from that day. Resolve the item without a change.');
   const payer = await getRecord(ctx, 'payer', String(r.payer_id), { audit: false });
-  return createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: r.payer_id, plan_name: v.plan_name || payer.name, member_number_text: v.member_number, effective_date: v.from, rank: 1, status: 'active', ...(v.medicare === null ? {} : { medicare_dual: v.medicare }), notes: `Listed in plan file ${n.file}, row ${n.row}, and confirmed by ${ctx.user.name}. ${n.from_why} Not verified until an eligibility check confirms it.` }, { reason: `Confirmed from plan file ${n.file}, row ${n.row}` });
+  return createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: r.payer_id, plan_name: v.plan_name || payer.name, member_number_text: v.member_number, effective_date: v.from, rank: 1, status: 'active', ...(v.medicare === null ? {} : { medicare_dual: v.medicare }), notes: `Listed in plan file ${n.file}, row ${n.row}, and confirmed by ${ctx.user.name}. ${n.from_why} Not verified until an eligibility check confirms it.` }, { decided: true, reason: `Confirmed from plan file ${n.file}, row ${n.row}` });
 }
 async function endCoverage(ctx: Ctx, r: RecordRow, on: string): Promise<void> {
   if (!r.coverage_id) throw badRequest('No coverage record is linked to this change.');
   const c = await getRecord(ctx, 'coverage', String(r.coverage_id)); if (day(c.effective_date) && on < day(c.effective_date)!) throw badRequest('End date: enter a day on or after the coverage began.');
-  await updateRecord(ctx, 'coverage', c.id, { end_date: on, end_reason: c.end_reason ?? `Confirmed from coverage change ${String(r.number)}`, ...(on < agencyToday(ctx) ? { status: 'inactive' } : {}) }, { reason: `Coverage change ${String(r.number)}` });
+  await updateRecord(ctx, 'coverage', c.id, { end_date: on, end_reason: c.end_reason ?? `Confirmed from coverage change ${String(r.number)}`, ...(on < agencyToday(ctx) ? { status: 'inactive' } : {}) }, { decided: true, reason: `Coverage change ${String(r.number)}` });
   await markAuthorizations(ctx, String(r.member_id), String(r.payer_id), on);
 }
 
@@ -179,7 +179,7 @@ export const changeSteps: Step<S>[] = [
     run: async (ctx, r, v) => {
       const payer = await getRecord(ctx, 'payer', String(v.payer_id), { audit: false }); if (v.payer_id === r.payer_id) throw badRequest('New plan: choose a plan other than the current one.'); const from = String(v.from);
       const old = await getRecord(ctx, 'coverage', String(r.coverage_id)); await endCoverage(ctx, r, addDays(from, -1));
-      const made = await createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: payer.id, plan_name: payer.name, member_number_text: v.member_number, effective_date: from, rank: old.rank ?? 1, aid_code: old.aid_code ?? null, county: old.county ?? null, status: 'active', notes: `From coverage change ${String(r.number)}. Not verified until an eligibility check confirms it.` });
+      const made = await createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: payer.id, plan_name: payer.name, member_number_text: v.member_number, effective_date: from, rank: old.rank ?? 1, aid_code: old.aid_code ?? null, county: old.county ?? null, status: 'active', notes: `From coverage change ${String(r.number)}. Not verified until an eligibility check confirms it.` }, { decided: true });
       const [episode] = r.episode_id ? [await getRecord(ctx, 'episode', String(r.episode_id), { system: true, audit: false })] : [];
       if (episode && v.move_case === true) await updateRecord(ctx, 'episode', episode.id, { payer_id: payer.id }, { reason: `Coverage change ${String(r.number)}` });
       await sysCreate(ctx, 'transition_event', { member_id: r.member_id, episode_id: episode?.id ?? null, type: 'plan_change', admit_date: from <= agencyToday(ctx) ? from : agencyToday(ctx), source: 'plan', source_detail: `Coverage change ${String(r.number)}`.slice(0, 200), owner_user_id: r.owner_user_id ?? null });
@@ -195,8 +195,8 @@ export const changeSteps: Step<S>[] = [
   { key: 'other', label: 'Add the other coverage', primary: (r) => kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started'].includes(k)), open: (r, ctx) => isOpen(r) && edits(ctx) && ctx.can('coverage.create') && kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started', 'medicare_advantage', 'dsnp'].includes(k)),
     asks: (r) => [ref('payer_id', 'Payer', 'payer', { required: true, help: r.new_plan_name ? `The payer names ${String(r.new_plan_name)}.` : undefined }), text('member_number', 'Member ID', { required: true, maxLength: 80 }), date('from', 'Effective date'), { ...num('rank', 'Payer order', { required: true, min: 1 }), initial: 1 }, { ...area('note', 'Note'), rows: 3 }],
     run: async (ctx, r, v) => {
-      const payer = await getRecord(ctx, 'payer', String(v.payer_id), { audit: false }); const made = await createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: payer.id, plan_name: payer.name, member_number_text: v.member_number, effective_date: v.from ?? null, rank: v.rank, status: 'active' });
-      if (r.coverage_id) { const c = await getRecord(ctx, 'coverage', String(r.coverage_id), { audit: false }); await updateRecord(ctx, 'coverage', c.id, { other_health_coverage: true, ...(Number(c.rank ?? 1) <= Number(v.rank) ? { rank: Math.min(5, Number(v.rank) + 1) } : {}) }, { reason: `Coverage change ${String(r.number)}` }); }
+      const payer = await getRecord(ctx, 'payer', String(v.payer_id), { audit: false }); const made = await createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: payer.id, plan_name: payer.name, member_number_text: v.member_number, effective_date: v.from ?? null, rank: v.rank, status: 'active' }, { decided: true });
+      if (r.coverage_id) { const c = await getRecord(ctx, 'coverage', String(r.coverage_id), { audit: false }); await updateRecord(ctx, 'coverage', c.id, { other_health_coverage: true, ...(Number(c.rank ?? 1) <= Number(v.rank) ? { rank: Math.min(5, Number(v.rank) + 1) } : {}) }, { decided: true, reason: `Coverage change ${String(r.number)}` }); }
       return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? `Added ${String(payer.name)}`, { new_coverage_id: made.id });
     } },
   { key: 'recheck', label: 'Check again', open: (r, ctx) => isOpen(r) && ctx.can('eligibility.run'), asks: (_r, ctx) => [{ ...date('on', 'Date of service', { required: true }), initial: agencyToday(ctx) }],

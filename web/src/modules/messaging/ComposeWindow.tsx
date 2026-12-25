@@ -3,14 +3,14 @@
 // be used), write or insert a template, attach files and send. The conversation is created when the message goes;
 // a message the rules refuse leaves no empty conversation behind. Rules run again on the server when sending.
 import { Link } from 'react-router';
-import { CloseOutlined, CompressOutlined, ExpandOutlined, MinusOutlined, SendOutlined, SettingOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
+import { CloseOutlined, CompressOutlined, ExpandOutlined, MinusOutlined, SendOutlined, SettingOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Dropdown, Input, Radio, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import type { JSONContent } from '@tiptap/core';
 import { api } from '../../lib/api';
 import { PicklistInput } from '../../platform/FieldInput';
-import { channelIcon, OBJECT_WORD, PersonPicker, type PersonChoice } from './Bits';
+import { channelIcon, ClosedWays, OBJECT_WORD, PersonPicker, type PersonChoice } from './Bits';
 import { Icon } from '../../ui/Icon';
 import { type Bootstrap, type Channel, type ChannelOption, type Copy, errorText, firstReason, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount } from './data';
 import { SnoozeDialog } from './Dialogs';
@@ -154,11 +154,11 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           {options.some((o) => o.available) && options.some((o) => !o.available) && (
             <div>
               <Button type="link" size="small" icon={<Icon name="info" />} aria-expanded={showWhy} onClick={() => setShowWhy((v) => !v)}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>
-              {showWhy && <ul className="msg-channel-why">{options.filter((o) => !o.available).map((o) => <li key={o.channel}><strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}</ul>}
+              {showWhy && <ClosedWays options={options} />}
             </div>
           )}
           {options.length > 0 && !options.some((o) => o.available) && (
-            <p className="msg-channel-why"><StopOutlined /> {firstReason(options.find((o) => !o.available)?.reasons)}</p>
+            <ClosedWays options={options} />
           )}
           {outside && !template && option?.ownWords && !secure && recipient && (
             <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {recipient.object === 'member' && <Link to={`/o/member/${recipient.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>

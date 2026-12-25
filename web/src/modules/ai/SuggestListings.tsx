@@ -2,7 +2,7 @@
 import { App, Button, Popover } from 'antd';
 import { useState } from 'react';
 import { act } from '../cards/data';
-import { Spark } from '../assistant/Panel';
+import { AiButton } from './AiButton';
 import { useAiButtons } from './WriteWithAi';
 
 export interface Suggested { resource_id: string; name: string; organization_id: string | null; organization: string | null; miles: number | null; accepting: string; to_verify: boolean; why: string; quote: string }
@@ -12,7 +12,7 @@ export function SuggestListings({ memberId, service, words, onPick }: { memberId
   return (
     <Popover open={rows !== null} onOpenChange={(o) => { if (!o) setRows(null); }} trigger="click" placement="bottomRight" classNames={{ root: 'ai-steps' }} title="Suggested organizations"
       content={rows && <ul>{rows.map((l) => <li key={l.resource_id}><div><p><b>{l.name}</b>{l.miles !== null && ` · ${l.miles} mi`}</p><p>{l.why}</p><span className="ai-note">From the listing: “{l.quote}”{l.to_verify && ' · Needs re-verification'}</span></div><Button size="small" onClick={() => { onPick(l); setRows(null); }}>Choose</Button></li>)}</ul>}>
-      <Button size="small" icon={<Spark />} loading={busy} onClick={(e) => { e.stopPropagation(); void run(); }}>Suggest organizations</Button>
+      <AiButton size="small" loading={busy} onClick={(e) => { e.stopPropagation(); void run(); }}>Suggest organizations</AiButton>
     </Popover>
   );
 }

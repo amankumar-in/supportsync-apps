@@ -180,7 +180,9 @@ export function buildAreas(objects: ObjectDef[], can: (permission: string) => bo
   // Without messaging in the package there is no Inbox: notifications stay under the bell.
   return (company ? SALES_AREAS : AREAS).filter((area) => area.key !== 'inbox' || can('module.messaging')).map((area) => {
     const pages = area.pages.map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);
-    return { key: area.key, label: w(area.label), icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
+    // Whoever opens no members (the administrator of a real agency) is offered no “Members”: what stays of the area is named after what it opens (R-057).
+    const label = area.key === 'members' && !can('member.view') ? (pages.find((p) => p.path === '/compliance')?.label ?? pages[0]?.label ?? area.label) : area.label;
+    return { key: area.key, label: w(label), icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
   }).filter((a) => a.pages.length > 0);
 }
 

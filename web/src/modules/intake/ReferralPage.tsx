@@ -2,6 +2,7 @@
 // in the research's sections, each DHCS referral element marked when missing; beside it, what the referral came
 // with (the plan's file row, as sent), the member it belongs to, values that disagree side by side, and possible
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
+import { awayItem, useAiAway } from '../ai/AiButton';
 import { useAiButtons, WriteWithAi } from '../ai/WriteWithAi';
 import { ReadText } from './ReadText';
 import { RecordBack } from '../../platform/RecordBack';
@@ -54,7 +55,7 @@ interface Detail {
 
 // The research's sections for the referral form (CM-S04).
 const SECTIONS: Array<{ key: string; label: string; fields: string[] }> = [
-  { key: 'member', label: 'Member information', fields: ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'guardian_consent'] },
+  { key: 'member', label: 'Member information', fields: ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_county', 'person_language', 'guardian_consent'] },
   { key: 'source', label: 'Referral source', fields: ['origin', 'arrived_by', 'referral_date', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'program_id', 'service_key', 'payer_id', 'urgency', 'referral_type', 'referrer_kind', 'referrer_contracted', 'needs_authorization', 'plan_reference'] },
   { key: 'eligibility', label: 'Eligibility', fields: ['populations', 'member_aware', 'member_agrees', 'member_agreed_on', 'preferred_provider', 'referrer_recommends_self', 'reason', 'needs'] },
   { key: 'other', label: 'Other programs', fields: ['other_programs'] },
@@ -77,7 +78,7 @@ export function ReferralPage() {
   const def = object('referral');
   const q = useQuery({ queryKey: ['intake', 'referral', id], queryFn: () => api<Detail>(`/api/intake/referrals/${id}`) });
   const [form] = Form.useForm(); const programs = useProgramNames(); const chosen = Form.useWatch('program_id', form) as string | undefined; const services = programs.data?.programs.find((p) => p.id === (chosen ?? q.data?.referral.program_id))?.services ?? [];
-  const [dirty, setDirty] = useState(false); const aiOn = useAiButtons(); const [reading, setReading] = useState(false);
+  const [dirty, setDirty] = useState(false); const aiOn = useAiButtons(); const aiAway = useAiAway(); const [reading, setReading] = useState(false);
   const [params, setParams] = useSearchParams();
   const step = params.has('step') ? Math.min(STEPS.length - 1, Math.max(0, Number(params.get('step')) || 0)) : null;
   const goStep = (n: number | null) => setParams(n === null ? {} : { step: String(n) }, { replace: true });
@@ -135,7 +136,7 @@ export function ReferralPage() {
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
     { key: 'guided', label: step === null ? 'Guided intake' : 'Show the whole referral', onClick: () => goStep(step === null ? firstOpen() : null) },
-    aiOn && !r.sensitive_tags && { key: 'read', label: 'Fill from referral text', onClick: () => setReading(true) },
+    aiOn && !r.sensitive_tags && awayItem(aiAway, { key: 'read', label: 'Fill from referral text', onClick: () => setReading(true) }),
     { key: 'status', label: 'Change status', onClick: () => setDialog('status') },
     r.status !== 'waitlisted' && { key: 'waitlist', label: 'Put on the waitlist', onClick: () => setDialog('waitlist') },
     r.status === 'waitlisted' && { key: 'unlist', label: 'Remove from waitlist', onClick: () => setDialog('unlist') },

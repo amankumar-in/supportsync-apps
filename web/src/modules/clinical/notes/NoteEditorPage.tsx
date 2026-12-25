@@ -96,7 +96,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   useEffect(() => { if (!wanted || !edit || !core) return undefined; const t = window.setTimeout(() => { params.delete('field'); setParams(params, { replace: true }); if (FACT[wanted]) press(FACT[wanted]); else if (BILLED.includes(wanted)) setOpen('billing'); else toPart(core, partKey(id, wanted)); }, 400); return () => window.clearTimeout(t); }, [wanted, edit, core, id]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each link
 
   // The page is drawn again when its sections change, not with every letter.
-  const comments = view.words.comments; const looks = { edit, template, evaluation, plan, comments: new Set(comments.map((c) => c.id)) };
+  const comments = view.words.comments; const looks = { edit, template, evaluation, plan, comments: new Set(comments.map((c) => c.id)), removed: Boolean(view.removed?.length) };
   const page = noteDoc(note, view.words, looks, edit ? work.typedDoc : () => undefined); const shape = JSON.stringify([(page.content ?? []).map((n) => n.attrs), edit ? work.composed : page]); const value = useMemo(() => page, [shape]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const openSign = useCallback(() => { setAsked(true); if (problems.length) { window.setTimeout(() => (see(document.querySelector('.pl-next')) as HTMLElement | null)?.focus({ preventScroll: true }), 0); return; } void save().then((ok) => { if (ok) setOpen('sign'); else void message.error('The note isn’t saved yet. See the notice at the top of the page.'); }); }, [problems, save, message]);

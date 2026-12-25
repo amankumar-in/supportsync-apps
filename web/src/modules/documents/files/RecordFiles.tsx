@@ -14,6 +14,7 @@ import { act } from '../api';
 import { AskMember } from './AskMember';
 import { Browser } from './Browser';
 import { documentsKey, useChecklist } from './data';
+import { RemovedFiles } from './Misfiled';
 import { UploadProvider } from './uploads';
 
 const CHARTED = ['member', 'organization', 'staff_profile', 'claim'];
@@ -69,6 +70,7 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
         </div>
       )}
       <Browser key={folder ?? 'all'} scope={{ view: 'all', record }} target={{ record, category: open?.categories[0] || category, label: open?.name ?? label }} categories={open?.categories.filter(Boolean)} compact emptyText={emptyText} toolbarExtra={mayAsk ? <Button onClick={() => setAsking('')}>Request a document</Button> : undefined} />
+      <RemovedFiles object={object} id={id} />
       {asking !== null && <AskMember member={id} wanted={asking || undefined} onClose={() => setAsking(null)} />}
     </UploadProvider>
   );
