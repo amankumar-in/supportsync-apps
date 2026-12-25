@@ -605,7 +605,7 @@ export function transitionFollowUp(event: { discharge_date?: string | null; foll
 
 /** DHCS care plan domains (scope CM-070): each has an entry or a recorded "no need identified". */
 /** Areas that the state's list holds under another name: a goal about daily living is one for long-term services and supports. */
-const HELD_BY: Record<string, string> = { functional: 'ltss', cognitive: 'dementia', income_benefits: 'community_social' };
+const HELD_BY: Record<string, string> = { functional: 'ltss', cognitive: 'dementia', income_benefits: 'community_social', food: 'community_social', transportation: 'community_social', legal: 'community_social', social_supports: 'community_social', caregiver: 'community_social', medications: 'physical_developmental', safety: 'mental_health' };
 export const planArea = (domain: unknown): string => HELD_BY[String(domain)] ?? String(domain);
 export const carePlanDomains = [
   ['physical_developmental', 'Physical and developmental health'], ['mental_health', 'Mental health'], ['dementia', 'Dementia'],

@@ -115,14 +115,12 @@ defineAction({
 
 // ---------- An area without a need ----------
 
-/** Needs that people meet in the community stand beside the state's area that holds them. */
-const HELD_BY: Record<string, string> = { food: 'community_social', transportation: 'community_social', legal: 'community_social', social_supports: 'community_social', caregiver: 'community_social', medications: 'physical_developmental', safety: 'mental_health' };
 export interface AgainstNoNeed { domain: string; label: string; /** What shows a need. A quote is left out for whoever may not read it. */ findings: Array<{ label: string; quote: string | null; path: string | null }>; /** The assessment says that there is no need, and nothing on file says otherwise. */ ruled_out: boolean }
 /** For each of the state's areas: what on file shows a need there. A need that has a goal of its own on the plan is not held against its area. */
 export async function againstNoNeed(ctx: Ctx, episodeId: string, goalDomains: string[] = []): Promise<AgainstNoNeed[]> {
   const episode = await getRecord(ctx, 'episode', episodeId, { system: true }); const found = await foundFor(ctx, episode); const none = new Set(found.no_need.map((n) => n.domain)); const have = new Set(goalDomains);
   return carePlanDomains.map(([domain, label]) => {
-    const findings = found.goals.filter((g) => !have.has(g.domain) && (HELD_BY[g.domain] ?? planArea(g.domain)) === domain).flatMap((g) => g.sources.map((x) => ({ label: x.label, quote: x.quote ?? null, path: x.path ?? null }))); return { domain, label, findings, ruled_out: none.has(domain) && !findings.length };
+    const findings = found.goals.filter((g) => !have.has(g.domain) && planArea(g.domain) === domain).flatMap((g) => g.sources.map((x) => ({ label: x.label, quote: x.quote ?? null, path: x.path ?? null }))); return { domain, label, findings, ruled_out: none.has(domain) && !findings.length };
   });
 }
 const goalDomainsOf = async (planId: string) => (await query<{ domain: string }>(`select distinct domain from o_care_plan_goal where care_plan_id = $1 and deleted_at is null`, [planId])).map((g) => g.domain);
