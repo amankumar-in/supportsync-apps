@@ -12,6 +12,7 @@ import { audit } from '../../platform/audit.js';
 import { verifyAuditChain } from '../../platform/audit-chain.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
 import { getRecord } from '../../platform/engine.js';
+import { readableTitles, titlesHiddenSql } from '../../platform/change-gate.js';
 import { changeLines } from '../../platform/readable.js';
 import { getObject } from '../../platform/registry.js';
 import { settingsFor } from '../compliance/settings.js';
@@ -47,7 +48,7 @@ function whereOf(ctx: Ctx, f: z.infer<typeof Filter>): { where: string; params: 
   if (f.memberId) add(`(member_id = ?::uuid or (object = 'member' and record_id = ?::text))`, f.memberId);
   if (f.outcome === 'refused') where.push(`outcome = 'refused'`); if (f.outcome === 'allowed') where.push(`outcome is distinct from 'refused'`);
   if (f.from) add('at >= ?::timestamptz', f.from); if (f.to) add('at <= ?::timestamptz', f.to);
-  if (f.q) add(`(coalesce(summary,'') || ' ' || coalesce(record_label,'') || ' ' || coalesce(user_name,'')) ilike ?`, `%${f.q}%`);
+  const closed = f.q ? titlesHiddenSql(ctx, 'object', 'record_id') : null; if (f.q) add(`(${closed ? `case when ${closed} then '' else coalesce(summary,'') || ' ' || coalesce(record_label,'') end` : `coalesce(summary,'') || ' ' || coalesce(record_label,'')`} || ' ' || coalesce(user_name,'')) ilike ?`, `%${f.q}%`);
   return { where: where.join(' and '), params };
 }
 interface Entry { id: number; at: Date; user_id: string | null; user_name: string | null; role_name: string | null; action: string; object: string | null; record_id: string | null; record_label: string | null; summary: string | null; changes: Record<string, unknown> | null; reason: string | null; ip: string | null; outcome: string | null; session_id: string | null; device_id: string | null; device_at: Date | null; grant_id: string | null }
@@ -66,12 +67,12 @@ export async function auditLogRoutes(app: FastifyInstance): Promise<void> {
       query<{ at: Date; intact: boolean }>(`select at, intact from audit_check where agency_id = $1 order by at desc limit 1`, [ctx.agency.id]),
     ]);
     const lines = await changeLines(ctx, found.map((e) => ({ object: e.object, record_id: e.record_id, changes: e.changes })));
-    return { entries: found.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })), total: count[0]?.count ?? 0, page, pageSize, check: check[0] ?? null };
+    return { entries: (await readableTitles(ctx, found)).map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })), total: count[0]?.count ?? 0, page, pageSize, check: check[0] ?? null };
   });
 
   app.post('/api/audit/export', async (request, reply) => {
     const ctx = await requireMember(request); await assertAuditOpen(ctx); assertCan(ctx, 'data.export'); const f = Filter.parse(request.body ?? {}); const { where, params } = whereOf(ctx, f);
-    const rows = await query<Entry>(`select ${COLUMNS} from audit_log where ${where} order by at desc, id desc limit ${MOST + 1}`, params);
+    const rows = await readableTitles(ctx, await query<Entry>(`select ${COLUMNS} from audit_log where ${where} order by at desc, id desc limit ${MOST + 1}`, params));
     if (rows.length > MOST) throw new HttpError(400, 'too_many', `This is more than ${MOST.toLocaleString('en-US')} entries. Choose a shorter period.`);
     const when = new Intl.DateTimeFormat('en-US', { timeZone: ctx.agency.timezone, dateStyle: 'short', timeStyle: 'medium' }); const label = (k: string | null) => (k ? getObject(k)?.label ?? '' : '');
     const csv = toCsv([['Date and time', 'User', 'Role', 'Action', 'Outcome', 'Record type', 'Record', 'Details', 'Reason', 'IP address', 'Sign-in', 'Device', 'Device clock', 'Emergency access', 'Entry'],
@@ -101,6 +102,6 @@ defineAction({
       query<Entry>(`select ${COLUMNS} from audit_log where ${where} order by at desc, id desc limit 50 offset ${(i.page - 1) * 50}`, params), query<{ n: number }>(`select count(*)::int as n from audit_log where ${where}`, params),
       query<{ n: number }>(`select count(distinct user_id)::int as n from audit_log where ${where} and outcome is distinct from 'refused'`, params)]);
     // A reason typed when tagged records were opened stands on an entry of its own.
-    return { total: n!.n, people: people!.n, staff, openings: rows.map((r) => ({ id: r.id, at: r.at, user_name: r.user_name ?? 'System', role: r.role_name, what: r.object === i.object ? def.label : (r.object ? getObject(r.object)?.label ?? null : null), record: r.record_label, action: r.action, refused: r.outcome === 'refused', emergency: Boolean(r.grant_id), reason: r.reason })) };
+    return { total: n!.n, people: people!.n, staff, openings: (await readableTitles(ctx, rows)).map((r) => ({ id: r.id, at: r.at, user_name: r.user_name ?? 'System', role: r.role_name, what: r.object === i.object ? def.label : (r.object ? getObject(r.object)?.label ?? null : null), record: r.record_label, action: r.action, refused: r.outcome === 'refused', emergency: Boolean(r.grant_id), reason: r.reason })) };
   },
 });

@@ -23,6 +23,25 @@ type Rule = (ctx: Ctx, entries: Array<GateEntry & { changes: Changes }>) => Prom
 const rules = new Map<string, Rule[]>();
 /** Belongs beside every `registerPresenter` that hides a value. */
 export const registerChangeRule = (object: string, rule: Rule): void => { rules.set(object, [...(rules.get(object) ?? []), rule]); };
+/** The name that an entry of the audit trail kept is the name of that day. Where a record now hides its name from this person, the entry is shown with what stands in its place: the entry itself is never changed. */
+type Titles = (ctx: Ctx, ids: string[]) => Promise<Map<string, string>>;
+const titles = new Map<string, { of: Titles; sql: (ctx: Ctx, id: string) => string | null }>();
+/** Belongs beside every `registerPresenter` that hides the name of a record. `sql` says for which IDs, for a list that filters and searches by the kept name. */
+export const registerTitles = (object: string, of: Titles, sql: (ctx: Ctx, id: string) => string | null): void => { titles.set(object, { of, sql }); };
+/** Entries with the kept name of a record, its summary and the reason typed, as this person may read them. */
+export async function readableTitles<T extends object>(ctx: Ctx, lines: T[]): Promise<T[]> {
+  const at = (line: T) => line as { object?: unknown; record_id?: unknown; record_label?: unknown; summary?: unknown; reason?: unknown };
+  const stands = new Map<string, Map<string, string>>();
+  for (const [object, rule] of titles) { const ids = [...new Set(lines.filter((l) => at(l).object === object && at(l).record_id).map((l) => String(at(l).record_id)))]; if (ids.length) stands.set(object, await rule.of(ctx, ids)); }
+  return lines.map((line) => {
+    const e = at(line); const name = stands.get(String(e.object))?.get(String(e.record_id)); if (name === undefined) return line;
+    return { ...line, ...('record_label' in e ? { record_label: name } : {}), ...('summary' in e ? { summary: null } : {}), ...('reason' in e ? { reason: null } : {}) };
+  });
+}
+/** In SQL, for a filter, a search or a report on the audit trail: whether the words kept with this entry are hidden from this person. Null where nothing is. */
+export function titlesHiddenSql(ctx: Ctx, object: string, id: string): string | null {
+  const parts = [...titles].flatMap(([key, rule]) => { const sql = rule.sql(ctx, id); return sql ? [`(${object} = '${key}' and ${sql})`] : []; }); return parts.length ? `(${parts.join(' or ')})` : null;
+}
 /** Everything that any rule of this kind of record hides, per entry. */
 const hiddenBy = async (object: string, ...[ctx, list]: Parameters<Rule>): Promise<Array<string[]> | undefined> => {
   const all = await Promise.all((rules.get(object) ?? []).map((rule) => rule(ctx, list))); return all.length ? list.map((_, i) => all.flatMap((r) => r[i] ?? [])) : undefined;

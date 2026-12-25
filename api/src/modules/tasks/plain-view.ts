@@ -3,7 +3,7 @@
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { alarmSql, CALL_CARE_TEAM, CRISIS, isAlarm, readsAlarms } from '../../platform/alarm.js';
-import { registerChangeRule } from '../../platform/change-gate.js';
+import { registerChangeRule, registerTitles } from '../../platform/change-gate.js';
 import { registerPresenter, registerWordCover } from '../../platform/engine.js';
 
 /** Where the words of a task are about money, dates or calling, or were typed by a person. Every other source writes what the care is. */
@@ -40,6 +40,13 @@ export async function hiddenTasks(ctx: Ctx, ids: string[]): Promise<Map<string, 
   const rows = await query<{ id: string; member_id: string | null; assignee_id: string | null; created_by: string | null; source: string | null; source_key: string | null }>(`select id, member_id, assignee_id, created_by, source, source_key from o_task where agency_id = $1 and id::text = any($2::text[])`, [ctx.agency.id, ids]);
   return new Map(rows.flatMap((r) => { const instead = stands(ctx, r); return instead ? [[r.id, instead.subject ?? NEUTRAL] as const] : []; }));
 }
+/** The same in SQL, for the ID kept in an entry of the audit trail. */
+const hiddenSql = (ctx: Ctx, id: string): string | null => {
+  const me = /^[\w-]+$/.test(ctx.user.id) ? ctx.user.id : '';
+  const parts = [readsAlarms(ctx) ? null : alarmSql('wt'), ctx.can('note.view') ? null : `(wt.member_id is not null and wt.assignee_id is distinct from '${me}' and wt.created_by is distinct from '${me}' and coalesce(wt.source, '') not in (${[...PLAIN_SOURCES].map((s) => `'${s}'`).join(', ')}))`].filter(Boolean);
+  return parts.length ? `exists (select 1 from o_task wt where wt.id::text = ${id}::text and (${parts.join(' or ')}))` : null;
+};
+registerTitles('task', hiddenTasks, hiddenSql);
 /** A search matches the words of a task, so those a person may not read are not found by it either. */
 export async function wordsFindable(ctx: Ctx, ids: string[]): Promise<Set<string>> {
   const hidden = await hiddenTasks(ctx, ids); return new Set(ids.filter((id) => !hidden.has(id)));

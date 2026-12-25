@@ -16,7 +16,7 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
   const client = useQueryClient();
   const [form] = Form.useForm();
   const [busy, setBusy] = useState(false);
-  const [same, setSame] = useState<Candidate[] | null>(null); const [hidden, setHidden] = useState(0);
+  const [same, setSame] = useState<Candidate[] | null>(null); const [ask, setAsk] = useState(false);
   const words = /\d/.test(typed) ? [] : typed.trim().split(/\s+/).filter(Boolean);
   const save = async (checked: boolean) => {
     const v = await form.validateFields().catch(() => null);
@@ -25,8 +25,8 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
     setBusy(true);
     try {
       if (!checked) {
-        const { candidates, hidden } = await api<{ candidates: Candidate[]; hidden: number }>('/api/duplicates/check', { json: { object: 'member', values } });
-        if (candidates.length || hidden) { setSame(candidates); setHidden(hidden); return; }
+        const { candidates, askSupervisor } = await api<{ candidates: Candidate[]; askSupervisor?: boolean }>('/api/duplicates/check', { json: { object: 'member', values } });
+        if (candidates.length || askSupervisor) { setSame(candidates); setAsk(Boolean(askSupervisor)); return; }
       }
       const record = await api<{ id: string }>('/api/o/member', { json: values });
       void client.invalidateQueries({ queryKey: ['cal', 'lookup'] });
@@ -39,7 +39,7 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
       {same && (
         <>
           <Typography.Paragraph strong>Possible duplicates</Typography.Paragraph>
-          {hidden > 0 && <Typography.Paragraph>{hidden === 1 ? '1 match' : `${hidden} matches`} you can’t access. Ask your supervisor to check before adding this member.</Typography.Paragraph>}
+          {ask && <Typography.Paragraph>Ask your supervisor to check before adding this member.</Typography.Paragraph>}
           {same.length > 0 && <List dataSource={same} renderItem={(c) => <List.Item actions={[<Button key="u" type="primary" size="small" onClick={() => onReady(c.id, c.name)}>Use this member</Button>]}><List.Item.Meta title={c.name} description={c.reasons.join(' · ')} /></List.Item>} />}
         </>
       )}
