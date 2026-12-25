@@ -169,7 +169,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
     ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }, { key: 'record', icon: <FileTextOutlined />, label: 'All fields and files' }] : []),
     ...sensitive.items.map(({ key, label }) => ({ key, icon: <LockOutlined />, label })),
-    ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
+    ...(event.can_edit && isAppointment && event.member_id && !closed && event.status !== 'completed' ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
   ];
   const onMore = async (key: string) => {
     if (key === 'sensitive-tag') sensitive.items[0]?.onClick();

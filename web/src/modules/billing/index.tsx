@@ -1,7 +1,8 @@
 // Billing workbench: charges, claims, batches and payer files, remittances, denials and follow-up, reports and setup.
 import { later, lazy } from '../../lib/ahead';
 import { Navigate, useParams } from 'react-router';
-import { registerModule, registerRecordExtras, registerListAction } from '../registry';
+import { registerModule, registerRecordExtras, registerListAction, registerTabsLeftOut } from '../registry';
+import { useMeta } from '../../lib/meta';
 import '../../styles/billing.css';
 import { AuthRequestButton, AuthRequestHistory } from './AuthRequest';
 import { PriorClaimButton } from './PriorClaim';
@@ -14,7 +15,10 @@ const KnownPlans = later(() => import('./KnownPlans'), 'KnownPlans');
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
 
 registerListAction('payer', () => <KnownPlans />);
+function useNoBilling() { const { can } = useMeta(); return !can('service_line.view') && !can('claim.view') && !can('billing.post'); }
 registerRecordExtras('member', (record) => ({ tabs: [{ key: 'billing', label: 'Billing', children: <MemberBillingTab member={record} /> }] }));
+// A role that sees nothing of billing gets no Billing tab: a tab never leads to a closed page.
+registerTabsLeftOut('member', ['billing'], useNoBilling);
 registerRecordExtras('note', (record) => ({ banner: <NoteChargeBanner note={record} /> }));
 registerRecordExtras('authorization', (record) => ({ actions: <AuthRequestButton authorization={record} />, tabs: [{ key: 'billing-use', label: 'Requests to the plan', children: <AuthRequestHistory authorization={record} /> }] }));
 registerRecordExtras('legacy_claim', (record) => ({ actions: <PriorClaimButton claim={record} /> }));
