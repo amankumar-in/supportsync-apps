@@ -22,7 +22,7 @@ export function Glance({ title, count, action, all, rows, empty, loading, total,
       {loading ? <p className="ov-none">Loading</p> : rows.length === 0 ? <p className="ov-none">{empty}</p> : (
         <ul className="ov-rows">{rows.map((r) => <li key={r.key}><span className="ov-what">{r.to ? <Link to={r.to}>{r.what}</Link> : <span>{r.what}</span>}{r.who && <small>{r.who}</small>}</span>{r.end && <span className={`ov-date ${r.look ?? ''}`}>{r.end}</span>}</li>)}</ul>
       )}
-      {!loading && <Link className="rt-all" to={all}>{total && total > rows.length ? `All ${total} ${name}` : `Open ${name}`}</Link>}
+      {!loading && (total === undefined ? rows.length > 0 : total > 0) && <Link className="rt-all" to={all}>{total && total > rows.length ? `All ${total} ${name}` : `Open ${name}`}</Link>}
     </Panel>
   );
 }

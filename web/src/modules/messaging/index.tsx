@@ -7,7 +7,7 @@ const RecordMessages = lazy(() => import('./RecordMessages').then((m) => ({ defa
 
 // A "Messages" tab on the records conversations can be about.
 for (const object of ['member', 'member_contact', 'lead', 'contact', 'organization', 'referral', 'claim']) {
-  registerRecordExtras(object, (record, def) => ({ tabs: [{ key: 'messages', label: 'Messages', children: <Suspense fallback={<Skeleton active />}><RecordMessages record={record} def={def} /></Suspense> }] }));
+  registerRecordExtras(object, (record, def, can) => (can('conversation.view') ? { tabs: [{ key: 'messages', label: 'Messages', children: <Suspense fallback={<Skeleton active />}><RecordMessages record={record} def={def} /></Suspense> }] } : {}));
 }
 
 registerModule({

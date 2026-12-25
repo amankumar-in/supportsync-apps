@@ -7,7 +7,6 @@ import { agencyToday, formatClock, formatDate, formatDateTime, zoned } from '../
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
-import { Icon } from '../../../ui/Icon';
 import { MoreActions, Section } from '../../../ui/Page';
 import { useSize } from '../../../ui/size';
 import { TimeChart } from '../../../ui/TimeChart';
@@ -31,7 +30,7 @@ export function Vitals({ chart, onAdd, onEdit }: { chart: ChartView; onAdd: () =
   const points = (key: string) => v.recent.filter((r) => has(r[key])).map((r) => ({ on: zoned(r.taken_at).format('YYYY-MM-DD'), value: Number(r[key]) })).reverse();
   if (!v.recent.length) return <EmptyRow name="Vital signs" state="None recorded" items={can('vital_sign.create') ? [{ key: 'add', label: 'Add vital signs', onClick: onAdd }] : []} />;
   return (
-    <Section title="Vital signs" extra={<span className="hr-acts"><MoreActions items={v.recent.length ? [{ key: 'all', label: 'All readings', onClick: () => setAll(true) }] : []} />{can('vital_sign.create') && <Button type="text" icon={<Icon name="plus" />} onClick={onAdd}>Add vital signs</Button>}</span>}>
+    <Section title="Vital signs" extra={<span className="hr-acts"><MoreActions items={v.recent.length ? [{ key: 'all', label: 'All readings', onClick: () => setAll(true) }] : []} />{can('vital_sign.create') && <Button type="link" size="small" onClick={onAdd}>Add vital signs</Button>}</span>}>
       {!lines.length ? <p className="hr-none">No vital signs</p> : (
         <>
           <DataTable<Line> rowKey="key" dataSource={lines} pagination={false} opens={{ run: (l) => setChosen(l.key === chosen ? null : l.key) }} rowClassName={(l) => (l.key === chosen ? 'is-chosen' : '')} columns={[

@@ -1,7 +1,9 @@
 /* One tab of a record with several parts: the parts under each other, a hairline between (platform/TabParts.tsx). */
 .rt-parts { display: grid; grid-template-columns: minmax(0, 1fr); padding-top: var(--ss-8); }
 .rt-parts > * { padding-block: var(--ss-12); }
-.rt-parts > * + * { border-top: 1px solid var(--ss-line); }
+/* A part this person may not see leaves nothing behind, not even its line. */
+.rt-parts > :empty { display: none; }
+.rt-parts > :not(:empty) ~ :not(:empty) { border-top: 1px solid var(--ss-line); }
 .rt-parts > div > .pg-panel { border: 0; margin: 0; padding-block: 0; }
 .rt-full > h2, .rt-one > h2 { margin: 0 0 var(--ss-12); font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
 .rt-do { display: inline-flex; gap: var(--ss-8); }
