@@ -23,17 +23,26 @@ function RecordName({ object, id }: { object: string; id: string }) { return <>{
 
 export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : object === 'resource' ? `/directory/${id}` : object === 'resource_share' ? `/directory/shared/${id}` : `/o/${object}/${id}`);
 
-const STANDS = /status|stage|state$|outcome|decision|result/;
+export const STANDS = /status|stage|state$|outcome|decision|result/;
+/** A worked-out field whose words are the values of a list: each is shown as that value, with its mark. */
+const VALUES_OF: Record<string, string> = { case_stages: 'episode_stage' };
 
 /** Shows one field of a record the way a person would read it. `compact` is for table cells. */
-export function FieldValue({ field, record, compact }: { field: FieldDef; record: RecordRow; compact?: boolean }) {
-  const { option, personName, can } = useMeta();
+/** `plain`: how it stands is said in words only, because another column of the list carries the mark. */
+export function FieldValue({ field, record, compact, plain }: { field: FieldDef; record: RecordRow; compact?: boolean; plain?: boolean }) {
+  const { option, picklist, personName, can } = useMeta();
   const value = record[field.key];
   if (record._masked?.includes(field.key)) {
     if (field.apart) return <span className="ss-masked"><LockOutlined /> Confidential</span>;
     return <Tooltip title="Hidden for your role"><span className="ss-masked"><LockOutlined /> {String(value)}</span></Tooltip>;
   }
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return <span className="ss-empty">—</span>;
+
+  const values = VALUES_OF[field.key];
+  if (values && typeof value === 'string' && !plain) {
+    const options = picklist(values)?.options ?? [];
+    return <span className="ss-tags">{value.split(', ').map((word) => { const opt = options.find((o) => o.label === word || o.value === word.toLowerCase()); return <Tag key={word} color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? word}</Tag>; })}</span>;
+  }
 
   // A stored zone (America/Los_Angeles) reads by its name.
   if (/time_zone$/.test(field.key)) return <>{zoneName(String(value))}</>;
@@ -42,7 +51,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     case 'picklist': {
       const opt = option(field.picklist, value);
       // A tag marks how something stands. A plain fact (a county, a language, a normal priority) is words.
-      if (value === 'normal' || ((!opt?.color || opt.color === 'default') && !STANDS.test(field.key))) return <>{opt?.label ?? String(value)}</>;
+      if (plain || value === 'normal' || ((!opt?.color || opt.color === 'default') && !STANDS.test(field.key))) return <>{opt?.label ?? String(value)}</>;
       return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
     }
     case 'multipicklist':

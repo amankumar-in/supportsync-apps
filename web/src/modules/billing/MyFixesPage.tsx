@@ -2,14 +2,16 @@
 // contacts. Each fix leads to the field where it is made, so people who cannot see charges can still clear them; the charge is checked again by
 // itself. No rate or amount is shown here.
 import { useQuery } from '@tanstack/react-query';
-import { Select, Tabs } from 'antd';
+import { Select } from 'antd';
 import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Count, Head, Nothing, Page, Status, type Tone } from '../../ui/Page';
+import { Cut, ListHead, Named, ViewSwitch } from '../../ui/ListBar';
+import { findingTodo } from './todo';
+import { Nothing, Page, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { fixFor } from './fixes';
 import { AgeTag, LoadError } from './shared';
@@ -23,12 +25,11 @@ export function MyFixesPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const mine = can('note.view'); const tab = mine && params.get('tab') === 'services' ? 'services' : 'fixes';
   const q = useQuery({ queryKey: ['billing', 'fixes', 'mine'], queryFn: () => api<{ fixes: Fix[] }>('/api/billing/fixes/mine'), refetchInterval: 60_000 });
   return (
-    <Page className="ss-list">
-      <Head title="My billing fixes" />
-      {mine && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === 'fixes' ? {} : { tab: k })} items={[{ key: 'fixes', label: <>To fix{q.data?.fixes.length ? <Count n={q.data.fixes.length} /> : null}</> }, { key: 'services', label: 'My services' }]} />}
+    <Page className="ss-list ls-led">
+      <ListHead title="My billing fixes" view={mine ? <ViewSwitch value={tab} onChange={(k) => setParams(k === 'fixes' ? {} : { tab: k })} views={[{ key: 'fixes', name: 'To fix', count: q.data?.fixes.length }, { key: 'services', name: 'My services' }]} /> : <ViewSwitch value="fixes" views={[{ key: 'fixes', name: 'My billing fixes' }]} />} />
       {tab === 'services' ? <MyServices /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load billing fixes" /> : (
-        <DataTable<Fix> scroll={{ x: 'max-content' }} rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (f) => place(f)?.to ?? null }} cards={['To fix', 'Fix in', 'Waiting']} locale={{ emptyText: <Nothing title="Nothing to fix" /> }} columns={[
-          { title: 'Member', render: (_, f) => <b>{f.member_name ?? `Charge ${f.line_number}`}</b> }, { title: 'Service', render: (_, f) => formatDate(f.service_date) }, { title: 'To fix', dataIndex: 'message' }, { title: 'Fix in', render: (_, f) => { const p = place(f); return p ? `${p.label}${p.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; } }, { title: 'Waiting', render: (_, f) => <AgeTag since={f.since} /> },
+        <DataTable<Fix> scroll={{ x: 'max-content' }} rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (f) => place(f)?.to ?? null }} cards={['What to do', 'Waiting']} locale={{ emptyText: <Nothing title="Nothing to fix" /> }} columns={[
+          { title: 'Member', render: (_, f) => <Named name={f.member_name ?? `Charge ${f.line_number}`} number={formatDate(f.service_date)} /> }, { title: 'What to do', className: 'ls-wide', render: (_, f) => <Cut title={f.message}>{findingTodo(f)}</Cut> }, { title: 'Fix in', render: (_, f) => { const p = place(f); return p ? `${p.label}${p.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; } }, { title: 'Waiting', render: (_, f) => <AgeTag since={f.since} /> },
         ]} />
       )}
     </Page>

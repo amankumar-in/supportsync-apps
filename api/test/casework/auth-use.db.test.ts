@@ -55,6 +55,13 @@ describe.skipIf(!url)('authorization use', () => {
     const next = await service(p, '2026-12-18'); expect((await flags(p.member)).filter((f) => f.service_line_id === next.id)).toEqual([]); expect(await read('service_line', next.id)).toMatchObject({ authorization_id: a.id });
   });
 
+  it('links the chosen held charges to the authorization of each member that covers them, as far as its units go', async () => {
+    const one = await person(); const two = await person(); const l1 = await service(one, '2026-12-01'); const l2 = await service(two, '2026-12-02'); const l3 = await service(two, '2026-12-03');
+    const a1 = await authorization(one, { start_date: '2026-11-01', end_date: '2027-04-30', units_authorized: 10 }); const a2 = await authorization(two, { start_date: '2026-11-01', end_date: '2027-04-30', units_authorized: 1 });
+    expect(await act(cm, 'link_charge_authorizations', { charge_ids: [l1.id, l2.id, l3.id] })).toMatchObject({ linked: 2, left: 1, why: expect.stringContaining('no units left') });
+    expect([(await read('service_line', l1.id)).authorization_id, (await read('service_line', l2.id)).authorization_id, (await read('service_line', l3.id)).authorization_id]).toEqual([a1.id, a2.id, null]);
+  });
+
   it('shows overlaps, what is left, and warns once when the units run low', async () => {
     const p = await person(); const a = await authorization(p, { start_date: '2026-11-01', end_date: '2027-04-30', units_authorized: 5 }); const b = await authorization(p, { start_date: '2027-04-01', end_date: '2027-09-30', plan_reference: '7654321' }); for (const d of ['2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04']) await service(p, d);
     expect(await use.authUse(cm, a.id)).toMatchObject({ state: 'low_units', units: { approved: 5, used: 4, left: 1 }, days_left: 131 }); expect((await use.authUse(cm, b.id)) as any).toMatchObject({ overlaps: [{ id: a.id }], number_warning: expect.stringContaining('W and seven digits') });
