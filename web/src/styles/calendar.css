@@ -704,7 +704,8 @@
 .ds-who > b .calf-who { white-space: normal; }
 .ds-who > small { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ds-state .ant-tag { margin: 0; }
-.ds-do { display: flex; align-items: center; gap: var(--ss-8); margin: 0 0 var(--ss-12) calc(4.5rem + var(--ss-face) + var(--ss-8) + var(--ss-12)); }
+.ds-do > .ant-btn-text:last-child { margin-inline-start: auto; padding-inline: var(--ss-4); }
+.ds-do { display: flex; align-items: center; gap: var(--ss-4); margin: 0 0 var(--ss-12) calc(4.5rem + var(--ss-face) + var(--ss-8) + var(--ss-12)); }
 /* At 360 pixels the three buttons of an open row need the room under the face too. */
 @media (max-width: 380px) { .ds-do { margin-inline-start: calc(4.5rem + var(--ss-8)); } }
 .ds-do .calf-actions { display: flex; align-items: center; gap: var(--ss-4); }
@@ -715,6 +716,7 @@
 .ds-waits { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-4) var(--ss-12); margin: 0 0 var(--ss-8); font-size: var(--ss-text-small); }
 .ds-waits > b { color: var(--ss-ink); }
 .ds-waits { flex-direction: column; }
+.ds-waits > button { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .ds-waits .calf-time { display: inline; }
 .ds-waits .calf-time strong { font-weight: inherit; }
 .ds-waits .calf-time-len { display: none; }

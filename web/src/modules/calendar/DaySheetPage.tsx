@@ -15,7 +15,7 @@ import { CalHost, useCalHost } from './host';
 import { CalPage, DayPicker, StaffAvatar, StatusTag } from './shared';
 import { usePrintRecord } from './print';
 import { StatLine } from '../clinical/shared';
-import { addDays, isDay, longDate, today as todayIn, type Day } from './time';
+import { addDays, durationText, isDay, longDate, today as todayIn, type Day } from './time';
 import type { CalEvent, Holiday } from './types';
 import { DataTable, type RowOpens } from '../../platform/DataTable';
 import { NameSlot } from '../../ui/Frame';
@@ -186,11 +186,11 @@ function DaySheet() {
           </Popover>
         </div>
         {closed}
-        <p className="ds-said">{said.map(([key, label, f], i) => <span key={key}>{i > 0 && ', '}<button type="button" aria-pressed={f !== 'all' && filter === f} title={f === 'all' ? 'Show all' : 'Show only these'} onClick={() => setFilter(f === 'all' || filter === f ? 'all' : f)}>{counts[key]} {counts[key] === 1 ? label.replace(/s$/, '') : label}</button></span>)}{filter !== 'all' ? `. Showing: ${states.find(([value]) => value === filter)![1].toLowerCase()}` : ''}</p>
+        <p className="ds-said">{said.map(([key, label, f], i) => <span key={key}>{i > 0 && ', '}<button type="button" aria-pressed={f !== 'all' && filter === f} title={f === 'all' ? 'Show all' : 'Show only these'} onClick={() => setFilter(f === 'all' || filter === f ? 'all' : f)}>{counts[key]} {counts[key] === 1 ? label.replace(/s$/, '') : label}</button></span>)}</p>
         {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? <div className="ds-none"><p>{all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}</p><Button onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></div> : (
           <>
             {waitingRoom.length > 0 && date === today && (
-              <p className="ds-waits"><b>Waiting room</b>{waitingRoom.map((e) => <button key={e.instance_id} type="button" className={minutesSince(e.checked_in_at ?? e.start_at, now) > 15 ? 'is-long' : undefined} onClick={() => setOpenRow(e.instance_id)}><b>{e._labels?.member_id ?? e.title}</b><span>{waitText(minutesSince(e.checked_in_at ?? e.start_at, now))} · {e._labels?.staff_id ?? 'Staff'} · <EventTime event={e} tz={tz} format={format} /></span></button>)}</p>
+              <p className="ds-waits"><b>Waiting room</b>{waitingRoom.map((e) => <button key={e.instance_id} type="button" className={minutesSince(e.checked_in_at ?? e.start_at, now) > 15 ? 'is-long' : undefined} onClick={() => setOpenRow(e.instance_id)}><b>{e._labels?.member_id ?? e.title}</b><span>{minutesSince(e.checked_in_at ?? e.start_at, now) < 1 ? 'Just arrived' : durationText(minutesSince(e.checked_in_at ?? e.start_at, now))} · <EventTime event={e} tz={tz} format={format} start />{who !== 'me' && e._labels?.staff_id ? ` · ${e._labels.staff_id}` : ''}</span></button>)}</p>
             )}
             {(group === 'staff' && who !== 'me' ? byStaff : [['', shown] as [string, CalEvent[]]]).map(([staffId, list]) => (
               <section key={staffId || 'all'} aria-label={staffId ? staffById.get(staffId)?.name ?? 'Unassigned' : 'Appointments'}>
