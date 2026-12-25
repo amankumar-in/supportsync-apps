@@ -313,9 +313,14 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
 /** A sent file leaves "waiting for the acknowledgment" by its 999. Where none came and the payer has answered every claim in it, the answers say that the file arrived. */
 export async function closeAnsweredFiles(ctx: Ctx): Promise<number> {
+  // An answer counts only where it is on record for this sending: on the submission itself, or on the claim after this file went and with no later sending of that claim. A claim that was voided, replaced or taken back says nothing about the payer, so its file goes on waiting.
   const done = await query<{ id: string }>(`select b.id from o_billing_batch b where b.agency_id = $1 and b.deleted_at is null and b.status = 'transmitted'
       and exists (select 1 from o_claim_submission s where s.agency_id = b.agency_id and s.deleted_at is null and s.batch_id in (b.id::text, b.number))
-      and not exists (select 1 from o_claim_submission s join o_claim c on c.id = s.claim_id and c.agency_id = s.agency_id where s.agency_id = b.agency_id and s.deleted_at is null and s.batch_id in (b.id::text, b.number) and c.deleted_at is null and c.status = 'submitted')`, [ctx.agency.id]);
+      and not exists (select 1 from o_claim_submission s left join o_claim c on c.id = s.claim_id and c.agency_id = s.agency_id and c.deleted_at is null
+        where s.agency_id = b.agency_id and s.deleted_at is null and s.batch_id in (b.id::text, b.number)
+          and not (s.ack_277_at is not null or s.answered_on is not null
+            or (s.sent_at is not null and (coalesce(c.adjudicated_at >= s.sent_at, false) or coalesce(c.last_status_at >= s.sent_at, false))
+              and not exists (select 1 from o_claim_submission later where later.agency_id = s.agency_id and later.claim_id = s.claim_id and later.deleted_at is null and later.id <> s.id and later.sent_at > s.sent_at))))`, [ctx.agency.id]);
   for (const b of done) await update(ctx, 'billing_batch', b.id, { status: 'acknowledged', ack_999_result: 'No acknowledgment file (999) arrived. The payer answered every claim in this file.' }, 'Every claim in the file has the payer’s answer');
   return done.length;
 }

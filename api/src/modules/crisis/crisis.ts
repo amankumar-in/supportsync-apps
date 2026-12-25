@@ -120,6 +120,22 @@ async function raiseIt(agencyId: string, h: Heard & { text?: string | null }, ki
     const since = tasks[0]!.created_at; if (by !== 'unclear') await whenKept(() => tellHelp(ctx.agency, h, since).catch(logFailure('Safety check: help numbers to the member')));
   }
 }
+/** One safety task for a person about a member: what a form asks of somebody who already holds the open one (raised by what the member wrote, or by an answer on this form) joins it, with the way to the form. True when it stands on their safety task, open or closed, so nobody is asked twice and nobody loses the alarm. */
+export async function joinSafety(agencyId: string, memberId: string, userId: string, formId: string, line: Line): Promise<boolean> {
+  const ctx = await systemCtx(agencyId); const said = taskLines([line]); const to = `/forms/responses/${formId}`;
+  return openTags('messages', async () => {
+    const mine = await query<{ id: string; open: boolean }>(`select id, status in ${OPEN_TASK} as open from o_task where agency_id = $1 and source = $2 and (source_key like $3 or source_key like $5) and assignee_id = $4 and deleted_at is null order by created_at, id`, [agencyId, CRISIS, `crisis:member:${memberId}:%`, userId, `form_response:${formId}:%`]);
+    let stands = false;
+    for (const t of mine) {
+      // A task that was made with plain words keeps them as its first line.
+      const task = await getRecord(ctx, 'task', t.id, { audit: false }); const has = String(task.description_rich ?? '') || (task.description ? taskLines([String(task.description)]) : ''); const there = has.includes(to) && has.includes(said);
+      if (t.open && !there) await updateRecord(ctx, 'task', t.id, { description_rich: has + taskLines([line, has.includes(to) ? null : { open: 'Open form', to }]) }, { system: true });
+      if (t.open || there) stands = true;
+    }
+    return stands;
+  });
+}
+
 async function namesOf(ids: Array<string | null>): Promise<string> {
   const rows = await query<{ name: string }>(`select u.name from unnest($1::text[]) with ordinality x(id, n) join "user" u on u.id = x.id order by x.n`, [ids.filter(Boolean)]); const names = rows.map((r) => r.name);
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? 'nobody yet';
@@ -232,7 +248,7 @@ async function closeOthers(ctx: Ctx, task: Record<string, unknown>): Promise<voi
 const threadsOf = async (agencyId: string, mark: string) => (await query<{ thread_id: string }>(`select distinct l.thread_id from msg_thread_link l join o_task k on k.id = l.record_id where l.agency_id = $1 and l.object = 'task' and k.source = $2 and k.source_key like $3`, [agencyId, CRISIS, `${mark}:%`])).map((r) => r.thread_id);
 onRecordEvent(async (event) => {
   if (event.object !== 'task' || event.type !== 'updated' || event.record.source !== CRISIS || !event.changes.status || event.ctx.user.id.startsWith('system')) return; const to = event.changes.status.to;
-  if (to === 'done' || to === 'cancelled') return closeOthers(event.ctx, event.record);
+  if (to === 'done' || to === 'cancelled') { await closeOthers(event.ctx, event.record); if (event.record.member_id) await (await import('../clinical/forms.js')).reviewAfterSafety(event.ctx.agency.id, String(event.record.member_id)); return; }
   if (to === 'in_progress') { const { addEvent } = await import('../messaging/service.js'); for (const id of await threadsOf(event.ctx.agency.id, String(event.record.source_key).replace(/:[^:]*$/, ''))) await addEvent(event.ctx.agency.id, id, `${event.ctx.user.name} is on it.`, { id: event.ctx.user.id, name: event.ctx.user.name }); }
 });
 
