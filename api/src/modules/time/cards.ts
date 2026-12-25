@@ -98,7 +98,7 @@ export async function openCard(ctx: Ctx, userId: string, day?: string | null) {
   const approver = await mayApprove(ctx, userId); const mine = userId === ctx.user.id; const over = agencyToday(ctx) > period.end; const editable = card.status !== 'approved';
   const problem = submitProblem(card, agencyToday(ctx)); const visits = editable && (mine || approver) ? await visitsWithoutHours(ctx, card) : {};
   return {
-    card, visits, not_split: editable ? await unsplit(ctx, userId, card.days) : 0, voided, history, requests, clock: setup.clock, today: agencyToday(ctx), zone: ctx.agency.timezone, mine,
+    card, max_hours: s.max_hours, visits, not_split: editable ? await unsplit(ctx, userId, card.days) : 0, voided, history, requests, clock: setup.clock, today: agencyToday(ctx), zone: ctx.agency.timezone, mine,
     previous: periodOf(s, addDays(period.start, -1)), next: periodOf(s, addDays(period.end, 1)), approver: await approverName(ctx, userId),
     can: { edit: editable && (approver || (mine && s.staff_edit)), request: editable && mine && !approver && !s.staff_edit, comment: true, submit: mine && ['open', 'returned'].includes(card.status), withdraw: mine && card.status === 'submitted', approve: approver && (card.status === 'submitted' || (over && ['open', 'returned'].includes(card.status))), send_back: approver && card.status === 'submitted', reopen: approver && card.status === 'approved', decide: approver && editable },
     submit_problem: problem,
