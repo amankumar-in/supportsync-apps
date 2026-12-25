@@ -48,12 +48,12 @@ export async function leadOf(ctx: Ctx, memberId: string): Promise<Lead | null> {
 }
 defineAction({
   name: 'list_next_steps', title: 'See the next step of several members', effect: 'read', permission: ['member.view'],
-  description: 'For each member, the one next step that the member’s page shows first: what really holds the case up.',
+  description: 'For each member, the one next step that the member’s page shows first: the work that is late, else the work that is due first, with its day and whose it is.',
   input: z.object({ member_ids: z.array(z.uuid()).min(1).max(200).describe('The members.') }),
   run: async (ctx, input) => {
-    const steps: Record<string, { title: string; short: string | null; tone: string; link: string | null; due: string | null; name: string | null } | null> = {}; const ids = [...new Set(input.member_ids)];
+    const steps: Record<string, { title: string; short: string | null; tone: string; link: string | null; due: string | null; name: string | null; who: string | null; task_id: string | null; late: number } | null> = {}; const ids = [...new Set(input.member_ids)];
     // A few at a time: each member asks several questions.
-    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, short: lead.short, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null } : null; }));
+    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, short: lead.short, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null, who: lead.who, task_id: lead.task_id, late: lead.late } : null; }));
     return { today: agencyToday(ctx), steps };
   },
 });
