@@ -1,6 +1,6 @@
 // On a member's (or episode's) record: the next appointment at a glance, and every appointment
 // across staff and sites the person may see, with booking from the record.
-import { ListCase, useListCase } from '../members/ListCase';
+import { inCase, ListCase, useListCase } from '../members/ListCase';
 import { SessionList } from '../visits/HistoryPage';
 import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -50,7 +50,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   if (!memberId) return <Empty description="No member" />;
   if (isPending) return <Skeleton active />;
   if (error) return <Alert type="error" showIcon title={errorText(error)} action={<Button size="small" onClick={() => void refetch()}>Retry</Button>} />;
-  const rows = (which === 'upcoming' ? data!.upcoming : data!.past).filter((e) => !only || !e.episode_id || e.episode_id === only);
+  const rows = (which === 'upcoming' ? data!.upcoming : data!.past).filter((e) => inCase(only, e));
   return (
     <div className="cal-member-tab">
       {member && memberId && <ListCase memberId={memberId} />}

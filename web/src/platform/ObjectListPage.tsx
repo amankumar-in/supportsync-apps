@@ -106,7 +106,7 @@ const parts = (def: ObjectDef): FieldDef[] => [...def.fields.filter((f) => ['pic
 /** What says who a member is, besides the name: hidden with it while privacy mode is on. */
 const PRIVATE = /^(date_of_birth|cin|ssn|mbi|medicare|plan_member_id|phone|email|street|unit|city|zip|address|preferred_name|also_known|policy_numbers|family_names)/;
 
-export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, meetings, words = '' }: { /** Calendar entries of a contact or an organization are its meetings. */ meetings?: boolean } &  { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, fixedFilters, fixedWithin, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, meetings, words = '' }: { /** Calendar entries of a contact or an organization are its meetings. */ meetings?: boolean } &  { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; /** More that the list is bound to, as sets (the case chosen on a member's page, or no case). */ fixedWithin?: FilterSet[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta, option } = useMeta();
   const def = meetings ? { ...getObject(object)!, label: 'Meeting', plural: 'Meetings', items: 'meetings' } : getObject(object)!;
   const navigate = useNavigate();
@@ -211,7 +211,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // What the page itself limits the list to always holds. What the person asks for stands in brackets beside it, so that "any filter" never reaches past it.
   const bound: Filter[] = [...(fixedFilters ?? []), ...(viewId === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : []), ...(viewId === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds.length ? seenIds : [NONE] }] : [])];
   const byGroup = group && layout === 'table' && fieldOf(def, group) ? group : null;
-  const scope = { q: q || undefined, filters: bound, ...(filterCount ? { within: [{ filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}) }] } : {}), current };
+  const sets = [...(fixedWithin ?? []), ...(filterCount ? [{ filters: completeFilters, match, ...(completeWithin.length ? { within: completeWithin } : {}) }] : [])];
+  const scope = { q: q || undefined, filters: bound, ...(sets.length ? { within: sets } : {}), current };
   const order = byGroup ? [sort.find((s) => s.field === byGroup) ?? { field: byGroup, dir: 'asc' as const }, ...sort.filter((s) => s.field !== byGroup)] : sort;
   // A group that is folded is left out of the question, so that the page fills with the rows of the open ones.
   const closedNow: Filter[] = byGroup && shut.length ? [...(shut.some(Boolean) ? [{ field: byGroup, op: 'not_in' as const, value: shut.filter(Boolean) }] : []), ...(shut.includes('') ? [{ field: byGroup, op: 'is_not_empty' as const }] : [])] : [];

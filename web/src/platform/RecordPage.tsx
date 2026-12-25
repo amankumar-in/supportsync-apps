@@ -17,11 +17,11 @@ import { sortOf } from '../lib/trail';
 import { useSeen } from '../lib/recent';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import { restore, useUndo } from '../lib/undo';
-import type { FieldDef, Filter, ObjectDef, RecordRow } from '../lib/types';
+import type { FieldDef, FilterSet, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
 import { Columns, Facts, Head, MoreActions, Nothing, Page, Side } from '../ui/Page';
-import { extrasFor, layoutFor, relatedScopeFor, useTabsLeftOut, type RecordHead } from '../modules/registry';
+import { extrasFor, layoutFor, relatedScopeFor, useRelatedNarrowed, useTabsLeftOut, type RecordHead } from '../modules/registry';
 import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
 import { useSensitiveTags } from './SensitiveTags';
@@ -135,7 +135,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   // Who may not change a record asks the care manager of its member to (the task form, filled in).
   const aboutId = object === 'member' ? id : typeof record?.member_id === 'string' ? record.member_id : undefined;
   const about = useRecord('member', aboutId && object !== 'member' && can('member.view') ? aboutId : undefined).data;
-  const leftOut = useTabsLeftOut(object, record);
+  const leftOut = useTabsLeftOut(object, record); const narrowedNow = useRelatedNarrowed(object, id);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
   const kind = def?.label; const number = record?.number ? String(record.number) : '';
@@ -188,8 +188,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const Scope = relatedScopeFor(object);
   const relatedTabs = (def.related ?? []).filter((rel) => can(`${rel.object}.view`) && getObject(rel.object)).map((rel) => {
     const other = getObject(rel.object)!;
-    const count = counts.data?.counts[`${rel.object}.${rel.field}`];
-    const list = (more?: { filters: Filter[]; defaults: Record<string, unknown> }) => <ObjectListPage key={JSON.stringify(more?.filters ?? [])} object={rel.object} embedded meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }, ...(more?.filters ?? [])]} defaults={{ [rel.field]: id, ...inherited(other), ...more?.defaults }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />;
+    const count = narrowedNow && other.fields.some((f) => f.key === 'episode_id') ? undefined : counts.data?.counts[`${rel.object}.${rel.field}`];
+    const list = (more?: { within: FilterSet[]; defaults: Record<string, unknown> }) => <ObjectListPage key={JSON.stringify(more?.within ?? [])} object={rel.object} embedded meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} fixedWithin={more?.within} defaults={{ [rel.field]: id, ...inherited(other), ...more?.defaults }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />;
     return {
       key: `rel-${rel.object}-${rel.field}`,
       label: <span>{rel.label ?? other.plural} {count ? <Badge count={count} color="var(--ant-color-text-quaternary)" size="small" /> : null}</span>,

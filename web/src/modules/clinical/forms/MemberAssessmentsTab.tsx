@@ -1,6 +1,6 @@
 // On the member chart: every form given to this member, newest first, with scores and alerts, the
 // latest result for each screening tool, and starting a new one.
-import { caseFilter, ListCase, useListCase } from '../../members/ListCase';
+import { caseWithin, ListCase, useListCase } from '../../members/ListCase';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Space } from 'antd';
 import { useMemo, useState } from 'react';
@@ -35,7 +35,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
   const wanted = params.get('start') ?? undefined; const stop = () => { setStart(false); if (wanted) setParams((p) => { p.delete('start'); p.delete('episode'); return p; }, { replace: true }); };
   const memberId = member?.id ? String(member.id) : undefined;
   const chosen = useListCase(memberId || undefined);
-  const q = useQuery({ queryKey: ['records', 'form_response', 'member', memberId, chosen], queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, ...caseFilter(chosen)], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }), enabled: Boolean(memberId) });
+  const q = useQuery({ queryKey: ['records', 'form_response', 'member', memberId, chosen], queryFn: () => listRecords('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], within: caseWithin(chosen), sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 200 }), enabled: Boolean(memberId) });
   // Where the member's plan has its own assessment form, that form is the assessment and is asked once.
   const source = useQuery({ queryKey: ['assessment-source', memberId], queryFn: () => getAssessmentSource({ memberId }), enabled: Boolean(memberId) });
   const planIsAssessment = source.data?.source === 'plan';

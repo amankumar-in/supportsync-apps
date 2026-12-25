@@ -1,6 +1,6 @@
 // The Notes tab of the member chart: every note for the member, newest first, and for an ECM case which of the seven core
 // services it shows (CLIN-025). Precedent: the chart notes list of behavioral health records.
-import { caseFilter, ListCase, useListCase } from '../../members/ListCase';
+import { caseWithin, ListCase, useListCase } from '../../members/ListCase';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Input, Popover, Select } from 'antd';
 import { useMemo, useState } from 'react';
@@ -49,12 +49,12 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
   const [printing, setPrinting] = useState(false); const [status, setStatus] = useState<string | null>(null); const [page, setPage] = useState(1);
   const chosen = useListCase(memberId || undefined);
   const filters = useMemo<Filter[]>(() => [
-    { field: 'member_id', op: 'eq', value: memberId }, ...caseFilter(chosen),
+    { field: 'member_id', op: 'eq', value: memberId },
     ...(type ? [{ field: 'type', op: 'eq' as const, value: type }] : []),
     ...(authorId ? [{ field: 'author_id', op: 'eq' as const, value: authorId }] : []),
     status ? { field: 'status', op: 'eq' as const, value: status } : { field: 'status', op: 'not_in' as const, value: NOT_IN_CHART },
-  ], [memberId, type, authorId, status, chosen]);
-  const notes = useRecords('note', { q: q.trim() || undefined, filters, sort: [{ field: 'service_date', dir: 'desc' }], page, pageSize: 20 }, Boolean(memberId) && can('note.view'));
+  ], [memberId, type, authorId, status]);
+  const notes = useRecords('note', { q: q.trim() || undefined, filters, within: caseWithin(chosen), sort: [{ field: 'service_date', dir: 'desc' }], page, pageSize: 20 }, Boolean(memberId) && can('note.view'));
   const episodes = useMemberEpisodes(can('note.view') ? memberId || undefined : undefined);
   const programs = useRecords('program', { filters: [{ field: 'type', op: 'in', value: ['ecm', 'reentry'] }], pageSize: 50 }, Boolean(memberId) && can('note.view'));
   if (!member) return null;

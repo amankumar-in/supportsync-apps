@@ -3,7 +3,7 @@
 import type { FormInstance } from 'antd';
 import { Fragment } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
-import type { Filter, ObjectDef } from '../lib/types';
+import type { FilterSet, ObjectDef } from '../lib/types';
 
 export interface ModuleRoute { path: string; element: LazyExoticComponent<ComponentType> | ComponentType }
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; /** Stands in the right column, above the activity. */ side?: ReactNode }
@@ -49,9 +49,12 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
 export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string> }
 const recordLayouts = new Map<string, RecordGroup[]>();
 /** Around each general list of related records on a record page: a choice above it and more filters (the member's lists follow the chosen case). */
-export type RelatedScope = (props: { recordId: string; other: ObjectDef; children: (more: { filters: Filter[]; defaults: Record<string, unknown> }) => ReactNode }) => ReactNode;
-const relatedScopes = new Map<string, RelatedScope>();
-export function registerRelatedScope(object: string, scope: RelatedScope) { relatedScopes.set(object, scope); }
+export type RelatedScope = (props: { recordId: string; other: ObjectDef; children: (more: { within: FilterSet[]; defaults: Record<string, unknown> }) => ReactNode }) => ReactNode;
+const relatedScopes = new Map<string, RelatedScope>(); const narrowed = new Map<string, (recordId: string) => boolean>();
+/** `useNarrowed` is a hook: while it says yes, the counts on the tabs are left out, because they count everything. */
+export function registerRelatedScope(object: string, scope: RelatedScope, useNarrowed: (recordId: string) => boolean) { relatedScopes.set(object, scope); narrowed.set(object, useNarrowed); }
+const notNarrowed = () => false;
+export function useRelatedNarrowed(object: string, recordId: string): boolean { return (narrowed.get(object) ?? notNarrowed)(recordId); }
 export const relatedScopeFor = (object: string): RelatedScope | undefined => relatedScopes.get(object);
 /** Tabs of the general record page that this record type does not show, because the same list stands on another page. */
 const tabsLeftOut = new Map<string, { keys: string[]; useWhen: (record: import('../lib/types').RecordRow | undefined) => boolean }>();

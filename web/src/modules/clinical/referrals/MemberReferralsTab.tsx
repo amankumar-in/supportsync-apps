@@ -1,4 +1,5 @@
 // Outgoing referrals on the member's record: the open ones first, then what is closed.
+import { inCase, ListCase, useListCase } from '../../members/ListCase';
 import { Button } from 'antd';
 import { Link } from 'react-router';
 import { useMemo, useState } from 'react';
@@ -14,11 +15,12 @@ import { NewReferralDrawer } from './NewReferral';
 import { ReferralTable } from './ReferralViews';
 
 export function MemberReferralsTab({ member }: { member?: RecordRow }) {
-  const { can } = useMeta(); const all = useMemberReferrals(member?.id); const work = useWorklist({ memberId: member?.id }); const [creating, setCreating] = useState(false); const label = usePickLabel(); const shared = useRecords('resource_share', { filters: [{ field: 'member_id', op: 'eq', value: member?.id }], sort: [{ field: 'shared_at', dir: 'desc' }], pageSize: 50 }, Boolean(member) && can('resource_share.view'));
-  const rows = useMemo(() => { const by = new Map((work.data?.referrals ?? []).map((r) => [r.id, fromWork(r)])); return (all.data ?? []).map((r) => fromRecord(r, by.get(r.id))); }, [all.data, work.data]); if (!member) return null;
+  const { can } = useMeta(); const chosen = useListCase(member?.id); const all = useMemberReferrals(member?.id); const work = useWorklist({ memberId: member?.id }); const [creating, setCreating] = useState(false); const label = usePickLabel(); const shared = useRecords('resource_share', { filters: [{ field: 'member_id', op: 'eq', value: member?.id }], sort: [{ field: 'shared_at', dir: 'desc' }], pageSize: 50 }, Boolean(member) && can('resource_share.view'));
+  const rows = useMemo(() => { const by = new Map((work.data?.referrals ?? []).map((r) => [r.id, fromWork(r)])); return (all.data ?? []).filter((r) => inCase(chosen, r as { episode_id?: unknown })).map((r) => fromRecord(r, by.get(r.id))); }, [all.data, work.data, chosen]); if (!member) return null;
   const open = rows.filter((r) => !r.closed_on); const closed = rows.filter((r) => r.closed_on);
   return (
     <>
+      <ListCase memberId={member.id} />
       <Section title="Outgoing referrals" count={open.length} extra={<span className="bl-row">{can('resource.view') && <Link to={`/directory?member=${member.id}`}>Find resources</Link>}{can('referral_out.create') && <Button onClick={() => setCreating(true)}>New referral</Button>}</span>}>
         {all.error ? <LoadError error={all.error} onRetry={() => void all.refetch()} /> : <ReferralTable rows={open} loading={all.isLoading} showMember={false} empty="No open referrals" />}
       </Section>
