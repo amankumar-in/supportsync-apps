@@ -110,7 +110,7 @@ export interface Warning { code: string; message: string; subject_id?: string; s
 export interface ActionResult {
   event: CalEvent | null; related?: CalEvent[]; warnings?: Warning[]; undo_id: string | null; deleted?: boolean;
   missed_alert?: { missed: number; days: number; task_id: string }; missed_fee?: { amount: number }; missing_evidence?: string[]; required?: boolean;
-  waitlist_suggestions?: WaitlistMatch[]; follow_up_task_id?: string | null; affected?: CalEvent[]; skipped_holidays?: Array<{ date: string; holiday: string }>; waitlisted?: string[]; promoted?: string[];
+  waitlist_suggestions?: WaitlistMatch[]; follow_up_task_id?: string | null; affected?: CalEvent[]; skipped_holidays?: Array<{ date: string; holiday: string }>; waitlisted?: string[]; ends_with_authorization?: string; promoted?: string[];
 }
 export interface SeriesException { occurrence: string; original_start: string | null; kind: 'removed' | 'cancelled' | 'moved' | 'changed'; id: string | null; start_at: string | null }
 export interface SeriesInfo { id: string; rrule: string; description: string; start_at: string; end_at: string; exdates: string[] | null; version: string; exceptions?: SeriesException[] }

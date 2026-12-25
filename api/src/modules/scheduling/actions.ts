@@ -367,11 +367,10 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
     if (options.skip_occurrences.some((k) => !occurrenceKeyPattern.test(k))) throw badRequest('The dates to skip could not be read.');
     data.exdates = options.skip_occurrences;
   }
-  if (data.rrule && input.cap_to_authorization === true && data.authorization_id) {
-    const [auth] = await query<{ end_date: string | null }>(`select end_date from o_authorization where agency_id = $1 and id = $2`, [ctx.agency.id, data.authorization_id]);
-    if (auth?.end_date) { try { data.rrule = capRule(String(data.rrule), auth.end_date); } catch (error) { if (error instanceof RecurrenceError) throw badRequest(error.message); throw error; } }
-  }
   delete data.cap_to_authorization;
+  const draft = data.rrule && data.authorization_id ? merged(ctx, null, data).row : null;
+  const stops = draft ? await endAtAuthorization(ctx, draft) : null;
+  if (stops) data.rrule = stops.rrule;
 
   const probe = merged(ctx, null, data).row;
   await assertVisitBilling(ctx, probe);
@@ -386,7 +385,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   undo.created(saved.id); await logAll(ctx, chosen, saved.id);
   const row = (await freshRow(ctx.agency.id, saved.id))!;
   await tellOthers(ctx, row, 'invited', options, `${ctx.user.name} added "${row.title}" to your calendar`);
-  const extra: Record<string, unknown> = { warnings };
+  const extra: Record<string, unknown> = { warnings, ...(stops ? { ends_with_authorization: stops.ends } : {}) };
   if (row.kind === 'appointment' && row.status !== 'requested') await closeRecallsFor(ctx, row, options.recall_id);
   const made = await bookingTasks(ctx, row, type);
   if (made.length) extra.tasks = made;
@@ -461,7 +460,11 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
   }
   if (data.roster !== undefined) data.roster = normalizeRoster(data.roster, row.roster ?? [], Number(data.capacity ?? row.capacity ?? 0) || null);
   if (data.location_type === 'telehealth' && !row.telehealth_room && !(data.telehealth_url ?? row.telehealth_url)) data.telehealth_room = randomBytes(12).toString('base64url');
-  const after = merged(ctx, row, data).row;
+  let after = merged(ctx, row, data).row;
+  if (after.rrule && after.authorization_id && ['rrule', 'authorization_id', 'start_at'].some((k) => k in data)) {
+    const stops = await endAtAuthorization(ctx, after);
+    if (stops) { data.rrule = stops.rrule; after = merged(ctx, row, data).row; }
+  }
   if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), after.start_at, after.end_at);
   let warnings: ConflictWarning[] = [];
   if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data)) {
@@ -1052,6 +1055,21 @@ export async function acceptProposal(ctx: Ctx, id: string, input: { user_id: str
   if (!guest?.proposed_start) throw badRequest('That guest has not proposed a new time.');
   const attendees = (row.attendees ?? []).map((a) => ({ ...a, proposed_start: undefined, proposed_end: undefined, ...(a.user_id === input.user_id ? { rsvp: 'yes' as const } : {}) }));
   return updateEvent(ctx, id, { start_at: guest.proposed_start, end_at: guest.proposed_end ?? new Date(new Date(guest.proposed_start).getTime() + (row.end_at.getTime() - row.start_at.getTime())).toISOString(), attendees }, { override_reason: input.override_reason, notify: input.notify });
+}
+
+/**
+ * A repeating visit on an authorization never runs past its end, in any year. The new rule and the last day, or nothing when the
+ * series already stops by then (or starts after it, which the warning about the authorization says).
+ */
+async function endAtAuthorization(ctx: Ctx, series: EventRow): Promise<{ rrule: string; ends: string } | null> {
+  const [auth] = await query<{ end_date: string | null }>(`select end_date from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, series.authorization_id]);
+  const tz = tzOf(series, ctx.agency.timezone);
+  if (!auth?.end_date || !series.rrule || localDate(series.start_at, tz) > auth.end_date) return null;
+  try {
+    const all = expand({ rrule: series.rrule, dtstart: toLocal(series.start_at, tz), tz, from: series.start_at, to: new Date(series.start_at.getTime() + 6 * 366 * 86_400_000), limit: 1500 });
+    const last = all.at(-1);
+    return last && localDate(last.start, tz) > auth.end_date ? { rrule: capRule(series.rrule, auth.end_date), ends: auth.end_date } : null;
+  } catch (error) { if (error instanceof RecurrenceError) throw badRequest(error.message); throw error; }
 }
 
 // ---------- Time off approval ----------

@@ -32,7 +32,7 @@ const KINDS: Array<{ value: Kind; label: string }> = [
 interface Values {
   kind: Kind; title: string; calendar_id: string | null; all_day: boolean;
   start_day: Day; start_min: number; end_day: Day; end_min: number; time_zone: string | null; end_time_zone: string | null;
-  rrule: string | null; skip_holidays: boolean; cap_to_authorization: boolean;
+  rrule: string | null; skip_holidays: boolean;
   staff_id: string | null; member_id: string | null; member_ids: string[]; appointment_type_id: string | null; program_id: string | null; episode_id: string | null; authorization_id: string | null;
   location_type: string | null; site_id: string | null; room_id: string | null; resource_ids: string[]; address: string; location_notes: string; telehealth_url: string;
   travel_minutes_before: number | null; travel_minutes_after: number | null; interpreter_needed: boolean; language: string; transportation_needed: boolean;
@@ -73,7 +73,7 @@ function fromEvent(raw: Record<string, any>, tz: string, myCalendar: string | nu
     kind: asKind(e.kind), title: String(e.title ?? ''), calendar_id: (e.calendar_id as string) ?? myCalendar, all_day: allDay,
     start_day: startDay, start_min: allDay ? 9 * 60 : minuteOf(e.start_at ?? Date.now(), shown), end_day: endDay, end_min: allDay ? 10 * 60 : minuteOf(e.end_at ?? e.start_at ?? Date.now(), (e.end_time_zone as string | null) ?? shown) || (allDay ? 600 : 0),
     time_zone: zone, end_time_zone: e.end_time_zone && e.end_time_zone !== (zone ?? tz) ? (e.end_time_zone as string) : null,
-    rrule: (e.rrule as string | null) ?? null, skip_holidays: Boolean(e.skip_holidays), cap_to_authorization: false,
+    rrule: (e.rrule as string | null) ?? null, skip_holidays: Boolean(e.skip_holidays),
     staff_id: (e.staff_id as string | null) ?? me, member_id: (e.member_id as string | null) ?? null, member_ids: ((e.member_ids as string[] | null) ?? []).filter((m) => m !== e.member_id),
     appointment_type_id: (e.appointment_type_id as string | null) ?? null, program_id: (e.program_id as string | null) ?? null, episode_id: (e.episode_id as string | null) ?? null, authorization_id: (e.authorization_id as string | null) ?? null,
     location_type: (e.location_type as string | null) ?? null, site_id: (e.site_id as string | null) ?? null, room_id: (e.room_id as string | null) ?? null, resource_ids: (e.resource_ids as string[] | null) ?? [],
@@ -187,7 +187,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       authorization_id: v.authorization_id,
       // Left unticked on a new appointment, these two come from the member's chart.
       interpreter_needed: v.interpreter_needed || (event ? false : undefined), language: v.language || (event ? null : undefined), transportation_needed: v.transportation_needed || (event ? false : undefined),
-      is_group: v.is_group, capacity: v.is_group ? v.capacity : null, cap_to_authorization: v.rrule && v.authorization_id ? v.cap_to_authorization : undefined,
+      is_group: v.is_group, capacity: v.is_group ? v.capacity : null,
       ...(event ? {} : { status: v.status }),
     });
     if (isAppt) Object.assign(p, v.more);
@@ -322,7 +322,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               {seriesCheck.data?.fit && <Typography.Text type={seriesCheck.data.fit.stopped_by ? 'warning' : 'secondary'} className="cal-note">{seriesCheck.data.fit.text}{seriesCheck.data.fit.stopped_by && seriesCheck.data.fit.last_day ? <> <Button type="link" size="small" className="cal-link-button" onClick={() => { const r = parseRule(v.rrule); if (r) set('rrule', buildRule({ ...r, ends: 'until', until: seriesCheck.data!.fit!.last_day, count: null } as Rule)); }}>End on {shortDate(seriesCheck.data.fit.last_day, true)}</Button></> : null}</Typography.Text>}
               <Space wrap>
                 <Checkbox checked={v.skip_holidays} onChange={(e) => set('skip_holidays', e.target.checked)}>Skip agency holidays</Checkbox>
-                {!event && isAppt && v.authorization_id && <Checkbox checked={v.cap_to_authorization} onChange={(e) => set('cap_to_authorization', e.target.checked)}>End when the authorization ends</Checkbox>}
+                {isAppt && v.rrule && v.authorization_id && <Typography.Text type="secondary" className="cal-note">Visits stop when the authorization ends.</Typography.Text>}
               </Space>
             </div>
           )}
