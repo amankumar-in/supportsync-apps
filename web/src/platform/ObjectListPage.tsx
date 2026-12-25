@@ -268,7 +268,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const tableColumns: ColumnsType<RecordRow> = inSight.map((key, index) => {
     const field = fieldOf(def, key);
     if (!field) return null;
-    const sorted = sort.find((s) => s.field === key);
+    // A list nobody sorted is sorted as its records say, and the column says so.
+    const sorted = sort.find((s) => s.field === key) ?? (!sort.length && def.defaultSort?.field === key ? def.defaultSort : undefined);
     if (pair && index === 0) return {
       key, title: def.label, sorter: { multiple: 1 }, sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null, width: wide ? 220 : undefined, fixed: wide ? 'left' : undefined,
       onCell: () => ({ 'data-label': def.label, className: 'ss-cell-primary' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
