@@ -16,6 +16,8 @@ export type Tone = 'bad' | 'warn' | 'good' | 'here';
 export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** The day it is due, when it has one. */ due?: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
+/** The agency's own comprehensive assessment, where the plan has no form of its own. */
+const ECM_ASSESSMENT = 'ecm_comprehensive_assessment';
 export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null }
 /** Where the assessment stands, from the signed forms. The agency's own form counts as done once a reviewer approved it, or once it is signed where no review is needed (needsReviewSql); the plan's form once it is final. */
 export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work & { planName: string | null }> {
@@ -87,7 +89,7 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
   }
   if (stage !== 'enrolled') return null;
   const { assessment: a, plan: p, last } = work; const late = (due: unknown) => Boolean(due && String(day(due)) < today);
-  const by = (due: unknown) => (due ? `Due ${usDays(day(due) ?? '')}.` : null); const seesForms = ctx.can('form_response.view'); const seesPlans = ctx.can('care_plan.view');
+  const by = (due: unknown) => (due ? `Due ${usDays(day(due) ?? '')}${late(due) ? `, ${overdueWords(String(day(due)), today)}` : ''}.` : null); const seesForms = ctx.can('form_response.view'); const seesPlans = ctx.can('care_plan.view');
   // Only a program with the plan's own clocks (ECM) must have an assessment and a care plan. For the others nothing is asked that no rule asks.
   // The plan's assessment form is filled on its approved authorization. Until the plan decided, the step is the authorization, not a form that does not apply yet.
   if (rules.planClocks && a.state === 'none' && a.planName && episode.payer_id) {
@@ -99,9 +101,9 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     }
   }
   if (rules.planClocks && a.state !== 'done' && seesForms) {
-    const tone: Tone = late(episode.assessment_due) ? 'bad' : 'warn'; const link = a.link ?? `/o/member/${member}?tab=chart-assessments`;
+    const tone: Tone = late(episode.assessment_due) ? 'bad' : 'warn'; const link = a.link ?? `/o/member/${member}?tab=chart-assessments&start=${ECM_ASSESSMENT}&episode=${id}`;
     const say: Record<string, [string, string]> = {
-      none: [a.planName ? `Complete ${a.planName}’s assessment form` : 'Complete the assessment', 'Open assessments'], draft: ['Finish the assessment', 'Open assessment'], signed: ['Send the signed assessment for review', 'Open assessment'],
+      none: [a.planName ? `Complete ${a.planName}’s assessment form` : 'Complete the assessment', a.planName ? 'Open assessments' : 'Start assessment'], draft: ['Finish the assessment', 'Open assessment'], signed: ['Send the signed assessment for review', 'Open assessment'],
       review: ['Assessment waiting for review', 'Open assessment'], returned: ['Correct the returned assessment', 'Open assessment'],
     };
     // A signed assessment lets the care plan start, so the plan is not held up by the review.

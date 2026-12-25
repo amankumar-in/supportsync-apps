@@ -177,7 +177,8 @@ const SALES_AREAS: AreaDef[] = [
 export const permissionOfPage = (pathname: string): PageDef['permission'] => [...AREAS, ...SALES_AREAS, ...ADMIN].flatMap((a) => a.pages).find((p) => p.path?.split('?')[0] === pathname)?.permission;
 
 export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false, off: string[] = []): NavArea[] {
-  return (company ? SALES_AREAS : AREAS).map((area) => {
+  // Without messaging in the package there is no Inbox: notifications stay under the bell.
+  return (company ? SALES_AREAS : AREAS).filter((area) => area.key !== 'inbox' || can('module.messaging')).map((area) => {
     const pages = area.pages.map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);
     return { key: area.key, label: w(area.label), icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
   }).filter((a) => a.pages.length > 0);

@@ -225,7 +225,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       )}
       tools={(
         <>
-          {can('feature.time_clock') && <ClockButton narrow={phone} />}
+          {can('feature.time_clock') && can('feature.agency_pages') && <ClockButton narrow={phone} />}
           {!phone && where.kind === 'app' && <span className="fr-near">{shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}</span>}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}

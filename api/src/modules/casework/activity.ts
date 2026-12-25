@@ -7,6 +7,7 @@ import { readsAnswers } from '../clinical/forms.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
+import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { getPicklist } from '../../platform/registry.js';
 import { usDays } from '../../lib/words.js';
@@ -52,9 +53,13 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
       push('assignment', 'assigned the case', r, parts.join('. '), null);
     }
   }
+  const told = new Set<string>();
   for (const r of await read<Found & { title: string | null; form_number: string | null; type: string; declined: boolean | null; method: string | null; revoked: Date | null }>('consent.view',
-    `select c.id, c.created_at as at, u.name as by, c.title, c.form_number, c.type, c.declined, c.method, c.revocation_received_on as revoked from o_consent c left join "user" u on u.id = c.created_by where c.agency_id = $1 and c.deleted_at is null and ${scope('c', true)} order by c.created_at desc limit 100`))
+    `select c.id, c.created_at as at, u.name as by, c.title, c.form_number, c.type, c.declined, c.method, c.revocation_received_on as revoked from o_consent c left join "user" u on u.id = c.created_by where c.agency_id = $1 and c.deleted_at is null and ${scope('c', true)} order by c.created_at desc limit 100`)) {
+    // The same paper recorded twice on one day by one person, in one way, is one line.
+    const same = `${r.form_number ?? r.title ?? r.type}|${r.by}|${r.method}|${r.declined}|${r.at ? dayIn(ctx.agency.timezone, r.at) : ''}`; if (told.has(same)) continue; told.add(same);
     push('consent', r.declined ? 'recorded that consent was declined' : 'recorded a consent', r, `${r.form_number ?? r.title ?? label('consent_type', r.type)}${!r.declined && r.method ? `, ${label('consent_method', r.method).toLowerCase()}` : ''}`, `/o/consent/${r.id}`);
+  }
   for (const r of await read<Found & { number: string; type: string; service_date: string | null; sensitive: boolean | null }>('note.view',
     `select n.id, n.signed_at as at, coalesce(n.signer_name, u.name) as by, n.number, n.type, to_char(n.service_date, 'YYYY-MM-DD') as service_date, n.sensitive from o_note n left join "user" u on u.id = n.signed_by where n.agency_id = $1 and n.deleted_at is null and n.signed_at is not null and ${scope('n', true)} order by n.signed_at desc limit 200`))
     push('note', 'signed a note', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${label('note_type', r.type)}${r.service_date ? `, service on ${r.service_date}` : ''}`, `/notes/${r.id}`);

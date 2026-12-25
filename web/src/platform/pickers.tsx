@@ -99,8 +99,12 @@ function useShut() {
   const [shut, setShut] = useState(false);
   return { shut: () => setShut(true), open: () => setShut(false), props: shut ? { open: false } : {} };
 }
-/** The whole text is chosen when the field is entered, so that typing replaces it: a phone has no quick way to choose it. */
-const chooseAll = (e: FocusEvent<HTMLElement>) => { const box = e.target; if (box instanceof HTMLInputElement && !box.readOnly) window.setTimeout(() => { if (document.activeElement === box) box.select(); }, 0); };
+/** The whole text is chosen when the field is entered, so that typing replaces it: a phone has no quick way to choose it. At once for the keyboard, and again
+ *  after the press of a mouse, which puts the cursor somewhere; not once something was typed, or the next digit would replace the first. */
+const chooseAll = (e: FocusEvent<HTMLElement>) => {
+  const box = e.target; if (!(box instanceof HTMLInputElement) || box.readOnly) return; box.select(); let typed = false; const note = () => { typed = true; };
+  box.addEventListener('beforeinput', note, { once: true }); window.setTimeout(() => { box.removeEventListener('beforeinput', note); if (!typed && document.activeElement === box) box.select(); }, 0);
+};
 /** On a phone the calendar covers the field, and the tap that opened it could land on a day. So a tap on the field is for typing, and the calendar opens from its
  *  own button. Precedent: the date field of Material Design on phones. */
 function usePhoneCalendar(first = false, away: () => void = () => {}) {
@@ -172,12 +176,15 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
     else if (said) not.set(said, around.current?.querySelector('input'));
     else if (!same(next, value, unit)) { not.set(null); take(next); }
   }; });
-  return (<span className="ss-contents" ref={around} onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { typedOver(); shut.open(); draft.note(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); chose(e); }}>
+  // Now and Today are an answer, like a day: the calendar closes, and the focus goes back into the field without opening it again.
+  const answered = (e: { target: EventTarget | null }) => { if (!(e.target as Element).closest('.ant-picker-footer-extra button')) return; calendar.close(); shut.shut(); if (calendar.phone) return; window.setTimeout(() => { quiet.current = true; around.current?.querySelector('input')?.focus({ preventScroll: true }); quiet.current = false; }, 0); };
+  const quiet = useRef(false);
+  return (<span className="ss-contents" ref={around} onClick={answered} onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { typedOver(); shut.open(); draft.note(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); chose(e); }}>
     <AntDate
       previewValue={false} {...rest} status={not.wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...shut.props}
       // With a time, the library throws away unconfirmed typing when its calendar closes. A refused moment has to stay as typed.
       {...(showTime && not.wrong ? { needConfirm: false } : {})} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? shownAs(shapes, value) : format} preserveInvalidOnBlur={plain}
-      onFocus={(e, i) => { shut.open(); entered.enter(e); if (plain) chooseAll(e); onFocus?.(e, i); }}
+      onFocus={(e, i) => { if (!quiet.current) shut.open(); entered.enter(e); if (plain) chooseAll(e); onFocus?.(e, i); }}
       onBlur={(e, i) => { const box = leftBox(e, entered.box.current); if (plain && box) hand(box); onBlur?.(e, i); }}
       onKeyDown={rest.onKeyDown}
       onOpenChange={(open) => { const box = entered.box.current; if (!open && plain && box && document.activeElement !== box) hand(box); rest.onOpenChange?.(open); }}
