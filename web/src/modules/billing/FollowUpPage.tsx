@@ -104,7 +104,7 @@ function Worklist() {
           <b>{chosen.length} selected, {formatMoney(sum)}</b>
           {canEdit && <Button size="small" onClick={() => setAsk('assign')}>Assign</Button>}{canEdit && <Button size="small" onClick={() => setAsk('note')}>Add note</Button>}
           {tab !== 'closed' && (can('billing.correct') || can('billing.request_write_off')) && <Dropdown trigger={['click']} menu={{ items: [...(can('billing.correct') ? [{ key: 'rebill', label: 'Rebill', onClick: () => void rebill() }] : []), ...(can('billing.request_write_off') ? [{ key: 'off', label: 'Request write-off', onClick: () => setAsk('write-off') }] : [])] }}><Button size="small" loading={busy}>More steps<Icon name="down" size={12} /></Button></Dropdown>}
-          <span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
+          <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
       {grouped ? <RejectionList query={rejections} filtered={filtered} /> : list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load follow-up" /> : (

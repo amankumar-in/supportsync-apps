@@ -254,12 +254,16 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     else setSelected(selected.includes(id) ? selected.filter((x) => x !== id) : [...selected, id]);
     setAnchor(id);
   };
+  // The names of the columns, once, above the list (Attio's tasks).
+  // A column that says nothing in any row shown is left out.
+  const bare = [!all.some((t) => t.priority && t.priority !== 'normal') && 'no-priority', !all.some((t) => t.member_id) && 'no-member'].filter(Boolean).join(' ');
+  const heads = !phone && total > 0 ? <div className={selecting ? 'tk-row tk-row-my tk-heads is-selecting' : 'tk-row tk-row-my tk-heads'} aria-hidden>{selecting && <span />}<span /><span>Task</span><span className="tk-priority-cell">Priority</span><span>Due date</span><span className="tk-col-member">Member</span><span>Area</span></div> : null;
   const box = (t: TaskRow) => (selecting ? <Checkbox className="tk-select" checked={selected.includes(t.id)} onChange={() => select(t.id, 'one')} aria-label={`Select ${t.subject}`} /> : undefined);
   const bar = <BulkBar tasks={all.filter((t) => selected.includes(t.id))} sections={grouped ? [] : movable} onMove={(ids, sectionId) => placeAll(ids, sectionId)} onDone={actions.refresh} onClear={() => setSelected([])} />;
   const toggle = (id: string) => setCollapsed(collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id]);
   const row = (t: TaskRow, key: string, extra?: { drag?: Record<string, unknown>; trailing?: ReactNode }) => (
     <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} draggableProps={extra?.drag} trailing={extra?.trailing} leading={box(t)}
-      selected={selected.includes(t.id)} onSelect={(how) => select(t.id, how)} onAddBelow={() => setBelow(`${key}:${t.id}`)} />
+      columns={!phone} selected={selected.includes(t.id)} onSelect={(how) => select(t.id, how)} onAddBelow={() => setBelow(`${key}:${t.id}`)} />
   );
   const addBelow = (t: TaskRow, key: string, props: { values?: Record<string, unknown>; sectionId?: string; position?: number }) => (below === `${key}:${t.id}` ? (
     <QuickRow key={`below-${t.id}`} today={today} label={`Add task below ${t.subject}`} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(`${key}:${id}`); actions.refresh(); }} {...props} />
@@ -279,8 +283,8 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       </section>
     );
     return (
-      <div className="tk-list tk-list-my">
-        {bar}{cut}
+      <div className={`tk-list tk-list-my tk-cols ${bare}`}>
+        {bar}{cut}{heads}
         {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
         {grouped.map((g) => part(g, `g:${g.key}`, false))}
       </div>
@@ -288,8 +292,8 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   }
 
   return (
-    <div className="tk-list tk-list-my">
-      {bar}{cut}
+    <div className={`tk-list tk-list-my tk-cols ${bare}`}>
+      {bar}{cut}{heads}
       {moving && (
         <Modal open title={`Reschedule ${moving.length === 1 ? '1 overdue task' : `${moving.length} overdue tasks`}`} okText="Reschedule" okButtonProps={{ disabled: !newDay, loading: busy }} onCancel={() => setMoving(null)} onOk={() => void reschedule()}>
           <label className="tk-resched-day"><span>New due date</span><DateInput value={newDay ?? undefined} onChange={(v) => setNewDay(v ?? null)} min={today} aria-label="New due date" /></label>
@@ -300,6 +304,14 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
         const list = bySection.get(s.id) ?? [];
         const closed = collapsed.includes(s.id);
         const due = s.builtin === 'today' ? today : null;
+        // A section with nothing in it is one line that takes a task; a task can be dropped on it too.
+        if (!phone && !list.length && !fixed(s.id) && show !== 'completed') return (
+          <section key={s.id} className={`tk-group tk-section tk-empty-line${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
+            <span className="tk-section-name">{s.name}</span>
+            <QuickRow today={today} due={due} sectionId={s.id} into={s.name} label={`Add task to ${s.name}`} onAdded={actions.refresh} />
+            <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>
+          </section>
+        );
         return (
           <section key={s.id} className={`tk-group tk-section${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
             <div className="tk-section-head">

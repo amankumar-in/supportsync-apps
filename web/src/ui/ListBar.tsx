@@ -52,9 +52,6 @@ export function NewButton({ words, onClick, loading, disabled }: { words: string
   return <Button type="primary" loading={loading} disabled={disabled} onClick={onClick}>{w(words)}</Button>;
 }
 
-/** Actions that stay with the page. */
-const HERE = { el: null, width: 0 };
-
 /** Title, view and tools of a work queue. The page takes `className="ss-list ls-led"`: the view stands where the title was. */
 export function ListHead({ title, view, actions, about, status, back, titled, children }: {
   /** Read out and named on the browser tab; the view is what is seen. */ title: string; view: ReactNode;
@@ -77,7 +74,7 @@ export function ListHead({ title, view, actions, about, status, back, titled, ch
   const up = Boolean(name) && bare;
   return (
     <>
-      {titled ? <ActsSlot value={HERE}><div className="ls-titled"><Head title={title} back={back} actions={actions} /></div></ActsSlot> : <Head title={title} back={back} actions={inBar ? actions : undefined} />}
+      {titled ? <div className="ls-titled"><Head title={title} back={back} actions={actions} /></div> : <Head title={title} back={back} actions={inBar ? actions : undefined} />}
       <div ref={setRow} className={up ? 'ss-list-toolbar is-bare' : 'ss-list-toolbar'}>{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && !up && !titled && actions}</div>
       {!inBar && up && actions ? createPortal(actions, name!) : null}
       {about && <p className="ls-about">{about}</p>}

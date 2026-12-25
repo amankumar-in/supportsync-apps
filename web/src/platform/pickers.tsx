@@ -17,6 +17,8 @@ import { holdBox } from '../lib/save-gate';
 
 type Format = DatePickerProps['format'];
 const listed = (format: Format): string[] => (Array.isArray(format) ? format : [format]).filter((f): f is string => typeof f === 'string');
+/** A first format that is a function says how the day is shown ("Today"); what is typed is still read by the others. */
+const shownFirst = (format: Format, typed: string[]) => { const first = Array.isArray(format) ? format[0] : format; return typeof first === 'function' ? [first, ...typed] : typed; };
 /** How it is shown first, then every way a person may type it. No way with a two-digit year. */
 const ways = (format: Format, all: string[]): string[] => [...new Set([...listed(format), ...all])].filter((f) => !/(?<!Y)YY(?!Y)/.test(f));
 const same = (a: Dayjs | null | undefined, b: Dayjs | null | undefined, unit: 'day' | 'minute') => (a && b ? a.isSame(b, unit) : !a && !b);
@@ -142,7 +144,7 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
     <AntDate
       {...rest} status={not.wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...shut.props}
       // With a time, the library throws away unconfirmed typing when its calendar closes. A refused moment has to stay as typed.
-      {...(showTime && not.wrong ? { needConfirm: false } : {})} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format} preserveInvalidOnBlur={plain}
+      {...(showTime && not.wrong ? { needConfirm: false } : {})} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? shownFirst(format, formats) : format} preserveInvalidOnBlur={plain}
       onFocus={(e, i) => { shut.open(); entered.enter(e); once.clear(); if (plain) chooseAll(e); onFocus?.(e, i); }}
       onBlur={(e, i) => { const box = leftBox(e, entered.box.current);
         if (plain && !rest.disabled && !rest.inputReadOnly && box) { const gone = emptied.is(box); emptied.clear(); const text = gone ? '' : textOf({ target: box }); const typed = gone ? null : typedDate(box, formats, wallNow(showTime), needsYear) ?? timeToday(text);

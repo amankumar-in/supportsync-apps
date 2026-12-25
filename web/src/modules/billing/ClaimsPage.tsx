@@ -1,7 +1,7 @@
 // Claims: every claim, one list split by where it stands. Follows the claim worklists of the leading clearinghouses and practice systems: the
 // finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
 // Older links with ?show= or ?status= still open the right tab.
-import { App, Button, Dropdown, Form, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
+import { App, Button, Form, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -23,6 +23,7 @@ import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
 import { count, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, useListExport } from './shared';
+import { BarSteps } from './BarSteps';
 import { findingTodo } from './todo';
 import type { Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -80,7 +81,7 @@ function ClaimList() {
       ...(p.filing ? [{ field: 'filing_deadline', op: p.filing === 'past' ? 'lt' as const : 'between' as const, value: p.filing === 'past' ? agencyToday() : [agencyToday(), p.filing === 'near' ? agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') : '2999-12-31'] }] : [])];
   };
   const filters = filterList(); const [order, setOrder] = useState<Sort | null>(null);
-  const sorted = (field: string) => ({ sorter: true as const, sortOrder: order?.field === field ? (order.dir === 'desc' ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false, columnKey: field });
+  const sorted = (field: string) => ({ sorter: true as const, sortOrder: order?.field === field ? (order.dir === 'desc' ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false, key: field });
   const by = tab === 'draft' || tab === 'approved' || tab === 'all' ? 'created_at' : tab === 'balance' ? 'adjudicated_at' : 'submitted_at'; const sort: Sort[] = order ? [order, { field: 'number', dir: 'desc' }] : [{ field: by, dir: tab === 'no_response' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
   const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const list = useRecords('claim', { ...listParams, page, pageSize }); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
   const summed = tab === 'balance' ? 'balance' : 'total_charge'; const totals = useAggregate('claim', { q: q || undefined, filters, groupBy: [], sums: [summed] });
@@ -120,19 +121,15 @@ function ClaimList() {
   const state = (r: Claim) => (checksFirst && first(r) ? <ScrubTag claim={r} /> : oneState ? null : <PickTag list="claim_status" value={r.status} />);
   const todo = (r: Claim) => (checksFirst || tab === 'all' ? nextStep(r) : r.last_status ?? (r.status === 'submitted' ? 'No answer yet' : ''));
   const shownAmount = (r: Claim) => (tab === 'balance' ? r.balance : r.total_charge);
+  // Since when the payer has had it: only for a claim that is with the payer and not yet answered.
+  const waited = (r: Claim) => (r.submitted_at && (WITH_PAYER as readonly string[]).includes(r.status) ? count(Math.max(0, dayjs(agencyToday()).diff(zoned(r.submitted_at).format('YYYY-MM-DD'), 'day')), 'day') : null);
   // On a phone (Airwallex's bill list): the member at the left, the amount at the right with its state under it, and under the name
-  // when it is due, in days, with the claim's own number.
-  const inDays = (r: Claim): { words: string; late: boolean } | null => {
-    const today = dayjs(agencyToday()); const off = (date: string) => dayjs(date.slice(0, 10)).diff(today, 'day');
-    const said = (n: number, what: string) => ({ words: n < 0 ? `${what ? `${what} ` : ''}${count(-n, 'day')} overdue` : `${what ? `${what} due` : 'Due'} ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${count(n, 'day')}`}`, late: n < 0 });
-    if (['draft', 'approved', 'rejected'].includes(r.status)) return r.filing_deadline ? said(off(r.filing_deadline), '') : null;
-    return WITH_PAYER.includes(r.status) && r.submitted_at ? said(silentDays + off(zoned(r.submitted_at).format('YYYY-MM-DD')), 'Answer') : null;
-  };
+  // the payer, with the deadline once it presses, and beside it how long the payer has had it, or the claim's own number.
   const tag = (r: Claim) => (checksFirst && first(r) ? <ScrubTag claim={r} /> : <PickTag list="claim_status" value={r.status} />);
   const phoneColumns: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} /> },
-    { title: 'Due date', key: 'due', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = inDays(r); return <span className="ls-next">{d && <span className={d.late ? 'ss-due is-late' : undefined}>{d.words}</span>}<small>{r.number}</small></span>; } },
-    { title: 'Amount', key: 'amount', ...sorted(tab === 'balance' ? 'balance' : 'total_charge'), render: (_, r) => <span className="bl-stated"><Money value={shownAmount(r)} strong /><small>{tag(r)}</small></span> },
+    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = due(r); const long = waited(r); return <span className="ls-next"><span>{label(r, 'payer_id', '')}{d && <> · <span className={d.late ? 'ss-due is-late' : undefined}>{d.words}</span></>}</span><small>{long ? `Waiting ${long}` : r.number}</small></span>; } },
+    { title: 'Amount', ...sorted(tab === 'balance' ? 'balance' : 'total_charge'), render: (_, r) => <span className="bl-stated"><Money value={shownAmount(r)} strong /><small>{tag(r)}</small></span> },
   ];
   const others: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Charged', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
@@ -154,6 +151,8 @@ function ClaimList() {
     ...(checksFirst || tab === 'all' || rows.some((r) => r.last_status) ? [{ title: checksFirst || tab === 'all' ? 'Next step' : 'Last answer', key: 'next', className: checksFirst || tab === 'all' ? undefined : 'ls-wide', render: (_: unknown, r: Claim) => <Cut more={r.status === 'draft' ? first(r)?.message : undefined}>{oneState && checksFirst && first(r) ? <><ScrubTag claim={r} /> </> : null}{checksFirst || tab === 'all' ? todo(r) : r.last_status}</Cut> }] : []),
     ...(before ? [{ title: 'File by', key: 'deadline', render: (_: unknown, r: Claim) => when(r) ?? formatDate(r.filing_deadline) }] : rows.some((r) => due(r)) && tab !== 'balance' && tab !== 'all' ? [{ title: 'Overdue', key: 'due', render: (_: unknown, r: Claim) => due(r) && <span className="ss-due is-late">{due(r)!.words.replace('Answer ', '')}</span> }] : []),
     { title: 'Payer', key: 'payer', className: 'ls-keep', render: (_, r) => label(r, 'payer_id', '') },
+    // How long the payer has had it, oldest first when sorted.
+    ...(rows.some((r) => waited(r)) ? [{ title: 'Waiting', className: 'ls-keep', ...sorted('submitted_at'), render: (_: unknown, r: Claim) => waited(r) }] : []),
     ...others.filter((c) => !taken.includes(String(c.key))),
   ];
 
@@ -175,7 +174,7 @@ function ClaimList() {
   const steps = [
     ...(can('billing.correct') && again.length ? [{ key: 'rebill', label: `Rebill${part(again.length)}`, onClick: () => setRebilling(again) }] : []),
     ...(canEdit ? [{ key: 'tags', label: 'Change tags', onClick: () => setTagging(true) }, { key: 'worked', label: chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked', onClick: () => void markWorked(chosen, !chosen.every((c) => c.worked)) }] : []),
-    { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
+    ...(can('feature.print') ? [{ key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') }] : []),
   ];
   const every = useRecords('claim', { pageSize: 1 }).data?.total;
   const view = (t: Tab, name: string, n?: number, late?: boolean) => ({ key: t, name, count: n, late });
@@ -211,16 +210,17 @@ function ClaimList() {
       {chosen.length > 0 && (
         <div className="ss-bulk-bar" role="region" aria-label="Actions for selected claims">
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
-          {canSubmit && drafts.length > 0 && <Button data-saves size="small" onClick={() => setApproving(drafts)}>Approve{part(drafts.length)}</Button>}
-          {canSubmit && toBatch.length > 0 && <Button size="small" loading={busy === 'batch'} onClick={() => void makeBatches(toBatch)}>Create {new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}{toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}</Button>}
-          {unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Recheck{part(unsent.length)}</Button>}
-          {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Check status{part(answered.length)}</Button>}
-          <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'worked'}>More steps<Icon name="down" size={12} /></Button></Dropdown>
-          <span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
+          <BarSteps phone={phone} more={steps} busy={busy === 'worked'} steps={[
+            canSubmit && drafts.length > 0 && { key: 'approve', saves: true, label: `Approve${part(drafts.length)}`, run: () => setApproving(drafts) },
+            canSubmit && toBatch.length > 0 && { key: 'batch', label: `Create ${new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}${toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}`, loading: busy === 'batch', run: () => void makeBatches(toBatch) },
+            canEdit && unsent.length > 0 && { key: 'check', label: `Recheck${part(unsent.length)}`, loading: busy === 'check', run: () => void recheck(unsent) },
+            canSubmit && answered.length > 0 && { key: 'status', label: `Check status${part(answered.length)}`, loading: busy === 'status', run: () => void askStatus(answered) },
+          ]} />
+          <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
-        <DataTable<Claim> className="bl-claims" rowKey="id" loading={list.isLoading} dataSource={rows} columns={phone ? phoneColumns : columns} scroll={{ x: 'max-content' }} onChange={(_, __, by, extra) => { if (extra.action !== 'sort' || Array.isArray(by)) return; setOrder(by.order ? { field: String(by.columnKey), dir: by.order === 'descend' ? 'desc' : 'asc' } : null); setPage(1); }} opens={{ to: (r) => paths.claim(r.id) }}
+        <DataTable<Claim> what="claims" className="bl-claims" rowKey="id" loading={list.isLoading} dataSource={rows} columns={phone ? phoneColumns : columns} scroll={{ x: 'max-content' }} onChange={(_, __, by, extra) => { if (extra.action !== 'sort' || Array.isArray(by)) return; setOrder(by.order ? { field: String(by.columnKey), dir: by.order === 'descend' ? 'desc' : 'asc' } : null); setPage(1); }} opens={{ to: (r) => paths.claim(r.id) }}
           cards={['Due date', 'Amount']}
           rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
           locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}

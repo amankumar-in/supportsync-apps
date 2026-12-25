@@ -1,8 +1,9 @@
 /* The parts every screen is built from (docs/engineering.md, "Design standard"). A screen is a head and one of five layouts: a list,
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
+import { useChoosing } from './choosing';
 import { w } from '../lib/own-words';
 import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, Children, cloneElement, Fragment, isValidElement, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { setPageTitle } from '../lib/title';
@@ -35,15 +36,16 @@ export const TitleMark = createContext<((title: string) => ReactNode) | null>(nu
 export function Head({ title: given, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const mark = useContext(TitleMark);
-  const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(false);
+  const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
   useLayoutEffect(() => { setOwn(Boolean(self.current?.closest('.ant-drawer, .ant-modal'))); }, []);
-  useEffect(() => { setTight(false); }, [bar.width]);
-  const up = Boolean(actions && bar.el && !own && !tight);
-  // Long labels that do not fit beside the search go back to the page, until the bar changes its width.
+  useEffect(() => { setTight(0); }, [bar.width]);
+  const up = Boolean(actions && bar.el && !own && tight < 2);
+  // What does not fit beside the search: first the buttons that are not the main one go into the dots, and only if that is not enough
+  // do the actions go back to the page, until the bar changes its width.
   useLayoutEffect(() => {
     const el = bar.el; if (!up || !el) return undefined;
-    const see = () => { if (el.scrollWidth > el.clientWidth + 1) setTight(true); }; see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect();
-  }, [up, bar.el]);
+    const see = () => { if (el.scrollWidth > el.clientWidth + 1) setTight(tight + 1); }; see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect();
+  }, [up, bar.el, tight]);
   const { pathname } = useLocation(); useEffect(() => { if (typeof title === 'string' && title) named(pathname, title); }, [pathname, title]);
   return (
     <header ref={self} className="ss-page-head pg-head">
@@ -55,11 +57,22 @@ export function Head({ title: given, status, about, actions, back, photo, tab }:
           {about && <div className="pg-about">{about}</div>}
         </div>
       </div>
-      {actions && (up ? createPortal(<div className="pg-actions is-bar">{actions}</div>, bar.el!) : <div className="pg-actions">{actions}</div>)}
+      {actions && (up ? createPortal(<div className="pg-actions is-bar">{tight ? fold(actions) : actions}</div>, bar.el!) : <div className="pg-actions">{actions}</div>)}
     </header>
   );
 }
 
+const flat = (node: ReactNode): ReactNode[] => Children.toArray(node).flatMap((c) => (isValidElement(c) && c.type === Fragment ? flat((c.props as { children?: ReactNode }).children) : [c]));
+/** A button that is not the main one, or a part that says it may be folded away (`folds`). */
+const lesser = (c: ReactNode) => isValidElement(c) && ((c.type === Button && (c.props as { type?: string }).type !== 'primary') || (c.type as { folds?: boolean }).folds === true);
+/** The actions with the lesser ones in the dots. */
+function fold(actions: ReactNode): ReactNode {
+  const all = flat(actions); const away = all.filter(lesser); if (!away.length) return actions;
+  const rest = all.filter((c) => !lesser(c)); const at = rest.findIndex((c) => isValidElement(c) && c.type === MoreActions);
+  if (at < 0) return [<MoreActions key="fold" items={[]} folded={away} />, ...rest];
+  const dots = rest[at] as ReactElement<{ folded?: ReactNode }>;
+  return rest.map((c, i) => (i === at ? cloneElement(dots, { folded: <>{dots.props.folded}{away}</> }) : c));
+}
 /** What is added to the menu of the page's head from outside the page (platform/RecordOffers.tsx). */
 export const MenuExtras = createContext<ReactNode>(null);
 
@@ -68,6 +81,8 @@ export const MenuExtras = createContext<ReactNode>(null);
 export function MoreActions({ items, children, label = 'More actions', folded: own }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
   const more = useContext(MenuExtras); const folded = own || more ? <>{own}{more}</> : undefined;
   const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
+  // A list whose rows can be chosen offers it here: by finger nothing else on the screen says that a row can be held.
+  const rows = useChoosing(); if (phone && rows) items = [{ key: 'choose', icon: <Icon name="check" />, label: rows.on ? 'Stop selecting' : 'Select', onClick: rows.on ? rows.stop : rows.start }, ...items];
   const button = <Button type="text" icon={<Icon name="more" />} aria-label={label} />;
   if (!folded && (!phone || !children)) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
   return <><Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{phone && children}{folded}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>{!phone && children}</>;

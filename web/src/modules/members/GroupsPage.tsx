@@ -29,7 +29,7 @@ const useWords = () => { const { object } = useMeta(); return (of: Of, n = 2) =>
 
 export function GroupsPage() {
   const { can, option, object } = useMeta(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [making, setMaking] = useState(false); const many = GROUPED.filter((o) => can(`${o}.view`)).length > 1;
-  const create = <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>;
+  const create = GROUPED.some((o) => can(`${o}.edit`)) ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button> : null;
   return (
     <Page>
       <Head title="Groups" actions={data && data.length > 0 && create} />
@@ -74,12 +74,12 @@ export function GroupDialog({ group, of: given, memberIds, onClose, onSaved }: {
 
 /** Adds records chosen elsewhere (a list, a quality measure) to a group, or starts one with them. */
 export function AddToGroup({ ids, of = 'member', onClose }: { ids: string[]; of?: Of; onClose: (done: boolean) => void }) {
-  const words = useWords(); const { data } = useGroups(of); const { message } = App.useApp(); const client = useQueryClient(); const [picked, setPicked] = useState<string>(); const [making, setMaking] = useState(false); const [busy, setBusy] = useState(false);
+  const { can } = useMeta(); const words = useWords(); const { data } = useGroups(of); const { message } = App.useApp(); const client = useQueryClient(); const [picked, setPicked] = useState<string>(); const [making, setMaking] = useState(false); const [busy, setBusy] = useState(false);
   if (making) return <GroupDialog of={of} memberIds={ids} onClose={() => onClose(false)} onSaved={() => { void message.success('Group saved'); onClose(true); }} />;
   const save = async () => { if (!picked) return; setBusy(true); try { const r = await act<{ added: number }>('change_group_members', { group_id: picked, add: ids }); void message.success(`${r.added} added`); void client.invalidateQueries({ queryKey: ['member-groups'] }); onClose(true); } catch (e) { void message.error(errorText(e)); setBusy(false); } }; const mine = (data ?? []).filter((g) => g.kind === 'picked');
   return (
     <Modal open title={`Add ${ids.length} ${words(of, ids.length)} to a group`} okText="Add to group" okButtonProps={{ loading: busy, disabled: !picked }} onOk={() => void save()} onCancel={() => onClose(false)} width={480} destroyOnHidden>
-      <Form layout="vertical"><Form.Item label="Group" required><Select showSearch={searchBox(mine.length)} value={picked} onChange={setPicked} options={mine.map((g) => ({ value: g.id, label: g.name }))} notFoundContent="No groups" /></Form.Item><Button icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button></Form>
+      <Form layout="vertical"><Form.Item label="Group" required><Select showSearch={searchBox(mine.length)} value={picked} onChange={setPicked} options={mine.map((g) => ({ value: g.id, label: g.name }))} notFoundContent="No groups" /></Form.Item>{GROUPED.some((o) => can(`${o}.edit`)) && <Button icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>}</Form>
     </Modal>
   );
 }
@@ -108,7 +108,7 @@ export function GroupPage() {
   return (
     <Page>
       <Head title={String(g.name)} status={g.shared === true && <Status tone="none">Shared</Status>} about={g.description ? String(g.description) : undefined} back={{ to: '/member-groups', label: 'Groups' }} actions={<><MoreActions items={items}>{mine && <Button onClick={() => setOpen('edit')}>{picked ? 'Edit' : 'Edit rules'}</Button>}</MoreActions>{total > 0 && add}</>} />
-      {selected.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records"><b>{selected.length} selected</b><Button size="small" onClick={() => void run(() => act('change_group_members', { group_id: id, remove: selected }), 'Removed from the group')}>Remove from group</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setSelected([])}>Clear</Button></div>}
+      {selected.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records"><b>{selected.length} selected</b><Button size="small" onClick={() => void run(() => act('change_group_members', { group_id: id, remove: selected }), 'Removed from the group')}>Remove from group</Button><span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setSelected([])}>Clear</Button></div>}
       {members.isLoading ? <Skeleton active /> : !members.data ? <Nothing title={errorText(members.error)} action={<Button onClick={() => void members.refetch()}>Try again</Button>} /> : total === 0 ? <Nothing title={`No ${words(of)} in this group`} action={add || undefined} /> : (
         <DataTable<RecordRow> rowKey="id" dataSource={members.data.records} opens={{ to: (r) => recordPath(of, r.id) }} scroll={{ x: 'max-content' }}
           rowSelection={mine && picked ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (r) => ({ 'aria-label': `Select ${String(r._name ?? '')}` }) as object } : undefined}

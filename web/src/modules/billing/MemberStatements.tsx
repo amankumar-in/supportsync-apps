@@ -31,7 +31,7 @@ export function StatementsTab({ filters }: { filters: Filters }) {
       <Toolbar on={['status', 'from'].filter((k) => filters.get(k)).length} restOn={['min', 'max'].filter((k) => filters.get(k)).length} search={<SearchBox filters={filters} placeholder="Statement or member" label="Search statements" />} rest={[amount('min', 'Balance from'), amount('max', 'Balance to')]}>
         <DateRange filters={filters} words="Dated" label="Statement date" /><PickFilter filters={filters} name="status" label="Status" options={(picklist('statement_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
       </Toolbar>
-      {selected.length > 0 && <div className="bl-row ss-gap-bottom"><b>{selected.length} selected</b><Button loading={busy} onClick={() => void mail()}>Create mail file</Button><Button type="text" onClick={() => setSelected([])}>Clear</Button></div>}
+      {selected.length > 0 && <div className="bl-row ss-gap-bottom"><b>{selected.length} selected</b><Button loading={busy} onClick={() => void mail()}>Create mail file</Button><Button className="ss-clear" type="text" onClick={() => setSelected([])}>Clear</Button></div>}
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load statements" /> : <StatementTable rows={q.data?.statements ?? []} loading={q.isLoading} onOpen={setOpen} empty={asked.size ? 'Nothing found' : 'No statements yet'} selection={send ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys as string[]), getCheckboxProps: (s) => ({ disabled: s.status === 'cancelled' || s.statement_hold }) } : undefined} />}
       {open && <StatementPanel id={open} onClose={() => setOpen(null)} />}
     </>

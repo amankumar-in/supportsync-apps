@@ -36,6 +36,11 @@ export const EARLIER: Earlier[] = [
   ['Change the closing and send it for approval again', 'Correct the closing and send it for approval again', 'Correct the closing'],
   ['Graduation review for {#}: is the member ready to step down?', 'Decide with the member whether to finish the program', 'Do the graduation review'],
   ['More outreach requested before “unable to reach”', 'Contact the member again: your supervisor wants more tries before the case closes', 'Contact the member again'],
+  // What holds charges (billing/blockers.ts), as it stood before those tasks had their few words.
+  ['Link services to the authorization from {1}: {2} on hold', null, 'Link the services'],
+  ['Get an authorization from {1}: {2} on hold', null, 'Get the authorization'],
+  ['Complete {1}’s enrollment with {2}: {3} on hold', null, 'Complete the enrollment'],
+  ['Finish the payer contract setup for {1}: {2} on hold', null, 'Finish the contract setup'],
   ['Enrollment on hold: record the missing items', null, 'Add what enrollment needs'],
   ['Confirm enrollment: first ECM service on {1}', 'Confirm the enrollment: the first ECM service was on {1}', 'Confirm the enrollment'],
   ['Name a backup care manager', null, 'Name a backup care manager'],

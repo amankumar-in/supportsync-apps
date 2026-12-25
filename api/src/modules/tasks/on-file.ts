@@ -22,6 +22,11 @@ const OURS = [...EARLIER, ...Object.entries(FOLLOW_UP_SHORT).map(([was, short]):
 
 /** What a sentence on file reads today, or null when it is none of ours. */
 export function today(sentence: string): { subject: string; short: string; number: string | null; about: string | null } | null {
+  // Billing adds what waits for the work to the sentence that asks for it (billing/blockers.ts); the sentence before it is then ours too.
+  const waits = /: \d[\d,]* charges? on hold$/.exec(sentence)?.[0]; const whole = ours(sentence); if (whole || !waits) return whole;
+  const base = ours(sentence.slice(0, -waits.length)); return base && { ...base, subject: `${base.subject}${waits}` };
+}
+function ours(sentence: string): ReturnType<typeof today> {
   for (const { e, find, keys } of OURS) {
     const m = find.exec(sentence); if (!m) continue;
     const [, now, short, about]: Earlier = e; const said = Object.fromEntries(keys.map((k, i) => [k, m[i + 1] ?? null])); const number = said['#'] ?? null;
@@ -38,7 +43,7 @@ export async function shortWordsOnFile(): Promise<number> {
   for (const a of await query<{ id: string }>(`select id from agency order by created_at`)) await inAgency(a.id, async () => {
     const open = await query<Open>(`select t.id, t.agency_id, t.subject, t.member_id, t.episode_id, t.description, t.source, t.description_rich is not null as rich, trim(concat_ws(' ', m.first_name, m.last_name)) as name
       from o_task t left join o_member m on m.id = t.member_id and m.agency_id = t.agency_id
-      where t.agency_id = $1 and t.short is null and t.deleted_at is null and t.status not in ('done', 'cancelled') and t.source_key is not null and coalesce(t.source, 'person') not in ('person', 'manual', 'workflow') and t.sensitive_tags is null`, [a.id]);
+      where t.agency_id = $1 and t.short is null and t.deleted_at is null and t.status not in ('done', 'cancelled') and t.source_key is not null and coalesce(t.source, 'person') not in ('person', 'manual', 'workflow') and coalesce(cardinality(t.episode_tags), 0) = 0`, [a.id]);
     for (const t of open) {
       const said = unnamedSubject(t.subject, t.name); const rule = t.source === 'Documentation rule' ? /^Complete (.+)$/.exec(said)?.[1] : null;
       const now = rule ? { subject: said, short: ruleShort(rule), number: null, about: rule } : today(said); if (!now) continue;
