@@ -135,14 +135,29 @@
   :root[data-finish='soft'] .ls-led > .ss-list-toolbar > .ls-quiet { height: 40px; margin-inline-end: var(--ss-8); padding-inline: var(--ss-12); border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
   /* A person's page: initials of 44px beside the name, the signs in one white pill at the height of the name with air around it, and the lines about the person
      under both, from the left edge. */
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head { margin-top: var(--ss-8); }
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--ss-8) var(--ss-12); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--ss-4) var(--ss-12); }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main > :first-child:not(.pg-head-words) { display: block; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main .ss-face.is-head { width: var(--ss-touch); height: var(--ss-touch); font-size: var(--ss-text-body); }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main > .pg-head-words { display: contents; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-title { align-items: center; min-height: var(--ss-touch); padding-inline-end: calc(var(--ss-sign) * 3 + var(--ss-4)); }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-head-words > :not(.pg-title) { grid-column: 1 / -1; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions .ant-btn { width: var(--ss-sign); }
+  /* The head of a member takes a quarter of the first screen (after Attio's record on a phone): the name, one line with the case and the age,
+     one row of facts that slides out under the edge, and what waits as one line. */
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head { padding-bottom: 0; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh { gap: var(--ss-4); margin: 0; overflow: visible; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-columns > .pg-main { padding-top: 0; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type { flex-wrap: nowrap; margin-inline-start: 0; white-space: nowrap; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > span { flex: none; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > span:first-child { padding-inline-start: 0; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > span:first-child::before { content: none; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > .mh-case { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh-born { display: none; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id ~ .mh-id { flex-wrap: nowrap; gap: var(--ss-8); margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); overflow-x: auto; scrollbar-width: none; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id ~ .mh-id > span { display: inline-flex; flex: none; align-items: center; min-height: var(--ss-32); padding-inline: var(--ss-pill-pad); border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); white-space: nowrap; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id ~ .mh-id > span::before { content: none; }
+  :root[data-finish='soft'] .ss-record.pg-open > .rc-notices { margin-block: 0; }
+  :root[data-finish='soft'] .ss-record.pg-open > .rc-notices > * { padding-block: 0; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-title h1 { font-size: var(--ss-text-place); line-height: var(--ss-24); }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions { inset-inline-end: 0; align-items: center; height: var(--ss-sign); margin-top: calc((var(--ss-touch) - var(--ss-sign)) / 2); border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   /* The menu floats as a pill above the lower edge, and the page fades out under it. Where you are is coral on its tint. */
