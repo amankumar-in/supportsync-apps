@@ -46,6 +46,8 @@ export interface ClaimLineDoc {
   /** Positions (1 to 12) in the claim's diagnosis list. */
   pointers: number[];
   authorizationNumber?: string | null;
+  /** The contract asks no authorization for this charge (outreach, where the contract exempts it). */
+  authorizationExempt?: boolean;
   /** Facility claims: the four-digit revenue code the line is billed under, its name, and any part not covered. */
   revenueCode?: string | null;
   revenueName?: string | null;
