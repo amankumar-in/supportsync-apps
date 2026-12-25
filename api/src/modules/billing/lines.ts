@@ -549,6 +549,10 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (cin && String(coverage?.member_number_text ?? cin) === cin) cinProblem = cinWarning(cin);
   }
   const extra = await agencyFindings(ctx, { ...line, ...patch }, { note, payerName: (payer?.name as string) ?? null, diagnoses });
+  // What the claim would stop at is said on the charge already (claim-scrub.ts: a missing charge is an error, a missing rendering provider a warning): a charge is not called ready before it.
+  { const amount = patch.charge !== undefined ? patch.charge : line.charge;
+    if (!encounterOnly && !line.self_pay && (amount === null || amount === undefined)) extra.findings.push({ code: 'amount_not_set', level: 'hold', reason: 'rate_not_set', message: 'The charge has no amount. Enter the price on the charge, or set the rate on the contract.', owner: 'Billing specialist' });
+    if (!line.rendering_user_id) extra.findings.push({ code: 'no_rendering_provider', level: 'warning', reason: 'other', message: 'No rendering provider is on the charge. Confirm the payer’s requirement.', owner: 'Billing specialist' }); }
   const others = await paidElsewhere(ctx, line);
   const noTelehealthRule = telehealthRuleMissing({ telehealth: Boolean(line.telehealth), payerType: payer ? String(payer.type ?? '') : null, medicare: Boolean(medicare), ecm: isEcmType(program?.type), byHand: overrides.includes('manual_coding'),
     method: String(line.contact_method ?? ''), ruleKinds: payerRules.map((r) => String(r.kind)), telehealthRate: Boolean(rate?.telehealth || codeRow?.telehealth) });

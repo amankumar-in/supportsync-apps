@@ -583,7 +583,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/record-submission', async (request, reply) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ route: z.enum(['portal', 'paper', 'invoice']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), confirmation: z.string().max(120).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body);
+    const body = z.object({ route: z.enum(['portal', 'paper', 'invoice', 'edi_837p']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), confirmation: z.string().max(120).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body);
     reply.code(201);
     return claims.recordManualSubmission(ctx, params(request), body);
   });

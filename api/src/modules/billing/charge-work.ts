@@ -311,7 +311,16 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
   return old.length;
 }
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
-export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./member-names.js')).fillMemberNames(ctx); await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await (await import('./blockers.js')).syncAllBlockers(ctx); await escalateHolds(ctx); await askForNewCodes(ctx); await (await import('./plan-contacts.js')).compareReturnFiles(ctx); }
+/** A sent file leaves "waiting for the acknowledgment" by its 999. Where none came and the payer has answered every claim in it, the answers say that the file arrived. */
+export async function closeAnsweredFiles(ctx: Ctx): Promise<number> {
+  const done = await query<{ id: string }>(`select b.id from o_billing_batch b where b.agency_id = $1 and b.deleted_at is null and b.status = 'transmitted'
+      and exists (select 1 from o_claim_submission s where s.agency_id = b.agency_id and s.deleted_at is null and s.batch_id in (b.id::text, b.number))
+      and not exists (select 1 from o_claim_submission s join o_claim c on c.id = s.claim_id and c.agency_id = s.agency_id where s.agency_id = b.agency_id and s.deleted_at is null and s.batch_id in (b.id::text, b.number) and c.deleted_at is null and c.status = 'submitted')`, [ctx.agency.id]);
+  for (const b of done) await update(ctx, 'billing_batch', b.id, { status: 'acknowledged', ack_999_result: 'No acknowledgment file (999) arrived. The payer answered every claim in this file.' }, 'Every claim in the file has the payer’s answer');
+  return done.length;
+}
+
+export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await closeAnsweredFiles(ctx).catch((e: Error) => console.error('Closing answered files failed', e)); /* A charge that was called ready without its checks (an import, older data) and has no amount is checked now. */ await (await import('./lines.js')).recheckWhere(ctx, `t.status = 'ready' and t.charge is null and t.self_pay is not true`, []).catch((e: Error) => console.error('Rechecking charges without an amount failed', e)); await (await import('./member-names.js')).fillMemberNames(ctx); await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await (await import('./blockers.js')).syncAllBlockers(ctx); await escalateHolds(ctx); await askForNewCodes(ctx); await (await import('./plan-contacts.js')).compareReturnFiles(ctx); }
 
 /** Once a year, from August 1: the diagnosis code release of October 1 has to be in place, and codes in use that end need another one (BILL-037). */
 export async function askForNewCodes(ctx: Ctx): Promise<boolean> {
