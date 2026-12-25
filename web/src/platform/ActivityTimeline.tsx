@@ -185,7 +185,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
               <li key="filed"><Icon name="file" size={20} /><div>
                 <button type="button" className="at-what at-group" aria-expanded={copies} onClick={() => setCopies(!copies)}>{filed.length} documents filed<Icon name={copies ? 'up' : 'down'} size={12} /></button>
                 {copies && <ul className="at-copies">{filed.map((e) => <li key={e.id}>{e.meta.link ? <Link to={String(e.meta.link)}>{plain(e.meta.text)}</Link> : plain(e.meta.text)}</li>)}</ul>}
-                <div className="at-by">Copies of finished records, last {fromNow(entry.occurred_at)}</div>
+                <div className="at-by">{fromNow(entry.occurred_at)}</div>
               </div></li>
             );
             const m = entry.meta ?? {}; const related = entry.type === 'related'; const attempt = Boolean(m.attempt); const outcome = m.outcome ? option('outreach_outcome', m.outcome) : null;
