@@ -1,9 +1,8 @@
-// My Work: the home screen for care managers, clinicians and intake coordinators (research appendix A, CM-S01 and
-// CM-100; requirements TASK-221 to TASK-232; screen-precedents.md "Home: Care manager" and "Home: Intake coordinator").
-// One prioritized list, each queue's count beside its name (Epic In Basket folders); a line opens in place with the actions
-// CM-S01 names (open case, complete, log attempt, start note, snooze with reason, hand to backup), and the week as a strip.
+// What waits for a care manager, clinician or intake coordinator, as one list (research appendix A, CM-S01 and CM-100; requirements TASK-221 to TASK-232).
+// Precedent: Linear's My issues and Things' Today: one list in the order of time (Late, Today, This week, Later), the kind of work as a quiet word and a filter,
+// never a page per kind. A line opens in place with what CM-S01 names (open the person, complete, log a contact, write a note, wait with a reason).
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Skeleton, Switch } from 'antd';
+import { Alert, App, Button, Segmented, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
@@ -11,7 +10,9 @@ import { act } from '../lib/act';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { Icon } from '../ui/Icon';
-import { Count, Section, Status } from '../ui/Page';
+import { Count, Nothing, Panel } from '../ui/Page';
+import { Face } from '../ui/Face';
+import { act as ask } from '../modules/cards/data';
 import { count } from '../modules/eligibility/shared';
 import { TaskWait } from '../modules/tasks/TaskWait';
 import '../styles/home.css';
@@ -28,6 +29,7 @@ interface Work {
 type Key = keyof Work['sections'];
 interface Item { key: string; section: Key; title: string; who: string | null; when: string | null; tone: 'bad' | 'warn' | null; tag: string | null; row: Row }
 
+/** The kinds of work, in the order they stand inside one day. `word` is what a line says about itself, `filter` the group of the filter it belongs to. */
 const SECTIONS: Array<{ key: Key; label: string; empty: string }> = [
   { key: 'tasks', label: 'Due today and overdue', empty: 'No tasks' },
   { key: 'clocks', label: 'Deadlines at risk', empty: 'No deadlines at risk' },
@@ -45,14 +47,14 @@ const name = (r: Row, privacy: boolean) => {
   const first = String(r.first_name ?? '').replace(/^ZZ[A-Z]+ /, '');
   const last = String(r.last_name ?? '');
   if (!first && !last) return null;
-  return privacy ? `${first.charAt(0)}. ${last.charAt(0)}.` : `${last}, ${first}`;
+  return privacy ? `${first.charAt(0)}. ${last.charAt(0)}.` : `${first} ${last}`.trim();
 };
 
-const useMyWork = () => useQuery({ queryKey: ['home', 'my-work'], queryFn: () => api<Work>('/api/home/my-work'), refetchInterval: 60_000 });
+export const useMyWork = () => useQuery({ queryKey: ['home', 'my-work'], queryFn: () => api<Work>('/api/home/my-work'), refetchInterval: 60_000 });
 
 /** The person's week beside today's schedule: a line for each day with a visit. */
 export function MyWeek() {
-  const work = useMyWork(); const w = work.data; if (!w) return null;
+  const work = useMyWork(); const w = work.data; if (!w) return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
   // Days without a visit are left out, so the list says what is coming and no more.
   if (!w.week.length) return <p className="dy-none">No visits this week</p>;
   return (
@@ -62,7 +64,7 @@ export function MyWeek() {
         return (
           <li key={day} className={day === w.today ? 'mw-day is-today' : 'mw-day'}>
             <Link to={`/calendar?date=${day}`}>{d.format('ddd D')}</Link>
-            <span>{list.slice(0, 3).map((e) => `${zoned(String(e.start_at)).format('h:mm')} ${name(e, false)?.split(',')[0] ?? String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
+            <span>{list.slice(0, 3).map((e) => `${zoned(String(e.start_at)).format('h:mm')} ${String(e.last_name ?? '') || String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
           </li>
         );
       })}
@@ -70,38 +72,60 @@ export function MyWeek() {
   );
 }
 
+type When = 'late' | 'today' | 'week' | 'later';
+const WHEN: Array<{ key: When; label: string }> = [{ key: 'late', label: 'Late' }, { key: 'today', label: 'Today' }, { key: 'week', label: 'This week' }, { key: 'later', label: 'Later' }];
+/** What a line says about its kind, after the person. A task says nothing: it is the usual. */
+const WORD: Record<Key, string | null> = { tasks: null, clocks: 'Deadline', acknowledge: 'New assignment', responses: 'Member response', noContact: 'Contact due', consents: 'Consent', authorizations: 'Authorization', proxies: 'Representative access', missed: 'Missed visit', gaps: 'Care gap' };
+type Kind = 'all' | 'tasks' | 'deadlines' | 'contact' | 'ending' | 'other';
+const KIND: Record<Key, Kind> = { tasks: 'tasks', clocks: 'deadlines', acknowledge: 'other', responses: 'other', noContact: 'contact', missed: 'contact', consents: 'ending', authorizations: 'ending', proxies: 'ending', gaps: 'other' };
+const KINDS: Array<{ key: Kind; label: string }> = [{ key: 'all', label: 'All' }, { key: 'tasks', label: 'Tasks' }, { key: 'deadlines', label: 'Deadlines' }, { key: 'contact', label: 'Contact' }, { key: 'ending', label: 'Ending soon' }, { key: 'other', label: 'Other' }];
+interface Line { key: string; label: string; count: number; late: number; to: string }
+
+/** How many lines of the list are late: Home says it once, in its first sentence. */
+export function useLate(): number | null {
+  const work = useMyWork(); const w = work.data; if (!w) return null;
+  const t = w.today; const late = (r: Row, date: string) => Boolean(r[date]) && String(r[date]) < t;
+  return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length;
+}
+
 export function MyWork() {
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const [privacy, setPrivacy] = usePrivacy();
+  const [privacy] = usePrivacy();
   const { option } = useMeta();
   /** How to reach this member, as far as it is recorded. */
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
-  const [openKey, setOpenKey] = useState<string | null>(null); const [more, setMore] = useState<Key[]>([]);
+  const [openKey, setOpenKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
   // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
   const gaps = useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), staleTime: 15 * 60_000 });
+  // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
+  const waiting = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => ask<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
   const work = useMyWork();
-  if (work.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
-  if (work.error || !work.data) return <Alert type="error" showIcon title="My Work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} />;
+  if (work.isPending) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
+  if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
   const w = work.data;
-  const today = w.today;
+  const today = w.today; const weekEnd = dayjs(today).add(7, 'day').format('YYYY-MM-DD');
   const items = (key: Key): Item[] => (key === 'gaps' ? gaps.data?.gaps ?? [] : w.sections[key] ?? []).map((r) => {
     const who = name(r, privacy);
     switch (key) {
-      case 'tasks': return { key: `t:${r.id}`, section: key, title: String(r.subject), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : null, tag: String(r.due_date) < today ? 'Overdue' : 'Today', row: r };
+      case 'tasks': return { key: `t:${r.id}`, section: key, title: String(r.subject), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : null, tag: null, row: r };
       case 'clocks': return { key: `c:${r.id}`, section: key, title: String(r.title), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : 'warn', tag: r.confirmed ? LABELS[String(r.label)] ?? String(r.label ?? '') : 'Not confirmed', row: r };
-      case 'acknowledge': return { key: `a:${r.id}`, section: key, title: `${String(r.number)}: ${r.origin === 'plan_assignment_file' ? 'plan assignment' : 'referral'}`, who: privacy ? who : `${String(r.last_name ?? '')}, ${String(r.first_name ?? '')}`, when: r.acknowledge_by ? String(r.acknowledge_by) : null, tone: r.acknowledge_by && String(r.acknowledge_by) < today ? 'bad' : null, tag: r.acknowledge_by ? 'Acknowledge by' : 'Received', row: r };
-      case 'responses': return { key: `r:${r.id}`, section: key, title: String(r.title), who, when: String(r.responded_on), tone: null, tag: 'Unverified', row: r };
-      case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact yet', who, when: null, tone: Number(r.contact_overdue_days) > 0 || !r.last_contact_on ? 'bad' : null, tag: r.next_attempt_on && String(r.next_attempt_on) <= today ? 'Attempt due' : Number(r.contact_overdue_days) > 0 ? `${count(Number(r.contact_overdue_days), 'day')} overdue` : null, row: r };
+      case 'acknowledge': return { key: `a:${r.id}`, section: key, title: `Acknowledge ${r.origin === 'plan_assignment_file' ? 'plan assignment' : 'referral'} ${String(r.number)}`, who: privacy ? who : `${String(r.first_name ?? '')} ${String(r.last_name ?? '')}`.trim(), when: r.acknowledge_by ? String(r.acknowledge_by) : null, tone: r.acknowledge_by && String(r.acknowledge_by) < today ? 'bad' : null, tag: null, row: r };
+      case 'responses': return { key: `r:${r.id}`, section: key, title: `Verify ${String(r.title)}`, who, when: null, tone: null, tag: null, row: r };
+      case 'noContact': return { key: `n:${r.episode_id}`, section: key, title: r.last_contact_on ? `Last contact ${dayjs(String(r.last_contact_on)).format('MMM D')}` : 'No contact yet', who, when: null, tone: Number(r.contact_overdue_days) > 0 || !r.last_contact_on ? 'bad' : null, tag: Number(r.contact_overdue_days) > 0 ? `${count(Number(r.contact_overdue_days), 'day')} late` : null, row: r };
       case 'proxies': return { key: `p:${r.id}`, section: key, title: 'Representative access ends', who, when: String(r.expires_on), tone: 'warn', tag: null, row: r };
-      case 'missed': return { key: `m:${r.id}`, section: key, title: `Missed ${String(r.title ?? 'appointment')}`, who, when: String(r.day), tone: null, tag: 'Missed', row: r };
+      case 'missed': return { key: `m:${r.id}`, section: key, title: `Missed ${String(r.title ?? 'appointment').toLowerCase()} on ${dayjs(String(r.day)).format('MMM D')}`, who, when: null, tone: null, tag: null, row: r };
       case 'gaps': return { key: `g:${r.member_id}:${r.measure}`, section: key, title: String(r.measure), who, when: null, tone: null, tag: null, row: r };
       case 'consents': return { key: `s:${r.id}`, section: key, title: 'Consent ends', who, when: String(r.expires_on), tone: 'warn', tag: null, row: r };
-      default: return { key: `u:${r.id}`, section: key, title: `Authorization ${String(r.number ?? '')} ends`, who, when: String(r.end_date), tone: dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 7 ? 'bad' : dayjs(String(r.end_date)).diff(dayjs(today), 'day') <= 14 ? 'warn' : null, tag: null, row: r };
+      default: return { key: `u:${r.id}`, section: key, title: `Authorization ${String(r.number ?? '')} ends`, who, when: String(r.end_date), tone: null, tag: null, row: r };
     }
   });
-  const all = SECTIONS.flatMap((s) => items(s.key));
+  // Contact due: who was never reached stands first, then the longest overdue.
+  const worst = (i: Item) => (i.row.last_contact_on ? Number(i.row.contact_overdue_days ?? 0) : Number.MAX_SAFE_INTEGER);
+  const all = SECTIONS.flatMap((s) => (s.key === 'noContact' ? items(s.key).sort((a, b) => worst(b) - worst(a)) : items(s.key)));
+  const whenOf = (i: Item): When => (i.when ? (i.when < today ? 'late' : i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.tone === 'bad' ? 'late' : i.section === 'gaps' ? 'later' : 'today');
+  const lines = (waiting.data?.lines ?? []).filter((l) => l.count > 0);
   const refresh = () => void work.refetch();
 
   const complete = async (i: Item) => {
@@ -109,59 +133,59 @@ export function MyWork() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not complete.'); }
   };
   const memberOf = (i: Item) => (i.row.member_id ? String(i.row.member_id) : null);
-  const caseLink = (i: Item) => (i.row.episode_id ? `/o/episode/${String(i.row.episode_id)}` : i.section === 'acknowledge' ? `/o/referral/${String(i.row.id)}` : memberOf(i) ? `/o/member/${memberOf(i)}` : null);
-
-  // Contact due: who was never reached stands first, then the longest overdue.
-  const worst = (i: Item) => (i.row.last_contact_on ? Number(i.row.contact_overdue_days ?? 0) : Number.MAX_SAFE_INTEGER);
-  const groups = SECTIONS.map((g) => ({ ...g, items: g.key === 'noContact' ? items(g.key).sort((a, b) => worst(b) - worst(a)) : items(g.key) }));
+  const caseLink = (i: Item) => (i.section === 'acknowledge' ? `/o/referral/${String(i.row.id)}` : memberOf(i) ? `/o/member/${memberOf(i)}` : i.row.episode_id ? `/o/episode/${String(i.row.episode_id)}` : null);
   // A row about a member's state (last contact, a consent that ends) leads with the member; a task or deadline leads with the work, which names them.
-  const byWork = (i: Item) => ['tasks', 'clocks', 'responses'].includes(i.section) || !i.who;
-  // A long group shows its first rows; care gaps, which are many and never due today, start folded.
-  const FIRST = 8; const shownOf = (g: { key: Key; items: Item[] }) => (more.includes(g.key) ? g.items : g.items.slice(0, g.key === 'gaps' ? 0 : FIRST));
+  const byWork = (i: Item) => ['tasks', 'clocks', 'responses', 'acknowledge'].includes(i.section) || !i.who;
+  const shown = all.filter((i) => kind === 'all' || KIND[i.section] === kind); const kinds = KINDS.filter((k) => k.key === 'all' || all.some((i) => KIND[i.section] === k.key) || (k.key === 'other' && lines.length > 0));
+  const FIRST: Record<When, number> = { late: 8, today: 8, week: 5, later: 3 };
   const details = (i: Item) => (
     <div className="mw-details">
-      {i.who && <b>{i.who}</b>}
-      {i.when && <span className={i.tone === 'bad' ? 'dy-late' : undefined}>{dayjs(i.when).format('dddd, MMMM D')}</span>}
-      {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null].filter(Boolean).join(' · ')}</span>}
+      {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null, reach(i.row)].filter(Boolean).join(' · ')}</span>}
       {i.section === 'clocks' && <span>{String(i.row.clock ?? '')}{i.row.confirmed ? '' : '. Not confirmed.'}</span>}
       <div className="mw-do">
-        {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>Open case</Button>}
         {i.section === 'tasks' && <Button icon={<Icon name="check" />} onClick={() => void complete(i)}>Complete</Button>}
         {i.section === 'clocks' && i.row.task_id && <Button onClick={() => navigate(`/tasks?task=${String(i.row.task_id)}`)}>Open step</Button>}
-        {memberOf(i) && <Button icon={<Icon name="phone" />} onClick={() => navigate(`/o/member/${memberOf(i)}?group=case&contact=1`)}>Log outreach attempt</Button>}
-        {memberOf(i) && <Button icon={<Icon name="note" />} onClick={() => navigate(`/notes/new?member=${memberOf(i)}`)}>New note</Button>}
+        {memberOf(i) && <Button icon={<Icon name="phone" />} onClick={() => navigate(`/o/member/${memberOf(i)}?contact=1`)}>Log contact</Button>}
+        {memberOf(i) && <Button icon={<Icon name="note" />} onClick={() => navigate(`/notes/new?member=${memberOf(i)}`)}>Write note</Button>}
+        {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>{i.section === 'acknowledge' ? 'Open referral' : `Open ${i.who && !privacy ? i.who : 'member'}`}</Button>}
         {i.section === 'tasks' && <TaskWait taskId={String(i.row.id)} overdue={String(i.row.due_date ?? '') < today} onDone={() => { setOpenKey(null); refresh(); }} />}
       </div>
     </div>
   );
+  const date = (i: Item, g: When) => (i.tag ? i.tag : !i.when || g === 'today' ? null : dayjs(i.when).format(g === 'week' ? 'ddd, MMM D' : 'MMM D'));
+  const total = all.length + lines.length;
   return (
-    <>
-      <Section
-        title="My work" count={all.length} className="hm-figures"
-        extra={<span className="mw-extra"><span>{w.caseload} {w.caseload === 1 ? 'case' : 'cases'}{w.backup > 0 ? `, ${w.backup} as backup` : ''}</span><Switch size="small" checked={privacy} onChange={setPrivacy} id="mw-privacy" /><label htmlFor="mw-privacy">Initials only</label></span>}
-      >
-        {groups.filter((g) => g.items.length > 0).map((g) => (
-          <section key={g.key} aria-label={g.label} className="mw-group">
-            <h3>{g.label}<Count n={g.items.length} tone={g.items.some((i) => i.tone === 'bad') ? 'late' : undefined} /></h3>
-            {shownOf(g).map((i) => (
+    <Panel
+      title="Waiting for you" count={total || undefined} flush
+      extra={kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
+    >
+      {WHEN.map((g) => {
+        const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
+        if (!rows.length && !own.length) return null;
+        const few = more.includes(g.key) ? rows : rows.slice(0, FIRST[g.key]);
+        return (
+          <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
+            <h3>{g.label}<Count n={rows.length + own.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
+            {own.map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
+            {few.map((i) => (
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
+                  {i.who ? <Face name={i.who} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
                   {byWork(i)
-                    ? <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name) : i.title}</span>{i.who && <small>{i.who}</small>}</span>
-                    : <span className="dy-what"><span>{i.who}</span><small>{[i.title, i.section === 'noContact' ? reach(i.row) : ''].filter(Boolean).join(' · ')}</small></span>}
-                  {i.tag && !['Overdue', 'Today'].includes(i.tag) ? <Status tone={i.tag === 'Not confirmed' ? 'warn' : 'none'}>{i.tag}</Status> : <span />}
-                  {i.when ? (i.tone === 'bad' ? <Status tone="bad">Due {dayjs(i.when).format('MMM D')}</Status> : <span className="dy-date">{i.when === today ? 'Today' : dayjs(i.when).format('MMM D')}</span>) : <span />}
+                    ? <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name) : i.title}</span><small>{[i.who, WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
+                    : <span className="dy-what"><span>{i.who}</span><small>{[i.title, WORD[i.section]].filter(Boolean).join(' · ')}</small></span>}
+                  <span className="dy-date">{date(i, g.key)}</span>
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />
                 </button>
                 {openKey === i.key && details(i)}
               </div>
             ))}
-            {shownOf(g).length < g.items.length && <Button type="link" onClick={() => setMore([...more, g.key])}>{g.key === 'gaps' ? `Show ${count(g.items.length, 'care gap')}` : `Show ${g.items.length - shownOf(g).length} more`}</Button>}
+            {few.length < rows.length && <button type="button" className="mw-more" onClick={() => setMore([...more, g.key])}>Show {rows.length - few.length} more</button>}
           </section>
-        ))}
-        {w.encounters && <p className="dy-none">ECM encounters this month: {w.encounters.average} on average across {count(w.encounters.members, 'member')}. The state expects an average of 3 or more.</p>}
-        {all.length === 0 && <p className="dy-none">No work items</p>}
-      </Section>
-    </>
+        );
+      })}
+      {total === 0 && <Nothing title="Nothing is waiting for you">Tasks, deadlines and members to contact show here as they come up.</Nothing>}
+      {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
+    </Panel>
   );
 }

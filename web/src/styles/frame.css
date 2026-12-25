@@ -1,10 +1,13 @@
 /* The page frame: menu, top bar, page, and the bar at the bottom of a phone (ui/Frame.tsx). Sizes come from tokens.css. */
-.fr { display: flex; min-height: 100vh; background: var(--ss-surface); }
+/* The look (Linear's 2024 frame): menu and bar stand on warm paper and step back; the page is one white sheet that leads. A page of cards (pg-open) stands on the paper itself. */
+.fr { display: flex; min-height: 100vh; background: var(--ss-canvas); }
 .fr-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.fr-body > .ss-content { flex: 1; min-width: 0; padding-bottom: var(--ss-bottom); outline: none; }
+.fr-body > .ss-content { flex: 1; min-width: 0; margin-inline-end: var(--ss-12); padding-bottom: var(--ss-bottom); border: 1px solid var(--ss-line); border-bottom: 0; border-radius: var(--ss-radius-card) var(--ss-radius-card) 0 0; background: var(--ss-surface); box-shadow: var(--ss-shadow-card); outline: none; }
+.fr-body > .ss-content:has(> .pg-open) { border-color: transparent; background: none; box-shadow: none; }
+.has-assistant .fr-body > .ss-content { margin-inline-end: 0; border-start-end-radius: 0; }
 
 /* Menu */
-.fr-menu { position: sticky; top: 0; display: flex; flex-direction: column; flex: none; width: var(--ss-menu); height: 100dvh; box-sizing: border-box; padding: var(--ss-16) 0 0; background: var(--ss-nav); border-inline-end: 1px solid var(--ss-line); }
+.fr-menu { position: sticky; top: 0; display: flex; flex-direction: column; flex: none; width: var(--ss-menu); height: 100dvh; box-sizing: border-box; padding: var(--ss-16) 0 0; background: var(--ss-nav); }
 .fr-brand { display: flex; align-items: center; flex: none; height: 32px; padding: 0 20px; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 650; }
 .fr-brand:hover { color: var(--ss-ink); }
 .fr-logo { display: flex; align-items: center; gap: var(--ss-8); height: 25px; min-width: 0; white-space: nowrap; overflow: hidden; }
@@ -20,14 +23,34 @@
 .fr-place > button:hover { background: var(--ss-selected); }
 .fr-place span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fr-nav { flex: 1; min-height: 0; overflow-y: auto; padding: var(--ss-8) 12px var(--ss-16); scrollbar-width: thin; }
-.fr-nav ul { margin: 0; padding: 0; list-style: none; }
-.fr-area { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 34px; box-sizing: border-box; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-nav-text); font: inherit; font-weight: 500; text-align: start; cursor: pointer; }
+.fr-nav ul, .fr-foot ul { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.fr-rest { margin-top: 2px; color: var(--ant-color-text-secondary); }
+.fr-rest + ul { margin-top: 2px; }
+.fr-rest-name { margin: var(--ss-16) 0 var(--ss-4); padding: 0 var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-weight: 600; }
+/* The foot of the menu: help, setup, and the person's own account by name. */
+.fr-foot { flex: none; display: grid; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12) var(--ss-12); }
+.fr-me { display: flex; align-items: center; gap: 10px; width: 100%; box-sizing: border-box; min-height: 52px; padding: var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.fr-me:hover, .fr-me[aria-expanded='true'], .fr-me.ant-dropdown-open { background: var(--ss-selected); }
+.fr-me > span:not(.ss-face) { flex: 1; min-width: 0; display: grid; line-height: 18px; }
+.fr-me b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-me small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-me > .ss-icon { flex: none; color: var(--ant-color-text-tertiary); }
+/* The pages of a place: one row of tabs at the top of the sheet. A record has its way back instead. */
+.fr-tabs { padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); overflow-x: auto; scrollbar-width: none; }
+.fr-tabs ul { display: flex; gap: var(--ss-24); margin: 0; padding: 0; list-style: none; white-space: nowrap; }
+.fr-tabs :is(a, button) { display: inline-flex; align-items: center; gap: 6px; height: 46px; box-sizing: border-box; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ant-color-text-secondary); font: inherit; font-weight: 500; cursor: pointer; }
+.fr-tabs :is(a, button):hover { color: var(--ss-ink); }
+.fr-tabs a[aria-current='page'] { border-bottom-color: var(--ss-coral); color: var(--ss-ink); font-weight: 600; }
+.fr-body:has(.fr-slot > *) .fr-tabs { display: none; }
+.ss-content:has(> .pg-open) > .fr-tabs { border-bottom-color: var(--ss-rule); }
+.fr-tabs + .ss-page, .fr-tabs + .pg-open { padding-top: var(--ss-16); }
+@media print { .fr-tabs { display: none; } }
+.fr-area { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: 36px; box-sizing: border-box; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-nav-text); font: inherit; font-weight: 500; text-align: start; cursor: pointer; }
 .fr-area:hover { background: var(--ss-selected); color: var(--ss-ink); }
 .fr-area > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fr-area.is-here { color: var(--ss-ink); font-weight: 650; }
+.fr-area.is-here { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
 .fr-area.is-here > .ss-icon:first-child { color: var(--ss-coral); }
-.fr-area[aria-current='page'] { background: var(--ss-selected); }
-.fr-area em, .fr-bottom em { padding: 0 6px; border-radius: 4px; background: var(--ss-coral-soft); color: var(--ss-coral-text); font-size: var(--ss-text-tag); font-style: normal; font-weight: 600; line-height: 19px; }
+.fr-area em, .fr-bottom em { padding: 0 6px; border-radius: var(--ss-radius-pill); background: var(--ss-coral-soft); color: var(--ss-coral-text); font-size: var(--ss-text-tag); font-style: normal; font-weight: 600; line-height: 19px; }
 .fr-caret { color: var(--ant-color-text-tertiary); }
 /* An area and the arrow that opens its pages: two targets on one line. */
 .fr-row { position: relative; display: flex; align-items: center; gap: 2px; }
@@ -70,7 +93,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 
 /* The head of a record in one line, once it has scrolled away. It takes no room of its own; what sticks to the top of the page stands under it. */
 .fr-kept-place { position: sticky; top: calc(var(--ss-bar) + var(--ss-notices, 0px)); z-index: 98; flex: none; height: 0; }
-.fr-kept { position: absolute; inset: 0 0 auto; height: var(--ss-kept); box-sizing: border-box; padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
+.fr-kept { position: absolute; inset: 0 var(--ss-12) auto 0; height: var(--ss-kept); box-sizing: border-box; padding: 0 var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
 .fr-kept-line { display: flex; align-items: center; gap: var(--ss-16); height: 100%; overflow: hidden; white-space: nowrap; color: var(--ant-color-text-secondary); }
 .fr-kept-line > strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--ss-ink); }
 .fr-kept-line > span { flex: none; }
@@ -83,12 +106,14 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media print { .fr-kept-place { display: none; } }
 
 /* Top bar */
-.fr-top { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: var(--ss-12); flex: none; height: var(--ss-bar); box-sizing: border-box; padding: 0 var(--ss-pad); background: var(--ss-surface); line-height: normal; }
+.fr-top { position: sticky; top: 0; z-index: 100; display: flex; align-items: center; gap: var(--ss-12); flex: none; height: var(--ss-bar); box-sizing: border-box; padding: 0 var(--ss-pad) 0 var(--ss-8); background: var(--ss-canvas); line-height: normal; }
 .fr-tool, .fr-tools .ant-btn-text { display: inline-flex; align-items: center; justify-content: center; flex: none; min-width: var(--ss-touch); height: var(--ss-touch); padding: 0 6px; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
-.fr-tool:hover, .fr-tools .ant-btn-text:hover { background: var(--ss-surface-sunken); color: var(--ss-ink); }
+.fr-tool:hover, .fr-tools .ant-btn-text:hover { background: var(--ss-selected); color: var(--ss-ink); }
+/* What stands in the bar says what it is: a sign with its word. The word goes only where there is no room for it. */
+.fr-tools .ant-btn-text.fr-named { gap: 6px; padding: 0 10px; color: var(--ss-nav-text); font-weight: 500; }
 .fr-tools .ant-btn-text .anticon, .fr-tools .ant-btn-text > svg { font-size: 18px; width: auto; }
 .fr-tools .ant-btn-text.is-active { background: var(--ss-coral-tint); color: var(--ss-coral); }
-.fr-fold { margin-inline-start: -10px; }
+.fr-fold { margin-inline-start: 0; }
 .fr-top-mark { display: none; height: 25px; }
 .fr-top-mark img { height: 100%; }
 .fr-slot { display: contents; }
@@ -118,26 +143,28 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-where { display: none; }
 .is-rail .fr-where { display: inline-flex; }
 .fr-back ~ .fr-where, .fr-slot:not(:empty) ~ .fr-where { display: none !important; }
-.fr-search { flex: 0 1 360px; min-width: 120px; }
-.fr-search .ant-select { width: 100%; }
-.fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: transparent; background: var(--ss-surface-sunken); }
+.fr-search { flex: 0 1 440px; min-width: 120px; }
+.fr-search .ant-select { width: 100%; height: auto; padding: 0; border: 0; background: none; box-shadow: none; }
+.fr-search .ant-input-affix-wrapper { height: 36px; border-radius: var(--ss-radius-pill); }
+.fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: var(--ss-line); background: var(--ss-surface); }
 /* A page that is still loading keeps the page's margins. */
 .ss-content > .ant-skeleton { box-sizing: border-box; padding: var(--ss-pad-top) var(--ss-pad); }
 .fr-gap { flex: 1; }
 .fr-look { display: none; }
-.fr-tools, .fr-near { display: flex; align-items: center; gap: 2px; }
+.fr-tools { display: flex; align-items: center; gap: var(--ss-4); }
 
 @media (max-width: 1220px) { .fr-logo { height: 22px; } }
 
 /* The menu as a rail: chosen by the person on a wide screen, always on a tablet held upright */
 .is-rail .fr-menu { width: 88px; }
-.is-rail .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
+.is-rail .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret, .fr-me > :not(.ss-face, .ss-presence), .fr-rest-name) { display: none; }
+.is-rail .fr-menu .fr-foot { padding-inline: 2px; } .is-rail .fr-menu .fr-me { justify-content: center; }
 .is-rail .fr-menu .fr-mark { display: flex; }
 .is-rail .fr-menu .fr-brand { padding: 0; justify-content: center; }
 .is-rail .fr-menu .fr-nav { padding-inline: 2px; }
 .is-rail .fr-menu .fr-area { flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: var(--ss-4) 0; }
 .is-rail .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; white-space: normal; overflow: visible; }
-.is-rail .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
+.is-rail .fr-menu .fr-area.is-here { background: var(--ss-selected); }
 /* On a rail the pages open beside it: the arrow sits at the edge of its area, and Frame.tsx reads --fr-fly. */
 .is-rail .fr-menu :is(.fr-open, .fr-group) { --fr-fly: 1; }
 .is-rail .fr-menu .fr-open { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; width: var(--ss-16); height: var(--ss-24); }
@@ -147,20 +174,21 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-back, .fr-where { flex: 0 1 auto; min-width: 64px; max-width: 24%; }
   .fr-search { min-width: 0; }
   .fr-back, .fr-where { flex-shrink: 1; min-width: 0; }
-  .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret) { display: none; }
+  .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-area > em, .fr-caret, .fr-me > :not(.ss-face, .ss-presence), .fr-rest-name) { display: none; }
+  .fr-menu .fr-foot { padding-inline: 2px; } .fr-menu .fr-me { justify-content: center; }
+  .fr-top { padding-inline-start: var(--ss-pad); }
   .fr-menu .fr-mark { display: flex; }
   .fr-menu .fr-brand { padding: 0; justify-content: center; }
   .fr-menu .fr-nav { padding-inline: 2px; }
   .fr-menu .fr-area { flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: var(--ss-4) 0; }
   .fr-menu .fr-area > span { flex: none; width: 100%; text-align: center; font-size: var(--ss-text-tag); line-height: 14px; white-space: normal; overflow: visible; }
-  .fr-menu .fr-area.is-here { background: var(--ss-coral-tint); }
+  .fr-menu .fr-area.is-here { background: var(--ss-selected); }
   .fr-menu :is(.fr-open, .fr-group) { --fr-fly: 1; }
   .fr-menu .fr-open { position: absolute; inset-inline-end: 0; top: 50%; translate: 0 -50%; width: var(--ss-16); height: var(--ss-24); }
 }
 
 /* These areas stand in the menu beside the page already: on a narrow screen the search field gets their room. */
-@media (max-width: 1100px) { .fr-near { display: none; } }
-@media (max-width: 900px) { .fr-tool-word { display: none; } }
+@media (max-width: 1100px) { .fr-tool-word { display: none; } .fr-tools .ant-btn-text.fr-named { padding: 0 6px; } }
 /* An upright tablet, or a web page read at 200 percent: New shows its sign only, and the areas that stand in the menu beside it are not repeated, so the bar never runs past the page. */
 @media (min-width: 601px) and (max-width: 800px) {
   .fr-where { flex: 0 0 auto; max-width: 30%; }
@@ -172,7 +200,10 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .ss-hide-phone { display: contents; }
 @media (max-width: 600px) {
   .fr-menu, .fr-fold, .fr-create, .fr-search, .ss-hide-phone { display: none; }
-  .fr-top { gap: var(--ss-8); padding-inline: var(--ss-pad) var(--ss-4); border-bottom: 1px solid var(--ss-line); }
+  .fr { background: var(--ss-surface); }
+  .fr-body > .ss-content, .has-assistant .fr-body > .ss-content { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
+  .fr-body > .ss-content:has(> .pg-open) { background: var(--ss-canvas); }
+  .fr-top { gap: var(--ss-8); padding-inline: var(--ss-pad) var(--ss-4); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
   .fr-top-mark { display: flex; flex: none; }
   .fr-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-back) .fr-top-mark { display: none; }
   .fr-back { flex-shrink: 1; max-width: 48vw; }
@@ -193,7 +224,8 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-more .ant-drawer-body { padding: 0; }
 .fr-more .fr-nav { padding: var(--ss-8) var(--ss-16) var(--ss-24); overflow: visible; }
 .fr-more .fr-area, .fr-more .fr-pages :is(a, button) { min-height: 44px; }
-.fr-more-own { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ss-8); padding: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+.fr-more-own { display: grid; gap: var(--ss-8); padding: var(--ss-16) var(--ss-16) var(--ss-8); }
+.fr-more .fr-foot { padding: var(--ss-8) var(--ss-16) var(--ss-24); border-top: 1px solid var(--ss-line); }
 .fr-more-own :is(.ant-btn, a) { width: 100%; justify-content: flex-start; }
 @media print { .fr-menu, .fr-top, .fr-bottom { display: none !important; } }
 /* On paper stands what a page says, not what can be done with it. */

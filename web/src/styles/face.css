@@ -1,0 +1,10 @@
+/* A person's initials (ui/Face.tsx). */
+.ss-face { display: inline-grid; place-items: center; flex: none; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; font-size: var(--ss-text-small); font-weight: 600; letter-spacing: 0; line-height: 1; user-select: none; }
+.ss-face.is-small { width: var(--ss-24); height: var(--ss-24); font-size: var(--ss-text-tag); }
+.ss-face.is-head { width: var(--ss-face-large); height: var(--ss-face-large); font-size: var(--ss-text-section); }
+.ss-face.is-c1 { background: var(--ss-face-1); color: var(--ss-face-1-text); }
+.ss-face.is-c2 { background: var(--ss-face-2); color: var(--ss-face-2-text); }
+.ss-face.is-c3 { background: var(--ss-face-3); color: var(--ss-face-3-text); }
+.ss-face.is-c4 { background: var(--ss-face-4); color: var(--ss-face-4-text); }
+.ss-face.is-c5 { background: var(--ss-face-5); color: var(--ss-face-5-text); }
+.ss-face.is-c6 { background: var(--ss-face-6); color: var(--ss-face-6-text); }

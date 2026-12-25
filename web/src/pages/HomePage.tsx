@@ -14,9 +14,9 @@ import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
 import { MyDayAgenda, useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Head, Lead, Page, Section } from '../ui/Page';
-import { MyWeek, MyWork } from './MyWork';
 import { SupervisorHome } from './SupervisorHome';
 import { Waiting } from './Waiting';
+import { WorkHome } from './WorkHome';
 import '../styles/home.css';
 
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
@@ -47,8 +47,10 @@ export function HomePage() {
   const day = useMyDay(schedule || tasks); const c = day.data?.counts;
   // Billers land on the billing work queue (research BL-S01), which is Billing home.
   // What the person pinned, or an administrator chose for the role, comes before the screen the role has by itself.
-  const chosen = Boolean(home.data?.chosen && home.data.dashboard); const ownScreen = workHome || supervisorHome;
+  const chosen = Boolean(home.data?.chosen && home.data.dashboard); const ownScreen = supervisorHome;
   if (meta.role.key === 'billing_specialist' && !chosen) return canReports && home.isLoading ? <Page><Skeleton active paragraph={{ rows: 8 }} /></Page> : <Navigate to="/billing" replace />;
+  // Who works with members gets the day and one list of what waits.
+  if (workHome && !chosen) return canReports && home.isLoading ? <Page><Skeleton active paragraph={{ rows: 8 }} /></Page> : <WorkHome />;
   const dashboard = home.data?.dashboard; const all = <Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>;
   return (
     <Page>
@@ -58,13 +60,13 @@ export function HomePage() {
       />
       {day.data && <TodayLead day={day.data} at={day.dataUpdatedAt} />}
       {(schedule || tasks) && (
-        <div className={schedule && (tasks || workHome) ? 'hm-two' : undefined}>
+        <div className={schedule && tasks ? 'hm-two' : undefined}>
           {schedule && <Section title={isCompany(meta) ? 'Today’s meetings' : 'Schedule'} extra={<Link to="/calendar">Open calendar</Link>}><MyDayAgenda only="appointments" max={7} /></Section>}
-          {workHome ? <Section title="This week"><MyWeek /></Section> : tasks && <Section title="Tasks" extra={<Link to="/tasks">All tasks</Link>}><MyDayAgenda only="tasks" max={7} /></Section>}
+          {tasks && <Section title="Tasks" extra={<Link to="/tasks">All tasks</Link>}><MyDayAgenda only="tasks" max={7} /></Section>}
         </div>
       )}
       <DraftsCard />
-      {ownScreen && !chosen ? (canReports && home.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : workHome ? <><Waiting only /><MyWork /></> : <><Waiting only not={['stays', 'cosign', 'approvals']} /><SupervisorHome /></>) : !canReports ? <Waiting /> : (
+      {ownScreen && !chosen ? (canReports && home.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : <><Waiting only not={['stays', 'cosign', 'approvals']} /><SupervisorHome /></>) : !canReports ? <Waiting /> : (
         <div className="hm-figures">
           {home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
           {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
