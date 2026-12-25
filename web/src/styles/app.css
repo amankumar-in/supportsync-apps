@@ -893,6 +893,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
 .ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
+.ss-short tbody > tr > td[data-place='right'][data-usual] { display: none; }
+/* The next step is read whole: two lines when one is not enough, broken between words. */
+.ss-short tbody > tr > td[data-place='under'] .ls-next > span { white-space: normal !important; text-wrap: pretty; }
+.ls-harm { flex: none; margin-inline-start: var(--ss-4); color: var(--ss-bad); vertical-align: -2px; }
 /* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
 .ss-short tbody > tr > td[data-place='first'] > .ant-table-row-expand-icon-spaced { display: none; }
 .ss-short tbody > tr > td[data-place='first']:has(> .ant-table-row-expand-icon:not(.ant-table-row-expand-icon-spaced)) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--ss-8); }

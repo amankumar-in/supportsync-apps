@@ -106,12 +106,13 @@ export function TasksPage() {
         view={<ViewSwitch label="List" views={lists} value={view === 'queue' ? `queue:${queueId}` : view === 'person' ? 'workload' : view} onChange={(key) => go(key === 'my' ? {} : key.startsWith('queue:') ? { view: 'queue', queue: key.slice(6) } : { view: key })} />}
         actions={<>
           {view === 'my' && <MoreActions items={[
-            { key: 'layout', label: layout === 'board' ? 'Show as a list' : 'Show as a board', onClick: () => set({ layout: layout === 'board' ? null : 'board' }) },
+            ...(['list', 'board', 'calendar', 'timeline'] as const).filter((l) => l !== layout).map((l) => ({ key: `layout-${l}`, label: `Show as a ${l}`, onClick: () => set({ layout: l === 'list' ? null : l }) })),
             dueNow.length > 0 && !run ? { key: 'run', label: `Start queue (${formatNumber(dueNow.length)})`, onClick: () => start(dueNow) } : null,
             dueNow.length > 0 ? { key: 'first', label: 'What needs me first', onClick: () => setFirst(first + 1) } : null,
             layout === 'list' && view === 'my' ? { key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange sections and tasks', onClick: () => setArranging(!arranging) } : null,
             layout === 'list' ? { key: 'select', label: selecting ? 'Stop selecting' : 'Select tasks', onClick: () => setSelecting(!selecting) } : null,
             { key: 'all', label: 'Search all tasks', onClick: () => navigate('/o/task') },
+            can('feature.print') ? { key: 'print', label: 'Print', onClick: () => window.print() } : null,
           ]} />}
           {can('task.create') && <NewButton words="New task" onClick={() => setCreating(true)} />}
         </>}>
