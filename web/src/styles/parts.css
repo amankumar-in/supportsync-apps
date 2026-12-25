@@ -488,7 +488,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
 .rc-whole .pg-side > .rd-empty { width: auto; justify-content: flex-start; }
 .at-by > .ss-icon { margin-inline-end: var(--ss-4); }
-.rc-whole.is-bare .rd-beside .ant-descriptions-item-label { width: var(--ss-fact-label-wide); }
+@media (min-width: 601px) { .rc-whole.is-bare .rd-beside .ant-descriptions-item-label { width: var(--ss-fact-label-wide); } }
 
 /* The line between the facts and the work runs from top to bottom, as in Folk; rows stand 28 apart and one larger gap leads a group. */
 @media (min-width: 1001px) {
@@ -534,3 +534,9 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body { padding-block: var(--ss-4) var(--ss-8); }
 .rc-whole .pg-main .rc-pane, .rc-whole .pg-main .rc-pane > .pg-panel-body { padding-top: 0; }
 .ss-record.pg-open.rc-whole > .pg-columns > .pg-side:empty { display: none; }
+.rc-asked { align-self: center; color: var(--ss-bad); font-weight: 500; }
+/* A long value (a note, a description) stands under its label, never squeezed beside it. */
+.rd-beside .rd-under > .ant-descriptions-item-container { display: block; }
+.rd-beside .rd-under .ant-descriptions-item-label { width: auto; }
+.rd-pair { display: flex; align-items: baseline; gap: var(--ss-4); }
+.rd-pair > .rd-value { width: auto; }

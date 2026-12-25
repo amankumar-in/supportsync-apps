@@ -60,7 +60,7 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
       columns={[
         { title: 'Date and time', key: 'at', render: (_, e) => <span className="ss-keep">{formatDateTime(e.at)}</span> },
         { title: 'User', key: 'user', render: (_, e) => e.user_name ?? 'System' },
-        { title: 'Change', key: 'change', render: (_, e) => <>{(e.summary || !e.lines.length || e.action !== 'update') && <span>{e.summary ?? ACTION[e.action] ?? 'Changed'}</span>}{e.lines.length > 0 && <Changes lines={e.lines} link={own && <Link to={own.to(id)}>{own.label}</Link>} />}{e.reason && <div className="ss-quiet">Reason: {e.reason}</div>}</> },
+        { title: 'Change', key: 'change', className: 'ls-keep', render: (_, e) => <>{(e.summary || !e.lines.length || e.action !== 'update') && <span>{e.summary ?? ACTION[e.action] ?? 'Changed'}</span>}{e.lines.length > 0 && <Changes lines={e.lines} link={own && <Link to={own.to(id)}>{own.label}</Link>} />}{e.reason && <div className="ss-quiet">Reason: {e.reason}</div>}</> },
       ]} />
   );
 }
@@ -110,6 +110,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   const editOpen = searchParams.get('edit') === '1';
   const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else { next.delete('edit'); next.delete('field'); } setSearchParams(next, { replace: true }); };
   const phone = useSize() === 'phone';
+  const main = useMainContact(def, id);
   const [cloneOpen, setCloneOpen] = useState(false); const [chartPaper, setChartPaper] = useState(false); const [ownerOpen, setOwnerOpen] = useState(false); const [info, setInfo] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
@@ -202,12 +203,18 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   items.forEach((item, at) => { const kind = Object.keys(OWN_TAB).find((k) => OWN_TAB[k] === item.key); const rel = kind ? def.related?.find((r) => r.object === kind) : undefined; const n = rel ? counts.data?.counts[`${rel.object}.${rel.field}`] : 0; if (n) items[at] = { ...item, label: <span>{item.label}<Count n={n} /></span> }; });
   // Under the name: the ways to reach this person or place that work for it, never a dead one.
   const filled = (type: string) => def.fields.find((f) => f.type === type && !/fax/.test(f.key) && typeof record[f.key] === 'string' && record[f.key] && !record._masked?.includes(f.key));
-  const reachable = def.fields.some((f) => f.type === 'phone' || f.type === 'email'); const callField = filled('phone'); const mailField = filled('email'); const talk = items.some((i) => i.key === 'messages');
-  const reach = whole && !own && (callField || mailField || talk) ? (
+  const reachable = def.fields.some((f) => f.type === 'phone' || f.type === 'email'); const callField = filled('phone'); const mailField = filled('email');
+  // A message begins with a person: on an organization it goes to its main contact, and without one there is no button.
+  const isPerson = def.fields.some((f) => f.key === 'last_name');
+  const talk = items.some((i) => i.key === 'messages') && isPerson ? () => setTab('messages', null) : !isPerson && main && can('conversation.view') ? () => navigate(`/o/contact/${main.id}?tab=messages`) : null;
+  // Somebody who asked not to be contacted keeps the buttons in sight, blocked, with the reason.
+  const asked = record.do_not_contact === true ? 'Asked not to be contacted' : null;
+  const reach = whole && (callField || mailField || talk) ? (
     <span className="rc-reach">
-      {callField && <Button shape="circle" href={`tel:${String(record[callField.key]).replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />} aria-label="Call" title="Call" />}
-      {mailField && <Button shape="circle" href={`mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label="Email" title="Email" />}
-      {talk && <Button shape="circle" onClick={() => setTab('messages', null)} icon={<Icon name="chat" />} aria-label="Message" title="Message" />}
+      {callField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `tel:${String(record[callField.key]).replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />} aria-label={asked ? `Call: ${asked}` : 'Call'} title={asked ?? 'Call'} />}
+      {mailField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label={asked ? `Email: ${asked}` : 'Email'} title={asked ?? 'Email'} />}
+      {talk && <Button shape="circle" disabled={Boolean(asked)} onClick={talk} icon={<Icon name="chat" />} aria-label={asked ? `Message: ${asked}` : !isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message'} title={asked ?? (!isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message')} />}
+      {asked && <span className="rc-asked">{asked}</span>}
     </span>
   ) : null;
   // What is looked at seldom (history, who opened the record) opens from the menu of the head and has no tab until it is open.
@@ -215,8 +222,8 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   return (
     <div className={`ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
       <Head
-        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
-        about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : <>{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
+        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && !(whole && phone) && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
+        about={own ? <>{own.about}{reach}</> : (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : <>{whole && phone && statusField && <span><FieldValue field={statusField} record={record} /></span>}{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
         actions={(
           <>
             <MoreActions
@@ -329,10 +336,14 @@ function AroundList({ rel, id, of, n, onAll, add }: { add?: ReactNode; rel: { ob
   );
 }
 /** Who to ask for there: the contact marked as the main one, or the only one. */
-function MainContact({ def, id }: { def: ObjectDef; id: string }) {
-  const { can } = useMeta(); const rel = (def.related ?? []).find((r) => r.object === 'contact'); const may = Boolean(rel) && can('contact.view');
+function useMainContact(def: ObjectDef | undefined, id: string) {
+  const { can } = useMeta(); const rel = (def?.related ?? []).find((r) => r.object === 'contact'); const may = Boolean(rel) && can('contact.view');
   const { data } = useRecords(may ? 'contact' : '__none__', { filters: [{ field: rel?.field ?? 'id', op: 'eq', value: id }], pageSize: SHORT });
   const rows = may ? data?.records ?? [] : []; const main = rows.find((r) => r.is_primary === true) ?? (rows.length === 1 && data?.total === 1 ? rows[0] : undefined);
+  return main;
+}
+function MainContact({ def, id }: { def: ObjectDef; id: string }) {
+  const main = useMainContact(def, id);
   if (!main) return null;
   return <span><Link to={`/o/contact/${main.id}`}>{String(main._name ?? '')}</Link>{typeof main.job_title === 'string' && main.job_title ? `, ${main.job_title}` : ''}</span>;
 }
