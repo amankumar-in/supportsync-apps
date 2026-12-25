@@ -2,6 +2,7 @@
 // eligibility checks, tasks, authorizations, referrals, signatures, forms, plans, stays, visits and assignments) in
 // one list, newest first, each line opening the record it came from. Every source is read only by someone whose role
 // can see that kind of record, and a line never carries the content of a note or a consent: only that it happened.
+import { visibleIds } from '../../platform/engine.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -32,7 +33,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
     if (!row.at) return; text = usDays(text);
     out.push({ id: `${kind}:${row.id}:${verb}`, type: 'related', subject: null, body: null, pinned: false, occurred_at: row.at, user_id: null, user_name: row.by, created_at: row.at, updated_at: row.at, meta: { related: true, kind, verb, text, link, ...extra } });
   };
-  const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error); return [] as T[]; }) : []);
+  // An outside auditor sees in this list only what they may open: the approved program and days, as everywhere.
+  const asAudited = async <T extends Record<string, unknown>>(key: string, rows: T[]): Promise<T[]> => { if (!ctx.auditor) return rows; const seen = await visibleIds(ctx, key, rows.map((r) => String(r.id))); return rows.filter((r) => seen.has(String(r.id))); };
+  const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).then((rows) => asAudited(permission.split('.')[0]!, rows)).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error); return [] as T[]; }) : []);
 
   if (object === 'episode') {
     for (const r of await read<Found & { method: string; outcome: string; outcome_own: string | null; minutes: number | null }>('outreach_attempt.view',

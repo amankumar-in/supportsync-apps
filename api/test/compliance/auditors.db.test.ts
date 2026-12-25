@@ -39,6 +39,26 @@ describe.skipIf(!url)('outside auditors', () => {
     for (const [object, key] of [['member', 'member_out'], ['episode', 'episode_both'], ['note', 'note_both'], ['note', 'note_late'], ['note', 'note_out']]) expect((await call('auditor', 'GET', `/api/o/${object}/${id[key!]}`)).s, key).toBe(404);
     expect((await call('auditor', 'GET', `/api/o/note/${id.note_in}`)).s).toBe(200);
   });
+  it('counts a file by the day it was added', async () => {
+    for (const [key, member, day] of [['file_in', 'member_in', '2026-03-01'], ['file_late', 'member_in', '2026-09-01'], ['file_out', 'member_out', '2026-03-01']] as const) {
+      const [row] = await db.query<{ id: string }>(`insert into o_document (agency_id, name, member_id, created_at) values ($1, $2, $3, $4) returning id`, [agencyId, `ZZTEST ${key}.txt`, id[member], `${day}T18:00:00Z`]);
+      id[key] = row!.id;
+    }
+    expect((await call('auditor', 'GET', `/api/documents/${id.file_in}`)).s).toBe(200);
+    for (const key of ['file_late', 'file_out']) for (const path of ['', '/content']) expect((await call('auditor', 'GET', `/api/documents/${id[key]}${path}`)).s, `${key}${path}`).toBe(404);
+    // The member's own timeline and the library's folders say nothing of the others either.
+    const feed = (await call('auditor', 'GET', `/api/o/member/${id.member_in}/activity?all=true`)).text;
+    expect(feed).toContain('file_in.txt'); expect(feed).not.toContain('file_late.txt');
+  });
+  it('closes by itself a record type that has no day', async () => {
+    const { auditorClause } = await import('../../src/platform/auditor-scope.js'); const { allObjects } = await import('../../src/platform/registry.js');
+    const scope = { id: 'x', programs: [], from: '2026-01-01', to: '2026-06-30', ends: '2026-12-31', part2: false, members: [], episodes: [] }; const clause = (def: Parameters<typeof auditorClause>[0]) => auditorClause(def, scope, () => '$1');
+    const note = allObjects().find((o) => o.key === 'note')!;
+    expect(clause({ key: 'zztest_new_type', fields: note.fields, dateField: undefined })).toBe('false');
+    const standing = new Set(['member', 'episode', 'authorization', 'coverage', 'care_plan', 'consent']);
+    // Every type about a member has a decision: standing, or limited to the approved days. A new one without a day is named here.
+    expect(allObjects().filter((o) => !standing.has(o.key) && o.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom) && clause(o) === 'false').map((o) => o.key)).toEqual([]);
+  });
   it('changes and takes away nothing', async () => {
     expect((await call('auditor', 'PATCH', `/api/o/member/${id.member_in}`, { last_name: 'Changed' })).s).toBe(403); expect((await call('auditor', 'POST', '/api/o/task', { subject: 'ZZTEST' })).s).toBe(403);
     expect((await call('auditor', 'POST', '/api/o/member/export', { format: 'csv' })).s).toBe(403); expect([403, 404]).toContain((await call('auditor', 'GET', '/api/reports')).s); expect((await call('auditor', 'POST', `/api/clinical/members/${id.member_in}/chart-paper`, { parts: ['notes'] })).s).toBe(403);

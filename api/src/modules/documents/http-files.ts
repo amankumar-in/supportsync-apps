@@ -1,5 +1,7 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
+import { getObject } from '../../platform/registry.js';
+import { auditorClause } from '../../platform/auditor-scope.js';
 import { marked, markLine } from '../../platform/print-marks.js';
 import { settingWords } from '../../lib/words.js';
 import { placeOf } from '../../platform/sensitive.js';
@@ -90,13 +92,17 @@ export async function fileRoutes(app: FastifyInstance) {
     assertCan(ctx, 'document.view');
     const folders = await allFolders(ctx.agency.id);
     const blocked = blockedFolderIds(ctx, folders); const hidden = hiddenFolderIds(ctx, folders);
-    const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document d where agency_id = $1 and deleted_at is null and ${CURRENT_COPY} ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} group by folder_id`, [ctx.agency.id]);
+    // An outside auditor is told of no file outside the approval, also not as a number or a tag.
+    const audited = (values: unknown[]) => (ctx.auditor ? ` and ${auditorClause(getObject('document')!, ctx.auditor, (v) => `$${values.push(v)}`, 'd')}` : '');
+    const counted: unknown[] = [ctx.agency.id];
+    const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document d where agency_id = $1 and deleted_at is null and ${CURRENT_COPY} ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'}${audited(counted)} group by folder_id`, counted);
     const byFolder = new Map(counts.map((c) => [c.folder_id, c.count]));
     const roles = await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]);
     const teams = await query<{ id: string; name: string }>(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]);
     const [unfiled] = mayFile(ctx) ? await query<{ n: number }>(`select count(*)::int as n from doc_intake i join o_document d on d.id = i.document_id and d.deleted_at is null where i.agency_id = $1 and (i.filed_at is null or i.needs_check)${ctx.can('phi.sensitive') ? '' : ' and coalesce(d.sensitive, false) = false'}`, [ctx.agency.id]) : [];
     const colors = await query<{ tag: string; color: string }>(`select tag, color from doc_tag_color where agency_id = $1`, [ctx.agency.id]);
-    const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'} group by tag order by 2 desc limit 60`, [ctx.agency.id]);
+    const tagged: unknown[] = [ctx.agency.id];
+    const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'}${audited(tagged)} group by tag order by 2 desc limit 60`, tagged);
     const scanner = virusScanner();
     return {
       folders: folders.filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),

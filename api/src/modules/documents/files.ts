@@ -1,6 +1,7 @@
 // The document service: who may see which file, listing and search, creating documents from
 // uploads or from content the server made, versions, links to records, trash, the required-document
 // checklist and storage use. Routes and the e-signature and template code all go through here.
+import { auditorClause } from '../../platform/auditor-scope.js';
 import { withinClause } from '../../platform/within.js';
 import { withWords } from '../../platform/audit-words.js';
 import { An, an } from '../../lib/words.js';
@@ -105,7 +106,7 @@ const CASE_RECORDS = ['episode', 'note', 'care_plan', 'form_response'];
  * list and once more for every thumbnail on it. The server ran out of memory (2026-12-24).
  */
 export async function closedByLinks(ctx: Ctx, documentId?: string): Promise<string[]> {
-  if (reachOf(ctx, 'document') === 'all') return [];
+  if (reachOf(ctx, 'document') === 'all' && !ctx.auditor) return [];
   const kinds = await query<{ object: string }>(`select distinct cl.object from doc_link cl where cl.agency_id = $1 and cl.object = any($2::text[])${documentId ? ' and cl.document_id = $3' : ''}`, [ctx.agency.id, CASE_RECORDS, ...(documentId ? [documentId] : [])]);
   const closed = new Set<string>();
   for (const { object } of kinds) {
@@ -123,6 +124,8 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   // Built only where it is used: a value bound but not read is refused by the database.
   const sharedFile = () => fileGrantSql(ctx, 'd', (v) => params.p(v));
   const where = [`d.agency_id = ${params.p(ctx.agency.id)}`];
+  // An outside auditor: files about an approved member only, added within the approved days, wherever a file is reached from.
+  if (ctx.auditor) where.push(auditorClause(getObject('document')!, ctx.auditor, (v) => params.p(v), 'd'));
   if (!canSeeSensitive(ctx)) where.push(`(coalesce(d.sensitive, false) = false${orOpened('d')})`);
   // Files of a compliance item are for the people who run compliance and the person who made them, never the chart.
   if (!ctx.can('compliance.manage') && !options.viaRecord) where.push(`(d.created_by = ${params.p(ctx.user.id)} or not exists (select 1 from doc_link cl where cl.document_id = d.id and cl.object = any(${params.p([...COMPLIANCE_RECORDS])}::text[])))`);

@@ -494,6 +494,8 @@ export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?
 }
 function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const reaches = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access); const sees = reaches === 'within' && !(def && ctx.within && withinSays(def, ctx.within)) ? 'all' : reaches;
+  // An auditor's programs and days hold for every record about a member, also one with a circle of readers of its own.
+  if (!asIf && ctx.auditor && def && (def.key === 'member' || def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom))) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
   if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
   if (!asIf && ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
   // Asked first without parameters: one that no part of the statement uses makes the database refuse the question.
