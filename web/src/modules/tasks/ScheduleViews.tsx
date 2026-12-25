@@ -6,7 +6,7 @@ import dayjs from 'dayjs';
 import { useState, type DragEvent } from 'react';
 import { reschedule, runOf, type DragMode } from './schedule';
 import type { useTaskActions } from './TaskRowView';
-import { saidDue, type TaskRow } from './taskUtils';
+import type { TaskRow } from './taskUtils';
 
 interface Props { tasks: TaskRow[]; today: string; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>; onAddOnDay?: (day: string) => void }
 const iso = (d: dayjs.Dayjs) => d.format('YYYY-MM-DD');
@@ -26,7 +26,7 @@ function useDrop({ tasks, actions }: Pick<Props, 'tasks' | 'actions'>) {
       const change = reschedule(t, held.mode, held.day, day); if (!change) return;
       const before = { start_date: t.start_date, due_date: t.due_date };
       const due = change.due_date ?? t.due_date!.slice(0, 10); const from = change.start_date ?? t.start_date?.slice(0, 10);
-      void actions.patch(t, change).then((saved) => saved && actions.undoable(from && from < due && saved.due_date?.slice(0, 10) === due ? `${dayjs(from).format('MMM D')} to ${dayjs(due).format('MMM D')}` : saidDue(saved.due_date, due), () => void actions.patch(t, before, 'Dates restored')));
+      void actions.patch(t, change).then((saved) => saved && actions.undoable(from && from < due ? `${dayjs(from).format('MMM D')} to ${dayjs(due).format('MMM D')}` : `Due ${dayjs(due).format('ddd, MMM D')}`, () => void actions.patch(t, before, 'Dates restored')));
     },
   });
 }
