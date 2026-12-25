@@ -80,7 +80,7 @@ function ClaimList() {
       ...(p.filing ? [{ field: 'filing_deadline', op: p.filing === 'past' ? 'lt' as const : 'between' as const, value: p.filing === 'past' ? agencyToday() : [agencyToday(), p.filing === 'near' ? agencyDay().add(warnDays, 'day').format('YYYY-MM-DD') : '2999-12-31'] }] : [])];
   };
   const filters = filterList(); const [order, setOrder] = useState<Sort | null>(null);
-  const sorted = (field: string) => ({ sorter: true as const, sortOrder: order?.field === field ? (order.dir === 'desc' ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false, columnKey: field });
+  const sorted = (field: string) => ({ sorter: true as const, sortOrder: order?.field === field ? (order.dir === 'desc' ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false, key: field });
   const by = tab === 'draft' || tab === 'approved' || tab === 'all' ? 'created_at' : tab === 'balance' ? 'adjudicated_at' : 'submitted_at'; const sort: Sort[] = order ? [order, { field: 'number', dir: 'desc' }] : [{ field: by, dir: tab === 'no_response' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
   const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const list = useRecords('claim', { ...listParams, page, pageSize }); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
   const summed = tab === 'balance' ? 'balance' : 'total_charge'; const totals = useAggregate('claim', { q: q || undefined, filters, groupBy: [], sums: [summed] });
@@ -120,19 +120,15 @@ function ClaimList() {
   const state = (r: Claim) => (checksFirst && first(r) ? <ScrubTag claim={r} /> : oneState ? null : <PickTag list="claim_status" value={r.status} />);
   const todo = (r: Claim) => (checksFirst || tab === 'all' ? nextStep(r) : r.last_status ?? (r.status === 'submitted' ? 'No answer yet' : ''));
   const shownAmount = (r: Claim) => (tab === 'balance' ? r.balance : r.total_charge);
+  // Since when the payer has had it: only for a claim that is with the payer and not yet answered.
+  const waited = (r: Claim) => (r.submitted_at && (WITH_PAYER as readonly string[]).includes(r.status) ? count(Math.max(0, dayjs(agencyToday()).diff(zoned(r.submitted_at).format('YYYY-MM-DD'), 'day')), 'day') : null);
   // On a phone (Airwallex's bill list): the member at the left, the amount at the right with its state under it, and under the name
-  // when it is due, in days, with the claim's own number.
-  const inDays = (r: Claim): { words: string; late: boolean } | null => {
-    const today = dayjs(agencyToday()); const off = (date: string) => dayjs(date.slice(0, 10)).diff(today, 'day');
-    const said = (n: number, what: string) => ({ words: n < 0 ? `${what ? `${what} ` : ''}${count(-n, 'day')} overdue` : `${what ? `${what} due` : 'Due'} ${n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${count(n, 'day')}`}`, late: n < 0 });
-    if (['draft', 'approved', 'rejected'].includes(r.status)) return r.filing_deadline ? said(off(r.filing_deadline), '') : null;
-    return WITH_PAYER.includes(r.status) && r.submitted_at ? said(silentDays + off(zoned(r.submitted_at).format('YYYY-MM-DD')), 'Answer') : null;
-  };
+  // the payer, with the deadline once it presses, and beside it how long the payer has had it, or the claim's own number.
   const tag = (r: Claim) => (checksFirst && first(r) ? <ScrubTag claim={r} /> : <PickTag list="claim_status" value={r.status} />);
   const phoneColumns: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} /> },
-    { title: 'Due date', key: 'due', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = inDays(r); return <span className="ls-next">{d && <span className={d.late ? 'ss-due is-late' : undefined}>{d.words}</span>}<small>{r.number}</small></span>; } },
-    { title: 'Amount', key: 'amount', ...sorted(tab === 'balance' ? 'balance' : 'total_charge'), render: (_, r) => <span className="bl-stated"><Money value={shownAmount(r)} strong /><small>{tag(r)}</small></span> },
+    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = due(r); const long = waited(r); return <span className="ls-next"><span>{label(r, 'payer_id', '')}{d && <> · <span className={d.late ? 'ss-due is-late' : undefined}>{d.words}</span></>}</span><small>{long ? `Waiting ${long}` : r.number}</small></span>; } },
+    { title: 'Amount', ...sorted(tab === 'balance' ? 'balance' : 'total_charge'), render: (_, r) => <span className="bl-stated"><Money value={shownAmount(r)} strong /><small>{tag(r)}</small></span> },
   ];
   const others: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Charged', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
@@ -154,6 +150,8 @@ function ClaimList() {
     ...(checksFirst || tab === 'all' || rows.some((r) => r.last_status) ? [{ title: checksFirst || tab === 'all' ? 'Next step' : 'Last answer', key: 'next', className: checksFirst || tab === 'all' ? undefined : 'ls-wide', render: (_: unknown, r: Claim) => <Cut more={r.status === 'draft' ? first(r)?.message : undefined}>{oneState && checksFirst && first(r) ? <><ScrubTag claim={r} /> </> : null}{checksFirst || tab === 'all' ? todo(r) : r.last_status}</Cut> }] : []),
     ...(before ? [{ title: 'File by', key: 'deadline', render: (_: unknown, r: Claim) => when(r) ?? formatDate(r.filing_deadline) }] : rows.some((r) => due(r)) && tab !== 'balance' && tab !== 'all' ? [{ title: 'Overdue', key: 'due', render: (_: unknown, r: Claim) => due(r) && <span className="ss-due is-late">{due(r)!.words.replace('Answer ', '')}</span> }] : []),
     { title: 'Payer', key: 'payer', className: 'ls-keep', render: (_, r) => label(r, 'payer_id', '') },
+    // How long the payer has had it, oldest first when sorted.
+    ...(rows.some((r) => waited(r)) ? [{ title: 'Waiting', className: 'ls-keep', ...sorted('submitted_at'), render: (_: unknown, r: Claim) => waited(r) }] : []),
     ...others.filter((c) => !taken.includes(String(c.key))),
   ];
 
