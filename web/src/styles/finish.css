@@ -1,0 +1,82 @@
+/* The soft finish of the shared parts (FINISH in theme.ts; follows Linear's phone and desktop apps). Every rule begins with the mark
+   :root[data-finish='soft'], so that nothing here applies to the look of today, and no rule moves a part: only type, color, corners, lines and depth.
+   The values are the last block of tokens.css. Taking the finish away is deleting this file, that block and the setting. */
+
+/* Type: Inter, a little tighter, with heavier titles. */
+:root[data-finish='soft'] body, :root[data-finish='soft'] .ss-app { font-family: var(--ss-font); letter-spacing: var(--ss-tight); }
+:root[data-finish='soft'] :is(h1, .pg-title, .ss-page-title, .ls-view) { letter-spacing: var(--ss-tight-title); }
+
+/* The frame on a desktop: the menu line you are on is a pill, the sheet has no edge. */
+:root[data-finish='soft'] .fr-body > .ss-content { border-color: transparent; box-shadow: var(--ss-float-small); }
+:root[data-finish='soft'] .fr-area { border-radius: var(--ss-radius); }
+:root[data-finish='soft'] .fr-search .ant-input-affix-wrapper:not(:focus-within) { border-color: transparent; background: var(--ss-selected); }
+
+/* Tabs under the title: pills instead of an underline. The one you are on is a tray on a desktop and a white pill that floats on a phone. */
+:root[data-finish='soft'] .fr-tabs { border-bottom-color: transparent; padding-block: var(--ss-4); }
+:root[data-finish='soft'] .fr-tabs ul { gap: 2px; margin-inline: calc(var(--ss-12) * -1); }
+:root[data-finish='soft'] .fr-tabs :is(a, button) { height: var(--ss-tab); padding: 0 var(--ss-12); border: 0; border-radius: var(--ss-radius-pill); }
+:root[data-finish='soft'] .fr-tabs :is(a, button):hover { background: var(--ss-hover); }
+:root[data-finish='soft'] .fr-tabs a[aria-current='page'] { background: var(--ss-selected); color: var(--ss-ink); }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav::before { border-color: transparent; }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-ink-bar { display: none; }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-tab { margin: 0 2px 0 0; padding: 0 var(--ss-12); height: var(--ss-tab); border-radius: var(--ss-radius-pill); }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-tab:hover { background: var(--ss-hover); }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-tab-active { background: var(--ss-selected); }
+:root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-nav-list { padding: var(--ss-4) 2px; }
+
+/* Buttons are pills. The one solid button stays ink. */
+:root[data-finish='soft'] .ant-btn:not(.ant-btn-circle, .ant-btn-icon-only, .ant-btn-compact-item, .ant-btn-link) { border-radius: var(--ss-radius-pill); }
+:root[data-finish='soft'] .ant-btn-icon-only:not(.ant-btn-compact-item) { border-radius: 50%; }
+:root[data-finish='soft'] .ant-segmented, :root[data-finish='soft'] .ant-segmented .ant-segmented-item, :root[data-finish='soft'] .ant-segmented .ant-segmented-thumb { border-radius: var(--ss-radius-pill); }
+:root[data-finish='soft'] .ant-segmented .ant-segmented-item-selected { box-shadow: var(--ss-float-small); }
+
+/* A status is a mark and its word, not a colored box: a full disc when it is good, a half one for a warning, a ring with a dot for a fault,
+   a quarter for what is going on, an empty ring for everything else. The shape says it without the color, and the word stays. (!important: app.css sets the boxes that way.) */
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)) { display: inline-flex; align-items: center; gap: 6px; padding-inline: 0; border-color: transparent; background: none !important; color: var(--ant-color-text-secondary) !important; font-size: var(--ss-text-small); font-weight: 500; }
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon))::before { content: ''; flex: none; width: 10px; height: 10px; box-sizing: border-box; border: 1.5px solid var(--ss-none); border-radius: 50%; }
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-green, .ant-tag-success, .ant-tag-lime)::before { border-color: var(--ss-good); background: var(--ss-good); }
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-gold, .ant-tag-warning, .ant-tag-orange)::before { border-color: var(--ss-warn); background: linear-gradient(to right, var(--ss-warn) 50%, transparent 50%); }
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-red, .ant-tag-error, .ant-tag-magenta)::before { border-color: var(--ss-bad); background: radial-gradient(circle, var(--ss-bad) 0 2px, transparent 2.5px); }
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-blue, .ant-tag-processing, .ant-tag-geekblue, .ant-tag-cyan)::before { border-color: var(--ss-info); background: conic-gradient(var(--ss-info) 25%, transparent 0); }
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-volcano, .ant-tag-purple)::before { border-color: var(--ss-coral); background: conic-gradient(var(--ss-coral) 75%, transparent 0); }
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)):is(.ant-tag-red, .ant-tag-error, .ant-tag-magenta) { color: var(--ss-bad) !important; }
+
+/* Lists: no line between rows; the row under the pointer is a tray. */
+:root[data-finish='soft'] .ant-table-wrapper .ant-table-tbody > tr > td, :root[data-finish='soft'] .ant-table-wrapper .ant-table-thead > tr > th { border-bottom-color: transparent; }
+:root[data-finish='soft'] .ant-table-wrapper .ant-table-tbody > tr > td:first-child { border-start-start-radius: var(--ss-radius); border-end-start-radius: var(--ss-radius); }
+:root[data-finish='soft'] .ant-table-wrapper .ant-table-tbody > tr > td:last-child { border-start-end-radius: var(--ss-radius); border-end-end-radius: var(--ss-radius); }
+:root[data-finish='soft'] .ss-stack tbody > tr.ant-table-row { border-bottom-color: transparent; }
+:root[data-finish='soft'] .hm-visit, :root[data-finish='soft'] .hm-lines li, :root[data-finish='soft'] .pg-panel, :root[data-finish='soft'] .rc-parts, :root[data-finish='soft'] .pg-lead { border-color: transparent; }
+:root[data-finish='soft'] .hm-visit { border-radius: var(--ss-radius-card); }
+
+/* What comes next (a lead, the next visit, the next step) lies on a coral tray with round corners. */
+:root[data-finish='soft'] :is(.pg-panel.is-next, .pg-lead.is-here) { border-radius: var(--ss-radius-tray); }
+
+/* Phone. */
+@media (max-width: 600px) {
+  /* The top bar has no line; its tools sit together in one white pill that floats. */
+  :root[data-finish='soft'] .fr-top { border-bottom-color: transparent; padding-inline-end: var(--ss-12); }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-tools { position: relative; }
+  :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-tools::before { content: ''; position: absolute; inset: 0; z-index: -1; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
+  :root[data-finish='soft'] .fr-top:not(.is-looking, :has(.fr-name-slot:not(:empty))) .fr-look + .fr-acts:empty + .fr-tools::before { inset-inline-start: calc((var(--ss-touch) + var(--ss-8)) * -1); }
+  :root[data-finish='soft'] .fr-top :is(.fr-tool, .fr-tools .ant-btn-text) { border-radius: 50%; }
+  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-plus.ant-btn { background: var(--ss-surface-raised); box-shadow: var(--ss-float); color: var(--ss-ink); }
+  :root[data-finish='soft'] .fr-tabs a[aria-current='page'] { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
+  :root[data-finish='soft'] .fr-tabs { padding-block: var(--ss-8); }
+  :root[data-finish='soft'] .rc-tabs > .ant-tabs-nav .ant-tabs-tab-active { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
+  :root[data-finish='soft'] .ant-table-wrapper .ant-table { background: none; }
+  /* The menu floats as a pill above the lower edge, and the page fades out under it. Where you are is coral on its tint. */
+  :root[data-finish='soft'] .fr-bottom { inset: auto var(--ss-16) calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)); height: var(--ss-bar-float); padding: 0 var(--ss-4); border: 0; border-radius: var(--ss-radius-pill); background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
+  :root[data-finish='soft'] body:has(.fr-ask) .fr-bottom { inset-inline-end: calc(var(--ss-16) + var(--ss-bar-float) + var(--ss-12)); }
+  :root[data-finish='soft'] .fr-bottom > * { align-self: center; height: calc(var(--ss-bar-float) - 10px); gap: 1px; border-radius: var(--ss-radius-pill); color: var(--ss-nav-text); font-size: var(--ss-text-nav); font-weight: 600; letter-spacing: 0; }
+  :root[data-finish='soft'] .fr-bottom .is-here { background: var(--ss-coral-tint); color: var(--ss-coral-text); font-weight: 600; }
+  :root[data-finish='soft'] .fr-bottom .ss-icon { color: var(--ss-ink); }
+  :root[data-finish='soft'] .fr-bottom .is-here .ss-icon { color: var(--ss-coral); }
+  :root[data-finish='soft'] .fr::after { content: ''; position: fixed; inset: auto 0 0; z-index: 88; height: calc(var(--ss-bottom) + var(--ss-24)); background: linear-gradient(transparent, var(--ss-surface) 45%); pointer-events: none; }
+  :root[data-finish='soft'][data-typing] .fr::after { display: none; }
+  /* The assistant is a circle of its own beside the menu. */
+  :root[data-finish='soft'] .fr-ask.ant-btn { inset: auto var(--ss-16) calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)) auto; z-index: 90; width: var(--ss-bar-float); height: var(--ss-bar-float); border-color: transparent; background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
+  :root[data-finish='soft'] body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss-16)); }
+  :root[data-finish='soft'] .fr-ask.is-away.ant-btn { translate: 0 calc(var(--ss-bottom) + var(--ss-48)); }
+}
+@media print { :root[data-finish='soft'] .fr::after { display: none; } }

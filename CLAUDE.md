@@ -37,6 +37,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
   happens (daily ones first, the rest `more: true`), or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
 - Tabs under the title split one list by state, with the count in the tab. Keep the tab in the address (`?tab=`).
+- **The finish** (`FINISH` in `theme.ts`): `soft` follows Linear (no hairlines, pills that float, round buttons, a status as a mark with its word, initials in calm colors). Its values are the last block of `styles/tokens.css`, its rules for the shared parts are `styles/finish.css`, each under `:root[data-finish='soft']`. A finish changes type, color, corners, lines and depth, never where a part stands, and is corrected in those two places, never in one page.
 - Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
