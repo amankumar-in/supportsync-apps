@@ -30,7 +30,7 @@ export interface Message {
   cc?: Copy[] | null; bcc?: Copy[] | null; doc?: JSONContent | null; quoted?: JSONContent | null; template_id?: string | null;
 }
 export interface Participant { id: string; kind: string; user_id: string | null; ref_object: string | null; ref_id: string | null; name: string; phone: string | null; email: string | null; is_primary: boolean; follower: boolean; last_read_at: string | null }
-export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean }
+export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean; ownWords?: string | null }
 export interface ThreadDetail {
   /** The agency's own fields and their values. */ custom: Record<string, unknown>;
   care_warning: string | null; about_member: string | null; sensitive_because: string | null; thread: Thread; participants: Participant[]; messages: Message[]; links: Array<{ object: string; record_id: string; name: string | null }>;
