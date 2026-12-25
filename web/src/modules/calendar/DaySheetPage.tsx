@@ -90,16 +90,21 @@ function DaySheet() {
   };
   const day = data?.days[0];
   const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event').sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
+  const late = (e: CalEvent) => ['scheduled', 'confirmed'].includes(e.status) && new Date(e.start_at).getTime() < now - 10 * 60_000 && date === today;
+  const open = all.filter((e) => ['scheduled', 'confirmed', 'requested'].includes(e.status) && e.kind === 'appointment');
+  const ahead = (e: CalEvent) => new Date(e.start_at).getTime() >= now - 10 * 60_000;
   const counts = {
     total: all.filter((e) => isAppointment(e) && !isCancelled(e)).length,
     waiting: all.filter((e) => e.status === 'checked_in').length,
     in_session: all.filter((e) => e.status === 'in_session').length,
-    not_arrived: all.filter((e) => ['scheduled', 'confirmed', 'requested'].includes(e.status) && e.kind === 'appointment').length,
+    // Three different things, never one word: a visit that should have begun, one still ahead, and one of a time gone by that nobody marked.
+    late: open.filter(late).length,
+    to_come: open.filter(ahead).length,
+    not_arrived: open.filter((e) => !late(e) && !ahead(e)).length,
     done: all.filter((e) => e.status === 'completed').length,
     no_show: all.filter((e) => e.status === 'no_show').length,
     cancelled: all.filter((e) => isCancelled(e) || e.status === 'rescheduled').length,
   };
-  const late = (e: CalEvent) => ['scheduled', 'confirmed'].includes(e.status) && new Date(e.start_at).getTime() < now - 10 * 60_000 && date === today;
   const shown = all.filter((e) => {
     if (filter === 'waiting' && e.status !== 'checked_in') return false;
     if (filter === 'not_arrived' && !['scheduled', 'confirmed', 'requested'].includes(e.status)) return false;
@@ -131,8 +136,8 @@ function DaySheet() {
   ];
 
   const counters = (
-    <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
-        label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
+    <StatLine items={([['total', 'appointments', 'all'], ['late', 'late', 'not_arrived'], ['to_come', 'to come', 'not_arrived'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
+        label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: (key === 'no_show' || key === 'late') && counts[key] ? 'warn' as const : undefined,
         hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
       }))} />
   );
@@ -142,7 +147,7 @@ function DaySheet() {
     const first = addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay()); const week = Array.from({ length: 7 }, (_, i) => addDays(first, i));
     const narrowed = (site ? 1 : 0) + (params.get('staff') ? 1 : 0) + (filter === 'all' ? 0 : 1);
     const states = ([['not_arrived', 'Not arrived'], ['waiting', 'Waiting'], ['in_session', 'In session'], ['done', 'Done'], ['cancelled', 'Canceled']] as const);
-    const said = ([['total', 'appointments'], ['not_arrived', 'not arrived'], ['waiting', 'waiting'], ['in_session', 'in session'], ['done', 'done'], ['no_show', 'no-shows'], ['cancelled', 'canceled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
+    const said = ([['total', 'appointments'], ['late', 'late'], ['to_come', 'to come'], ['not_arrived', 'not arrived'], ['waiting', 'waiting'], ['in_session', 'in session'], ['done', 'done'], ['no_show', 'no-shows'], ['cancelled', 'canceled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
     const next = date === today ? shown.find((e) => !isCancelled(e) && ['scheduled', 'confirmed'].includes(e.status ?? '') && get(e).primary) : undefined;
     return (
       <div className="ss-page ss-list ls-led cal-subpage ds-phone">
@@ -160,7 +165,7 @@ function DaySheet() {
             can('data.export&calendar_event.export') ? { key: 'download', label: <a href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</a> } : null,
           ].filter((x): x is NonNullable<typeof x> => Boolean(x))} />
         </>, bar)}
-        <Segmented block className="ds-as" aria-label="Show as" value="list" onChange={(v) => { if (v === 'day') navigate(`/calendar/day/${date}`); }} options={[{ value: 'day', label: 'Day' }, { value: 'list', label: 'List' }]} />
+        <Segmented block className="ds-as ss-joined" aria-label="Show as" value="list" onChange={(v) => { if (v === 'day') navigate(`/calendar/day/${date}`); }} options={[{ value: 'day', label: 'Day' }, { value: 'list', label: 'List' }]} />
         <div className="ds-week" role="group" aria-label="Week">
           {week.map((d, i) => <button key={d} type="button" aria-pressed={d === date} aria-label={longDate(d)} className={d === date ? 'is-on' : d === today ? 'is-today' : undefined} onClick={() => set({ date: d === today ? null : d })}><small>{'SMTWTFS'[i]}</small><b>{Number(d.slice(8))}</b></button>)}
         </div>
