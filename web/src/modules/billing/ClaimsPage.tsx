@@ -1,6 +1,7 @@
 // Claims: every claim, one list split by where it stands. Follows the claim worklists of the leading clearinghouses and practice systems: the
 // finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
 // Older links with ?show= or ?status= still open the right tab.
+import { useMore } from '../../platform/more';
 import { App, Button, Form, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -83,12 +84,12 @@ function ClaimList() {
   const filters = filterList(); const [order, setOrder] = useState<Sort | null>(null);
   const sorted = (field: string) => ({ sorter: true as const, sortOrder: order?.field === field ? (order.dir === 'desc' ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false, key: field });
   const by = tab === 'draft' || tab === 'approved' || tab === 'all' ? 'created_at' : tab === 'balance' ? 'adjudicated_at' : 'submitted_at'; const sort: Sort[] = order ? [order, { field: 'number', dir: 'desc' }] : [{ field: by, dir: tab === 'no_response' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
-  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const list = useRecords('claim', { ...listParams, page, pageSize }); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
+  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const more = useMore('claims', page, pageSize, listParams); const list = useRecords('claim', { ...listParams, page: more.page, pageSize: more.size }); const came = more.hold(list.data, list.error); const queue = useQueue(); const silent = useRecords('claim', { filters: stateFilters('no_response', silentDays), pageSize: 1 }); const owing = useRecords('claim', { filters: stateFilters('balance', silentDays), pageSize: 1 });
   const summed = tab === 'balance' ? 'balance' : 'total_charge'; const totals = useAggregate('claim', { q: q || undefined, filters, groupBy: [], sums: [summed] });
   const sum = totals.data?.rows.reduce((n, r) => n + (r.sums?.[summed] ?? 0), 0);
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] });
   const sites = useAll('site', { sort: [{ field: 'name', dir: 'asc' }] });
-  const rows = (list.data?.records ?? []) as Claim[]; const filtered = Boolean(q || KEYS.some((k) => p[k])); const total = list.data?.total ?? 0; const countOf = (...states: string[]) => states.reduce((s, x) => s + Number(queue.data?.claims.find((c) => c.status === x)?.count ?? 0), 0);
+  const rows = came.records as Claim[]; const filtered = Boolean(q || KEYS.some((k) => p[k])); const total = came.total; const countOf = (...states: string[]) => states.reduce((s, x) => s + Number(queue.data?.claims.find((c) => c.status === x)?.count ?? 0), 0);
 
   const work = async (key: string, run: () => Promise<unknown>) => { setBusy(key); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); refresh(); } };
   const recheck = (claims: Claim[]) => work('check', async () => { const all: Checked[] = []; for (let i = 0; i < claims.length; i += 200) all.push(...(await act<{ results: Checked[] }>('recheck_claims', { claim_ids: claims.slice(i, i + 200).map((c) => c.id) })).results); setChecked(all); });
@@ -219,12 +220,12 @@ function ClaimList() {
           <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
-      {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
+      {list.error && !came.failed ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
         <DataTable<Claim> what="claims" className="bl-claims" rowKey="id" loading={list.isLoading} dataSource={rows} columns={phone ? phoneColumns : columns} scroll={{ x: 'max-content' }} onChange={(_, __, by, extra) => { if (extra.action !== 'sort' || Array.isArray(by)) return; setOrder(by.order ? { field: String(by.columnKey), dir: by.order === 'descend' ? 'desc' : 'asc' } : null); setPage(1); }} opens={{ to: (r) => paths.claim(r.id) }}
           cards={['Due date', 'Amount']}
           rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
           locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}
-          pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, }} />
+          pagination={{ more: more.pager(came.failed, () => void list.refetch()), current: more.page, pageSize: more.size, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, }} />
       )}
       <ApproveModal claims={approving} onClose={() => setApproving(null)} onDone={() => setChosen([])} />
       <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setChosen([])} />

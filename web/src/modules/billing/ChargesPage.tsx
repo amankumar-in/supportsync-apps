@@ -1,5 +1,6 @@
 // Charges: every service on its way to a claim, one list split by state. Follows the charge review queues of the leading practice systems: what holds a
 // charge stands in its row, the oldest hold first, and steps work on one charge or many. Older links with ?show= or ?status= still open the right tab.
+import { useMore } from '../../platform/more';
 import { BarSteps } from './BarSteps';
 import { App, Button, Modal, Select, Tabs, type TableProps } from 'antd';
 import dayjs from 'dayjs';
@@ -87,9 +88,9 @@ function ChargeList() {
     return [...stateFilters(tab, warnDays, approval), ...eq('member_id', p.member), ...payers.filter(p.payer), ...eq('program_id', p.program), ...eq('rendering_user_id', p.staff), ...eq('authorization_id', p.authorization), ...eq('charge_batch_id', p.batch), ...(tab === 'all' ? [...eq('status', p.state), ...eq('position', p.position)] : []), ...(p.hold ? [{ field: 'hold_reasons', op: 'contains' as const, value: p.hold }] : []), ...(p.from && p.to ? [{ field: 'service_date', op: 'between' as const, value: [p.from, p.to] }] : [])];
   }, [tab, warnDays, approval, p.member, payers, p.payer, p.program, p.staff, p.authorization, p.batch, p.state, p.position, p.hold, p.from, p.to]);
   const sort: Sort[] = tab === 'held' ? [{ field: 'held_at', dir: 'asc' }] : [{ field: tab === 'deadline' ? 'filing_deadline' : 'service_date', dir: tab === 'deadline' ? 'asc' : 'desc' }, { field: 'number', dir: 'desc' }];
-  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const own = tab !== 'missing' && tab !== 'non_billable'; const list = useRecords('service_line', { ...listParams, page, pageSize }, own);
+  const files = useListExport(); const listParams = { q: q || undefined, filters, sort }; const own = tab !== 'missing' && tab !== 'non_billable'; const more = useMore('charges', page, pageSize, listParams); const list = useRecords('service_line', { ...listParams, page: more.page, pageSize: more.size }, own); const came = more.hold(list.data, list.error);
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] });
-  const rows = (list.data?.records ?? []) as Charge[]; const named = rows[0]; const filtered = Boolean(q || Object.values(p).some(Boolean));
+  const rows = came.records as Charge[]; const named = rows[0]; const filtered = Boolean(q || Object.values(p).some(Boolean));
 
   const work = async (key: string, run: () => Promise<unknown>) => { setBusy(key); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
   const build = (body: Record<string, unknown>) => work('build', async () => { const r = await billingPost<BuildResult>('/claims/build', body); refresh(); setChosen([]); if (r.claims.length) setBuilt(r); else message.warning(r.skipped[0]?.reason ?? 'No claims created.'); });
@@ -191,10 +192,10 @@ function ChargeList() {
               <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
             </div>
           )}
-          {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load charges" /> : (
+          {list.error && !came.failed ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load charges" /> : (
             <DataTable<Charge> what="charges" className={phone ? 'bl-claims' : 'bl-charges'} when={(r) => formatDate(r.service_date)} rowKey="id" loading={list.isLoading} dataSource={rows} columns={phone ? phoneColumns : columns} scroll={{ x: 'max-content' }} opens={{ run: (r) => update({ charge: r.id }), to: (r) => `${paths.charges}?tab=${tab}&charge=${r.id}` }} cards={['Due date', 'Amount']}
               rowSelection={canEdit || canBuild ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
-              locale={{ emptyText: <Nothing title={filtered ? 'No charges found' : EMPTY[tab]} /> }} pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: (list.data?.total ?? 0) <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'charge') }} />
+              locale={{ emptyText: <Nothing title={filtered ? 'No charges found' : EMPTY[tab]} /> }} pagination={{ more: more.pager(came.failed, () => void list.refetch()), current: more.page, pageSize: more.size, total: came.total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: (list.data?.total ?? 0) <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'charge') }} />
           )}
         </>
       )}
