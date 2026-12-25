@@ -27,6 +27,9 @@ import { forbidden, HttpError, unauthenticated } from './errors.js';
 declare module 'fastify' { interface FastifyRequest { /** The agency this request is about, once it is known: refusals are worded in its own words. */ ownAgency?: string; /** Somebody on the member website or a partner's page, for the entry of a refusal (platform/audit-requests.ts). */ outsider?: { agencyId: string; id: string; name: string; kind: 'member website' | 'partner page' }; /** Who is asking, for a refusal in the audit trail. */ staff?: { userId: string; userName: string; agencyId: string | null; role: string | null; session: string | null; sessionId: string; signedInAt?: Date | string; device?: string | null; /** The approval of an outside auditor: each page and list of theirs is an entry. */ auditor?: string; /** The number of a support access, when SupportSync staff ask. */ support?: string } } }
 export interface SessionUser { id: string; name: string; email: string; image?: string | null }
 
+/** A sentence sent in a header, which holds only plain letters, so it arrives encoded. */
+const saidReason = (value: unknown): string | undefined => { try { return decodeURIComponent(String(value ?? '')).trim().slice(0, 500) || undefined; } catch { return undefined; } };
+
 /** What the device's own clock said when it sent a change. The server's time decides; this one stands beside it in the audit trail. */
 const deviceTime = (request: FastifyRequest): Date | null => { const at = new Date(String(request.headers['x-device-time'] ?? '')); return Number.isNaN(at.getTime()) || Math.abs(at.getTime() - Date.now()) > 400 * 86_400_000 ? null : at; };
 
@@ -62,6 +65,8 @@ export interface Ctx {
   sessionId?: string;
   /** Names the open browser window the request came from (clinical/pen.ts). */
   window?: string;
+  /** The reason the person gave for going on in spite of a medication warning (modules/meds/safety.ts). */
+  goAhead?: string;
 }
 
 /** What works outside the agency's access hours: reading the hours and giving the reason. */
@@ -95,6 +100,7 @@ export async function requireMember(request: FastifyRequest): Promise<Ctx> {
   enterAgency(ctx.agency.id, ctx.user.id, { role: ctx.role.name, session: request.staff?.session ?? null, device: request.staff?.device ?? null, clock: deviceTime(request), ...(ctx.support ? { support: ctx.support.name } : {}) });
   // Support access that names its members: the database shows nobody else, whatever the code asks.
   if (ctx.support?.members) enterSupport(ctx.support.members);
+  const goAhead = saidReason(request.headers['x-medication-reason']); if (goAhead) ctx.goAhead = goAhead;
   // Tagged records stay closed unless this request names what the person opened with a reason.
   if (request.headers['x-restricted-open'] || (request.query as Record<string, unknown> | undefined)?.restricted_open) await (await import('../platform/sensitive.js')).useOpening(ctx, request);
   return ctx;
