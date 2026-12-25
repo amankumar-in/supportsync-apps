@@ -379,6 +379,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const plain = Boolean(inRecord && !q && !searchText && !filterCount && !filterOpen); 
   // A list that never had a record: no view holds one, and nothing is searched or filtered. Then there is nothing to search, sort or switch between.
   const never = urlState && Boolean(data) && !error && total === 0 && !q && !searchText && !filterCount && !filterOpen && viewId === firstView && counts.every((c) => c.data === 0);
+  // A person who sees only their own, or their team's, is told so: an empty list is not an empty agency (R-274).
+  const ownOnly = def.fields.some((f) => f.key === 'owner_id') ? (meta.role.record_access === 'own' ? 'of yours' : meta.role.record_access === 'team' ? 'of your team' : '') : '';
   const few = plain && total <= pageSize; const none = never || ((plain || (embedded && !q && !searchText && !filterCount && !filterOpen)) && Boolean(data) && total === 0 && !error);
   // The last record of the last page is gone: the page before it is shown.
   useEffect(() => { if (data && !isFetching && total > 0 && !data.records.length && page > 1) setPage(Math.max(1, Math.ceil(total / pageSize))); }, [data, isFetching, total, page, pageSize]);
@@ -436,7 +438,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${itemsOf(def)}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
+        <Nothing title={ownOnly ? `No ${itemsOf(def)} ${ownOnly}` : `No ${itemsOf(def)}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
@@ -459,7 +461,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           locale={{
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (
               <Nothing
-                title={q || filterCount ? `No ${itemsOf(def)} found` : `No ${itemsOf(def)} yet`}
+                title={q || filterCount ? `No ${itemsOf(def)} found` : ownOnly ? `No ${itemsOf(def)} ${ownOnly}` : `No ${itemsOf(def)} yet`}
                 action={q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); setWithin([]); }}>Clear filters</Button> : begin}
               >{!q && !filterCount && viewId === 'all' && !fixedFilters?.length ? def.description : undefined}</Nothing>
             ),
