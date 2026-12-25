@@ -700,7 +700,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'staff_checklist_template', label: 'Checklist template', plural: 'Onboarding and offboarding templates', group: 'workforce', icon: 'profile', hidden: true, route: '/workforce/hr',
+  key: 'staff_checklist_template', label: 'Checklist template', plural: 'Onboarding and offboarding templates', group: 'workforce', icon: 'profile', hidden: true, route: '/workforce/onboarding?tab=templates',
   description: 'Onboarding and offboarding checklist',
   nameField: 'name',
   fields: [
@@ -714,7 +714,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'staff_checklist_run', label: 'Checklist', plural: 'Onboarding and offboarding checklists', group: 'workforce', icon: 'check-square', hidden: true, numberPrefix: 'CL', dateField: 'anchor_date', route: '/workforce/hr',
+  key: 'staff_checklist_run', label: 'Checklist', plural: 'Onboarding and offboarding checklists', group: 'workforce', icon: 'check-square', hidden: true, numberPrefix: 'CL', dateField: 'anchor_date', route: '/workforce/onboarding',
   description: 'Checklist run',
   nameTemplate: '{number} {subject_name}',
   fields: [
@@ -729,7 +729,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'staff_checkin', label: 'Check-in note', plural: 'Check-in notes', group: 'workforce', icon: 'message', hidden: true, numberPrefix: 'CK', dateField: 'date', route: '/workforce/hr',
+  key: 'staff_checkin', label: 'Check-in note', plural: 'Check-in notes', group: 'workforce', icon: 'message', hidden: true, numberPrefix: 'CK', dateField: 'date', route: '/workforce/staff',
   description: 'Staff check-in',
   nameTemplate: '{number}',
   fields: [
@@ -753,7 +753,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'productivity_target', label: 'Productivity target', plural: 'Productivity targets', group: 'workforce', icon: 'rise', hidden: true, route: '/workforce/hr',
+  key: 'productivity_target', label: 'Productivity target', plural: 'Productivity targets', group: 'workforce', icon: 'rise', hidden: true, route: '/workforce/productivity',
   description: 'Productivity targets',
   nameTemplate: '{metric}',
   fields: [
