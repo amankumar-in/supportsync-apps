@@ -385,7 +385,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
   .pg-notice li > div:first-of-type { flex: 1 1 0; }
   .pg-notice li > .pg-notice-do { margin: var(--ss-4) 0 var(--ss-8); }
-  /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
+  /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Late or next. */
   .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
   .ss-record.pg-open > .pg-head .pg-actions .pg-grow { order: -2; }
@@ -449,3 +449,123 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* A next step that is late says so in the late color, like the rows under it. */
 .pg-lead-words .is-late { color: var(--ss-bad); font-weight: 600; }
+
+/* A general record (Folk, Attio): the facts in a narrow column that stays, with the label beside the value; the work around the record in the wide part. */
+@media (min-width: 1001px) { .ss-record.pg-open.rc-whole > .pg-columns { grid-template-columns: var(--ss-record-side) minmax(0, 1fr); } }
+.rd-beside .ant-descriptions-item-container { display: flex; align-items: baseline; gap: var(--ss-12); }
+.rd-beside .ant-descriptions-item-label { flex: none; width: var(--ss-fact-label); color: var(--ant-color-text-secondary); }
+.rd-beside .ant-descriptions-item-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rd-beside .ant-descriptions-item { padding-bottom: var(--ss-8); }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-inline: 0; }
+.rc-around { display: grid; }
+.rc-short { display: grid; margin: 0; padding: 0; list-style: none; }
+.rc-short li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-16); min-height: var(--ss-24); padding-block: var(--ss-4); }
+.rc-short li > span:empty { display: none; }
+@media (min-width: 601px) {
+  .rc-short li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rc-short.is-3 li { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rc-short.is-4 li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1.7fr); }
+  .rc-short li > span:empty { display: block; }
+}
+.rc-short li > a:first-child { min-width: 0; font-weight: 500; color: var(--ss-ink); overflow-wrap: anywhere; }
+.rc-short li a { overflow-wrap: anywhere; }
+.rc-short li span { min-width: 0; color: var(--ant-color-text-secondary); }
+.ss-record.pg-open.rc-whole.is-bare > .pg-columns { grid-template-columns: minmax(0, var(--ss-read)); }
+.rc-whole.is-bare > .pg-columns > .pg-side { border-inline-end: 0; }
+@media (min-width: 1001px) { .rc-whole:not(.is-bare) > .pg-columns > .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-16)); min-height: 0; overflow-y: auto; } }
+@media (max-width: 1000px) { .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { order: -1; border-top: 0; } }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { min-height: var(--ss-32); padding-block: var(--ss-4); color: var(--ant-color-text-secondary); }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-typography { font-size: var(--ss-text-small); font-weight: 600; color: inherit; }
+.rd-beside.ant-collapse > .ant-collapse-item:first-child > .ant-collapse-header { display: none; }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-block: var(--ss-4) var(--ss-8); }
+.rd-beside .ant-descriptions-item { padding-bottom: var(--ss-4); }
+.ss-record.pg-open.rc-whole.is-bare > .pg-columns > .pg-side { position: static; }
+.ss-record.pg-open.rc-whole > .pg-columns { max-width: var(--ss-record-wide); }
+.rd-beside.ant-collapse > .ant-collapse-item.rd-untitled > .ant-collapse-header { display: none; }
+.rc-whole .pg-side > .rd-empty { padding-inline: 0; }
+.rd-beside .ant-descriptions-row > * { padding-bottom: var(--ss-4); }
+.rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
+.rc-whole .pg-side > .rd-empty { width: auto; justify-content: flex-start; }
+.at-by > .ss-icon { margin-inline-end: var(--ss-4); }
+@media (min-width: 601px) { .rc-whole.is-bare .rd-beside .ant-descriptions-item-label { width: var(--ss-fact-label-wide); } }
+
+/* The line between the facts and the work runs from top to bottom, as in Folk; rows stand 28 apart and one larger gap leads a group. */
+@media (min-width: 1001px) {
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { position: relative; column-gap: var(--ss-48); border-top: 0; align-items: stretch; }
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--ss-record-side) + var(--ss-24)); width: 1px; background: var(--ant-color-border-secondary); }
+  .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { align-self: start; padding-inline-end: 0; border-inline-end: 0; }
+  .rd-beside .rd-value { position: relative; }
+  .rd-beside .rd-pencil { position: absolute; inset-inline-end: 0; top: 0; background: var(--ss-surface); }
+}
+.rd-beside .ant-descriptions-row > * { padding-block: var(--ss-4) 0; }
+.rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
+.rd-beside.ant-collapse > .ant-collapse-item + .ant-collapse-item { margin-top: var(--ss-12); }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-block: 0; }
+.rc-whole .pg-main .pg-panel { padding-block: var(--ss-8) 0; border-top: 0; }
+.rc-whole .pg-main .pg-panel > .pg-panel-body { padding-block: var(--ss-4) var(--ss-12); }
+.rc-none { margin: 0; color: var(--ant-color-text-secondary); }
+.rc-reach { display: flex; gap: var(--ss-8); flex-basis: 100%; margin-top: var(--ss-8); }
+.rc-whole > .pg-head .pg-status { vertical-align: middle; }
+/* On a phone a fact has no pencil of its own: the page's Edit opens them all. */
+@media (max-width: 600px) { .rd-beside .rd-pencil { display: none; } }
+.rd-beside.ant-collapse .ant-descriptions .ant-descriptions-row > .ant-descriptions-item { padding-block: var(--ss-4) 0; }
+/* A line with an email address takes two rows, the same for every line; without one it is one row. */
+@media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: calc(var(--ss-48) * 3) minmax(0, 1fr); gap: 0 var(--ss-12); } }
+.rc-short li > * { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.ss-details.rd-beside td.ant-descriptions-item { padding-block: var(--ss-4) 0 !important; }
+.rc-whole .at-next .at-planned { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.rc-whole .pg-main > .rc-tabs .pg-panel + .pg-panel, .rc-whole .rc-around { margin-top: var(--ss-8); }
+/* On a phone the lines of a short list keep their places too: name and what it is, then each way to reach it on a line of its own; other lists two by two. */
+@media (max-width: 600px) {
+  .rc-short li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .rc-short.has-long li { grid-template-columns: calc(var(--ss-48) * 3) minmax(0, 1fr); }
+  .rc-short.has-long li > :nth-child(n + 3) { grid-column: 1 / -1; }
+}
+/* The line reaches the foot of the page also when little stands on it; the first heading stands as close under the tabs as the first fact on the left. */
+@media (min-width: 1001px) {
+  .ss-record.pg-open.rc-whole:not(.is-bare) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ss-top)); }
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { flex: 1 1 auto; align-content: start; }
+  .rc-short li { align-items: center; }
+}
+.rc-whole .rc-tabs > .ant-tabs-nav { margin-bottom: 0; }
+.rc-whole .rc-tabs .ant-tabs-nav-wrap::before, .rc-whole .rc-tabs .ant-tabs-nav-wrap::after { content: none; }
+.rd-beside.ant-collapse > .ant-collapse-item + .ant-collapse-item { margin-top: 0; }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body { padding-block: var(--ss-4) var(--ss-8); }
+.rc-whole .pg-main .rc-pane, .rc-whole .pg-main .rc-pane > .pg-panel-body { padding-top: 0; }
+.ss-record.pg-open.rc-whole > .pg-columns > .pg-side:empty { display: none; }
+.rc-asked { align-self: center; color: var(--ss-bad); font-weight: 500; }
+/* A long value (a note, a description) stands under its label, never squeezed beside it. */
+.rd-beside .rd-under > .ant-descriptions-item-container { display: block; }
+.rd-beside .rd-under .ant-descriptions-item-label { width: auto; }
+.rd-pair { display: flex; align-items: baseline; gap: var(--ss-4); }
+.rd-pair > .rd-value { width: auto; }
+/* On a phone the Messages tab stands under the dots, so the head of a person gets the way to it; wider screens show the tab itself. */
+.mh-talk { display: none; }
+@media (max-width: 600px) {
+  .ss-record.pg-open > .pg-head > .pg-actions > .mh-talk { display: flex; }
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title .pg-star { display: none; }
+  /* The notice of a record keeps what to do beside its words, so that the tabs begin within the first quarter of the screen. */
+  .ss-record.pg-open > .rc-notices .pg-notice li { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; padding-block: 0; }
+  .ss-record.pg-open > .rc-notices .pg-notice li > .ss-icon { align-self: flex-start; }
+  .ss-record.pg-open > .rc-notices .pg-notice li > .pg-notice-do { margin: 0; }
+}
+/* A long text whose group has the same name says it once. */
+.ss-details.rd-beside .rd-same .ant-descriptions-item-label { display: none; }
+@media (max-width: 600px) { /* The notice of a record on a phone: its words and what to do, two lines at most; who and what kind stand on wider screens. */
+  .ss-record.pg-open > .rc-notices .pg-notice li > div:first-of-type > span { display: none; } }
+/* The circle of an open task is a button; who changed something stands under when. */
+.at-tick { display: inline-grid; place-items: center; flex: none; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.hs-when { display: grid; }
+.hs-when > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* On a phone the stage line of a record is the bar alone: the line under it says the stage and how long. */
+@media (max-width: 600px) {
+  .rc-whole .sp { margin-block: var(--ss-12) var(--ss-8); }
+  .rc-whole .sp > .pg-stages { margin-bottom: var(--ss-4); padding-bottom: 0; }
+  .rc-whole .sp > .pg-stages li.is-here > :is(button, div) > :is(span, small) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .rc-whole .sp > .pg-stages li > button { min-height: 0; }
+}
+/* What a page adds to the line under the stages; the sign of health information beside a lead's number. */
+.sp-note .is-late { color: var(--ss-bad); font-weight: 600; }
+.lh-health { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); margin-inline-start: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); vertical-align: middle; cursor: pointer; }
+@media (max-width: 600px) { .rc-whole .sp-line { flex-wrap: nowrap; } .rc-whole .sp-line > .sp-note { flex: 1 1 0; min-width: 0; } .rc-whole .sp-line > button:not(.ant-btn) { flex: none; } }

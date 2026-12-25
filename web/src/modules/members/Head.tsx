@@ -2,7 +2,7 @@
 // interpreter, alerts from screenings, a recent hospital stay). Beside it: tasks, a contact, a note. Everything else is in the menu.
 import { useQueryClient } from '@tanstack/react-query';
 import { Button, Popover } from 'antd';
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { phoneNotes } from '../../lib/phone-note';
@@ -13,7 +13,8 @@ import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { Icon } from '../../ui/Icon';
 import { Kept } from '../../ui/Frame';
-import { Status, type Situation } from '../../ui/Page';
+import { Status, TitleMark, type Situation } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
@@ -168,6 +169,7 @@ function Buttons({ member }: { member: RecordRow }) {
     <>
       <MemberTodos memberId={member.id} memberName={String(member.first_name ?? member._name ?? 'this member')} />
       {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} onClick={() => setContact(true)}>Log contact</Button>}
+      {can('conversation.view') && <Link className="mh-talk" to={`/o/member/${member.id}?tab=messages`}><Button icon={<Icon name="chat" />} aria-label="Message" /></Link>}
       {can('note.create') && <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button type="primary" icon={<Icon name="note" />}>Write note</Button></Link>}
       {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
@@ -178,6 +180,8 @@ function Folded({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const client = useQueryClient(); const ep = useCase(member.id).data?.episode;
   const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
   const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
+  // On a phone the top right holds the dots, the call, the message and the note, so the star stands under the dots, as on a list.
+  const star = useContext(TitleMark); const phone = useSize() === 'phone';
   return (
     <>
       <Link to={`/o/member/${member.id}/search`}><Button icon={<Icon name="search" />}>Search chart</Button></Link>
@@ -187,6 +191,7 @@ function Folded({ member }: { member: RecordRow }) {
       {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>Close case</Button></Link>}
       {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>{ep.stage === 'closing' ? 'Continue closing' : 'Closing summary'}</Button></Link>}
       <AddStickyNote memberId={member.id} />
+      {phone && star && <div className="ls-star">{star(String(member._name ?? 'Member'))}<span>Favorite</span></div>}
       {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
   );
