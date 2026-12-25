@@ -408,4 +408,13 @@ describe.skipIf(!url)('workforce: people', () => {
     await runAction(admin, 'record_group_supervision', { supervisee_ids: [cara.user.id], session });
     expect(await count()).toBe(before + 1);
   });
+
+  it('shows a supervision note to the two people in it, their supervisor and who manages staff, and to nobody else', async () => {
+    const note = await engine.createRecord(sam, 'supervision_session', { supervisor_id: sam.user.id, supervisee_id: cara.user.id, session_date: today, format: 'individual', duration_minutes: 60, notes: 'ZZTEST private words' });
+    for (const who of [admin, sam, cara]) expect((await engine.getRecord(who, 'supervision_session', note.id)).id).toBe(note.id);
+    const listed = async (who: Ctx) => (await engine.listRecords(who, 'supervision_session', { pageSize: 100 })).records.map((r) => r.id);
+    expect(await listed(cara)).toContain(note.id);
+    expect(await listed(tia)).not.toContain(note.id);
+    await error(() => engine.getRecord(tia, 'supervision_session', note.id));
+  });
 });

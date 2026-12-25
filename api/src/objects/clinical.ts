@@ -2,6 +2,7 @@
 // the health record (problems, medications, allergies, vitals, immunizations, hospital stays, labs),
 // consents and the disclosure log, referrals out, group sessions and supervision.
 // The workflows on top of these records live in modules/clinical and routes/clinical.ts.
+import type { Ctx } from '../lib/context.js';
 import { MEMBER_WIDE } from './consent-types.js';
 import { staffWitness, verbalAccepted } from '../modules/consents/verbal.js';
 import { randomUUID } from 'node:crypto';
@@ -1139,10 +1140,18 @@ defineObject({
   hooks: { beforeSave: keepDefaults },
 });
 
+/** Who of the staff may read one supervision session (alias `t`), beside who manages staff. */
+export const supervisionSql = (ctx: Ctx, t: string, p: (value: unknown) => string): string => {
+  const me = p(ctx.user.id);
+  return `(${t}.supervisee_id = ${me} or ${t}.supervisor_id = ${me} or ${t}.created_by = ${me} or exists (select 1 from o_staff_profile sp where sp.agency_id = ${t}.agency_id and sp.user_id = ${t}.supervisee_id and sp.supervisor_id = ${me} and sp.deleted_at is null))`;
+};
+
 defineObject({
   key: 'supervision_session', label: 'Supervision session', plural: 'Supervision sessions', group: 'clinical', icon: 'solution', numberPrefix: 'SUP', dateField: 'session_date', route: '/supervision',
   description: 'Supervision notes',
   nameTemplate: '{number}',
+  // A note is about a colleague: who was supervised, who supervised, whoever is their supervisor on file and who manages staff. Every role can read their own.
+  ownAccessRule: true, everyoneViews: true, rowFilter: (ctx, p) => (ctx.can('workforce.manage') ? null : supervisionSql(ctx, 't', p)),
   fields: [
     user('supervisor_id', 'Supervisor', { required: true, default: '$me' }), user('supervisee_id', 'Supervisee', { required: true }), text('other_attendees', 'Other attendees'),
     date('session_date', 'Session date', { required: true, default: '$today' }), time('start_time', 'Start time'), num('duration_minutes', 'Duration (minutes)', { min: 0, max: 600 }), pick('format', 'Format', 'supervision_format', { default: 'individual' }),

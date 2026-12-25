@@ -25,6 +25,7 @@ import { addDays } from './rules.js';
 import { assertCountable, assertSupervises, countSession } from '../workforce/supervision.js';
 import { loadWorkforceSettings } from '../workforce/settings.js';
 import { z } from 'zod';
+import { supervisionSql } from '../../objects/clinical.js';
 
 type Row = Record<string, unknown>;
 
@@ -170,12 +171,15 @@ export async function acknowledgeSupervision(ctx: Ctx, id: string) {
 
 /** Supervision received by a staff member: sessions and total hours, for licensure and trainee tracking. */
 export async function supervisionLog(ctx: Ctx, superviseeId: string, from?: string, to?: string) {
-  if (superviseeId !== ctx.user.id && !ctx.can('notes.cosign')) throw forbidden();
+  if (superviseeId !== ctx.user.id && !ctx.can('notes.cosign') && !ctx.can('workforce.manage')) throw forbidden();
+  // The list holds only the sessions this person may read.
+  const args: unknown[] = [ctx.agency.id, superviseeId, from ?? null, to ?? null];
+  const mayRead = ctx.can('workforce.manage') ? 'true' : supervisionSql(ctx, 's', (v) => `$${args.push(v)}`);
   const rows = await query<Row>(
     `select s.id, s.number, s.session_date, s.duration_minutes, s.format, s.topics, s.supervisor_id, u.name as supervisor_name, s.signed_at, s.acknowledged_at, s.counts_toward_hours
        from o_supervision_session s left join "user" u on u.id = s.supervisor_id
-      where s.agency_id = $1 and s.deleted_at is null and s.supervisee_id = $2 and ($3::date is null or s.session_date >= $3::date) and ($4::date is null or s.session_date <= $4::date)
-      order by s.session_date desc`, [ctx.agency.id, superviseeId, from ?? null, to ?? null]);
+      where s.agency_id = $1 and s.deleted_at is null and s.supervisee_id = $2 and ($3::date is null or s.session_date >= $3::date) and ($4::date is null or s.session_date <= $4::date) and ${mayRead}
+      order by s.session_date desc`, args);
   // The hours come from the one log, so this figure is the one the supervisee sees there.
   const [sum] = await query<{ hours: number }>(`select coalesce(sum(hours), 0)::float as hours from o_supervision_hours where agency_id = $1 and user_id = $2 and deleted_at is null and status = 'approved' and category = any($5::text[]) and ($3::date is null or date >= $3::date) and ($4::date is null or date <= $4::date)`, [ctx.agency.id, superviseeId, from ?? null, to ?? null, (await loadWorkforceSettings(ctx.agency.id)).supervisionCategories]);
   return { superviseeId, sessions: rows, signedSessions: rows.filter((r) => r.signed_at).length, hoursCounted: Math.round(sum!.hours * 100) / 100 };
