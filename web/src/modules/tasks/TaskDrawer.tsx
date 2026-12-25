@@ -11,7 +11,7 @@ import { Alert, App, Avatar, Button, Checkbox, Divider, Drawer, Dropdown, Empty,
 import { DatePicker, TimePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
 import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
@@ -63,7 +63,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const def = meta.objects.find((o) => o.key === 'task');
   const { message, modal } = App.useApp();
   const phone = useSize() === 'phone';
-  const client = useQueryClient();
+  const client = useQueryClient(); const navigate = useNavigate();
   const { run, id: runs, next, stop } = useRun(); const inRun = run && runs === taskId;
   const tz = meta.agency.timezone;
   const task = useQuery({ queryKey: ['record', 'task', taskId], queryFn: () => api<TaskRow>(`/api/o/task/${taskId}`), enabled: Boolean(taskId), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 });
@@ -73,7 +73,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const subtasks = useQuery({ queryKey: ['records', 'task', 'subtasks', taskId], queryFn: () => listRecords('task', { filters: [{ field: 'parent_task_id', op: 'eq', value: taskId }], sort: [{ field: 'position', dir: 'asc' }, { field: 'created_at', dir: 'asc' }], pageSize: 100 }), enabled: Boolean(taskId) });
   const activity = useQuery({ queryKey: ['activity', 'task', taskId], queryFn: () => api<{ entries: ActivityEntry[] }>(`/api/o/task/${taskId}/activity`), enabled: Boolean(taskId) });
   const history = useQuery({ queryKey: ['history', 'task', taskId], queryFn: () => api<{ entries: HistoryEntry[] }>(`/api/o/task/${taskId}/history`), enabled: Boolean(taskId) });
-  const step = useQuery({ queryKey: ['workflow', 'step-by-task', taskId], queryFn: () => api<{ stepId: string | null; subject?: { object: string; id: string }; canOverride?: boolean }>(`/api/workflow/steps/by-task/${taskId}`), enabled: Boolean(taskId && t?.source === 'workflow') });
+  const step = useQuery({ queryKey: ['workflow', 'step-by-task', taskId], queryFn: () => api<{ stepId: string | null; subject?: { object: string; id: string }; canOverride?: boolean; open?: { label: string; path: string } | null; asksSent?: string | null; /** A person finishes the step in its panel. */ here?: boolean }>(`/api/workflow/steps/by-task/${taskId}`), enabled: Boolean(taskId && t?.source === 'workflow') });
   const [stepOpen, setStepOpen] = useState(false);
   const stepActions = useStepActions(step.data?.canOverride === true);
   const [subject, setSubject] = useState('');
@@ -171,6 +171,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   const labels = (t?._labels ?? {}) as Record<string, string | null>;
   const fromWorkflow = t?.source === 'workflow'; const safety = Boolean(t && isSafety(t));
   const done = t?.status === 'done';
+  // A step that only its record finishes opens the page of that record.
+  const work = fromWorkflow && !done && step.data?.here === false ? step.data.open ?? null : null;
   const comments = (activity.data?.entries ?? []).filter((a) => a.type === 'comment' || a.type === 'note');
   const createdBy = t?.created_by ? meta.people.find((p) => p.id === t.created_by)?.name : null;
   const when = (iso: string) => new Intl.DateTimeFormat('en-US', { timeZone: tz, month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }).format(new Date(iso));
@@ -187,6 +189,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   ] : [];
   const waiting = blocker.data && !['done', 'cancelled'].includes(blocker.data.status) ? blocker.data : null;
 
+  const go = (to: string) => { onClose(); void navigate(to); };
   return (
     <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
@@ -195,8 +198,8 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
           {editable && (done || fromWorkflow || can('task.complete')) && (
-            <Button type={done || safety ? 'default' : 'primary'} icon={<CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
-              {fromWorkflow ? 'Complete step' : done ? 'Reopen' : 'Mark complete'}
+            <Button type={done || safety ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
+              {work ? work.label : fromWorkflow ? (step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
             </Button>
           )}
         </Space>

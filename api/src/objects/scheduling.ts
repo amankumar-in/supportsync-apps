@@ -26,6 +26,8 @@ list('appointment_status', 'Appointment status', [
   c('requested', 'Requested', 'gold'), c('scheduled', 'Scheduled', 'blue'), c('confirmed', 'Confirmed', 'cyan'), c('checked_in', 'Checked in', 'geekblue'), c('in_session', 'In session', 'purple'),
   c('completed', 'Completed', 'green', true), c('no_show', 'No-show', 'red', true), c('cancelled_by_member', 'Canceled by member', 'default', true), c('cancelled_by_agency', 'Canceled by agency', 'default', true), c('rescheduled', 'Rescheduled', 'orange', true),
 ], true);
+/** Filled from the calendar settings of the agency (`buildSetup` in platform/engine.ts). */
+list('appointment_agency_status', 'Agency appointment status', [], true);
 list('appointment_cancel_reason', 'Cancellation reason', ['Member request', 'Member is sick', 'No transportation', 'Member could not be reached', { value: 'staff_is_out', label: 'Staff member is out' }, 'Weather or emergency', 'Scheduling mistake', 'Member no longer in the program', 'Booking request declined', 'Other']);
 list('appointment_no_show_reason', 'No-show reason', ['Did not arrive', 'Not home at visit time', 'Did not answer the call', 'Did not join the video visit', 'Arrived too late to be seen', 'Other']);
 list('appointment_reschedule_reason', 'Reschedule reason', ['Member request', 'Staff request', { value: 'staff_is_out', label: 'Staff member is out' }, 'Room not available', 'Interpreter not available', 'Transportation', 'Weather or emergency', 'Other']);
@@ -249,7 +251,7 @@ defineObject({
   fields: [
     text('title', 'Title', { required: true, searchable: true, maxLength: 300 }), pick('kind', 'Kind', 'event_kind', { required: true, default: 'appointment' }),
     ref('calendar_id', 'Calendar', 'calendar', { required: true }), ref('appointment_type_id', 'Appointment type', 'appointment_type'),
-    pick('status', 'Status', 'appointment_status', { required: true, default: 'scheduled' }),
+    pick('status', 'Status', 'appointment_status', { required: true, default: 'scheduled', ownIn: { field: 'agency_status', list: 'appointment_agency_status' } }),
     datetime('start_at', 'Start date and time', { required: true }), datetime('end_at', 'End date and time', { required: true }), text('time_zone', 'Time zone', { maxLength: 60 }), text('end_time_zone', 'End time zone', { maxLength: 60 }),
     bool('all_day', 'All day', { default: false }), date('start_date', 'Start date'), date('end_date', 'End date'),
     pick('location_type', 'Location', 'event_location_type'), ref('site_id', 'Site', 'site'), ref('room_id', 'Room', 'schedule_resource'), json('resource_ids', 'Additional resources'),
@@ -292,7 +294,7 @@ defineObject({
     pick('time_off_type', 'Time off type', 'time_off_type', { privateOf: 'staff_id' }), pick('approval_status', 'Approval status', 'time_off_approval'), user('approved_by', 'Decided by', { readOnly: true }),
     bool('auto_decline', 'Auto-decline invitations'), text('out_of_office_message', 'Out-of-office message', { maxLength: 500 }),
     // An agency's own status sits on top of one of the fixed ones, which drive the steps.
-    text('agency_status', 'Agency status', { readOnly: true, maxLength: 60 }),
+    pick('agency_status', 'Agency status', 'appointment_agency_status', { readOnly: true }),
     ref('request_id', 'Appointment request', 'appointment_request', { readOnly: true }), datetime('proposed_at', 'Time proposed', { readOnly: true }), user('proposed_by', 'Proposed by', { readOnly: true }), pick('decline_reason', 'Decline reason', 'appointment_request_decline', { readOnly: true }),
     // A make-up session names the session it replaces; the missed one keeps its own outcome.
     ref('makeup_for_id', 'Make-up for', 'calendar_event', { readOnly: true }), datetime('roll_call_at', 'Roll call confirmed', { readOnly: true }), user('roll_call_by', 'Roll call by', { readOnly: true }),
@@ -318,6 +320,8 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       const [agency] = await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]);
       normalizeEvent(next, existing, agency?.timezone ?? 'America/Los_Angeles');
+      // The agency's own status stands on a fixed one: when that moves on, whoever moves it, the old own one goes.
+      if (existing?.agency_status && 'status' in next && next.status !== existing.status && next.agency_status === undefined) next.agency_status = null;
       const { checkGroup } = await import('../modules/programs/groups.js'); await checkGroup(ctx, next, existing);
     },
   },

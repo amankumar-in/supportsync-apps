@@ -16,6 +16,8 @@ export interface FieldDef {
   required?: boolean;
   /** Key of the dropdown list (see platform/picklists.ts) for picklist and multipicklist fields. */
   picklist?: string;
+  /** The field beside it that holds the agency's own name for this value. Screens, papers and record names show that one; rules read this one. */
+  ownIn?: { field: string; list: string };
   /** Record type a lookup points to. */
   ref?: string;
   /** For a json field that keeps a list of records: 'user' for people, or the record type. Forms then offer a picker. */

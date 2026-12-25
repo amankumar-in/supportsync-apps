@@ -3,6 +3,7 @@
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { logFailure } from '../../lib/errors.js';
+import { sameState } from '../../platform/setup-history.js';
 import { programWordSql } from '../../platform/program-name.js';
 import { isEcmType } from '../casework/program-rules.js';
 import type { StepDef, WorkflowBody } from './types.js';
@@ -19,6 +20,17 @@ export function askingLine(def: StepDef): string | null {
   return `${question}Answer on the workflow: ${ways.map((b) => b.label).join(' or ')}.`;
 }
 
+/** The texts of a template name the plan it was written for ("CenCal Health", "CenCal"). In a case of another plan they name that one, or no plan.
+ *  “CenCal’s published guide” stays the guide of that plan. */
+export function planInWords(text: string, writtenFor: string, plan: string): string {
+  const short = writtenFor.split(' ')[0]!; if (!text.includes(short) || plan.split(' ')[0]!.toLowerCase() === short.toLowerCase()) return text;
+  const safe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return text.replace(new RegExp(`(^|[.!?:]\\s+)?(?:${safe(writtenFor)}|${safe(short)})\\b(?!(?: Health)?(?:['’]s)? (?:public|published)\\b)`, 'g'), (_m, before: string | undefined, at: number) => (before === undefined && at > 0 ? plan : before === undefined ? `${plan[0]!.toUpperCase()}${plan.slice(1)}` : `${before}${plan[0]!.toUpperCase()}${plan.slice(1)}`));
+}
+/** Why the work went to somebody else: a responsibility of the workflow that has no person yet. */
+export const nobodyYet = (role: string, other: string): string => `Nobody has the responsibility “${role}” yet, so this went to the ${other.toLowerCase()}.`;
+export const renamedNobody = (text: string): string => text.replace(/No one is named as (.+?) yet, so this went to the (.+?)\./g, (_m, role: string, other: string) => nobodyYet(role, other));
+
 /** The names of the plan and the program of a case, for the subjects of its tasks. Others read them too and they are kept with the step, so a program with a tag is only "the program". */
 export async function caseNames(subject: Record<string, unknown> | null): Promise<{ plan: string; program: string }> {
   const [row] = subject ? await query<{ plan: string | null; program: string | null; type: string | null }>(
@@ -31,7 +43,11 @@ export function withTaskNames(body: WorkflowBody, template: WorkflowBody): { bod
   const from = new Map(template.steps.map((s) => [s.key, s])); let named = 0;
   const steps = body.steps.map((s) => {
     const t = from.get(s.key); if (!t?.task?.subject || t.title !== s.title || (s.task?.subject && !WAS[s.key]?.includes(s.task.subject))) return s;
-    if (s.task?.subject === t.task.subject && s.task?.unsent === t.task.unsent) return s; named += 1; return { ...s, task: { ...(s.task ?? { create: true }), subject: t.task.subject, ...(t.task.unsent ? { unsent: t.task.unsent } : {}) } };
+    // What proves the step although its own record is missing comes along as long as the step is still finished by the same thing.
+    const { proof, note: _note, ...same } = t.completion; const { proof: has, note: _own, ...is } = s.completion; const takes = Boolean(proof) && !has && sameState(is, same);
+    const extra = { ...(t.task.unsent ? { unsent: t.task.unsent } : {}), ...(t.task.wasSent ? { wasSent: t.task.wasSent } : {}), ...(t.task.noLaterThan ? { noLaterThan: t.task.noLaterThan } : {}) };
+    if (!takes && s.task?.subject === t.task.subject && Object.entries(extra).every(([k, v]) => s.task?.[k as keyof typeof extra] === v)) return s;
+    named += 1; return { ...s, ...(takes ? { completion: { ...s.completion, proof } } : {}), task: { ...(s.task ?? { create: true }), subject: t.task.subject, ...extra } };
   });
   return { body: named ? { ...body, steps } : body, named };
 }

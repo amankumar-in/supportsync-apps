@@ -24,7 +24,7 @@ import { readsStaffPrivate } from '../../platform/engine.js';
 
 export interface EventRow {
   id: string; agency_id: string; owner_id: string | null; created_by: string | null; created_at: Date; updated_at: Date; deleted_at: Date | null; custom: Record<string, unknown>;
-  title: string; kind: string; calendar_id: string; appointment_type_id: string | null; status: string;
+  title: string; kind: string; calendar_id: string; appointment_type_id: string | null; status: string; /** The agency's own status that stands on it (`visitStatus`). */ agency_status: string | null;
   start_at: Date; end_at: Date; time_zone: string | null; all_day: boolean | null; start_date: string | null; end_date: string | null;
   location_type: string | null; site_id: string | null; room_id: string | null; resource_ids: string[] | null; member_id: string | null; member_ids: string[] | null;
   staff_id: string | null; organizer_id: string | null; attendees: Attendee[] | null; guest_permissions: { modify?: boolean; invite?: boolean; see_guests?: boolean } | null;

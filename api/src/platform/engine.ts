@@ -103,7 +103,7 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
     ),
     query<{ object: string; config: ObjectConfig }>(`select object, config from object_override where agency_id = $1`, [agencyId]),
     query<{ key: string; options: PicklistOption[] }>(`select key, options from picklist_override where agency_id = $1`, [agencyId]),
-    query<{ timezone: string; care_manager: Noun | null; company: boolean | null; staff_needs: Record<string, string[]> | null }>(`select timezone, settings #> '{words,care_manager}' as care_manager, (settings->'platform'->>'company') = 'true' as company, settings #> '{workforce,requiredByType}' as staff_needs from agency where id = $1`, [agencyId]),
+    query<{ timezone: string; care_manager: Noun | null; company: boolean | null; staff_needs: Record<string, string[]> | null; visit_statuses: Array<{ key: string; label: string; color?: string | null; active?: boolean }> | null }>(`select timezone, settings #> '{scheduling,agency_statuses}' as visit_statuses, settings #> '{words,care_manager}' as care_manager, (settings->'platform'->>'company') = 'true' as company, settings #> '{workforce,requiredByType}' as staff_needs from agency where id = $1`, [agencyId]),
   ]);
 
   const customFields = change ? change(stored) : stored; const words = wordsFrom(overrides, agencies[0]?.care_manager ?? null); const own = (text: string) => withOwnWords(words, text);
@@ -113,6 +113,9 @@ async function buildSetup(agencyId: string, change?: (rows: CustomFieldRow[]) =>
   for (const o of picklistOverrides) { const base = picklists.get(o.key); picklists.set(o.key, base ? o.options.map((v) => { const b = base.find((x) => x.value === v.value); return { ...b, ...v, ...(b && v.label === getPicklist(o.key)?.options.find((x) => x.value === v.value)?.label ? { label: b.label } : {}) }; }) : o.options); }
   // A program added in the console after the agency made the list its own joins the end of its list.
   for (const o of picklistOverrides) { const more = (getPicklist(o.key)?.options ?? []).filter((b) => b.added && !o.options.some((v) => v.value === b.value)); if (more.length) picklists.set(o.key, [...picklists.get(o.key)!, ...more]); }
+
+  // The agency's own appointment statuses are set with the calendar. As a list they read by their name on every page, report, export and answer.
+  const visits = agencies[0]?.visit_statuses; if (Array.isArray(visits)) picklists.set('appointment_agency_status', visits.map((s) => ({ value: s.key, label: s.label, ...(s.color ? { color: s.color } : {}), ...(s.active === false ? { active: false } : {}) })));
 
   const objects = new Map<string, ResolvedObject>();
   for (const def of allObjects()) {
@@ -225,6 +228,14 @@ export async function picklistOptions(agencyId: string, key: string): Promise<Pi
   const setup = await loadAgencySetup(agencyId); return inDates(setup.picklists.get(key) ?? getPicklist(key)?.options ?? [], setup.timezone);
 }
 
+/** How this agency calls the values of its lists: for every text the server writes for staff. A list read from the registry has only our own names. */
+export async function listWords(agencyId: string): Promise<(list: string, value: unknown) => string> {
+  const setup = await loadAgencySetup(agencyId);
+  return (list, value) => (value === null || value === undefined || value === '' ? '' : (setup.picklists.get(list) ?? getPicklist(list)?.options ?? []).find((o) => o.value === value)?.label ?? String(value).replace(/_/g, ' '));
+}
+/** The one status of an appointment that people read: the agency's own, when it has one, in place of the fixed one it stands on. The web has the same in lib/visit-status.ts. */
+export const visitStatus = (words: (list: string, value: unknown) => string, row: { status: unknown; agency_status: unknown }): string => (row.agency_status ? words('appointment_agency_status', row.agency_status) : words('appointment_status', row.status));
+
 // ---------- SQL helpers ----------
 
 const SYSTEM_FIELDS: Record<string, FieldDef> = {
@@ -276,7 +287,10 @@ function asked(ctx: Ctx, object: ResolvedObject, field: FieldDef, system: boolea
 /** One field inside a record's name, as people read it: the label of a list value, a plain date, the name of a linked record. */
 function namePart(def: ObjectDef, key: string, alias: string): string {
   const field = def.fields.find((f) => f.key === key); const col = `${alias}."${key}"`; const quote = (v: string) => `'${v.replace(/'/g, "''")}'`;
-  if (field?.type === 'picklist') { const options = getPicklist(field.picklist!)?.options ?? []; const plain = `upper(left(${col}, 1)) || replace(substr(${col}, 2), '_', ' ')`; const named = options.filter((o) => o.value !== o.label); return named.length && named.length <= 80 ? `case ${col} ${named.map((o) => `when ${quote(o.value)} then ${quote(o.label)}`).join(' ')} else ${plain} end` : plain; }
+  if (field?.type === 'picklist') { const options = getPicklist(field.picklist!)?.options ?? []; const plain = `upper(left(${col}, 1)) || replace(substr(${col}, 2), '_', ' ')`; const named = options.filter((o) => o.value !== o.label);
+    const ours = named.length && named.length <= 80 ? `case ${col} ${named.map((o) => `when ${quote(o.value)} then ${quote(o.label)}`).join(' ')} else ${plain} end` : plain;
+    // An agency that renamed the value reads its own word in the name too, as everywhere else.
+    return `coalesce((select x->>'label' from picklist_override po, jsonb_array_elements(po.options) x where po.agency_id = ${alias}.agency_id and po.key = ${quote(field.picklist!)} and x->>'value' = ${field.ownIn?.list === field.picklist ? `coalesce(${alias}."${field.ownIn!.field}", ${col})` : col} limit 1), ${ours})`; }
   if (field?.type === 'date') return `to_char(${col}, 'Mon FMDD, YYYY')`; if (field?.type === 'datetime') return `to_char(agency_day(${alias}.agency_id, ${col}), 'Mon FMDD, YYYY')`;
   const linked = field?.type === 'lookup' && field.ref ? getObject(field.ref) : undefined; if (linked && alias === 't') return `(select ${nameExpr(linked, 'nm')} from ${tableOf(linked)} nm where nm.id = ${col})`;
   return `${col}::text`;
