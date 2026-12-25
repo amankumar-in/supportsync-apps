@@ -60,4 +60,33 @@ describe.skipIf(!url)('what ends', () => {
     await q(`update o_note set freeze_warned_at = freeze_warned_at - interval '4 days' where id = any($1::uuid[])`, [ids]);
     expect(await rules.freezeOverdue(ctx)).toBe(2);
   });
+
+  it('tells the author once when a note is past the time to sign, and the supervisor later', async () => {
+    const note = (await s.engine.createRecord(admin, 'note', { member_id: member, type: 'administrative', service_date: '2026-02-05', author_id: cm.user.id, status: 'draft' }, { system: true, skipHooks: true, incomplete: true })).id;
+    await q(`update o_note set sign_due_at = now() - interval '1 day' where id = $1`, [note]);
+    const rules = await import('../../src/modules/clinical/note-rules.js');
+    const heard = async () => (await q<{ title: string }>(`select title from notification where user_id = $1 and title like '%past the time to sign'`, [cm.user.id])).length;
+    await rules.remindUnsigned(admin);
+    expect(await heard()).toBe(1);
+    await rules.remindUnsigned(admin);
+    expect(await heard()).toBe(1);
+    await q(`update o_note set sign_due_at = now() - interval '5 days' where id = $1`, [note]);
+    await rules.remindUnsigned(admin);
+    const [row] = await q<{ up: string | null }>(`select unsigned_escalated_at::text as up from o_note where id = $1`, [note]);
+    expect(row!.up).toBeTruthy();
+    expect(await heard()).toBe(1);
+  });
+
+  it('asks about coverage that is ending, 30 days and again 7 days before', async () => {
+    const payer = (await s.engine.createRecord(admin, 'payer', { name: 'ZZTEST Ending plan', payer_id: 'ZZ009', type: 'medi_cal_mcp' }, { system: true })).id;
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000).toISOString().slice(0, 10);
+    const cov = (await s.engine.createRecord(admin, 'coverage', { member_id: member, payer_id: payer, status: 'active', priority: 'primary', end_date: day(20), end_reason: 'Plan change' }, { system: true, skipHooks: true, incomplete: true })).id;
+    const { tellEndingCoverage } = await import('../../src/modules/eligibility/coverage-ending.js');
+    const open = async () => (await q<{ source_key: string }>(`select source_key from o_task where source_key like $1 and status not in ('done','cancelled')`, [`coverage:${cov}:%`])).map((t) => t.source_key.split(':').at(-1));
+    await tellEndingCoverage(admin); await tellEndingCoverage(admin);
+    expect(await open()).toEqual(['30']);
+    await q(`update o_coverage set end_date = $2 where id = $1`, [cov, day(5)]);
+    await tellEndingCoverage(admin);
+    expect(await open()).toContain('7');
+  });
 });
