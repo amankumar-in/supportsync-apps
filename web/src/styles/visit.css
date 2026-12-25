@@ -75,6 +75,8 @@
 /* A visit on a desktop (Aboard's meeting page): what it is as names and values, its topics with ticks, the note, and the person at the side. */
 .vs-facts { margin: 0 0 var(--ss-24); grid-template-columns: max-content minmax(0, 1fr); gap: var(--ss-12) var(--ss-32); }
 .vs-facts dd { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); margin: 0; }
+.vs-cover { display: grid; }
+.vs-cover small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .vs-facts small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .vs-member { display: inline-flex; align-items: center; gap: var(--ss-8); color: var(--ss-ink); }
 .vs-facts .ant-tag.cal-status-tag { margin-inline: 0; }

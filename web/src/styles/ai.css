@@ -48,7 +48,7 @@ h3.ai-title { font-size: 16px; font-weight: 600; }
 
 /* One look for what the AI prepared inside a page: the coral mark, a plain title, the words, and its sources one click away. No box and no fill. */
 .ai-prepared { display: grid; gap: var(--ss-8); padding: var(--ss-16) 0; border-bottom: 1px solid var(--ss-line); }
-.ai-prepared > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-4) var(--ss-12); }
+.ai-prepared > header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-12); }
 .ai-prepared > header > .ai-note { flex: 1; font-size: var(--ss-text-small); }
 .ai-prepared .ai-title { font-size: var(--ss-text-section); font-weight: 600; }
 .ai-prepared .ai-spark { align-self: center; }

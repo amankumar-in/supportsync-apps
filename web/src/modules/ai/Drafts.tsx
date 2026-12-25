@@ -140,7 +140,7 @@ export function VisitPrepared({ visitId, memberId, short }: { visitId?: string; 
   const remove = async () => { setBusy(true); try { await act('use_ai_draft', { id: d.id }); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not remove it.'); } finally { setBusy(false); } };
   return (
     <section className={short ? 'ai-prepared is-short' : 'ai-prepared'} aria-label={d.title}>
-      <header><h3 className="ai-title"><span className="ai-spark"><Spark /></span>{short ? d.title : 'Prepared for this visit'}</h3><span className="ai-note">{PROPOSED} · {d.made_from.charAt(0).toLowerCase() + d.made_from.slice(1)}</span>{!short && <Button type="text" size="small" loading={busy} onClick={() => void remove()}>Remove</Button>}</header>
+      <header><h3 className="ai-title"><span className="ai-spark"><Spark /></span>{short ? d.title : 'Prepared for this visit'}</h3><span className="ai-note">{PROPOSED} · {d.made_from.charAt(0).toLowerCase() + d.made_from.slice(1)}</span>{!short && <Button type="text" size="small" loading={busy} onClick={() => void remove()}>Dismiss</Button>}</header>
       <ul className="ai-points">{(short ? c.summary.slice(0, 2) : c.summary).map((s) => <li key={s}>{s}</li>)}</ul>
       {!short && c.ask.length > 0 && <><h4 className="ai-sub">Ask today</h4><ul className="ai-points">{c.ask.map((s) => <li key={s}>{s}</li>)}</ul></>}
       {short ? <p className="ai-go"><Link to={draftPlace(d as unknown as Draft)}>Open the visit</Link></p> : <Sources facts={c.facts} />}
