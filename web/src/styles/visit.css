@@ -1,0 +1,20 @@
+/* A visit (modules/calendar/VisitPage.tsx). */
+.vs-page > .pg-head { padding: var(--ss-16) var(--ss-4) var(--ss-8); margin-bottom: var(--ss-8); }
+.vs-about { display: flex; flex-wrap: wrap; }
+.vs-about > span:not(:last-child)::after { content: '·'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
+.vs-page > .pg-stages { margin: 0 0 var(--ss-col); padding: var(--ss-16) var(--ss-sheet); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface); box-shadow: var(--ss-shadow-card); }
+.vs-words { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
+.vs-know { display: grid; margin: 0; padding: 0; list-style: none; }
+.vs-know > li { display: grid; grid-template-columns: 10rem minmax(0, 1fr); gap: var(--ss-4) var(--ss-16); padding: 10px 0; border-top: 1px solid var(--ss-line); }
+.vs-know > li > span { color: var(--ant-color-text-secondary); }
+.vs-know > li > div { display: grid; gap: 2px; min-width: 0; color: var(--ss-ink); overflow-wrap: anywhere; }
+.vs-know > li.is-warn > span { color: var(--ss-warn); font-weight: 600; }
+.vs-know > li.is-bad > span { color: var(--ss-bad); font-weight: 600; }
+.vs-call { display: flex; align-items: center; gap: var(--ss-8); margin: var(--ss-12) 0 0; font-weight: 600; }
+.vs-member { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; color: var(--ant-color-text-secondary); }
+.vs-member .is-bad { color: var(--ss-bad); font-weight: 600; }
+@media (max-width: 600px) {
+  .vs-page > .pg-head { padding: var(--ss-12) var(--ss-pad); margin: 0; background: var(--ss-surface); }
+  .vs-page > .pg-stages { margin: 0 0 var(--ss-8); border-inline: 0; border-radius: 0; box-shadow: none; }
+  .vs-know > li { grid-template-columns: minmax(0, 1fr); }
+}

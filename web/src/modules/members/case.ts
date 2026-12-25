@@ -30,4 +30,4 @@ export function useHolds(member: { id: string; status?: unknown }): Overview['ho
   return (d?.holds ?? []).filter((h) => !(banner && !d?.coverage && h.kind === 'Coverage'));
 }
 
-export const useCase = (memberId: string) => useQuery({ queryKey: ['case', memberId], queryFn: () => api<Overview>(`/api/members/${memberId}/case`) });
+export const useCase = (memberId: string) => useQuery({ queryKey: ['case', memberId], queryFn: () => api<Overview>(`/api/members/${memberId}/case`), enabled: Boolean(memberId) });

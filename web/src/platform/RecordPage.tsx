@@ -75,6 +75,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if ((props.object ?? params.object) === 'resource_share' && params.id) return <Navigate to={`/directory/shared/${params.id}`} replace />;
   // A document opens in the Documents workspace, on its details.
   if ((props.object ?? params.object) === 'document' && params.id) return <Navigate to={`/documents?view=all&doc=${params.id}`} replace />;
+  // An appointment opens on its visit page.
+  if ((props.object ?? params.object) === 'calendar_event' && params.id && !new URLSearchParams(window.location.search).has('tab')) return <Navigate to={`/appointments/${params.id}`} replace />;
   // A plan form opens on the form itself.
   if ((props.object ?? params.object) === 'plan_form' && params.id) return <Navigate to={`/plan-forms/${params.id}`} replace />;
   const own = CASE_PAGES[(props.object ?? params.object) ?? ''];
@@ -239,8 +241,8 @@ type TabItem = { key: string; label: ReactNode; children: ReactNode };
 
 /** The parts of one tab, under each other: each a panel with its name, the first one open, the others one press away (Salesforce's related lists; a second row of tabs hid
  *  where one was and made a phone scroll sideways twice). A link that names a part (?sub=) opens that one. */
-function Parts({ items, at, onChange }: { items: TabItem[]; at: string | null; onChange: (key: string | null) => void }) {
-  const [open, setOpen] = useState<string[]>([at ?? items[0]!.key]);
+function Parts({ items, at, onChange, closed }: { items: TabItem[]; at: string | null; onChange: (key: string | null) => void; closed?: boolean }) {
+  const [open, setOpen] = useState<string[]>(at ? [at] : closed ? [] : [items[0]!.key]);
   useEffect(() => { if (at) setOpen((was) => (was.includes(at) ? was : [...was, at])); }, [at]);
   return (
     <div className="rc-parts">
@@ -274,7 +276,7 @@ function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: stri
       items={filled.map((g) => ({
         // A group that is one tab keeps that tab's own label, with its count.
         key: g.key, label: g.items.length === 1 && g.items[0]!.key === g.key ? g.items[0]!.label : g.label,
-        children: g.items.length === 1 ? pane(g.items[0]!.children) : <Parts key={g.key} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items} />,
+        children: g.items.length === 1 ? pane(g.items[0]!.children) : g.lead ? <>{g.items[0]!.children}<Parts key={g.key} closed at={g.key === group.key && g.items.slice(1).some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items.slice(1)} /></> : <Parts key={g.key} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items} />,
       }))}
     />
   );

@@ -25,6 +25,7 @@ registerRecordExtras('episode', (record) => ({
 registerModule({
   routes: [
     { path: '/calendar', element: CalendarPage },
+    { path: '/appointments/:id', element: page(() => import('./VisitPage'), 'VisitPage') },
     { path: '/calendar/day-sheet', element: page(() => import('./DaySheetPage'), 'DaySheetPage') },
     { path: '/calendar/room-board', element: page(() => import('./RoomBoardPage'), 'RoomBoardPage') },
     { path: '/calendar/availability', element: page(() => import('./AvailabilityPage'), 'AvailabilityPage') },

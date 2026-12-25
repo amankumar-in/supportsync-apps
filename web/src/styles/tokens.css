@@ -3,14 +3,14 @@
 :root {
   color-scheme: light;
   /* Ink and surfaces */
-  --ss-ink: #18212f; --ss-canvas: #f3f1ed; --ss-surface: #ffffff; --ss-surface-sunken: #f5f3ef; --ss-surface-raised: #ffffff; --ss-hover: #f7f5f1; --ss-selected: #ebe8e2; --ss-line: #e9e6e0; --ss-rule: #dcd8d0; --ss-edge: #d2cdc4;
-  --ss-nav: #f3f1ed; --ss-nav-text: #414a59; --ss-avatar: #e4e0d9; --ss-avatar-text: #3a4352;
+  --ss-ink: #18212f; --ss-canvas: #f4f5f7; --ss-surface: #ffffff; --ss-surface-sunken: #f5f6f8; --ss-surface-raised: #ffffff; --ss-hover: #f6f7f9; --ss-selected: #e8eaee; --ss-line: #e6e8ec; --ss-rule: #d9dce2; --ss-edge: #cdd2da;
+  --ss-nav: #f4f5f7; --ss-nav-text: #414a59; --ss-avatar: #e1e4e9; --ss-avatar-text: #3a4352;
   /* A person's initials: six quiet colors, chosen by the name (ui/Face.tsx). Never a status. */
   --ss-face-1: #fbe3d6; --ss-face-1-text: #8a3a1c; --ss-face-2: #f3e7c4; --ss-face-2-text: #6b5300; --ss-face-3: #dcebdc; --ss-face-3-text: #27553a; --ss-face-4: #dbe8f6; --ss-face-4-text: #234b7a; --ss-face-5: #e7e0f3; --ss-face-5-text: #4d3a7a; --ss-face-6: #f6dde4; --ss-face-6-text: #7d2a45;
   /* Coral: where you are now, what is new, what AI or the system prepared. Never an error, never a total. */
   --ss-coral: #d4472f; --ss-coral-fill: #cc4029; --ss-coral-text: #a83420; --ss-coral-soft: #fadcd3; --ss-coral-tint: #fdf1ed;
   /* Status: words on a tint */
-  --ss-good: #187a4b; --ss-good-bg: #e6f4ec; --ss-warn: #8a5200; --ss-warn-bg: #fcefd6; --ss-bad: #b0163f; --ss-bad-bg: #fce8ed; --ss-bad-fill: #b0163f; --ss-info: #2258c9; --ss-info-bg: #eef3fd; --ss-none: #566070; --ss-none-bg: #efece7;
+  --ss-good: #187a4b; --ss-good-bg: #e6f4ec; --ss-warn: #8a5200; --ss-warn-bg: #fcefd6; --ss-bad: #b0163f; --ss-bad-bg: #fce8ed; --ss-bad-fill: #b0163f; --ss-info: #2258c9; --ss-info-bg: #eef3fd; --ss-none: #566070; --ss-none-bg: #eef0f3;
   /* Charts, in this order. Checked for color blindness and contrast on both surfaces. */
   --ss-chart-1: #2a62d6; --ss-chart-2: #e2583c; --ss-chart-3: #0f9c8c; --ss-chart-4: #c48a10; --ss-chart-5: #8a4fb0; --ss-chart-6: #5f8f22; --ss-chart-7: #d0488a; --ss-chart-rest: #8391a6; --ss-chart-grid: #d6dde7; --ss-chart-base: #7f8ca1;
   /* Steps of one thing, such as days waiting: stronger as it gets older */
