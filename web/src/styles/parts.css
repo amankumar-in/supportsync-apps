@@ -458,11 +458,17 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rd-beside .ant-descriptions-item { padding-bottom: var(--ss-8); }
 .rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
 .rd-beside.ant-collapse .ant-collapse-content-box { padding-inline: 0; }
-.rc-around { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 var(--ss-32); }
+.rc-around { display: grid; }
 .rc-short { display: grid; margin: 0; padding: 0; list-style: none; }
-.rc-short li { padding-block: var(--ss-4); }
-.rc-short li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-12); min-height: var(--ss-24); }
-.rc-short li > div:first-child > a { min-width: 0; font-weight: 500; color: var(--ss-ink); overflow-wrap: anywhere; }
+.rc-short li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-16); min-height: var(--ss-24); padding-block: var(--ss-4); }
+.rc-short li > span:empty { display: none; }
+@media (min-width: 601px) {
+  .rc-short li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rc-short.is-3 li { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rc-short.is-4 li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1.7fr); }
+  .rc-short li > span:empty { display: block; }
+}
+.rc-short li > a:first-child { min-width: 0; font-weight: 500; color: var(--ss-ink); overflow-wrap: anywhere; }
 .rc-short li a { overflow-wrap: anywhere; }
 .rc-short li span { min-width: 0; color: var(--ant-color-text-secondary); }
 .ss-record.pg-open.rc-whole.is-bare > .pg-columns { grid-template-columns: minmax(0, var(--ss-read)); }
@@ -478,10 +484,35 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ss-record.pg-open.rc-whole > .pg-columns { max-width: var(--ss-record-wide); }
 .rd-beside.ant-collapse > .ant-collapse-item.rd-untitled > .ant-collapse-header { display: none; }
 .rc-whole .pg-side > .rd-empty { padding-inline: 0; }
-.rc-whole .pg-panel > header:has(> .at-start) h2 { margin-inline-end: var(--ss-12); }
-.rc-whole .pg-panel > header > .at-start { margin-inline-end: auto; }
 .rd-beside .ant-descriptions-row > * { padding-bottom: var(--ss-4); }
 .rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
 .rc-whole .pg-side > .rd-empty { width: auto; justify-content: flex-start; }
 .at-by > .ss-icon { margin-inline-end: var(--ss-4); }
 .rc-whole.is-bare .rd-beside .ant-descriptions-item-label { width: var(--ss-fact-label-wide); }
+
+/* The line between the facts and the work runs from top to bottom, as in Folk; rows stand 28 apart and one larger gap leads a group. */
+@media (min-width: 1001px) {
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { position: relative; column-gap: var(--ss-48); border-top: 0; align-items: stretch; }
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--ss-record-side) + var(--ss-24)); width: 1px; background: var(--ant-color-border-secondary); }
+  .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { align-self: start; padding-inline-end: 0; border-inline-end: 0; }
+  .rd-beside .rd-value { position: relative; }
+  .rd-beside .rd-pencil { position: absolute; inset-inline-end: 0; top: 0; background: var(--ss-surface); }
+}
+.rd-beside .ant-descriptions-row > * { padding-block: var(--ss-4) 0; }
+.rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
+.rd-beside.ant-collapse > .ant-collapse-item + .ant-collapse-item { margin-top: var(--ss-12); }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-block: 0; }
+.rc-whole .pg-main .pg-panel { padding-block: var(--ss-8) 0; border-top: 0; }
+.rc-whole .pg-main .pg-panel > .pg-panel-body { padding-block: var(--ss-4) var(--ss-12); }
+.rc-none { margin: 0; color: var(--ant-color-text-secondary); }
+.rc-reach { display: flex; gap: var(--ss-8); flex-basis: 100%; margin-top: var(--ss-8); }
+.rc-whole > .pg-head .pg-status { vertical-align: middle; }
+/* On a phone a fact has no pencil of its own: the page's Edit opens them all. */
+@media (max-width: 600px) { .rd-beside .rd-pencil { display: none; } }
+.rd-beside.ant-collapse .ant-descriptions .ant-descriptions-row > .ant-descriptions-item { padding-block: var(--ss-4) 0; }
+/* A line with an email address takes two rows, the same for every line; without one it is one row. */
+@media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); } }
+.rc-short li > * { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.ss-details.rd-beside td.ant-descriptions-item { padding-block: var(--ss-4) 0 !important; }
+.rc-whole .at-next .at-planned { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.rc-whole .pg-main > .rc-tabs .pg-panel + .pg-panel, .rc-whole .rc-around { margin-top: var(--ss-8); }

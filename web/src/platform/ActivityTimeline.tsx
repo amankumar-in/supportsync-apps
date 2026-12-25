@@ -16,7 +16,6 @@ import { DateInput } from './FieldInput';
 import { NoteEditor } from './NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from './Talk';
 import { Drop } from '../ui/Drop';
-import { useSize } from '../ui/size';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Notice, Panel, Side, Status } from '../ui/Page';
 
@@ -121,9 +120,11 @@ export function ActivityTimeline({ object, id, canAdd, frame, only }: { object: 
   const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
   // What opens the editor is a button beside the heading, never a line that looks like a field. A begun draft says so, with its first words under the heading.
-  const phone = useSize() === 'phone';
-  const begun = htmlToText(data?.draft); const write = <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : crm ? 'Write note' : 'Log activity'}</Button>;
-  const tools = canAdd && !writing && <span className="at-start">{write}{crm && <><Button size="small" onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} folded={frame !== 'panel' || phone} onDone={() => void refresh()} /></>}</span>;
+  // One button at the heading on every record: on a member it opens the editor, elsewhere it offers the note, the contact and the meeting.
+  const begun = htmlToText(data?.draft);
+  const tools = canAdd && !writing && <span className="at-start">{crm
+    ? <Meet object={object} recordId={id} onDone={() => void refresh()}>{(more, pick) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'note', label: begun ? 'Continue draft' : 'Note' }, { key: 'contact', label: 'Call or other contact' }, ...more], onClick: ({ key }) => (key === 'note' ? setWriting(true) : key === 'contact' ? setLogging('typed') : pick(key)) }}><Button size="small">Log activity</Button></Dropdown>}</Meet>
+    : <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : 'Log activity'}</Button>}</span>;
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 

@@ -56,7 +56,7 @@ defineObject({
     { object: 'opportunity', field: 'organization_id' },
     { object: 'organization', field: 'parent_id', label: 'Branches' },
     { object: 'crm_request', field: 'organization_id', label: 'Requests' }, { object: 'crm_gift', field: 'organization_id', label: 'Gifts' },
-    { object: 'task', field: 'organization_id' }, { object: 'referral_out', field: 'organization_id', label: 'Outbound referrals' }, { object: 'partner_agreement', field: 'organization_id', label: 'Agreements' }, { object: 'member', field: 'pcp_organization_id', label: 'Members (primary care)' },
+    { object: 'task', field: 'organization_id' }, { object: 'referral_out', field: 'organization_id', label: 'Referrals sent' }, { object: 'partner_agreement', field: 'organization_id', label: 'Agreements' }, { object: 'member', field: 'pcp_organization_id', label: 'Members (primary care)' },
   ],
   outOfUse: { field: 'status', values: ['inactive'] },
   defaultSort: { field: 'name', dir: 'asc' },
