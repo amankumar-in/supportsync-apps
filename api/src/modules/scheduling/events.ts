@@ -414,7 +414,7 @@ export interface Candidate {
   start: Date; end: Date; all_day?: boolean; kind: string; show_as?: string | null;
   staff_ids: string[]; resource_ids: string[]; member_ids: string[];
   appointment_type_id?: string | null; authorization_id?: string | null; occurrence?: string | null;
-  program_id?: string | null; site_id?: string | null; room_id?: string | null; service_code?: string | null; travel_minutes_before?: number; travel_minutes_after?: number;
+  program_id?: string | null; site_id?: string | null; room_id?: string | null; service_code?: string | null; travel_minutes_before?: number; travel_minutes_after?: number; location_type?: string | null;
 }
 
 export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_id' | 'resource_ids' | 'member_id' | 'member_ids' | 'roster'>): { staff_ids: string[]; resource_ids: string[]; member_ids: string[] } {
@@ -429,11 +429,21 @@ export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_i
 export async function oneBookingAtATime(agencyId: string, ids: string[]): Promise<void> { for (const id of [...new Set(ids)].sort()) await query(`select pg_advisory_xact_lock(hashtext($1))`, [`staff:${agencyId}:${id}`]); }
 
 /** What the record of a member says about this day: a slip in the date or the member is noticed before somebody drives there. Only for whoever may open the member. */
-async function memberOnDay(agencyId: string, memberId: string, name: string, day: string, today: string): Promise<string[]> {
+async function memberOnDay(agencyId: string, memberId: string, name: string, day: string, today: string, /** What this booking has: an authorization of its own, and the consent a visit by phone or video needs. */ booking: { authorized: boolean; remote: 'telehealth_video' | 'telehealth_audio' | null }): Promise<string[]> {
   const [m] = await query<{ status: string | null; died: string | null }>(`select status, date_of_death::text as died from o_member where agency_id = $1 and id = $2`, [agencyId, memberId]);
   if (m?.status === 'deceased' || (m?.died && m.died < day)) return [`${name} died${m.died ? ` on ${readableDay(m.died)}` : ''}.`];
   const out: string[] = []; const covers = await query<{ from: string | null; to: string | null }>(`select effective_date::text as from, end_date::text as to from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and (coalesce(status, 'active') = 'active' or end_date is not null)`, [agencyId, memberId]);
   const last = covers.map((c) => c.to ?? '9999').sort().at(-1); if (last && last < day) out.push(`The coverage of ${name} ${last < today ? 'ended' : 'ends'} on ${readableDay(last)}.`);
+  // The same for what was approved (R-2967): with no authorization linked, the last one has run out before this day and nothing later is on file.
+  if (!booking.authorized) {
+    const [auth] = await query<{ last: string | null }>(`select case when bool_or(end_date is null) then null else max(end_date)::text end as last from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('approved', 'partial') and coalesce(type, 'initial') <> 'outreach'`, [agencyId, memberId]);
+    if (auth?.last && auth.last < day) out.push(`The authorization of ${name} ${auth.last < today ? 'ended' : 'ends'} on ${readableDay(auth.last)}, and no renewal is on file.`);
+  }
+  // And for the consent to visits by video or phone (R-2961): in force today, over by the day of the visit.
+  if (booking.remote && day > today) {
+    const { consentInForce } = await import('../clinical/consents.js');
+    if ((await consentInForce(agencyId, memberId, booking.remote, today)) && !(await consentInForce(agencyId, memberId, booking.remote, day))) out.push(`The consent of ${name} to visits by ${booking.remote === 'telehealth_video' ? 'video' : 'phone'} ends before this day.`);
+  }
   // A stay with a tag stays hidden here; the others say no place, because the visit may be meant for it.
   const [stay] = await query<{ since: string }>(`select admit_date::text as since from o_transition_event where agency_id = $1 and member_id = $2 and deleted_at is null and admit_date <= $3::date and closed_on is null and (discharge_date is null or discharge_date > $3::date)
     union all select booked_on::text from o_custody_stay where agency_id = $1 and member_id = $2 and deleted_at is null and booked_on <= $3::date and (released_on is null or released_on > $3::date) limit 1`, [agencyId, memberId, day]);
@@ -508,7 +518,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
     if (!(await opensRecord(agencyId, staff, 'member', member))) out.push({ code: 'cannot_open', ask: true, subject_id: staff, subject_name: names[staff], message: `${names[staff] ?? 'This person'} can’t open this member. Add them to the care team on the member’s page, or choose somebody else.` });
   }
   const said = new Set<string>();
-  for (const c of list.filter((x) => x.kind === 'appointment' && !x.id)) for (const member of c.member_ids.length <= 3 ? c.member_ids : []) if (open.has(member)) for (const message of await memberOnDay(agencyId, member, names[member] ?? 'The member', localDate(c.start, tz), localDate(now(), tz))) {
+  for (const c of list.filter((x) => x.kind === 'appointment' && !x.id)) for (const member of c.member_ids.length <= 3 ? c.member_ids : []) if (open.has(member)) for (const message of await memberOnDay(agencyId, member, names[member] ?? 'The member', localDate(c.start, tz), localDate(now(), tz), { authorized: Boolean(c.authorization_id), remote: c.location_type === 'telehealth' ? 'telehealth_video' : c.location_type === 'phone' ? 'telehealth_audio' : null })) {
     if (said.has(message)) continue; said.add(message); out.push({ code: 'member_record', ask: true, subject_id: member, subject_name: names[member], message, ...(c.occurrence ? { occurrence: c.occurrence } : {}) });
   }
   // Working-hours blocks kept for certain appointment types, programs or health plans: names for the messages, and the
