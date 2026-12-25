@@ -23,7 +23,7 @@ export function useRest(box: () => HTMLElement | null, lines: (el: HTMLElement) 
   }, []);
   return { rest, open, toggle: () => setOpen(!open) };
 }
-export const RestButton = ({ rest, open, toggle }: { rest: number; open: boolean; toggle: () => void }) => (rest > 0 ? <button type="button" className="fr-rest" aria-expanded={open} onClick={toggle}>{open ? 'Show one' : `and ${rest} more`}</button> : null);
+export const RestButton = ({ rest, open, toggle }: { rest: number; open: boolean; toggle: () => void }) => (rest > 0 ? <button type="button" className="fr-waits" aria-expanded={open} onClick={toggle}>{open ? 'Show one' : `and ${rest} more`}</button> : null);
 
 /** Which line leads: an error stays until the person closes or solves it, so it comes before anything else; then a line that stays while work goes on; then the newest passing line. */
 export const leads = (all: HTMLElement[]) => all.find((x) => x.matches('.ant-notification-notice') && (x.querySelector('[class*="icon-error"]') || /-error(\s|$)/.test(x.className))) ?? all.find((x) => !x.matches('.ant-notification-notice')) ?? all.findLast((x) => x.matches('.ant-notification-notice'));
