@@ -223,7 +223,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           </Dropdown>
           {editable && (done || fromWorkflow || can('task.complete')) && (
             <Button type={done || safety ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
-              {work ? work.label : fromWorkflow ? (step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
+              {work ? work.label : fromWorkflow ? (done ? 'Open step' : step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
             </Button>
           )}
         </Space>
