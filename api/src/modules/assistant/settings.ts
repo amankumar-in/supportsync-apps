@@ -74,7 +74,7 @@ defineAction({
   input: z.object({ on: z.boolean().describe('Whether staff can use the assistant.'), roles_off: z.array(z.string().max(80)).max(60).describe('Keys of the roles that cannot use it.'), monthly_tokens: z.number().int().min(1_000_000, 'Use at least 1 million.').max(5_000_000_000).describe('Most tokens the agency may use in a calendar month.') }),
   run: async (ctx, i) => {
     const known = new Set((await query<{ key: string }>(`select key from role where agency_id = $1`, [ctx.agency.id])).map((r) => r.key)); if (i.roles_off.some((r) => !known.has(r))) throw fieldError('roles_off', 'Choose roles from the list.'); const before = assistantSettings(ctx.agency);
-    await query(`update agency set settings = settings || $2::jsonb, updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify({ assistant: i }), now()]);
+    await query(`update agency set settings = settings || $2::jsonb, updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify({ assistant: i }), now()]); (await import('../workflow/store.js')).forgetAgency(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: before.on !== i.on ? `Turned the assistant ${i.on ? 'on' : 'off'}` : 'Changed the assistant’s settings', changes: Object.fromEntries((['on', 'roles_off', 'monthly_tokens'] as const).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(i[k])).map((k) => [k, { from: before[k], to: i[k] }])), ip: ctx.ip });
     return { settings: i };
   },

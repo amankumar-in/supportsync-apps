@@ -71,7 +71,7 @@ export interface MessageRow {
   id: string; thread_id: string; direction: 'in' | 'out' | 'internal'; channel: string; author_kind: string; author_user_id: string | null; author_name: string | null; on_behalf_of: string | null;
   recipient_participant_id: string | null; to_address: string | null; from_address: string | null; cc: Copy[]; bcc: Copy[]; doc: RichDoc | null; quoted: RichDoc | null; subject: string | null; body: string; outside_body: string | null; status: string; purpose: string | null;
   urgent_reason: string | null; reasons: string[]; outbox_id: string | null; template_id: string | null; attachments: Array<{ id: string; name: string; mime?: string; size?: number }>; mentions: string[];
-  meta: Record<string, unknown>; scheduled_at: Date | null; sent_at: Date | null; delivered_at: Date | null; read_at: Date | null; created_at: Date;
+  meta: Record<string, unknown>; scheduled_at: Date | null; sent_at: Date | null; delivered_at: Date | null; read_at: Date | null; words_only: boolean; staff_opened_at: Date | null; created_at: Date;
 }
 
 const preview = (text: string) => plainMentions(text).replace(/\s+/g, ' ').trim().slice(0, 140);
@@ -297,9 +297,9 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   const crisis = `t.id in ${crisisThreadsSql()}`;
   const from = `${T} t left join lateral (select max(last_read_at) as last_read_at, max(mentioned_at) as mentioned_at from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2) me on true`;
   const [rows, total] = await Promise.all([
-    query<ThreadRow & { unread: boolean; crisis: string | null; assignee_name: string | null; queue_name: string | null; person_name: string | null; person_kind: string | null; member_name: string | null; has_attachments: boolean }>(
+    query<ThreadRow & { unread: boolean; crisis: string | null; words_only: boolean; assignee_name: string | null; queue_name: string | null; person_name: string | null; person_kind: string | null; member_name: string | null; has_attachments: boolean }>(
       `select t.*, ${unreadExpr} as unread, case when ${crisis} then (select cl.name from msg_thread_link cl join o_task ck on ck.id = cl.record_id where cl.thread_id = t.id and cl.object = 'task' and ck.source = '${CRISIS}' order by cl.created_at desc limit 1) end as crisis, au.name as assignee_name, q.name as queue_name, case when pp.kind = 'member' and mm.id is not null then ${calledNameSql('mm')} else pp.name end as person_name, pp.kind as person_kind, case when pp.kind = 'helper' or pp.kind is null then ${calledNameSql('mm')} end as member_name,
-              exists (select 1 from msg_message am where am.thread_id = t.id and jsonb_array_length(am.attachments) > 0) as has_attachments
+              exists (select 1 from msg_message wm where wm.thread_id = t.id and wm.words_only and wm.staff_opened_at is null) as words_only, exists (select 1 from msg_message am where am.thread_id = t.id and jsonb_array_length(am.attachments) > 0) as has_attachments
          from ${from} left join "user" au on au.id = t.assignee_id left join o_message_queue q on q.id = t.queue_id left join o_member mm on mm.id = t.member_id
          left join lateral (select name, kind from msg_participant x where x.thread_id = t.id and x.kind <> 'staff' order by x.is_primary desc, x.created_at asc limit 1) pp on true
         where ${where.join(' and ')} order by ${crisis} desc, ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, params),
@@ -401,7 +401,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const helper = primary?.kind === 'helper' && primary.ref_id ? await loadPerson(ctx.agency.id, 'member_contact', primary.ref_id) : primary?.ref_object === 'care_team_member' && primary.ref_id ? await loadPerson(ctx.agency.id, 'care_team_member', primary.ref_id) : null;
   // The agency's own fields, as this person's role sees them.
   const own = (await objectFor(ctx, 'conversation')).fields.filter((f) => f.custom); const record = own.length ? await getRecord(ctx, 'conversation', id, { system: true, audit: false }) as Record<string, unknown> : {};
-  return { custom: Object.fromEntries(own.map((f) => [f.key, record[f.key] ?? null])), care_warning: await careWarning(ctx, helper), about_member: about?.name ?? null, sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, crisis: await (await import('../crisis/crisis.js')).openCrisis(ctx, { threadId: id }), queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
+  return { custom: Object.fromEntries(own.map((f) => [f.key, record[f.key] ?? null])), care_warning: await careWarning(ctx, helper), about_member: about?.name ?? null, sensitive_because: links.some((l) => l.keeps_sensitive) ? KEPT_SENSITIVE : null, others, replySubject: answerSubject(messages.findLast((m) => m.channel === 'email' && m.subject && m.status !== 'cancelled')?.subject), drafts, thread: presentThread(thread, at), participants, messages, links, presence, /** Nobody has opened a message that AI did not read for danger. */ words_only: messages.some((m) => m.words_only && !m.staff_opened_at), crisis: await (await import('../crisis/crisis.js')).openCrisis(ctx, { threadId: id }), queue: queue[0] ?? null, channels: channels.options, person: channels.person, primaryParticipantId: primary?.id ?? null };
 }
 
 export async function markRead(ctx: Ctx, threadId: string, read = true): Promise<void> {
