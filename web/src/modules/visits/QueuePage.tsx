@@ -1,5 +1,6 @@
 // Visits: who is waiting and what comes next today, the person's own sessions that still need an outcome or a signed note, and every past session.
 // One list, split by state. Precedent: Doxy.me's waiting room queue for today, Epic's telehealth encounter list for the rest. Requirements: TELE-002, 022, 063.
+import { StatusTag } from '../calendar/shared';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton, Tabs } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -56,13 +57,13 @@ function Queue() {
 
 /** What happens in the visit itself comes first; else the status of the appointment, in the words of the calendar and the day sheet. */
 function StateOf({ v, now }: { v: QueueVisit; now: number }): ReactNode {
-  const { option } = useMeta(); const at = v.appointment;
+  const at = v.appointment;
   if (v.waiting.length) return <Status tone="warn">{`Waiting ${since(v.waiting.reduce((a, w) => (w.since < a ? w.since : a), v.waiting[0]!.since), now)}`}</Status>;
   if (v.outcome) return <Status tone={v.outcome === 'Completed' ? 'good' : 'none'}>{v.outcome}</Status>;
   if (v.status === 'ended') return <Status tone="warn">Outcome not set</Status>;
   if (v.status === 'open') return <Status tone="info">In progress</Status>;
-  const words = at.own ?? option('appointment_status', at.status)?.label ?? 'Scheduled'; const late = ['scheduled', 'confirmed', 'checked_in'].includes(at.status) && new Date(v.start).getTime() < now;
-  return <><Status tone={at.status === 'completed' ? 'good' : at.status === 'no_show' ? 'bad' : 'none'}>{words}</Status>{late && <>{' '}<Status tone="bad">Not started</Status></>}</>;
+  const late = ['scheduled', 'confirmed', 'checked_in'].includes(at.status) && new Date(v.start).getTime() < now;
+  return <><StatusTag status={at.status} own={at.agency_status} />{late && <>{' '}<Status tone="bad">Not started</Status></>}</>;
 }
 /** Nothing today: the way to the next one, with the kind of visit filled in. */
 function NoVisits() {

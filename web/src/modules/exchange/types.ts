@@ -41,7 +41,7 @@ export interface ColumnInfo { id: string; label: string; table: string; requirem
 export interface RowsPage { rows: DataRow[]; total: number; page: number; pageSize: number; columns: ColumnInfo[]; labels: Record<string, Record<string, string>> }
 
 export interface CalendarItem {
-  key: string; kind: FileKind; kindName: string; direction: 'inbound' | 'outbound'; payerId: string; payerName: string; profileId: string; profileStatus: ProfileStatus; label: string; due: string; windowStart: string | null; stage: string;
+  key: string; kind: FileKind; kindName: string; direction: 'inbound' | 'outbound'; payerId: string; payerName: string; profileId: string; profileStatus: ProfileStatus; label: string; due: string; windowStart: string | null; stage: string; rowsToFix: number;
   periodStart: string | null; periodEnd: string | null; state: 'done' | 'overdue' | 'in_progress' | 'due_today' | 'upcoming'; timingConfirmed: boolean; basis: string | null; source: PublicSource | null; file: { id: string; number: string; status: string } | null; message: string | null;
 }
 export interface Overview { today: string; counts: Record<string, number>; calendar: CalendarItem[]; recent: FileRow[]; unconfirmed: Array<{ id: string; name: string; payer_name: string }>; statewideNote: string }
