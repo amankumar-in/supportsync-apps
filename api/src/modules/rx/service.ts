@@ -55,7 +55,7 @@ export async function rxWarnings(ctx: Ctx, settings: RxSettings, r: { member_id:
   const A = ctx.agency.id;
   const severities = await picklistOptions(A, 'allergy_severity');
   const allergies = (await query<{ allergen: string; reaction: string | null; severity: string | null }>(`select allergen, reaction, severity from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and no_known_allergies is not true`, [A, r.member_id]))
-    .map((a) => ({ ...a, severityLabel: severities.find((o) => o.value === a.severity)?.label ?? null }));
+    .map((a) => ({ ...a, severityLabel: a.severity === 'unknown' ? 'Severity not known' : severities.find((o) => o.value === a.severity)?.label ?? null }));
   const found = await sameOnChart(ctx, r.member_id, r.name, { medication_id: r.medication_id, order_id: r.med_order_id, prescription_ids: [r.id, r.replaces_id] });
   const weighed = day(r.weight_on);
   const own: Warning[] = chartChecks(r.name, { allergies, taking: found.shown, weight: weighed && settings.weight_days !== null ? { on: weighed, today: agencyToday(ctx), limit: settings.weight_days } : null });

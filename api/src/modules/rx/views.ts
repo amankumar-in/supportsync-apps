@@ -72,17 +72,19 @@ export async function detail(ctx: Ctx, id: string) {
 }
 
 /** Everything the prescription form offers. */
-export async function form(ctx: Ctx, input: { member_id?: string | null }) {
+export async function form(ctx: Ctx, input: { member_id?: string | null; name?: string | null }) {
   if (!prepares(ctx)) throw forbidden('Your role does not allow you to prepare prescriptions.');
   const A = ctx.agency.id; const s = await rxSettings(A); const member = input.member_id ? await getRecord(ctx, 'member', input.member_id) : null;
   const medications = member && ctx.can('medication.view') ? (await listRecords(ctx, 'medication', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'status', op: 'in', value: ['active', 'on_hold'] }], pageSize: 200 })).records : [];
   const prescribers = await staffWith(A, 'rx.prescribe');
+  // What the chart says against the medication being written, told while it is typed.
+  const warnings = member && input.name?.trim() ? await rxWarnings(ctx, s, { member_id: member.id, name: input.name.trim() }) : [];
   return {
     ...(await status(ctx)), prescribers, weight_days: s.weight_days,
     sites: await query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active' order by name`, [A]),
     pharmacies: await query<Record<string, unknown>>(`select id, name, city, zip, phone, fax, open_24_hours, mail_order, specialty from o_rx_pharmacy where agency_id = $1 and deleted_at is null and active is not false order by name limit 2000`, [A]),
     preferred: member ? await query<{ pharmacy_id: string; is_primary: boolean }>(`select pharmacy_id, is_primary from o_rx_member_pharmacy where agency_id = $1 and member_id = $2 and deleted_at is null order by is_primary desc nulls last`, [A, member.id]) : [],
-    medications, allergies: member ? await allergyLine(ctx, member.id) : null, weight: member ? await latestWeight(A, member.id) : null,
+    medications, warnings, allergies: member ? await allergyLine(ctx, member.id, input.name?.trim() || undefined) : null, weight: member ? await latestWeight(A, member.id) : null,
     favorites: (await listRecords(ctx, 'rx_favorite', { sort: [{ field: 'name', dir: 'asc' }], pageSize: 500 })).records,
     drug_database: network().connected,
   };

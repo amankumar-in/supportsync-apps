@@ -16,6 +16,7 @@ export interface RxList extends State { rows: RxRow[]; total: number; counts: Re
 export type RequestRow = RecordRow & { prescriber: string; medication: string; can_answer: boolean; can_prepare: boolean };
 export interface Pharmacy { id: string; name: string; city: string | null; zip: string | null; phone: string | null; fax: string | null; open_24_hours: boolean | null; mail_order: boolean | null; specialty: boolean | null }
 export interface FormData extends State {
+  warnings: Array<{ text: string }>;
   prescribers: Person[]; sites: Person[]; pharmacies: Pharmacy[]; preferred: Array<{ pharmacy_id: string; is_primary: boolean | null }>; medications: RecordRow[]; allergies: Allergies | null;
   weight: { weight_lb: number; on: string } | null; weight_days: number | null; favorites: Array<RecordRow & { body: Record<string, unknown> }>; drug_database: boolean;
 }

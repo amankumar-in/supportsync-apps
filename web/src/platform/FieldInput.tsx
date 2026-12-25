@@ -1,4 +1,5 @@
 import { DocumentInput } from './DocumentInput';
+import { DrugName } from './DrugName';
 import { cinNote, mbiNote } from '../lib/cin';
 import { formatDate } from '../lib/format';
 import { Button, Form, Input, InputNumber, Radio, Select, Switch, Typography } from 'antd';
@@ -220,6 +221,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'phone': return <Typed {...(p as object)} kind="phone" inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} value={props.value as string} onChange={(v) => props.onChange?.(v)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder={field.placeholder ?? 'https://'} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     default:
+      if (field.drugName) return <DrugName {...(p as object)} kind={field.drugName} value={props.value as string} onChange={(v) => props.onChange?.(v)} />;
       if (field.type === 'text' && /(^|_)street$/.test(field.key)) return <StreetInput {...(p as object)} field={field.key} maxLength={field.maxLength} value={props.value} onChange={(v) => props.onChange?.(v)} />;
       return <Input {...(p as object)} maxLength={field.maxLength ?? 255} placeholder={field.placeholder ?? formatHint(field.format) ?? field.pattern?.replace(/9/g, '0')} autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
   }

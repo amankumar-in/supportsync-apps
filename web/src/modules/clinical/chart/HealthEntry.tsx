@@ -1,5 +1,6 @@
 // One line of the health record, opened: its facts, what was done with it and how it changed, and the steps from here. Precedents: the detail pane of a
 // medication or problem in Epic (facts, history, "Discontinue"), athenahealth's problem detail.
+import { Reasons, type Reason } from '../../meds/Reasons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, Modal, Radio, Select, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -19,7 +20,7 @@ import { LoadError, PickTag } from '../shared';
 export type EntryKind = 'medication' | 'diagnosis' | 'allergy';
 interface Change { at: string; by: string | null; action: string; summary: string | null; reason: string | null; changes: Record<string, { from: unknown; to: unknown }> | null }
 interface Linked { id: string; number: string; status: string; on: string | null }
-interface Entry { record: RecordRow; changes: Change[]; prescriptions: Linked[]; orders: Linked[] }
+interface Entry { record: RecordRow; changes: Change[]; continued: Reason[]; prescriptions: Linked[]; orders: Linked[] }
 
 const SHOWN: Record<EntryKind, string[]> = {
   medication: ['dose', 'route', 'frequency', 'as_needed', 'indication', 'obtained', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'adherence', 'source', 'last_verified_on', 'controlled', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'rxnorm_code', 'notes'],
@@ -41,6 +42,7 @@ export function HealthEntry({ kind, id, onClose, onEdit, onChanged, menu = [], m
         <>
           <Facts items={facts} />
           {([['Prescriptions', q.data.prescriptions, '/prescriptions/', 'rx_status'], ['Orders for giving it', q.data.orders, '/medications/orders/', 'med_order_status']] as const).map(([title, rows, to, list]) => rows.length > 0 && <Side key={title} title={title}><ul className="hr-list">{rows.map((x) => <li key={x.id}><Link to={`${to}${x.id}`}>{x.number}</Link><PickTag list={list} value={x.status} /><span>{formatDate(x.on)}</span></li>)}</ul></Side>)}
+          {q.data.continued.length > 0 && <Side title="Warnings continued past"><Reasons of={q.data.continued} /></Side>}
           <Side title="History">
             <ol className="hr-history">{q.data.changes.map((c, i) => {
               const parts = Object.entries(c.changes ?? {}).filter(([k, v]) => field(kind, k) && (has(v?.from) || has(v?.to))); const first = c.action === 'create';

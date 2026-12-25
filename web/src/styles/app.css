@@ -21,6 +21,10 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-empty { color: var(--ant-color-text-tertiary); }
 .ss-phone-note { color: var(--ss-bad); font-weight: 600; }
 .ss-field-note { color: var(--ss-warn); font-weight: 600; }
+.ss-did-you-mean { padding: 0; height: auto; font-weight: 600; vertical-align: baseline; }
+.ss-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ant-margin-sm); }
+.ss-reasons li { display: grid; gap: var(--ant-margin-xxs); }
+.ss-reasons small { color: var(--ant-color-text-secondary); }
 .ss-gap-bottom { margin-bottom: 16px; }
 .ss-gap-top { margin-top: 16px; }
 .ss-prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -113,7 +113,7 @@ const CHECKED = ['text', 'email', 'phone', 'url', 'number', 'currency', 'percent
 function Fields({ object, open, onClose, record, defaults, defaultLabels, onSaved, notice, focus, foot, closingRef, back, onDirty }: Omit<Props, 'title'> & { foot: HTMLElement | null; closingRef: { current: () => void } | null; /** Added for a field of another form: its name. */ back?: string; onDirty?: (dirty: boolean) => void }) {
   const { object: getObject, meta, option, picklist } = useMeta();
   const def = getObject(object)!;
-  const { message } = App.useApp();
+  const { message, notification } = App.useApp();
   const [form] = Form.useForm();
   const save = useSaveRecord(object);
   const [dirty, setDirtyHere] = useState(false); const setDirty = (d: boolean) => { setDirtyHere(d); onDirty?.(d); };
@@ -221,6 +221,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       const { _pending: pending, _merged: merged } = saved as { _pending?: unknown; _merged?: boolean };
       if (typeof pending === 'string') message.info(pending, 8);
       else message.success(merged ? `${def.label} saved. Someone else’s changes to other fields were kept.` : record ? `${def.label} saved` : `${def.label} created`);
+      const { _note: note } = saved as { _note?: unknown }; if (typeof note === 'string') notification.warning({ title: note, duration: 0 });
       draft.drop(); setDirty(false);
       onSaved?.(saved);
       onClose();
