@@ -1,5 +1,6 @@
 // One request to share a report outside: the sealed copy as the reader will see it, how it was counted, what was left out and why, and the decision by a second
 // person. Precedent: statistical disclosure review (tool output checked before release) and DocuSign's envelope page.
+import { historyItem } from '../../platform/FieldValue';
 import { App, Button, Form, Input, Modal, Skeleton } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -47,9 +48,10 @@ export function ReleasePage() {
   return (
     <Page>
       <Head title={r.report_name} back={back} tab="Report release" status={<ReleaseStatus of={r.status} />} about={<><span>{r.number}</span><span>For {r.recipient}</span>{r.names_members && <span>Names {count(r.members.length, 'member')}</span>}</>} actions={<>
+        {!(r.may_download && !over) && <MoreActions items={[historyItem('report_release', r.id)]} />}
         {waiting && mine && <Button onClick={() => void run(() => act('withdraw_report_release', { id: r.id }), 'Request withdrawn')} loading={busy}>Withdraw</Button>}
         {waiting && !r.may_not_decide && c && <><Button danger onClick={() => { form.resetFields(); setAsking('decline'); }}>Decline</Button><Button type="primary" onClick={() => { form.resetFields(); setAsking('approve'); }}>Approve</Button></>}
-        {r.may_download && !over && <><MoreActions items={[{ key: 'x', label: 'Download Excel', onClick: () => file('xlsx') }]} /><Button type="primary" icon={<Icon name="download" />} loading={busy} onClick={() => file('pdf')}>Download PDF</Button></>}
+        {r.may_download && !over && <><MoreActions items={[{ key: 'x', label: 'Download Excel', onClick: () => file('xlsx') }, historyItem('report_release', r.id)]} /><Button type="primary" icon={<Icon name="download" />} loading={busy} onClick={() => file('pdf')}>Download PDF</Button></>}
       </>} />
       <Notice of={[
         r.status === 'declined' && { tone: 'bad', title: `Declined by ${r.decided_by_name ?? 'an approver'}`, why: r.decision_note }, over && { tone: 'warn', title: 'This approval has ended', why: `It was valid until ${formatDate(r.expires_on)}.` },

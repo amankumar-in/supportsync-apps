@@ -1,5 +1,6 @@
 // One plan file, received or sent. Precedent: a claim batch's record (billing/BatchPage.tsx): the state in the head, one next step, the rows
 // below, and the facts, deliveries and proof in the side column.
+import { historyItem } from '../../platform/FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Select } from 'antd';
 import { useState } from 'react';
@@ -79,7 +80,7 @@ function Opened({ view, options }: { view: FileView; options: Options }) {
   return (
     <Page>
       <Head back={{ to: paths.tab('files'), label: 'Health plan files' }} title={`${view.kindName}${(f.version ?? 1) > 1 ? `, version ${f.version}` : ''}`} tab={f.number} status={<FileStatus file={f} />} about={[f.number, f.payer_name, period(f.period_start, f.period_end)].filter(Boolean).join(', ')}
-        actions={<><MoreActions items={items}>{send && f.status === 'awaiting_approval' && <Button onClick={() => setAsk('return')}>Return</Button>}</MoreActions>{next}</>} />
+        actions={<><MoreActions items={[...items, historyItem('exchange_file', f.id)]}>{send && f.status === 'awaiting_approval' && <Button onClick={() => setAsk('return')}>Return</Button>}</MoreActions>{next}</>} />
       {at !== undefined && <Stages label="File progress" at={at} items={out ? [
         { key: 'p', label: 'Prepared', note: f.prepared_by_name }, { key: 'a', label: 'Approved', note: f.approved_at && formatDate(f.approved_at) }, { key: 'm', label: 'File generated', note: f.generated_at && formatDate(f.generated_at) }, { key: 's', label: 'Sent', note: f.delivered_at && formatDate(f.delivered_at) }, { key: 'c', label: f.status === 'rejected' ? 'Rejected by plan' : f.status === 'accepted' ? 'Accepted by plan' : 'Received by plan', note: f.ack_on && formatDate(f.ack_on) },
       ] : [{ key: 'r', label: 'Received', note: formatDate(f.created_at) }, { key: 'c', label: 'Checked', note: null }, { key: 'a', label: 'Applied', note: f.applied_at && formatDate(f.applied_at) }]} />}

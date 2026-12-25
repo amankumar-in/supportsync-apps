@@ -1,5 +1,6 @@
 // The form builder: design, logic, scoring, preview and test, settings and versions for one form or note template.
 // The working copy saves itself; people only ever fill in a published version.
+import { historyItem } from '../../../platform/FieldValue';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton, Tabs, Tooltip } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -196,6 +197,7 @@ function Builder({ initial, formId }: { initial: FormDetail; formId: string }) {
     ...(!readOnly ? [{ key: 'library', label: 'Question library', onClick: () => setLibraryOpen(true) }] : []),
     ...(manage ? [{ key: 'copy', label: 'Clone', onClick: () => setCopyOpen(true) }, { key: 'template', label: 'Save as template', onClick: () => void runAction('save_form_block', { name: text(def.title), kind: 'form', content: def }).then(() => message.success('Saved as a template')).catch((e: unknown) => void message.error(errorText(e))) }] : []),
     ...(!readOnly ? [{ key: 'import', label: 'Import questions', onClick: () => setImportOpen(true) }] : []),
+    historyItem('form_definition', form.id),
     { type: 'divider' as const },
     { key: 'export', label: 'Download as JSON', onClick: () => downloadJson(`${form.key}.json`, def) },
     { key: 'csv', label: 'Download questions (CSV)', onClick: () => file(`/api/forms/${formId}/questions-file?format=csv`) },

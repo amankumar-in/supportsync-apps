@@ -1,5 +1,6 @@
 // A file's details panel, as in Drive: what it is, where it belongs, every version, who opened or changed it, the
 // records it is attached to, and its signature requests and sends.
+import { recordPath as pageOfRecord } from '../../../platform/FieldValue';
 import { ProofLink } from '../../planforms/ProofFields';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -37,7 +38,7 @@ const ACTIONS: Record<string, string> = {
   create: 'Added', update: 'Details updated', view: 'Opened',
 };
 const LINKABLE = ['member', 'episode', 'referral', 'authorization', 'claim', 'organization', 'contact'];
-const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : `/o/${object}/${id}`);
+const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : pageOfRecord(object, id));
 
 export function Details({ id, onClose, folders, recordScope, initialTab, onMade }: { id: string; onClose: () => void; folders: Folder[]; recordScope?: Scope['record']; initialTab?: string; /** A new document made here (a redacted or marked copy). */ onMade?: (id: string) => void }) {
   const { message, modal } = App.useApp();

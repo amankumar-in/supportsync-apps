@@ -1,5 +1,6 @@
 // The proof: counts by record type and member, originals against their fingerprints, balances by payer, units, and the records people looked at.
 // Precedents: FloQast reconciliation; Salesforce load reports. Research PL-227, BL-094.
+import { recordPath } from '../../platform/FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Space, Switch, Typography } from 'antd';
 import { useState } from 'react';
@@ -76,5 +77,5 @@ function SampleDrawer({ id, sample, onClose }: { id: string; sample: Sample; onC
 }
 function Incomplete({ id }: { id: string }) {
   const q = useQuery({ queryKey: ['migration', id, 'incomplete'], queryFn: () => act<{ records: Array<{ object: string; label: string; record_id: string; external_id: string; missing: string[] }> }>('list_incomplete_records', { migration_id: id }) });
-  return <Section title={`Incomplete records (${q.data?.records.length ?? 0})`}><DataTable rowKey="record_id" size="small" loading={q.isLoading} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (r: { object: string; record_id: string }) => `/o/${r.object}/${r.record_id}` }} dataSource={q.data?.records ?? []} locale={{ emptyText: 'No incomplete records' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Record', render: (_, r) => <strong>{r.label} {sourceId(r.external_id)}</strong> }, { title: 'Missing', render: (_, r) => r.missing.join(', ') }]} /></Section>;
+  return <Section title={`Incomplete records (${q.data?.records.length ?? 0})`}><DataTable rowKey="record_id" size="small" loading={q.isLoading} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (r: { object: string; record_id: string }) => recordPath(r.object, r.record_id) }} dataSource={q.data?.records ?? []} locale={{ emptyText: 'No incomplete records' }} scroll={{ x: 'max-content' }} columns={[{ title: 'Record', render: (_, r) => <strong>{r.label} {sourceId(r.external_id)}</strong> }, { title: 'Missing', render: (_, r) => r.missing.join(', ') }]} /></Section>;
 }

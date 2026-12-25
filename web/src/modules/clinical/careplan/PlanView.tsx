@@ -1,6 +1,7 @@
 // One care plan version, read and written as a document (/care-plans/:id and the member's Care plan tab). The words are edited on the page; goals,
 // objectives and actions stay records, with their status, person and date in the text. An approved plan is locked: progress and comments go on, the
 // words need a new version. AI proposals stand in the text with their source beside them. The owner approved the pictures of this page on 2026-12-23.
+import { historyItem } from '../../../platform/FieldValue';
 import type { Editor as Core } from '@tiptap/react';
 import { Alert, App, Button, ConfigProvider, Modal, Segmented } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -120,6 +121,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
         ...(edit ? [{ key: 'goal', label: 'Add goal', onClick: () => setGoalEdit({}) }, { key: 'library', label: 'Add from library', onClick: () => setLibraryOpen(true) }, { key: 'template', label: 'Add from template', onClick: () => void navigate(template) }, { key: 'dates', label: 'Plan start and review cycle', onClick: () => setDates(true) }, { type: 'divider' as const }] : []),
         ...(active && can('care_plan.edit') ? [{ key: 'review', label: 'Record review', onClick: () => void reviewed() }] : []), ...(mayVersion ? [{ key: 'version', label: 'Create new version', onClick: () => void newVersion() }] : []),
         ...(view.versions.length > 1 ? [{ key: 'compare', label: 'Compare versions', onClick: () => setCompareOpen(true) }] : []), ...(view.copy_id ? [{ key: 'pdf', label: <Link to={`/o/document/${view.copy_id}`}>Open approved PDF</Link> }] : []), ...(can('flex_fund.create') && !['superseded', 'closed'].includes(plan.status) ? [{ key: 'funds', label: 'Request flexible funds', onClick: () => setAsking('funds') }] : []), { key: 'thread', label: <Link to={`/care-plans/${plan.id}/thread`}>Needs, notes and charges</Link> }, ...(can('feature.print') ? [{ key: 'print', label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> }] : []), ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
+        historyItem('care_plan', plan.id),
         ...(view.can.edit && can('care_plan.delete') ? [{ type: 'divider' as const }, { key: 'delete', danger: true, label: 'Delete draft', onClick: discard }] : []),
       ]}>{view.can.approve && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
       {main}

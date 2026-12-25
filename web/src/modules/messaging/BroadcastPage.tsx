@@ -1,4 +1,5 @@
 // One broadcast: how far it is, who got it, and why others did not.
+import { historyItem } from '../../platform/FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Progress, Skeleton, Tabs } from 'antd';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -6,7 +7,7 @@ import { api } from '../../lib/api';
 import { formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Columns, Facts, Head, Nothing, Page, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Page, Side, Status } from '../../ui/Page';
 import { AUDIENCE, people, RESULT, STATUS, words, type Broadcast, type Recipient } from './broadcasts';
 import { errorText } from './data';
 import { CHANNEL_NAME } from './templates';
@@ -23,7 +24,7 @@ export function BroadcastPage() {
   const tabs: Array<[string, string, number]> = [['all', 'All', total], ['sent', 'Sent, not confirmed', n(b.sent_count) - n(b.delivered_count ?? 0)], ['delivered', 'Delivered', n(b.delivered_count ?? 0)], ['skipped', 'Skipped', n(b.skipped_count)], ['failed', 'Not delivered', n(b.failed_count)], ['pending', 'Waiting', Math.max(0, total - done)]];
   return (
     <Page>
-      <Head back={back} tab="Broadcast" title={b.name} status={place && <Status tone={place.tone}>{place.label}</Status>} about={`${CHANNEL_NAME[b.channel]} to ${AUDIENCE[b.audience]!.toLowerCase()}${b.status === 'scheduled' && b.scheduled_at ? `, starts ${formatDateTime(b.scheduled_at)}` : ''}${n(b.simulated_count) ? `, ${n(b.simulated_count)} simulated: reached no one` : ''}`} actions={open && can('broadcast.edit') && <Button danger onClick={stop}>Stop broadcast</Button>} />
+      <Head back={back} tab="Broadcast" title={b.name} status={place && <Status tone={place.tone}>{place.label}</Status>} about={`${CHANNEL_NAME[b.channel]} to ${AUDIENCE[b.audience]!.toLowerCase()}${b.status === 'scheduled' && b.scheduled_at ? `, starts ${formatDateTime(b.scheduled_at)}` : ''}${n(b.simulated_count) ? `, ${n(b.simulated_count)} simulated: reached no one` : ''}`} actions={<MoreActions items={[historyItem('broadcast', b.id)]}>{open && can('broadcast.edit') && <Button danger onClick={stop}>Stop broadcast</Button>}</MoreActions>} />
       <Columns side={<>
         <Side title="About"><Facts items={[['Template', b.template_id && can('message_template.view') ? <Link to={`/messages/templates/${b.template_id}`}>{b.template_name ?? 'Template'}</Link> : b.template_name ?? 'Deleted'], b.campaign_id && b.campaign_name && ['Campaign', <Link key="c" to={`/o/campaign/${b.campaign_id}`}>{b.campaign_name}</Link>], b.started_at && ['Started', formatDateTime(b.started_at)], b.finished_at && ['Finished', formatDateTime(b.finished_at)], ['Created', `${formatDateTime(b.created_at)}${b.created_by_name ? ` by ${b.created_by_name}` : ''}`], open && ['Messages in a minute', String(b.throttle_per_minute ?? 30)]]} /></Side>
         {data.reasons.length > 0 && <Side title="Not sent because"><ul className="msg-reason-counts">{data.reasons.map((r) => <li key={r.reason}><strong>{r.count}</strong><span>{r.reason}</span></li>)}</ul></Side>}

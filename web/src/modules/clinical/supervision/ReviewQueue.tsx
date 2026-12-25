@@ -1,5 +1,6 @@
 // The review queue: co-signatures, care plan approvals and assessments to review, with keyboard-friendly approve and return. A review opens with what
 // changed since the last one and the agency's checklist. Precedent: a pull request on GitHub, where the reviewer sees the changes since their last look.
+import { recordPath as pageOfRecord } from '../../../platform/FieldValue';
 import { quoted } from '../../../lib/quote';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Grid, Modal, Segmented, Select, Skeleton, Typography } from 'antd';
@@ -27,7 +28,7 @@ interface QueueView { scope: string; items: ReviewItem[]; counts: Record<string,
 type Scope = 'mine' | 'all' | 'sent';
 
 const memberName = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
-export const recordPath = (object: string, id: string, item?: { episode_id?: string | null; member_id?: string | null }) => (object === 'case_closing' && item?.episode_id ? `/closing/${item.episode_id}` : object === 'authorization' && item?.member_id ? `/o/member/${item.member_id}?tab=case#authorization` : object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : `/o/${object}/${id}`);
+export const recordPath = (object: string, id: string, item?: { episode_id?: string | null; member_id?: string | null }) => (object === 'case_closing' && item?.episode_id ? `/closing/${item.episode_id}` : object === 'authorization' && item?.member_id ? `/o/member/${item.member_id}?tab=case#authorization` : object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : pageOfRecord(object, id));
 const waitingTone = (days: number) => (days >= 7 ? 'bad' as const : days >= 3 ? 'warn' as const : 'none' as const);
 const HISTORY_WORDS: Record<string, string> = { sent: 'Submitted', requested: 'Submitted', submitted: 'Submitted', resubmitted: 'Resubmitted', approved: 'Approved', returned: 'Returned', reassigned: 'Reassigned', cancelled: 'Canceled' };
 

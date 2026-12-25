@@ -1,5 +1,6 @@
 // One prescription as a record: how it stands, what is in the way, what was written, and the one next step. The prescriber
 // approves and signs here; a controlled substance also asks for the code from their authenticator app.
+import { historyItem } from '../../platform/FieldValue';
 import { AllergyLine } from '../meds/AllergyLine';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Skeleton, Typography } from 'antd';
@@ -41,6 +42,7 @@ export function PrescriptionPage() {
     ...(d.can.deliver && main?.label !== 'Record fax' ? [{ key: 'fax', label: 'Record fax', onClick: () => setOpen('fax') }] : []),
     ...(d.can.deliver && main?.label !== 'Mark printed' ? [{ key: 'printed', label: 'Mark printed', onClick: printed }] : []),
     ...(d.on && (can('rx.prepare') || can('rx.manage')) ? [{ key: 'favorite', label: 'Save as favorite', onClick: () => setOpen('favorite') }] : []),
+    historyItem('prescription', r.id),
     ...(d.can.cancel ? [{ type: 'divider' as const }, { key: 'cancel', label: 'Cancel prescription', danger: true, onClick: () => setOpen('cancel') }] : []),
   ];
   const controlled = Boolean(r.controlled_schedule); const waiting = r.status === 'draft' || r.status === 'pending';

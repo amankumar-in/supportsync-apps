@@ -1,3 +1,4 @@
+import { recordPath } from './FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { numberProblem } from '../ui/number';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Progress, Radio, Row, Space, Typography } from 'antd';
@@ -366,7 +367,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       {dupEnabled && duplicates.data?.candidates.length ? (
         <Alert
           type="warning" showIcon className="ss-gap-bottom" title={`Possible duplicate: ${duplicates.data.candidates.length === 1 ? '1 matching record' : `${duplicates.data.candidates.length} matching records`}`}
-          description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={`/o/${object}/${c.id}`} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}</Space>}
+          description={<Space orientation="vertical" size={2}>{duplicates.data.candidates.slice(0, 4).map((c) => <span key={c.id}><Link to={recordPath(object, c.id)} target="_blank">{c.name}</Link> <Typography.Text type="secondary">({c.reasons.join(', ')})</Typography.Text></span>)}</Space>}
         />
       ) : null}
       {dupEnabled && duplicates.data?.askSupervisor ? <Alert type="warning" showIcon className="ss-gap-bottom" title="Ask a supervisor to check for an existing record" /> : null}

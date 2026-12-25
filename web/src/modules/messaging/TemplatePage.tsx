@@ -1,4 +1,5 @@
 // One message template: its words in each language, what waits for approval, and every wording it has had. Precedent: a template's page in a business texting console, with the approval beside the words.
+import { historyItem } from '../../platform/FieldValue';
 import { App, Button, Checkbox, Form, Input, Modal, Segmented, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -116,6 +117,7 @@ export function TemplatePage() {
         <MoreActions items={[
           ...(edit ? [off ? { key: 'on', label: 'Put in use', onClick: () => void change({ active: true }, 'Template in use') } : { key: 'off', label: 'Retire', onClick: () => void change({ active: false }, 'Template retired') }] : []),
           ...(mayDecide && t.approved && !waiting ? [{ key: 'withdraw', label: 'Withdraw approval', onClick: () => setDeciding('withdraw') }] : []),
+          historyItem('message_template', t.id),
           ...(can('message_template.delete') ? [...(t !== root ? [{ key: 'language', label: `Delete ${language(t)}`, danger: true, onClick: () => erase(t) }] : []), { key: 'delete', label: 'Delete template', danger: true, onClick: () => erase(root) }] : []),
         ]}>{edit && <Button onClick={() => setForm({ record: t })}>Edit</Button>}</MoreActions>
         {wait && mayDecide && !v?.written_by_me && <><Button onClick={() => setDeciding('return')} disabled={!waiting}>Return</Button><Button type="primary" onClick={() => setDeciding('approve')}>Approve</Button></>}

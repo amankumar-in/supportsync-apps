@@ -1,5 +1,6 @@
 // The rows of the file as a sheet: a wrong cell is marked and corrected in place, a possible duplicate is compared with
 // the record it looks like. Precedent: Flatfile's review sheet; Salesforce's compare for duplicates.
+import { recordPath } from '../../platform/FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Drawer, Grid, Input, Radio, Space, Tooltip, Typography } from 'antd';
 import { useState } from 'react';
@@ -32,7 +33,7 @@ export function RowsTable({ view, states, editable }: { view: View; states: RowS
   return (
     <>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
-      <DataTable<Row> rowKey="n" size="small" className="im-sheet" loading={rows.isLoading || busy === 'fix_import_row'} dataSource={rows.data?.rows ?? []} opens={editable ? { run: setComparing, when: (r) => r.candidates.length > 0 } : b.object === 'staff' ? null : { to: (r) => (r.record_id && r.state !== 'undone' ? `/o/${b.object}/${r.record_id}` : null) }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No rows' }} pagination={{ current: page, pageSize: 50, total: rows.data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }} columns={[
+      <DataTable<Row> rowKey="n" size="small" className="im-sheet" loading={rows.isLoading || busy === 'fix_import_row'} dataSource={rows.data?.rows ?? []} opens={editable ? { run: setComparing, when: (r) => r.candidates.length > 0 } : b.object === 'staff' ? null : { to: (r) => (r.record_id && r.state !== 'undone' ? recordPath(b.object, r.record_id) : null) }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No rows' }} pagination={{ current: page, pageSize: 50, total: rows.data?.total ?? 0, hideOnSinglePage: true, showSizeChanger: false, onChange: setPage }} columns={[
         ...(list ? [{ title: view.type.label, key: 'who', render: (_: unknown, r: Row) => <strong>{r.record?._name ?? 'Not available'}</strong> }] : []),
         ...(list ? [] : [{ title: 'Row', width: 64, align: 'right' as const, render: (_: unknown, r: Row) => (!wide ? `Row ${r.n + 1}` : r.n + 1) }]),
         { title: 'Result', width: 170, render: (_, r) => <><Tag tone={toneOf(ROW_STATE[r.state]?.[1])}>{said(r)}</Tag>{!wide && why(r)}</> },

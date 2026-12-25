@@ -1,5 +1,6 @@
 // One template: the text with its merge fields and a preview with a real member, or an agency's own PDF with merge fields
 // dragged onto its boxes. A health plan's form is never mapped here.
+import { historyItem } from '../../../platform/FieldValue';
 import { count } from '../../../lib/format';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, AutoComplete, Button, Checkbox, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Typography } from 'antd';
@@ -12,7 +13,7 @@ import { formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput, LookupInput } from '../../../platform/FieldInput';
 import { ListInput } from '../../../platform/ListInput';
-import { Columns, Head, Notice, Nothing, Page, Side, Status } from '../../../ui/Page';
+import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, Status } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
@@ -133,10 +134,11 @@ export function TemplatePage() {
               ...(next ? [{ key: 'discard', label: 'Discard draft', onClick: () => modal.confirm({ title: 'Discard this draft?', content: `Version ${q.data!.version} stays in use.`, okText: 'Discard', okButtonProps: { danger: true }, onOk: discard }) }] : []),
               ...(t.status === 'active' && !next ? [{ key: 'draft', label: 'Return to draft', onClick: () => setStatus('draft', 'Template returned to draft') }] : []),
               ...(t.status !== 'retired' ? [{ key: 'retire', label: 'Retire', onClick: () => modal.confirm({ title: 'Retire this template?', content: `${state.data?.uses.length ? `${state.data.uses.length === 1 ? 'One place uses' : `${state.data.uses.length} places use`} it: ${state.data.uses.slice(0, 5).map((u) => u.name).join(', ')}. ` : ''}You can’t create new documents from it. Existing documents aren’t affected.`, okText: 'Retire', onOk: () => save({ status: 'retired' }, 'Template retired') }) }] : []),
+              historyItem('document_template', id!),
             ] }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
             {beside && next && !dirty ? <Button type="primary" onClick={() => setPublishing(true)}>Publish</Button> : t.status !== 'active' && !dirty ? <Button type="primary" loading={busy} onClick={() => setStatus('active', 'Template in use')}>Put in use</Button> : <Button type="primary" disabled={!dirty} loading={busy} onClick={() => void save(draft, beside ? 'Draft saved' : 'Template saved')}>{beside ? 'Save draft' : 'Save template'}</Button>}
           </>
-        ) : undefined} />
+        ) : <MoreActions items={[historyItem('document_template', id!)]} />} />
       <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }]} />
       {approval?.tone === 'warn' && !dirty && <Alert type="info" showIcon className="ss-gap-bottom" title={next ? 'This draft is not approved for real members' : 'Not approved for real members'} action={can('setup.customize') ? <Button data-saves size="small" onClick={() => setApproving(true)}>Approve</Button> : undefined} />}
       {approving && <ApproveTemplate template={{ template_id: t.id, name: t.name, language: t.language ?? 'English', can_approve: true }} draft={Boolean(next)} onClose={(done) => { setApproving(false); if (done) void refreshAll(); }} />}

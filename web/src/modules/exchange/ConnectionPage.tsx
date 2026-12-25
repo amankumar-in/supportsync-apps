@@ -1,5 +1,6 @@
 // One connection to a plan or payer: what is missing before files can leave, the sign-in, the server's fingerprint, encryption and the log.
 // Precedent: the SFTP connection page of the leading integration tools: test first, the fingerprint is approved by a person, the secret is never shown.
+import { historyItem } from '../../platform/FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Space } from 'antd';
 import { useState } from 'react';
@@ -44,7 +45,7 @@ export function ConnectionPage() {
   const status = c.status === 'inactive' ? <Status tone="none">Inactive</Status> : c.last_test_ok ? <Status tone="good">Test passed</Status> : c.last_tested_at ? <Status tone="bad">Test failed</Status> : <Status tone="none">Not tested</Status>;
   return (
     <Page>
-      <Head back={back} title={String(c.name)} tab="Connection" status={status} about={options.data?.payers.find((p) => p.id === c.payer_id)?.name} actions={<><MoreActions items={items} />{edit && sftp && <Button type={mode === 'off' ? 'primary' : 'default'} loading={busy === 'test'} onClick={() => void test()}>Test connection</Button>}</>} />
+      <Head back={back} title={String(c.name)} tab="Connection" status={status} about={options.data?.payers.find((p) => p.id === c.payer_id)?.name} actions={<><MoreActions items={[...items, historyItem('exchange_connection', c.id)]} />{edit && sftp && <Button type={mode === 'off' ? 'primary' : 'default'} loading={busy === 'test'} onClick={() => void test()}>Test connection</Button>}</>} />
       <Notice of={[
         error && { tone: 'bad', title: error },
         offered && { tone: 'bad', title: c.host_fingerprint ? 'The server shows another fingerprint' : 'The server’s fingerprint needs approval', why: 'Files don’t move until it matches the one the plan gave you.', action: manage && <Button size="small" onClick={() => setAsk('key')}>Compare</Button> },

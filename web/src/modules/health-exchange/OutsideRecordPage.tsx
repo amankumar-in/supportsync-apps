@@ -1,5 +1,6 @@
 // One outside record: confirm whose it is, then decide each entry beside what the chart has. Nothing goes into the chart without a
 // person choosing it. Precedent: Epic Care Everywhere, Reconcile Outside Information.
+import { historyItem } from '../../platform/FieldValue';
 import { Stopped } from '../../platform/Stopped';
 import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -41,7 +42,7 @@ function Review() {
     try { const done = await api<{ changed: number; problems: Array<{ message: string }> }>(`/api/health-exchange/records/${id}/decide`, { json: { decisions } }); setProblems(done.problems.map((p) => p.message)); await q.refetch(); return done.problems.length === 0; } catch (e) { setProblems([text(e)]); return false; } finally { setBusy(null); }
   };
   const finish = async () => { if (waiting.length) { setAsk('finish'); return; } setBusy('finish'); try { await api(`/api/health-exchange/records/${id}/finish`, { json: {} }); void message.success('Review finished'); } catch (e) { setProblems([text(e)]); } finally { setBusy(null); } };
-  const menu: MenuProps['items'] = [...(can('feature.print') ? [{ key: 'original', label: 'Download original', onClick: () => { void download(`/api/health-exchange/records/${id}/original`).catch((e) => message.error(text(e))); } }] : []), ...(live && d.member && !used ? [{ key: 'undo', label: 'Change member', onClick: () => setAsk('undo') }] : []), ...(live && !used ? [{ key: 'discard', label: 'Discard', danger: true, onClick: () => setAsk('discard') }] : [])];
+  const menu: MenuProps['items'] = [historyItem('outside_record', id!), ...(can('feature.print') ? [{ key: 'original', label: 'Download original', onClick: () => { void download(`/api/health-exchange/records/${id}/original`).catch((e) => message.error(text(e))); } }] : []), ...(live && d.member && !used ? [{ key: 'undo', label: 'Change member', onClick: () => setAsk('undo') }] : []), ...(live && !used ? [{ key: 'discard', label: 'Discard', danger: true, onClick: () => setAsk('discard') }] : [])];
   const warnings = (r.warnings as string[] | null) ?? []; const person = r.person as PersonOn | null;
   return (
     <div className="ss-page ss-record">

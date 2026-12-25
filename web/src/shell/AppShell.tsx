@@ -1,3 +1,4 @@
+import { recordPath } from '../platform/FieldValue';
 import { emptyHere } from '../lib/device-drafts';
 import { Stopped } from '../platform/Stopped';
 import { choosePlace, usePlaces } from '../lib/sign-in';
@@ -272,7 +273,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
         defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}
         defaultLabels={linked && linkedRecord ? { [linked.key]: String(linkedRecord._name ?? ''), ...(linked.key === 'episode_id' ? { member_id: String((linkedRecord._labels as Record<string, string> | undefined)?.member_id ?? '') } : {}) } : undefined}
-        onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(`/o/${createObject}/${saved.id}`)} />}
+        onClose={() => setCreateObject(null)} onSaved={(saved) => navigate(recordPath(createObject, saved.id))} />}
     </Frame>
   );
 }
