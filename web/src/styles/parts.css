@@ -374,3 +374,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
   .ss-record.pg-open > .pg-head .pg-actions .pg-grow { order: -2; }
 }
+/* The next appointment on a record: one plain line (modules/calendar/MemberAppointments.tsx). */
+.cal-next-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) var(--ss-8); margin: var(--ss-8) 0 0; color: var(--ant-color-text-secondary); }
+.cal-next-line > .ss-icon { color: var(--ant-color-text-tertiary); }

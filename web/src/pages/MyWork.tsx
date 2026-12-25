@@ -1,6 +1,8 @@
 // What waits for a care manager, clinician or intake coordinator, as one list (research appendix A, CM-S01 and CM-100; requirements TASK-221 to TASK-232).
 // Precedent: Linear's My issues and Things' Today: one list in the order of time (Late, Today, This week, Later), the kind of work as a quiet word and a filter,
 // never a page per kind. A line opens in place with what CM-S01 names (open the person, complete, log a contact, write a note, wait with a reason).
+import { draftPlace, PROPOSED, useDrafts } from '../modules/ai/Drafts';
+import { Spark } from '../modules/assistant/Panel';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Segmented, Skeleton } from 'antd';
 import dayjs from 'dayjs';
@@ -91,7 +93,7 @@ export function useLate(): number | null {
 export function MyWork() {
   const navigate = useNavigate();
   const { message } = App.useApp();
-  const [privacy] = usePrivacy();
+  const [privacy] = usePrivacy(); const drafts = useDrafts().data?.drafts ?? [];
   const { option, can } = useMeta();
   /** How to reach this member, as far as it is recorded. */
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
@@ -156,7 +158,7 @@ export function MyWork() {
     </div>
   );
   const date = (i: Item, g: When) => (i.tag ? i.tag : !i.when ? null : g === 'today' ? 'Today' : dayjs(i.when).format(g === 'week' ? 'ddd, MMM D' : 'MMM D'));
-  const total = all.length + lines.length;
+  const total = all.length + lines.length + drafts.length;
   return (
     <Panel
       title="Waiting for you" count={total || undefined} flush
@@ -164,12 +166,14 @@ export function MyWork() {
     >
       {WHEN.map((g) => {
         const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
-        if (!rows.length && !own.length) return null;
+        const ready = g.key === 'today' && (kind === 'all' || kind === 'other') ? drafts : [];
+        if (!rows.length && !own.length && !ready.length) return null;
         const few = more.includes(g.key) ? rows : rows.slice(0, FIRST[g.key]);
         return (
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
-            <h3>{g.label}<Count n={rows.length + own.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
+            <h3>{g.label}<Count n={rows.length + own.length + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
             {own.map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
+            {ready.map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
             {few.map((i) => (
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
