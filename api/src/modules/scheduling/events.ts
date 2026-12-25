@@ -149,6 +149,15 @@ export interface ExpandResult { instances: Instance[]; skippedHolidays: Array<{ 
  * expanded in its own time zone; removed dates and occurrences that were changed on their own
  * (stored as separate rows that point back to the series) replace the generated ones.
  */
+/** What a person answered or did on one date. A series keeps it on its first date, the date it happened to; every other date waits for its own. */
+export const ONE_DATE = ['confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'contact_confirmed_at', 'contact_confirmed_by', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'note_id', 'no_show_reason', 'location_start', 'location_end'] as const;
+export const ANSWERED = ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'];
+export const firstKey = (series: EventRow, agencyTz: string) => localKey(toLocal(series.start_at, tzOf(series, agencyTz)));
+export function dayOfSeries(series: EventRow, key: string, agencyTz: string): EventRow {
+  if (!series.rrule || key === firstKey(series, agencyTz)) return series;
+  return { ...series, ...Object.fromEntries(ONE_DATE.map((k) => [k, null])), status: ANSWERED.includes(series.status) ? 'scheduled' : series.status };
+}
+
 export async function expandRows(agencyId: string, rows: EventRow[], from: Date, to: Date, agencyTz: string, options: { perSeriesLimit?: number } = {}): Promise<ExpandResult> {
   const masters = rows.filter((r) => r.rrule);
   const replaced = new Map<string, Set<string>>();
@@ -187,7 +196,7 @@ export async function expandRows(agencyId: string, rows: EventRow[], from: Date,
         const date = localKey(occ.local).slice(0, 8).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
         if (closed.has(date)) { skippedHolidays.push({ series_id: row.id, date, holiday: closed.get(date)! }); continue; }
       }
-      instances.push({ row, start: occ.start, end, key: occ.key, seriesId: row.id, exception: false });
+      instances.push({ row: dayOfSeries(row, occ.key, agencyTz), start: occ.start, end, key: occ.key, seriesId: row.id, exception: false });
     }
   }
   instances.sort((a, b) => a.start.getTime() - b.start.getTime() || a.end.getTime() - b.end.getTime());
