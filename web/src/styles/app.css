@@ -991,3 +991,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-titled > .pg-head { margin-bottom: var(--ss-12); }
 @media (max-width: 767px) { .ls-led > .ls-choices { flex: none; } }
 .ls-titled + .ss-list-toolbar { display: none; }
+/* A row of status choices that goes on past the screen fades out, so that no word ends in half a letter. */
+.ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right { mask-image: linear-gradient(to right, var(--ant-color-text) 70%, transparent); }
+.ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right::after { display: none; }
