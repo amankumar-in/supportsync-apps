@@ -70,6 +70,7 @@ function Detail({ view, expense: e, onClose, onEdit }: { view: ExpensesView; exp
     ) : null}>
       <div className="tm-stack">
         {e.status === 'returned' && e.decision_note && <Notice of={[{ tone: 'warn', title: `Returned by ${e.decided_by}`, why: e.decision_note }]} />}
+        {e.same_as && e.status !== 'approved' && <Notice of={[{ tone: 'warn', title: 'Possibly entered twice', why: `${e.same_as} has the same receipt, or the same date, type and amount.` }]} />}
         <Facts items={[
           ['Staff member', e.person] as [string, ReactNode], ['Purpose', e.description] as [string, ReactNode], ['Date', formatDate(e.date)] as [string, ReactNode], ['Type', pick('staff_expense_type', e.type)] as [string, ReactNode],
           ...(e.type === 'mileage' ? [['Route', `${e.from_place} to ${e.to_place}`] as [string, ReactNode], ['Miles', `${e.miles} at $${e.rate} a mile`] as [string, ReactNode]] : []), ['Amount', <strong>{formatMoney(e.amount)}</strong>] as [string, ReactNode], ['Funding source', [e.funding_source, e.program, pick('wf_cost_code', e.cost_code)].filter(Boolean).join(' · ')] as [string, ReactNode],

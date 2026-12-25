@@ -18,7 +18,7 @@ export function Team({ period, onPeriod, onOpen }: { period: string | null; onPe
     setBusy(true); setFailed([]);
     try { const r = await api<{ approved: number; failed: Array<{ user_id: string; message: string }> }>('/api/time/card/approve', { json: { period: v.period.start, user_ids: chosen } }); setChosen([]); setFailed(r.failed); if (r.approved) void act.message.success(r.approved === 1 ? '1 time card approved' : `${r.approved} time cards approved`); } catch (e) { act.fail(e); } finally { setBusy(false); }
   };
-  const ready = (c: CardSummary & { own: boolean }) => !c.own && c.status === 'submitted' && !c.undecided && !c.missing && !c.requests;
+  const ready = (c: CardSummary & { own: boolean }) => !c.own && c.status === 'submitted' && !c.undecided && !c.missing && !c.both && !c.requests;
   return (
     <Loading query={q}>{(v) => (
       <div className="tm-stack">
@@ -36,7 +36,7 @@ export function Team({ period, onPeriod, onOpen }: { period: string | null; onPe
           columns={[
             { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, c) => <strong>{c.name}</strong> }, { title: 'Status', key: 's', sorter: (a, b) => a.status.localeCompare(b.status), render: (_, c) => <StateTag list="time_card_status" value={c.status} /> },
             { title: 'Worked', key: 'w', align: 'right', sorter: (a, b) => a.totals.worked - b.totals.worked, render: (_, c) => hm(c.totals.worked) }, { title: 'Overtime', key: 'o', align: 'right', sorter: (a, b) => a.totals.overtime - b.totals.overtime, render: (_, c) => (c.totals.overtime ? hm(c.totals.overtime) : '') }, { title: 'Double time', key: 'x', align: 'right', responsive: ['lg'], render: (_, c) => (c.totals.double ? hm(c.totals.double) : '') }, { title: 'Time off', key: 'f', align: 'right', responsive: ['lg'], render: (_, c) => (c.totals.off ? hm(c.totals.off) : '') },
-            { title: 'To resolve', key: 'r', render: (_, c) => <span className="tm-tags">{c.missing > 0 && <Status tone="bad">Missing clock-out</Status>}{c.requests > 0 && <Status tone="warn">{'Hours to approve'}</Status>}{c.undecided > 0 && <Status tone="warn">{c.undecided === 1 ? '1 meal period' : `${c.undecided} meal periods`}</Status>}{c.reopened && c.status !== 'approved' && <Status tone="none">Changed after payroll</Status>}</span> },
+            { title: 'To resolve', key: 'r', render: (_, c) => <span className="tm-tags">{c.missing > 0 && <Status tone="bad">Missing clock-out</Status>}{c.both > 0 && <Status tone="bad">Time off and hours on one day</Status>}{c.requests > 0 && <Status tone="warn">{'Hours to approve'}</Status>}{c.undecided > 0 && <Status tone="warn">{c.undecided === 1 ? '1 meal period' : `${c.undecided} meal periods`}</Status>}{c.reopened && c.status !== 'approved' && <Status tone="none">Changed after payroll</Status>}</span> },
           ]} />
       </div>
     )}</Loading>
