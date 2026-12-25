@@ -5,7 +5,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, InputNumber, Modal, Radio, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { formatClock, formatDate, formatTime } from '../../../lib/format';
+import { formatClock, formatDate, formatTime, zoned } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Icon } from '../../../ui/Icon';
 import { Facts, Head, MoreActions, Notice, Page, Side, Status } from '../../../ui/Page';
@@ -88,6 +88,12 @@ function Session({ view, reload }: { view: View; reload: () => Promise<unknown> 
   const services = local.core_services ?? view.core_services; const method = local.contact_method !== undefined ? local.contact_method : view.contact_method; const leads = local.facilitator_id !== undefined ? local.facilitator_id : view.facilitator_id; const lacks = !leads ? 'who' : !length ? 'time' : !method ? 'method' : view.ecm && !services.length ? 'core' : null;
   const press = (id: string) => { const el = document.getElementById(id); el?.scrollIntoView({ block: 'center' }); el?.click(); };
   const refresh = async () => { await client.invalidateQueries({ queryKey: ['clinical'] }); await reload(); };
+  // The topic given at roll call is the topic of the notes: asked once. It stays a draft the facilitator can change.
+  const rollTopic = String((event as { class_topic?: string | null }).class_topic ?? '').trim(); const asksTopic = useMemo(() => JSON.stringify(parts.shared ?? null).includes('"group_topic"'), [parts.shared]);
+  useEffect(() => { if (shares && asksTopic && rollTopic && !String(content.group_topic ?? '').trim()) draft.set({ content: { ...content, group_topic: rollTopic } }); }, [rollTopic, shares, asksTopic]); // eslint-disable-line react-hooks/exhaustive-deps
+  // So is the start that was entered at roll call. The end is what the facilitator writes.
+  const rollStart = view.roll_call.done && event.started_at ? zoned(event.started_at).format('HH:mm') : null;
+  useEffect(() => { if (shares && rollStart && !start) draft.set({ start: rollStart }); }, [rollStart, shares]); // eslint-disable-line react-hooks/exhaustive-deps
   const create = async () => { setBusy(true); try { if (!(await draft.save())) return; const r = await act<{ created: number }>('create_group_notes', { id: view.id }); message.success(`${many(r.created, 'note')} created as ${r.created === 1 ? 'a draft' : 'drafts'}`); await refresh(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const pickTemplate = (id: string | null) => { const go = async () => { draft.set({ template_form_id: id, content: {} }); if (await draft.save()) await reload(); }; if (Object.keys(content).length) modal.confirm({ title: 'Change template?', content: 'The answers in the shared part are removed.', okText: 'Change template', onOk: go }); else void go(); };
   const attendance = (p: Person) => (p.attendance ? option('group_attendance', p.attendance)?.label ?? p.attendance : null);

@@ -9,7 +9,7 @@ import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, ifMissing, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, ifMissing, logFailure, notFound } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
@@ -77,8 +77,11 @@ async function openNotes(ctx: Ctx, instance: string): Promise<{ id: string; star
     const find = () => query<{ id: string }>(`select id::text from o_group_session where agency_id = $1 and event_id = $2 and deleted_at is null`, [ctx.agency.id, row.id]); const [open] = await find(); if (open) return { id: open.id, started: false };
     // The appointment type's template opens with the notes, else the agency's group template.
     const [form] = await query<{ id: string }>(`select f.id::text from o_form_definition f where f.agency_id = $1 and f.deleted_at is null and f.category = 'note_template' and f.status = 'published' and (f.id = (select t.note_template_id from o_appointment_type t where t.agency_id = $1 and t.id = $2) or 'group_session' = any(f.note_types)) order by (f.id = (select t.note_template_id from o_appointment_type t where t.agency_id = $1 and t.id = $2)) desc nulls last, f.created_at limit 1`, [ctx.agency.id, row.appointment_type_id]);
+    const asksTopic = form && String(row.class_topic ?? '').trim() ? JSON.stringify((await getRecord(ctx, 'form_definition', form.id, { system: true }).catch(logFailure('Group notes: the template of the topic'))) ?? null).includes('"group_topic"') : false;
     try {
-      const made = await createRecord(ctx, 'group_session', { title: row.title, event_id: row.id, session_date: localDate(row.start_at, ctx.agency.timezone), facilitator_id: row.staff_id ?? null, program_id: row.program_id, template_form_id: form?.id ?? null, shared_narrative: null, attendees: [] }, { system: true }); return { id: made.id, started: true };
+      const made = await createRecord(ctx, 'group_session', { title: row.title, event_id: row.id, session_date: localDate(row.start_at, ctx.agency.timezone), facilitator_id: row.staff_id ?? null, program_id: row.program_id, template_form_id: form?.id ?? null, shared_narrative: null, attendees: [],
+        // The topic of the roll call, when it was taken first, is the topic of the notes: asked once.
+        ...(asksTopic ? { shared_content: { group_topic: String(row.class_topic).trim() } } : {}) }, { system: true }); return { id: made.id, started: true };
     } catch (e) { const [other] = await find(); if (other) return { id: other.id, started: false }; throw e; }
 }
 defineAction({ name: 'get_group_notes', title: 'Get the notes of a group session', effect: 'read', permission: ['group_session.view'], description: 'The shared part and each person’s own part of a group session’s notes, with attendance from the calendar and the notes made from them.', input: z.object({ id: record }), run: (ctx, i) => groupNotesView(ctx, i.id) });
