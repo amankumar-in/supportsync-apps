@@ -44,6 +44,8 @@
 :root[data-finish='soft'] .ant-segmented.ss-joined .ant-segmented-group { gap: 0; max-width: 100%; margin: 0; padding: 0; overflow: visible; }
 :root[data-finish='soft'] .ant-segmented.ss-joined .ant-segmented-item-label { min-height: var(--ss-32); line-height: var(--ss-32); }
 :root[data-finish='soft'] .ant-segmented.ss-joined :is(.ant-segmented-item-selected, .ant-segmented-thumb) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
+/* In dark the raised surface lies too near the ground: the chosen side takes the lighter ground that a hovered row has. */
+:root[data-finish='soft'][data-theme='dark'] .ant-segmented.ss-joined :is(.ant-segmented-item-selected, .ant-segmented-thumb) { background: var(--ant-color-fill-secondary); }
 :root[data-finish='soft'] .pg-panel > header > .ant-segmented { margin-inline-start: calc(var(--ss-pill-pad) * -1); }
 
 /* A title of a part of the page is quiet, and its count is a plain number beside it (Linear's "Backlog 4"). */

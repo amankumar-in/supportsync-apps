@@ -698,9 +698,9 @@
 .ds-time strong { color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
 .ds-kind { display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
 /* The name stands as far from the face as in the list of members, and the buttons of an open row begin under it. */
-.ds-who { margin-inline-start: var(--ss-4); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--ss-8); min-width: 0; }
-/* A name is never cut: on a narrow phone it takes a second line. */
-.ds-who > b { min-width: 0; overflow-wrap: anywhere; font-weight: 600; color: var(--ss-ink); }
+.ds-who { margin-inline-start: var(--ss-4); display: grid; grid-template-columns: minmax(min-content, 1fr) auto; align-items: center; column-gap: var(--ss-8); min-width: 0; }
+/* A name is never cut and never broken inside a word: on a narrow phone it takes a second line, and a long state gives way. */
+.ds-who > b { font-weight: 600; color: var(--ss-ink); }
 .ds-who > b .calf-who { white-space: normal; }
 .ds-who > small { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ds-state .ant-tag { margin: 0; }
