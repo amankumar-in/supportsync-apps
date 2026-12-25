@@ -100,7 +100,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const local = useFormEvaluation(def, answers, { ctx, lang });
   const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null), [local, view.evaluation, answers, r.status, r.scores]);
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
-  const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.value !== null);
+  const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.restricted || x.value !== null);
   const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);
   const title = tr(def.title, lang) || r.form_name;
 

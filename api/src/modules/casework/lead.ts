@@ -1,10 +1,11 @@
 // The one line that leads a member's page, the members list and the assistant's answer: what really holds the case up, never simply the oldest date. The order:
-//   1. an urgent or important task that is late,  2. what the case itself waits for, when it is near, late or before enrollment (next-step.ts, read from the records),
+//   0. an open task about somebody's safety, late or not,  1. an urgent or important task that is late,  2. what the case itself waits for, when it is near, late or before enrollment (next-step.ts, read from the records),
 //   3. other work that is late,  4. what the case waits for later on,  5. the next open task.
 // A task that only asks to record something ("Was the referral sent?") holds nobody up, and a charge on hold (billing/blockers.ts) waits in billing, not in the care of the member: both come after the work. Precedent: the "next best action" of a Salesforce care plan, which ranks by impact before date.
 import { addDays } from '../../lib/agency-date.js';
 import { usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
+import { CRISIS } from '../crisis/rule.js';
 import type { Ctx } from '../../lib/context.js';
 import { ifMissing } from '../../lib/errors.js';
 import { listRecords } from '../../platform/engine.js';
@@ -30,10 +31,16 @@ async function fromTask(x: Ranked, today: string): Promise<Lead> {
   const t = x.task; const late = Boolean(x.due && x.due < today); const [who] = late && t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
   return { key: late ? 'late_task' : 'task', tone: late ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` : null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null };
 }
+/** An open task about somebody's safety comes before everything else, late or not. */
+async function fromSafety(x: Ranked): Promise<Lead> {
+  const t = x.task; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
+  return { ...await fromTask(x, x.due ?? ''), key: 'safety_task', tone: 'bad', detail: `${x.due ? `Urgent. Due ${usDays(x.due)}` : 'Urgent'}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` };
+}
 
 /** What leads this member. `episode` is the open case, when there is one. */
 export async function leadFor(ctx: Ctx, memberId: string, episode: RecordRow | null, work: CaseWork | null, today: string): Promise<Lead | null> {
   const step = episode && work ? await nextStep(ctx, episode, today, work) : null; const same = step ? workOf(step.key) : null; const tasks = await openTasks(ctx, memberId);
+  const safety = tasks.find((x) => x.task.source === CRISIS); if (safety) return fromSafety(safety);
   const lead: Lead | null = step ? { ...step, due: step.due ?? null } : null; const late = tasks.filter((x) => x.due && x.due < today && !(same && x.work === same));
   const first = (weight: number) => late.find((x) => x.weight === weight); const urgent = first(0); if (urgent) return fromTask(urgent, today);
   // Before enrollment and while a case is closing, the step of the case is what everything else waits for. So is one whose own task is already late.

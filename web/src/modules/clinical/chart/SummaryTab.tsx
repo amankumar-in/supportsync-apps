@@ -11,11 +11,10 @@ import type { RecordRow } from '../../../lib/types';
 import { Notice, Section, Status } from '../../../ui/Page';
 import { AuthorizationState } from '../../members/AuthorizationHead';
 import { useChart } from '../api';
-import { LoadError, PickTag } from '../shared';
+import { flagWords, LoadError, PickTag } from '../shared';
 import '../../../styles/health-record.css';
 
 /** A flag a form sets is a short code such as fall_risk. */
-const flagWords = (code: string) => { const t = code.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 const all = (to: string) => <Link to={to}>All</Link>;
 const Lines = ({ rows, none }: { rows: Array<{ key: string; what: ReactNode; more?: ReactNode; tag?: ReactNode; to?: string }>; none: string }) => (rows.length ? <ul className="hr-lines">{rows.map((r) => <li key={r.key}><span>{r.to ? <Link to={r.to}>{r.what}</Link> : <b>{r.what}</b>}{r.more && <small>{r.more}</small>}</span>{r.tag}</li>)}</ul> : <p className="hr-none">{none}</p>);
 
