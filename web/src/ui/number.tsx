@@ -66,6 +66,11 @@ export function CheckedNumber<T extends string | number = string | number>({ box
   const typing = useRef(false); const [unfinished, setUnfinished] = useState(false);
   // While the box is entered, an amount stands without commas, so that taking out a digit never leaves a comma in the wrong place.
   const [editing, setEditing] = useState(false);
+  const box = useRef<Element | null>(null);
+  // Taking the commas out writes the box anew, and the browser then drops what Tab had chosen: typing would be put behind the old amount.
+  // Entered by keyboard, the whole number is chosen again. Under the pointer the cursor stays where the person puts it.
+  const pressed = useRef(false);
+  useEffect(() => { const t = box.current; if (!editing || !money || pressed.current || !(t instanceof HTMLInputElement)) return undefined; const next = window.setTimeout(() => { if (document.activeElement === t) t.select(); }, 0); return () => window.clearTimeout(next); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
   // What was typed last. A number that the field does not allow is shown in these words, not tidied: "12.50" where only whole numbers go.
   const words = useRef<string | null>(null);
   useEffect(() => { if (at !== told.current) { told.current = at; words.current = null; typing.current = false; setKept(null); setBad(null); } }, [at]);
@@ -76,7 +81,6 @@ export function CheckedNumber<T extends string | number = string | number>({ box
   // Outside a form the box says it itself, once the person has left it or pressed Enter; while they type, a half typed number is not wrong yet.
   const [left, setLeft] = useState(false);
   const { id, inForm: field } = useFieldProblem(problem);
-  const box = useRef<Element | null>(null);
   useLayoutEffect(() => { holdBox(id, problem && !field ? box.current : null); }, [id, problem, field]);
   useEffect(() => () => holdBox(id, null), [id]);
 
@@ -110,6 +114,7 @@ export function CheckedNumber<T extends string | number = string | number>({ box
           const plainly = String(v ?? '');
           return money ? (editing ? thousands(v).replace(/,/g, '') : thousands(v)) : plainly;
         }) as never) }}
+        onMouseDown={(e: React.MouseEvent<HTMLInputElement>) => { pressed.current = true; window.addEventListener('mouseup', () => { window.setTimeout(() => { pressed.current = false; }, 0); }, { once: true }); props.onMouseDown?.(e as never); }}
         changeOnBlur={bad === null && !kept}
         onChange={change}
         onInput={(text) => { words.current = text; typing.current = true; setLeft(false); setBlank(text === ''); const read = parser ? '' : plain(text); setUnfinished(UNFINISHED.test(text)); const unread = read !== '' && !Number.isFinite(Number(read)); setBad(unread ? text : null); if (unread && !field) { setKept((was) => was ?? { v: at }); tell(refusedValue); } onInput?.(text); }}

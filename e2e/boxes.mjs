@@ -22,7 +22,7 @@ const empty = { box: /^$/, saved: null };
 const exact = (text) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`);
 
 const CASES = [];
-const add = (kind, name, steps, expect) => CASES.push({ kind, name, steps, expect });
+const add = (kind, name, steps, expect, start) => CASES.push({ kind, name, steps, expect, start });
 
 for (const [kind, normal, box, value] of [['whole', '12', /^12$/, 12], ['decimal', '12.5', /^12\.5$/, 12.5], ['amount', '125', /^125\.00$/, 125], ['percent', '45', /^45$/, 45]]) {
   add(kind, 'a normal value', t(normal), taken(box, value));
@@ -116,25 +116,51 @@ for (const [kind, normal, shown, pasted, wrongs, kept = wrongs] of [
 }
 add('zip', 'nine digits', t('934011234'), text('93401-1234'));
 
+// A box that already holds a value, entered with Tab: what is typed replaces it, and what is taken out stays out. By keyboard, and by the x.
+const nothing = { box: /^( \| )?$/, saved: (s) => s === null || s === '' || s === undefined };
+for (const [kind, had, next, box, value] of [['whole', 12000, '13000', /^13,?000$/, 13000], ['decimal', 1250.5, '1300.5', /^1,?300\.5$/, 1300.5], ['amount', 10300, '1000.10', /^1,000\.10$/, 1000.1], ['percent', 45, '50', /^50$/, 50],
+  ['date', '2026-12-01', '12/20/2026', /^(12\/20\/2026|Dec 20, 2026)$/, day('2026-12-20')], ['datetime', '2026-12-01T17:30:00Z', '12/20/2026 9:30 AM', /^(12\/20\/2026|Dec 20, 2026) 9:30 AM$/, at('2026-12-20T17:30:00Z')], ['time', '08:00', '9:30 AM', /^9:30 AM$/, day('09:30')], ['weekday', '2026-12-28', '12/29/2026', /^(Tue, Dec 29, 2026|12\/29\/2026)$/, day('2026-12-29')],
+  ['phone', '8055550000', '8055551234', /^\(805\) 555-1234$/, '(805) 555-1234'], ['zip', '93400', '93401', /^93401$/, '93401'], ['ssn', '111111111', '123456789', /^123-45-6789$/, '123-45-6789']]) {
+  add(kind, 'filled: typed over after Tab', [['enter'], ['type', next]], taken(box, value), had);
+  // A day picker of the calendar always holds a day, so it has no emptying.
+  if (kind === 'weekday') continue;
+  for (const key of ['Delete', 'Backspace']) add(kind, `filled: chosen all and ${key}`, [['enter'], ['key', 'Control+a'], ['key', key]], nothing, had);
+  if (['date', 'datetime', 'time'].includes(kind)) add(kind, 'filled: emptied by the x', [['x', '.ant-picker-clear']], nothing, had);
+}
+add('range', 'filled: emptied by the x', [['x', '.ant-picker-clear']], nothing, null);
+add('range', 'filled: both ends chosen all and Delete', [['first'], ['clear'], ['second'], ['clear']], nothing, ['2026-12-01', '2026-12-20']);
+add('range', 'filled: one end chosen all and Delete', [['first'], ['second'], ['clear']], { box: /^(12\/01\/2026|Dec 1, 2026) \| $/, refused: true }, ['2026-12-01', '2026-12-20']);
+add('choice', 'chosen', [['type', 'Bet'], ['key', 'Enter']], { box: /^Beta$/, saved: 'b' });
+add('choice', 'filled: emptied by the x', [['x', '.ant-select-clear']], { box: /^$/, saved: (s) => s === null || s === undefined }, 'a');
+
 const only = (process.env.ONLY ?? '').split(',').filter(Boolean);
 const wanted = (c) => only.every((o) => [c.kind, c.place, c.leave, c.name].includes(o));
 const all = CASES.flatMap((c) => PLACES.flatMap((place) => LEAVES.map((leave) => ({ ...c, place, leave })))).filter(wanted);
 
 let pasting = Promise.resolve();
 async function run(page, c) {
-  await page.evaluate(([p, k]) => window.show(p, k), [c.place, c.kind]);
-  const inputs = c.kind === 'range' ? page.locator('.ant-picker-range input') : page.locator(c.kind === 'time' ? '.ant-picker input' : '[aria-label="box"]:is(input), [aria-label="box"] input').first();
-  await inputs.first().waitFor();
+  await page.evaluate(([p, k, s]) => window.show(p, k, s), [c.place, c.kind, c.start ?? (c.kind === 'range' && c.name === 'filled: emptied by the x' ? ['2026-12-01', '2026-12-20'] : undefined)]);
+  const inputs = c.kind === 'range' ? page.locator('.ant-picker-range input') : page.locator(c.kind === 'choice' ? '.ant-select input, input.ant-select-input' : c.kind === 'time' ? '.ant-picker input' : '[aria-label="box"]:is(input), [aria-label="box"] input').first();
+  await inputs.first().waitFor({ state: c.kind === 'choice' ? 'attached' : 'visible' });
   let box = inputs.first();
   const pause = (ms = 60) => page.waitForTimeout(ms);
-  await box.click(); await pause();
+  if (c.start === undefined && !c.name.startsWith('filled:')) { await (c.kind === 'choice' ? page.locator('.ant-select') : box).click(); await pause(); }
   for (const [step, value] of c.steps) {
     if (step === 'type') await box.pressSequentially(value, { delay: 5 });
     // The pages share one clipboard, so one pastes at a time.
     else if (step === 'paste') await (pasting = pasting.then(async () => { await page.evaluate((v) => navigator.clipboard.writeText(v), value); await page.keyboard.press('Control+V'); }));
     else if (step === 'key') await page.keyboard.press(value);
+    // Into the box as a keyboard user comes: from the next field, backwards.
+    else if (step === 'enter') {
+      await page.locator('[aria-label="next"]').click({ force: true });
+      // The x of a picker stands between: it is passed over, as with a second press of the key.
+      for (let i = 0; i < 3; i++) { await page.keyboard.press('Shift+Tab'); await pause(100); if (await page.evaluate(() => document.activeElement?.tagName === 'INPUT')) break; }
+      await pause(100);
+    }
+    else if (step === 'x') { await box.hover({ force: true }); await page.locator(value).first().click({ force: true }); await pause(150); }
     else if (step === 'clear') { await box.press('Control+a'); await box.press('Backspace'); }
     else if (step === 'leave') { await page.keyboard.press('Tab'); await pause(150); await box.click(); await pause(); }
+    else if (step === 'first') { await box.click(); await pause(150); }
     else if (step === 'second') { box = inputs.nth(1); await box.click(); await pause(); }
     await pause();
   }
@@ -143,9 +169,9 @@ async function run(page, c) {
   // A range is left when both of its ends are.
   if (c.kind === 'range' && c.leave !== 'click') { await page.locator('[aria-label="next"]').click({ force: true }); await pause(150); }
   // A calendar that stays open over the button is closed the way a person closes it: by pressing beside it.
-  if (await page.locator('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden)').count()) { await page.locator(c.place === 'dialog' ? '.ant-modal-title' : 'h1').click({ force: true }); await pause(150); }
+  if (await page.locator('.ant-picker-dropdown:not(.ant-picker-dropdown-hidden), .ant-select-dropdown:not(.ant-select-dropdown-hidden)').count()) { await page.locator(c.place === 'dialog' ? '.ant-modal-title' : 'h1').click({ force: true }); await pause(150); }
   if (c.place !== 'self') { await page.locator('#save').click(); await pause(200); }
-  const shown = c.kind === 'range' ? (await inputs.evaluateAll((list) => list.map((i) => i.value))).join(' | ') : await inputs.first().inputValue();
+  const shown = c.kind === 'choice' ? (await page.locator('.ant-select-content-has-value, .ant-select-selection-item').allInnerTexts()).join('') : c.kind === 'range' ? (await inputs.evaluateAll((list) => list.map((i) => i.value))).join(' | ') : await inputs.first().inputValue();
   const said = await page.locator('.ss-number-wrong, .ss-date-told, .ant-form-item-explain-error').allInnerTexts();
   const saved = await page.evaluate(() => window.saved);
   const last = saved.length ? saved[saved.length - 1] : undefined;

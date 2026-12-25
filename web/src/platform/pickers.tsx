@@ -45,6 +45,16 @@ function useNotTaken(value: unknown) {
     say: state ? <span className="ss-date-told" role="alert"><Icon name="warning" />{state.said}</span> : null,
   };
 }
+/** Whether the person took the text out. The library puts the old date back in the box as soon as it is left, before anybody asks what stands
+ *  there, so it is noted while they do it: an emptied field is empty. */
+function useEmptied() {
+  const boxes = useRef(new Set<EventTarget>());
+  return {
+    note: (e: { target: EventTarget }) => { if (e.target instanceof HTMLInputElement) boxes.current[e.target.value.trim() ? 'delete' : 'add'](e.target); },
+    is: (box: EventTarget | null) => Boolean(box && boxes.current.has(box)),
+    clear: () => boxes.current.clear(),
+  };
+}
 /** The whole text is chosen when the field is entered, so that typing replaces it: a phone has no quick way to choose it. */
 const chooseAll = (e: FocusEvent<HTMLElement>) => { const box = e.target; if (box instanceof HTMLInputElement && !box.readOnly) window.setTimeout(() => { if (document.activeElement === box) box.select(); }, 0); };
 /** On a phone the calendar covers the field, and the tap that opened it could land on a day. So a tap on the field is for typing, and the calendar opens from its
@@ -63,7 +73,7 @@ const wallNow = (showTime?: unknown) => () => { const at = dayjs(zoned().format(
 
 type OneDateProps = Omit<DatePickerProps, 'onChange' | 'value' | 'defaultValue' | 'multiple'> & { value?: Dayjs | null; onChange?: (date: Dayjs | null, text: string) => void; /** Why this day cannot be chosen, in words for the person who typed it. */ refusal?: (date: Dayjs) => string | null; /** Why this moment has not happened yet, where only what happened is taken. */ tooLate?: (moment: Dayjs) => string | null };
 function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledDate, minDate, maxDate, status, refusal, tooLate, ...rest }: OneDateProps) {
-  const calendar = usePhoneCalendar(Boolean(rest.defaultOpen)); const not = useNotTaken(value?.valueOf());
+  const calendar = usePhoneCalendar(Boolean(rest.defaultOpen)); const not = useNotTaken(value?.valueOf()); const emptied = useEmptied();
   const unit = showTime ? 'minute' : 'day'; const formats = ways(format, showTime ? DATETIME_FORMATS : DATE_FORMATS); const once = useOnce<Dayjs | null>((a, b) => same(a, b, unit));
   const plain = !rest.picker || rest.picker === 'date';
   // A time alone, in a field for a date and a time, is a time of today.
@@ -77,24 +87,24 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledD
   const keys = (e: KeyboardEvent<HTMLSpanElement>) => {
     if (!plain || (e.key !== 'Tab' && e.key !== 'Enter') || !(e.target instanceof HTMLInputElement)) return;
     const text = e.target.value.trim(); const typed = text ? typedDate(e.target, formats, wallNow(showTime)) ?? dayShortcut(text, wallNow(showTime)) ?? timeToday(text) : null;
-    // Enter on an emptied field takes the date out, as leaving it does.
-    if (!text && value && e.key === 'Enter' && rest.allowClear !== false && !rest.disabled && !rest.inputReadOnly) { not.set(null); take(null); return; }
+    // Enter or Tab on an emptied field takes the date out.
+    if (!text && value && rest.allowClear !== false && !rest.disabled && !rest.inputReadOnly) { emptied.clear(); not.set(null); take(null); return; }
     const said = typed ? refused(typed) : null; if (!said) return; e.stopPropagation(); if (e.key === 'Enter') e.preventDefault(); not.set(said, e.target);
   };
-  return (<span className="ss-contents" onKeyDownCapture={keys}>
+  return (<span className="ss-contents" onKeyDownCapture={keys} onInputCapture={emptied.note}>
     <AntDate
       {...rest} status={not.wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)}
       // With a time, the library throws away unconfirmed typing when its calendar closes. A refused moment has to stay as typed.
       {...(showTime && not.wrong ? { needConfirm: false } : {})} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format} preserveInvalidOnBlur={plain}
       onFocus={(e, i) => { once.clear(); if (plain) chooseAll(e); onFocus?.(e, i); }}
-      onBlur={(e, i) => { if (plain && !rest.disabled && !rest.inputReadOnly) { const text = textOf(e); const typed = typedDate(e.target, formats, wallNow(showTime)) ?? timeToday(text);
+      onBlur={(e, i) => { if (plain && !rest.disabled && !rest.inputReadOnly) { const gone = emptied.is(e.target); emptied.clear(); const text = gone ? '' : textOf(e); const typed = gone ? null : typedDate(e.target, formats, wallNow(showTime)) ?? timeToday(text);
           if (text && !typed) not.set(halfDate(text, Boolean(showTime)), e.target);
           else if (typed && refused(typed)) not.set(refused(typed), e.target);
           else if (!text && value && rest.allowClear === false) not.set('Enter a date.', e.target);
           else { not.set(null); if (!same(typed, value, unit)) take(typed); } } onBlur?.(e, i); }}
       onKeyDown={(e, stop) => { if (plain && e.key === 'Enter' && e.target instanceof HTMLInputElement) { const typed = dayShortcut(e.target.value, wallNow(showTime)) ?? timeToday(e.target.value.trim()); if (typed && !refused(typed)) { stop(); e.preventDefault(); not.set(null); onChange?.(typed, typed.format(formats[0])); }
         const text = e.target.value.trim(); if (!typed && text && !typedDate(e.target, formats)) not.set(halfDate(text, Boolean(showTime)), e.target); } rest.onKeyDown?.(e, stop); }}
-      onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (next && tooLate?.(next)) return; if (next) not.set(null); calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
+      onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (next && tooLate?.(next)) return; if (next) { not.set(null); emptied.clear(); } calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
     />
     {not.say}
   </span>);
@@ -103,11 +113,12 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledD
 type Pair = [Dayjs | null, Dayjs | null];
 function DateRange({ format, onBlur, onFocus, onChange, value, disabledDate, allowEmpty, status, ...rest }: RangePickerProps) {
   const formats = ways(format, DATE_FORMATS); const box = useRef<HTMLElement | null>(null); const now = (value ?? [null, null]) as Pair; const once = useOnce<Pair>((a, b) => same(a[0], b[0], 'day') && same(a[1], b[1], 'day'));
-  const not = useNotTaken(`${now[0]?.valueOf()}-${now[1]?.valueOf()}`);
+  const not = useNotTaken(`${now[0]?.valueOf()}-${now[1]?.valueOf()}`); const emptied = useEmptied();
   const left = (e: FocusEvent<HTMLElement>) => {
     const root = e.target.closest<HTMLElement>('.ant-picker'); box.current = root; if (!root || root.contains(e.relatedTarget as Node | null)) return; // Still between the two ends.
-    const texts = [...root.querySelectorAll('input')]; let pair = [0, 1].map((n) => typedDate(texts[n] ?? null, formats, wallNow())) as Pair; const empty = Array.isArray(allowEmpty) ? allowEmpty : [Boolean(allowEmpty), Boolean(allowEmpty)];
-    const unread = texts.find((t, n) => t.value.trim() && !pair[n]); if (unread) { not.set(halfDate(unread.value.trim(), false), unread); return; }
+    const texts = [...root.querySelectorAll('input')]; // A day chosen from the calendar afterwards stands in the box in its place, and counts.
+    const gone = texts.map((t, n) => { const back = typedDate(t, formats, wallNow()); return emptied.is(t) && (!t.value.trim() || Boolean(back && now[n] && back.isSame(now[n], 'day'))); }); let pair = [0, 1].map((n) => (gone[n] ? null : typedDate(texts[n] ?? null, formats, wallNow()))) as Pair; const empty = Array.isArray(allowEmpty) ? allowEmpty : [Boolean(allowEmpty), Boolean(allowEmpty)];
+    const unread = texts.find((t, n) => !gone[n] && t.value.trim() && !pair[n]); if (unread) { not.set(halfDate(unread.value.trim(), false), unread); return; }
     const out = pair.findIndex((d) => d && disabledDate?.(d, { type: 'date' })); if (out >= 0) { not.set('This date can’t be chosen here.', texts[out]); return; }
     const missing = pair.findIndex((d, n) => !d && !empty[n]); if (missing >= 0 && (pair.some(Boolean) || now.some(Boolean))) { not.set('Enter both dates.', texts[missing]); return; }
     not.set(null); if (missing >= 0) return;
@@ -120,9 +131,16 @@ function DateRange({ format, onBlur, onFocus, onChange, value, disabledDate, all
     if ((e.key !== 'Tab' && e.key !== 'Enter') || !(e.target instanceof HTMLInputElement)) return; const text = e.target.value.trim(); const typed = typedDate(e.target, formats, wallNow());
     // Text that is no date is said at once, and Tab still goes on to the other end.
     if (text && !typed) { not.set(halfDate(text, false), e.target); if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); } return; }
+    // One end taken out: Tab leads to the x inside the field, where the library does not count the field as left.
+    if (!text && now.some(Boolean) && emptied.is(e.target) && !(Array.isArray(allowEmpty) ? allowEmpty.some(Boolean) : allowEmpty)) { not.set('Enter both dates.', e.target); if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); } return; }
     if (!typed || !disabledDate?.(typed, { type: 'date' })) return; e.stopPropagation(); if (e.key === 'Enter') e.preventDefault(); not.set('This date can’t be chosen here.', e.target);
   };
-  return (<span className="ss-contents" onKeyDownCapture={keys}>
+  // Both ends taken out: the period is taken out, there and then. Where the field is left from differs too much to wait for it.
+  const typedIn = (e: { target: EventTarget }) => {
+    emptied.note(e); const texts = [...((e.target as HTMLElement).closest('.ant-picker')?.querySelectorAll('input') ?? [])];
+    if (rest.allowClear !== false && texts.length === 2 && texts.every((t) => emptied.is(t)) && now.some(Boolean)) { emptied.clear(); not.set(null); once.tell([null, null]); onChange?.(null, ['', '']); }
+  };
+  return (<span className="ss-contents" onKeyDownCapture={keys} onInputCapture={typedIn}>
     <AntDate.RangePicker {...rest} status={not.wrong ? 'error' : status} preserveInvalidOnBlur value={value} disabledDate={disabledDate} allowEmpty={allowEmpty} format={formats} onFocus={(e, i) => { if (!box.current?.contains(e.relatedTarget as Node | null)) once.clear(); onFocus?.(e, i); }} onBlur={(e, i) => { left(e); onBlur?.(e, i); }} onChange={(d, s) => { if (d) not.set(null); if (!once.repeated((d ?? [null, null]) as Pair)) onChange?.(d, s); }} />
     {not.say}
   </span>);
@@ -131,23 +149,24 @@ function DateRange({ format, onBlur, onFocus, onChange, value, disabledDate, all
 export const DatePicker = Object.assign(OneDate, { RangePicker: DateRange });
 
 export function TimePicker({ format, onBlur, onFocus, onChange, value, status, ...rest }: TimePickerProps) {
-  const not = useNotTaken((value as Dayjs | null | undefined)?.valueOf());
+  const not = useNotTaken((value as Dayjs | null | undefined)?.valueOf()); const emptied = useEmptied();
   const formats = ways(format as Format, TIME_FORMATS); const clock = (d: Dayjs | null | undefined) => d?.format('HH:mm') ?? null; const once = useOnce<Dayjs | null>((a, b) => clock(a) === clock(b));
-  return (<>
+  const empties = Boolean(value) && rest.allowClear !== false && !rest.disabled && !rest.inputReadOnly;
+  const takeOut = () => { emptied.clear(); once.tell(null); not.set(null); onChange?.(null, ''); };
+  return (<span className="ss-contents" onInputCapture={emptied.note} onKeyDownCapture={(e) => { if (empties && (e.key === 'Tab' || e.key === 'Enter') && e.target instanceof HTMLInputElement && !e.target.value.trim()) takeOut(); }}>
     <AntTime
       {...rest} status={not.wrong ? 'error' : status} value={value} format={formats as unknown as string} preserveInvalidOnBlur
       onFocus={(e, i) => { once.clear(); chooseAll(e); onFocus?.(e, i); }}
       // Enter says at once what is wrong, before it can send off the form around the box.
       onKeyDown={(e, stop) => { const text = textOf(e); if (e.key === 'Enter' && text && !typedDate(e.target as HTMLInputElement, formats)) { e.preventDefault(); not.set(halfTime(text), e.target); }
-        // Enter on an emptied field takes the time out, as leaving it does.
-        if (e.key === 'Enter' && !text && value && rest.allowClear !== false && !rest.disabled && !rest.inputReadOnly) { once.tell(null); not.set(null); onChange?.(null, ''); } rest.onKeyDown?.(e, stop); }}
-      onBlur={(e, i) => { if (!rest.disabled && !rest.inputReadOnly) { const text = textOf(e); const typed = typedDate(e.target, formats);
+        rest.onKeyDown?.(e, stop); }}
+      onBlur={(e, i) => { if (!rest.disabled && !rest.inputReadOnly) { const gone = emptied.is(e.target); emptied.clear(); const text = gone ? '' : textOf(e); const typed = gone ? null : typedDate(e.target, formats);
           if (text && !typed) not.set(halfTime(text), e.target);
           else if (!text && value && rest.allowClear === false) not.set('Enter a time.', e.target);
           else { not.set(null); if (!typed && value) { once.tell(null); onChange?.(null, ''); }
             if (typed && clock(typed) !== clock(value as Dayjs | null)) { const at = (value as Dayjs | null) ?? dayjs(); const next = at.hour(typed.hour()).minute(typed.minute()).second(0).millisecond(0); once.tell(next); onChange?.(next, next.format(formats[0])); } } } onBlur?.(e, i); }}
-      onChange={(d, s) => { if (d) not.set(null); if (!once.repeated((d as Dayjs | null) ?? null)) onChange?.(d, s); }}
+      onChange={(d, s) => { if (d) { not.set(null); emptied.clear(); } if (!once.repeated((d as Dayjs | null) ?? null)) onChange?.(d, s); }}
     />
     {not.say}
-  </>);
+  </span>);
 }
