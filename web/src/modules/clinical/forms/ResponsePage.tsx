@@ -8,7 +8,7 @@ import { useMarkInError } from '../../../platform/EnteredInError';
 import { LanguageChoice } from '../LanguageChoice';
 import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, Input, Modal, Popover, Radio, Select, Skeleton, Space } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -289,12 +289,17 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const mayApprove = pendingReview && can('notes.cosign');
   const waiting = extra.signature_status === 'waiting';
   const step = correcting ? 'correct' : drafting ? (needed.length ? 'missing' : 'complete') : isMemberReported && can('form_response.edit') ? 'verify' : mayApprove ? 'approve' : waiting && extra.signature_request_id ? 'member' : maySign && asksSignature && !extra.signature_status ? 'sign' : null;
+  const signedHere = !practice && ['signed', 'amended'].includes(r.status) && Boolean(r.member_id && r.episode_id);
+  const nextOfCase = useQuery({ queryKey: ['case', r.member_id, r.episode_id], enabled: signedHere && step === null, queryFn: () => api<{ lead: { key: string; link: string | null; action: string | null } | null }>(`/api/members/${r.member_id}/case?episode=${r.episode_id as string}`) }).data?.lead;
+  const planNext = nextOfCase?.key.startsWith('plan_') ? nextOfCase : null;
   const main = step === 'missing' ? <Button type="primary" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>
     : step === 'complete' ? <Button type="primary" loading={busy === 'complete'} onClick={() => void complete()}>Complete form</Button>
       : step === 'verify' ? <Button type="primary" onClick={() => setVerifying(true)}>Verify answers</Button>
         : step === 'approve' ? <Button type="primary" loading={busy === 'decide'} onClick={() => void decide('approved')}>Approve</Button>
           : step === 'sign' ? <Button type="primary" loading={busy === 'sign'} onClick={sign}>Sign form</Button>
-            : step === 'member' ? <Button type="primary" onClick={() => void signHere()}>Sign in person</Button> : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button> : null;
+            : step === 'member' ? <Button type="primary" onClick={() => void signHere()}>Sign in person</Button> : step === 'correct' ? <Button type="primary" loading={busy === 'correct'} onClick={() => void saveCorrection()}>Save correction</Button>
+              // A signed assessment hands over to the care plan when that is what the case asks for next (the same answer as the member's page).
+              : planNext?.link && planNext.action ? <Link to={planNext.link}><Button type="primary">{planNext.action}</Button></Link> : null;
   const sensitive = useSensitiveTags('form_response', { id: r.id, memberId: r.member_id, tags: (r as { sensitive_tags?: string[] | null }).sensitive_tags }, r.status !== 'draft');
   // A finished safety or crisis plan can stand on the member website once the member said yes.
   const plan = ['safety_plan', 'crisis_plan'].includes(r.form_key) && r.status !== 'draft' && !practice; const sharedOn = (r as { shared_to_member_at?: string | null }).shared_to_member_at ?? null;
