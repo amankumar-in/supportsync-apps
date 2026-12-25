@@ -397,4 +397,15 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(await db.query(`select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [admin.agency.id, input.email])).toEqual([]);
     expect((await addStaffMember(admin, { ...input, mobile_phone: '8055550100' })).user_id).toBeTruthy();
   });
+
+  it('saves a note for everybody or for nobody', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    const count = async () => (await db.query<{ n: number }>(`select count(*)::int as n from o_supervision_session where agency_id = $1`, [admin.agency.id]))[0]!.n;
+    const before = await count();
+    const session = { session_date: '2026-12-21', format: 'group', duration_minutes: 60, supervisor_id: admin.user.id };
+    await expect(runAction(admin, 'record_group_supervision', { supervisee_ids: [cara.user.id, 'nobody-here'], session })).rejects.toThrow();
+    expect(await count()).toBe(before);
+    await runAction(admin, 'record_group_supervision', { supervisee_ids: [cara.user.id], session });
+    expect(await count()).toBe(before + 1);
+  });
 });

@@ -12,7 +12,8 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
-import { getRecord, openSql } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql } from '../../platform/engine.js';
+import { defineAction } from '../../platform/actions.js';
 import { approveCarePlan, returnCarePlan } from './careplans.js';
 import { assertChecked, settingsOf, closeReview, createTask, notify, sysUpdate, tellReviewer, todayOf } from './common.js';
 import { consentUpkeep } from './consents.js';
@@ -23,6 +24,7 @@ import { referralUpkeep } from './referrals.js';
 import { addDays } from './rules.js';
 import { assertCountable, assertSupervises, countSession } from '../workforce/supervision.js';
 import { loadWorkforceSettings } from '../workforce/settings.js';
+import { z } from 'zod';
 
 type Row = Record<string, unknown>;
 
@@ -193,3 +195,17 @@ export async function dailyUpkeep(ctx: Ctx, force = false) {
   const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); await (await import('./note-rules.js')).freezeOverdue(ctx); const planReviews = await remindPlanReviews(ctx);
   return { ran: true, today, consents, referrals, cosigns, planReviews };
 }
+
+defineAction({
+  name: 'record_group_supervision', title: 'Record a group supervision session', effect: 'change', permission: ['supervision_session.create'],
+  description: 'Saves one supervision note for each person of a group session, so that each reads and acknowledges their own. All are saved or none.',
+  input: z.object({
+    supervisee_ids: z.array(z.string()).min(1).max(30).describe('The people who were supervised'),
+    session: z.record(z.string(), z.unknown()).describe('The session as for one note: session_date, format, duration_minutes, topics, cases_discussed, action_items'),
+  }),
+  run: (ctx, i) => atOnce(async () => {
+    const ids: string[] = [];
+    for (const supervisee_id of i.supervisee_ids) ids.push(String((await createRecord(ctx, 'supervision_session', { ...i.session, supervisee_id })).id));
+    return { ids };
+  }),
+});

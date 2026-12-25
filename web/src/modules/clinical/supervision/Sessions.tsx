@@ -6,6 +6,7 @@ import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
+import { act } from '../../../lib/act';
 import { api } from '../../../lib/api';
 import { formatDate, formatDateTime, formatTime, agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -69,7 +70,10 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
     try {
       const saved = session
         ? await api<RecordRow>(`/api/o/supervision_session/${session.id}`, { method: 'PATCH', json: body })
-        : await (async () => { let last: RecordRow | null = null; for (const id of together && supervisees ? supervisees : [(values as { supervisee_id?: string }).supervisee_id]) last = await api<RecordRow>('/api/o/supervision_session', { json: { ...body, supervisee_id: id } }); return last!; })();
+        : together && supervisees
+          // One request for the whole group: all notes are saved or none, so saving again never doubles one.
+          ? await (async () => { const { ids } = await act<{ ids: string[] }>('record_group_supervision', { supervisee_ids: supervisees, session: body }); return api<RecordRow>(`/api/o/supervision_session/${ids.at(-1)!}`); })()
+          : await api<RecordRow>('/api/o/supervision_session', { json: { ...body, supervisee_id: (values as { supervisee_id?: string }).supervisee_id } });
       message.success(together && (supervisees?.length ?? 0) > 1 ? `${supervisees!.length} sessions saved` : 'Session saved');
       refresh();
       return saved;
