@@ -99,7 +99,9 @@ export function useFreeBusy(body: { from: string; to: string; staff_ids: string[
 export const searchEvents = (params: Record<string, string | number | undefined | string[]>) => cal<{ total: number; events: CalEvent[] }>('/api/calendar/search', { json: Object.fromEntries(Object.entries(params).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, Array.isArray(v) ? v.join(',') : v])) });
 
 // ----- Changing: every call returns an action result -----
-export interface WriteExtra { override_reason?: string | null; notify?: boolean; scope?: 'this' | 'following' | 'all'; version?: string | null; skip_occurrences?: string[]; recall_id?: string }
+export interface WriteExtra { override_reason?: string | null; notify?: boolean; scope?: 'this' | 'following' | 'all'; version?: string | null; was?: Record<string, unknown>; skip_occurrences?: string[]; recall_id?: string }
+/** The version an entry had when it was opened, with what the changed fields held then: a reminder that went out meanwhile, or a note that was started, is no reason to refuse the change. */
+export const openedAs = (event: { version?: string }, changes: Record<string, unknown>) => ({ version: event.version, was: Object.fromEntries(Object.keys(changes).map((k) => [k, (event as Record<string, unknown>)[k] ?? null])) });
 const enc = encodeURIComponent;
 export const calendarApi = {
   create: (event: Record<string, unknown>, extra: WriteExtra = {}) => cal<ActionResult>('/api/calendar/events', { json: { event, override_reason: extra.override_reason ?? null, notify: extra.notify ?? false, recall_id: extra.recall_id, skip_occurrences: extra.skip_occurrences } }),

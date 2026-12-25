@@ -1306,11 +1306,14 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const newer = Boolean(existing && options.version && new Date(existing.updated_at).getTime() !== new Date(options.version).getTime());
     if (newer) {
       if (!options.was) throw conflict('Someone else changed this record while you were editing. Reload to see their changes, then make yours again.');
-      const both: FieldIssue[] = [];
+      const both: FieldIssue[] = []; input = { ...input };
       for (const path of Object.keys(input)) {
         const field = path === 'owner_id' ? null : object.fieldMap.get(path); if (field === undefined) continue; const at = field ? currentValue(field) ?? null : existing!.owner_id ?? null; const holds = at instanceof Date ? at.toISOString() : at;
         const same = async (v: unknown) => sameValue(holds ?? (Array.isArray(v) ? [] : null), field ? (await coerce(ctx, object, field, v ?? null, [], holds, q)) ?? null : v || null);
-        if (!(await same(options.was[path])) && !(await same(input[path]))) both.push({ path, message: `${field?.label ?? 'Owner'} was changed by someone else while you were editing.` });
+        if ((await same(options.was[path])) || (await same(input[path]))) continue;
+        // A form that sends every field changed only some of them: the newer value of the others stays.
+        if (path in options.was && sameValue(input[path] ?? null, options.was[path] ?? null)) { delete input[path]; continue; }
+        both.push({ path, message: `${field?.label ?? 'Owner'} was changed by someone else while you were editing.` });
       }
       if (both.length) throw Object.assign(new HttpError(409, 'record_changed', both.length === 1 ? both[0]!.message : 'Someone else changed the same fields while you were editing.'), { fields: both });
     }

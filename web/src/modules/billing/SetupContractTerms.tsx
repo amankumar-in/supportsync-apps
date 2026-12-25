@@ -6,7 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { useRecord, useRecords } from '../../lib/records';
+import { basedOn, useRecord, useRecords } from '../../lib/records';
 import type { FieldDef } from '../../lib/types';
 import { FieldInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
@@ -93,7 +93,7 @@ function TermsPanel({ contract, group, onClose }: { contract: Contract; group: G
       onSave={async (_, form) => {
         const v = form.getFieldsValue(true) as Record<string, unknown>; const patch = Object.fromEntries(changed(v).map((k) => [k, now(k, v)])); if (!Object.keys(patch).length) { message.info('Nothing was changed.'); return; }
         const source = String(v._source ?? '').trim() || (patch.terms_confirmed || contract.terms_confirmed ? String(v.confirmation_reference ?? '').trim() : '');
-        await save('payer_contract', contract.id, { ...patch, _version: contract.updated_at, ...(source ? { _source: source, _effective_date: v._effective_date ?? null } : {}) }, patch.terms_confirmed ? 'Terms confirmed' : 'Contract saved');
+        await save('payer_contract', contract.id, { ...basedOn(contract, patch), ...(source ? { _source: source, _effective_date: v._effective_date ?? null } : {}) }, patch.terms_confirmed ? 'Terms confirmed' : 'Contract saved');
       }}>
       {(form) => <Form.Item noStyle shouldUpdate>{() => { const v = form.getFieldsValue(true) as Record<string, unknown>; return <>{body(v)}{changed(v).some((k) => !FREE.includes(k)) && !(group === 'confirmation' && v.terms_confirmed) && <ChangeSource />}</>; }}</Form.Item>}
     </PanelForm>
