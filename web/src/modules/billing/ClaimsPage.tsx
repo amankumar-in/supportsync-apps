@@ -175,7 +175,7 @@ function ClaimList() {
   const steps = [
     ...(can('billing.correct') && again.length ? [{ key: 'rebill', label: `Rebill${part(again.length)}`, onClick: () => setRebilling(again) }] : []),
     ...(canEdit ? [{ key: 'tags', label: 'Change tags', onClick: () => setTagging(true) }, { key: 'worked', label: chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked', onClick: () => void markWorked(chosen, !chosen.every((c) => c.worked)) }] : []),
-    { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
+    ...(can('feature.print') ? [{ key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') }] : []),
   ];
   const every = useRecords('claim', { pageSize: 1 }).data?.total;
   const view = (t: Tab, name: string, n?: number, late?: boolean) => ({ key: t, name, count: n, late });
@@ -213,7 +213,7 @@ function ClaimList() {
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
           {canSubmit && drafts.length > 0 && <Button size="small" onClick={() => setApproving(drafts)}>Approve{part(drafts.length)}</Button>}
           {canSubmit && toBatch.length > 0 && <Button size="small" loading={busy === 'batch'} onClick={() => void makeBatches(toBatch)}>Create {new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}{toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}</Button>}
-          {unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Recheck{part(unsent.length)}</Button>}
+          {canEdit && unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Recheck{part(unsent.length)}</Button>}
           {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Check status{part(answered.length)}</Button>}
           <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'worked'} aria-label="More steps">{phone ? <Icon name="more" /> : <>More steps<Icon name="down" size={12} /></>}</Button></Dropdown>
           <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>

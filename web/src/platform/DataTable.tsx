@@ -244,7 +244,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
       {selecting && createPortal(<div className="ss-choose-line" role="status">
         <b>{chosen ? '' : `Select ${what ?? 'rows'}`}</b>
-        <Button type="link" onClick={chooseAll}>Select all</Button>
+        <Button type="link" className="ss-choose-all" onClick={chooseAll}>Select all</Button>
         {chosen === 1 && ownActions()}
         <Button type="link" onClick={() => clear.current()}>Done</Button>
       </div>, document.body)}

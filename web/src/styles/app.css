@@ -1025,6 +1025,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right { mask-image: linear-gradient(to right, var(--ant-color-text) 70%, transparent); }
 .ls-choices .ant-tabs-nav-wrap.ant-tabs-nav-wrap-ping-right::after { display: none; }
 .ss-list.ls-led > .ls-about { margin-top: var(--ss-8); }
+/* A row on a phone is one thing: a tap anywhere opens its own record, not what a word inside it names (a program, a payer, a member). */
+.ss-short tbody > tr.ss-opens a:not(.ant-btn, [href^='tel:'], [href^='mailto:']) { pointer-events: none; text-decoration: none; color: inherit; }
 /* Choosing rows by finger (platform/DataTable.tsx), as in a phone's mail app: the bar on top gives way to how many are chosen and the way out, so that no row moves under the finger. */
 .ss-choose-line { position: fixed; inset: 0 0 auto 0; z-index: 101; box-sizing: content-box; display: flex; align-items: center; gap: var(--ss-8); height: var(--ss-bar); padding: env(safe-area-inset-top) var(--ss-16) 0; background: var(--ss-surface); }
 .ss-choose-line > b { flex: 1; }
@@ -1037,4 +1039,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   body:has(.ss-choose-line) .ss-bulk-bar { inset-block-end: 0; z-index: 102; flex-wrap: nowrap; padding-block-end: max(var(--ss-8), env(safe-area-inset-bottom, 0px)); }
   body:has(.ss-choose-line) .ss-bulk-bar > :first-child { position: fixed; inset: env(safe-area-inset-top, 0px) auto auto var(--ss-16); height: var(--ss-bar); display: flex; align-items: center; font-weight: 600; white-space: nowrap; }
   body:has(.ss-choose-line) .ss-bulk-bar :is(.ss-clear, .ss-toolbar-spacer) { display: none; }
+  /* "Select all" first takes what is on the page; where the list holds more, the same place then offers all of them. */
+  body:has(.ss-choose-line) .ss-bulk-bar .ss-all { position: fixed; inset: env(safe-area-inset-top, 0px) 88px auto auto; height: var(--ss-bar); background: var(--ss-surface); white-space: nowrap; }
+  body:has(.ss-bulk-bar .ss-all) .ss-choose-all { display: none; }
 }
