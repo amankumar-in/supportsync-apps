@@ -10,7 +10,9 @@ import { addressOf, loadPerson, normalizeAddress } from '../messaging/people.js'
 import { queueOutbox } from '../scheduling/tables.js';
 import { now } from '../../lib/clock.js';
 import { query } from '../../db/client.js';
+import { spanishIn } from '../languages/review.js';
 import type { Heard } from './crisis.js';
+import { writtenIn } from './words.js';
 
 /** The agency's own crisis line, answered day and night (Admin, Screening setup), or null. */
 export const ownLine = (agency: Pick<AgencyRow, 'settings'>): string | null => { const p = resolveClinicalSettings(agency.settings).crisisPhone?.trim(); return p ? phoneWords(p) : null; };
@@ -18,10 +20,14 @@ export const helpWords = (line: string | null) => ({
   en: `If anyone is in danger now, call 911. To talk to someone at any hour, call or text 988.${line ? ` Our crisis line: ${line}.` : ''} We told your care team.`,
   es: `Si alguien está en peligro ahora, llame al 911. Para hablar con alguien a cualquier hora, llame al 988 y oprima 2, o envíe AYUDA al 988.${line ? ` Nuestra línea de crisis: ${line}.` : ''} Avisamos a su equipo de atención.`,
 });
-export async function tellHelp(agency: AgencyRow, h: Heard, since: Date): Promise<void> {
+/** The answer comes in the language they wrote in, whatever the record says. */
+function inTheirWords(words: { en: string; es: string }, text: string | null | undefined): { en: string; es: string } {
+  const wrote = spanishIn('messages') ? writtenIn(text) : null; return wrote ? { en: words[wrote], es: words[wrote] } : words;
+}
+export async function tellHelp(agency: AgencyRow, h: Heard & { text?: string | null }, since: Date): Promise<void> {
   if (!h.threadId || (h.channel !== 'sms' && h.channel !== 'email')) return; const { addEvent, participantsOf } = await import('../messaging/service.js');
   if ((await query(`select 1 from msg_message where agency_id = $1 and thread_id = $2 and channel = 'event' and body like '%911 and 988%' and created_at >= $3 limit 1`, [agency.id, h.threadId, since])).length) return;
-  const words = helpWords(ownLine(agency)); const say = (text: string) => addEvent(agency.id, h.threadId!, text, null);
+  const words = inTheirWords(helpWords(ownLine(agency)), h.text); const say = (text: string) => addEvent(agency.id, h.threadId!, text, null);
   const wrote = (await participantsOf(h.threadId)).find((p) => p.kind !== 'staff' && (h.channel === 'sms' ? p.phone && p.phone === h.phone : p.email && p.email.toLowerCase() === h.email?.toLowerCase()));
   if (wrote?.ref_object && wrote.ref_id) {
     const person = await loadPerson(agency.id, wrote.ref_object, wrote.ref_id);
