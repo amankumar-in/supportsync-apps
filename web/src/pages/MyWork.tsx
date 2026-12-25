@@ -214,7 +214,7 @@ export function MyWork() {
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
                   {i.who ? <Face name={i.who} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
-                  <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name) : i.title}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
+                  <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name, i.row.legal_first) : i.title}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
                   <span className="dy-date">{date(i, g)}</span>
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />
                 </button>
@@ -255,7 +255,7 @@ export function MyWork() {
                 <div key={l.key} className={open ? 'mw-item mw-bundle is-open' : 'mw-item mw-bundle'}>
                   <button type="button" aria-expanded={open} onClick={() => setBundleKey(open ? null : at)}>
                     {l.member ? <Face name={l.member} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
-                    <span className="dy-what"><span>{l.member ?? l.title}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
+                    <span className="dy-what"><span>{l.member ?? l.title}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name, l.items[0]!.row.legal_first) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
                     <span className="dy-date">{late > 1 ? `${late} late` : date(l.items[0]!, g.key)}</span>
                     <Icon name={open ? 'up' : 'down'} size={12} />
                   </button>

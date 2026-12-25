@@ -9,6 +9,7 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { expandRows, loadRows } from '../scheduling/events.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
 const CANCELLED = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
 const dayOf = (d: Date, tz: string) => dayIn(tz, d);
@@ -28,7 +29,7 @@ export async function myDay(ctx: Ctx, date?: string | null) {
     // An entry of a restricted case stands there with its time, so that the day is right; whose it is and what for is not said.
     const memberIds = [...new Set(mine.filter((i) => rowOpened(i.row)).map((i) => i.row.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
-    const names = seen.size ? await query<{ id: string; name: string }>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
+    const names = seen.size ? await query<{ id: string; name: string }>(`select id, ${calledNameSql('o_member')} as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
     const visits = mine.length ? await query<{ id: string; event_id: string; occurrence: string; status: string; outcome: string | null; note_id: string | null; waiting: number }>(
       `select v.id, v.event_id, v.occurrence, v.status, v.outcome, v.note_id, (select count(*)::int from visit_seat s where s.visit_id = v.id and s.state = 'waiting') as waiting from video_visit v where v.agency_id = $1 and v.event_id = any($2::uuid[])`, [ctx.agency.id, [...new Set(mine.map((i) => i.row.id))]]) : [];
     for (const i of mine) {
@@ -56,7 +57,7 @@ export async function myDay(ctx: Ctx, date?: string | null) {
     const n = await myTaskCounts(ctx, day); counted.due = n.due_today; counted.late = n.late;
     const memberIds = [...new Set(rows.map((r) => r.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
-    const names = seen.size ? await query<{ id: string; name: string }>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
+    const names = seen.size ? await query<{ id: string; name: string }>(`select id, ${calledNameSql('o_member')} as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
     tasks = rows.map((r) => ({ kind: 'task', id: r.id, subject: r.subject, short: r.short ?? null, about: r.about ?? null, due_date: r.due_date, due_time: r.due_time ?? null, priority: r.priority, status: r.status, overdue: String(r.due_date) < day,
       member: r.member_id && seen.has(String(r.member_id)) ? { id: r.member_id, name: names.find((n) => n.id === r.member_id)?.name ?? '' } : null }));
   }
