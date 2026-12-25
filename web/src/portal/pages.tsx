@@ -519,8 +519,9 @@ export function BillsPage({ me }: { me: Me }) {
       {me.acting?.scopes.includes('messages') && <Link to="/my/messages?new=1&topic=Billing"><Button size="large" block>{t.askBill}</Button></Link>}
       {running && <PaymentPlan />}
       <Card tone={b.balance && !running ? 'do' : 'plain'}>
-        {b.balance ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance)}</strong></p> : <p>{t.nothingOwed}</p>}
-        {Boolean(b.credit) && <p className="pt-quiet">{t.credit(dollars(b.credit ?? 0))}</p>}
+        {(b.balance ?? 0) > 0 ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance!)}</strong></p> : <p>{t.nothingOwed}</p>}
+        {/* The balance already has the credit taken off, so it is said as part of the sum and never as still to come (R-210). */}
+        {Boolean(b.credit) && ((b.balance ?? 0) >= 0 ? <p className="pt-quiet">{t.creditUsed(dollars((b.balance ?? 0) + (b.credit ?? 0)), dollars(b.credit ?? 0))}</p> : <p className="pt-quiet">{t.credit(dollars(-b.balance!))}</p>)}
         {b.online === false && Boolean(b.balance) && <p className="pt-quiet">{t.payNotConnected}</p>}
         {b.can_pay && (
           <Fold closed={running} label={t.payMore}><div className="pt-pay">
