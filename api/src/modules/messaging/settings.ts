@@ -80,6 +80,35 @@ export async function freeTextOn(): Promise<void> {
   await query(`update agency a set settings = settings #- '{messaging,freeTextSms}', updated_at = $1 where settings->'messaging'->>'freeTextSms' = 'false'
     and not exists (select 1 from setup_change c where c.agency_id = a.id and c.kind = 'messaging' and c.after::jsonb ? 'freeTextSms')`, [now()]);
 }
+/** The minutes of the day, as true where a message may go: from `from` up to `to`, over midnight where `from` is the later. No hours, or two equal ones, close nothing. */
+const openMinutes = (from: string | null | undefined, to: string | null | undefined): boolean[] => {
+  const at = (t: string) => Number(t.split(':')[0]) * 60 + Number(t.split(':')[1]);
+  return Array.from({ length: 1440 }, (_, m) => (!from || !to || from === to ? true : at(from) < at(to) ? m >= at(from) && m < at(to) : m >= at(from) || m < at(to)));
+};
+/** The hours that both settings allow, as one window: the longest stretch of them, so that no hour that was closed before opens. Null when they share none. */
+export function hoursBothAllow(one: boolean[], other: boolean[]): { from: string; to: string } | null {
+  const both = one.map((v, m) => v && other[m]!); if (both.every(Boolean)) return null;
+  let best = { start: 0, length: 0 }; let run = 0;
+  for (let i = 0; i < 2880; i++) { run = both[i % 1440] ? run + 1 : 0; if (run > best.length) best = { start: i - run + 1, length: run }; }
+  const words = (m: number) => `${String(Math.floor((m % 1440) / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+  return best.length ? { from: words(best.start), to: words(best.start + best.length) } : null;
+}
+/** Once (R-2603): the hours for messages to members were set twice, under Scheduling rules and under Texting and email. They are one setting now: what both allowed, or the texting hours where they shared none. */
+export async function joinMessageHours(): Promise<void> {
+  // Done for good once a start came through: an agency made later, or hours widened later, are never narrowed again. A mark of a start (start_mark) would not do, because it goes when tables change.
+  const [done] = await query(`select 1 from pc_check where name = 'start:message_hours' and ok`);
+  if (done) return;
+  for (const a of await query<AgencyRow>(`select * from agency where settings->'messaging'->>'hoursJoined' is null`)) {
+    const now_ = messagingSettings(a); const old = ((a.settings ?? {}) as Record<string, any>).scheduling ?? {};
+    const shared = hoursBothAllow(openMinutes(now_.quietEnd, now_.quietStart), openMinutes(old.contact_from ?? '09:00', old.contact_to ?? '19:00'));
+    if (shared && (shared.from !== now_.quietEnd || shared.to !== now_.quietStart)) {
+      await write(a.id, { quietStart: shared.to, quietEnd: shared.from });
+      await recordSetupChange({ agencyId: a.id, userId: null, userName: 'SupportSync' }, { kind: 'messaging', item: 'settings', label: 'Texting and email', before: { quietStart: now_.quietStart, quietEnd: now_.quietEnd }, after: { quietStart: shared.to, quietEnd: shared.from }, note: 'The hours for messages to members are now one setting. It holds the hours that the scheduling rules and the texting rules both allowed.' });
+    }
+    // The agency's own mark, for a start that broke off between two agencies.
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb) #- '{scheduling,contact_from}' #- '{scheduling,contact_to}', '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || '{"hoursJoined": true}'::jsonb), updated_at = $2 where id = $1`, [a.id, now()]);
+  }
+}
 async function write(agencyId: string, patch: Partial<MessagingSettings>): Promise<void> {
   await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{messaging}', coalesce(settings->'messaging', '{}'::jsonb) || $2::jsonb), updated_at = $3 where id = $1`, [agencyId, JSON.stringify(patch), now()]);
 }

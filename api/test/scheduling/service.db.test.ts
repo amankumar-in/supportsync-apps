@@ -541,6 +541,21 @@ describe.skipIf(!url)('scheduling with a database', () => {
     setNow('2027-02-25T18:00:00Z');
   });
 
+  it('keeps a reminder that falls outside the hours until the next allowed time before the visit, or asks a person to call', async () => {
+    const row = (await db.query<any>(`select * from o_calendar_event where id = $1`, [seriesId]))[0];
+    await db.query(`update o_member set quiet_start = null, quiet_end = null where id = $1`, [memberId]);
+    setNow(at(22, 22, 30)); // past 7 PM, the end of the agency's hours under Texting and email
+    const held = await notify.messageMember(ana.agency, row, memberId, 'reminder', { channel: 'sms', start: new Date(at(24, 9)), notAfter: new Date(at(24, 9)) });
+    expect((held as { send_after: Date }).send_after.toISOString()).toBe(at(23, 9));
+    // The visit starts before the hours open again: nothing is queued, and the reason makes the reminder job give a person the call.
+    expect(await notify.messageMember(ana.agency, row, memberId, 'reminder', { channel: 'sms', start: new Date(at(23, 8, 30)), notAfter: new Date(at(23, 8, 30)) })).toEqual({ queued: false, reason: 'quiet_hours' });
+    // Other hours under Texting and email move reminders with them.
+    const agency = { ...ana.agency, settings: { ...ana.agency.settings, messaging: { quietStart: '21:00', quietEnd: '07:00' } } };
+    expect(await notify.messageMember(agency, row, memberId, 'reminder', { channel: 'sms', start: new Date(at(23, 8, 30)), notAfter: new Date(at(23, 8, 30)) })).toMatchObject({ queued: true });
+    await db.query(`update o_member set quiet_start = '21:00', quiet_end = '08:00' where id = $1`, [memberId]);
+    setNow('2027-02-25T18:00:00Z');
+  });
+
   it('public booking page: lists only open times, books a lead and a tentative appointment, and blocks the same time twice', async () => {
     await make('booking_page', { active: true, name: 'Talk to a care manager', slug: 'Intro Call', staff_ids: [ana.user.id], appointment_type_ids: [typeId], mode: 'request', assignment: 'one', min_notice_minutes: 240, buffer_before: 0, buffer_after: 15, slot_increment: 60, window_days: 30, cancel_cutoff_hours: 2, questions: [{ label: 'What do you need help with?', type: 'text', required: true }] });
     setNow(at(1, 11, 59)); // Monday, just before noon

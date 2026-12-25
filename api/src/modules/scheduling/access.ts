@@ -258,7 +258,6 @@ export interface SchedulingSettings {
   /** What people without a scheduling role find when they search appointments: their own, their team's, or every calendar shared with them. */
   search_scope: 'own' | 'team' | 'agency';
   /** The hours members may be messaged in, unless a member set quiet hours of their own. Proposed default. */
-  contact_from: string; contact_to: string;
   /** Settings still on SupportSync's proposed default (shown as "not confirmed" in Setup). */
   not_confirmed: string[];
 }
@@ -282,14 +281,14 @@ export function schedulingSettings(agency: { settings: Record<string, unknown> }
     missed_alert_count: positive(saved.missed_alert_count), missed_alert_days: positive(saved.missed_alert_days), no_show_fee: positive(saved.no_show_fee), late_cancel_fee: positive(saved.late_cancel_fee),
     feedback_after_visit: saved.feedback_after_visit === true, check_in_details: saved.check_in_details !== false,
     week_start: saved.week_start === 1 || saved.week_start === 6 ? saved.week_start : 0, type_color_style: saved.type_color_style === 'outline' ? 'outline' : 'fill', offer_expires_hours: positive(saved.offer_expires_hours), feed_refresh_minutes: positive(saved.feed_refresh_minutes) ?? 30,
-    search_scope: saved.search_scope === 'team' || saved.search_scope === 'agency' ? saved.search_scope : 'own', contact_from: saved.contact_from ?? '09:00', contact_to: saved.contact_to ?? '19:00',
+    search_scope: saved.search_scope === 'team' || saved.search_scope === 'agency' ? saved.search_scope : 'own',
     participation_evidence_required: saved.participation_evidence_required === true,
     agency_statuses: Array.isArray(saved.agency_statuses) ? saved.agency_statuses : [], status_rules: saved.status_rules && typeof saved.status_rules === 'object' ? saved.status_rules : {},
     notify_member: { created: notify.created === true, changed: notify.changed === true, cancelled: notify.cancelled === true },
     member_reminders: Array.isArray(saved.member_reminders) ? saved.member_reminders : [{ minutes: 1440, channel: 'sms', audience: 'member' }],
     sync_minutes: positive(saved.sync_minutes) ?? 2,
     outside_detail: (() => { const o = (saved.outside_detail ?? {}) as Partial<SchedulingSettings['outside_detail']>; const agreement = typeof o.agreement === 'string' && o.agreement.trim() ? o.agreement.trim() : null; return { allowed: o.allowed === true && Boolean(agreement), agreement, by: o.by ?? null, at: o.at ?? null }; })(),
-    not_confirmed: ['late_cancel_hours', 'missing_note_days', 'contact_from', 'feed_refresh_minutes'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
+    not_confirmed: ['late_cancel_hours', 'missing_note_days', 'feed_refresh_minutes'].filter((k) => (saved as Record<string, unknown>)[k] === undefined || (saved as Record<string, unknown>)[k] === null),
   };
 }
 
