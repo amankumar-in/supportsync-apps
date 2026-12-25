@@ -7,7 +7,7 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatNumber, agencyDay, agencyToday, formatDate, formatMoney } from '../../lib/format';
+import { formatNumber, agencyDay, formatDate, formatMoney } from '../../lib/format';
 import { landing } from '../../lib/landing';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
@@ -28,7 +28,7 @@ import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type Cha
 import { ChargeRules } from './BillingRules';
 import { GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
-import { AgeTag, codeText, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { AgeTag, codeText, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport, phoneDue, phoneLine } from './shared';
 import { act } from '../cards/data';
 import { holdTodo } from './todo';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
@@ -125,16 +125,16 @@ function ChargeList() {
     { title: 'Payer', key: 'payer', className: 'ls-keep', render: (_, r) => label(r, 'payer_id', '') },
     ...(tab === 'held' ? [] : [{ title: 'Rendering provider', key: 'staff', render: (_: unknown, r: Charge) => label(r, 'rendering_user_id', '') }]),
   ];
-  // On a phone a row is the claims row: the name and the amount with how it stands under it; the day it is due and the number below the name.
+  // On a phone a row is the claims row: the name and the amount with how it stands under it; below the name the day it is due,
+  // what holds the charge, and its number. A charge that no longer has a deadline is told apart by the day of the service.
   const second = (r: Charge) => {
-    if (tab === 'held') { const all = blocking(r); return <span>{holdTodo(all[0]?.code, r.hold_reason, pick('hold_reason', r.hold_reason) ?? all[0]?.message ?? r.hold_detail ?? '')}</span>; }
-    if (!isOpen(r) || !r.filing_deadline) return <span>{formatDate(r.service_date)}</span>;
-    const n = dayjs(r.filing_deadline.slice(0, 10)).diff(dayjs(agencyToday()), 'day');
-    return <span className={n < 0 ? 'ss-due is-late' : undefined}>{n < 0 ? `${count(-n, 'day')} overdue` : n === 0 ? 'Due today' : n === 1 ? 'Due tomorrow' : `Due in ${count(n, 'day')}`}</span>;
+    const all = tab === 'held' ? blocking(r) : [];
+    const step = tab === 'held' ? holdTodo(all[0]?.code, r.hold_reason, pick('hold_reason', r.hold_reason) ?? all[0]?.message ?? r.hold_detail ?? '') : null;
+    return phoneLine(isOpen(r) ? r.filing_deadline && phoneDue(r.filing_deadline) : formatDate(r.service_date), step, r.number);
   };
   const phoneColumns: NonNullable<TableProps<Charge>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} /> },
-    { title: 'Due date', key: 'due', render: (_, r) => <span className="ls-next">{second(r)}<small>{r.number}</small></span> },
+    { title: 'Due date', key: 'due', render: (_, r) => second(r) },
     { title: 'Amount', key: 'amount', render: (_, r) => <span className="bl-stated"><Money value={r.charge} strong /><small>{state(r)}</small></span> },
   ];
   const nameOf = (o: { data?: RecordRow[] }) => (o.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const people = meta.people.filter((x) => x.status === 'active').map((x) => ({ value: x.id, label: x.name }));

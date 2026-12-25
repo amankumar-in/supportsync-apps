@@ -11,7 +11,7 @@ import { MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { Service } from './Service';
-import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, type ReasonRequest, useExportMenu } from './shared';
+import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, type ReasonRequest, useExportMenu, phoneLine, usePhone } from './shared';
 import type { LedgerEntry } from './types';
 import { WriteOffMany } from './WriteOff';
 import { askedPayer, PayerFilter } from './payerFilter';
@@ -35,7 +35,7 @@ const todo = (r: Balance) => (r.self_pay ? 'Bill the member' : r.line_status ===
 
 function Open({ canAsk, views }: { canAsk: boolean; views: ReactNode }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const [payer, setPayer] = useState<string>(); const [upTo, setUpTo] = useState<number | null>(null); const [age, setAge] = useState<number>(); const [owed, setOwed] = useState<string>(); const [chosen, setChosen] = useState<string[]>([]); const [asking, setAsking] = useState(false);
-  const { can } = useMeta(); const amounts = can('rate.view'); const files = useExportMenu(); const asked = { ...askedPayer(payer), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) };
+  const phone = usePhone(); const { can } = useMeta(); const amounts = can('rate.view'); const files = useExportMenu(); const asked = { ...askedPayer(payer), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) };
   const list = useQuery({ queryKey: ['billing', 'open-balances', payer, upTo, age, owed], queryFn: () => act<{ balances: Balance[]; total: number | null }>('list_open_balances', asked) });
   const rows = list.data?.balances ?? []; const picked = rows.filter((r) => chosen.includes(r.id)); const sum = picked.reduce((s, r) => s + r.balance, 0); const on = [payer, upTo, age, owed].filter(Boolean).length; const narrow = <T,>(set: (v: T) => void) => (v: T) => { set(v); setChosen([]); };
   const filters = [
@@ -53,7 +53,7 @@ function Open({ canAsk, views }: { canAsk: boolean; views: ReactNode }) {
         <DataTable<Balance> when={(r) => formatDate(r.service_date)} opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : `${paths.charges}?tab=all&charge=${r.id}`) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Owed by']} locale={{ emptyText: <Nothing title={on ? 'Nothing found' : 'No open balances'} /> }}
           rowSelection={canAsk ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (k) => amounts ? `${count(k, 'balance')}, ${money(list.data?.total ?? 0)}` : count(k, 'balance') }} columns={[
             { title: 'Member', key: 'm', render: (_, r) => <Named name={r.member_name} number={r.number} />, sorter: (a, b) => a.member_name.localeCompare(b.member_name) },
-            { title: 'What to do', key: 'w', className: 'ls-wide', render: (_, r) => <Cut>{todo(r)}</Cut> },
+            { title: 'What to do', key: 'w', className: 'ls-wide', render: (_, r) => (phone ? phoneLine(todo(r) === 'Waiting for the payer' ? null : todo(r), r.claim_number ?? r.number) : <Cut>{todo(r)}</Cut>) },
             { title: 'Owed by', key: 'p', render: (_, r) => (r.self_pay ? 'Member' : r.payer_name ?? '') }, { title: 'Claim', key: 'c', render: (_, r) => r.claim_number ?? '' }, { title: 'Service', key: 'n', render: (_, r) => r.service_code && <Service row={r} short inline /> },
             { title: 'Service date', key: 'd', render: (_, r) => <span className="ss-keep">{formatDate(r.service_date)}</span>, sorter: (a, b) => a.service_date.localeCompare(b.service_date) }, { title: 'Age', key: 'a', render: (_, r) => <span className="ss-keep">{count(r.age_days, 'day')}</span>, sorter: (a, b) => a.age_days - b.age_days },
             ...(amounts ? [{ title: 'Balance', key: 'b', align: 'right' as const, render: (_: unknown, r: Balance) => <Money value={r.balance} strong />, sorter: (a: Balance, b: Balance) => a.balance - b.balance }] : []),

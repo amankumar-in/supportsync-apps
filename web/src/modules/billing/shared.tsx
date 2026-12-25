@@ -2,7 +2,7 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Popover, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useId, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, download } from '../../lib/api';
 import { agencyToday, dueWords, formatMoney, agencyDay, formatNumber } from '../../lib/format';
@@ -77,6 +77,11 @@ export function deadlineInfo(date: string | null | undefined, warnDays = 30): { 
   if (days === 0) return { text: 'Due today', tone: 'warn', days };
   return { text: `${count(days, 'day')} left`, tone: days <= warnDays ? 'warn' : 'ok', days };
 }
+/** The second line of a billing row on a phone: the day, a step where it says more than the tab does, the number. */
+export const phoneLine = (...parts: ReactNode[]) => <span className="ls-next"><span>{parts.filter(Boolean).map((p, i) => <Fragment key={i}>{i > 0 && ' · '}{p}</Fragment>)}</span></span>;
+/** A deadline in that line: "Due Jan 4", and in red "Late, due Dec 22". */
+export const phoneDue = (date: string) => { const { words, look } = dueWords(date.slice(0, 10), agencyToday()); return look === 'is-late' ? <span className="ss-due is-late">{words}</span> : `Due ${words === 'Today' || words === 'Tomorrow' ? words.toLowerCase() : words}`; };
+
 /** A due day in the words every list uses (dueWords): late in red, today and the days close before it in amber. */
 export function DeadlineTag({ date, warnDays, showDate = true }: { date: string | null | undefined; warnDays?: number; showDate?: boolean }) {
   const info = deadlineInfo(date, warnDays);

@@ -23,7 +23,7 @@ import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
-import { count, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, useListExport } from './shared';
+import { count, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, useListExport, phoneDue, phoneLine } from './shared';
 import { BarSteps } from './BarSteps';
 import { findingTodo } from './todo';
 import type { Claim } from './types';
@@ -125,13 +125,16 @@ function ClaimList() {
   // Since when the payer has had it: only for a claim that is with the payer and not yet answered.
   const waited = (r: Claim) => (r.submitted_at && (WITH_PAYER as readonly string[]).includes(r.status) ? count(Math.max(0, dayjs(agencyToday()).diff(zoned(r.submitted_at).format('YYYY-MM-DD'), 'day')), 'day') : null);
   // On a phone (Airwallex's bill list): the member at the left, the amount at the right with its state under it, and under the name
-  // the payer, with the deadline once it presses, and beside it how long the payer has had it, or the claim's own number.
+  // the day it is due, a step only where it says more than the tab does, and the claim's number.
   const tag = (r: Claim) => (checksFirst && first(r) ? <ScrubTag claim={r} /> : <PickTag list="claim_status" value={r.status} />);
   const manyPayers = new Set(rows.map((r) => r.payer_id)).size > 1;
   const phoneColumns: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} /> },
-    // Under the name: what to do next, then the claim's number; a day that presses, or how long the payer has had it, takes the number's place.
-    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => { const d = due(r); const day = !d ? waited(r) : !d.late ? d.words : WITH_PAYER.includes(r.status) ? 'Answer late' : dueWords(r.filing_deadline, agencyToday()).words; return <span className="ls-next"><span>{[todo(r), manyPayers && label(r, 'payer_id', ''), !day && r.number].filter(Boolean).join(' · ') || r.number}</span>{day && <small className={d?.late ? 'ss-due is-late' : undefined}>{day}</small>}</span>; } },
+    { title: 'Due date', ...sorted(sent && tab !== 'rejected' ? 'submitted_at' : 'filing_deadline'), render: (_, r) => {
+      const d = due(r); const unsent = ['draft', 'approved', 'rejected'].includes(r.status);
+      const day = unsent ? r.filing_deadline && phoneDue(r.filing_deadline) : d && <span className="ss-due is-late">{d.words}</span>;
+      return phoneLine(day, TAB_STEPS[tab]?.includes(todo(r)) ? null : todo(r), r.number, manyPayers && label(r, 'payer_id', ''));
+    } },
     { title: 'Amount', ...sorted(tab === 'balance' ? 'balance' : 'total_charge'), render: (_, r) => <span className="bl-stated"><Money value={shownAmount(r)} strong /><small>{tag(r)}</small></span> },
   ];
   const others: NonNullable<TableProps<Claim>['columns']> = [
@@ -239,6 +242,8 @@ function ClaimList() {
     </Page>
   );
 }
+/** The step that a tab already says by its name: a row does not repeat it. */
+const TAB_STEPS: Partial<Record<Tab, string[]>> = { draft: ['Review and approve'], approved: ['Send to the payer'], submitted: ['Waiting for the payer', 'No answer yet'], no_response: ['Waiting for the payer', 'No answer yet'], rejected: ['Correct and send again'], balance: ['Follow up with the payer'] };
 /** On a phone the rows do not repeat what is next for all of them: it stands once, beside the count. */
 const NEXT: Partial<Record<Tab, string>> = { draft: 'to review', approved: 'to send', submitted: 'waiting for the payer', no_response: 'without an answer', rejected: 'to correct', balance: 'to follow up' };
 const ORDER = ['errors', 'warnings', 'clean', 'sent'];
