@@ -151,7 +151,7 @@ export const ssoPlugin = () => ({
       if (await abroad(user.id, from)) return failed('outside_us', 'Your agency allows sign-in only from the United States.');
       if (q.purpose !== 'sign_in') {
         const here = await getSessionFromCtx(ctx).catch(() => null);
-        if (!here || here.session.id !== q.session_id || user.id !== q.user_id) return failed('other_person', 'That is another account. Sign in as the person whose screen this is.');
+        if (!here || here.session.id !== q.session_id || user.id !== q.user_id) return failed('other_person', 'That is another account. Sign in as the person who is signed in here.');
         if (!who.fresh) return failed('not_fresh', `${p.name} did not ask you to sign in again, so this does not prove that it is you. Use your passkey or password.`);
         const { unlockSession } = await import('./sessions.js'); const { provedNow } = await import('../modules/security/signing.js'); if (q.purpose === 'unlock') await unlockSession(here.session.id); else await provedNow(user.id, here.session.id);
         await inAgency(p.agency_id, () => audit({ agencyId: p.agency_id, userId: user!.id, userName: user!.name, action: 'identity_check', object: 'security', recordId: user!.id, outcome: 'allowed', summary: `Identity confirmed with ${p.name}`, ip: from.ip, userAgent: from.userAgent }));

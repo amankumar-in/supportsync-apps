@@ -96,6 +96,15 @@ services:
         sync: false
       - key: STEDI_API_KEY
         sync: false
+      # The videos of the learning site (supportsync.co/learning), in a private Cloudflare R2 bucket.
+      - key: LEARNING_R2_ACCOUNT_ID
+        sync: false
+      - key: LEARNING_R2_BUCKET
+        sync: false
+      - key: LEARNING_R2_ACCESS_KEY_ID
+        sync: false
+      - key: LEARNING_R2_SECRET_ACCESS_KEY
+        sync: false
 
   # The pages, served by nginx with the settings of web/server/site.conf.
   - type: web
@@ -153,6 +162,8 @@ services:
       - key: DEMO_TIMES
         sync: false
       - key: APP_API
+        sync: false
+      - key: LEARNING_API
         sync: false
       - key: MAIL_TO
         sync: false

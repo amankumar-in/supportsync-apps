@@ -19,7 +19,7 @@ import { ChecksInput, checksOf, checksShown, LayoutInput, layoutOf, layoutShown,
 import '../../styles/required.css';
 
 export interface State { text: string; tone: 'warn' | 'info' | 'plain' | 'done' }
-interface Line { key: string; name: string; goes_to: string; period: string; due: string; sent_on: string | null; confirmed: boolean; own_date: boolean; status: State; owner: string | null; path: string }
+interface Line { key: string; name: string; goes_to: string; period: string; due: string; due_from?: string | null; sent_on: string | null; confirmed: boolean; own_date: boolean; status: State; owner: string | null; path: string }
 interface Due { kind: string; days?: number | null; date?: string | null; from?: string | null; to?: string | null }
 export interface Rule { id: string; name: string; goes_to: string; payer_id: string | null; figures: string | null; every: string; due: Due; confirmed: boolean; source: string | null; edition?: string | null; sections: Array<{ key: string; label: string; ai?: 'figures' | 'words' | null }>; owner_id: string | null; owner?: string | null; starts_on: string; active: boolean; checks: Check[]; layout: Layout | null }
 interface Listed { id: string | null; name: string; goes_to: string; every: string; confirmed: boolean; source: string | null; owner: string | null; active: boolean; path: string | null; edit?: Rule }
@@ -52,7 +52,7 @@ export function RequiredReportsPage() {
       ) : (
         <DataTable<Line> rowKey="key" dataSource={sent ? d.sent : d.due} opens={{ to: (r) => r.path }} pagination={{ pageSize: 25, hideOnSinglePage: true, showSizeChanger: false }} cards={sent ? ['Period', 'Sent', 'Status'] : ['Period', 'Due', 'Status']} locale={{ emptyText: sent ? 'No sent reports' : 'No reports due' }} columns={[
           { title: 'Report', dataIndex: 'name', render: (v: string, r) => <Link to={r.path} className="ss-row-link"><b>{v}</b></Link> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Period', dataIndex: 'period', width: 190 },
-          { title: 'Due', dataIndex: 'due', width: 230, render: (v: string, r) => <div className="rq-due">{formatDate(v)}{' '}{!sent && v < d.today && <Status tone="bad">Overdue</Status>}{' '}{!sent && !r.confirmed && <Status tone="none">Date not confirmed</Status>}</div> },
+          { title: 'Due', dataIndex: 'due', width: 230, render: (v: string, r) => <div className="rq-due">{r.due_from && r.due_from !== v ? `${formatDate(r.due_from)} to ${formatDate(v)}` : formatDate(v)}{' '}{!sent && v < d.today && <Status tone="bad">Overdue</Status>}{' '}{!sent && !r.confirmed && <Status tone="none">Date not confirmed</Status>}</div> },
           ...(sent ? [{ title: 'Sent', dataIndex: 'sent_on', width: 200, render: (v: string | null, r: Line) => <div className="rq-due">{v ? formatDate(v) : ''}{' '}{v && v > r.due && <Status tone="warn">Late</Status>}</div> }] : []),
           { title: 'Status', key: 'st', width: 190, render: (_, r) => <StateTag s={r.status} /> }, { title: 'Owner', dataIndex: 'owner', width: 170, render: (v: string | null) => <Owner name={v} /> },
         ]} />

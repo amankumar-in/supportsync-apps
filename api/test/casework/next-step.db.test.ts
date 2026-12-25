@@ -70,7 +70,7 @@ describe.skipIf(!url)('the next step of a case', () => {
 
   it('puts a task whose day has passed first, also for the assistant, and leaves one that is not due yet', async () => {
     await fresh('closing'); const task = await engine.createRecord(ctx, 'task', { subject: 'ZZTEST Call the clinic', member_id: member.id, status: 'open', due_date: '2099-01-01', assignee_id: ctx.user.id }, SYS); expect((await lead()).lead).toMatchObject({ key: 'closing' });
-    await db.query(`update o_task set due_date = '2020-01-02' where id = $1`, [task.id]); expect((await lead()).lead).toMatchObject({ key: 'late_task', title: 'ZZTEST Call the clinic', detail: 'Due 2020-01-02, ZZTEST Ada Admin.', link: `/tasks?task=${task.id}` });
+    await db.query(`update o_task set due_date = '2020-01-02' where id = $1`, [task.id]); expect((await lead()).lead).toMatchObject({ key: 'late_task', title: 'ZZTEST Call the clinic', detail: 'Due Jan 2, 2020, ZZTEST Ada Admin.', link: `/tasks?task=${task.id}` });
   });
   it('finishes a closing, and says nothing about a closed case', async () => {
     await fresh('closing'); expect((await lead()).lead).toMatchObject({ key: 'closing', link: `/closing/${episode.id}` });

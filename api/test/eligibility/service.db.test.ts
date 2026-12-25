@@ -177,6 +177,13 @@ describe.skipIf(!url)('eligibility checks with a database', () => {
     expect(await engine.getRecord(ctx, 'eligibility_check', wrong.id, { system: true })).toMatchObject({ status: 'active', evidence_note: 'ZZTEST wrong person looked up', active: null, replaced_by_id: right.id }); await expect(fix({ correctionReason: 'Again' })).rejects.toThrow('already corrected');
   });
 
+  it('takes back what a check entered by mistake started: the coverage change and its tasks', async () => {
+    const m = await member('05', { payerId: manualPayer.id }); await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'active', evidenceNote: 'ZZTEST first look' });
+    const open = async () => (await (await import('../../src/db/client.js')).query<{ status: string; tasks: number }>(`select c.status, (select count(*)::int from o_task t where t.agency_id = c.agency_id and t.source_key like 'coverage_change:' || c.id || ':%' and t.status not in ('done', 'cancelled')) as tasks from o_coverage_change c where c.agency_id = $1 and c.member_id = $2`, [ctx.agency.id, m.member.id]));
+    const wrong = (await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'inactive', evidenceNote: 'ZZTEST wrong person looked up' })).check; const before = await open(); expect(before).toMatchObject([{ status: 'open' }]); expect(before[0]!.tasks).toBeGreaterThan(0);
+    await service.recordManualCheck(ctx, { memberId: m.member.id, result: 'active', evidenceNote: 'ZZTEST right person', correctsId: wrong.id, correctionReason: 'Wrong person' }); expect(await open()).toEqual([{ status: 'resolved', tasks: 0 }]);
+  });
+
   it('stops using a coverage and takes it back, confirms it only with proof, names who typed a value, and keeps one that was used', async () => {
     const act = async (name: string, input: unknown) => (await (await import('../../src/platform/actions.js')).runAction(ctx, name, input)) as any; await import('../../src/modules/eligibility/coverage.js'); await import('../../src/modules/eligibility/questions.js'); const m = await member('05'); const id = m.coverage.id;
     await act('deactivate_coverage', { coverage_id: id, reason: 'ZZTEST entered twice' }); expect((await coverageNow(id)).status).toBe('inactive'); await expect(act('deactivate_coverage', { coverage_id: id, reason: 'again' })).rejects.toThrow('already inactive'); await act('reactivate_coverage', { coverage_id: id });

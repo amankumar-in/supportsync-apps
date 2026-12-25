@@ -17,12 +17,12 @@ export async function twoStepRule(): Promise<TwoStepRule> {
 
 /** What this sign-in still lacks, or null: a passkey, or the password with the authenticator app. The same rule as for staff of a real agency, and stricter in one point:
  *  an Operator who has a passkey uses the console only on a sign-in made with it, because a password and a code can be phished (CONS-002). Another Operator removes the passkeys of a lost device. */
-export async function secondStepLacks(userId: string, sessionId: string | undefined): Promise<string | null> {
+export async function secondStepLacks(userId: string, sessionId: string | undefined, /** As it will be once the console holds a real agency. */ forRealAgency = false): Promise<string | null> {
   const fact = sessionId ? await factOf(sessionId) : { method: null, device_id: null, key_bound: null };
   // An agency's identity provider never opens the console.
   if (onlyFor(fact)) return 'Sign in with your passkey to use the console.';
   if (!usedPasskey(fact) && (await waysOf(userId)).passkeys) return 'Sign in with your passkey to use the console.';
-  if (!(await twoStepRule()).needed) return null;
+  if (!forRealAgency && !(await twoStepRule()).needed) return null;
   const [u] = await query<{ on: boolean | null }>(`select two_factor_enabled as on from "user" where id = $1`, [userId]);
   const lacks = await signInLacks({ ...DEFAULT_POLICY, requireTwoStep: 'everyone', passwordSignIn: true }, false, userId, fact, u?.on === true);
   return !lacks ? null : lacks.code === 'passkey_needed' ? 'Sign in with your passkey to use the console.'

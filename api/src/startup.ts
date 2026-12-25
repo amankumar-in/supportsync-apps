@@ -46,6 +46,14 @@ import { adoptOpenInvitations } from './modules/workforce/access.js';
 import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
 import { adoptTimeOff } from './modules/workforce/time-off.js';
 import { tagsCatchUp } from './modules/security/sensitive-records.js';
+import { endAskedTasks } from './modules/casework/authorization.js';
+import { nameWorkflowTasks } from './modules/workflow/task-names.js';
+import { joinComments } from './modules/documents/comments.js';
+import { joinSameWork } from './modules/tasks/same-work.js';
+import { joinOwnFunds } from './modules/time/funding.js';
+import { countBroadcasts } from './modules/messaging/broadcast.js';
+import { sortBlockers } from './modules/billing/lines.js';
+import { settleEverywhere } from './platform/facts.js';
 import { repairSignatureNames } from './platform/signatures.js';
 
 export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
@@ -58,6 +66,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
+  { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
@@ -118,6 +127,16 @@ export const START_STEPS: StartStep[] = [
   { key: 'referral_acceptance', failed: 'Older outgoing referrals could not be given their acceptance date', run: fillAcceptanceDates },
   { key: 'partner_agreements', failed: 'Agreements of organizations could not be made records', run: adoptAgreements },
   { key: 'need_categories', failed: 'Starter need categories could not be made', run: () => ensureNeeds() },
+  // Copies of facts on other records (platform/facts.ts), after every step that moves such a record. What a person entered by hand is kept first, agency by agency; where that fails, nothing of the agency is touched.
+  { key: 'kept_facts', failed: 'Facts kept on cases and authorizations could not be worked out again', run: settleEverywhere },
+  { key: 'asked_requests', failed: 'Tasks for authorization requests that were already decided could not be closed', run: endAskedTasks },
+  { key: 'own_funds', failed: 'The agency’s own funds, listed twice, could not be joined', run: joinOwnFunds },
+  { key: 'broadcast_counts', failed: 'Older broadcasts could not be counted again', run: countBroadcasts },
+  // Before the same work is joined, because a workflow may close or open tasks here.
+  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: nameWorkflowTasks },
+  { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork },
+  // After the facts, because a check reads them.
+  { key: 'blockers', failed: 'Held charges could not be sorted by what holds them', run: sortBlockers },
   // The diagnosis codes that ship with the product, once per edition.
   { key: 'diagnosis_codes', failed: 'Diagnosis codes could not be loaded', run: ensureCodes, later: true },
 ];

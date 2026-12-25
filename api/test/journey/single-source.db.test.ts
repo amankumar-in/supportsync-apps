@@ -1,6 +1,6 @@
 // One place for each fact, one name for each thing. Read from the server's and the app's own code: it needs no records, so it runs in seconds after every join.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { OPEN_DOUBLES, OPEN_WRITERS, OWNED } from './owners.js';
+import { COPY_REPAIRS, OPEN_DOUBLES, OPEN_WRITERS, OWNED } from './owners.js';
 import { readPages, readServer, sqlWrites, type Write } from './source.js';
 
 const url = process.env.TEST_DATABASE_URL;
@@ -26,6 +26,27 @@ describe.skipIf(!url)('one source', () => {
     expect(OWNED.flatMap((o) => o.columns).filter((c) => c.startsWith('o_') && !columns.has(c))).toEqual([]);
   });
 
+  it('says in one place when a task is late and what holds a charge (tasks/standing.ts, billing/blockers.ts)', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs'); const files = (readdirSync(new URL('../../src', import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')); const wrong: string[] = [];
+    for (const f of files) for (const [sql] of readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8').matchAll(/`[^`]*`/g)) {
+      // A period (from, to) is no question about late tasks, and a step of a workflow is no task.
+      if (f !== 'modules/tasks/standing.ts' && /\bo_task\b/.test(sql) && /(^|[^\w.])due_date <=? |\bt\.due_date <=? /.test(sql) && !/due_date (>=|between) /.test(sql)) wrong.push(`${f}: late tasks`);
+      if (/insert into billing_fix/.test(sql) && f !== 'modules/billing/lines.ts') wrong.push(`${f}: fixes`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('counts the staff of an agency and asks whether its messages leave in one place (setup/agency-facts.ts, messaging/channel.ts)', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs'); const files = (readdirSync(new URL('../../src', import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')); const wrong: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8');
+      if (!['modules/setup/agency-facts.ts'].includes(f) && /select count\(\*\)(::int)?( as \w+)? from membership( m)? where (m\.)?agency_id = [\w.$]+ and (m\.)?status (= '(active|invited)'|in \('active', 'invited'\))[)`]/.test(text)) wrong.push(`${f}: staff count`);
+      // connections.ts watches the provider's connection itself.
+      if (!['modules/messaging/adapters.ts', 'modules/messaging/channel.ts', 'modules/messaging/connections.ts'].includes(f) && /\bchannelStatus\(/.test(text)) wrong.push(`${f}: channelStatus, ask channelOf`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('lets one area write each owned fact', () => {
     const others = new Set<string>();
     for (const o of OWNED) for (const column of o.columns) {
@@ -35,6 +56,12 @@ describe.skipIf(!url)('one source', () => {
     const known = OPEN_WRITERS.map((o) => `${o.column} is written by ${o.file}, but belongs to ${OWNED.find((x) => x.columns.includes(o.column))?.owner} (${OWNED.find((x) => x.columns.includes(o.column))?.fact})`);
     expect([...others].filter((x) => !known.includes(x)), 'a new second writer: use the owner’s function').toEqual([]);
     expect(known.filter((x) => !others.has(x)), 'repaired: take the line out of OPEN_WRITERS').toEqual([]);
+  });
+
+  it('lets nobody write a copy that follows its source', async () => {
+    const { allCopies } = await import('../../src/platform/facts.js'); const copies = allCopies().filter((c) => !c.rule); expect(copies.length).toBeGreaterThan(5); const others: string[] = [];
+    for (const c of copies) for (const key of [...Object.keys(c.sets ?? {}), ...(c.workSets ?? []), ...Object.values(c.byHand ?? {})]) for (const w of writes) if (w.table === `o_${c.object}` && w.keys.includes(key) && !(COPY_REPAIRS[w.file] ?? []).includes(key)) others.push(`${w.table}.${key} is written by ${w.file}:${w.line}, but follows other records (${c.key})`);
+    expect(others, 'change the record it follows, or its description with defineCopy').toEqual([]);
   });
 
   it('makes each table in one file', () => {

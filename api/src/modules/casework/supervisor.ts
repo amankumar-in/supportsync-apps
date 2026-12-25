@@ -2,12 +2,14 @@
 // records that the supervisor may open, and opens the list of them. Referrals by age and without a status update, cases, plan forms, billing, what waits for approval, deadlines by source,
 // workload by staff member and the return file. Limited to the supervisor's team or to one program when they choose so (TASK-239).
 // What counts as a contact and as an authorization that is ending is defined in standing.ts, for this page, supervision, My work and the reports.
+import { lateTaskSql } from '../tasks/standing.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleIds } from '../../platform/engine.js';
 import { caseCounts, NO_CASES, OPEN_CASE } from '../workforce/caseloads.js';
+import { rowsToFixSql } from '../exchange/keys.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 import { ECM_TYPES } from './program-rules.js';
 import { authEndingSql, caseOfAuthSql, contactsSql, noContactSql } from './standing.js';
@@ -76,7 +78,7 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
       `select w.root_cause as cause, count(*)::int as n from o_work_item w where w.agency_id = $1 and w.deleted_at is null and w.type = 'rejection' and coalesce(w.status, 'open') not in ('resolved', 'written_off') and (${whole} or exists (select 1 from o_service_line l where l.agency_id = $1 and l.claim_id = w.claim_id and l.deleted_at is null and ${byCase('l')})) group by 1 order by 2 desc, 1`),
     ask<{ user_id: string; caseload: number; high_acuity: number; enrolled: number; contacts: number; overdue_tasks: number; no_contact: number; clocks_at_risk: number; holds: number }>(
       `select m.user_id, coalesce(c.caseload, 0) as caseload, coalesce(c.enrolled, 0) as enrolled, coalesce(c.contacts, 0) as contacts, coalesce(c.no_contact, 0) as no_contact, coalesce(c.high_acuity, 0) as high_acuity,
-              (select count(*)::int from o_task t where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = m.user_id and t.status in ('open','in_progress','waiting') and t.due_date < $4::date) as overdue_tasks,
+              (select count(*)::int from o_task t where t.agency_id = $1 and t.assignee_id = m.user_id and ${lateTaskSql('t', '$4::date')}) as overdue_tasks,
               -- Of the cases they lead: deadlines that are due soon or past, and holds on forms and on services to bill.
               (select count(*)::int from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode' join o_episode ce on ce.id::text = i.subject_id::text
                 where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date <= $4::date + coalesce((s.deadline->>'warnDays')::int, 3) and ${mine('ce')} and ce.care_manager_id = m.user_id) as clocks_at_risk,
@@ -99,9 +101,9 @@ export async function supervisorDashboard(ctx: Ctx, scope: 'team' | 'all', progr
                 where s.agency_id = $1 and s.due_date is not null and s.due_date <= $6::date and (s.status in ('available','in_progress','blocked') or s.due_date >= $5::date)
                   and (${whole} or exists (select 1 from o_episode ce where i.subject_object = 'episode' and ce.id::text = i.subject_id::text and ${mine('ce')}))) s
         group by 1, 2) x where due + overdue + met + missed > 0 order by confirmed desc, label`, monthStart, addDays(today, DUE_DAYS)),
-    query<{ status: string; number: string; error_count: number | null; warning_count: number | null; period_start: string | null }>(
-      `select id, status, number, error_count, warning_count, to_char(period_start, 'YYYY-MM-DD') as period_start from o_exchange_file
-        where agency_id = $1 and deleted_at is null and kind = 'ECM_RTF' and direction = 'outbound' order by created_at desc limit 1`, [A]),
+    query<{ status: string; number: string; rows_to_fix: number; period_start: string | null }>(
+      `select f.id, f.status, f.number, ${rowsToFixSql('f')} as rows_to_fix, to_char(f.period_start, 'YYYY-MM-DD') as period_start from o_exchange_file f
+        where f.agency_id = $1 and f.deleted_at is null and f.kind = 'ECM_RTF' and f.direction = 'outbound' order by f.created_at desc limit 1`, [A]),
     query<{ id: string; name: string }>(`select id, name from o_program where agency_id = $1 and deleted_at is null and exists (select 1 from o_episode e where e.agency_id = $1 and e.program_id = o_program.id and ${OPEN_CASE}) order by name`, [A]),
     caseCounts(A),
   ]);

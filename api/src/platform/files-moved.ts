@@ -1,6 +1,7 @@
 // Until 2026-12-25 some files stood in the database itself: logos, signatures, recordings, claim files, blank forms and so on. At the first start of this version each one goes into the file store
 // (db/files.ts). A file leaves its row only after its copy in the store was read back and is the same, byte for byte; what cannot be read or written stays where it is, the step fails and says so,
 // and the next start goes on from there. The way back (`moveFilesBack`) puts everything into the database again, for a version from before this one (docs/setup/encryption-keys.md).
+import { count } from '../lib/words.js';
 import type pg from 'pg';
 import { rm } from 'node:fs/promises';
 import { fileIn, filesOut, hasFile, keptRoot, REFERENCE_SQL, textFile, withFiles } from '../db/files.js';
@@ -107,7 +108,7 @@ export async function moveFilesOut(): Promise<number> {
     if (agencies.length) await attempt('sealed values', () => changeAllSealed(db, outOfSealed, (table, _agency, error) => { console.error('Files could not be moved out of the database', { from: table }); failed.push(error); }));
     if (!failed.length) for (const a of agencies) await db.query(`insert into startup_step (key, agency_id) values ('files_moved', $1) on conflict do nothing`, [a.id]);
   } finally { await db.query(`select pg_advisory_unlock_all()`).catch(() => undefined); db.release(); }
-  if (failed.length) throw new AggregateError(failed, `${failed.length} places still hold files in the database: ${failed.map((e) => (e instanceof Error ? e.message : 'unknown')).join('; ').slice(0, 800)}`);
+  if (failed.length) throw new AggregateError(failed, `${count(failed.length, 'place')} with files still in the database: ${failed.map((e) => (e instanceof Error ? e.message : 'unknown')).join('; ').slice(0, 800)}`);
   return n;
 }
 

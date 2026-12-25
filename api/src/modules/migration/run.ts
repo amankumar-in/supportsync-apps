@@ -7,10 +7,11 @@ import { getObject } from '../../platform/registry.js';
 import { matchKey } from '../../db/tags.js';
 import { atOnce, outside, query, rehearse, rehearseStep, rehearsing } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
+import { settleAgency } from '../../platform/facts.js';
 import { dayOfValue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, logFailure, notFound } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, deleteRecord, resolveObject, updateRecord } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
@@ -327,6 +328,7 @@ async function close(w: W): Promise<void> {
   const [s] = await query<Run>(`update mig_run set status = 'done', counts = $2, missing = $3, finished_at = $4, lease_until = null where id = $1 and status = 'running' returning *`, [w.run.id, JSON.stringify(counts), JSON.stringify(missing), now()]); if (!s) return;
   // A balance that arrives after the change of system goes into the ledger too.
   if (w.run.mode !== 'dry' && w.p.cut_over_at) await atOnce(() => postOpenings(w.ctx, w.p.id, w.p.source_system));
+  if (w.run.mode !== 'dry') await settleAgency(w.ctx).catch(logFailure('Working out the kept facts after a migration run'));
   // An item that this run no longer met has solved itself, for example with a better export.
   await query(`update mig_item set state = 'released', decided_at = $3 where project_id = $1 and state = 'open' and last_run is distinct from $2 and ($4::uuid is null)`, [w.p.id, w.run.id, now(), w.run.wave_id]);
   if (w.run.mode !== 'dry' && counts.legacy_record?.created) { await query(`update agency set settings = jsonb_set(settings, '{prior_system}', '{"on": true}'), updated_at = $2 where id = $1`, [w.p.agency_id, now()]); }
@@ -378,6 +380,7 @@ async function undo(run: Run): Promise<void> {
     } catch (e) { kept.push({ object: r.object, record_id: r.record_id, added: r.state === 'created', why: e instanceof HttpError ? e.message : 'It couldn’t be reversed.' }); }
     if ((removed + restored) % 50 === 0) await query(`update mig_run set lease_until = $2 where id = $1`, [run.id, new Date(now().getTime() + LEASE_MS)]);
   }
+  await settleAgency(ctx).catch(logFailure('Working out the kept facts after a migration was taken back'));
   await query(`update mig_run set status = 'rolled_back', rollback_result = $2, lease_until = null where id = $1`, [run.id, JSON.stringify({ removed, restored, kept })]);
 }
 

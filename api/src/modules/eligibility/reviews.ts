@@ -1,6 +1,7 @@
 // Coverage changes: one open item per member and payer, worked by a person. Precedents: athenahealth and Availity coverage
 // discovery (differences side by side, accepted one at a time) and the research rules for a change of plan: the payer on the case is
 // never switched by the product, nothing is authorized, and charges after the change wait.
+import { usDays } from '../../lib/words.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { supervisorFor } from '../workforce/supervisor.js';
@@ -15,7 +16,9 @@ import { badRequest, HttpError, ifMissing } from '../../lib/errors.js';
 import { area, bool, date, num, pick, ref, text } from '../../objects/helpers.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, onRecordEvent, updateRecord, visibleIds } from '../../platform/engine.js';
+import { settle } from '../../platform/facts.js';
 import type { RecordRow } from '../../platform/types.js';
+import { VERIFIED } from './latest.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
 import { listSteps, takeStep, type Ask, type Step } from '../compliance/flow.js';
 import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
@@ -101,6 +104,18 @@ export async function doubtOn(ctx: Ctx, memberId: string, payerId: string, on: s
   return r ?? null;
 }
 
+/**
+ * A check entered by mistake was corrected: what it alone started is taken back, with its tasks, its marks on authorizations and the hold on charges. A change that was open before that check, or that rests
+ * on a later one, stays for a person. What the right check says is looked at afterwards, as for every answer.
+ */
+export async function takeBack(ctx: Ctx, wrong: RecordRow, reason: string): Promise<void> {
+  await settle(ctx, VERIFIED, (await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null`, [ctx.agency.id, wrong.member_id, wrong.payer_id])).map((c) => c.id));
+  for (const r of await query<{ id: string; kinds: string[]; since: string }>(`select id, kinds, to_char(coalesce(ended_on, service_date, found_on), 'YYYY-MM-DD') as since from o_coverage_change where agency_id = $1 and eligibility_check_id = $2 and deleted_at is null and status = 'open' and created_at >= $3`, [ctx.agency.id, wrong.id, wrong.created_at])) {
+    await sysUpdate(ctx, CHANGE, r.id, { status: 'resolved', outcome: 'no_change', outcome_note: `The check it came from was corrected: ${reason}`, resolved_on: agencyToday(ctx), resolved_by: ctx.user.id.startsWith('system') ? null : ctx.user.id }, 'The check was corrected'); await closeTasks(ctx, r.id);
+    await markAuthorizations(ctx, String(wrong.member_id), String(wrong.payer_id), null); await recheckCharges(ctx, String(wrong.member_id), String(wrong.payer_id), r.since, r.kinds);
+  }
+}
+
 /** An active answer settles an item that only waited for a check. */
 export async function settleUnverified(ctx: Ctx, memberId: string, payerId: string, said: string): Promise<void> {
   for (const r of await query<{ id: string; kinds: string[] }>(`select id, kinds from o_coverage_change where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and status = 'open'`, [ctx.agency.id, memberId, payerId])) {
@@ -172,11 +187,11 @@ export const changeSteps: Step<S>[] = [
       await createTask(ctx, { subject: `Ask ${String(payer.short_name ?? payer.name)} for the ECM authorization`, assignee_id: (r.owner_user_id as string | null) ?? ctx.user.id, member_id: String(r.member_id), episode_id: episode?.id ?? null, due_date: agencyToday(ctx), priority: 'high', type: 'follow_up', source: 'eligibility', source_key: `coverage_change:${r.id}:authorization`,
         description: `${recent?.on ? `The member received ECM on ${recent.on}. ` : ''}State guidance: a new plan must automatically authorize ECM for a member who received ECM in the last 90 days with the previous plan, under the conditions in the ECM Policy Guide. Record the plan’s own authorization when it arrives.` });
       const { recaptureForPlan } = await import('../billing/lines.js'); await recaptureForPlan(ctx, String(r.member_id), String(r.payer_id), payer.id, made.id, from);
-      return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? `Moved to ${String(payer.name)} from ${from}`, { new_coverage_id: made.id });
+      return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? usDays(`Moved to ${String(payer.name)} from ${from}`), { new_coverage_id: made.id });
     } },
   { key: 'end', label: 'End this coverage', primary: (r) => kindsOf(r).some((k) => ['lost_coverage', 'coverage_end_date', 'plan_file_ended', 'not_active'].includes(k)), danger: true, open: (r, ctx) => isOpen(r) && confirms(ctx) && Boolean(r.coverage_id), warning: 'Unbilled charges after this date are held. Sent claims are not changed.',
     asks: (r) => [{ ...date('on', 'End date', { required: true }), initial: day(r.ended_on) }, { ...area('note', 'Note'), rows: 3 }],
-    run: async (ctx, r, v) => { await endCoverage(ctx, r, String(v.on)); return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? `Coverage ended ${String(v.on)}`); } },
+    run: async (ctx, r, v) => { await endCoverage(ctx, r, String(v.on)); return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? usDays(`Coverage ended ${String(v.on)}`)); } },
   { key: 'other', label: 'Add the other coverage', primary: (r) => kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started'].includes(k)), open: (r, ctx) => isOpen(r) && edits(ctx) && ctx.can('coverage.create') && kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started', 'medicare_advantage', 'dsnp'].includes(k)),
     asks: (r) => [ref('payer_id', 'Payer', 'payer', { required: true, help: r.new_plan_name ? `The payer names ${String(r.new_plan_name)}.` : undefined }), text('member_number', 'Member ID', { required: true, maxLength: 80 }), date('from', 'Effective date'), { ...num('rank', 'Payer order', { required: true, min: 1 }), initial: 1 }, { ...area('note', 'Note'), rows: 3 }],
     run: async (ctx, r, v) => {

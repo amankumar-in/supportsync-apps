@@ -300,6 +300,7 @@ defineObject({
       await requirePermission(ctx, 'funding.manage', 'Your role does not allow you to change funding sources.');
       if (!existing && next.type === 'medi_cal_plan') throw fieldError('type', 'The funding source of a health plan is added by itself when the plan is set up as a payer.');
       if (!existing && next.type === 'grant') throw badRequest('A grant’s funding source is created when the grant is activated.');
+      const name = String(next.name ?? '').trim(); if (name && name.toLowerCase() !== String(existing?.name ?? '').trim().toLowerCase() && (await ctx.query(`select 1 from o_funding_source where agency_id = $1 and deleted_at is null and lower(btrim(name)) = lower($2) and ($3::uuid is null or id <> $3)`, [ctx.agencyId, name, existing?.id ?? null])).length) throw fieldError('name', `“${name}” is a funding source already.`);
       if (existing?.system_created && next.type !== undefined && next.type !== existing.type) throw badRequest('The type of this funding source can’t be changed.');
     },
     beforeDelete: async (ctx, existing) => {

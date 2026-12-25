@@ -15,7 +15,7 @@ import { RestrictedMatch } from '../security/RestrictedMatch';
 import { problem } from './parts';
 import { nameOf, type MedSettings, type Person } from './types';
 
-interface FormData { settings: MedSettings; prescribers: Person[]; programs: Person[]; in_program: string[]; medications: RecordRow[] }
+interface FormData { settings: MedSettings; allergies: { text: string; some: boolean } | null; prescribers: Person[]; programs: Person[]; in_program: string[]; medications: RecordRow[] }
 interface Warning { kind: string; text: string; match_id?: string }
 const WEEK = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((label, value) => ({ label, value }));
 const COPIED = ['program_id', 'name', 'strength', 'route', 'dose_amount', 'dose_unit', 'units_per_dose', 'instructions', 'indication', 'schedule', 'times', 'repeat', 'weekdays', 'every_days', 'month_day', 'prn_symptoms', 'prn_min_hours', 'prn_max_doses', 'prn_ability', 'prn_stop_when', 'method', 'med_class', 'controlled_schedule', 'two_person', 'check_before', 'hold_when', 'origin', 'prescriber_id', 'prescriber_name', 'prescriber_phone', 'authorization', 'authorization_on', 'authorization_expires', 'sensitive'];
@@ -23,7 +23,7 @@ const NUMBERS = ['dose_amount', 'units_per_dose', 'every_days', 'month_day', 'pr
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 
 export function MedOrderDrawer({ member, replaces, from, onClose, onSaved }: { member?: { id: string; name: string }; replaces?: RecordRow; /** A line of the medication list to start from. */ from?: string; onClose: () => void; onSaved: (r: RecordRow) => void }) {
-  const { meta, option } = useMeta(); const { modal } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [failed, setFailed] = useState<string | null>(null); const [soon] = useState(() => new Date(Math.ceil(Date.now() / 300_000) * 300_000).toISOString());
+  const { meta, option, picklist } = useMeta(); const { modal } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [dirty, setDirty] = useState(false); const [failed, setFailed] = useState<string | null>(null); const [soon] = useState(() => new Date(Math.ceil(Date.now() / 300_000) * 300_000).toISOString());
   const v = (Form.useWatch([], form) ?? {}) as Record<string, unknown>; const memberId = (member?.id ?? v.member_id) as string | undefined;
   const q = useQuery({ queryKey: ['meds', 'form', memberId], queryFn: () => api<FormData>(`/api/meds/form${memberId ? `?member_id=${memberId}` : ''}`), placeholderData: (old) => old }); const who = useQuery({ queryKey: ['record', 'member', memberId], queryFn: () => api<{ record: RecordRow }>(`/api/o/member/${memberId}`), enabled: Boolean(memberId) });
   const age = ageFrom(who.data?.record?.date_of_birth); const minor = age !== null && age < 18; const s = q.data?.settings; const schedule = v.schedule as string; const repeat = v.repeat as string; const name = useDeferredValue(String(v.name ?? '').trim());
@@ -32,7 +32,9 @@ export function MedOrderDrawer({ member, replaces, from, onClose, onSaved }: { m
   const parts = JSON.stringify(clean(Object.fromEntries(['route', 'dose_amount', 'dose_unit', 'schedule', 'times', 'repeat', 'weekdays', 'every_days', 'month_day', 'start_at', 'end_at', 'prn_symptoms', 'prn_min_hours', 'prn_max_doses'].map((k) => [k, v[k] ?? undefined])))); const ready = Boolean(v.route && v.dose_amount && v.dose_unit && v.schedule && v.start_at);
   const preview = useQuery({ queryKey: ['meds', 'directions', parts], queryFn: () => api<{ text: string | null; problem: string | null }>('/api/meds/directions', { json: JSON.parse(parts) as unknown }), enabled: ready, placeholderData: (old) => old });
   const start = { schedule: 'scheduled', repeat: 'daily', times: [null], method: 'assisted', origin: q.data?.prescribers.length ? 'staff' : 'written', ordered_on: agencyToday(), start_at: soon };
-  const taken = (m: FormData['medications'][number]) => ({ name: m.name, route: m.route, indication: m.indication, prescriber_name: m.prescriber, ...(m.as_needed ? { schedule: 'prn' } : {}) }); const listed = from ? q.data?.medications.find((x) => x.id === from) : undefined;
+  // The list's dose is typed text: it fills the dose only when it reads as a number and one of the units. How often is shown, never turned into times.
+  const doseOf = (text: unknown) => { const found = /^\s*([\d.]+)\s*([a-z%]+?)s?\s*$/i.exec(String(text ?? '')); const unit = found && picklist('med_unit')?.options.find((o) => [o.label, o.value].some((x) => x.toLowerCase().replace(/s$/, '') === found[2]!.toLowerCase()))?.value; return found && unit ? { dose_amount: Number(found[1]), dose_unit: unit } : {}; };
+  const taken = (m: FormData['medications'][number]) => ({ name: m.name, route: m.route, indication: m.indication, prescriber_name: m.prescriber, ...doseOf(m.dose), ...(m.as_needed ? { schedule: 'prn' } : {}) }); const listed = from ? q.data?.medications.find((x) => x.id === from) : undefined;
   const initial = replaces ? { ...start, ...Object.fromEntries(COPIED.map((k) => [k, NUMBERS.includes(k) && replaces[k] != null ? Number(replaces[k]) : replaces[k] ?? undefined])), medication_id: replaces.medication_id } : { ...start, ...(listed ? { medication_id: listed.id, ...taken(listed) } : {}), program_id: q.data?.programs.find((p) => q.data!.in_program.includes(p.id))?.id ?? (q.data?.programs.length === 1 ? q.data.programs[0]!.id : undefined), prescriber_id: q.data?.prescribers.some((p) => p.id === meta.user.id) ? meta.user.id : q.data?.prescribers.length === 1 ? q.data.prescribers[0]!.id : undefined };
   const fill = (id: string | null) => { const m = q.data?.medications.find((x) => x.id === id); if (m) form.setFieldsValue(taken(m)); };
   const save = async (x: Record<string, unknown>) => {
@@ -49,16 +51,17 @@ export function MedOrderDrawer({ member, replaces, from, onClose, onSaved }: { m
             {!member && !replaces && <Form.Item name="member_id" label="Member" rules={need('Member')}><LookupInput object="member" /></Form.Item>}
             <Form.Item name="program_id" label="Program" rules={need('Program')}><Select options={q.data.programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
           </div>
+          {memberId && q.data.allergies && <p className={q.data.allergies.some ? 'md-bad' : 'md-quiet'}>{q.data.allergies.text}</p>}
           <h3 className="md-part">Medication</h3>
-          {!replaces && q.data.medications.length > 0 && <Form.Item name="medication_id" label="From the medication list"><Select allowClear showSearch={searchBox(q.data.medications.length)} onChange={fill} options={q.data.medications.map((m) => ({ value: m.id, label: [m.name, m.dose].filter(Boolean).join(', ') }))} /></Form.Item>}
+          {!replaces && q.data.medications.length > 0 && <Form.Item name="medication_id" label="From the medication list"><Select allowClear showSearch={searchBox(q.data.medications.length)} onChange={fill} options={q.data.medications.map((m) => ({ value: m.id, label: [m.name, m.dose, m.frequency].filter(Boolean).join(', ') }))} /></Form.Item>}
           <div className="md-two">
             <Form.Item name="name" label="Medication" rules={need('Medication')}><Input maxLength={200} disabled={Boolean(replaces)} /></Form.Item><Form.Item name="strength" label="Strength"><Input maxLength={60} placeholder="10 mg" /></Form.Item>
             <Form.Item label="Dose" required><Space.Compact className="ss-full"><Form.Item name="dose_amount" noStyle rules={need('Dose')}><InputNumber min={0} aria-label="Dose" /></Form.Item><Form.Item name="dose_unit" noStyle rules={need('Dose unit')}><PicklistInput picklist="med_unit" /></Form.Item></Space.Compact></Form.Item><Form.Item name="route" label="Route" rules={need('Route')}><PicklistInput picklist="med_route" /></Form.Item>
             <Form.Item name="indication" label="Reason for the medication" rules={need('Reason for the medication')}><Input maxLength={300} /></Form.Item><Form.Item name="med_class" label="Medication class"><PicklistInput picklist="med_class" /></Form.Item>
-            <Form.Item name="controlled_schedule" label="Controlled substance"><PicklistInput picklist="med_schedule_class" /></Form.Item><Form.Item name="method" label="Route" rules={need('Route')}><PicklistInput picklist="med_method" /></Form.Item>
+            <Form.Item name="controlled_schedule" label="Controlled substance"><PicklistInput picklist="med_schedule_class" /></Form.Item><Form.Item name="method" label="How it is given" rules={need('How it is given')}><PicklistInput picklist="med_method" /></Form.Item>
           </div>
           {checks.isError && <Notice of={[{ tone: 'bad', title: 'This medication could not be compared with the chart. Check the allergies and medications yourself.' }]} />}
-          <p className="md-quiet">Drug interactions, conditions and dose range are not checked here.</p>
+          <p className="md-quiet">Allergies are compared by name and by common drug families. Interactions, conditions and dose range are not checked here.</p>
           {warnings.length > 0 && <><Notice of={warnings.map((w) => ({ tone: 'warn' as const, title: w.text, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined }))} /><Form.Item name="override_reason" label="Reason for continuing" rules={need('Reason for continuing')}><Input maxLength={500} /></Form.Item></>}
           <h3 className="md-part">Schedule</h3>
           <Form.Item name="schedule" rules={need('Schedule')}><Choose label="Schedule" options={[{ value: 'scheduled', label: 'Scheduled' }, { value: 'prn', label: 'As needed' }, { value: 'once', label: 'One time' }]} /></Form.Item>

@@ -772,6 +772,13 @@ function SignSession({ token, onEnd }: { token: string; onEnd?: () => void }) {
       <Frame agency={agency} lang={lang} setLang={setChosen} t={t} wide={wide} inside={Boolean(onEnd)} greeting={data && greets && (!greeted || greeted === data.step) && data.signer.kind !== 'staff' && !finished && !declined && !passed ? data.own_words?.[lang].welcome : undefined} at={passed ? 'passed' : declined ? 'declined' : finished ? 'finished' : isLoading ? undefined : `${data?.step ?? 'error'}${handed ? '' : data?.in_person ? '-hand' : ''}${data?.wants_paper && !onScreen ? '-paper' : ''}`}>{children}</Frame>
     </ConfigProvider>
   );
+  const [returning, setReturning] = useState(false);
+  // The server is told too, so that staff's paper task closes and reminders start again (PORT-118).
+  const signHere = async () => {
+    setReturning(true); setProblem(null);
+    try { await call(token, '/ask', lang, { ask: 'screen', language: lang }); setOnScreen(true); reload(); }
+    catch (e) { setProblem(say(e, t)); } finally { setReturning(false); }
+  };
   const openScan = async () => {
     setProblem(null);
     try { const response = await fetch(`${API_URL}/api/public/sign/${encodeURIComponent(token)}/scan`); if (!response.ok) throw refusal(response.status, await response.json().catch(() => null)); saveBytes(await response.arrayBuffer(), response.headers.get('content-type') ?? 'application/pdf', t.scanName); }
@@ -831,7 +838,7 @@ function SignSession({ token, onEnd }: { token: string; onEnd?: () => void }) {
   }
   if (data.step === 'identity') return frame(<Identity token={token} state={data} t={t} onDone={reload} />);
   if (data.wants_paper && !onScreen) {
-    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{tappable(t.callUs(data.agency.name, formatPhone(data.agency.phone) || null), formatPhone(data.agency.phone))}</>} extra={<Button size="large" block onClick={() => setOnScreen(true)}>{t.signHereInstead}</Button>} />{back}{unlock}</Card>);
+    return frame(<Card className="ss-sign-card"><Result status="info" title={t.paperAskedTitle} subTitle={<>{t.paperAskedText(data.agency.name)}<br />{tappable(t.callUs(data.agency.name, formatPhone(data.agency.phone) || null), formatPhone(data.agency.phone))}</>} extra={<Button size="large" block loading={returning} onClick={() => void signHere()}>{t.signHereInstead}</Button>} /><Notice of={[problem && { tone: 'bad', title: problem }]} />{back}{unlock}</Card>);
   }
   const askedPaper = () => { setOnScreen(false); reload(); };
   if (data.step === 'consent') return frame(<Consent token={token} state={data} t={t} onDone={reload} onPaper={askedPaper} />);

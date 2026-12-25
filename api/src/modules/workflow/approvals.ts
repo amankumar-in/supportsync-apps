@@ -9,7 +9,7 @@ import { z } from 'zod';
 import { forget, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, logFailure, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, relativeRange } from '../../platform/engine.js';
 import { allObjects, getObject } from '../../platform/registry.js';
@@ -221,6 +221,7 @@ async function tellApprovers(agencyId: string, process: ProcessRow, request: Req
   // The notice names the kind of approval and the record's number only, never a member.
   const label = /^[A-Z]{1,5}-\d+/.exec(request.record_label ?? '')?.[0];
   for (const id of step.approverIds) await notify(agencyId, id, { title: `Approval needed: ${process.name}${label ? ` (${label})` : ''}`, body: step.label, link: `/approvals?request=${request.id}`, kind: 'approval', event: 'approval.waiting' });
+  await (await import('./runtime-approval.js')).followRequest(agencyId, request.object, request.record_id).catch(logFailure('Handing an approval step to its approver'));
 }
 
 export async function getRequest(agencyId: string, id: string): Promise<RequestRow> {

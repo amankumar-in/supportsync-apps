@@ -8,6 +8,7 @@
 // Team queues follow Salesforce queues: the queue holds a task until a member takes it. Task settings follows the
 // benchmark EHR's To Do Configuration (statuses mapped to fixed categories, colored categories, templates, subjects).
 import { hasRole } from '../../platform/by-role.js';
+import { myTaskCounts, openTaskSql } from './standing.js';
 import { taskSeenSql } from './sensitive.js';
 import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
@@ -73,9 +74,9 @@ export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed
   const byKey = new Map(sections.filter((s) => s.builtin).map((s) => [s.builtin!, s]));
   const today = dayIn(now(), ctx.agency.timezone);
   const statusSql = input.show === 'incomplete' ? `and t.status in ('open','in_progress','waiting')` : input.show === 'completed' ? `and t.status = 'done' and t.completed_at >= now() - interval '30 days'` : `and (t.status in ('open','in_progress','waiting') or (t.status = 'done' and t.completed_at >= now() - interval '30 days'))`;
-  const boardParams: unknown[] = [ctx.agency.id, ctx.user.id, ctx.agency.timezone]; const boardParam = (value: unknown) => `$${boardParams.push(value)}`;
-  const rows = await query<{ id: string; due: string | null; start: string | null; section_id: string | null; position: number | null; placed_on: string | null }>(
-    `select t.id, to_char(t.due_date, 'YYYY-MM-DD') as due, to_char(t.start_date, 'YYYY-MM-DD') as start, p.section_id, p.position, to_char(p.placed_at at time zone $3, 'YYYY-MM-DD') as placed_on
+  const boardParams: unknown[] = [ctx.agency.id, ctx.user.id, ctx.agency.timezone, today]; const boardParam = (value: unknown) => `$${boardParams.push(value)}`;
+  const rows = await query<{ id: string; due: string | null; start: string | null; snoozed: boolean; section_id: string | null; position: number | null; placed_on: string | null }>(
+    `select t.id, to_char(t.due_date, 'YYYY-MM-DD') as due, to_char(t.start_date, 'YYYY-MM-DD') as start, coalesce(t.snoozed_until > $4::date, false) as snoozed, p.section_id, p.position, to_char(p.placed_at at time zone $3, 'YYYY-MM-DD') as placed_on
        from o_task t left join task_placement p on p.agency_id = t.agency_id and p.user_id = $2 and p.task_id = t.id
       where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 ${statusSql} and ${taskSeenSql(ctx, 't', boardParam)}`, boardParams);
   const placements = rows.map((r) => {
@@ -85,7 +86,9 @@ export async function myBoard(ctx: Ctx, input: { show: 'incomplete' | 'completed
     // Only a threshold reached after the task was put where it is moves it, so a task someone just placed stays put.
     // Overdue work is always in Today unless the person filed it in a section of their own.
     const first = [r.due, r.start].filter(Boolean).sort()[0] ?? null;
-    if ((!placed || placed.builtin) && first && first < today) section = byKey.get('today')!;
+    // A snoozed task is not of today until its day comes, as on Home.
+    if (r.snoozed) { if (!placed || placed.builtin === 'today') section = byKey.get('upcoming')!; }
+    else if ((!placed || placed.builtin) && first && first < today) section = byKey.get('today')!;
     else if (placed?.builtin && placed.builtin !== 'today' && r.placed_on) {
       const d = [r.due, r.start].filter(Boolean).sort()[0] ?? null;
       if (d) {
@@ -168,12 +171,12 @@ export async function queuesFor(ctx: Ctx) {
   const args: unknown[] = [ctx.agency.id]; const seen = taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`);
   const queues = await query<{ id: string; name: string; description: string | null; color: string | null; member_ids: unknown; open: number }>(
     `select q.id, q.name, q.description, q.color, q.member_ids,
-            (select count(*)::int from o_task t where t.agency_id = q.agency_id and t.queue_id = q.id and t.assignee_id is null and t.deleted_at is null and t.status in ('open','in_progress','waiting') and ${seen}) as open
+            (select count(*)::int from o_task t where t.agency_id = q.agency_id and t.queue_id = q.id and t.assignee_id is null and ${openTaskSql('t')} and ${seen}) as open
        from o_task_queue q where q.agency_id = $1 and q.deleted_at is null and coalesce(q.active, true) order by q.name`, args);
   const all = supervises(ctx);
   const visible = queues.filter((q) => all || memberOf(q.member_ids, ctx.user.id)).map((q) => ({ id: q.id, name: q.name, description: q.description, color: q.color, open: q.open, member: memberOf(q.member_ids, ctx.user.id), memberCount: Array.isArray(q.member_ids) ? q.member_ids.length : 0 }));
-  const [unassigned] = all ? await query<{ n: number }>(`select count(*)::int as n from o_task t where agency_id = $1 and deleted_at is null and assignee_id is null and queue_id is null and status in ('open','in_progress','waiting') and ${seen}`, args) : [];
-  return { queues: visible, unassigned: all ? unassigned?.n ?? 0 : null, canRoute: all };
+  const [unassigned] = all ? await query<{ n: number }>(`select count(*)::int as n from o_task t where agency_id = $1 and assignee_id is null and queue_id is null and ${openTaskSql('t')} and ${seen}`, args) : [];
+  return { queues: visible, unassigned: all ? unassigned?.n ?? 0 : null, canRoute: all, mine: await myTaskCounts(ctx) };
 }
 
 /** Takes tasks from a queue (or Unassigned): each becomes the person's own and leaves the queue's open list. */
