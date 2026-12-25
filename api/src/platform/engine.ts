@@ -514,8 +514,13 @@ function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<O
   const ended = def && !asIf && linked ? endedClause(def, alias, agency, me, `agency_day(${agency}, '${now().toISOString()}'::timestamptz)`) : null;
   const mine = `${alias}.owner_id = ${me} or ${alias}.created_by = ${me}`; const named = ended ? `((${mine}) and not coalesce(${ended}, false))` : mine;
   // A record of nobody belongs to every team, but it is not what a person means by "my team's records".
+  // A record about a member that is nobody's, or a teammate's, is the team's only when the member is: otherwise it would name (in a list, a search, a count or an
+  // export) somebody this person may not open. A referral is left out of this: it is intake's work queue and carries the person's own name before there is a member.
+  const aboutMember = team && !asIf && def && def.key !== 'referral' && def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom);
+  const memberOpen = aboutMember ? accessSql(ctx, sql, getObject('member')!, 'tm') : null;
+  const teams = `${asIf ? '' : `${alias}.owner_id is null or `}${alias}.owner_id in (${users}${ended ? ` and user_id <> ${me}` : ''})`;
   const own = team
-    ? `${asIf ? '' : `${alias}.owner_id is null or `}${named} or ${alias}.owner_id in (${users}${ended ? ` and user_id <> ${me}` : ''})`
+    ? `${named} or ${memberOpen ? `((${teams}) and (${alias}.member_id is null or ${alias}.member_id in (select tm.id from o_member tm where tm.agency_id = ${agency} and ${memberOpen})))` : teams}`
     : named;
   const emergency = def && linked && !asIf ? emergencyClause(def, alias, agency, me) : null;
   // A CRM record that waits in a queue of mine is mine to see and accept.
