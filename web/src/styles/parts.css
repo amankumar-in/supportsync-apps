@@ -334,7 +334,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rc-part > .pg-panel-body { padding-top: var(--ss-4); }
 }
 /* The head of a member (modules/members/Head.tsx): who, what must not be missed, the case. */
-.mh { display: grid; gap: 6px; margin-top: 2px; color: var(--ant-color-text-secondary); }
+.mh { display: grid; gap: 2px; margin-top: 2px; color: var(--ant-color-text-secondary); }
 .mh p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) 0; margin: 0; }
 .mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: '·'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
 .mh-id a { font-weight: 500; }
@@ -346,3 +346,29 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .mh-case b { color: var(--ss-ink); font-weight: 600; }
 .mh p.mh-marks:empty { display: none; }
 .cs-case-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+/* Even steps down a record: nothing empty takes room, and the parts of the facts column stand one line apart. */
+.ss-record.pg-open > .pg-head { margin-bottom: 0; }
+.ss-record.pg-open > .rc-notices > :empty { display: none; }
+.ss-record.pg-open .pg-side > .pg-section { margin-top: 0; }
+
+/* Separators never hang at the end of a line: each stands before its words, and the one that would begin a line is cut off. */
+.mh { overflow-x: clip; }
+.mh p.mh-id { margin-inline-start: calc(var(--ss-16) * -1); }
+.mh-id > span::before { content: '·'; display: inline-block; width: var(--ss-16); text-align: center; color: var(--ant-color-text-quaternary); }
+.mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: none; }
+.mh-id > .mh-case > b { margin: 0; }
+/* Several notices are one line on a phone until it is opened; wider screens show each. */
+.pg-notice-fold { display: none; }
+@media (max-width: 600px) {
+  .pg-notice-fold { display: flex; align-items: center; gap: var(--ss-8); width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: pointer; }
+  .pg-notice-fold > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ss-ink); }
+  .pg-notice-fold > span { flex: 1; white-space: nowrap; }
+  .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
+  .pg-notice.is-bad .pg-notice-fold > .ss-icon:first-child { color: var(--ss-bad); }
+  .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+  .pg-notice li { flex-wrap: wrap; }
+  /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
+  .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
+  .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
+  .ss-record.pg-open > .pg-head .pg-actions .pg-grow { order: -2; }
+}

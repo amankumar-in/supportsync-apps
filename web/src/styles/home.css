@@ -27,7 +27,7 @@
 .hm-hello p { grid-column: 1; margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
 .hm-hello time { grid-column: 2; grid-row: 2; color: var(--ant-color-text-secondary); white-space: nowrap; }
 .hm-visits { margin: 0; padding: 0; list-style: none; }
-.hm-visit { position: relative; display: grid; grid-template-columns: 5rem var(--ss-face) minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); min-height: 64px; box-sizing: border-box; margin-inline: calc(var(--ss-12) * -1); padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius); border-top: 1px solid var(--ss-line); }
+.hm-visit { position: relative; display: grid; grid-template-columns: 5rem var(--ss-face) minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); min-height: 64px; box-sizing: border-box; margin-inline: calc(var(--ss-12) * -1); padding: var(--ss-8) var(--ss-12); border-radius: 0; border-top: 1px solid var(--ss-line); }
 .hm-visit:first-child { border-top: 0; }
 .hm-visit:hover { background: var(--ss-hover); }
 .hm-visit time { color: var(--ss-ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -77,3 +77,15 @@
   .hm-visit > .ss-face, .hm-visit-none { display: none; }
   .mw-details { padding-inline-start: var(--ss-sheet); } .mw-do .ant-btn { flex: 1 1 45%; }
 }
+
+/* A work line carries the work, whose it is and why on one row (Linear's My issues); on a phone the second part goes under it. */
+@media (min-width: 601px) {
+  .mw-item > button, .mw-line { min-height: 44px; padding-block: var(--ss-4); }
+  .mw-item .dy-what, .mw-line .dy-what { display: flex; align-items: baseline; gap: var(--ss-12); }
+  .mw-item .dy-what > :first-child, .mw-line .dy-what > :first-child { flex: 0 1 auto; }
+  .mw-item .dy-what > small, .mw-line .dy-what > small { flex: 1 1 0; min-width: 0; font-size: var(--ss-text-body); }
+}
+
+.hm-visit.is-next { border-radius: var(--ss-radius); }
+.hm-hello .hm-switch { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 0; border: 0; font-size: var(--ss-text-small); }
+@media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; } }

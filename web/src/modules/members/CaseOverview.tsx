@@ -77,6 +77,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const q = useCase(member.id);
   // The next visit stands with what is coming, and opens its own page.
   const soon = useRecords('calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'start_at', op: 'gte', value: `${agencyToday()}T00:00:00` }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }], pageSize: 2 }, can('calendar_event.view')).data?.records ?? [];
+  // The case's answer holds three tasks; when more are open, the page asks for them, so that Coming up is never short by the ones it leaves out.
+  const open = useRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, Boolean(q.data && q.data.tasks.total > q.data.tasks.rows.length));
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
@@ -95,9 +97,10 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   // A fact stands once: the task that leads the page is not listed again.
   // Two open tasks with the same words are one line here (the earlier one), and the lead is never repeated.
-  const tasks = d.tasks.rows.filter((t, i, all) => d.lead?.link !== `/tasks?task=${t.id}` && t.subject !== d.lead?.title && all.findIndex((x) => x.subject === t.subject) === i);
+  const rows = (open.data?.records as typeof d.tasks.rows | undefined) ?? d.tasks.rows;
+  const tasks = rows.filter((t, i, all) => d.lead?.link !== `/tasks?task=${t.id}` && t.subject !== d.lead?.title && all.findIndex((x) => x.subject === t.subject) === i);
   // A workflow step that already has its task is that task.
-  const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject.includes(s.title)));
+  const steps = d.steps.filter((s) => !rows.some((t) => t.subject.includes(s.title)));
   const { service } = d.authorizations;
   const visitDay = (at: string) => (String(at).slice(0, 10) === d.today ? 'Today' : day(String(at)));
   const visit = soon[0]; const last = [...d.contacts].sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
@@ -121,11 +124,11 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}
       <dl className="pg-panel ov-now">{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.late ? 'is-late' : undefined}>{f.value}</dd>{f.note && <dd className="ov-note">{f.note}</dd>}</div>)}</dl>
-      <Panel title="Coming up" count={d.tasks.total > coming.length ? d.tasks.total : undefined} flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
+      <Panel title="Coming up" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {coming.length === 0 ? <p className="ov-none">{d.lead ? 'Nothing else is open' : 'No open tasks'}</p> : (
-          <ul className="ov-rows">{coming.slice(0, 4).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span><span className={r.due && r.due < d.today ? 'ov-date is-late' : 'ov-date'}>{!r.due ? 'No due date' : r.due === d.today ? 'Today' : day(r.due)}</span></li>)}</ul>
+          <ul className="ov-rows">{coming.slice(0, 3).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span><span className={r.due && r.due < d.today ? 'ov-date is-late' : 'ov-date'}>{!r.due ? 'No due date' : r.due === d.today ? 'Today' : day(r.due)}</span></li>)}</ul>
         )}
-        {d.tasks.total > 3 && <Link className="ov-all" to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
+        {d.tasks.total > 0 && <Link className={coming.length > 3 ? 'ov-all' : 'ov-all is-phone'} to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
       </Panel>
       {adding && <RecordForm object="task" open defaults={{ member_id: member.id, episode_id: ep.id, status: 'open' }} title="New task" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refresh(); }} />}
     </div>
@@ -150,7 +153,7 @@ export function CareTeam({ member }: { member: RecordRow }) {
         { key: 'request', label: 'Member asked for a change', onClick: () => setAssigning('request') },
         ...(can('note.create') && can('task.create') && ep.stage !== 'closed' ? [{ key: 'conference', label: 'Record case conference', onClick: () => setConferring(true) }] : []),
       ]} />}>
-        <ul className="ov-team">{team.map(([name, role], i) => <li key={i}>{name !== 'Unassigned' ? <Face name={String(name)} /> : <span className="ov-seat"><Icon name="person" size={16} /></span>}<span className="ov-what"><span>{name === 'Unassigned' ? `No ${role.toLowerCase()}` : name}</span><small>{name === 'Unassigned' ? 'Not assigned' : role || 'Care team'}</small></span></li>)}</ul>
+        <ul className="ov-team">{team.map(([name, role], i) => <li key={i}>{name !== 'Unassigned' ? <Face name={String(name)} /> : <span className="ov-seat"><Icon name="person" size={16} /></span>}<span className="ov-what"><span>{name === 'Unassigned' ? `No ${role.toLowerCase()}` : name}</span><small>{name === 'Unassigned' ? 'Not assigned' : role || 'Care team'}</small></span>{name === 'Unassigned' && can('episode.edit') && <Button size="small" onClick={() => setAssigning('assign')}>Assign</Button>}</li>)}</ul>
       </Section>
       {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
       {assigning === 'assign' && <AssignDialog episodeId={String(ep.id)} member={d.member.name} onClose={() => setAssigning(null)} />}
