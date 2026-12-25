@@ -9,10 +9,10 @@ import { canDrag } from '../actions';
 import { cv, cx } from '../dyncss';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, longDate, minuteOf, minutesBetween, monthName, today as todayIn, weekNumber, weekdayName, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
+import { eventClasses, eventLabel, eventTitle, memberName, type LookContext, entryProps } from './appearance';
 import { packBanners, visibleBanners } from './layout';
 
-type Item = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday };
+type Item = { kind: 'event'; event: CalEvent } | { kind: 'holiday'; holiday: Holiday } | { kind: 'tasks'; day: Day; count: number };
 
 interface Props {
   days: Day[];
@@ -72,8 +72,15 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
     ...holidays.map((holiday) => ({ kind: 'holiday' as const, holiday })),
     ...[...events, ...tasks].map((event) => ({ kind: 'event' as const, event })),
   ], [events, holidays, tasks]);
+  // A day's tasks stand as one line with their number, so that they never push its appointments out; the day's list holds them all.
+  const drawn: Item[] = useMemo(() => {
+    const counts = new Map<Day, number>();
+    for (const t of tasks) { const day = t.start_date ?? dayOf(t.start_at, tz); counts.set(day, (counts.get(day) ?? 0) + 1); }
+    return [...items.filter((i) => !(i.kind === 'event' && i.event.kind === 'task')), ...[...counts].map(([day, count]) => ({ kind: 'tasks' as const, day, count }))];
+  }, [items, tasks, tz]);
   const span = useCallback((item: Item): [Day, Day] => {
     if (item.kind === 'holiday') return [item.holiday.start_date, item.holiday.end_date];
+    if (item.kind === 'tasks') return [item.day, item.day];
     const e = item.event;
     if (e.all_day) { const a = e.start_date ?? dayOf(e.start_at, tz); return [a, e.end_date ?? a]; }
     return [dayOf(e.start_at, tz), dayOf(new Date(Math.max(new Date(e.end_at).getTime() - 1, new Date(e.start_at).getTime())), tz)];
@@ -81,7 +88,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
   const order = useCallback((a: Item, b: Item) => {
     // Holidays, then all-day entries, then timed entries by time, then tasks: a day's appointments are never pushed behind
     // "more" by its to-do list.
-    const rank = (x: Item) => (x.kind === 'holiday' ? 0 : x.event.kind === 'task' ? 3 : x.event.all_day || isMultiDay(x.event, tz) ? 1 : 2);
+    const rank = (x: Item) => (x.kind === 'holiday' ? 0 : x.kind === 'tasks' || x.event.kind === 'task' ? 3 : x.event.all_day || isMultiDay(x.event, tz) ? 1 : 2);
     const r = rank(a) - rank(b);
     if (r) return r;
     if (a.kind === 'event' && b.kind === 'event') return a.event.start_at.localeCompare(b.event.start_at);
@@ -137,7 +144,11 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
         </button>
       );
     }
+    if (item.kind === 'tasks') {
+      return <button type="button" key={key} className={cx('cal-mv-chip cal-mv-tasks', extraClass)} onClick={(ev) => { ev.stopPropagation(); onDayClick(item.day); }}>{item.count} {item.count === 1 ? 'task' : 'tasks'}</button>;
+    }
     const e = item.event;
+    const person = e.access === 'details' ? memberName(e) : null;
     const draggable = canDrag(e);
     const bar = multi || e.all_day;
     return (
@@ -149,8 +160,8 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
         onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen(e); } }}
       >
         {!bar && (e.kind === 'task' ? (e.done ? <CheckCircleFilled className="cal-mv-taskicon" /> : <CheckSquareOutlined className="cal-mv-taskicon" />) : <span className="cal-mv-dot" aria-hidden />)}
+        <span className="cal-mv-title">{person ? <><b>{person.split(' ')[0]}</b><span className="cal-mv-last"> {person.split(' ').slice(1).join(' ')}</span></> : eventTitle(e)}</span>
         {!bar && !e.all_day && <span className="cal-mv-time">{clock(minuteOf(e.start_at, tz), format)}</span>}
-        <span className="cal-mv-title">{eventTitle(e)}</span>
       </div>
     );
   };
@@ -176,7 +187,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
       </div>
       <div ref={bodyRef} className={cx('cal-mv-body', cv.num('weeks', perWeek.length))}>
         {perWeek.map((week) => {
-          const weekItems = items.filter((item) => { const [a, b] = span(item); return b >= week[0]! && a <= week[week.length - 1]!; });
+          const weekItems = drawn.filter((item) => { const [a, b] = span(item); return b >= week[0]! && a <= week[week.length - 1]!; });
           const packed = packBanners(weekItems, (item) => {
             const [a, b] = span(item);
             const first = week.findIndex((d) => d >= a); let last = -1;
@@ -201,7 +212,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
                     <button type="button" className="cal-mv-num" onClick={() => onDayClick(day)} aria-label={`Open ${longDate(day)} in Day view`}>{dayNumber(day) === 1 ? `${monthName(day, true)} 1` : dayNumber(day)}</button>
                     {hidden[i]! > 0 && (
                       <Popover trigger="click" content={dayList(day)} classNames={{ root: 'cal-mv-more-pop' }} placement="bottom">
-                        <button type="button" className={cx('cal-mv-more', cv.row(maxRows + 1))}>{hidden[i]} more</button>
+                        <button type="button" className={cx('cal-mv-more', cv.row(maxRows + 1))}>+{hidden[i]}<span className="cal-mv-last"> more</span></button>
                       </Popover>
                     )}
                   </div>
@@ -211,7 +222,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
               <div className="cal-mv-chips">
                 {shown.map((b) => {
                   const multi = b.last > b.first || (b.item.kind === 'event' && isMultiDay(b.item.event, tz)) || b.item.kind === 'holiday';
-                  return chip(b.item, multi, `${b.item.kind === 'event' ? b.item.event.instance_id : b.item.holiday.id}-${b.first}`, cx(cv.col(b.first + 1), cv.span(b.last - b.first + 1), cv.row(b.row + 2), b.startsBefore && 'starts-before', b.endsAfter && 'ends-after'));
+                  return chip(b.item, multi, `${b.item.kind === 'event' ? b.item.event.instance_id : b.item.kind === 'holiday' ? b.item.holiday.id : b.item.day}-${b.first}`, cx(cv.col(b.first + 1), cv.span(b.last - b.first + 1), cv.row(b.row + 2), b.startsBefore && 'starts-before', b.endsAfter && 'ends-after'));
                 })}
               </div>
             </div>

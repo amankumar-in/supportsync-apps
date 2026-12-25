@@ -3,12 +3,13 @@
 import { CheckSquareOutlined, LockOutlined, RetweetOutlined } from '@ant-design/icons';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty, Skeleton, Typography } from 'antd';
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Icon } from '../../../ui/Icon';
 import { errorText, fetchEvents, type EventsParams } from '../api';
 import { cx } from '../dyncss';
 import { addDays, dayName, dayNumber, dayOf, instantAt, monthName, timeRange, today as todayIn, yearOf, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { chipDetail, eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
+import { chipDetail, eventClasses, eventLabel, eventTitle, memberName, visitOpen, type LookContext, entryProps } from './appearance';
 
 const PAGE_DAYS = 31;
 
@@ -27,6 +28,7 @@ interface Props {
 export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreateDay, filter }: Props) {
   const { tz, format } = look;
   const today = todayIn(tz);
+  const [openTasks, setOpenTasks] = useState<Day[]>([]);
   const query = useInfiniteQuery({
     queryKey: ['cal', 'events', 'schedule', start, params, tz],
     initialPageParam: 0,
@@ -95,19 +97,31 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
               </button>
               <div className="cal-sv-rows">
                 {holidays.map((h) => (
-                  <div key={h.id} className="cal-sv-row cal-sv-holiday"><span className="cal-sv-time">All day</span><span className="cal-sv-title">{h.title}{h.closed ? ' (closed)' : ''}</span></div>
+                  <div key={h.id} className="cal-sv-row cal-sv-two cal-sv-holiday"><span className="cal-mv-dot" aria-hidden /><span className="cal-sv-title"><b>{h.title}{h.closed ? ' (closed)' : ''}</b></span><span className="cal-sv-time">All day</span></div>
                 ))}
-                {events.map((e) => (
-                  <button type="button" key={`${day}-${e.instance_id}`} className={cx('cal-sv-row', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)} {...entryProps(e, look)}>
-                    <span className="cal-mv-dot" aria-hidden />
-                    <span className="cal-sv-time">{e.all_day || (dayOf(e.start_at, tz) !== day && dayOf(new Date(new Date(e.end_at).getTime() - 1), tz) !== day) ? 'All day' : timeRange(e.start_at, e.end_at, tz, format)}</span>
-                    <span className="cal-sv-title">
-                      {e.kind === 'task' && <CheckSquareOutlined />} {e.visibility === 'private' && e.access === 'details' && <LockOutlined />} {eventTitle(e)}
-                      {(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}
-                      {chipDetail(e) && <Typography.Text type="secondary" className="cal-sv-detail"> · {chipDetail(e)}</Typography.Text>}
-                    </span>
+                {[...events.filter((e) => e.kind !== 'task'), ...(openTasks.includes(day) ? events.filter((e) => e.kind === 'task') : [])].map((e) => {
+                  // Person first; under the name the state, the time and the place.
+                  const person = e.access === 'details' && e.kind === 'appointment' ? memberName(e) : null;
+                  const time = e.all_day || (dayOf(e.start_at, tz) !== day && dayOf(new Date(new Date(e.end_at).getTime() - 1), tz) !== day) ? 'All day' : timeRange(e.start_at, e.end_at, tz, format);
+                  const state = e.status === 'no_show' ? 'No-show' : e.status.startsWith('cancelled') ? 'Canceled' : visitOpen(e, Date.now());
+                  const place = chipDetail(e);
+                  const more = [state, e.kind === 'task' ? null : time, person ? e.title : null, place && place !== e.title ? place : null].filter(Boolean).join(' · ');
+                  return (
+                    <button type="button" key={`${day}-${e.instance_id}`} className={cx('cal-sv-row cal-sv-two', eventClasses(e, look), visitOpen(e, Date.now()) && 'is-open')} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)} {...entryProps(e, look)}>
+                      <span className="cal-mv-dot" aria-hidden />
+                      <span className="cal-sv-title">
+                        {e.kind === 'task' && <CheckSquareOutlined />} {e.visibility === 'private' && e.access === 'details' && <LockOutlined />} <b>{person ?? eventTitle(e)}</b>
+                        {(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}
+                      </span>
+                      {more && <span className="cal-sv-time">{more}</span>}
+                    </button>
+                  );
+                })}
+                {events.some((e) => e.kind === 'task') && (
+                  <button type="button" className="cal-tg-tasks cal-sv-tasks" aria-expanded={openTasks.includes(day)} onClick={() => setOpenTasks((open) => (open.includes(day) ? open.filter((d) => d !== day) : [...open, day]))}>
+                    {events.filter((e) => e.kind === 'task').length === 1 ? '1 task' : `${events.filter((e) => e.kind === 'task').length} tasks`} <Icon name={openTasks.includes(day) ? 'up' : 'down'} size={12} />
                   </button>
-                ))}
+                )}
               </div>
             </div>
           </div>
