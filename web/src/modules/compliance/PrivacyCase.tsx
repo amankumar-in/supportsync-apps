@@ -26,7 +26,7 @@ export function NoticeLines({ detail, step, toMembers }: { detail: CaseDetail; s
     <Section title="Notices" extra={step('outside', 'Record another notice', { line: 'other' })}>
       <ul className="cp-lines">
         {told && <li><div><b>{people.length === 1 ? '1 member' : `${people.length} members`}</b><small>First-class mail, or email when the member agreed to it (45 CFR 164.404(d))</small></div>
-          <div className="cp-line-end">{sent === people.length && people.length > 0 ? <Status tone="good">All sent</Status> : <><span>{sent} of {people.length} sent</span><Due on={r.notice_due as string | null} /></>}<Button size="small" onClick={toMembers}>{sent === people.length ? 'See notices' : 'Send notices'}</Button></div></li>}
+          <div className="cp-line-end">{sent === people.length && people.length > 0 ? <Status tone="good">All sent</Status> : <><span>{sent} of {people.length} sent</span><Due on={r.notice_due as string | null} /></>}<Button size="small" onClick={toMembers}>{sent === people.length ? 'See notices' : 'Record notices'}</Button></div></li>}
         {lines.map((n) => (
           <li key={n.key}>
             <div><b>{noticeName(n, option('privacy_notice_to', n.to)?.label)}</b>{n.basis && <small>{n.basis}{n.confirmed === false && n.required && !n.sent_on ? <> <Status tone="warn">Not confirmed</Status></> : null}</small>}
