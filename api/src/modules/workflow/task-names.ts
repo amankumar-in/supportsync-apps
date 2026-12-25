@@ -11,6 +11,9 @@ import type { StepDef, WorkflowBody } from './types.js';
 /** The subject of a step's task, before the plan and the program are filled in. A question of the agency's own without a subject is asked as it stands. */
 export const taskSubject = (def: Pick<StepDef, 'title' | 'kind' | 'task'>): string => def.task?.subject?.trim() || (def.kind === 'decision' ? `Answer: ${def.title}` : def.title);
 
+/** The few words of that task for a row that already shows the member. A sentence the agency wrote has none of ours. */
+export const taskShort = (def: Pick<StepDef, 'task'>, work?: string | null): string | null => (work === 'to_send' && def.task?.unsent ? def.task.unsentShort : work === 'was_sent' && def.task?.wasSent ? def.task.wasSentShort : def.task?.short)?.trim() || null;
+
 /** What the task of a question says about it: the question itself, and how it is answered. */
 export function askingLine(def: StepDef): string | null {
   if (def.kind !== 'decision' && !def.exclusive) return null;
@@ -42,17 +45,59 @@ export async function caseNames(subject: Record<string, unknown> | null): Promis
 export function withTaskNames(body: WorkflowBody, template: WorkflowBody): { body: WorkflowBody; named: number } {
   const from = new Map(template.steps.map((s) => [s.key, s])); let named = 0;
   const steps = body.steps.map((s) => {
-    const t = from.get(s.key); if (!t?.task?.subject || t.title !== s.title || (s.task?.subject && !WAS[s.key]?.includes(s.task.subject))) return s;
+    const t = from.get(s.key); if (!t?.task?.subject || t.title !== s.title || (s.task?.subject && s.task.subject !== t.task.subject && !WAS[s.key]?.includes(s.task.subject))) return s;
     // What proves the step although its own record is missing comes along as long as the step is still finished by the same thing.
     const { proof, note: _note, ...same } = t.completion; const { proof: has, note: _own, ...is } = s.completion; const takes = Boolean(proof) && !has && sameState(is, same);
-    const extra = { ...(t.task.unsent ? { unsent: t.task.unsent } : {}), ...(t.task.wasSent ? { wasSent: t.task.wasSent } : {}), ...(t.task.noLaterThan ? { noLaterThan: t.task.noLaterThan } : {}) };
+    const extra = { ...(t.task.short ? { short: t.task.short } : {}), ...(t.task.unsentShort ? { unsentShort: t.task.unsentShort } : {}), ...(t.task.wasSentShort ? { wasSentShort: t.task.wasSentShort } : {}), ...(t.task.unsent ? { unsent: t.task.unsent } : {}), ...(t.task.wasSent ? { wasSent: t.task.wasSent } : {}), ...(t.task.noLaterThan ? { noLaterThan: t.task.noLaterThan } : {}) };
     if (!takes && s.task?.subject === t.task.subject && Object.entries(extra).every(([k, v]) => s.task?.[k as keyof typeof extra] === v)) return s;
     named += 1; return { ...s, ...(takes ? { completion: { ...s.completion, proof } } : {}), task: { ...(s.task ?? { create: true }), subject: t.task.subject, ...extra } };
   });
   return { body: named ? { ...body, steps } : body, named };
 }
 /** Subjects that earlier editions of the templates had. */
-const WAS: Record<string, string[]> = { n_close: ['Close the episode: choose the reason services ended'] };
+const WAS: Record<string, string[]> = {
+  n_close: ['Close the episode: choose the reason services ended'],
+  a_conf: ['Record how {{vars.plan}} sends you its member assignments'],
+  a_manual: ['Enter each member the plan assigned to you'],
+  b_ident: ['Find the member’s record'],
+  b_dup: ['Check whether the referral is for this member'],
+  b_elem: ['Complete the missing details of the referral'],
+  b_hold: ['Clear up the member’s coverage or date of birth'],
+  b_excl: ['Screen for other programs that overlap with {{vars.program}}'],
+  c_d2: ['Record whether the member wants {{vars.program}}'],
+  c_sup: ['Approve or return closing the case as unable to reach'],
+  d_signer: ['Record who must sign the consent form'],
+  d_choice: ['Record whether the member signs the consent form'],
+  d_sign: ['Have the member choose their permissions and sign'],
+  e_req: ['Request authorization from {{vars.plan}}'],
+  e_d1: ['Record whether {{vars.plan}} asks for more documents'],
+  e_denrec: ['Authorization denied: decide the next step with the member'],
+  f_hold: ['Find out the member’s date of birth for the assessment form'],
+  f_scr: ['Decide whether the member needs the mental health screening'],
+  h_contact: ['Give the service and record the visit'],
+  h_esc: ['Check overdue work and deadlines at risk'],
+  h_sup: ['Go through your team’s work: reassign, approve or return'],
+  i_need: ['Record which other service the member needs'],
+  i_ask: ['Ask the member for permission to share'],
+  i_done: ['Record whether the referral has its outcome'],
+  j_fix: ['Fix what holds the charge'],
+  j_release: ['Confirm and release the claims'],
+  j_res2: ['Sort the payment problem: denied, underpaid or overpaid'],
+  j_den: ['Resolve the denial: correct, dispute, appeal or write off'],
+  k_ready: ['Check what each record needs for the monthly file'],
+  k_fix: ['Record the missing facts'],
+  k_pack: ['Check that {{vars.plan}} confirmed the file layout'],
+  k_send: ['Send the files and record how they went'],
+  l_grad: ['Decide with the member whether to renew {{vars.program}}'],
+  l_norec: ['Renewal denied: decide the next step with the member'],
+  m_rec: ['Record the hospital stay or transition'],
+  m_dec: ['Acknowledge the hospital stay or transition'],
+  m_care: ['Follow up after the transition and update the care plan'],
+  m_type: ['Decide whether the transition ends {{vars.program}}'],
+  n_hand: ['Plan the handoff and settle the open tasks'],
+  n_sup: ['Approve or return the closing of the case'],
+  n_send: ['Send {{vars.plan}} the request to end {{vars.program}}'],
+};
 /** What the task of this step was called before. */
 export const oldSubjects = (def: StepDef): string[] => [`Decide: ${def.title}`, def.title, ...(WAS[def.key] ?? [])];
 

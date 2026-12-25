@@ -155,7 +155,7 @@ export async function requestAccess(ctx: Ctx, target: Target, note: string | nul
   const ask = [...new Set([item.owner, ...managers.map((m) => m.who_id)].filter((x): x is string => Boolean(x) && x !== ctx.user.id))];
   const link = `/documents?request=${fresh[0]!.id}`;
   await notifyUsers(ctx.agency.id, ask, { kind: 'action', title: `${ctx.user.name} asks for access to a ${target.type === 'file' ? 'document' : 'folder'}`, link });
-  if (ask[0]) await createTask(ctx, { subject: `Answer ${ctx.user.name}’s request for document access`, assignee_id: ask[0], source: 'Documents', source_key: `document_access:${fresh[0]!.id}` });
+  if (ask[0]) await createTask(ctx, { subject: `Answer ${ctx.user.name}’s request for document access`, short: 'Answer the access request', about: ctx.user.name, assignee_id: ask[0], source: 'Documents', source_key: `document_access:${fresh[0]!.id}` });
 }
 
 export async function getAccessRequest(ctx: Ctx, id: string) {
@@ -368,7 +368,7 @@ export async function recordPlanRequest(ctx: Ctx, input: { documentId: string; d
   if (input.claimId) await linkDocument(ctx, doc.id, 'claim', input.claimId);
   if (input.authorizationId) await linkDocument(ctx, doc.id, 'authorization', input.authorizationId);
   const task = await createTask(ctx, {
-    subject: 'Send the plan the documents it asks for', member_id: doc.member_id, episode_id: episode?.id ?? null, due_date: input.dueDate ?? null, assignee_id: episode?.care_manager_id ?? ctx.user.id, priority: 'high',
+    subject: 'Send the plan the documents it asks for', short: 'Send the missing documents', member_id: doc.member_id, episode_id: episode?.id ?? null, due_date: input.dueDate ?? null, assignee_id: episode?.care_manager_id ?? ctx.user.id, priority: 'high',
     description: [`Request: ${doc.number}`, input.checklist?.trim() ? `To send:\n${input.checklist.trim().split('\n').map((x) => `- ${x.trim()}`).join('\n')}` : null].filter(Boolean).join('\n'), source: 'Plan request', source_key: `plan_request:${doc.id}`,
   });
   return { task_id: task.id };

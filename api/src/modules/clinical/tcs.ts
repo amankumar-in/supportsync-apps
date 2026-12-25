@@ -18,7 +18,7 @@ import type { FieldDef, RecordRow } from '../../platform/types.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
 import { listSteps, takeStep, type Ask, type Step } from '../compliance/flow.js';
 import { notify as notifyFrom, systemCtx } from '../workflow/store.js';
-import { closeTask, createTask, notify, settingsOf, supervisorOf, sysCreate, sysUpdate, todayOf } from './common.js';
+import { closeTask, createTask, notify, settingsOf, supervisorOf, sysCreate, sysUpdate, todayOf, said, type Said } from './common.js';
 import { addDays, ageOn, dayIn, toDay } from './rules.js';
 import { stateNumber } from '../../lib/state-values.js';
 import {
@@ -44,8 +44,8 @@ const contactsOf = async (ctx: Ctx, kind: Kind, id: string): Promise<Array<Conta
     from o_transition_contact c left join "user" u on u.id = c.staff_id where c.agency_id = $1 and c.${kind === STAY ? 'transition_event_id' : 'pregnancy_id'} = $2 and c.deleted_at is null order by c.happened_on desc, c.created_at desc`, [ctx.agency.id, id]);
 
 /** Puts a task in front of the owner, or moves its date when the deadline moved. */
-async function ask(ctx: Ctx, kind: Kind, r: RecordRow, step: string, subject: string, due: string | null, extra: { priority?: string; type?: string; description?: string } = {}): Promise<void> {
-  const task = await createTask(ctx, { subject, due_date: due, assignee_id: (r.owner_user_id as string | null) ?? ctx.user.id, member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, priority: extra.priority ?? 'high', type: extra.type ?? 'follow_up', description: extra.description ?? String(r.number), source: kind === STAY ? 'Transition of care' : 'Pregnancy support', source_key: key(kind, r.id, step) });
+async function ask(ctx: Ctx, kind: Kind, r: RecordRow, step: string, words: Said, due: string | null, extra: { priority?: string; type?: string; description?: string } = {}): Promise<void> {
+  const task = await createTask(ctx, { ...said(words), due_date: due, assignee_id: (r.owner_user_id as string | null) ?? ctx.user.id, member_id: String(r.member_id), episode_id: (r.episode_id as string | null) ?? null, priority: extra.priority ?? 'high', type: extra.type ?? 'follow_up', description: extra.description ?? String(r.number), source: kind === STAY ? 'Transition of care' : 'Pregnancy support', source_key: key(kind, r.id, step) });
   if (due && toDay(task.due_date) !== due) await sysUpdate(ctx, 'task', task.id, { due_date: due }, 'The deadline changed');
 }
 const done = (ctx: Ctx, kind: Kind, id: string, step: string) => closeTask(ctx, key(kind, id, step));
@@ -105,19 +105,19 @@ export async function refreshStay(ctx: Ctx, id: string): Promise<void> {
     const clocks = clocksOf(r, today, settingsOf(ctx).transitionFollowUpDays);
     patch.follow_up_due = clocks.find((c) => c.key === 'contact')?.due ?? null; patch.visit_due = clocks.find((c) => c.key === 'visit')?.due ?? null;
     r.follow_up_due = patch.follow_up_due; r.visit_due = patch.visit_due;
-    if (!r.screened_on) await ask(ctx, STAY, r, 'screen', 'Screen the transition for risk', today, { type: 'to_do', description: `${String(r.number)}. Until it is screened, the high-risk deadlines apply.` });
+    if (!r.screened_on) await ask(ctx, STAY, r, 'screen', ['Screen the care transition for risk', 'Do the risk screening'], today, { type: 'to_do', description: `${String(r.number)}. Until it is screened, the high-risk deadlines apply.` });
   }
   const changed = Object.fromEntries(Object.entries(patch).filter(([k, v]) => (toDay(v) ?? v ?? null) !== (toDay(r[k]) ?? r[k] ?? null) || k === 'care_path' || k.endsWith('_due')));
   if (Object.keys(changed).length) await sysUpdate(ctx, STAY, id, changed, 'Deadlines set');
   if (!discharge || !TREATED_ELSEWHERE.includes(String(r.type))) return;
-  if (!r.follow_up_done_on) await ask(ctx, STAY, r, 'follow_up', 'Follow up with the member after discharge', toDay(r.follow_up_due) ?? discharge, { description: `${String(r.number)}. Speak with the member, review the discharge instructions and confirm the next appointment. An attempt or a voicemail does not count.` });
-  if (!r.medication_reconciliation_id && !r.licensed_med_review_on) await ask(ctx, STAY, r, 'med_rec', 'Review the member’s medications after discharge', toDay(r.follow_up_due) ?? discharge, { type: 'to_do', description: `${String(r.number)}. Compare the discharge medication list with what the member is taking.` });
+  if (!r.follow_up_done_on) await ask(ctx, STAY, r, 'follow_up', ['Follow up with the member after discharge', 'Follow up after discharge'], toDay(r.follow_up_due) ?? discharge, { description: `${String(r.number)}. Speak with the member, review the discharge instructions and confirm the next appointment. An attempt or a voicemail does not count.` });
+  if (!r.medication_reconciliation_id && !r.licensed_med_review_on) await ask(ctx, STAY, r, 'med_rec', ['Review the member’s medications after discharge', 'Review the medications'], toDay(r.follow_up_due) ?? discharge, { type: 'to_do', description: `${String(r.number)}. Compare the discharge medication list with what the member is taking.` });
   if (!qualifies(r)) return;
-  if (r.visit_due && !r.pcp_visit_on && !r.visit_moved_to_id) await ask(ctx, STAY, r, 'visit', 'Confirm the provider visit after discharge took place', String(toDay(r.visit_due)), { description: `${String(r.number)}. A booked visit does not count until it is completed.` });
+  if (r.visit_due && !r.pcp_visit_on && !r.visit_moved_to_id) await ask(ctx, STAY, r, 'visit', ['Check that the provider visit after discharge took place', 'Check that the visit happened'], String(toDay(r.visit_due)), { description: `${String(r.number)}. A booked visit does not count until it is completed.` });
   else await done(ctx, STAY, id, 'visit');
-  if (pathOf(r) === 'lower' && !r.pcp_visit_on) await ask(ctx, STAY, r, 'checkpoint', 'Check on the provider visit after discharge', addDays(discharge, stateNumber('tcs_checkpoint_days', discharge)), { priority: 'normal' }); else await done(ctx, STAY, id, 'checkpoint');
-  if (!r.summary_received_on) await ask(ctx, STAY, r, 'summary', 'Get the discharge summary', addDays(discharge, stateNumber('tcs_support_days', discharge)), { priority: 'normal', type: 'to_do' });
-  await ask(ctx, STAY, r, 'close', 'Review the transition for closing', addDays(discharge, stateNumber('tcs_support_days', discharge)), { priority: 'normal', type: 'to_do' });
+  if (pathOf(r) === 'lower' && !r.pcp_visit_on) await ask(ctx, STAY, r, 'checkpoint', ['Check on the provider visit after discharge', 'Check on the provider visit'], addDays(discharge, stateNumber('tcs_checkpoint_days', discharge)), { priority: 'normal' }); else await done(ctx, STAY, id, 'checkpoint');
+  if (!r.summary_received_on) await ask(ctx, STAY, r, 'summary', ['Get the discharge summary', 'Get the discharge summary'], addDays(discharge, stateNumber('tcs_support_days', discharge)), { priority: 'normal', type: 'to_do' });
+  await ask(ctx, STAY, r, 'close', ['Check whether the care transition can be closed', 'Close the care transition'], addDays(discharge, stateNumber('tcs_support_days', discharge)), { priority: 'normal', type: 'to_do' });
 }
 
 /** A new high-risk discharge: the manager stays the same within 30 days, and within 7 days the provider visit counts from the later one. */
@@ -180,7 +180,7 @@ async function readLog(ctx: Ctx, kind: Kind, r: RecordRow): Promise<Record<strin
   const visitRow = rows.find((c) => c.purpose === 'visit' && c.outcome === 'completed' && c.on === visit);
   if (contact) await done(ctx, STAY, r.id, 'follow_up'); if (visit) { await done(ctx, STAY, r.id, 'visit'); await done(ctx, STAY, r.id, 'checkpoint'); await done(ctx, STAY, r.id, 'booked'); }
   const booked = rows.filter((c) => c.outcome === 'booked' && c.booked_for).map((c) => c.booked_for!).sort().at(-1);
-  if (!visit && booked) await ask(ctx, STAY, r, 'booked', 'Ask whether the booked provider visit took place', addDays(booked, 1));
+  if (!visit && booked) await ask(ctx, STAY, r, 'booked', ['Ask whether the booked provider visit took place', 'Ask about the booked visit'], addDays(booked, 1));
   const how = rows.find((c) => c.purpose === 'member' && c.on === contact && LIVE.includes(c.outcome));
   return { follow_up_done_on: contact, follow_up_how: how ? ({ in_person: 'In person', phone: 'Phone', video: 'Video' } as Record<string, string>)[String(how.method)] ?? null : null, follow_up_note_id: how?.note_id ?? null, pcp_visit_on: visit, visit_provider: visitRow?.provider_name ?? null };
 }
@@ -292,7 +292,7 @@ export const staySteps: Step<S>[] = [
         if (answers.delivery === 'no') await sysUpdate(ctx, PREG, id, { later_discharge_on: toDay(r.discharge_date) ?? null, rescreen_due: todayOf(ctx), rescreen_why: `${String(r.number)} was not for the delivery` }, 'Unrelated stay');
         await refreshPregnancy(ctx, id);
       }
-      await done(ctx, STAY, r.id, 'screen'); if (path === 'review') await ask(ctx, STAY, { ...r }, 'answers', 'Find the missing answers of the risk screen', addDays(todayOf(ctx), 1), { type: 'to_do' }); else await done(ctx, STAY, r.id, 'answers');
+      await done(ctx, STAY, r.id, 'screen'); if (path === 'review') await ask(ctx, STAY, { ...r }, 'answers', ['Find the missing answers of the risk screening', 'Complete the risk screening'], addDays(todayOf(ctx), 1), { type: 'to_do' }); else await done(ctx, STAY, r.id, 'answers');
       const said = [verdict.reasons.length ? `Reasons: ${verdict.reasons.join('; ')}` : '', verdict.open.length ? `Not known: ${verdict.open.join('; ')}` : '', verdict.conflicts.length ? `The record says otherwise: ${verdict.conflicts.join(' ')}` : '', note ? String(note) : ''].filter(Boolean).join('. ');
       return { patch: { care_path: path, screen_answers: answers, screened_by: ctx.user.id, screened_on: todayOf(ctx), screen_note: said || null }, note: said || null, go };
     } },
@@ -305,7 +305,7 @@ export const staySteps: Step<S>[] = [
     run: async (ctx, r, v) => {
       if (!['completed', 'booked', 'missed', 'cancelled'].includes(String(v.outcome))) throw badRequest('Outcome: choose what happened with the visit.');
       const from = eventDay(r)!; if (v.outcome === 'booked') { if (String(v.booked_for) < todayOf(ctx)) throw badRequest('Visit date: choose today or a later day.'); v.happened_on = todayOf(ctx); } else if (String(v.happened_on) < from) throw badRequest('Date of the visit: enter a day on or after the discharge.');
-      await saveContact(ctx, STAY, r, 'visit', v); if (['missed', 'cancelled'].includes(String(v.outcome))) await ask(ctx, STAY, r, 'rebook', 'Book the provider visit again', addDays(todayOf(ctx), 1), { type: 'call' }); else await done(ctx, STAY, r.id, 'rebook');
+      await saveContact(ctx, STAY, r, 'visit', v); if (['missed', 'cancelled'].includes(String(v.outcome))) await ask(ctx, STAY, r, 'rebook', ['Book the provider visit again', 'Book the provider visit again'], addDays(todayOf(ctx), 1), { type: 'call' }); else await done(ctx, STAY, r.id, 'rebook');
       const patch = await readLog(ctx, STAY, r); return { patch, note: v.outcome === 'completed' && !patch.pcp_visit_on ? 'The visit does not meet the lower-risk requirement: it needs a physician who can prescribe or an advanced practice provider' : (v.details as string | null) ?? null };
     } },
   { key: 'notice', label: 'Record notification times', open: inStay, asks: (r) => [{ ...datetime('plan_aware_at', 'Plan notified of the event', { max: 0 }), initial: r.plan_aware_at }, { ...datetime('manager_told_at', 'Care manager notified', { max: 0 }), initial: r.manager_told_at }, { ...bool('direct_notice', 'Notice came directly from the facility'), initial: r.direct_notice }],
@@ -336,12 +336,12 @@ export async function refreshPregnancy(ctx: Ctx, id: string): Promise<void> {
   const r = await getRecord(ctx, PREG, id, { system: true }); if (!isOpen(r)) return; const today = todayOf(ctx);
   const clocks = pregnancyClocks(factsOf(r, today)); const by = (k: string) => clocks.find((c) => c.key === k)!;
   await sysUpdate(ctx, PREG, id, { care_path: r.care_path ?? 'review', contact_due: by('contact').due, support_until: by('support').due }, 'Deadlines set');
-  if (!r.screened_on || r.rescreen_due) await ask(ctx, PREG, r, 'screen', `Screen the support level for ${String(r.number)}`, toDay(r.rescreen_due) ?? today, { type: 'to_do' });
-  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', `Start support for ${String(r.number)}`, by('start').due);
-  if (r.ended_on && !r.contact_on) await ask(ctx, PREG, r, 'contact', `Contact the member about ${String(r.number)}`, by('contact').due);
+  if (!r.screened_on || r.rescreen_due) await ask(ctx, PREG, r, 'screen', ['Screen which support the member needs in the pregnancy', 'Do the support screening'], toDay(r.rescreen_due) ?? today, { type: 'to_do' });
+  if (!r.started_on && by('start').due) await ask(ctx, PREG, r, 'start', ['Start the pregnancy support', 'Start the pregnancy support'], by('start').due);
+  if (r.ended_on && !r.contact_on) await ask(ctx, PREG, r, 'contact', ['Contact the member about the pregnancy support', 'Contact the member'], by('contact').due);
   // The plan hears of the pregnancy within its own time. A rule nobody confirmed asks for the work without calling it late (PROG-199).
-  if (r.plan_told_on) await done(ctx, PREG, id, 'plan'); else if (r.first_visit_on) { const n = await planNotice(ctx, r); if (n.applies) await ask(ctx, PREG, r, 'plan', n.days === null ? `Ask the plan for its notice deadline for ${String(r.number)}` : `Notify the plan about ${String(r.number)}`, n.confirmed ? n.due : null, { description: n.days === null ? 'Not yet researched: the plan’s deadline is not on file.' : `${n.days} days after the first prenatal visit${n.confirmed ? '' : '. The plan has not confirmed this deadline'}.` }); }
-  if (by('support').due) await ask(ctx, PREG, r, 'close', `Review ${String(r.number)} and close it if it is finished`, by('support').due, { priority: 'normal', type: 'to_do' });
+  if (r.plan_told_on) await done(ctx, PREG, id, 'plan'); else if (r.first_visit_on) { const n = await planNotice(ctx, r); if (n.applies) await ask(ctx, PREG, r, 'plan', n.days === null ? ['Ask the plan by when it wants to hear of a pregnancy', 'Ask for the plan’s deadline'] : ['Tell the plan about the pregnancy support', 'Report the pregnancy support'], n.confirmed ? n.due : null, { description: n.days === null ? 'Not yet researched: the plan’s deadline is not on file.' : `${n.days} days after the first prenatal visit${n.confirmed ? '' : '. The plan has not confirmed this deadline'}.` }); }
+  if (by('support').due) await ask(ctx, PREG, r, 'close', ['Check whether the pregnancy support can be closed', 'Close the pregnancy support'], by('support').due, { priority: 'normal', type: 'to_do' });
 }
 /** The plan's own time to hear of a pregnancy, from the rules of the member's program. */
 async function planNotice(ctx: Ctx, r: Record<string, unknown>): Promise<{ applies: boolean; days: number | null; confirmed: boolean; due: string | null }> {

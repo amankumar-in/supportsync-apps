@@ -96,7 +96,7 @@ defineAction({
   input: z.object({ credit_id: z.uuid().describe('The credit.'), amount: AMOUNT.describe('Amount.'), reason: REASON.describe('Why it goes back.') }),
   run: async (ctx, i) => {
     const c = await credit(ctx, i.credit_id); await needSecond(ctx, 'payer_refund'); await take(ctx, c, i.amount); const id = await move(ctx, c, { kind: 'refund', amount: i.amount, reason: i.reason, status: 'requested' });
-    await createTask(ctx, { subject: `Decide the refund of ${money(i.amount)} from ${c.number}`, assignee_id: await deciderOf(ctx, 'payer_refund'), due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `credit:${id}:refund` }); return { id };
+    await createTask(ctx, { subject: `Decide on the refund of ${money(i.amount)} to the payer`, short: 'Decide on the refund', lines: [['Credit', String(c.number)]], assignee_id: await deciderOf(ctx, 'payer_refund'), due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `credit:${id}:refund` }); return { id };
   },
 });
 async function refund(ctx: Ctx, id: string, status: string): Promise<Row> { const [m] = await query<Row>(`select *, amount::float as amount from payer_credit_move where agency_id = $1 and id = $2 and kind = 'refund'`, [ctx.agency.id, id]); if (!m) throw notFound('Refund'); if (m.status !== status) throw conflict(status === 'requested' ? 'This refund was already decided.' : 'This refund is not approved, or it was already recorded.'); return m; }

@@ -2,6 +2,7 @@
 // Each step is safe to run again. A step that fails never keeps the server from starting, and never passes unseen: the log names it, the console opens an alert (health.ts, `start:<key>`), and
 // test/startup.db.test.ts runs them all and accepts no failure. The files are loaded here at once and not step by step, because a file that registers a table must be loaded before the tables are made.
 import { subjectsWithoutNumbers } from './modules/tasks/plain-subjects.js';
+import { shortWordsOnFile } from './modules/tasks/on-file.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { moveSignInSecrets } from './auth/secret-change.js';
@@ -140,8 +141,10 @@ export const START_STEPS: StartStep[] = [
   { key: 'own_funds', failed: 'The agency’s own funds, listed twice, could not be joined', run: joinOwnFunds },
   { key: 'broadcast_counts', failed: 'Older broadcasts could not be counted again', run: countBroadcasts },
   // Before the same work is joined, because a workflow may close or open tasks here.
-  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: () => onceFor('workflow_task_names', ['modules/workflow/task-names', 'modules/workflow/runtime', 'modules/workflow/runtime-approval', 'modules/workflow/definitions', 'modules/workflow/templates/cencal-ecm.json', 'modules/tasks/same-work'], nameWorkflowTasks), later: 'Tasks in the words of the edition before; each case is brought up in one step of its own' },
+  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: () => onceFor('workflow_task_names', ['modules/workflow/task-names', 'modules/workflow/runtime', 'modules/workflow/runtime-approval', 'modules/workflow/definitions', 'modules/workflow/templates/cencal-ecm.json', 'modules/workflow/templates/index', 'modules/tasks/same-work'], nameWorkflowTasks), later: 'Tasks in the words of the edition before; each case is brought up in one step of its own' },
   { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork, later: 'Two tasks for the same work, as before' },
+  // After the workflows named theirs.
+  { key: 'task_short_words', failed: 'Open tasks could not be given their short words', run: () => onceFor('task_short_words', ['modules/tasks/on-file', 'modules/tasks/earlier-sentences'], shortWordsOnFile), later: 'The full sentence of such a task, as before' },
   // After the facts, because a check reads them.
   { key: 'blockers', failed: 'Held charges could not be sorted by what holds them', run: sortBlockers },
   // The diagnosis codes that ship with the product, once per edition.

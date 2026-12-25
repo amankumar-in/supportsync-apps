@@ -52,7 +52,7 @@ defineAction({
     if (same.some((r) => r.status === 'proposed')) throw fieldError('reason', 'A rule for this code is already waiting for approval.'); if (same.some((r) => r.action === i.action)) throw fieldError('action', 'This rule is already in use.');
     await needSecond(ctx, 'setup_change');
     const [made] = await query<{ id: string }>(`insert into billing_posting_rule (agency_id, payer_id, reason, action, note, asked_by, asked_by_name, asked_at) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id`, [ctx.agency.id, i.payer_id ?? null, i.reason, i.action, i.note, ctx.user.id, ctx.user.name, now()]);
-    await createTask(ctx, { subject: `Decide the posting rule for ${i.reason} from ${payer ?? 'every payer'}`, assignee_id: await deciderOf(ctx, 'setup_change'), due_date: today(ctx), source: 'Billing', source_key: `posting-rule:${made!.id}:decide` });
+    await createTask(ctx, { subject: `Decide the posting rule for ${i.reason} from ${payer ?? 'every payer'}`, short: 'Decide the posting rule', about: payer ?? 'Every payer', assignee_id: await deciderOf(ctx, 'setup_change'), due_date: today(ctx), source: 'Billing', source_key: `posting-rule:${made!.id}:decide` });
     await logBilling(ctx, `Asked for a posting rule: ${about(i, payer)}`, 'payer', i.payer_id ?? made!.id); return { id: made!.id };
   },
 });

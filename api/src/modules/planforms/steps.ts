@@ -61,14 +61,14 @@ export async function ledger(ctx: Ctx, r: RecordRow, s: Pick<Subject, 'payer'>, 
 const sendOf = async (ctx: Ctx, r: RecordRow) => (await query<{ id: string }>(`select id from o_document_send where agency_id = $1 and document_id = $2 and deleted_at is null order by sent_at desc limit 1`, [ctx.agency.id, r.final_document_id ?? null]))[0]?.id ?? null;
 /** One open task says what comes next with the plan, and moves with it. A plan whose times nobody knows is asked once. */
 export async function afterSend(ctx: Ctx, r: RecordRow, s: Subject, due: string | null): Promise<void> {
-  await closeTask(ctx, key(r.id)); await createTask(ctx, { subject: `Record the plan’s receipt of ${String(r.form_title)}`, due_date: due, ...caseOf(r), type: 'follow_up', source: 'Plan form', source_key: key(r.id) });
-  if (!due && s.payer) await createTask(ctx, { subject: `Ask ${String(s.payer.name)} how soon it confirms a form`, description: 'Record the number of days and the source on the payer, under Rules.', type: 'follow_up', source: 'Plan form', source_key: `payer:${String(s.payer.id)}:form_days` });
+  await closeTask(ctx, key(r.id)); await createTask(ctx, { subject: `Record the plan’s receipt of ${String(r.form_title)}`, short: 'Record the plan’s receipt', due_date: due, ...caseOf(r), type: 'follow_up', source: 'Plan form', source_key: key(r.id) });
+  if (!due && s.payer) await createTask(ctx, { subject: `Ask ${String(s.payer.name)} how soon it confirms a form`, short: 'Ask how soon the plan confirms', about: String(s.payer.name), description: 'Record the number of days and the source on the payer, under Rules.', type: 'follow_up', source: 'Plan form', source_key: `payer:${String(s.payer.id)}:form_days` });
 }
 /** The plan's receipt or answer, on the list of what left the agency. */
 export async function ledgerAnswer(ctx: Ctx, r: RecordRow, a: { step: 'receipt' | 'accepted' | 'rejected'; reference?: string | null; note?: string | null }): Promise<void> { const send = await sendOf(ctx, r); if (send) await updateRecord(ctx, 'document_send', send, { status: a.step === 'receipt' ? 'acknowledged' : a.step, ack_reference: a.reference || 'Recorded on the form', ...(a.step === 'rejected' ? { outcome_reason: a.note } : {}) }, { system: true }); }
 export async function afterAnswer(ctx: Ctx, r: RecordRow, a: { step: 'receipt' | 'accepted' | 'rejected'; reference?: string | null; due?: string | null; note?: string | null } | null): Promise<void> {
   await closeTask(ctx, key(r.id)); if (!a) return; const title = String(r.form_title); await ledgerAnswer(ctx, r, a);
-  if (a.step === 'receipt') await createTask(ctx, { subject: `Record the plan’s answer to ${title}`, due_date: a.due ?? null, ...caseOf(r), type: 'follow_up', source: 'Plan form', source_key: key(r.id) }); if (a.step === 'rejected') await createTask(ctx, { subject: `Correct ${title} and send it again`, ...caseOf(r), priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key(r.id) });
+  if (a.step === 'receipt') await createTask(ctx, { subject: `Record the plan’s answer to ${title}`, short: 'Record the plan’s answer', due_date: a.due ?? null, ...caseOf(r), type: 'follow_up', source: 'Plan form', source_key: key(r.id) }); if (a.step === 'rejected') await createTask(ctx, { subject: `Correct ${title} and send it again`, short: 'Correct and send again', ...caseOf(r), priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key(r.id) });
 }
 
 const formId = z.uuid('Form is required.').describe('The plan form.');

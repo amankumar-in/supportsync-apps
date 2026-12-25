@@ -160,7 +160,7 @@ async function repeat(ctx: Ctx, t: RecordRow): Promise<void> {
   }
   const checklist = Array.isArray(t.checklist) ? (t.checklist as Array<Record<string, unknown>>).map((c) => ({ ...c, done: false })) : null;
   const copy: Record<string, unknown> = {
-    subject: t.subject, type: t.type, priority: t.priority, status: 'open', due_date: due, due_time: t.due_time, remind_at: remind, assignee_id: t.assignee_id, backup_assignee_id: t.backup_assignee_id,
+    subject: t.subject, short: t.short, about: t.about, type: t.type, priority: t.priority, status: 'open', due_date: due, due_time: t.due_time, remind_at: remind, assignee_id: t.assignee_id, backup_assignee_id: t.backup_assignee_id,
     team_queue: t.team_queue, queue_id: t.queue_id, parent_task_id: t.parent_task_id, start_date: start, repeat_of: String(t.id), member_id: t.member_id, episode_id: t.episode_id, referral_id: t.referral_id, lead_id: t.lead_id, organization_id: t.organization_id, contact_id: t.contact_id, opportunity_id: t.opportunity_id,
     description: t.description, description_rich: t.description_rich, checklist, labels: t.labels, recurrence: t.recurrence, estimate_minutes: t.estimate_minutes, watcher_ids: t.watcher_ids, occurrence: occurrence + 1,
   };

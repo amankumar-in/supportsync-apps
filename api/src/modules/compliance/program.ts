@@ -43,7 +43,7 @@ export const actionSteps: Step[] = [
   { key: 'cancel', label: 'Cancel', open: (r, ctx) => r.status === 'open' && manages(ctx), asks: () => [area('reason', 'Reason', { required: true })], run: async (ctx, r, v) => { await closeTask(ctx, `corrective_action:${r.id}:do`); return { patch: { status: 'cancelled', verify_note: v.reason } }; } },
 ];
 export async function actionTask(ctx: Ctx, r: RecordRow): Promise<void> {
-  await createTask(ctx, { subject: `Complete corrective action ${r.number}`, assignee_id: r.assignee_id as string, due_date: (r.due_on as string) ?? null, source: 'Compliance', source_key: `corrective_action:${r.id}:do`, priority: 'high' });
+  await createTask(ctx, { subject: 'Complete the corrective action', short: 'Complete the corrective action', lines: [['Corrective action', String(r.number)]], assignee_id: r.assignee_id as string, due_date: (r.due_on as string) ?? null, source: 'Compliance', source_key: `corrective_action:${r.id}:do`, priority: 'high' });
 }
 
 // ---------- Duties ----------
@@ -125,14 +125,14 @@ export async function publishPolicy(ctx: Ctx, id: string, input: { effective_on:
 /** Asks everybody who has to read a policy in effect and has not acknowledged this version, also somebody who joined or got the role later. Whoever no longer has to is not asked any more. */
 export async function askPolicies(ctx: Ctx, userId?: string): Promise<number> {
   let asked = 0; const today = agencyToday(ctx);
-  for (const r of await query<{ id: string; number: string; version: string; days: number | null; effective_on: string | null; ack_roles: string[] | null }>(`select id, number, version::int::text as version, ack_days::int as days, effective_on::text as effective_on, ack_roles from o_policy where agency_id = $1 and deleted_at is null and status = 'active' and needs_ack`, [ctx.agency.id])) {
+  for (const r of await query<{ id: string; number: string; name: string; version: string; days: number | null; effective_on: string | null; ack_roles: string[] | null }>(`select id, number, name, version::int::text as version, ack_days::int as days, effective_on::text as effective_on, ack_roles from o_policy where agency_id = $1 and deleted_at is null and status = 'active' and needs_ack`, [ctx.agency.id])) {
     const roles = ackRoles(r as unknown as RecordRow);
     const people = await query<{ user_id: string; joined: string }>(`select m.user_id, agency_day($1, m.created_at)::text as joined from membership m join role x on x.id = m.role_id where m.agency_id = $1 and m.status in ('active', 'invited') and ($2::text[] is null or held_role_keys(m.agency_id, m.user_id) && $2::text[]) and ($3::text is null or m.user_id = $3)
         and not exists (select 1 from policy_ack a where a.agency_id = $1 and a.policy_id = $4 and a.version = $5 and a.user_id = m.user_id)`, [ctx.agency.id, roles, userId ?? null, r.id, r.version]);
     for (const p of people) {
       const from = [r.effective_on, p.joined, r.days == null ? null : today].filter((d): d is string => Boolean(d)).sort().pop()!; const key = `policy:${r.id}:${r.version}:${p.user_id}`;
       if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, key])).length) continue;
-      await createTask(ctx, { subject: `Read and acknowledge policy ${r.number}`, assignee_id: p.user_id, due_date: r.days == null ? null : addDays(from, r.days), source: 'Compliance', source_key: key }); asked++;
+      await createTask(ctx, { subject: 'Read the policy and confirm that you did', short: 'Read and confirm a policy', about: r.name, lines: [['Policy', String(r.number)]], assignee_id: p.user_id, due_date: r.days == null ? null : addDays(from, r.days), source: 'Compliance', source_key: key }); asked++;
     }
     const still = new Set(people.map((p) => p.user_id));
     for (const t of await query<{ source_key: string; who: string }>(`select source_key, split_part(source_key, ':', 4) as who from o_task where agency_id = $1 and starts_with(source_key, $2) and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, `policy:${r.id}:`])) if ((!userId || t.who === userId) && (!still.has(t.who) || !t.source_key.startsWith(`policy:${r.id}:${r.version}:`))) await cancelTask(ctx, t.source_key);
@@ -274,7 +274,7 @@ async function openAccessReview(ctx: Ctx, reviewer: string): Promise<RecordRow> 
 export async function accessReviewDue(ctx: Ctx, months: number): Promise<boolean> {
   const today = agencyToday(ctx); const [last] = await query<{ on: string; open: boolean }>(`select coalesce(max(started_on), min(agency_day($1, a.created_at)))::text as on, coalesce(bool_or(r.id is not null and r.signed_at is null), false) as open from agency a left join o_access_review r on r.agency_id = a.id and r.deleted_at is null where a.id = $1`, [ctx.agency.id]);
   if (!last || last.open || addMonths(last.on, months) > today) return false; const officer = await officerFor(ctx.agency.id); if (!officer) return false;
-  const r = await openAccessReview(ctx, officer); await createTask(ctx, { subject: `Review who has access: ${String(r.number)}`, assignee_id: officer, due_date: addDays(today, 14), source: 'Compliance', source_key: `access_review:${r.id}:do` }); return true;
+  const r = await openAccessReview(ctx, officer); await createTask(ctx, { subject: 'Review who has access', short: 'Review who has access', lines: [['Access review', String(r.number)]], assignee_id: officer, due_date: addDays(today, 14), source: 'Compliance', source_key: `access_review:${r.id}:do` }); return true;
 }
 export async function decideAccess(ctx: Ctx, id: string, userId: string, decision: 'keep' | 'change' | 'remove', note: string | null): Promise<RecordRow> {
   must(ctx.can('privacy.access_review'), 'Your role cannot review staff access.');
@@ -294,7 +294,7 @@ export async function signAccessReview(ctx: Ctx, id: string): Promise<RecordRow>
   const left = people.filter((p) => !p.decision && p.user_id !== ctx.user.id).length; if (left) throw badRequest(`Decide on every person first (${left} left).`);
   const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
   await closeTask(ctx, `access_review:${id}:do`);
-  for (const p of people.filter((x) => x.decision === 'change' || x.decision === 'remove')) await createTask(ctx, { subject: `${p.decision === 'remove' ? 'Remove' : 'Change'} access for ${p.name}`, ...(p.note ? { description: p.note } : {}), assignee_id: admin?.user_id ?? ctx.user.id, due_date: p.decision === 'remove' ? agencyToday(ctx) : null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: p.decision === 'remove' ? 'urgent' : 'high' });
+  for (const p of people.filter((x) => x.decision === 'change' || x.decision === 'remove')) await createTask(ctx, { subject: `${p.decision === 'remove' ? 'Remove' : 'Change'} access for ${p.name}`, short: p.decision === 'remove' ? 'Remove access' : 'Change access', about: p.name, ...(p.note ? { description: p.note } : {}), assignee_id: admin?.user_id ?? ctx.user.id, due_date: p.decision === 'remove' ? agencyToday(ctx) : null, source: 'Compliance', source_key: `access_review:${id}:${p.user_id}`, priority: p.decision === 'remove' ? 'urgent' : 'high' });
   const at = now().toISOString();
   const saved = await sysUpdate(ctx, 'access_review', id, { signed_at: at, signer_name: ctx.user.name, fingerprint: reviewFingerprint(r.number, people, ctx.user.name, at) }, 'Access review signed');
   // The signed review is the evidence of the recurring duty, so nobody records the same work twice.

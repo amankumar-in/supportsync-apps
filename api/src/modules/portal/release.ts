@@ -96,7 +96,7 @@ defineAction({
     const [made] = await query<{ id: string }>(
       `insert into portal_note_hold (agency_id, note_id, member_id, reason, detail, held_by, held_by_name, held_at, review_on, held_by_license) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
       [ctx.agency.id, i.note_id, note.member_id, i.reason, i.detail, ctx.user.id, ctx.user.name, now(), i.review_on, license.type_label]);
-    await createTask(ctx, { subject: 'Review a note held from the member', assignee_id: ctx.user.id, due_date: i.review_on, member_id: note.member_id as string, source: 'Member website', source_key: reviewKey(made!.id) });
+    await createTask(ctx, { subject: 'Review a note held from the member', short: 'Review a held note', assignee_id: ctx.user.id, due_date: i.review_on, member_id: note.member_id as string, source: 'Member website', source_key: reviewKey(made!.id) });
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'note_held_from_member', object: 'note', recordId: i.note_id, reason: `${i.reason}, review on ${i.review_on}`, ip: ctx.ip });
     return { ok: true };
   },

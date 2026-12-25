@@ -49,7 +49,7 @@ describe.skipIf(!url)('screening and assessment', () => {
     await engine.createRecord(admin, 'authorization', { member_id: child.member.id, payer_id: cencal, episode_id: child.episode.id, program_id: ecm, type: 'initial', status: 'approved', decision_on: '2026-12-01', start_date: '2026-12-01', end_date: '2027-06-01' }, { system: true });
     await syncAssessmentTasks({ ...admin, agency: { ...admin.agency, settings: { clinical: { under21AssessmentReminderDays: 20 } } } }, child.episode.id);
     const [c] = await tasks(child.episode.id);
-    expect(c).toMatchObject({ subject: 'Complete the comprehensive assessment (due date not published)', due: null });
+    expect(c).toMatchObject({ subject: 'Complete the comprehensive assessment (the plan has not published a due date)', due: null });
     expect(c!.description).toContain('Due date not published.');
     expect(await open(`assessment:ask_plan:${cencal}`)).toHaveLength(1);
 

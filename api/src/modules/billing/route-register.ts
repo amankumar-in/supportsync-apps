@@ -118,7 +118,7 @@ const typeOfPayer = async (ctx: Ctx, payerId: unknown) => String((await query<{ 
 async function renewalTask(ctx: Ctx, route: RecordRow): Promise<void> {
   if (!route.agreement_renews_on || !route.owner_user_id) return; const on = String(route.agreement_renews_on instanceof Date ? route.agreement_renews_on.toISOString() : route.agreement_renews_on).slice(0, 10);
   const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: 'Renew the Medicare trading partner agreement', assignee_id: String(route.owner_user_id), due_date: on, source: 'Billing setup', source_key: `billing_route:${route.id}:renew:${on}`, description: `Route ${route.number}.` });
+  await createTask(ctx, { subject: 'Renew the Medicare trading partner agreement', short: 'Renew the Medicare agreement', assignee_id: String(route.owner_user_id), due_date: on, source: 'Billing setup', source_key: `billing_route:${route.id}:renew:${on}`, description: `Route ${route.number}.` });
 }
 const view = (route: RecordRow, payerType = '', real = false) => ({ ...route, stage: stageOf(route, payerType), stages: stagesOf(route.route_type), medicare: payerType.startsWith('medicare'), steps: onboardingFor(route, payerType), gaps: route.status === 'approved' ? [] : approvalGaps(route, payerType.startsWith('medicare'), payerType, real), electronic: ELECTRONIC.includes(route.route_type as RouteType), ...(stateRoute(route, payerType) ? { ways: approvedWays(route), waiting_ways: waitingWays(route, payerType) } : {}) });
 const seen = async (ctx: Ctx, route: RecordRow) => view(route, await typeOfPayer(ctx, route.payer_id), !isFictionalOnly(ctx.agency));

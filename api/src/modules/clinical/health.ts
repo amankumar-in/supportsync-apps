@@ -114,7 +114,7 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
   }
   const clarify = input.items.filter((i) => i.action === 'clarify');
   if (clarify.length) {
-    await createTask(ctx, { subject: 'Medication review: ask the prescriber about differences found', description: 'Open the medication review for the list of medications to ask about.', member_id: memberId, priority: 'high', type: 'call', source: 'Medication review', source_key: `med_rec:${id}:clarify` });
+    await createTask(ctx, { subject: 'Ask the prescriber about differences found in the medications', short: 'Ask about the medications', description: 'Open the medication review for the list of medications to ask about.', member_id: memberId, priority: 'high', type: 'call', source: 'Medication review', source_key: `med_rec:${id}:clarify` });
   }
   const signer = signerOf(ctx);
   const saved = await sysUpdate(ctx, 'medication_reconciliation', id, {

@@ -29,7 +29,7 @@ describe.skipIf(!url)('one piece of work, one task', () => {
   const wf = expect.stringMatching(/^wf:.*:e_req$/);
 
   it('the workflow takes over the task a rule made, with the earlier date', async () => {
-    const p = await person(); await ask(p, '2026-12-22'); await start(p.episode); const [one, ...more] = await open(p.episode); expect(more).toEqual([]); expect(one).toMatchObject({ source_key: wf, due: '2026-12-22', subject: 'Request authorization from CenCal' });
+    const p = await person(); await ask(p, '2026-12-22'); await start(p.episode); const [one, ...more] = await open(p.episode); expect(more).toEqual([]); expect(one).toMatchObject({ source_key: wf, due: '2026-12-22', subject: 'Request the authorization from CenCal' });
   });
 
   it('a rule that comes second joins the task of the workflow, and the decision ends it', async () => {
@@ -45,7 +45,7 @@ describe.skipIf(!url)('one piece of work, one task', () => {
   it('puts two tasks that are on file together, once', async () => {
     const p = await person(); await start(p.episode); const [step] = await open(p.episode); await db.query(`update wf_step set work = null where task_id = $1`, [step!.id]);
     const twin = await engine.createRecord(ctx, 'task', { subject: 'Send the ECM request to CenCal', member_id: p.member, episode_id: p.episode, due_date: '2026-12-23', status: 'open', source_key: `authorization:episode:${p.episode}:request` }, { system: true });
-    await same.joinSameWork(); expect(await open(p.episode)).toMatchObject([{ id: step!.id, due: '2026-12-23' }]); expect(await engine.getRecord(ctx, 'task', twin.id, { system: true })).toMatchObject({ status: 'cancelled', cancel_reason: 'The same work is on the task “Request authorization from CenCal”' });
+    await same.joinSameWork(); expect(await open(p.episode)).toMatchObject([{ id: step!.id, due: '2026-12-23' }]); expect(await engine.getRecord(ctx, 'task', twin.id, { system: true })).toMatchObject({ status: 'cancelled', cancel_reason: 'The same work is on the task “Request the authorization from CenCal”' });
     const count = async () => (await db.query<{ n: number }>(`select count(*)::int as n from audit_log where agency_id = $1`, [ctx.agency.id]))[0]!.n; const before = await count(); await same.joinSameWork(); expect(await count()).toBe(before);
   });
 

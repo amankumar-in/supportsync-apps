@@ -35,7 +35,7 @@ describe.skipIf(!url)('grievances and appeals', () => {
   it('goes the health plan’s way, with the plan’s clock from the day it was sent', async () => {
     const id = await create({});
     expect(await get('grievance', id)).toMatchObject({ handled_by: 'plan', payer_id: payer, send_by: '2026-12-23', resolution_due: null, ack_due: null });
-    expect((await f.openTasks(`grievance:${id}:`))[0]!.subject).toMatch(/^Send to the health plan: grievance GRV-/);
+    expect((await f.openTasks(`grievance:${id}:`))[0]!.subject).toMatch(/^Send the grievance to the health plan$/);
     expect(await open(officer, id)).not.toContain('acknowledge');
     // The agency files only with the member's written consent, 42 CFR 438.402(c)(1)(ii).
     const sent = { payer_id: payer, plan_filed_on: '2026-12-22', plan_method: 'phone_call', plan_reference: 'ZZ-77' };

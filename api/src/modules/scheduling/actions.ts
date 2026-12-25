@@ -2,6 +2,7 @@
 // entry, duplicate, cancel, reschedule, check-in to completion, notes, RSVP, bulk reassignment, undo.
 // Saves go through the record engine so validation, the audit trail and record events all apply.
 import { rowOpened } from '../../platform/sensitive.js';
+import { said, type Said } from '../clinical/common.js';
 import { openTags } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
@@ -405,11 +406,11 @@ async function bookingTasks(ctx: Ctx, row: EventRow, type: Record<string, unknow
   const out: string[] = [];
   if (type.interpreter_task === true && row.interpreter_needed === true) {
     const language = row.language ? (await listWords(ctx.agency.id))('language', row.language) : null;
-    await createTask(ctx, { subject: `Arrange an interpreter${language ? ` (${language})` : ''} for the appointment on ${when}`, assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `interpreter:${row.id}` });
+    await createTask(ctx, { subject: `Arrange an interpreter${language ? ` (${language})` : ''} for the appointment on ${when}`, short: 'Arrange an interpreter', assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `interpreter:${row.id}` });
     out.push('Arrange an interpreter');
   }
   if (type.ride_task === true && row.transportation_needed === true) {
-    await createTask(ctx, { subject: `Request a ride for the appointment on ${when}`, assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `ride:${row.id}` });
+    await createTask(ctx, { subject: `Request a ride for the appointment on ${when}`, short: 'Request a ride', assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `ride:${row.id}` });
     out.push('Request a ride');
   }
   return out;
@@ -765,9 +766,9 @@ export const STATUS_ACTIONS = Object.keys(FLOW);
 /** Who did it, for a staff field. Nobody when the member did it themselves or the software did. */
 const personOf = (ctx: Ctx) => (ctx.user.id.startsWith('system') ? null : ctx.user.id);
 
-async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<string | null> {
+async function followUpTask(ctx: Ctx, row: EventRow, words: Said): Promise<string | null> {
   try {
-    const task = await createRecord(ctx, 'task', { subject, type: 'follow_up', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id, member_id: row.member_id, episode_id: row.episode_id,
+    const task = await createRecord(ctx, 'task', { ...said(words), type: 'follow_up', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id, member_id: row.member_id, episode_id: row.episode_id,
       due_date: localDate(now().getTime() + 86_400_000, ctx.agency.timezone), description: `${titleOutside(row)} on ${formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text}.`, source: 'Calendar', source_key: `calendar_event:${row.id}` }, { system: true });
     return task.id;
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
@@ -815,7 +816,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   if (action === 'no_show') {
     await reopenRecallsFor(ctx, row.id);
     const [type] = row.appointment_type_id ? await query<{ follow_up_on_no_show: boolean | null }>(`select follow_up_on_no_show from o_appointment_type where agency_id = $1 and id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
-    if (schedulingSettings(ctx.agency).follow_up_task_on_no_show && type?.follow_up_on_no_show !== false) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a missed appointment');
+    if (schedulingSettings(ctx.agency).follow_up_task_on_no_show && type?.follow_up_on_no_show !== false) extra.follow_up_task_id = await followUpTask(ctx, row, ['Ask the member about the missed appointment', 'Ask about the missed visit']);
     Object.assign(extra, await afterMissedVisit(ctx, (await freshRow(ctx.agency.id, row.id))!, 'no_show'));
   }
   return finish(ctx, undo, `${step.label} "${row.title}"`, [row.id], extra);
@@ -871,7 +872,7 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
   await tellOthers(ctx, row, 'cancelled', { notify: input.notify }, `${ctx.user.name} canceled "${row.title}"`);
   await tellBooker(ctx, row, 'cancelled', input.notify);
   const extra: Record<string, unknown> = {};
-  if (row.late_cancel && schedulingSettings(ctx.agency).follow_up_task_on_late_cancel) extra.follow_up_task_id = await followUpTask(ctx, row, 'Follow up on a late cancellation');
+  if (row.late_cancel && schedulingSettings(ctx.agency).follow_up_task_on_late_cancel) extra.follow_up_task_id = await followUpTask(ctx, row, ['Ask the member about the late cancellation', 'Ask about the cancellation']);
   if (row.late_cancel) Object.assign(extra, await afterMissedVisit(ctx, row, 'late_cancel'));
   if (row.kind === 'appointment' && !row.rrule && row.start_at > at) extra.waitlist_suggestions = await waitlistMatches(ctx, { start: row.start_at, end: row.end_at, staff_id: row.staff_id, appointment_type_id: row.appointment_type_id, site_id: row.site_id });
   return finish(ctx, undo, `Canceled "${row.title}"`, [row.id, ...related], extra);

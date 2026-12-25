@@ -290,7 +290,7 @@ export async function returnCarePlan(ctx: Ctx, planId: string, comment: string) 
   const { goals, interventions } = await children(ctx, planId);
   await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), return_comment: comment.trim(), returned_snapshot: snapshotOf(plan, goals, interventions) });
   await closeReview(ctx, 'care_plan', planId, 'care_plan', 'returned', comment);
-  await createTask(ctx, { subject: `Care plan returned for changes: ${plan.number}`, description: comment.trim(), assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });
+  await createTask(ctx, { subject: 'Correct the care plan: it was returned with comments', short: 'Correct the care plan', lines: [['Care plan', String(plan.number)], comment.trim()], assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });
   return getCarePlan(ctx, planId);
 }
 
@@ -366,7 +366,7 @@ export async function updateGoalProgress(ctx: Ctx, goalId: string, input: { prog
   // When every goal is met, a graduation review is offered. A person decides; nothing closes on its own.
   const open = await query(`select 1 from o_care_plan_goal where agency_id = $1 and care_plan_id = $2 and deleted_at is null and status not in ('met','discontinued') limit 1`, [ctx.agency.id, plan.id]);
   if (!open.length && plan.status === 'active') {
-    await createTask(ctx, { subject: 'All care plan goals are met: review whether the member is ready to graduate', member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', source: 'Care plan', source_key: `graduation_review:${plan.id}`, assignee_id: (plan.author_id as string) ?? ctx.user.id });
+    await createTask(ctx, { subject: 'Check whether the member is ready to graduate: all care plan goals are met', short: 'Check if ready to graduate', member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', source: 'Care plan', source_key: `graduation_review:${plan.id}`, assignee_id: (plan.author_id as string) ?? ctx.user.id });
   }
   return { goal: saved };
 }

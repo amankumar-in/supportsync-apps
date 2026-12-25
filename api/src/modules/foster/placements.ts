@@ -10,7 +10,7 @@ import { count } from '../../lib/words.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, pick, text, user } from '../../objects/helpers.js';
-import { closeTask, createTask, notify, supervisorOf, sysCreate, sysUpdate } from '../clinical/common.js';
+import { closeTask, createTask, notify, supervisorOf, sysCreate, sysUpdate, said, type Said } from '../clinical/common.js';
 import type { Ask } from '../compliance/flow.js';
 import { addBusinessDays } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
@@ -24,7 +24,7 @@ export const requestPath = (id: string) => `/foster-care/requests/${id}`; export
 const past = { max: 0 } as const;
 const memberOf = async (ctx: Ctx, id: unknown) => (await query<Record<string, unknown>>(`select id, number, date_of_birth::text as date_of_birth, sex_at_birth, gender_identity, spoken_language, county from o_member where id = $1 and agency_id = $2`, [id, ctx.agency.id]))[0]!;
 export const nextBusinessDay = async (ctx: Ctx, n = 1) => addBusinessDays(agencyToday(ctx), n, (await agencySetup(ctx.agency.id)).calendar);
-const task = (ctx: Ctx, object: string, r: Record<string, unknown> & { id: string }, step: string, subject: string, who: unknown, due: string | null, priority = 'normal') => (who ? createTask(ctx, { subject, assignee_id: String(who), due_date: due, member_id: (r.member_id as string) ?? null, episode_id: (r.episode_id as string) ?? null, source: 'Foster care', source_key: `${object}:${r.id}:${step}`, priority }) : null);
+const task = (ctx: Ctx, object: string, r: Record<string, unknown> & { id: string }, step: string, words: Said, who: unknown, due: string | null, priority = 'normal') => (who ? createTask(ctx, { ...said(words), lines: [['Placement', String(r.number)]], assignee_id: String(who), due_date: due, member_id: (r.member_id as string) ?? null, episode_id: (r.episode_id as string) ?? null, source: 'Foster care', source_key: `${object}:${r.id}:${step}`, priority }) : null);
 
 /** A child in care has one open foster care episode. It is opened with the first request and closed from the case, as any other. */
 export async function ensureEpisode(ctx: Ctx, memberId: string, workerId: string): Promise<string> {
@@ -139,7 +139,7 @@ export const requestSteps: FosterStep[] = [
       const carry = prior ? Object.fromEntries(['court', 'attorney', 'state_id', 'concurrent_goal', 'goal_on', 'visit_order', 'iep', 'grade', 'backup_worker_id'].map((k) => [k, prior[k]])) : {};
       const p = await sysCreate(ctx, PLACEMENT, { ...carry, ...facts, member_id: r.member_id, episode_id, request_id: r.id, home_id: offer.home_id, previous_id: r.from_placement_id ?? null, status: 'planned', placing_agency_id: r.placing_agency_id, placing_worker: r.placing_worker, placing_phone: r.placing_phone, placing_email: r.placing_email, external_id: r.external_id, level_of_care: r.level_of_care, school: r.school });
       await withdrawOffers(ctx, r.id, offer.id); await closeTask(ctx, `${REQUEST}:${r.id}:match`);
-      if (later) await task(ctx, PLACEMENT, p, 'start', `Confirm the start of placement ${p.number}`, v.worker_id, start, 'high'); else await begin(ctx, p, start, use_address === true, true);
+      if (later) await task(ctx, PLACEMENT, p, 'start', ['Confirm that the placement started', 'Confirm the placement’s start'], v.worker_id, start, 'high'); else await begin(ctx, p, start, use_address === true, true);
       return { patch: { status: 'placed', closed_on: today, episode_id }, note: `${p.number}, ${offer.home}`, go: placementPath(p.id) };
     },
   },
@@ -179,10 +179,10 @@ async function begin(ctx: Ctx, p: RecordRow, start: string, useAddress: boolean,
   for (const rule of rules) await addRequirement(ctx, rule, { placement_id: p.id, member_id: String(p.member_id), due_on: dueDate(rule, s, start, null), key: `${p.id}:placement:${rule.key}:1` });
   if (p.previous_id) {
     const boss = (await supervisorFor(ctx.agency.id, p.worker_id)) ?? String(p.worker_id);
-    await task(ctx, PLACEMENT, p, 'access', `Review who can open the record of ${member.number} after the move`, boss, await nextBusinessDay(ctx), 'high');
+    await task(ctx, PLACEMENT, p, 'access', ['Review who can open the member’s record after the move', 'Review access after the move'], boss, await nextBusinessDay(ctx), 'high');
     await notify(ctx, boss, 'A foster care item needs your attention', 'Open it to see what is needed.', placementPath(p.id));
   }
-  await task(ctx, PLACEMENT, p, 'state', `Enter placement ${p.number} in the state system`, p.worker_id, await nextBusinessDay(ctx));
+  await task(ctx, PLACEMENT, p, 'state', ['Enter the placement in the state system', 'Enter it in the state system'], p.worker_id, await nextBusinessDay(ctx));
 }
 
 async function finishPlacement(ctx: Ctx, p: RecordRow, v: Record<string, unknown>, why: string): Promise<void> {
@@ -229,8 +229,8 @@ export const placementSteps: FosterStep[] = [
       const [q] = await query<{ number: string }>(`select number from o_foster_request where agency_id = $1 and from_placement_id = $2 and deleted_at is null and status in ('open','accepted')`, [ctx.agency.id, r.id]); if (q) throw badRequest(`Close ${q.number} first. It is searching for the next home.`);
       await afterEnd(ctx, r, String(v.end_on));
       const boss = await supervisorOf(ctx, String(r.worker_id), r.episode_id as string | null);
-      await task(ctx, PLACEMENT, r, 'state_end', `Enter the end of placement ${r.number} in the state system`, r.worker_id, await nextBusinessDay(ctx));
-      await task(ctx, PLACEMENT, r, 'case', `Close the foster care case or open a new placement request after ${r.number}`, r.worker_id, await nextBusinessDay(ctx, 3)); if (boss) await notify(ctx, boss, 'A placement ended', 'Open it to see the details.', placementPath(r.id));
+      await task(ctx, PLACEMENT, r, 'state_end', ['Enter the end of the placement in the state system', 'Enter the end of the placement'], r.worker_id, await nextBusinessDay(ctx));
+      await task(ctx, PLACEMENT, r, 'case', ['Close the foster care case or open a new placement request', 'Close, or find a new home'], r.worker_id, await nextBusinessDay(ctx, 3)); if (boss) await notify(ctx, boss, 'A placement ended', 'Open it to see the details.', placementPath(r.id));
       const { released_street: street, released_unit: unit, released_city: city, released_state: state, released_zip: zip, released_county: county, ...facts } = v;
       // The member lives there from the end date on, so letters go there.
       if (street) await sysUpdate(ctx, 'member', String(r.member_id), { street, unit: unit ?? null, city, state, zip, county: county ?? null, no_fixed_address: false }, `Placement ${r.number} ended`);

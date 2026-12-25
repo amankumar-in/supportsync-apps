@@ -9,20 +9,20 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { onRecordEvent, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask } from '../clinical/common.js';
+import { createTask, said, type Said } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
 import { systemCtx } from '../workflow/store.js';
 
-interface Source { date: string; link: string; /** The work is over: no follow-up is owed any more. */ over: (r: RecordRow) => boolean; subject: (r: RecordRow) => string }
+interface Source { date: string; link: string; /** The work is over: no follow-up is owed any more. */ over: (r: RecordRow) => boolean; words: (r: RecordRow) => Said }
 const isClosed = (r: RecordRow) => r.result === 'won' || r.result === 'lost';
 const nameOf = (r: RecordRow) => String(r.name ?? [r.first_name, r.last_name].filter(Boolean).join(' ')).trim() || String(r.number ?? '');
 const FOLLOW: Record<string, Source> = {
-  organization: { date: 'next_follow_up', link: 'organization_id', over: (r) => (Array.isArray(r.relationships) ? r.relationships : []).includes('former'), subject: (r) => `Follow up with ${nameOf(r)}` },
-  contact: { date: 'next_follow_up', link: 'contact_id', over: (r) => r.status === 'inactive' || r.do_not_contact === true, subject: (r) => `Follow up with ${nameOf(r)}` },
+  organization: { date: 'next_follow_up', link: 'organization_id', over: (r) => (Array.isArray(r.relationships) ? r.relationships : []).includes('former'), words: (r) => [`Follow up with ${nameOf(r)}`, 'Follow up'] },
+  contact: { date: 'next_follow_up', link: 'contact_id', over: (r) => r.status === 'inactive' || r.do_not_contact === true, words: (r) => [`Follow up with ${nameOf(r)}`, 'Follow up'] },
   lead: { date: 'next_follow_up', link: 'lead_id', over: (r) => isClosed(r) || r.do_not_contact === true,
     // The person's name leads, as on a member's task: a notice about a task with a lead on it gives the task's number only (`noticeWords`). A lead of a restricted program keeps to its number.
-    subject: (r) => ((Array.isArray(r.sensitive_tags) && r.sensitive_tags.length) || r.sensitive === true || nameOf(r) === String(r.number ?? '') ? `Follow up with lead ${String(r.number ?? '')}` : `Follow up with ${nameOf(r)}, lead ${String(r.number ?? '')}`) },
-  opportunity: { date: 'next_step_date', link: 'opportunity_id', over: (r) => isClosed(r), subject: (r) => (String(r.next_step ?? '').trim() ? `${String(r.next_step).trim()}: ${nameOf(r)}` : `Take the next step with ${nameOf(r)}`) },
+    words: (r) => ((Array.isArray(r.sensitive_tags) && r.sensitive_tags.length) || r.sensitive === true || nameOf(r) === String(r.number ?? '') ? `Follow up with lead ${String(r.number ?? '')}` : [`Follow up with ${nameOf(r)}`, 'Follow up']) },
+  opportunity: { date: 'next_step_date', link: 'opportunity_id', over: (r) => isClosed(r), words: (r) => (String(r.next_step ?? '').trim() ? [`${String(r.next_step).trim()}: ${nameOf(r)}`, String(r.next_step).trim().length <= 30 ? String(r.next_step).trim() : 'Take the next step'] : [`Take the next step with ${nameOf(r)}`, 'Take the next step']) },
 };
 const keyOf = (object: string, id: string) => `crm_follow_up:${object}:${id}`;
 const day = (value: unknown): string | null => (value ? (value instanceof Date ? value.toISOString() : String(value)).slice(0, 10) : null);
@@ -36,9 +36,9 @@ export async function syncFollowUp(ctx: Ctx, object: string, record: RecordRow, 
   const key = keyOf(object, record.id); const due = day(record[source.date]); const open = await openTasks(ctx.agency.id, key);
   if (gone || source.over(record)) return cancel(ctx, open, gone ? 'The record was deleted.' : 'No follow-up is needed.');
   if (!due) return cancel(ctx, open, 'The follow-up date was removed.');
-  const subject = source.subject(record).slice(0, 250); const owner = (record.owner_id as string | null) ?? null; const [task] = open;
-  if (!task) { await createTask(ctx, { subject, due_date: due, assignee_id: owner, source: 'crm', source_key: key, links: { [source.link]: record.id } }); return; }
-  const patch: Record<string, unknown> = { ...(task.due_date !== due ? { due_date: due } : {}), ...(task.subject !== subject ? { subject } : {}), ...(owner && task.assignee_id !== owner ? { assignee_id: owner } : {}) };
+  const { subject: sentence, short } = said(source.words(record)); const subject = sentence.slice(0, 250); const owner = (record.owner_id as string | null) ?? null; const [task] = open;
+  if (!task) { await createTask(ctx, { subject, short, about: nameOf(record), due_date: due, assignee_id: owner, source: 'crm', source_key: key, links: { [source.link]: record.id } }); return; }
+  const patch: Record<string, unknown> = { ...(task.due_date !== due ? { due_date: due } : {}), ...(task.subject !== subject ? { subject, short, about: nameOf(record) } : {}), ...(owner && task.assignee_id !== owner ? { assignee_id: owner } : {}) };
   if (Object.keys(patch).length) await updateRecord(ctx, 'task', task.id, patch, { system: true });
 }
 
@@ -66,7 +66,7 @@ export async function syncAgreements(ctx: Ctx, org: RecordRow, gone = false): Pr
     if (open[0]) { if (open[0].due_date !== ends) await updateRecord(ctx, 'task', open[0].id, { due_date: ends }, { system: true }); continue; }
     // Finished once for this end date: not asked again until the date changes.
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and due_date = $3::date and deleted_at is null limit 1`, [ctx.agency.id, key, ends])).length) continue;
-    await createTask(ctx, { subject: `Renew the ${a.name} with ${nameOf(org)}`, due_date: ends, assignee_id: (await officerFor(ctx.agency.id)) ?? (org.owner_id as string | null), source: 'crm', source_key: key, links: { organization_id: org.id } });
+    await createTask(ctx, { subject: `Renew the ${a.name} with ${nameOf(org)}`, short: 'Renew the agreement', about: `${a.name}, ${nameOf(org)}`, due_date: ends, assignee_id: (await officerFor(ctx.agency.id)) ?? (org.owner_id as string | null), source: 'crm', source_key: key, links: { organization_id: org.id } });
   }
 }
 

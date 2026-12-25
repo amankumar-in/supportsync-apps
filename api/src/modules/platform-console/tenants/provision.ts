@@ -289,7 +289,7 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
       const [opp] = await query<{ agency_id: string; owner_id: string | null }>(`select agency_id, owner_id from o_opportunity where id = $1 and deleted_at is null`, [info.prospectId]);
       if (!opp) continue;
       const { createTask } = await import('../../clinical/common.js');
-      const task = await createTask(await systemCtx(opp.agency_id), { subject: `Demo tenant ends on ${usDay(info.trialEndsOn!)}: ${agency.name}`, assignee_id: opp.owner_id, due_date: addDays(today, 2), source: 'sales', source_key: `tenant_end:${agency.id}:${info.trialEndsOn}` });
+      const task = await createTask(await systemCtx(opp.agency_id), { subject: `Demo tenant ends on ${usDay(info.trialEndsOn!)}: ${agency.name}`, short: 'Decide on the ending demo', about: agency.name, assignee_id: opp.owner_id, due_date: addDays(today, 2), source: 'sales', source_key: `tenant_end:${agency.id}:${info.trialEndsOn}` });
       await query(`update o_task set opportunity_id = $2 where id = $1`, [task.id, info.prospectId]);
       warned++;
     }

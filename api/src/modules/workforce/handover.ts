@@ -86,5 +86,5 @@ export async function afterLeaving(agencyId: string, userId: string, by: string 
   await (await import('../offline/devices.js')).removeDevices(agencyId, userId, { id: by, name: 'SupportSync' }, 'Their access ended.');
   const { systemCtx } = await import('../workflow/store.js'); const ctx = await systemCtx(agencyId); const [w] = await openWorkOf(ctx, [userId]); const items = toHandOver(w); if (!w || !items.length) return;
   const heir = await heirOf(agencyId, userId, by); if (!heir) return;
-  const { createTask } = await import('../clinical/common.js'); await createTask(ctx, { subject: `Reassign ${w.name}’s open work: ${items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`.slice(0, 240), assignee_id: heir, due_date: agencyToday(ctx), source: 'SupportSync', source_key: `handover:${userId}:${agencyToday(ctx)}`, priority: 'high' });
+  const { createTask } = await import('../clinical/common.js'); await createTask(ctx, { subject: `Reassign ${w.name}’s open work: ${items.map((x) => `${x.label.toLowerCase()} (${x.n})`).join(', ')}`.slice(0, 240), short: 'Reassign the open work', about: w.name, assignee_id: heir, due_date: agencyToday(ctx), source: 'SupportSync', source_key: `handover:${userId}:${agencyToday(ctx)}`, priority: 'high' });
 }

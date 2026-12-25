@@ -51,9 +51,9 @@ defineAction({
   description: 'For each member, the one next step that the member’s page shows first: what really holds the case up.',
   input: z.object({ member_ids: z.array(z.uuid()).min(1).max(200).describe('The members.') }),
   run: async (ctx, input) => {
-    const steps: Record<string, { title: string; tone: string; link: string | null; due: string | null; name: string | null } | null> = {}; const ids = [...new Set(input.member_ids)];
+    const steps: Record<string, { title: string; short: string | null; tone: string; link: string | null; due: string | null; name: string | null } | null> = {}; const ids = [...new Set(input.member_ids)];
     // A few at a time: each member asks several questions.
-    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null } : null; }));
+    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, short: lead.short, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null } : null; }));
     return { today: agencyToday(ctx), steps };
   },
 });
@@ -148,8 +148,8 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   if (member.safety_hold === true) holds.push({ kind: 'Safety', reason: 'Contact is restricted for this member.', link: null });
 
   // The workflow step the case is on, if a workflow runs on it. A step whose task is open is that task, whatever words it carries, and is not told a second time.
-  const steps = episode ? await safe(async () => query<{ title: string; owner_id: string | null; due_date: string | null }>(
-    `select coalesce(s.task_name, s.title) as title, s.owner_id, to_char(s.due_date, 'YYYY-MM-DD') as due_date from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active'
+  const steps = episode ? await safe(async () => query<{ title: string; short: string | null; owner_id: string | null; due_date: string | null }>(
+    `select coalesce(s.task_name, s.title) as title, s.task_short as short, s.owner_id, to_char(s.due_date, 'YYYY-MM-DD') as due_date from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active'
       where i.subject_id = $1 and s.status in ('available','in_progress') and not coalesce(s.routine, false) and not ($2::boolean and exists (select 1 from o_task t where t.id = s.task_id and t.deleted_at is null and t.status not in ('done', 'cancelled'))) order by s.due_date nulls last limit 3`, [episode.id, ctx.can('task.view')]), []) : [];
 
   return {
@@ -165,7 +165,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
     next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today), steps,
-    tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
+    tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, short: t.short ?? null, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {
       service: service ? { id: String(service.id), number: service.number, status: service.status, start_date: day(service.start_date), end_date: day(service.end_date), units_authorized: service.units_authorized ?? null, units_used: service.units_used ?? null, plan_reference: service.plan_reference ?? null } : null,

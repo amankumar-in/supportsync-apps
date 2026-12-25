@@ -17,7 +17,7 @@ import { badRequest, notFound, ifMissing, needs } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeTask, createTask, settingsOf, sys, todayOf } from '../clinical/common.js';
+import { closeTask, createTask, settingsOf, sys, todayOf, said, type Said } from '../clinical/common.js';
 import { now } from '../../lib/clock.js';
 import { carryCriteria, consentFromSignedRequest, consentInForce, revokeConsent } from '../clinical/consents.js';
 import { ASCMI_DEFAULT_FROM, addMonths, ageOn, ascmiAnswers, consentExpiry, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiProblems, isAscmi, toDay } from '../clinical/rules.js';
@@ -313,9 +313,9 @@ async function recordDeclined(ctx: Ctx, request: RequestRow, signer: SignerRow, 
   for (const type of types) await createRecord(ctx, 'consent', sys({ member_id: request.member_id, episode_id: request.episode_id, type, declined: true, declined_on: todayOf(ctx), signature_request_id: request.id, signer_name: signer.name, signers: p.signers, language: p.language, template_id: p.template_id, template_version: p.template_version, title: isAscmi(type) ? null : p.title, notes: `Reason given: ${reason}` }), { system: true });
 }
 
-export async function tellTeam(ctx: Ctx, about: { member_id: string | null; episode_id?: string | null; id: string }, subject: string, description: string) {
+export async function tellTeam(ctx: Ctx, about: { member_id: string | null; episode_id?: string | null; id: string }, words: Said, description: string) {
   const [m] = await query<{ who: string | null }>(`select coalesce(care_manager_id, backup_care_manager_id) as who from o_member where id = $1 and agency_id = $2`, [about.member_id, ctx.agency.id]);
-  await createTask(ctx, { subject, description, member_id: about.member_id, episode_id: about.episode_id ?? null, assignee_id: m?.who ?? null, type: 'follow_up', due_date: todayOf(ctx), source: 'Consent', source_key: `consent_change:${about.id}` });
+  await createTask(ctx, { ...said(words), description, member_id: about.member_id, episode_id: about.episode_id ?? null, assignee_id: m?.who ?? null, type: 'follow_up', due_date: todayOf(ctx), source: 'Consent', source_key: `consent_change:${about.id}` });
 }
 
 onRequestCompleted(recordSigned);

@@ -772,7 +772,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const release = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'custody_release', admit_date: daysAgo(1), source: 'facility', source_detail: 'ZZTEST county jail discharge planner', backup_user_id: supervisor.user.id });
       const tasks = await openTasks(`transition:${release.id}:%`);
       expect(tasks.map((t) => t.subject)).not.toContain('Contact the member after release from custody'); expect((await db.query<{ subject: string }>(`select t.subject from o_task t join o_transition_event e on t.source_key = 'custody:' || e.custody_stay_id || ':first' where e.id = $1`, [release.id])).map((t) => t.subject)).toEqual(['Contact the member after release from custody']);
-      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Check coverage is active again and help with reinstatement if it is not', 'Review the care plan after the transition']));
+      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Check that coverage is active again, and help get it back if not', 'Review the care plan after the care transition']));
       const saved = await engine.getRecord(manager, 'transition_event', release.id, { system: true });
       expect(saved).toMatchObject({ ends_service: false, owner_user_id: manager.user.id });
       expect(String(saved.follow_up_due)).toBe(rules.addDays(daysAgo(1), 7));
@@ -806,7 +806,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(guide.endsEcm).toBe(true);
       expect(guide.information.join(' ')).toMatch(/automatically authorize ECM/);
       expect(guide.tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Decide with your supervisor whether ECM with this agency ends', expect.stringMatching(/new health plan with an eligibility check$/)]));
-      expect(guide.tasks.some((t) => t.subject === 'Review the care plan after the transition')).toBe(false);
+      expect(guide.tasks.some((t) => t.subject === 'Review the care plan after the care transition')).toBe(false);
       expect((await db.query<{ n: number }>(`select count(*)::int as n from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null`, [manager.agency.id, member.id]))[0]!.n).toBe(before[0]!.n);
       expect((await engine.getRecord(manager, 'episode', episode.id, { system: true })).payer_id).toBe(episode.payer_id);
       // The agency's own template replaces the built-in tasks for that kind.
@@ -839,9 +839,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
       const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
       expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
-      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Review the transition for closing', 'Screen the transition for risk']);
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Check that the provider visit after discharge took place', 'Check whether the care transition can be closed', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Screen the care transition for risk']);
       // The care plan review of an earlier transition is still open on this case: one task, with both transitions on it.
-      const reviews = await db.query<{ description: string }>(`select description from o_task where agency_id = $1 and episode_id = $2 and subject = 'Review the care plan after the transition' and status = 'open' and deleted_at is null`, [admin.agency.id, episode.id]);
+      const reviews = await db.query<{ description: string }>(`select description from o_task where agency_id = $1 and episode_id = $2 and subject = 'Review the care plan after the care transition' and status = 'open' and deleted_at is null`, [admin.agency.id, episode.id]);
       expect(reviews).toHaveLength(1); expect(reviews[0]!.description).toContain(`Transition ${String(event.number)}`);
       expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
       const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });

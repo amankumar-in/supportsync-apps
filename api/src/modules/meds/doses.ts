@@ -110,7 +110,7 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
   if (past) await sysUpdate(ctx, MED_ORDER, o.id, { acknowledged: past.acknowledged }, past.reason);
   if (supply) await closeIfEmpty(ctx, supply.id, 'dose');
   if (dose.witness_id) await askSecond(ctx, DOSE, dose.id, String(dose.witness_id));
-  if (input.outcome === 'missed' || input.outcome === 'unavailable') { const who = await medManager(ctx.agency.id, ctx.user.id); if (who) await createTask(ctx, { subject: input.outcome === 'missed' ? `Review the missed dose of ${o.number}` : `Get more medication for ${o.number}`, member_id: String(o.member_id), assignee_id: who, due_date: today, priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:${input.outcome}` }); }
+  if (input.outcome === 'missed' || input.outcome === 'unavailable') { const who = await medManager(ctx.agency.id, ctx.user.id); if (who) await createTask(ctx, { subject: input.outcome === 'missed' ? 'Review the missed dose' : 'Get more of the medication', short: input.outcome === 'missed' ? 'Review the missed dose' : 'Get more of the medication', lines: [['Medication order', String(o.number)]], member_id: String(o.member_id), assignee_id: who, due_date: today, priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:${input.outcome}` }); }
   if (o.schedule === 'once' && (taken || input.outcome === 'refused')) await sysUpdate(ctx, MED_ORDER, o.id, { status: 'completed' }, 'One-time dose recorded');
   return dose;
 }

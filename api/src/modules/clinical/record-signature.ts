@@ -114,7 +114,7 @@ onRequestCompleted(async (ctx, request) => {
   // The plan went on being written after the page was made: the signed page is kept, but it is no signature on the words that stand there now.
   const asked = (request.payload as { words?: string | null }).words;
   if (asked && !plan.approved_at && asked !== (await planWords(ctx, plan.id))) {
-    await createTask(ctx, { subject: 'Ask for the care plan signature again', description: 'The plan was changed after the page for the member was made.', assignee_id: (request.owner_id as string | null) ?? (plan.author_id as string | null), member_id: String(plan.member_id), episode_id: plan.episode_id as string | null, type: 'signature_needed', due_date: todayOf(ctx), source: 'Care plan', source_key: `care_plan:${plan.id}:member_signature` });
+    await createTask(ctx, { subject: 'Ask for the care plan signature again', short: 'Ask for the signature again', description: 'The plan was changed after the page for the member was made.', assignee_id: (request.owner_id as string | null) ?? (plan.author_id as string | null), member_id: String(plan.member_id), episode_id: plan.episode_id as string | null, type: 'signature_needed', due_date: todayOf(ctx), source: 'Care plan', source_key: `care_plan:${plan.id}:member_signature` });
     return;
   }
   await sysUpdate(ctx, 'care_plan', plan.id, { member_signed_at: new Date(signer.signed_at).toISOString(), member_signer_name: signer.name, member_signer_relationship: signer.kind === 'member' ? null : signer.relationship, member_signature_method: signer.wants_paper_at ? 'written' : 'electronic', member_signature_note: null, member_declined_signature: false, member_decline_reason: null });
@@ -123,6 +123,6 @@ onRequestCompleted(async (ctx, request) => {
 onRequestDeclined(async (ctx, request, signer, reason) => {
   if (!ours(request)) return; const kind = request.related_object as Kind; const r = await getRecord(ctx, kind, String(request.related_id), { system: true });
   if (kind === 'care_plan' && !r.member_signed_at) await sysUpdate(ctx, 'care_plan', r.id, { member_declined_signature: true, member_decline_reason: 'declined', member_signature_note: reason?.trim() || null });
-  await createTask(ctx, { subject: `Follow up on the declined signature: ${TITLE[kind].toLowerCase()} ${r.number}`, assignee_id: request.owner_id as string | null, member_id: String(r.member_id), episode_id: r.episode_id as string | null, type: 'follow_up', due_date: todayOf(ctx), source: TITLE[kind], source_key: `${kind}:${r.id}:member_declined`, words: true });
+  await createTask(ctx, { subject: `Find out why the signature on the ${TITLE[kind].toLowerCase()} was declined`, short: 'Ask about the signature', lines: [[TITLE[kind], String(r.number)]], assignee_id: request.owner_id as string | null, member_id: String(r.member_id), episode_id: r.episode_id as string | null, type: 'follow_up', due_date: todayOf(ctx), source: TITLE[kind], source_key: `${kind}:${r.id}:member_declined`, words: true });
   void signer;
 });

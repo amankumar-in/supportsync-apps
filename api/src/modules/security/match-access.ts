@@ -15,7 +15,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import { assistantScope } from '../assistant/scope.js';
-import { closeTask, createTask, notify } from '../clinical/common.js';
+import { closeTask, createTask, notify, said, type Said } from '../clinical/common.js';
 import { openDetectedIncident } from '../compliance/privacy.js';
 import { officerFor } from '../compliance/settings.js';
 import { nextBusinessDay } from '../foster/placements.js';
@@ -49,9 +49,9 @@ async function decider(ctx: Ctx): Promise<string | null> {
   const officer = await officerFor(ctx.agency.id, [ctx.user.id]); return officer && people.has(officer) ? officer : [...people][0] ?? null;
 }
 /** The privacy officer gets a task and a notice without a name in it. */
-async function tell(ctx: Ctx, o: { id: string }, subject: string, title: string): Promise<void> {
+async function tell(ctx: Ctx, o: { id: string }, words: Said, title: string): Promise<void> {
   const system = await systemCtxFor(ctx.agency); const to = await decider(ctx); if (!to) return;
-  await createTask(system, { subject, assignee_id: to, due_date: await nextBusinessDay(ctx), source: 'Compliance', source_key: `restricted_opening:${o.id}:decide`, priority: 'high' });
+  await createTask(system, { ...said(words), assignee_id: to, due_date: await nextBusinessDay(ctx), source: 'Compliance', source_key: `restricted_opening:${o.id}:decide`, priority: 'high' });
   await notify(system, to, title, 'Open it to see the details.', LINK);
 }
 
@@ -98,7 +98,7 @@ defineAction({
     const [o] = await query<Opening>(`insert into restricted_opening (agency_id, member_id, match_id, user_id, user_name, affiliation, kind, need, no_consent, created_at, disclosed_by, disclosed_at, closes_at) values ($1,$2,$3,$4,$5,$6,'emergency',$7,$8,$9,$4,$9,$10) returning *`,
       [ctx.agency.id, m.member_id, m.id, ctx.user.id, ctx.user.name, i.affiliation, i.nature, i.no_consent, at, new Date(at.getTime() + s.minutes * 60_000)]);
     await log(ctx, m.member_id, 'One restricted entry opened in a medical emergency', i.nature, true);
-    await tell(ctx, o!, `Review emergency access by ${ctx.user.name}`, `${ctx.user.name} opened restricted information in a medical emergency`);
+    await tell(ctx, o!, [`Review the emergency access by ${ctx.user.name}`, 'Review the emergency access'], `${ctx.user.name} opened restricted information in a medical emergency`);
     return { closes_at: o!.closes_at, entries: await entries(ctx, m) };
   },
 });
@@ -113,7 +113,7 @@ defineAction({
     if (!o) throw conflict('You have already asked. The privacy officer has not decided yet.');
     if (!(await decider(ctx))) { await query(`delete from restricted_opening where id = $1`, [o.id]); throw badRequest('No one else at your agency can decide about restricted records. Ask an administrator to name a privacy officer.'); }
     await log(ctx, m.member_id, 'Asked to see one restricted entry', i.need);
-    await tell(ctx, o, `Decide a request by ${ctx.user.name} to see restricted information`, `${ctx.user.name} asks to see restricted information`);
+    await tell(ctx, o, [`Decide whether ${ctx.user.name} may see restricted information`, 'Decide on the access request'], `${ctx.user.name} asks to see restricted information`);
     return { waiting: true };
   },
 });

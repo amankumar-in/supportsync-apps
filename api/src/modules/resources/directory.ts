@@ -132,7 +132,7 @@ defineAction({
     else if (!i.note) throw fieldError('note', 'Comments is required.');
     const s = await createRecord(ctx, 'resource_suggestion', sys({ resource_id: listing.id, kind: i.kind, changes, note: i.note ?? null, suggested_by: ctx.user.id, status: 'pending' }), { system: true });
     if (!listing.flagged) await sysUpdate(ctx, 'resource', listing.id, { flagged: true });
-    await createTask(ctx, { subject: `Verify the listing ${String(listing.name)}`, assignee_id: await directoryManager(ctx.agency.id), due_date: addDays(agencyToday(ctx), 7), source: 'resource directory', source_key: `resource:${listing.id}:suggestion` });
+    await createTask(ctx, { subject: `Verify the listing ${String(listing.name)}`, short: 'Verify a listing', about: String(listing.name), assignee_id: await directoryManager(ctx.agency.id), due_date: addDays(agencyToday(ctx), 7), source: 'resource directory', source_key: `resource:${listing.id}:suggestion` });
     return { id: s.id, status: 'pending' };
   },
 });
@@ -172,5 +172,5 @@ defineAction({
 export async function verifyUpkeep(ctx: Ctx): Promise<number> {
   const limit = oldest(ctx); const key = 'resource:verify'; const [n] = limit ? await query<{ n: number }>(`select count(*)::int as n from o_resource where agency_id = $1 and deleted_at is null and status = 'active' and (verified_on is null or verified_on < $2::date)`, [ctx.agency.id, limit]) : [{ n: 0 }];
   if (!n!.n) { await closeTask(ctx, key); return 0; }
-  await createTask(ctx, { subject: `Verify ${count(n!.n, 'directory listing')} again`, assignee_id: await directoryManager(ctx.agency.id), due_date: addDays(agencyToday(ctx), 14), source: 'resource directory', source_key: key }); return n!.n;
+  await createTask(ctx, { subject: `Verify ${count(n!.n, 'directory listing')} again`, short: 'Verify the listings again', about: count(n!.n, 'listing'), assignee_id: await directoryManager(ctx.agency.id), due_date: addDays(agencyToday(ctx), 14), source: 'resource directory', source_key: key }); return n!.n;
 }

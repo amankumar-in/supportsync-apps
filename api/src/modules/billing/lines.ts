@@ -666,10 +666,11 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const charges = new Set(fixes.map((f) => f.line_number)).size;
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
   if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
+  const SHORT = charges === 1 ? 'Fix a charge on hold' : `Fix ${charges} charges on hold`;
   const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
   const details = taskLines([...fixes.slice(0, 25).map((f): [string, string] => [String(f.line_number), f.message]), fixes.length > 25 ? `…and ${fixes.length - 25} more.` : null, 'Each charge is checked again when you save the fix.', { open: 'Open billing fixes', to: '/billing/fixes' }]);
-  if (open[0]) await update(ctx, 'task', open[0].id, { subject, description_rich: details }, 'Billing fixes changed');
-  else await create(ctx, 'task', { subject, description_rich: details, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
+  if (open[0]) await update(ctx, 'task', open[0].id, { subject, short: SHORT, description_rich: details }, 'Billing fixes changed');
+  else await create(ctx, 'task', { subject, short: SHORT, description_rich: details, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
 }
 
 /** At the start: every held charge says which problem holds it, lines of charges that are no longer held go, and a problem that had several tasks keeps one. Finds nothing afterwards. */
