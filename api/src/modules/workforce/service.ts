@@ -1,6 +1,7 @@
 // Workforce work that touches the database: keeping one staff profile per person, the directory and
 // org chart, credential and screening overviews, training assignments and completions, supervision
 // hours, time off, checklists and productivity.
+import { hold } from '../../lib/job-notices.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn, dayOfValue } from '../../lib/agency-date.js';
@@ -1031,7 +1032,8 @@ export async function tell(agencyId: string, userId: string | null | undefined, 
   try {
     const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, userId]);
     if (!member.length) return;
-    await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agencyId, userId, (await inOwnWords(agencyId, title)).slice(0, 300), body && (await inOwnWords(agencyId, body)), link, now()]);
+    const say = async (words: string, detail: string | null, to: string) => query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'info',$3,$4,$5,$6)`, [agencyId, userId, (await inOwnWords(agencyId, words)).slice(0, 300), detail && (await inOwnWords(agencyId, detail)), to, now()]);
+    if (!hold({ agencyId, userId, kind: 'staff-requirements', title, body, link, send: () => say(title, body, link), sum: say, words: (n) => `${n} staff requirements need your attention` })) await say(title, body, link);
   } catch (error) { console.error('Workforce notification failed', error); }
 }
 
