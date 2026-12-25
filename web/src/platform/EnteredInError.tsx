@@ -11,21 +11,27 @@ import { DataTable } from './DataTable';
 
 export const ERROR_TYPES = ['consent', 'referral_out', 'care_plan', 'form_response', 'abn_notice', 'partner_agreement'];
 
-/** The menu item of a record that may have been made by mistake, and its question. */
-export function useMarkInError(object: string, id: string, onDone: () => void) {
-  const { can } = useMeta(); const { message } = App.useApp(); const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
-  const items = ERROR_TYPES.includes(object) && can(`${object}.delete`) ? [{ key: 'in_error', danger: true, label: 'Mark as entered in error', onClick: () => setOpen(true) }] : [];
+/** For a list, where each row has its own menu: the item sets which record, and the dialog stands once beside the list. */
+export function MarkInError({ object, id, onDone, onClose }: { object: string; id: string; onDone: () => void; onClose: () => void }) {
+  const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
   const save = async (v: { reason: string }) => {
     setBusy(true); setProblem(null);
-    try { await act('mark_entered_in_error', { object, record_id: id, reason: v.reason }); setOpen(false); message.success('Marked as entered in error'); onDone(); }
+    try { await act('mark_entered_in_error', { object, record_id: id, reason: v.reason }); onClose(); message.success('Marked as entered in error'); onDone(); }
     catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
-  const dialog = open && <Modal open title="Mark as entered in error" okText="Mark as entered in error" okButtonProps={{ danger: true }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(false)} destroyOnHidden>
+  return <Modal open title="Mark as entered in error" okText="Mark as entered in error" okButtonProps={{ danger: true }} confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
     <p>It no longer counts anywhere and leaves the lists and the member website. It stays under “Entered in error”, where it can be read with its papers, and cannot be brought back.</p>
     <Form form={form} layout="vertical" onFinish={(v) => void save(v as { reason: string })}>
       <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]} validateStatus={problem ? 'error' : undefined} help={problem ?? undefined}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
     </Form>
   </Modal>;
+}
+
+/** The menu item of a record that may have been made by mistake, and its question. */
+export function useMarkInError(object: string, id: string, onDone: () => void) {
+  const { can } = useMeta(); const [open, setOpen] = useState(false);
+  const items = ERROR_TYPES.includes(object) && can(`${object}.delete`) ? [{ key: 'in_error', danger: true, label: 'Mark as entered in error', onClick: () => setOpen(true) }] : [];
+  const dialog = open && <MarkInError object={object} id={id} onDone={onDone} onClose={() => setOpen(false)} />;
   return { items, dialog };
 }
 

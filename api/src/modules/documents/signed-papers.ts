@@ -20,12 +20,16 @@ type Who = Omit<HookContext, 'query' | 'system'> & { ip?: string | null; userAge
 export const whoIs = (ctx: Ctx): Who => ({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, can: (p) => ctx.can(p), ip: ctx.ip, userAgent: ctx.userAgent });
 
 /** The kinds that are marked as entered in error (objects/entered-in-error.ts). A note has a way of its own and stays in the chart. */
-const mayBeError = (def: ObjectDef): boolean => def.key !== 'note' && def.fields.some((f) => f.key === 'error_at');
+export const mayBeError = (def: ObjectDef): boolean => def.key !== 'note' && def.fields.some((f) => f.key === 'error_at');
 
 interface Pointer { def: ObjectDef; one: string[]; many: string[] }
 let known: Pointer[] | null = null;
 const pointers = (): Pointer[] => (known ??= allObjects().filter((def) => !APART.has(def.key)).map((def) => ({ def, one: def.fields.filter((f) => !f.custom && !f.sql && f.ref === 'document').map((f) => f.key), many: def.fields.filter((f) => !f.custom && !f.sql && f.listOf === 'document').map((f) => f.key) })).filter((p) => p.one.length + p.many.length > 0));
 
+/** Who may put a file right that a signed or finished record holds: whoever may mark such a record as entered in error. */
+export const mayMoveFiles = (can: (permission: string) => boolean): boolean => can('document.edit') && (can('notes.amend_signed') || allObjects().some((o) => mayBeError(o) && can(`${o.key}.delete`)));
+/** The fields with which a record of this kind points to a file. */
+export const pointsWith = (object: string): { one: string[]; many: string[] } => pointers().find((x) => x.def.key === object) ?? { one: [], many: [] };
 /** The files a record of this kind points to with fields of its own. */
 export const filesOf = (object: string, record: Record<string, unknown>): string[] => { const p = pointers().find((x) => x.def.key === object); return p ? [...p.one.map((f) => record[f]), ...p.many.flatMap((f) => (Array.isArray(record[f]) ? record[f] as unknown[] : []))].filter((v): v is string => typeof v === 'string' && v !== '') : []; };
 
@@ -63,5 +67,9 @@ export async function refuseSigned(who: Who, documentId: string, tried: string, 
   await audit({ agencyId: who.agencyId, userId: who.userId, userName: who.userName, action: 'security_event', object: 'document', recordId: documentId, summary: `Refused to ${tried} the paper of a signed or finished record`, ip: who.ip, userAgent: who.userAgent });
   // Which record it is says something about the member: only for who may read that kind, and never of a restricted one.
   const def = getObject(holder.object)!; const name = who.can(`${holder.object}.view`) && !holder.row.sensitive_tags && holder.row.number ? `${def.label} ${String(holder.row.number)}` : null;
-  throw badRequest(`This file belongs to ${name ? `${name}, which` : 'a record that'} is signed or finished, so it stays with it.${name && !holder.row.error_at && mayBeError(def) ? ' If the record is wrong, mark it as entered in error.' : ''}`);
+  // A copy that the product made of the record says what the record says. Any other file can be about somebody else than its record.
+  const [file] = await openTags('keeping', () => query<{ kind: string | null; signature: boolean }>(`select kind, exists (select 1 from o_signature_request r where r.agency_id = $1 and r.deleted_at is null and (r.document_id = d.id or r.signed_document_id = d.id)) as signature from o_document d where d.agency_id = $1 and d.id = $2`, [who.agencyId, documentId]));
+  const own = file?.kind === 'record_copy' || file?.signature; const wrong = !name || holder.row.error_at ? '' : holder.object === 'note' || mayBeError(def) ? ' If the record is wrong, mark it as entered in error.' : '';
+  const way = own ? '' : mayMoveFiles(who.can) ? ' If the file is about another person, choose “Filed under the wrong person” in its menu.' : ' If the file is about another person, ask somebody who may mark records as entered in error, such as a supervisor.';
+  throw badRequest(`This file belongs to ${name ? `${name}, which` : 'a record that'} is signed or finished, so it stays with it.${way}${wrong}`);
 }

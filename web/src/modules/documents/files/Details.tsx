@@ -25,6 +25,7 @@ import type { PageMode } from './Pages';
 import { later } from '../../../lib/ahead';
 import { count, documentsKey, fileTypeLabel, needsReason, useRefreshDocuments, type Scope } from './data';
 import { FileIcon } from './FileIcon';
+import { useMisfiled } from './Misfiled';
 import { folderTree } from './MoveDialog';
 import { useReasonPrompt } from './reason';
 import { DATE_FORMATS } from '../../../lib/dates-input';
@@ -116,14 +117,15 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   };
   const isPdf = d?.mime === 'application/pdf';
   const sensitive = useSensitiveTags('document', d && !d.deleted_at ? { id, memberId: d.member_id, tags: d.sensitive_tags } : null);
-  const tools = !d || d.deleted_at ? [] : [
+  const misfiled = useMisfiled(() => { void reload(); onClose(); });
+  const tools = !d ? [] : d.deleted_at ? misfiled.items(d) : [
     can('document.create') && isPdf && { key: 'arrange', label: 'Arrange pages', onClick: () => setPages('arrange') },
     can('document.create') && isPdf && { key: 'mark', label: 'Mark up', onClick: () => setPages('mark') },
     can('document.create') && isPdf && { key: 'redact', label: 'Redact', onClick: () => setPages('redact') },
     can('document_send.create') && { key: 'send', label: 'Record submission', onClick: () => setSending('record') },
     can('document_send.create') && isPdf && { key: 'fax', label: 'Send by fax', onClick: () => setSending('fax') },
     lock && (lock.user_id === me || can('setup.customize')) && { key: 'unlock', label: lock.kind === 'checkout' ? 'Check in' : 'Unlock', onClick: () => void run(() => act('unlock_document', { document_id: id }), lock.kind === 'checkout' ? 'Checked in' : 'Unlocked') },
-    ...sensitive.items, { key: 'verify', label: 'Check for changes', onClick: () => void verify() },
+    ...misfiled.items(d), ...sensitive.items, { key: 'verify', label: 'Check for changes', onClick: () => void verify() },
   ].filter((x): x is { key: string; label: string; onClick: () => void } => Boolean(x));
 
   const details = !d ? null : (
@@ -272,6 +274,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
           <Form.Item name="reason" label="What is being corrected, and why" extra="The final copy stays as it is. The correction is a new version." rules={[{ required: true, whitespace: true, message: 'Say what is being corrected and why.' }]}><Input.TextArea autoFocus maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         </Form>
       </Modal>
+      {misfiled.dialog}
       {reasonDialog}
     </Drawer>
   );
