@@ -61,13 +61,13 @@ export function WorkHome() {
   const w = work.data; const first = Boolean(w && day.data && w.caseload === 0 && !visits.length && late === 0);
   const said = !day.data && schedule ? null : [
     !schedule ? null : !visits.length ? 'No visits today.' : open.length === 0 ? `${count(visits.length, 'visit')} today, all done.` : `${count(visits.length, 'visit')} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
-    late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
   ].filter(Boolean).join(' ');
+  const saidLate = late === null || (!day.data && schedule) ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`;
   return (
     <Page open className="hm-page">
       <header className="hm-hello">
         <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
-        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said ?? '\u00a0'}</p>
+        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said === null ? '\u00a0' : <>{said}{said && saidLate ? ' ' : ''}{late ? <b>{saidLate}</b> : saidLate}</>}</p>
         <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
         <label className="hm-switch" title="For a screen that others can see"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Names as initials</span></label>
       </header>

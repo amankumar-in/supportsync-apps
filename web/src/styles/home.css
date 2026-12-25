@@ -90,3 +90,5 @@
 .hm-hello .hm-switch { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 0; border: 0; font-size: var(--ss-text-small); }
 @media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; } }
 .mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }
+/* What is late is said in the color of late work. */
+.hm-hello p b { color: var(--ss-bad); font-weight: 500; }
