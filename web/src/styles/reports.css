@@ -1,8 +1,9 @@
 /* Reports, report builder and dashboards. Colours come from Ant Design tokens so light and dark both work. */
 
 /* ----- Lists of reports, dashboards and definitions ----- */
-.rp-name { display: grid; grid-template-columns: minmax(0, max-content) minmax(max-content, 1fr); column-gap: var(--ss-8); align-items: center; }
-.rp-name > small { grid-column: 1 / -1; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); max-width: 72ch; }
+.rp-name { display: flex; flex-wrap: wrap; column-gap: var(--ss-8); align-items: center; }
+/* The description takes its own line and wraps inside its column, also in a table whose cells otherwise keep to one line. */
+.rp-name > small { flex-basis: 100%; white-space: normal; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); max-width: 72ch; }
 .rp-tools { margin-bottom: var(--ss-12); }
 .rp-folder, .rp-by, .rp-period { width: 12rem; }
 .rp-add { width: 16rem; }

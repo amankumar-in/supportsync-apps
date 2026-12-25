@@ -55,7 +55,7 @@ export function MetricView({ result, measure, target, goal = 'at_least', onDrill
         <span className="ss-metric-compare">
           {change === null ? (before === null || before === 0 ? `Nothing from ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}` : null)
             : change === 0 ? `Same as ${formatDate(result.previous.from)} to ${formatDate(result.previous.to)}`
-              : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} /> {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% from {formatMeasure(before, meta)}</>}
+              : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} /> {Math.abs(change).toFixed(Math.abs(change) < 10 ? 1 : 0)}% from {formatMeasure(before, meta)}, {formatDate(result.previous.from)} to {formatDate(result.previous.to)}</>}
         </span>
       )}
     </div>

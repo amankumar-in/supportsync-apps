@@ -11,7 +11,7 @@ import { CONTENT_TYPES, describeFilters, PHI_NOTE, encodeText, pagesOf, toCsv, t
 import { NOT_SHOWN_NOTE } from './suppress.js';
 import { assertTotals, seesAll, totalsCtx, type Audience } from './audience.js';
 import { ATTEMPT_COUNTS, normalizeDefinition, REACHED_OUTCOMES } from './library-parts.js';
-import { addDays, namedRange, previousRange, todayIn } from './period.js';
+import { addDays, namedRange, previousRange, samePart, todayIn } from './period.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { reportPicklists } from './sources.js';
 import { askedFilters, loadObjects, resolveDateRange, runReport, type RunOptions } from './run.js';
@@ -68,10 +68,20 @@ export async function runSaved(ctx: Ctx, report: ReportRow, options: RunOptions 
 /** The same report for the period before, or the same period a year ago: the grand total, and the total of each first group, so that a table can say "up 12%" row by row. */
 export async function runWithComparison(ctx: Ctx, definition: ReportDefinition, options: RunOptions, against: 'previous' | 'year' = 'previous'): Promise<ReportResult> {
   const result = await runReport(ctx, definition, options);
-  const range = resolveDateRange(options.dashboard?.date, todayIn(ctx.agency.timezone, now()), options.fiscalStart ?? 1) ?? ownPeriod(definition, todayIn(ctx.agency.timezone, now()), options.fiscalStart ?? 1);
+  const today = todayIn(ctx.agency.timezone, now()); const start = options.fiscalStart ?? 1;
+  // "Month to date" is the month that is running: its length is the month's.
+  const asked = options.dashboard?.date; const whole = typeof asked === 'string' ? ({ month_to_date: 'this_month', quarter_to_date: 'this_quarter', year_to_date: 'this_year' } as Record<string, string>)[asked] ?? asked : asked;
+  const range = resolveDateRange(whole, today, start) ?? ownPeriod(definition, today, start);
   if (!range?.[0] || !range[1] || result.missing || result.notApplied.includes('date range')) return result;
+  const [first, last] = [range[0], range[1]];
   const yearAgo = (day: string) => `${Number(day.slice(0, 4)) - 1}${day.slice(4) === '-02-29' ? '-02-28' : day.slice(4)}`;
-  const [from, to] = against === 'year' ? [yearAgo(range[0]), yearAgo(range[1])] : previousRange(range[0], range[1]);
+  // A period that is still running is compared with the same part of the earlier one. When records are dated ahead of today, the whole periods are compared.
+  let running = first <= today && today < last;
+  if (running) {
+    const sofar = await runReport(ctx, definition, { ...options, dashboard: { ...options.dashboard, date: [first, today] }, details: false });
+    running = JSON.stringify(sofar.rows.find((r) => r.total)?.cells.total?.v) === JSON.stringify(result.rows.find((r) => r.total)?.cells.total?.v);
+  }
+  const [from, to] = against === 'year' ? [yearAgo(first), yearAgo(running ? today : last)] : running ? samePart(first, last, today) : previousRange(first, last);
   const before = await runReport(ctx, definition, { ...options, dashboard: { ...options.dashboard, date: [from, to] }, details: false });
   const number = (v: unknown) => (typeof v === 'number' ? v : null); const totals = before.rows.find((r) => r.total)?.cells.total?.v ?? [];
   const byGroup = result.rowGroups[0] && result.rowGroups[0].kind !== 'date' ? Object.fromEntries(before.rows.filter((r) => !r.total && r.level === 1).map((r) => [r.id, (r.cells.total?.v ?? []).map(number)])) : undefined;
@@ -212,7 +222,7 @@ export async function exportDashboard(ctx: Ctx, board: DashboardRow, filters: Da
   for (const widget of board.definition.widgets ?? []) {
     if (widget.kind === 'text' || widget.kind === 'tasks' || widget.kind === 'image') continue;
     try {
-      const { runWidget } = await import('./widgets.js'); const { title, description, definition, result } = await runWidget(ctx, widget, { filters: applied, compare: board.definition.compare }, board);
+      const { runWidget } = await import('./widgets.js'); const { title, description, definition, result } = await runWidget(ctx, widget, { filters: applied, compare: board.definition.compare === null ? 'none' : board.definition.compare }, board);
       if (!mayExport(ctx, definition.object)) { notExported.push(title); continue; }
       const about = await metaFor(ctx, title, description, definition, result, null, applied, [], board.definition.people === 'provider' ? 'Provider' : undefined); phi ||= Boolean(about.phi);
       sections.push({ title, description, filters: about.filters, notes: about.notes, result, def: definition });
