@@ -10,6 +10,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
+import { RecordHistory } from '../../platform/RecordPage';
 import { ResultTag } from './remitShared';
 import { DataTable } from '../../platform/DataTable';
 import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, type Situation } from '../../ui/Page';
@@ -114,7 +115,6 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     claim.form !== 'invoice' && !(approved && way.way === 'paper') && { key: 'print', label: facility ? 'Print UB-04' : 'Print CMS-1500', onClick: print },
     claim.form === 'invoice' && !approved && { key: 'invoice', label: 'Download invoice', onClick: () => void invoice() },
     can('billing_transaction.view') && lines.length > 0 && { key: 'history', label: 'Print payment history', onClick: () => navigate(`${paths.posted}/print?claim=${claim.id}`) },
-    { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('claim', claim.id)) },
     canFix && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { type: 'divider' as const },
     canFix && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { key: 'void', danger: true, label: sent ? 'Void claim' : isFix ? 'Discard replacement' : 'Discard claim', onClick: cancel },
   ] as Array<NonNullable<MenuProps['items']>[number] | false>).filter(Boolean) as NonNullable<MenuProps['items']>;
@@ -301,6 +301,7 @@ function History({ claim, sources, canAdd }: { claim: Claim; sources: ClaimSourc
           ]} />
         </Fold>
         <Fold title="Notes and calls"><ActivityTimeline object="claim" id={claim.id} canAdd={canAdd} /></Fold>
+        <Fold title="Change history"><RecordHistory object="claim" id={claim.id} /></Fold>
       </Folds>
     </div>
   );

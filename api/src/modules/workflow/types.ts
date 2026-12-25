@@ -244,6 +244,8 @@ export interface EventMatch {
 }
 const eventMatchSchema = z.object({ object: text(60), on: z.enum(['created', 'updated', 'any']), link: z.string().max(60).optional(), conditions: conditionGroupSchema.optional() });
 
+/** `on`: the date of the proof, for the day on which the step counts as done. `pass`: the step is no longer needed and the case goes on there; without it the step counts as done. */
+export interface Proof { when: ConditionGroup; on?: string; pass?: string }
 export interface Completion {
   mode: 'manual' | 'auto' | 'record_event' | 'field_value' | 'form_signed' | 'timer';
   /** A person may also check the step off by hand (default true for manual, false for auto). */
@@ -252,6 +254,12 @@ export interface Completion {
   note?: string;
   event?: EventMatch;
   field?: ConditionGroup;
+  /** In a later round this stands in place of `field`: the denial that sent a request back does not finish the next request. */
+  fieldAgain?: ConditionGroup;
+  /** What proves that this work is behind the case although its own record is missing: the plan's decision proves that the referral was sent. Used only for a fact that cannot be true otherwise. */
+  proof?: Proof;
+  /** Its record finishes the step, and a person may say that it is done too, because the work can be sent another way. */
+  orByPerson?: boolean;
   /** Key of the form that must be signed. */
   form?: string;
   /** Key of an approval process: when a request for the record is decided, the step is answered with it. */
@@ -316,7 +324,8 @@ export interface StepDef {
   onEnter?: Action[];
   onComplete?: Action[];
   /** `unsent`: an approval that nobody asked for yet is no work for its reviewer. Its lead is asked for this instead ("Send the renewal packet for approval"). */
-  task?: { create: boolean; subject?: string; unsent?: string; taskType?: string; priority?: string };
+  /** `wasSent`: nothing on file proves this sending and its date has passed. The person is then asked this, once ("Was the assessment sent to CenCal?"), instead of being told to send it again. */
+  task?: { create: boolean; subject?: string; unsent?: string; wasSent?: string; /** A date of the case that the task never goes past, such as `subject.care_plan_due`: the agency's own target counts only while it is earlier. */ noLaterThan?: string; taskType?: string; priority?: string };
   /** Outcomes exclude each other even though the step is not drawn as a decision (a hold that is resolved or not). */
   exclusive?: boolean;
   /** Moot once later work is recorded (planning a first contact, asking whether more documents are needed). Without this,
@@ -389,7 +398,7 @@ export interface WorkflowBody {
 
 const sourceLabelSchema = z.enum(sourceLabels);
 const branchSchema = z.object({ to: z.string(), label: z.string().max(120).optional(), kind: z.enum(['flow', 'loop_back', 'reference']), when: conditionGroupSchema.optional(), default: z.boolean().optional(), fresh: z.boolean().optional() });
-const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), note: z.string().max(400).optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
+const completionSchema = z.object({ mode: z.enum(['manual', 'auto', 'record_event', 'field_value', 'form_signed', 'timer']), allowManual: z.boolean().optional(), note: z.string().max(400).optional(), event: eventMatchSchema.optional(), field: conditionGroupSchema.optional(), fieldAgain: conditionGroupSchema.optional(), proof: z.object({ when: conditionGroupSchema, on: z.string().max(80).optional(), pass: z.string().max(80).optional() }).optional(), orByPerson: z.boolean().optional(), form: z.string().max(120).optional(), approval: z.string().max(120).optional() });
 const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, numbers and underscores.').max(80);
 
 export const stepSchema = z.object({
@@ -400,7 +409,7 @@ export const stepSchema = z.object({
   deadline: deadlineSchema.optional(), reminders: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalation: z.object({ afterDays: z.number().min(0).max(365), to: z.string() }).optional(),
   source: z.object({ labels: z.array(sourceLabelSchema), confirmed: z.boolean(), citations: z.array(z.object({ label: sourceLabelSchema, by: z.string().optional(), text: z.string() })), sources: z.array(z.string()), bestPractice: z.string().optional(), humanSignature: z.boolean().optional(), openItems: z.array(z.string()).optional() }),
   next: z.array(branchSchema).max(20), onEnter: z.array(actionSchema).max(20).optional(), onComplete: z.array(actionSchema).max(20).optional(),
-  task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), unsent: z.string().max(255).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
+  task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), unsent: z.string().max(255).optional(), wasSent: z.string().max(255).optional(), noLaterThan: z.string().max(80).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
   exclusive: z.boolean().optional(), passable: z.boolean().optional(), asks: z.boolean().optional(), ends: z.enum(['instance', 'phase']).optional(), clock: z.string().optional(), guidance: z.record(z.string(), z.unknown()).optional(), layout: z.object({ col: z.number().optional(), row: z.number().optional() }).optional(),
 });
 

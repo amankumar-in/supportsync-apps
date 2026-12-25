@@ -20,7 +20,7 @@ import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
-import { createRecord, deleteRecord, invalidateAgencySetup, openSql, updateRecord } from '../platform/engine.js';
+import { createRecord, deleteRecord, invalidateAgencySetup, listWords, openSql, updateRecord } from '../platform/engine.js';
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
 import { visitSettings } from '../modules/visits/settings.js';
 import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
@@ -315,7 +315,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     if (q.site_id) for (const day of result.days) day.events = day.events.filter((e) => (e as { site_id?: string | null }).site_id === q.site_id);
     assertExport(ctx, 'calendar_event');
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'calendar_event', summary: `Exported the day sheet for ${date}`, ip: ctx.ip });
-    return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, userPrefs(ctx).time_format === '24h'));
+    return reply.header('Content-Type', 'text/csv; charset=utf-8').header('Content-Disposition', `attachment; filename="day-sheet-${date}.csv"`).send(daySheetCsv(result.days, result.time_zone, await listWords(ctx.agency.id), userPrefs(ctx).time_format === '24h'));
   });
   app.post('/api/calendar/booked-time/export', async (request, reply) => {
     const ctx = await requireMember(request); const body = bookedInput.parse(request.body ?? {}); const { file, name } = await exportBookedTime(ctx, body);

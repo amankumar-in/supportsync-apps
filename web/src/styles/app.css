@@ -494,9 +494,21 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-modal:has(.ant-modal-body :is(input, textarea)):not(.ant-modal-confirm) .ant-modal-body { flex: 1; min-height: 0; overflow-y: auto; }
   .ant-modal .ant-modal-footer { display: flex; gap: var(--ss-8); }
   .ant-modal .ant-modal-footer .ant-btn { flex: 1; margin: 0 !important; }
+  .ant-modal-confirm .ant-modal-confirm-btns { display: flex; gap: var(--ss-8); }
+  .ant-modal-confirm .ant-modal-confirm-btns .ant-btn { flex: 1; margin: 0 !important; }
 }
 
 /* One dialog at a time: a question that comes up over a dialog (discard changes, confirm it is you) stands alone, and the dialog is back when it is answered. */
+/* A dialog is never taller than the window: its title and its buttons stay in sight and what lies between them scrolls (R-396). */
+@media (min-width: 601px) {
+  .ant-modal-wrap:not(.ant-modal-centered) > .ant-modal:not(.ant-modal-confirm) { top: var(--ss-dialog-top); padding-bottom: 0; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container { display: flex; flex-direction: column; max-height: calc(100dvh - var(--ss-dialog-top) * 2); }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container > :is(.ant-modal-header, .ant-modal-footer) { flex: none; }
+  /* A question that must be answered stands in the middle of the window (after Asana's), not at the top over the dialog it asks about. */
+  .ant-modal-wrap:has(> .ant-modal-confirm) { display: flex; align-items: center; justify-content: center; }
+  .ant-modal-wrap > .ant-modal-confirm { top: 0; margin: 0; padding-bottom: 0; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container > .ant-modal-body { flex: 1 1 auto; min-height: 0; margin-inline: calc(var(--ss-24) * -1); padding-inline: var(--ss-24); overflow-y: auto; overscroll-behavior: contain; }
+}
 .ant-modal-root:has(~ .ant-modal-root > .ant-modal-wrap:not([style*='display: none'])) { visibility: hidden; }
 
 /* Result pages (not found, no access, could not load): original contour drawings instead of the library's stock art. */
@@ -765,6 +777,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
+/* Who and what changed need no column names on a phone: they say it themselves. */
+.ss-history.ss-stack tbody > tr > td[data-place='value']::before, .ss-history .ss-stack tbody > tr > td[data-place='value']::before { content: none; }
 .ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) { display: inline; }
 .ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span, small):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] small, .ss-stack tbody > tr > td[data-place='value'] .cp-due > * { margin-inline-start: var(--ss-4); }
@@ -897,6 +911,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
 .ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
+/* The next step is read whole: two lines when one is not enough, broken between words. */
+.ss-short tbody > tr > td[data-place='under'] .ls-next > span { white-space: normal !important; text-wrap: pretty; }
+.ls-harm { flex: none; align-self: center; margin-inline-start: var(--ss-4); color: var(--ss-bad); vertical-align: -3px; }
+.ss-short tbody > tr > td[data-place='first'] .ls-name { align-items: center; }
 /* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
 .ss-short tbody > tr > td[data-place='first'] > .ant-table-row-expand-icon-spaced { display: none; }
 .ss-short tbody > tr > td[data-place='first']:has(> .ant-table-row-expand-icon:not(.ant-table-row-expand-icon-spaced)) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
@@ -935,7 +953,9 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .ss-list > .ss-list-toolbar { gap: 0; margin-inline-end: calc(var(--ss-8) * -1); }
   .ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
   .ss-list > .ss-list-toolbar > .ls-find { display: none; }
-  .ss-list > .ss-list-toolbar .ant-btn-icon-only, .ss-list > .ss-list-toolbar > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
+  .ss-list > .ss-list-toolbar .ant-btn-icon-only, .ss-list > .ss-list-toolbar > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
+  /* The signs beside a list's search have the size and ink of the drawing; the room to touch stays. */
+  .ss-list > .ss-list-toolbar :is(.ant-btn-icon-only, .ant-btn) > .ant-btn-icon .ss-icon, .ss-list > .ss-list-toolbar .ls-sort-slot .ss-icon { width: calc(var(--ss-16) + var(--ss-4)); height: calc(var(--ss-16) + var(--ss-4)); }
   .ss-list > .ss-list-toolbar .ls-plus.ant-btn { margin: 0; color: var(--ss-ink); }
 }
 
@@ -961,7 +981,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 @media (max-width: 600px) {
   .ss-list-toolbar .ls-on.ant-btn { background: none; }
   .ss-list-toolbar .ls-on > b, .ss-list-toolbar .ls-on > span > b { position: absolute; inset: var(--ss-4) 0 auto auto; min-width: var(--ss-16); height: var(--ss-16); margin: 0; border-radius: var(--ss-8); background: var(--ss-ink); color: var(--ss-surface); font-size: var(--ss-text-tag); line-height: var(--ss-16); text-align: center; }
-  .fr-top:has(.fr-name-slot:not(:empty)) .fr-look { display: none; }
   .ls-all.ant-btn { padding-inline: 0; }
 }
 .ls-set > .ant-btn:not(.ant-btn-primary) { height: auto; padding: var(--ss-4) 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
@@ -975,9 +994,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-choices { flex: 1 1 0; min-width: 0; }
 .ls-choices > .ant-tabs-nav { margin: 0; }
 .ls-choices small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
+.ls-choices small + small { margin-inline-start: var(--ss-4); }
 .ls-choices small.is-late { color: var(--ss-bad); font-weight: 600; }
-.ls-sum { text-align: end; color: var(--ant-color-text-secondary); }
-.ls-sum > b { color: var(--ss-ink); }
 .bl-stated { display: grid; justify-items: end; gap: var(--ss-4); }
 .bl-stated > small { font-size: var(--ss-text-small); }
 .bl-claims.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2 / 3 / 3; }
@@ -991,3 +1009,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* The status tabs take the whole row, and what to do leaves room for the due day and the payer. */
 .ls-led > .ss-list-toolbar:has(> .ls-choices) > .ss-toolbar-spacer { display: none; }
 .bl-claims th.ls-wide { min-width: 12rem; }
+/* A short text with more behind it (ui/ListBar.tsx, Said): underlined with dots. */
+.ls-more { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.ls-said { max-width: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ls-view > small.ls-sum-by { margin-inline-start: calc(var(--ss-4) * -1); }
+.ss-short tbody > tr > td[data-place='first'] .ls-name.is-twin > small { display: inline; font-weight: 400; }

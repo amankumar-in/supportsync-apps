@@ -734,7 +734,7 @@ defineObject({
   nameTemplate: '{method} {outcome}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
-    datetime('attempted_at', 'Date and time', { required: true, default: '$now', dates: 'not_future' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
+    datetime('attempted_at', 'Date and time', { required: true, default: '$now', dates: 'not_future' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true, ownIn: { field: 'outcome_own', list: 'outreach_outcome' } }),
     // The agency's own name for what happened, where it added one; `outcome` then holds what it counts as, which every rule reads (COMM-224).
     pick('outcome_own', 'Agency outcome', 'outreach_outcome', { readOnly: true }),
     pick('took_place', 'Contact method', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),

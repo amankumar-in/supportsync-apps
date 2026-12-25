@@ -9,7 +9,7 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch, Said } from '../../ui/ListBar';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -47,7 +47,7 @@ function Files() {
         {filtered && <Button type="text" onClick={() => { setText(''); narrow(Object.fromEntries(KEYS.map((k) => [k, null]))); }}>Clear</Button>}
       </ListHead>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load payer files" /> : (
-        <DataTable<PayerFileRow> rowKey={(f) => `${f.source}-${f.id}`} loading={list.isLoading} dataSource={list.data?.files ?? []} scroll={{ x: 'max-content' }} opens={{ run: go }} cards={['Result', 'Type', 'Date']}
+        <DataTable<PayerFileRow> when={(f) => formatDate(f.at)} rowKey={(f) => `${f.source}-${f.id}`} loading={list.isLoading} dataSource={list.data?.files ?? []} scroll={{ x: 'max-content' }} opens={{ run: go }} cards={['Result', 'Type', 'Date']}
           locale={{ emptyText: <Nothing title={filtered ? 'No files found' : 'No payer files'} /> }}
           pagination={{ current: page, pageSize: SIZE, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (n) => count(n, 'file') }}
           columns={[
@@ -55,7 +55,7 @@ function Files() {
             { title: 'Result', key: 'result', className: 'ls-wide', render: (_, f) => <span className={f.attention ? 'bl-attention' : undefined}><Cut>{f.result ?? ''}</Cut></span> },
             { title: 'Type', key: 'type', render: (_, f) => <span className="ss-keep">{FILE_KIND[f.kind] ?? f.kind}</span> },
             { title: 'Payer', key: 'payer', render: (_, f) => <span className="bl-nowrap">{f.payer}</span> },
-            { title: 'Date', key: 'at', render: (_, f) => <span className="bl-nowrap" title={`${f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Created'} ${formatDateTime(f.at)}${f.who ? `, ${f.who}` : ''}`}>{formatDate(f.at)}</span> },
+            { title: 'Date', key: 'at', render: (_, f) => <Said className="bl-nowrap" words={`${f.direction === 'in' ? 'Received' : /^(Sent|Test file sent)/.test(f.result ?? '') ? 'Sent' : 'Created'} ${formatDateTime(f.at)}${f.who ? `, ${f.who}` : ''}`}>{formatDate(f.at)}</Said> },
             { title: '', key: 'more', width: 48, render: (_, f) => { const to = aboutPath(f); return to && mayOpen ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'about', label: <Link to={to}>{ABOUT[f.about!]}</Link> }] }}><Button type="text" size="small" icon={<Icon name="more" />} aria-label={`More actions for ${fileName(f)}`} /></Dropdown> : null; } },
           ]} />
       )}

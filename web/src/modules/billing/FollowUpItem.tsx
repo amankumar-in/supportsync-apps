@@ -8,7 +8,8 @@ import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput, UserInput } from '../../platform/FieldInput';
-import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Status, type Situation } from '../../ui/Page';
+import { RecordHistory } from '../../platform/RecordPage';
+import { Columns, Facts, Fold, Folds, Head, MoreActions, Notice, Page, Section, Side, Status, type Situation } from '../../ui/Page';
 import { TextDraft } from '../ai/Drafts';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { placeOf } from './claimShared';
@@ -87,7 +88,6 @@ function Item({ item }: { item: WorkItem }) {
     open && canEdit && work?.noteId && { key: 'amend', label: 'Ask for a note amendment', onClick: () => setAsk('amend') },
     open && can('billing.request_write_off') && item.type !== 'overpayment' && owed > 0.005 && { key: 'writeoff', label: 'Request write-off', onClick: () => setWriteOff(target()) },
     codes.length > 0 && can(entry ? 'denial_playbook.edit' : 'denial_playbook.create') && { key: 'playbook', label: entry ? 'Change playbook entry' : 'Add to playbook', onClick: () => setAsk('playbook') },
-    { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('work_item', item.id)) },
     open && canEdit && !settled && work && { key: 'close', label: 'Close item', onClick: () => setAsk('close') },
     !open && canEdit && { key: 'reopen', label: 'Reopen', onClick: () => setReason({ title: 'Reopen item', okText: 'Reopen', onSubmit: async (why) => { await billingPost(`/follow-up/${item.id}/reopen`, { reason: why }); refresh(); message.success('Item reopened'); } }) },
   ] as Array<NonNullable<MenuProps['items']>[number] | false>).filter(Boolean) as NonNullable<MenuProps['items']>;
@@ -144,6 +144,7 @@ function Item({ item }: { item: WorkItem }) {
           {log.length ? <ol className="bl-history">{log.map((e, i) => <li key={i}><time>{e.when}</time><div><b>{e.what}</b>{e.who && <span className="ss-quiet"> {e.who}</span>}{e.text && <p>{e.text}</p>}</div></li>)}</ol> : <p className="ss-quiet">None</p>}
         </Section>
         <Section title="Documents"><RecordFiles object="work_item" id={item.id} label={item.number} emptyText="No documents" /></Section>
+        <Folds><Fold title="Change history"><RecordHistory object="work_item" id={item.id} /></Fold></Folds>
       </Columns>
       <ReasonModal request={reason} onClose={() => setReason(null)} />
       <WriteOffModal target={writeOff} onClose={() => setWriteOff(null)} />

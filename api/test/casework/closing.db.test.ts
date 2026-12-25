@@ -99,8 +99,11 @@ describe.skipIf(!url)('closing: authorization for ECM services', () => {
     await expect(closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel' })).rejects.toThrow(/Cancellation reason is required/);
     await closing.resolveTask(admin, row.id, String(task.id), { action: 'cancel', reason: 'ZZTEST the pharmacy called back' });
     expect((await engine.getRecord(admin, 'task', String(task.id), { system: true })).status).toBe('cancelled');
+    // The closing’s own task (its return by the supervisor) does not hold it, and sending it again finishes that task.
+    const own = await (await import('../../src/modules/clinical/common.js')).createTask(admin, { subject: 'ZZTEST correct the closing', assignee_id: admin.user.id, due_date: '2027-03-05', member_id: memberId, episode_id: episodeId, source: 'Case closing', source_key: `closing-returned:${row.id}` });
+    expect((await closing.closingView(admin, episodeId)).gaps.forApproval).toEqual([]);
     // A second person approves; the preparer cannot.
-    await closing.requestApproval(admin, row.id, supervisor.user.id);
+    await closing.requestApproval(admin, row.id, supervisor.user.id); expect((await engine.getRecord(admin, 'task', String((own as any).id ?? own), { system: true })).status).toBe('done');
     await expect(closing.saveReasons(admin, row.id, { dhcsReason: '2' })).rejects.toThrow(/The closure is in review/);
     await expect(closing.decideApproval(admin, row.id, 'approved')).rejects.toThrow(/your own work/);
     await expect(closing.decideApproval(supervisor, row.id, 'returned')).rejects.toThrow(/what needs to change/);

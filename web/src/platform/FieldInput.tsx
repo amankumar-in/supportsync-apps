@@ -11,6 +11,7 @@ import { lazy, Suspense, useContext, useState, type ComponentProps } from 'react
 import { findRecords, nothingFound, useChosen, type LookupPurpose } from '../lib/lookup';
 import { useAgencyZone, useClockZone, useMeta } from '../lib/meta';
 import { inProcess } from '../lib/pipeline';
+import { api } from '../lib/api';
 import type { FieldDef, Filter, PicklistOption } from '../lib/types';
 import { searchBox } from '../ui/Choose';
 import { AddressInput } from './AddressInput';
@@ -105,11 +106,13 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers, fixed, 'aria-label': label }: InputProps<string | string[]> & { /** It always has an answer (required, or a list that starts with one): it is changed, never emptied. */ fixed?: boolean; /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers, fixed, 'aria-label': label }: InputProps<string | string[]> & { /** It always has an answer (required, or a list that starts with one): it is changed, never emptied. */ fixed?: boolean; /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean | { episode?: string | null }; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
-  const people = meta.people.filter((p) => (p.status === 'active' && fits(p) && (!reviewers || (p.cosigns && p.id !== meta.user.id))) || p.id === value || (Array.isArray(value) && value.includes(p.id)));
+  const episode = typeof reviewers === 'object' ? reviewers.episode ?? null : null;
+  const may = useQuery({ queryKey: ['reviewers', episode], enabled: Boolean(reviewers), staleTime: 60_000, queryFn: () => api<{ people: Array<{ id: string }> }>('/api/actions/list_reviewers', { json: { episode_id: episode } }) }).data?.people;
+  const people = meta.people.filter((p) => (p.status === 'active' && fits(p) && (!reviewers || Boolean(may?.some((r) => r.id === p.id)))) || p.id === value || (Array.isArray(value) && value.includes(p.id)));
   return (
     <Select
       id={id}

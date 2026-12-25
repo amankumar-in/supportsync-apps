@@ -16,7 +16,8 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound, ifMissing, fits } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, logFailure, notFound, ifMissing, fits } from '../../lib/errors.js';
+import { visitOfOpenNote, visitProblems, visitSigned } from '../scheduling/one-visit.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
@@ -96,6 +97,7 @@ export async function getNote(ctx: Ctx, id: string) {
   const ecm = await query<{ id: string }>(`select e.id from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and ${isEcmSql('p')}`, [ctx.agency.id, note.member_id]);
   const [booked, billing, words, head, work, supervisor] = await Promise.all([bookedTime(ctx, note), billingOutlook(ctx, note), noteWords(ctx, note), noteHead(ctx, note), stepWork(ctx, note), note.status === 'draft' ? cosignPerson(ctx, (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null))) : null]);
   return {
+    /** The visit this note is about: where it stands, its times, and whether it can be ended from here. */ visit: await visitOfOpenNote(ctx, note),
     ecmEpisodes: ecm.map((e) => e.id), booked, billing, words, head, /** The task or to-do each next step became. */ work, /** Who co-signs unless the author chooses someone else. */ supervisor: supervisor && supervisor.id !== note.author_id ? supervisor : null,
     note, template: template ? { definition: template.def, version: template.version } : null, goals,
     warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && (await planCheck(ctx, note)) === 'warn' && (await lacksPlan(ctx, note)),
@@ -295,7 +297,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   if ((await planCheck(ctx, note)) === 'block' && (await lacksPlan(ctx, note))) problems.push('The case has no active care plan, and your agency does not allow signing without one.');
   if (openSuggestions(await noteWords(ctx, note))) problems.push('Accept or reject every suggestion first.');
   // The note type's required elements, the ECM core service, copied text and the code (note-rules.ts), each with its field.
-  const ruled = await ruleProblems(ctx, note);
+  const ruled = [...await visitProblems(ctx, note), ...await ruleProblems(ctx, note)];
   const all = [...problems.map((message) => ({ path: message === 'Contact method is required.' ? 'contact_method' : 'note', message })), ...ruled];
   if (all.length) {
     const error = new HttpError(400, 'invalid_input', all.length === 1 ? all[0]!.message : `Before signing: ${all.map((p) => p.message).join(' ')}`);
@@ -318,6 +320,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
     content_hash: noteContentHash(note), words_hash: await wordsHash(ctx, note), cosign_required: decision.required, cosign_reason: decision.reason, cosigner_id: cosigner?.id ?? null,
     returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: fits(input.lateEntryReason, 250, 'late_entry_reason') } : {}),
   });
+  await visitSigned(ctx, saved).catch(logFailure('The appointment did not follow its signed note'));
   await snapshot(ctx, saved, 'signed'); const steps = await stepsToWork(ctx, saved);
   await riskTask(ctx, saved);
   await logEvent(ctx, 'note', saved, 'sign', `Signed by ${signer.name}${signer.credentials ? `, ${signer.credentials}` : ''}${decision.required ? '; waiting for co-signature' : ''}`);

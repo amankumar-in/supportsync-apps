@@ -10,7 +10,7 @@ import { openTags } from '../../db/scope.js';
 import { now, isAhead } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { fieldError } from '../../platform/actions.js';
-import { picklistOptions } from '../../platform/engine.js';
+import { listWords, picklistOptions } from '../../platform/engine.js';
 import { mayBeTold } from '../portal/service.js';
 import { consentGap } from '../members/contact-use.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
@@ -24,7 +24,8 @@ import { codeFor } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
 import { attemptCountsSql, outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
 
-const REACHED = ['reached', 'reached_helper', 'booked'];
+/** Outcomes of an attempt in which somebody spoke with the member or with who speaks for them. */
+export const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 /** The case a contact counts for: one this person works on, so that work in one program never lands on another program's case (PROG-038). */
@@ -65,12 +66,13 @@ export async function proposeUnableToReach(ctx: Ctx, memberId: string, note: str
   // Before the minimum, only with the reason for proposing early; never for a member who agreed (MEMB-196).
   if (state.needs.length && (!early?.trim() || state.needs.some((n) => n.startsWith('nothing')))) throw badRequest(`Not yet. Still needed: ${state.needs.join('; ')}. To propose it anyway, explain why it can’t wait.`);
   if (!note.trim()) throw badRequest('Describe what was tried and why more attempts wouldn’t help.');
-  const attempts = await query<{ attempted_at: Date; method: string; outcome: string; contact_used: string | null }>(
-    `select attempted_at, method, outcome, contact_used from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')} order by attempted_at`, [ctx.agency.id, episode.id]);
+  const attempts = await query<{ attempted_at: Date; method: string; outcome: string; outcome_own: string | null; contact_used: string | null }>(
+    `select attempted_at, method, outcome, outcome_own, contact_used from o_outreach_attempt o where agency_id = $1 and episode_id = $2 and ${attemptCountsSql('o')} order by attempted_at`, [ctx.agency.id, episode.id]);
+  const words = await listWords(ctx.agency.id);
   const review = await openReview(ctx, {
     object: 'episode', record_id: String(episode.id), type: 'unable_to_reach', member_id: memberId, episode_id: String(episode.id),
     summary: `Unable to reach after ${count(attempts.length, 'attempt')}: ${note.trim()}${state.needs.length ? ` Proposed before the minimum (${state.needs.join('; ')}): ${early!.trim()}` : ''}`.slice(0, 480),
-    checklist: attempts.map((a) => ({ label: `${agencyDay(ctx, a.attempted_at)} ${a.method.replace(/_/g, ' ')}: ${a.outcome.replace(/_/g, ' ')}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
+    checklist: attempts.map((a) => ({ label: `${agencyDay(ctx, a.attempted_at)} ${words('outreach_method', a.method)}: ${words('outreach_outcome', a.outcome_own ?? a.outcome)}${a.contact_used ? ` (${a.contact_used})` : ''}`, done: true })),
   });
   return { reviewId: review.id };
 }

@@ -11,7 +11,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, deleteRecord, listWords, mayPutMembers, updateRecord, visibleIds, visitStatus } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
@@ -25,6 +25,7 @@ import { capRule, expand, RecurrenceError, splitRule } from './rrule.js';
 import { closeRecallsFor, reopenRecallsFor } from './front-desk.js';
 import { releaseMakeups } from './group-roll.js';
 import { afterMissedVisit, assertVisitBilling, payersOn } from './visit-rules.js';
+import { followVisit, measured, noteAtStart, refuseSigned } from './one-visit.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal } from './tz.js';
 import { approvalFor, assertFreeDays, followCalendar } from '../workforce/time-off.js';
 
@@ -126,6 +127,8 @@ export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: s
   if (!entry) throw notFound('Undo step');
   if (entry.used_at) throw conflict('This change was already undone.');
   if (now().getTime() - entry.created_at.getTime() > 86_400_000) throw badRequest('This change is too old to undo. Edit the entry instead.');
+  // The step before a signature is not taken back once the note of the visit is signed.
+  const stood = new Map<string, EventRow | null>(); for (const op of entry.ops) { const row = await freshRow(ctx.agency.id, op.id); stood.set(op.id, row); if (row && op.before && row.status !== op.before.status) await refuseSigned(ctx, row); }
   const at = now();
   const fields = fieldDefs().filter((f) => f.type !== 'autonumber');
   // These are the entries that this person changed a moment ago; somebody who booked for a restricted program takes it back without opening anything.
@@ -147,6 +150,7 @@ export async function undoAction(ctx: Ctx, undoId: string): Promise<{ summary: s
   await query(`update calendar_undo set used_at = $2 where id = $1`, [entry.id, at]);
   for (const op of entry.ops) if (op.before === null) await reopenRecallsFor(ctx, op.id);
   await followCalendar(ctx, entry.ops.map((o) => o.id));
+  for (const op of entry.ops) if (op.before) await followVisit(ctx, op.id, stood.get(op.id));
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'calendar_event', recordId: entry.ops[0]?.id ?? null, summary: `Undid: ${entry.summary}`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { summary: entry.summary, event_ids: entry.ops.map((o) => o.id) };
 }
@@ -400,7 +404,7 @@ async function bookingTasks(ctx: Ctx, row: EventRow, type: Record<string, unknow
   const due = localDate(new Date(Math.max(now().getTime(), row.start_at.getTime() - 2 * 86_400_000)), tz);
   const out: string[] = [];
   if (type.interpreter_task === true && row.interpreter_needed === true) {
-    const language = row.language ? String(row.language).replace(/_/g, ' ') : null;
+    const language = row.language ? (await listWords(ctx.agency.id))('language', row.language) : null;
     await createTask(ctx, { subject: `Arrange an interpreter${language ? ` (${language})` : ''} for the appointment on ${when}`, assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `interpreter:${row.id}` });
     out.push('Arrange an interpreter');
   }
@@ -612,7 +616,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   await assertCanEdit(ctx, t.row);
   if (['self_pay', 'copay', 'payer_id', 'payer_2_id', 'payer_3_id', 'member_id', 'start_at', 'program_id'].some((k) => k in patch)) await assertVisitBilling(ctx, merged(ctx, t.row, patch).row);
   // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
-  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving or reassigning it.`);
+  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment has the status “${visitStatus(await listWords(ctx.agency.id), t.row)}”. Change its status before moving or reassigning it.`);
   if (t.row.kind === 'out_of_office' || patch.kind === 'out_of_office') {
     if (patch.rrule) throw badRequest(TIME_OFF_ONCE);
     // Other days or another type is another request: the person's own waits for a decision again.
@@ -683,7 +687,7 @@ export async function deleteEvent(ctx: Ctx, id: string, options: WriteOptions = 
   if (!ctx.can('calendar_event.delete')) throw forbidden('Your role does not allow you to delete calendar entries.');
   const t = await target(ctx, id, options.occurrence);
   await assertCanEdit(ctx, t.row);
-  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status))) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before deleting it.`);
+  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status))) throw badRequest(`This appointment has the status “${visitStatus(await listWords(ctx.agency.id), t.row)}”. Change its status before deleting it.`);
   const undo = new UndoLog(ctx);
   const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
   const remove = async (rowId: string) => { await undo.touch(rowId); await deleteRecord(ctx, 'calendar_event', rowId, { system: true }); };
@@ -769,7 +773,7 @@ async function followUpTask(ctx: Ctx, row: EventRow, subject: string): Promise<s
   } catch (error) { console.error('Could not create the follow-up task', error); return null; }
 }
 
-export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean; /** Who confirmed, when it was not staff. */ confirmed_via?: string } = {}): Promise<ActionResult> {
+export async function changeStatus(ctx: Ctx, id: string, action: string, input: { occurrence?: string | null; reason?: string | null; note?: string | null; version?: string | null; location_id?: string | null; agency_status?: string | null; contact_confirmed?: boolean; /** Who confirmed, when it was not staff. */ confirmed_via?: string; /** When the visit really started and ended, when its session or its note knows it better than the moment of the click. */ times?: { started_at?: string | null; completed_at?: string | null }; /** Only the server sets it: the signed note says that the visit took place, or did not. */ from_note?: boolean; /** Only the server sets it: a video or phone session opens its note from its own page. */ no_note?: boolean } = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   // The agency's own status on the same fixed one: only the label moves.
   const step = action === 'agency_status' ? null : FLOW[action];
@@ -783,14 +787,16 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
     await save(ctx, row.id, { agency_status: input.agency_status ?? null }, undefined, input.version && row.id === id ? input.version : null);
     return finish(ctx, undo, `Changed the status of "${row.title}"`, [row.id]);
   }
-  if (!stepsFrom(ctx, action).includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${row.status.replace(/_/g, ' ')}" cannot be ${step.label.toLowerCase()}.`);
+  if (!(input.from_note ? step.from : stepsFrom(ctx, action)).includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${visitStatus(await listWords(ctx.agency.id), row)}" cannot be ${step.label.toLowerCase()}.`);
+  if (action === 'reopen' && !input.from_note) await refuseSigned(ctx, row);
   const at = now().toISOString();
   const patch: Record<string, unknown> = { status: step.to, agency_status: input.agency_status ?? null };
   if (action === 'approve') patch.show_as = 'busy';
   if (action === 'confirm') Object.assign(patch, { confirmation_status: 'confirmed', confirmed_at: at, confirmed_via: input.confirmed_via ?? 'staff' });
   if (action === 'check_in') Object.assign(patch, { checked_in_at: at, checked_in_by: personOf(ctx), board_cleared_at: null, ...(input.contact_confirmed ? { contact_confirmed_at: at, contact_confirmed_by: ctx.user.id } : {}), ...(input.location_id ? { placed_location_id: input.location_id, placed_at: at, placed_by: ctx.user.id } : {}) });
-  if (action === 'start') Object.assign(patch, { started_at: at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: personOf(ctx) }) });
-  if (action === 'complete') Object.assign(patch, { completed_at: at, ...(row.started_at ? {} : { started_at: row.start_at.toISOString() }) });
+  if (action === 'start') Object.assign(patch, { started_at: input.times?.started_at ?? at, ...(row.checked_in_at ? {} : { checked_in_at: at, checked_in_by: personOf(ctx) }) });
+  // A visit that nobody started has no measured start: the booked time is not one.
+  if (action === 'complete') Object.assign(patch, { completed_at: input.times?.completed_at ?? at, ...(input.times?.started_at ? { started_at: input.times.started_at } : {}) });
   if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
   if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, cancelled_by_party: null, late_cancel: false, no_show_reason: null });
   await undo.touch(row.id);
@@ -800,6 +806,8 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
     await (await import('../portal/service.js')).logEvent({ agencyId: ctx.agency.id, memberId: row.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'visit_checkin', detail: { visit: id, step: part, ok: true } });
   }
   const extra: Record<string, unknown> = {};
+  await followVisit(ctx, row.id, row);
+  if (action === 'start' && !input.no_note) await noteAtStart(ctx, (await freshRow(ctx.agency.id, row.id))!);
   if (action === 'check_in' && row.staff_id && row.staff_id !== ctx.user.id) {
     await notifyUsers(ctx.agency.id, [row.staff_id], { kind: 'arrival', title: 'Member arrived', body: `${titleOutside(row)} · checked in at ${formatWhen(now(), ctx.agency.timezone).time}`, link: eventLink(row, ctx.agency.timezone) });
   }
@@ -857,6 +865,7 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
     await save(ctx, one.id, patch(one, one.start_at), input.note ?? undefined, input.version && one.id === id ? input.version : null);
     row = (await freshRow(ctx.agency.id, one.id))!;
   }
+  await followVisit(ctx, row.id);
   await reopenRecallsFor(ctx, row.id);
   if (row.is_group) await releaseMakeups(ctx.agency.id, row.id, (row.roster ?? []).filter((e) => e.makeup_for && !e.attendance).map((e) => e.member_id));
   await tellOthers(ctx, row, 'cancelled', { notify: input.notify }, `${ctx.user.name} canceled "${row.title}"`);
@@ -908,6 +917,8 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
 
 // ---------- Completed appointment to draft note ----------
 
+/** The kind of note a visit makes when its appointment type names none. A visit with the member is never called work with providers: the member and their doctors read that name. */
+export const noteTypeOf = (row: { is_group?: boolean | null; location_type?: string | null }, named?: string | null): string => named || (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'member_engagement');
 export const NOTE_CONTACT: Record<string, string> = { telehealth: 'video', phone: 'phone', site: 'in_person', member_home: 'in_person', community: 'in_person', address: 'in_person' };
 
 /** One visit as a row of its own, also when it is a day of a repeating appointment. The caller has checked that the person may open it. */
@@ -915,7 +926,8 @@ export const visitRow = (ctx: Ctx, id: string, occurrence?: string | null): Prom
 /** What a note about an appointment starts with: what the appointment itself says, and the note template of its type. */
 export async function noteFacts(ctx: Ctx, row: EventRow, memberId: string): Promise<{ written: Record<string, unknown>; template: string | null }> {
   const tz = tzOf(row, ctx.agency.timezone);
-  // The day of the visit is known; how long it took is what staff write. A calendar entry, or the moment someone pressed a button, is never a duration (CLIN-020, 036).
+  // The times are the ones somebody recorded while the visit took place. When it was only booked, they stay empty and staff enter them (CLIN-020, 036).
+  const took = row.is_group ? null : measured(row, ctx.agency.timezone);
   const [type] = row.appointment_type_id ? await query<{ note_type: string | null; service_code: string | null; place_of_service: string | null; template: string | null }>(`select t.note_type, t.service_code, t.place_of_service, f.id as template from o_appointment_type t left join o_form_definition f on f.id = t.note_template_id and f.deleted_at is null and f.category = 'note_template' and f.published_version is not null where t.agency_id = $1 and t.id = $2`, [ctx.agency.id, row.appointment_type_id]) : [];
   // CMS place-of-service codes for where the visit happened, when the visit or its type does not say.
   const POS_BY_LOCATION: Record<string, string> = { site: '11', member_home: '12', telehealth: '10', phone: '10', community: '99', address: '99' };
@@ -924,8 +936,8 @@ export async function noteFacts(ctx: Ctx, row: EventRow, memberId: string): Prom
   const staffNames = (await query<{ name: string }>(`select name from "user" where id = any($1::text[])`, [(row.attendees ?? []).filter((a) => a.user_id && a.rsvp !== 'no' && a.user_id !== row.staff_id && a.user_id !== ctx.user.id).map((a) => a.user_id)])).map((u) => u.name);
   // Created as the signed-in person, so their own permission to write notes applies.
   const written = {
-    member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: type?.note_type ?? (row.is_group ? 'group_session' : row.location_type === 'member_home' ? 'home_visit' : row.location_type === 'phone' ? 'phone_contact' : 'care_coordination'),
-    service_date: localDate(row.start_at, tz),
+    member_id: memberId, episode_id: row.episode_id, program_id: row.program_id, type: noteTypeOf(row, type?.note_type),
+    service_date: took?.date ?? localDate(row.start_at, tz), ...(took?.start ? { start_time: took.start } : {}), ...(took?.end ? { end_time: took.end, duration_minutes: took.minutes } : {}),
     contact_method: NOTE_CONTACT[row.location_type ?? ''] ?? null, place_of_service: placeOfService, site_id: row.site_id, service_code: row.service_code ?? type?.service_code ?? null,
     authorization_id: row.authorization_id, ...(row.billable === false ? { billable: false } : {}), participants: staffNames.join(', ') || null,
   };
@@ -939,7 +951,7 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   const access = eventAccess(ctx, level, row);
   if (access.see !== 'details') throw notFound('Calendar entry');
   if (row.kind !== 'appointment') throw badRequest('A note can be started only from an appointment.');
-  if (row.status !== 'completed') throw badRequest('Mark the appointment as completed first, then start the note.');
+  if (!['in_session', 'completed'].includes(row.status)) throw badRequest(row.status === 'no_show' || row.status.startsWith('cancelled') || row.status === 'rescheduled' ? 'This visit did not take place, so it has no note.' : 'Start the visit first. Its note opens with it.');
   const roster = row.roster ?? [];
   const memberId = input.member_id ?? row.member_id;
   if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so no note can be written.');
