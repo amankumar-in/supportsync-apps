@@ -10,7 +10,7 @@ import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { useBillingRefresh } from './data';
-import { money, usePhone, MoreFilters } from './shared';
+import { money, MoreFilters } from './shared';
 
 /** Runs a step, brings every open screen up to date and says it is done. What goes wrong is said by the dialog that asked. */
 export function useDone() {
@@ -42,8 +42,7 @@ export function DateRange({ filters, words, label }: { filters: Filters; words: 
 }
 /** Search first, then the filters. On a phone, and for more than three, they stand behind Filter. */
 export function Toolbar({ search, children, rest, on, restOn = 0 }: { search: ReactNode; children?: ReactNode; rest?: ReactNode; on: number; restOn?: number }) {
-  const phone = usePhone();
-  return <div className="ss-list-toolbar">{search}{phone ? <MoreFilters active={on + restOn}>{children}{rest}</MoreFilters> : <>{children}{rest && <MoreFilters active={restOn}>{rest}</MoreFilters>}</>}</div>;
+  return <div className="ss-list-toolbar">{search}<MoreFilters active={on + restOn}>{children}{rest}</MoreFilters></div>;
 }
 export function PickFilter({ filters, name, label, options }: { filters: Filters; name: string; label: string; options: Array<{ value: string; label: string }> }) {
   return <Select allowClear className="bl-filter" placeholder={label} aria-label={label} value={filters.get(name) ?? undefined} options={options} showSearch={searchBox(options.length)} onChange={(v?: string) => filters.set({ [name]: v ?? null })} />;

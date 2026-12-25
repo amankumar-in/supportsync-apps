@@ -1,6 +1,6 @@
 // Bank deposits: credits from the bank statement, matched to the remittances they pay. Import the bank's file (CSV): matches by trace number are made at
 // once, then a unique amount within five days. The rest wait here for a person to choose the remittance, or to say that no payer sent it.
-import { App, Button, Form, Input, InputNumber, Select, Tabs, Upload } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Upload } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
@@ -8,9 +8,10 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter, RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListHead, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DateInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page } from '../../ui/Page';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { count, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, readFileText, required } from './shared';
 import type { Remittance } from './types';
@@ -22,14 +23,13 @@ export function DepositsPage() {
   const undo = (d: RecordRow) => modal.confirm({ title: d.status === 'matched' ? 'Undo the match?' : 'Put it back in the list?', okText: 'Undo', content: d.status === 'matched' ? 'The remittance will be unmatched again.' : undefined, onOk: async () => { try { await billingPost(`/deposits/${d.id}/unmatch`); refresh(); message.success('Match undone'); } catch (e) { message.error(errorText(e)); } } });
   if (!allowed) return <Page><NoAccess what="see bank deposits" /></Page>;
   return (
-    <Page className="ss-list">
-      <Head title="Bank deposits" actions={canPost && <><MoreActions items={[{ key: 'a', label: 'Add one deposit', onClick: () => setAsk('add') }]} /><Button type="primary" onClick={() => setAsk('import')}>Import bank file</Button></>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} items={[{ key: 'open', label: <>To match{open.data?.total ? <Count n={open.data.total} /> : null}</> }, { key: 'matched', label: 'Matched' }, { key: 'all', label: 'All' }]} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Bank deposits" view={<ViewSwitch value={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} views={[{ key: 'open', name: 'To match', count: open.data?.total }, { key: 'matched', name: 'Matched' }, { key: 'all', name: 'All deposits' }]} />} actions={canPost && <><MoreActions items={[{ key: 'a', label: 'Add one deposit', onClick: () => setAsk('add') }]} /><NewButton words="Import bank file" onClick={() => setAsk('import')} /></>} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load deposits" /> : (
-        <DataTable<RecordRow> opens={{ to: (r) => (r.remittance_id ? paths.remittance(String(r.remittance_id)) : paths.record('bank_deposit', r.id)) }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RecordRow[]} scroll={{ x: 'max-content' }} cards={['Amount', 'Description', 'Remittance']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'Every deposit is matched' : 'No bank deposits'} /> }}
+        <DataTable<RecordRow> opens={{ to: (r) => (r.remittance_id ? paths.remittance(String(r.remittance_id)) : paths.record('bank_deposit', r.id)) }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RecordRow[]} scroll={{ x: 'max-content' }} cards={['Description', 'Remittance']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'Every deposit is matched' : 'No bank deposits'} /> }}
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'deposit') }} columns={[
-            { title: 'Deposited', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.deposit_date)}</b> }, { title: 'Description', key: 'e', render: (_, r) => <span className="bl-needs">{String(r.description ?? '') || 'None'}{r.reference ? <span className="bl-under">{String(r.reference)}</span> : null}</span> },
-            { title: 'Remittance', key: 'm', render: (_, r) => (r.remittance_id ? <>{label(r, 'remittance_id', 'Remittance')}{r.match_note ? <span className="bl-under">{String(r.match_note)}</span> : null}</> : <PickTag list="bank_deposit_status" value={r.status} />) }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
+            { title: 'Deposited', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.deposit_date)}</b> }, { title: 'Description', key: 'e', className: 'ls-wide', render: (_, r) => <Cut title={[r.description, r.reference].filter(Boolean).join(', ')}>{[r.description, r.reference].filter(Boolean).join(', ')}</Cut> },
+            { title: 'Remittance', key: 'm', render: (_, r) => (r.remittance_id ? <span title={String(r.match_note ?? '')}>{label(r, 'remittance_id', 'Remittance')}</span> : r.status === 'unmatched' ? '' : <PickTag list="bank_deposit_status" value={r.status} />) }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
             ...(canPost ? [{ title: '', key: 'x', render: (_: unknown, r: RecordRow) => (r.status === 'unmatched' ? <Button size="small" onClick={() => setMatching(r)}>Match</Button> : <MoreActions label="Steps for this deposit" items={[{ key: 'u', label: r.status === 'matched' ? 'Undo match' : 'Return to list', onClick: () => undo(r) }]} />) }] : []),
           ]} />
       )}

@@ -18,6 +18,7 @@ import { StatusWork } from './StatusWork';
 import { act } from '../../lib/act';
 import { EmailInbox, SAVED_RESTRICTED } from './EmailInbox';
 import { Head } from '../../ui/Page';
+import { Icon } from '../../ui/Icon';
 import { Timing, type TimingValues } from './Timing';
 import '../../styles/intake.css';
 
@@ -163,7 +164,7 @@ export function InboxPage() {
               { title: <span className="ss-sr-only">Actions</span>, key: 'act', width: 56, render: (_: unknown, r) => editable && ['new', 'in_review', 'waiting', 'waitlisted'].includes(r.status) ? (
                 <span>
                   <Dropdown trigger={['click']} menu={{ items: [{ key: 'claim', label: 'Claim', disabled: Boolean(r.owner_id) }, { key: 'assign', label: 'Assign' }, { key: 'open', label: 'Open' }], onClick: ({ key }) => { if (key === 'claim') void claim([r.id]); else if (key === 'assign') { setOwner(r.owner_id); setBackup(r.backup_owner_id); setAssigning([r.id]); } else navigate(`/referrals/${r.id}`); } }}>
-                    <Button type="text" aria-label={`Actions for ${r.name}`}>⋯</Button>
+                    <Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${r.name}`} />
                   </Dropdown>
                 </span>
               ) : null },

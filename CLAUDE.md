@@ -37,11 +37,14 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
   happens (daily ones first, the rest `more: true`), or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
 - Tabs under the title split one list by state, with the count in the tab. Keep the tab in the address (`?tab=`).
+- **The finish** (`FINISH` in `theme.ts`, `soft` for the whole app): it follows Linear (no hairlines, pills that float, round buttons, a status as a mark with its word, initials in calm colors). Its values are the last block of `styles/tokens.css`, its rules for the shared parts are `styles/finish.css`, each under `:root[data-finish='soft']`. A finish changes type, color, corners, lines and depth, never where a part stands, and is corrected in those two places, never in one page.
 - Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
   green zeros, success banners over nothing, a side stripe on a card.
 - A page that is closed, missing, not loaded or without a connection is `platform/Stopped.tsx` (`StoppedPage` outside an agency), never Ant's `Result` with words of its own. A crash shows an error number that support finds in System health.
 - Every `Modal` and `Drawer` asks before typed words are lost (`ui/antd.tsx`, 8). A panel with a way of its own carries `ss-asks`. The line that stays under the top bar while scrolling is `Kept` (`ui/Frame.tsx`).
+- **Above a page stands one line at most** (`OneLine` in `ui/Frame.tsx`, `ui/Notices.tsx`): a passing notice is `notification`, a line that stays while something goes on is added to `going` in `shell/AppShell.tsx` at its place in the order. An error leads and stays; the rest waits behind "and 2 more". No page adds a bar of its own; what only informs goes to Home or the bell.
+- A list has no title row: its view names it (`ls-led` in `ObjectListPage`), and on a phone the bar holds the view and the plus (`NameSlot`). Tools beside a title or over a list are plain signs without border or fill. Only what can harm somebody is red in a person's head, said once (`docs/design-rules.md`).
 - `e2e/overflow.mjs` measures every page at six widths; run it after a change to shared styles. What goes on paper is decided once, in `@media print` of `styles/frame.css`.
 - The browser tab names the page and never a person (`lib/title.ts`).
 - **Accessible by itself**: `ui/names.ts` names the fields and orders the headings of every page, `ui/antd.tsx` moves focus into a dialog or drawer and back. Do not repeat either in a screen. A page's words for an icon button are its `aria-label`.

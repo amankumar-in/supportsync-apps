@@ -1,6 +1,6 @@
 // Charges: every service on its way to a claim, one list split by state. Follows the charge review queues of the leading practice systems: what holds a
 // charge stands in its row, the oldest hold first, and steps work on one charge or many. Older links with ?show= or ?status= still open the right tab.
-import { App, Button, Dropdown, Input, Modal, Select, Tabs, type TableProps } from 'antd';
+import { App, Button, Dropdown, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -13,9 +13,10 @@ import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
-import { Service } from './Service';
+import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Service, useServiceName } from './Service';
 import { StartImport } from '../imports/StartImport';
 import { ChargeBatches } from './ChargeBatches';
 import { NewChargeDrawer } from './ChargeForm';
@@ -25,7 +26,9 @@ import { blocking, ChargeStepDialog, isOpen, useChargeStep, warningsOf, type Cha
 import { ChargeRules } from './BillingRules';
 import { GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
-import { AgeTag, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { AgeTag, codeText, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { act } from '../cards/data';
+import { holdTodo } from './todo';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
 import { STANDS } from './Period';
 import type { Charge } from './types';
@@ -61,7 +64,7 @@ export function ChargesPage() {
 }
 
 function ChargeList() {
-  const { can, picklist, meta } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const step = useChargeStep();
+  const { can, picklist, meta } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const refresh = useBillingRefresh(); const step = useChargeStep(); const serviceName = useServiceName();
   const [params, setParams] = useSearchParams(); const settings = useSettings(); const warnDays = settings.data?.settings.filingWarnDays ?? 30; const approval = Boolean(settings.data?.settings.chargeApproval);
   const asked = params.get('tab') ?? params.get('show') ?? params.get('status'); const queue = useQueue(); const c = queue.data?.charges; const [first, setFirst] = useState<typeof c>(); useEffect(() => { if (c && !first) setFirst(c); }, [c, first]);
   const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : params.get('charge') || params.get('batch') || params.get('member') || params.get('authorization') ? 'all' : landing<Tab>(null, 'ready', ['approve', 'held', 'deadline'], first && { ready: first.ready, approve: approval ? first.to_approve : 0, held: first.held, deadline: first.deadline_risk });
@@ -95,22 +98,28 @@ function ChargeList() {
     else { let ready = 0; for (const id of ids) { const r = await billingPost<{ charge: Charge }>(`/charges/${id}/recheck`); if (r.charge.status !== 'held') ready += 1; } message.success(`${count(ids.length, 'charge')} checked, ${ready} ready`); setChosen([]); }
     refresh();
   });
+  // The charges an approved authorization is waiting to be linked to, all at once: each to the one of its member that covers it.
+  const toLink = (list: Charge[]) => list.filter((r) => r.status === 'held' && (r.hold_reason === 'authorization_to_link' || blocking(r).some((x) => x.code === 'authorization_to_link')));
+  const link = (charges: Charge[]) => modal.confirm({ title: `Link ${count(charges.length, 'charge')} to the authorization that covers it?`, content: 'Each is linked to an approved authorization of its member with the same date and code, and checked again.', okText: 'Link', onOk: () => work('link', async () => {
+    const r = await act<{ linked: number; left: number; why: string | null }>('link_charge_authorizations', { charge_ids: charges.map((x) => x.id) });
+    void message.open({ type: r.left ? 'warning' : 'success', content: r.left ? `${r.linked} linked, ${r.left} not. ${r.why ?? ''}` : `${count(r.linked, 'charge')} linked` }); setChosen([]); refresh();
+  }) });
   const many = (name: string, charges: Charge[], word: string) => work(name, async () => { await step(name, { charge_ids: charges.map((x) => x.id) }, word); setChosen([]); });
 
+  // The member is the name of a charge; what holds it, or else what was done, takes the wide column.
   const columns: NonNullable<TableProps<Charge>['columns']> = [
-    { title: 'Charge', key: 'number', render: (_, r) => <b>{r.number}</b> },
-    { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
+    { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} number={r.number} /> },
+    ...(tab === 'held' ? [{ title: 'What is missing', key: 'needs', className: 'ls-wide', render: (_: unknown, r: Charge) => { const all = blocking(r); const first = holdTodo(all[0]?.code, r.hold_reason, pick('hold_reason', r.hold_reason) ?? all[0]?.message ?? r.hold_detail ?? ''); const words = `${first}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`; return <Cut title={all.map((x) => x.message).join('. ') || words}>{words}</Cut>; } }, { title: 'On hold', key: 'age', render: (_: unknown, r: Charge) => <AgeTag since={r.held_at} /> }] : []),
     { title: 'Date of service', key: 'date', render: (_, r) => formatDate(r.service_date) },
-    { title: 'Code', key: 'code', render: (_, r) => <Service row={r} short none={r.charge_label ?? 'No code'} /> },
+    { title: tab === 'held' ? 'Code' : 'Service', key: 'code', className: tab === 'held' ? undefined : 'ls-wide', render: (_, r) => (tab === 'held' ? <span className="ss-keep">{codeText(r) || 'No code'}</span> : <Cut title={`${codeText(r)} ${serviceName(r) ?? ''}`.trim()}><Service row={r} short inline none={r.charge_label ?? 'No code'} /></Cut>) },
     ...(tab === 'held' ? [] : [{ title: 'Units', key: 'units', align: 'right' as const, render: (_: unknown, r: Charge) => r.units }]),
-    ...(tab === 'held' ? [{ title: 'What is missing', key: 'needs', render: (_: unknown, r: Charge) => { const all = blocking(r); return <span className="bl-needs">{all[0]?.message ?? pick('hold_reason', r.hold_reason) ?? r.hold_detail}{all.length > 1 && <b> and {all.length - 1} more</b>}</span>; } }, { title: 'On hold', key: 'age', render: (_: unknown, r: Charge) => <AgeTag since={r.held_at} /> }] : []),
-    { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', 'None') },
-    ...(tab === 'held' ? [] : [{ title: 'Rendering provider', key: 'staff', render: (_: unknown, r: Charge) => label(r, 'rendering_user_id', '') }]),
-    { title: 'Charge amount', key: 'charge', align: 'right', render: (_, r) => <Money value={r.charge} /> },
-    ...(['on_claim', 'billed', 'all'].includes(tab) ? [{ title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.balance} /> }, { title: 'Claim', key: 'claim', render: (_: unknown, r: Charge) => r.claim_id && <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> }] : []),
-    ...(['billed', 'all', 'deadline'].includes(tab) ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Charge) => <PickTag list="line_status" value={r.status} /> }] : []),
-    ...(['on_claim', 'billed', 'all'].includes(tab) ? [] : [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Charge) => (isOpen(r) ? <><DeadlineTag date={r.filing_deadline} warnDays={warnDays} />{late(r) > 0 && <span className="bl-under"><Status tone="warn">{`${count(late(r), 'day')} past your target`}</Status></span>}</> : null) }]),
     ...(['approve', 'ready', 'encounter_only'].includes(tab) ? [{ title: 'Checks', key: 'checks', render: (_: unknown, r: Charge) => { const n = warningsOf(r).length; return n ? <Status tone="warn">{count(n, 'warning')}</Status> : 'Passed'; } }] : []),
+    ...(['billed', 'all', 'deadline'].includes(tab) ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Charge) => <><PickTag list="line_status" value={r.status} />{phone && <> <Money value={r.charge} strong /></>}</> }] : []),
+    ...(['on_claim', 'billed', 'all'].includes(tab) ? [] : [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Charge) => (isOpen(r) ? <><DeadlineTag date={r.filing_deadline} warnDays={warnDays} />{late(r) > 0 && <span className="bl-under"><Status tone="warn">{`${count(late(r), 'day')} past your target`}</Status></span>}</> : null) }]),
+    { title: 'Charge amount', key: 'charge', align: 'right', render: (_, r) => <Money value={r.charge} /> },
+    ...(['on_claim', 'billed', 'all'].includes(tab) ? [{ title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.balance} blank /> }, { title: 'Claim', key: 'claim', render: (_: unknown, r: Charge) => r.claim_id && <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> }] : []),
+    { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') },
+    ...(tab === 'held' ? [] : [{ title: 'Rendering provider', key: 'staff', render: (_: unknown, r: Charge) => label(r, 'rendering_user_id', '') }]),
   ];
   const nameOf = (o: { data?: RecordRow[] }) => (o.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const people = meta.people.filter((x) => x.status === 'active').map((x) => ({ value: x.id, label: x.name }));
   const pickOne = (key: 'program' | 'staff' | 'state' | 'hold' | 'position', name: string, options: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => narrow({ [key]: v })} showSearch={searchBox(options.length)} options={options} />;
@@ -126,27 +135,29 @@ function ChargeList() {
     canEdit && { key: 'recheck', label: 'Check again', disabled: !open.length, onClick: () => void recheck(open.map((r) => r.id)) }, canEdit && { key: 'change', label: 'Correct', disabled: !open.length, onClick: () => setAsk('change') }, canEdit && { key: 'hold', label: 'Put on hold', disabled: !open.length, onClick: () => setAsk('hold') },
     canEdit && byHand.length > 0 && { key: 'release', label: 'Release from hold', onClick: () => setAsk('release') }, mayDecide && canEdit && held.length > 0 && { key: 'accept', label: 'Accept a check', onClick: () => setAsk('accept') }, canEdit && { key: 'not_billable', label: 'Mark not billable', disabled: !open.length, onClick: () => setAsk('not_billable') },
   ].filter((x) => x !== false);
-  const label2 = (t: Tab, words: string, n?: number, late?: boolean) => ({ key: t, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
+  const view = (t: Tab, name: string, n?: number, late?: boolean) => ({ key: t, name, count: n, late });
+  const views = <ViewSwitch value={tab} onChange={go} views={[(approval || tab === 'approve') && view('approve', 'To approve', c?.to_approve), view('ready', 'Ready to bill', c?.ready), view('held', 'On hold', c?.held), view('missing', 'Missing'), view('deadline', 'Filing deadline', c?.deadline_risk, true), Boolean(c?.encounter_only || tab === 'encounter_only') && view('encounter_only', 'Reported only', c?.encounter_only), view('on_claim', 'On claim'), view('billed', 'Finished'), view('non_billable', 'Not billable'), view('all', 'All charges')]} />;
   const ready = (c?.ready ?? 0) + (approval ? 0 : c?.encounter_only ?? 0);
   return (
-    <Page className="ss-list">
-      <Head title="Charges" actions={<>
+    <Page className="ss-list ls-led">
+      <ListHead title="Charges" view={views} actions={<>
         <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('data.import') && can('service_line.create') && can('service_line.import') ? [{ key: 'import', label: 'Import charges', onClick: () => setImporting(true) }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
           ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Recheck held charges', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
-        {canBuild && <Button type="primary" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
-      </>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[...(approval || tab === 'approve' ? [label2('approve', 'To approve', c?.to_approve)] : []), label2('ready', 'Ready to bill', c?.ready), label2('held', 'On hold', c?.held), label2('missing', 'Missing'), label2('deadline', 'Filing deadline', c?.deadline_risk, true), ...(c?.encounter_only || tab === 'encounter_only' ? [label2('encounter_only', 'Reported only', c?.encounter_only)] : []), label2('on_claim', 'On claim'), label2('billed', 'Finished'), label2('non_billable', 'Not billable'), label2('all', 'All')]} />
-      {tab === 'missing' ? <MissingCharges /> : tab === 'non_billable' ? <NotBillable onOpen={(id) => update({ charge: id })} /> : (
-        <>
-          <div className="ss-list-toolbar">
-            <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search charges" aria-label="Search charges" value={text} onChange={(e) => setText(e.target.value)} />
-            {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}
+        {canBuild && <NewButton words="Create claims" loading={busy === 'build'} disabled={!ready} onClick={buildAll} />}
+      </>}>
+        {tab !== 'missing' && tab !== 'non_billable' && <>
+            <ListSearch what="charges" value={text} onChange={setText} />
+            <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters>
             {about && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => narrow({ member: null, authorization: null, batch: null })}>{about}</Button>}
             {filtered && <Button type="text" onClick={() => { setText(''); narrow({ state: null, position: null, member: null, payer: null, program: null, staff: null, hold: null, authorization: null, batch: null, from: null, to: null }); }}>Clear</Button>}
-          </div>
+        </>}
+      </ListHead>
+      {tab === 'missing' ? <MissingCharges /> : tab === 'non_billable' ? <NotBillable onOpen={(id) => update({ charge: id })} /> : (
+        <>
           {chosen.length > 0 && (
             <div className="ss-bulk-bar" role="region" aria-label="Actions for selected charges">
               <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.charge ?? 0), 0))}</b>
+              {can('authorization.link') && toLink(chosen).length > 0 && <Button size="small" loading={busy === 'link'} onClick={() => link(toLink(chosen))}>Link authorization{toLink(chosen).length < chosen.length ? ` to ${toLink(chosen).length}` : ''}</Button>}
               {toApprove.length > 0 && mayDecide && <Button size="small" loading={busy === 'approve_charges'} onClick={() => void many('approve_charges', toApprove, 'approved')}>Approve{toApprove.length < chosen.length ? ` ${toApprove.length}` : ''}</Button>}
               {canBuild && billable.length > 0 && <Button size="small" loading={busy === 'build'} onClick={() => void build({ lineIds: billable.map((r) => r.id) })}>Create {billable.length === 1 ? 'claim' : 'claims'}{billable.length < chosen.length ? ` from ${billable.length}` : ''}</Button>}
               {steps.length > 0 && <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'recheck'}>More steps<Icon name="down" size={12} /></Button></Dropdown>}
@@ -154,7 +165,7 @@ function ChargeList() {
             </div>
           )}
           {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load charges" /> : (
-            <DataTable<Charge> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ run: (r) => update({ charge: r.id }), to: (r) => `${paths.charges}?tab=${tab}&charge=${r.id}` }} cards={tab === 'held' ? ['Member', 'What is missing', 'On hold', 'Date of service'] : ['Member', 'Date of service', 'Code', 'Charge amount']}
+            <DataTable<Charge> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ run: (r) => update({ charge: r.id }), to: (r) => `${paths.charges}?tab=${tab}&charge=${r.id}` }} cards={tab === 'held' ? ['What is missing', 'On hold', 'Date of service'] : ['Date of service', 'Service', 'Charge amount']}
               rowSelection={canEdit || canBuild ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
               locale={{ emptyText: <Nothing title={filtered ? 'No charges found' : EMPTY[tab]} /> }} pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: (list.data?.total ?? 0) <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'charge') }} />
           )}

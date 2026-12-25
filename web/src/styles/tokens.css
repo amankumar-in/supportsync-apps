@@ -49,3 +49,34 @@
 @media (max-width: 900px) { :root { --ss-menu: 88px; } }
 /* Phone: the menu is a bar at the bottom */
 @media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-sheet: 16px; --ss-text-greeting: 24px; --ss-line-greeting: 30px; --ss-text-title: 22px; --ss-line-title: 28px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }
+
+/* The soft finish (FINISH in theme.ts; after Linear). Only values: no part moves. It applies while the page says data-finish="soft", and its rules for the
+   shared parts are styles/finish.css. One gray scale without a blue cast; every gray for words meets 4.5:1 on the ground it stands on. */
+:root[data-finish='soft'] {
+  --ss-ink: #232325; --ss-canvas: #f4f4f5; --ss-surface: #ffffff; --ss-surface-sunken: #f3f3f4; --ss-surface-raised: #ffffff; --ss-hover: #f5f5f6; --ss-selected: #ebebed; --ss-line: #ededef; --ss-rule: #e2e2e5; --ss-edge: #d6d6da;
+  --ss-nav: #f4f4f5; --ss-nav-text: #48484c; --ss-avatar: #e4e4e7; --ss-avatar-text: #3c3c40;
+  /* A person's initials: white letters on six calm colors (teal, blue, violet, moss, slate, sea), chosen by the name. Red, coral and amber are never a person's color: here they mean an error, where you are, and late work. */
+  --ss-face-1: #3b7b78; --ss-face-1-text: #ffffff; --ss-face-2: #4c69ad; --ss-face-2-text: #ffffff; --ss-face-3: #7a5ca3; --ss-face-3-text: #ffffff; --ss-face-4: #587a41; --ss-face-4-text: #ffffff; --ss-face-5: #676c7c; --ss-face-5-text: #ffffff; --ss-face-6: #377b9e; --ss-face-6-text: #ffffff;
+  --ss-coral-text: #bf3a24; --ss-coral-soft: #fbddd4; --ss-coral-tint: #fdefea;
+  --ss-info: #3c66c4; --ss-none: #5f5f64; --ss-none-bg: #f0f0f1; --ss-focus: #3c66c4; --ss-mask: rgba(20, 20, 22, 0.42);
+  --ss-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 6px 22px rgba(0, 0, 0, 0.09); --ss-shadow-card: none;
+  /* What floats over the page (the bar of a phone, the pill of the tools, the tab you are on) and the fade under it. */
+  --ss-float: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 6px 22px rgba(0, 0, 0, 0.08); --ss-float-small: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 2px 8px rgba(0, 0, 0, 0.07);
+  --ss-font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ss-text-nav: 10px; --ss-tight: -0.011em; --ss-tight-title: -0.022em;
+  --ss-face-list: 28px; --ss-radius: 10px; --ss-radius-card: 18px; --ss-radius-tray: 20px; --ss-bar-float: 56px; --ss-tab: 34px;
+}
+:root[data-finish='soft'][data-theme='dark'] {
+  --ss-ink: #f2f2f4; --ss-canvas: #0e0e10; --ss-surface: #17171a; --ss-surface-sunken: #202024; --ss-surface-raised: #202024; --ss-hover: #1f1f23; --ss-selected: #2a2a2f; --ss-line: #26262a; --ss-rule: #34343a; --ss-edge: #3a3a40;
+  --ss-nav: #0e0e10; --ss-nav-text: #c4c4ca; --ss-avatar: #2a2a2f; --ss-avatar-text: #d8d8dd;
+  --ss-face-1: #2f6966; --ss-face-2: #40599a; --ss-face-3: #694e90; --ss-face-4: #4a6836; --ss-face-5: #575c6b; --ss-face-6: #2d6887;
+  --ss-coral: #f0745a; --ss-coral-text: #f59078; --ss-coral-soft: #4a2a23; --ss-coral-tint: #3b1f19;
+  --ss-info: #8fb3f5; --ss-none: #b4b4bb; --ss-none-bg: #26262b; --ss-focus: #8fb3f5; --ss-mask: rgba(4, 4, 6, 0.66);
+  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.55); --ss-shadow-card: none;
+  --ss-float: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 6px 22px rgba(0, 0, 0, 0.5); --ss-float-small: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+/* Phone: the page itself is the ground, a shade off white so that what floats on it reads as white; the bar floats 16px above the edge. */
+@media (max-width: 600px) {
+  :root[data-finish='soft'] { --ss-surface: #fcfcfc; --ss-pad: 20px; --ss-bar: 56px; --ss-bottom: calc(var(--ss-bar-float) + 28px + env(safe-area-inset-bottom, 0px)); }
+  :root[data-finish='soft'][data-theme='dark'] { --ss-surface: #17171a; }
+}

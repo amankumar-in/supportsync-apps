@@ -359,6 +359,12 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* The head keeps its words on their lines: when the actions do not fit beside them, they go under. */
 .ss-record.pg-open > .pg-head > .pg-head-main { flex-basis: 360px; }
 @media (max-width: 1100px) { .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; } .ss-record.pg-open > .pg-head .pg-word { display: none; } }
+/* A tablet: the actions stand on a line of their own above the name, so that the person's lines keep the whole width. */
+@media (min-width: 601px) and (max-width: 1039px) {
+  .ss-record.pg-open > .pg-head { flex-wrap: wrap; }
+  .ss-record.pg-open > .pg-head > .pg-actions { order: -1; flex: 1 1 100%; max-width: none; justify-content: flex-end; }
+  .ss-record.pg-open > .pg-head > .pg-head-main { flex: 1 1 100%; }
+}
 /* Several notices are one line on a phone until it is opened; wider screens show each. */
 .pg-notice-fold { display: none; }
 @media (max-width: 600px) {
@@ -370,6 +376,11 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice.is-bad .pg-notice-fold > .ss-icon:first-child { color: var(--ss-bad); }
   .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
   .pg-notice li { flex-wrap: wrap; }
+  /* The sign stays beside its words; what to do about it stands under the words, where they begin. */
+  .pg-notice li { align-items: flex-start; }
+  .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
+  .pg-notice li > div:first-of-type { flex: 1 1 0; }
+  .pg-notice li > .pg-notice-do { flex: 1 1 100%; margin: var(--ss-4) 0 var(--ss-8) calc(var(--ss-16) + var(--ss-8)); }
   /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
   .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }

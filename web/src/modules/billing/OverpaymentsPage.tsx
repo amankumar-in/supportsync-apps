@@ -1,7 +1,7 @@
 // Payer money that has to go back: the list by return-by date, and one case worked in order. The notice is written, a second person approves the
 // notice and the return, and the return is recorded with its proof. The agency sends the notice and the money itself.
 import { AiText } from '../ai/AiText';
-import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -10,8 +10,9 @@ import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListHead, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { ReturnFields } from './BalancesPage';
 import { billingPost, useBilling, useAlone, useBillingRefresh } from './data';
@@ -29,14 +30,14 @@ export function OverpaymentsPage() {
   const files = useListExport(); const list = useRecords('overpayment_case', { ...ask(tab), page, pageSize: 50 }, allowed); const open = useRecords('overpayment_case', { ...ask('open'), page: 1, pageSize: 1 }, allowed);
   if (!allowed) return <Page><NoAccess what="see overpayments" /></Page>;
   return (
-    <Page className="ss-list">
-      <Head title="Overpayments" actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} items={[{ key: 'open', label: <>To return{open.data?.total ? <Count n={open.data.total} /> : null}</> }, { key: 'closed', label: 'Closed' }]} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Overpayments" view={<ViewSwitch value={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} views={[{ key: 'open', name: 'To return', count: open.data?.total }, { key: 'closed', name: 'Closed' }]} />} actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <NewButton words="New overpayment" onClick={() => setAdding(true)} />}</>} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load overpayments" /> : (
-        <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount', tab === 'open' ? 'Return by' : 'Returned', tab === 'open' ? 'Next step' : 'Status']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}
+        <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={[tab === 'open' ? 'Next step' : 'Status', tab === 'open' ? 'Return by' : 'Returned']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'overpayment') }} columns={[
-            { title: 'Case', key: 'n', render: (_, r) => <b className="ss-keep">{String(r.number)}</b> }, { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'No payer') }, { title: 'Claim', key: 'c', render: (_, r) => label(r, 'claim_id', 'None') }, { title: 'Cause', key: 'w', render: (_, r) => <PickTag list="overpayment_cause" value={r.cause} fallback="None" /> },
-            ...(tab === 'open' ? [{ title: 'Next step', key: 's', render: (_: unknown, r: RecordRow) => nextStep(r) }, { title: 'Return by', key: 'd', render: (_: unknown, r: RecordRow) => <DeadlineTag date={r.return_by as string | null} warnDays={14} showDate /> }] : [{ title: 'Status', key: 's', render: (_: unknown, r: RecordRow) => <PickTag list="overpayment_status" value={r.status} /> }, { title: 'Returned', key: 'd', render: (_: unknown, r: RecordRow) => formatDate(r.returned_on) || 'No' }]),
+            { title: 'Payer', key: 'n', render: (_, r) => <Named name={label(r, 'payer_id', 'No payer')} number={String(r.number)} /> },
+            ...(tab === 'open' ? [{ title: 'Next step', key: 's', className: 'ls-wide', render: (_: unknown, r: RecordRow) => <Cut>{nextStep(r)}</Cut> }, { title: 'Return by', key: 'd', render: (_: unknown, r: RecordRow) => (r.return_by ? <DeadlineTag date={r.return_by as string} warnDays={14} showDate /> : null) }] : [{ title: 'Status', key: 's', className: 'ls-wide', render: (_: unknown, r: RecordRow) => <PickTag list="overpayment_status" value={r.status} /> }, { title: 'Returned', key: 'd', render: (_: unknown, r: RecordRow) => formatDate(r.returned_on) }]),
+            { title: 'Claim', key: 'c', render: (_, r) => label(r, 'claim_id', '') }, { title: 'Cause', key: 'w', render: (_, r) => <PickTag list="overpayment_cause" value={r.cause} fallback="" /> },
             { title: 'Assigned to', key: 'o', render: (_, r) => label(r, 'assignee_id', 'Unassigned') }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={size(r)} strong /> },
           ]} />
       )}
