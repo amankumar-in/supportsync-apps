@@ -151,7 +151,7 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
     if (hand(e.target)) return; if (e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } calendar.close(); shut.shut();
   };
   // A day tapped in an empty date-and-time box, and no time: the calendar holds midnight, which nobody chose. It is not saved. Typing, a time, OK and Now are choices.
-  const dayOnly = useRef(false); const around = useRef<HTMLSpanElement | null>(null);
+  const dayOnly = useRef(false); const typedOver = () => { dayOnly.current = false; }; const around = useRef<HTMLSpanElement | null>(null);
   const chose = (e: { target: EventTarget | null }) => { const at = e.target as Element;
     if (at.closest('.ant-picker-time-panel, .ant-picker-footer-extra')) dayOnly.current = false; else if (showTime && !value && at.closest('.ant-picker-cell')) dayOnly.current = !timed.current;
     if (at.closest('.ant-picker-time-panel')) timed.current = true; };
@@ -172,9 +172,9 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
     else if (said) not.set(said, around.current?.querySelector('input'));
     else if (!same(next, value, unit)) { not.set(null); take(next); }
   }; });
-  return (<span className="ss-contents" ref={around} onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { dayOnly.current = false; shut.open(); draft.note(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); chose(e); }}>
+  return (<span className="ss-contents" ref={around} onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { typedOver(); shut.open(); draft.note(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); chose(e); }}>
     <AntDate
-      {...rest} status={not.wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...shut.props}
+      previewValue={false} {...rest} status={not.wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...shut.props}
       // With a time, the library throws away unconfirmed typing when its calendar closes. A refused moment has to stay as typed.
       {...(showTime && not.wrong ? { needConfirm: false } : {})} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? shownAs(shapes, value) : format} preserveInvalidOnBlur={plain}
       onFocus={(e, i) => { shut.open(); entered.enter(e); if (plain) chooseAll(e); onFocus?.(e, i); }}
@@ -223,7 +223,7 @@ function DateRange({ format, onBlur, onFocus, onChange, value: given, disabledDa
     if (rest.allowClear !== false && boxes.length === 2 && boxes.every((t) => draft.of(t) === '') && now.some(Boolean)) take(null);
   };
   return (<span className="ss-contents" onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { shut.open(); typedIn(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); }}>
-    <AntDate.RangePicker {...rest} {...shut.props} status={not.wrong ? 'error' : status} preserveInvalidOnBlur value={value} disabledDate={disabledDate} allowEmpty={allowEmpty} format={shownAs(shapes, now[0], now[1])} onFocus={(e, i) => { shut.open(); box.current = (e.target as HTMLElement).closest<HTMLElement>('.ant-picker') ?? box.current; onFocus?.(e, i); }} onBlur={(e, i) => { left(e); onBlur?.(e, i); }}
+    <AntDate.RangePicker previewValue={false} {...rest} {...shut.props} status={not.wrong ? 'error' : status} preserveInvalidOnBlur value={value} disabledDate={disabledDate} allowEmpty={allowEmpty} format={shownAs(shapes, now[0], now[1])} onFocus={(e, i) => { shut.open(); box.current = (e.target as HTMLElement).closest<HTMLElement>('.ant-picker') ?? box.current; onFocus?.(e, i); }} onBlur={(e, i) => { left(e); onBlur?.(e, i); }}
       onChange={(d) => { if (!draft.chose()) return; take((d as Pair | null) ?? null); }} />
     {not.say}
   </span>);
@@ -249,7 +249,7 @@ export function TimePicker({ format, onBlur, onFocus, onChange, value: given, st
     // Enter says at once what is wrong, before it can send off the form around the box.
     onKeyDownCapture={(e) => { draft.cancel(e); if ((e.key !== 'Tab' && e.key !== 'Enter') || !(e.target instanceof HTMLInputElement) || draft.of(e.target) === undefined) return; if (!hand(e.target) && e.key === 'Enter') { e.preventDefault(); e.stopPropagation(); } }}>
     <AntTime
-      {...rest} status={not.wrong ? 'error' : status} value={value} format={formats as unknown as string} preserveInvalidOnBlur
+      previewValue={false} {...rest} status={not.wrong ? 'error' : status} value={value} format={formats as unknown as string} preserveInvalidOnBlur
       onFocus={(e, i) => { entered.enter(e); chooseAll(e); onFocus?.(e, i); }}
       onBlur={(e, i) => { const box = leftBox(e, entered.box.current); if (box) hand(box); onBlur?.(e, i); }}
       onChange={(d, t) => { if (!draft.chose()) return; draft.clear(); not.set(null); keep((d as Dayjs | null) ?? null); onChange?.(d, t); }}
