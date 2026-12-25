@@ -24,7 +24,7 @@ import { codeProblem } from '../clinical/icd10.js';
 import { dropFlag, flagOutside, openFlagFor } from '../casework/auth-use.js';
 import { answerCovers } from '../eligibility/order.js';
 import { doubtOn } from '../eligibility/reviews.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { dayIn, stillToCome } from '../../lib/agency-date.js';
 import { count, usDays, usMonth } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { tagsSql } from '../../platform/sensitive.js';
@@ -742,6 +742,7 @@ export function agreedBy(episode: Row, date: string): boolean {
 export async function captureFromNote(ctx: Ctx, noteId: string): Promise<CaptureResult> {
   const note = await get(ctx, 'note', noteId);
   if (!openFor(ctx.agency, 'billing', String(note.service_date))) return { created: false, reason: 'Billing is not part of the agency’s package.' };
+  if (stillToCome(ctx.agency.timezone, isoDate(note.service_date)!, (note.end_time ?? note.start_time) as string | null)) return { created: false, reason: 'The visit has not taken place yet.' };
   if (!note.billable) return { created: false, reason: 'The note is marked not billable.' };
   if (!['signed', 'amended'].includes(String(note.status))) return { created: false, reason: 'The note is not signed.' };
   // A contact that did not take place is not a service. An attempt that reached no one is billable only as outreach (see below).
