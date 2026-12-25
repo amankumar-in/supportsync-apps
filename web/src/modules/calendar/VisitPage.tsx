@@ -163,7 +163,7 @@ export function VisitPage() {
         </ul>
       )}
       {!over && !phone && <Stages label="Steps of the visit" at={steps.indexOf(now)} items={steps.map((s) => ({ key: s, label: NAME[s] }))} />}
-      {!over && phone && !running && (() => { const at = steps.indexOf(now); return (
+      {!over && phone && (() => { const at = steps.indexOf(now); return (
         <div className="vp-process">
           {/* One row of marks with the present step named; a press opens them all. */}
           <button type="button" className="vp-row" aria-expanded={unfolded} onClick={() => setUnfolded(!unfolded)}>
