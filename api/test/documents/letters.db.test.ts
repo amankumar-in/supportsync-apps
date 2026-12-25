@@ -65,5 +65,9 @@ describe.skipIf(!url)('letters from templates', () => {
       const made = await templates.generateLetter(ctx, consent.id, { text: gaps });
       expect(made.own_words).toBe(false); expect((await kept(made.document.id)).description).toContain('version 1');
     }
+    // A letter takes an address or a reason of several lines in a gap; a paper to sign does not.
+    const long = `${base}Call me Sam, please.\n12 Zzstreet, Apt. 4, please.\nZzville, please.`;
+    expect((await templates.generateLetter(ctx, letter.id, { text: long })).own_words).toBe(false);
+    await expect(templates.generateLetter(ctx, consent.id, { text: long })).rejects.toThrow(/approved words stay/);
   });
 });
