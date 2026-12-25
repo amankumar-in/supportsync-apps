@@ -163,6 +163,9 @@ function BooleanInput({ value, onChange, id, disabled }: InputProps<boolean>) {
   return <Switch id={id} disabled={disabled} checked={Boolean(value)} onChange={(checked) => onChange?.(checked)} checkedChildren="Yes" unCheckedChildren="No" />;
 }
 
+/** The unit a label names, such as "Temperature (°F)", for the sentence that says the allowed range. */
+const unitOf = (label: string) => /\((%|°F|mg\/dL|lb|in|bpm|pt|ms|bytes|per minute|(?:business )?days|hours|minutes|months|years)(?=[ )])/.exec(label)?.[1];
+
 /** Minutes, typed as hours and minutes. */
 function DurationInput({ value, onChange, id, disabled }: InputProps<number>) {
   const hours = value === null || value === undefined ? null : Math.floor(value / 60); const minutes = value === null || value === undefined ? null : value % 60;
@@ -197,7 +200,7 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     case 'number':
       if (field.display === 'rating') return <Stars {...(p as object)} count={field.max ?? 5} value={Number(props.value ?? 0)} onChange={(v) => props.onChange?.(v || null)} />;
       if (field.display === 'duration') return <DurationInput {...(props as InputProps<number>)} />;
-      return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} placeholder={field.placeholder} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
+      return <InputNumber {...(p as object)} className="ss-full" min={field.min} max={field.max} precision={field.decimals} data-unit={unitOf(field.label)} placeholder={field.placeholder} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'currency':
       return <InputNumber {...(p as object)} className="ss-full" prefix="$" min={field.min} max={field.max} placeholder={field.placeholder} precision={2} value={props.value as number} onChange={(v) => props.onChange?.(v)} />;
     case 'percent':
