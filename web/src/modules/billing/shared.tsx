@@ -25,7 +25,8 @@ export const percent = (value: number | null | undefined) => (value === null || 
 export const today = () => agencyToday();
 export const shortHash = (hash: string | null | undefined) => (hash ? `${hash.slice(0, 12)}…` : '');
 
-export function Money({ value, strong, muted }: { value: unknown; strong?: boolean; muted?: boolean }) {
+export function Money({ value, strong, muted, blank }: { value: unknown; strong?: boolean; muted?: boolean; /** In a list, nothing stands where there is no money. */ blank?: boolean }) {
+  if (blank && !Number(value)) return null;
   return <span className={`ss-num bl-money${strong ? ' bl-strong' : ''}${muted ? ' bl-muted' : ''}`}>{money(value)}</span>;
 }
 
@@ -81,9 +82,8 @@ export function DeadlineTag({ date, warnDays, showDate = true }: { date: string 
   const info = deadlineInfo(date, warnDays);
   if (info.tone === 'none') return <span className="ss-quiet">{info.text}</span>;
   const { words, look } = dueWords(String(date).slice(0, 10), agencyToday());
-  if (look) return <Status tone={look === 'is-late' ? 'bad' : 'warn'}>{words}</Status>;
-  if (info.tone === 'warn') return <Status tone="warn">{showDate ? words : info.text}</Status>;
-  return <span className="ss-keep">{showDate ? words : info.text}</span>;
+  // One way of saying it, as in every list: late in red, today in amber, any other day plain.
+  return <span className={look ? `ss-keep ss-due ${look}` : 'ss-keep'}>{showDate || look ? words : info.text}</span>;
 }
 /** Beside the title: only when the day is near or past. The day itself stands among the facts. */
 export function DueSoon({ date }: { date: string | null | undefined }) { const info = deadlineInfo(date, 14); return info.tone === 'late' || info.tone === 'warn' ? <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status> : null; }

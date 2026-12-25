@@ -868,7 +868,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   td .ls-cut { display: inline-block; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
   td.ls-wide .ls-cut { max-width: none; }
 }
-.ls-view > small.is-late, .ls-view-line > small.is-late { color: var(--ss-bad); font-weight: 600; }
+.ls-view > small.is-late, .ls-view-line > small.is-late, .ss-due.is-late { color: var(--ss-bad); font-weight: 600; }
+.ss-due.is-today { color: var(--ss-warn); font-weight: 600; }
 @media (max-width: 600px) { .ss-list-toolbar { flex-wrap: nowrap; } }
 @media (max-width: 600px) { .ls-view.ant-btn { flex: 0 1 auto; min-width: 0; } .ls-view > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ls-view > small { display: none; } }
 

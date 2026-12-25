@@ -22,6 +22,7 @@ import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
 import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { findingTodo } from './todo';
 import type { Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -97,21 +98,21 @@ function ClaimList() {
 
   const before = ['draft', 'approved', 'rejected'].includes(tab); const sent = ['submitted', 'no_response', 'rejected'].includes(tab);
   // The member is the name of a claim; what its checks or the payer said takes the wide column.
-  const finding = (r: Claim) => r.scrub_results?.errors?.[0]?.message ?? r.scrub_results?.warnings?.[0]?.message ?? '';
+  const first = (r: Claim) => r.scrub_results?.errors?.[0] ?? r.scrub_results?.warnings?.[0]; const finding = (r: Claim) => findingTodo(first(r));
   const checksFirst = tab === 'draft' || tab === 'approved';
   // In the list of all claims: what somebody has to do with this one now. Nothing where nothing is left to do.
   const nextStep = (r: Claim) => (r.status === 'draft' ? finding(r) || 'Review and approve' : r.status === 'approved' ? 'Send to the payer' : r.status === 'rejected' ? r.last_status ?? 'Correct and send again' : r.status === 'submitted' || r.status === 'accepted' ? 'Waiting for the payer' : r.status === 'adjudicated' && Number(r.balance) > 0 ? 'Follow up with the payer' : '');
   const columns: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} number={[r.number, kindOf(r)].filter(Boolean).join(', ')} /> },
     checksFirst
-      ? { title: 'Checks', key: 'checks', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut title={finding(r)}><ScrubTag claim={r} /> {finding(r)}</Cut> }
-      : tab === 'all' ? { title: 'Next step', key: 'next', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut>{nextStep(r)}</Cut> }
+      ? { title: 'Checks', key: 'checks', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut title={first(r)?.message}><ScrubTag claim={r} /> {finding(r)}</Cut> }
+      : tab === 'all' ? { title: 'Next step', key: 'next', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut title={r.status === 'draft' ? first(r)?.message : undefined}>{nextStep(r)}</Cut> }
       : { title: 'Last answer', key: 'answer', className: 'ls-wide', render: (_: unknown, r: Claim) => { const said = r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) : r.status === 'submitted' ? 'No answer yet' : ''); return phone && r.status === 'submitted' && !r.last_status ? <span className="ls-next"><Cut>{said}</Cut><small><AgeTag since={r.submitted_at} /></small></span> : <Cut>{said ?? ''}</Cut>; } },
-    ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <PickTag list="claim_status" value={r.status} /> }] : []),
+    ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <><PickTag list="claim_status" value={r.status} />{phone && <> <Money value={r.total_charge} strong /></>}</> }] : []),
     ...(tab === 'submitted' || tab === 'no_response' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => <AgeTag since={r.submitted_at} /> }] : []),
     ...(before ? [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Claim) => <DeadlineTag date={r.filing_deadline} warnDays={warnDays} /> }] : []),
     { title: 'Charged', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
-    ...(tab === 'balance' || tab === 'all' ? [{ title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} /> }] : []),
+    ...(tab === 'balance' || tab === 'all' ? [{ title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} blank /> }, { title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} blank /> }] : []),
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') },
     { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
     ...(sent ? [{ title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),

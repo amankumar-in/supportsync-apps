@@ -21,6 +21,7 @@ import { NoteDialog } from './FollowUpWork';
 import { RebillModal } from './Rebill';
 import { RejectionList, useRejections } from './RejectionList';
 import { AgeTag, count, deadlineInfo, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, usePhone, usePickLabel, useListExport } from './shared';
+import { followUpTodo } from './todo';
 import type { Claim, WorkItem } from './types';
 import { WriteOffMany } from './WriteOff';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -72,7 +73,7 @@ function Worklist() {
   const sorted = (field: string) => ({ sorter: true as const, sortOrder: sortField === field ? (down ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false });
   const columns: NonNullable<TableProps<WorkItem>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id', 'No member')} number={r.number} /> },
-    { title: 'Payer’s reason', key: 'reason', className: 'ls-wide', render: (_, r) => { const why = <Cut>{r.payer_reason_text ?? r.payer_reason_codes ?? 'None given'}</Cut>; const due = r.status === 'appealed' ? r.follow_up_on : r.deadline; return phone && tab !== 'closed' && due && deadlineInfo(due, 14).tone !== 'ok' && deadlineInfo(due, 14).tone !== 'none' ? <span className="ls-next">{why}<small><DeadlineTag date={due} warnDays={14} /></small></span> : why; } },
+    { title: tab === 'closed' ? 'Payer’s reason' : 'What to do', key: 'reason', className: 'ls-wide', render: (_, r) => { const said = [r.payer_reason_codes, r.payer_reason_text].filter(Boolean).join(' '); const why = <Cut title={said || undefined}>{tab === 'closed' ? r.payer_reason_text ?? r.payer_reason_codes ?? 'None given' : followUpTodo(r)}</Cut>; const due = r.status === 'appealed' ? r.follow_up_on : r.deadline; return phone && tab !== 'closed' && due && deadlineInfo(due, 14).tone !== 'ok' && deadlineInfo(due, 14).tone !== 'none' ? <span className="ls-next">{why}<small><DeadlineTag date={due} warnDays={14} /></small></span> : why; } },
     ...(tab === 'closed' ? [{ title: 'Outcome', key: 'outcome', render: (_: unknown, r: WorkItem) => String(r.outcome ?? '').replace(' · ', ', ') }, { title: 'Closed', key: 'resolved_at', ...sorted('resolved_at'), render: (_: unknown, r: WorkItem) => formatDate(r.resolved_at) }]
       : [{ title: tab === 'appealed' ? 'Next follow-up' : 'Deadline', key: tab === 'appealed' ? 'follow_up_on' : 'deadline', ...sorted(tab === 'appealed' ? 'follow_up_on' : 'deadline'), render: (_: unknown, r: WorkItem) => <DeadlineTag date={tab === 'appealed' || r.status === 'appealed' ? r.follow_up_on : r.deadline} warnDays={14} /> }, { title: 'Age', key: 'received_on', ...sorted('received_on'), render: (_: unknown, r: WorkItem) => <AgeTag since={r.received_on} /> }, ...(tab === 'appealed' || (phone && tab !== 'closed') ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, r: WorkItem) => <PickTag list="work_item_status" value={r.status} /> }])]),
     { title: 'Amount', key: 'amount', align: 'right', ...sorted('amount'), render: (_, r) => <Money value={r.amount} strong /> },
@@ -105,7 +106,7 @@ function Worklist() {
         </div>
       )}
       {grouped ? <RejectionList query={rejections} filtered={filtered} /> : list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load follow-up" /> : (
-        <DataTable<WorkItem> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={['Payer’s reason', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
+        <DataTable<WorkItem> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={[tab === 'closed' ? 'Payer’s reason' : 'What to do', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
           onChange={(_, __, s, extra) => { if (extra.action !== 'sort' || Array.isArray(s)) return; update({ sort: s.order ? `${s.order === 'descend' ? '-' : ''}${String(s.columnKey)}` : null }); }}
           rowSelection={canEdit || can('billing.correct') || can('billing.request_write_off') ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
           locale={{ emptyText: <Nothing title={filtered ? 'Nothing found' : EMPTY[tab]} /> }}
