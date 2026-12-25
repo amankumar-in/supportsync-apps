@@ -105,7 +105,7 @@ const NOTHING = /^(|not set|none|not recorded|-|–|—)$/i;
 const blank = (node: unknown): boolean => node === null || node === undefined || node === false || (typeof node === 'string' ? NOTHING.test(node.trim()) : isValidElement(node) && typeof (node.props as { children?: unknown }).children === 'string' && NOTHING.test(((node.props as { children: string }).children).trim()));
 const stacked = <T,>(columns: Columns<T>, order: string[], short = false): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; const list = head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : [];
   // A row that opens something is two lines on a phone (Gmail's and Linear's phone lists): the name with how it stands at the right, under it the one thing to know, and nothing else. The rest is on what opens.
-  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /^(status|stage)$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid/i.test(word(c))) : undefined;
+  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /^(status|stage)$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid|charged|at stake/i.test(word(c))) : undefined;
   const under = short ? list.find((c, i) => i > 0 && c !== right && word(c) && word(c) !== 'Actions') : undefined;
   return list.map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
@@ -115,10 +115,10 @@ const stacked = <T,>(columns: Columns<T>, order: string[], short = false): Colum
 /** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
 const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total/i;
 /** Put away last: what is due, by when, and figures. */
-const LATE = /approv|date of birth|due|deadline/i;
+const LATE = /approv|date of birth|due|deadline|end date/i;
 /** 0 stays, 1 goes last, 2 goes first. */
 const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
-  if (index === 0 || column.fixed || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions' || STAYS.test(column.title)) return 0;
+  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions' || STAYS.test(column.title)) return 0;
   return column.align === 'right' || LATE.test(column.title) ? 1 : 2;
 };
 
@@ -210,7 +210,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined}>{sorted ? <b>1</b> : null}</Button></Dropdown>, slot)
         : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
       <Table<T>
-        {...props} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        showSorterTooltip={false} {...props} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}

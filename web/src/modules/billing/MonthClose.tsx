@@ -2,19 +2,20 @@
 // month stand beside it. Precedent: the close checklist of the leading practice systems and the "close the books" step of accounting packages.
 import { AiText } from '../ai/AiText';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Form, Input, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { download } from '../../lib/api';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { ListHead, ViewSwitch } from '../../ui/ListBar';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Count, Head, MoreActions, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
+import { MoreActions, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
 import { useSecondPerson } from './SecondPerson';
-import { count, errorText, FormDialog, LoadError, Money, NoAccess, ReasonModal, required, useExportMenu } from './shared';
+import { count, errorText, FormDialog, LoadError, Money, NoAccess, ReasonModal, required, useExportMenu, usePhone } from './shared';
 
 interface Month { period: string; /** The fiscal year it belongs to, and its period in it. */ year: string; number: number; status: 'open' | 'closed' | 'current'; closed_by: string | null; closed_at: string | null; reopen_reason: string | null }
 interface Months { months: Month[]; financial_year_start: number; late_entries: 'refuse' | 'move'; next_to_close: string | null; last_closed: string | null }
@@ -58,10 +59,12 @@ export function MonthClosePage() {
     ...(can('setup.agency') ? [{ key: 'accounts', label: 'Accounts and classes', onClick: () => setAsking({ kind: 'accounts' }) }, { key: 'year', label: 'Fiscal year', onClick: () => setAsking({ kind: 'year' }) }] : []), ...(mayClose && closed && period === months.data?.last_closed ? [{ key: 'reopen', label: 'Reopen month', disabled: own, title: own ? 'You closed this month, so someone else reopens it.' : undefined, onClick: () => setAsking({ kind: 'reopen' }) }] : []),
   ];
   return (
-    <Page className="ss-list">
-      <Head title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of fiscal year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
+    <Page className="ss-list ls-led">
+      <ListHead title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of fiscal year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
+        {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>}
+        view={amounts && c ? <ViewSwitch value={tab} onChange={(k) => set({ tab: k === 'checklist' ? null : k })} views={[{ key: 'checklist', name: 'Checklist', count: left || undefined }, { key: 'totals', name: 'Totals' }, { key: 'unbilled', name: 'Unbilled services', count: f?.unbilled.count || undefined }]} /> : <ViewSwitch value="month" views={[{ key: 'month', name: 'Month close' }]} />}>
         {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
-        {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>} />
+      </ListHead>
       {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
         <Notice of={[
           nobody,
@@ -71,12 +74,11 @@ export function MonthClosePage() {
           c.closed_with && { tone: 'info', title: `Closed with ${monthName(c.closed_with)}`, action: <Button type="link" onClick={() => set({ month: c.closed_with })}>Go to {monthName(c.closed_with)}</Button> },
           !over && picked?.reopen_reason && { tone: 'info', title: 'This month was reopened', why: picked.reopen_reason },
         ]} />
-        {amounts && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => set({ tab: k === 'checklist' ? null : k })} items={[{ key: 'checklist', label: <>Checklist{left > 0 && <Count n={left} />}</> }, { key: 'totals', label: 'Totals' }, { key: 'unbilled', label: <>Unbilled services{f && f.unbilled.count > 0 ? <Count n={f.unbilled.count} /> : null}</> }]} />}
         {tab === 'checklist' ? <>
           {GROUPS.map((g) => ({ g, items: c.items.filter((i) => i.group === g) })).filter((x) => x.items.length).map(({ g, items }) => <Section key={g} title={g}><Items items={items} closed={over} period={c.period} may={mayClose && !over} onAccept={(item) => setAsking({ kind: 'accept', item })} onBack={(item) => void act('reopen_month_item', { period, item: item.key }).then(() => done('Note removed')).catch((e: unknown) => message.error(errorText(e)))} /></Section>)}
           {c.versions.length > 0 && <Section title="Closed versions"><DataTable<Version> rowKey="version" pagination={false} dataSource={c.versions} opens={mayExport ? { run: (v) => save({ kind: 'packet', version: v.version }) } : null} scroll={{ x: 'max-content' }} cards={['Closed', 'Closed by', 'Reopened']} columns={[
             { title: 'Packet', key: 'v', render: (_, v) => <b>Version {v.version}</b> }, { title: 'Closed', key: 'c', render: (_, v) => formatDateTime(v.closed_at) }, { title: 'Closed by', key: 'b', dataIndex: 'closed_by_name' },
-            { title: 'Reopened', key: 'r', render: (_, v) => (v.reopened_at ? `${formatDateTime(v.reopened_at)} by ${v.reopened_by_name}` : 'No') }, { title: 'Reason', key: 'w', render: (_, v) => v.reopen_reason ?? '' },
+            { title: 'Reopened', key: 'r', render: (_, v) => (v.reopened_at ? `${formatDateTime(v.reopened_at)} by ${v.reopened_by_name}` : '') }, { title: 'Reason', key: 'w', render: (_, v) => v.reopen_reason ?? '' },
           ]} /></Section>}
         </> : figures.error ? <LoadError error={figures.error} onRetry={() => void figures.refetch()} title="Could not load the figures" /> : !f ? <Skeleton active /> : tab === 'totals' ? <Totals f={f} by={params.get('by')} onBy={(v) => set({ by: v === 'payer' ? null : v })} /> : <UnbilledList f={f} loading={figures.isPlaceholderData} />}
       </>}
@@ -94,10 +96,11 @@ export function MonthClosePage() {
 }
 
 function Items({ items, closed, period, may, onAccept, onBack }: { items: Item[]; closed: boolean; period: string; may: boolean; onAccept: (i: Item) => void; onBack: (i: Item) => void }) {
+  const phone = usePhone();
   const state = (i: Item) => (i.state === 'clear' ? <Status tone="good">Done</Status> : i.state === 'accepted' ? <Status tone="none">Accepted</Status> : i.state === 'carried' ? <Status tone="none">Previously accepted</Status> : <Status tone="warn">Open</Status>);
   return <DataTable<Item> rowKey="key" pagination={false} dataSource={items} opens={{ to: (i) => (i.count && !closed ? WHERE[i.key] ?? null : null) }} scroll={{ x: 'max-content' }} cards={['Status', 'Open', 'From earlier months', 'Note', '']} columns={[
     { title: 'Item', key: 'l', width: 420, render: (_, i) => <div className="bl-month-item"><b>{i.label}</b>{i.parts && i.parts.length > 0 && <span className="ss-quiet">{i.parts.map((p) => `${p.label} ${p.count}`).join(', ')}</span>}</div> },
-    { title: 'Status', key: 's', width: 150, render: (_, i) => (closed && i.state === 'open' ? null : state(i)) }, { title: 'Open', key: 'n', align: 'right', width: 80, render: (_, i) => i.count || '' }, { title: 'From earlier months', key: 'e', align: 'right', width: 160, render: (_, i) => i.earlier || '' },
+    { title: 'Status', key: 's', width: 150, render: (_, i) => (closed && i.state === 'open' ? null : state(i)) }, { title: 'Open', key: 'n', align: 'right', width: 80, render: (_, i) => (i.count ? (phone ? `${i.count} open` : i.count) : '') }, { title: 'From earlier months', key: 'e', align: 'right', width: 160, render: (_, i) => i.earlier || '' },
     { title: 'Note', key: 'w', width: 320, render: (_, i) => i.note && i.state !== 'clear' && <div className="bl-month-item"><span>{i.note.note}</span><span className="ss-quiet">{i.note.by}, {formatDate(i.note.at)}{i.note.period === period ? '' : `, for ${monthName(i.note.period)}`}</span></div> },
     ...(may ? [{ title: '', key: 'a', width: 110, align: 'right' as const, render: (_: unknown, i: Item) => (i.state === 'open' ? <Button size="small" onClick={() => onAccept(i)}>Accept</Button> : i.state === 'accepted' ? <Button size="small" type="text" onClick={() => onBack(i)}>Take back</Button> : null) }] : []),
   ]} />;
