@@ -36,9 +36,10 @@ async function weekOf(ctx: Ctx, weekStart: string): Promise<Array<Record<string,
   const mine = instances.filter((i) => { const day = dayIn(tz, i.start); return day >= weekStart && day < end; }).sort((a, b) => a.start.getTime() - b.start.getTime());
   const memberIds = [...new Set(mine.filter((i) => rowOpened(i.row)).map((i) => i.row.member_id).filter(Boolean))] as string[];
   const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
-  const names = seen.size ? await query<{ id: string; first_name: string; last_name: string }>(`select id, coalesce(preferred_name, first_name) as first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
-  return mine.map((i) => { const open = rowOpened(i.row); const who = open && i.row.member_id && seen.has(i.row.member_id) ? names.find((n) => n.id === i.row.member_id) : undefined;
-    return { id: i.row.id, title: open ? i.row.title : i.row.kind === 'appointment' ? 'Restricted appointment' : 'Restricted entry', start_at: i.start, end_at: i.end, member_id: who ? i.row.member_id : null, kind: i.row.kind, status: i.row.status, first_name: who?.first_name ?? null, last_name: who?.last_name ?? null }; });
+  // The calendar and the Day sheet name whoever is on this person's own visit, so Home does too; only the link needs the right to open them.
+  const names = memberIds.length ? await query<{ id: string; first_name: string; last_name: string }>(`select id, coalesce(preferred_name, first_name) as first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, memberIds]) : [];
+  return mine.map((i) => { const open = rowOpened(i.row); const who = open && i.row.member_id ? names.find((n) => n.id === i.row.member_id) : undefined;
+    return { id: i.row.id, title: open ? i.row.title : i.row.kind === 'appointment' ? 'Restricted appointment' : 'Restricted entry', start_at: i.start, end_at: i.end, member_id: who && seen.has(i.row.member_id!) ? i.row.member_id : null, kind: i.row.kind, status: i.row.status, first_name: who?.first_name ?? null, last_name: who?.last_name ?? null }; });
 }
 
 /** Every list is whole: the page shows its first lines, and its count is that of all of them. */

@@ -56,7 +56,7 @@ function DaySheet() {
   interface Cover { check_id: string; status: string | null; active: boolean | null; headline: string | null; payer: string | null; for_date: string | null; same_month: boolean; checked_at: string | null; share_of_cost: number | null }
   const cover = useQuery({
     queryKey: ['cal', 'day-coverage', date],
-    queryFn: () => cal<{ can_see: boolean; can_check: boolean; members: Record<string, Cover>; batch: { id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number } | null }>(`/api/calendar/day-coverage?date=${date}`),
+    queryFn: () => cal<{ can_see: boolean; can_check: boolean; closed?: string[]; members: Record<string, Cover>; batch: { id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number } | null }>(`/api/calendar/day-coverage?date=${date}`),
     enabled: Boolean(boot), refetchInterval: (q) => (['queued', 'running'].includes(q.state.data?.batch?.status ?? '') ? 2500 : false),
   });
   const checking = ['queued', 'running'].includes(cover.data?.batch?.status ?? '');
@@ -68,6 +68,7 @@ function DaySheet() {
   };
   const coverage = (e: CalEvent) => {
     if (!e.member_id || e.kind !== 'appointment') return null;
+    if (cover.data?.closed?.includes(e.member_id)) return <Typography.Text type="secondary">You can’t open this member. Ask your supervisor.</Typography.Text>;
     const c = cover.data?.members[e.member_id];
     if (!c) return <Typography.Text type="secondary">Unverified</Typography.Text>;
     const tag = c.status === 'active' ? <Tag color="green" variant="filled">Active</Tag> : c.status === 'inactive' ? <Tag color="red" variant="filled">Not active</Tag> : <Tag color="orange" variant="filled">Not found</Tag>;
