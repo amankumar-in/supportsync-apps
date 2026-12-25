@@ -1,7 +1,7 @@
 import { Stopped } from './Stopped';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Button, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Skeleton, Tabs } from 'antd';
 import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
@@ -11,15 +11,13 @@ import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
-import { usePreference } from '../lib/preference';
 import { sortOf } from '../lib/trail';
 import { useSeen } from '../lib/recent';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import { restore, useUndo } from '../lib/undo';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { useSize } from '../ui/size';
-import { Columns, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
+import { Columns, Count, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
@@ -86,14 +84,13 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
 /** Compliance and foster care items open on their case page. */
 const CASE_PAGES: Record<string, string> = { corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };
 
-function RecordPageInner({ object: objectProp, extras }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
+function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras; /** Shown here whatever it is: the page that leads elsewhere has already decided. */ own?: boolean }) {
   const params = useParams();
   const object = objectProp ?? params.object!;
   const id = params.id!;
   const [searchParams, setSearchParams] = useSearchParams();
-  // Without a tab in the address the page opens on the one this person used last for this kind of record.
-  const [kept, keep] = usePreference<string>(`tab:${object}`); const asked = searchParams.get('tab'); const [lastTab, lastSub] = asked ? [] : (kept ?? '').split('|');
-  const tabKey = asked ?? (lastTab || null); const sub = searchParams.get('sub') ?? (lastSub || null);
+  // A record opens on its first tab, every time: the tab used last week on another record is not where this one begins.
+  const tabKey = searchParams.get('tab'); const sub = searchParams.get('sub');
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
   const { message, modal } = App.useApp(); const undo = useUndo();
@@ -124,6 +121,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     );
   }
 
+  // A member's open case is part of the member's page: one person, one page. Its old address leads there, with the part that was asked for.
+  if (!stay && object === 'episode' && record.member_id && ['referral', 'outreach', 'enrolled', 'closing'].includes(String(record.stage ?? '')) && can('member.view')) return <CaseOnMember episode={record} asked={tabKey} edit={editOpen} />;
   const canEdit = can(`${object}.edit`) && !def.addOnly;
   const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
@@ -159,7 +158,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
     const count = counts.data?.counts[`${rel.object}.${rel.field}`];
     return {
       key: `rel-${rel.object}-${rel.field}`,
-      label: <span>{rel.label ?? other.plural} {count ? <Badge count={count} color="var(--ant-color-text-quaternary)" size="small" /> : null}</span>,
+      label: <span>{rel.label ?? other.plural}{count ? <Count n={count} /> : null}</span>,
       // A record made from here also gets this record's member (for example a form started from an episode), so nobody re-picks them.
       // Documents get the file browser (upload, preview, versions), scoped to this record.
       children: rel.object === 'document'
@@ -173,10 +172,20 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
 
   // On a tab with work of its own, nobody comes to edit the record: Edit stands in the menu there.
   const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
+  const setTab = (tab: string | null, sub: string | null) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); };
+  const items: TabItem[] = [
+    { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
+    ...(extra.tabs ?? []),
+    ...relatedTabs,
+    ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
+    { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
+  ];
+  // What is looked at seldom (history, who opened the record) opens from the menu of the head and has no tab until it is open.
+  const seldom = (layout ?? []).filter((g) => g.menu).flatMap((g) => g.tabs.filter((k) => items.some((i) => i.key === k)).map((k) => ({ key: `tab-${k}`, icon: <Icon name="list" />, label: g.labels?.[k] ?? items.find((i) => i.key === k)!.label, onClick: () => setTab(g.key, k) })));
   return (
-    <div className="ss-page ss-record">
+    <div className="ss-page ss-record pg-open">
       <Head
-        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={person || record._name || 'Untitled'} photo={own?.photo} status={own?.status ?? <AfterOutage object={object} record={record} />}
+        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo} status={own?.status ?? <AfterOutage object={object} record={record} />}
         about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
         actions={(
           <>
@@ -188,7 +197,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
                 ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : []),
                 ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
                 ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
-                ...sensitive.items, ...sendFor.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
+                ...seldom, ...sensitive.items, ...sendFor.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >
@@ -208,17 +217,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         </>
       )}>
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
-        <GroupedTabs
-          object={object} tabKey={tabKey} subKey={sub}
-          onChange={(tab, sub) => { keep(`${tab ?? ''}|${sub ?? ''}`); const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
-          items={[
-            { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
-            ...(extra.tabs ?? []),
-            ...relatedTabs,
-            ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
-            { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
-          ]}
-        />
+        <GroupedTabs object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} />
       </Columns>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
       <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
@@ -227,34 +226,55 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   );
 }
 
-type TabItem = { key: string; label: ReactNode; children: ReactNode };
-
-/** Plain tabs, or (when the record type has a layout) a few top-level groups with their own sub-tabs. Old links that
- *  name a single tab (?tab=chart-notes) open the group that holds it. */
-/** A second row of tabs: all of them in sight, on as many lines as they need. A phone has them in one list. */
-function SubTabs({ items, at, onChange }: { items: TabItem[]; at: string; onChange: (key: string) => void }) {
-  if (useSize() === 'phone') return <><Select className="ss-full rd-sub" value={at} onChange={onChange} options={items.map((i) => ({ value: i.key, label: i.label }))} aria-label="Section" />{items.find((i) => i.key === at)?.children}</>;
-  return <Tabs size="small" type="card" className="ss-subtabs" activeKey={at} onChange={onChange} items={items} destroyOnHidden />;
+/** Where an open case is shown: on its member, if it is the case that page shows; an earlier or second case keeps this page. */
+function CaseOnMember({ episode, asked, edit }: { episode: RecordRow; asked: string | null; edit: boolean }) {
+  const shown = useQuery({ queryKey: ['case', String(episode.member_id)], queryFn: () => api<{ episode: { id: string } | null }>(`/api/members/${String(episode.member_id)}/case`) });
+  if (shown.isLoading) return <div className="ss-page"><Skeleton active paragraph={{ rows: 10 }} /></div>;
+  if (shown.data?.episode?.id !== episode.id) return <RecordPageInner object="episode" own />;
+  const part = asked && !['details'].includes(asked) ? (['workflow', 'program'].includes(asked) ? `case-${asked}` : asked) : edit ? 'case-details' : null;
+  return <Navigate to={`/o/member/${String(episode.member_id)}${part ? `?sub=${part}` : ''}${edit ? `${part ? '&' : '?'}case-edit=1` : ''}`} replace />;
 }
 
+type TabItem = { key: string; label: ReactNode; children: ReactNode };
+
+/** The parts of one tab, under each other: each a panel with its name, the first one open, the others one press away (Salesforce's related lists; a second row of tabs hid
+ *  where one was and made a phone scroll sideways twice). A link that names a part (?sub=) opens that one. */
+function Parts({ items, at, onChange }: { items: TabItem[]; at: string | null; onChange: (key: string | null) => void }) {
+  const [open, setOpen] = useState<string[]>([at ?? items[0]!.key]);
+  useEffect(() => { if (at) setOpen((was) => (was.includes(at) ? was : [...was, at])); }, [at]);
+  return (
+    <div className="rc-parts">
+      {items.map((i) => {
+        const on = open.includes(i.key);
+        return (
+          <section key={i.key} id={`part-${i.key}`} className={`pg-panel rc-part${on ? ' is-open' : ''}`}>
+            <h2><button type="button" aria-expanded={on} onClick={() => { setOpen(on ? open.filter((k) => k !== i.key) : [...open, i.key]); if (!on) onChange(i.key === items[0]!.key ? null : i.key); }}><span>{i.label}</span><Icon name={on ? 'up' : 'down'} size={12} /></button></h2>
+            {on && <div className="pg-panel-body">{i.children}</div>}
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+const pane = (children: ReactNode) => <div className="pg-panel rc-pane"><div className="pg-panel-body">{children}</div></div>;
+
+/** One row of tabs. A record type with a layout has a few groups; a group with several parts shows them under each other (Parts). Old links that name a single part (?tab=chart-notes) open the group that holds it. */
 function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[] }) {
   const groups = layoutFor(object);
-  if (!groups) return <Tabs activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items} />;
+  if (!groups) return <Tabs className="rc-tabs" activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items.map((i) => ({ ...i, children: pane(i.children) }))} destroyOnHidden />;
   const byKey = new Map(items.map((i) => [i.key, i]));
-  const filled = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);
-  const holding = (key: string | null) => filled.find((g) => g.key === key) ?? filled.find((g) => g.items.some((i) => i.key === key));
-  const group = holding(tabKey) ?? filled[0]!;
-  const sub = group.items.find((i) => i.key === (subKey ?? (group.key !== tabKey ? tabKey : null))) ?? group.items[0]!;
+  const all = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);
+  const holding = (key: string | null) => all.find((g) => g.key === key) ?? all.find((g) => g.items.some((i) => i.key === key));
+  const group = holding(tabKey) ?? all[0]!; const filled = all.filter((g) => !g.menu || g.key === group.key);
+  const sub = subKey ?? (group.key !== tabKey ? tabKey : null);
   return (
     <Tabs
-      activeKey={group.key}
+      className="rc-tabs" activeKey={group.key} destroyOnHidden
       onChange={(key) => onChange(key === filled[0]!.key ? null : key, null)}
       items={filled.map((g) => ({
         // A group that is one tab keeps that tab's own label, with its count.
         key: g.key, label: g.items.length === 1 && g.items[0]!.key === g.key ? g.items[0]!.label : g.label,
-        children: g.items.length === 1 ? g.items[0]!.children : (
-          <SubTabs at={g.key === group.key ? sub.key : g.items[0]!.key} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key === g.items[0]!.key ? null : key)} items={g.items} />
-        ),
+        children: g.items.length === 1 ? pane(g.items[0]!.children) : <Parts key={g.key} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items} />,
       }))}
     />
   );
