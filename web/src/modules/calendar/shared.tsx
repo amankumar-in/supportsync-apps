@@ -7,6 +7,7 @@ import dayjs from 'dayjs';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { useVisitStatus, type VisitStatus } from '../../lib/visit-status';
 import { nothingFound, useChosen, type LookupPurpose } from '../../lib/lookup';
 import { lookup, useBootstrap } from './api';
 import { NewMemberDialog } from './NewMemberDialog';
@@ -40,15 +41,9 @@ export function StaffAvatar({ person, size = 24 }: { person: Pick<StaffInfo, 'na
   return <Avatar size={size} src={person.image ?? undefined} className={cx('cal-avatar', cv.color(person.color))} alt="">{initials(person.name)}</Avatar>;
 }
 
-export function StatusTag({ status, own }: { status: string | null | undefined; own?: unknown }) {
-  const { option } = useMeta();
-  const { data } = useBootstrap();
-  if (!status) return null;
-  // The agency's own status, when the appointment has one, in place of the fixed one it stands on.
-  const mine = own ? data?.agency_settings.agency_statuses?.find((s) => s.key === own) : undefined;
-  if (mine) return <Tag color={mine.color && mine.color !== 'default' ? mine.color : undefined} className="cal-status-tag">{mine.label}</Tag>;
-  const found = option('appointment_status', status);
-  return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} className={`cal-status-tag is-${status}`}>{found?.label ?? status}</Tag>;
+export function StatusTag({ of }: { of: VisitStatus }) {
+  const said = useVisitStatus()(of);
+  return of.status ? <Tag color={said.color} className={`cal-status-tag is-${of.status}`}>{said.label}</Tag> : null;
 }
 
 /** Pick people from the agency. */

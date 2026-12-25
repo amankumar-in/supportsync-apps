@@ -6,6 +6,7 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { api, ApiError } from '../lib/api';
 import { useMeta } from '../lib/meta';
+import { Icon } from '../ui/Icon';
 
 interface Choices { ready: boolean; tags: Array<{ key: string; label: string; approved: boolean }> }
 
@@ -14,10 +15,10 @@ const ALONE: Record<string, string> = { referral: '/referrals', calendar_event: 
 /** Kinds without a plain "restricted" mark: only a person approved for a tag can close one. */
 const noMark = (object: string, fields: Array<{ key: string }> | undefined) => !fields?.some((f) => f.key === 'sensitive' || f.key === 'restricted') || ['referral', 'calendar_event', 'outreach_attempt', 'consent'].includes(object);
 /** The menu line and its dialog. Nothing for a record without a member (a referral needs none), for a kind that has no tags, and for people who cannot edit it. */
-export function useSensitiveTags(object: string, record: { id: string; memberId: unknown; tags?: unknown } | null, mayEdit = true): { items: Array<{ key: string; label: string; onClick: () => void }>; dialog: ReactNode } {
+export function useSensitiveTags(object: string, record: { id: string; memberId: unknown; tags?: unknown } | null, mayEdit = true): { items: Array<{ key: string; icon: ReactNode; label: string; onClick: () => void }>; dialog: ReactNode } {
   const { object: objectOf, can } = useMeta(); const [open, setOpen] = useState(false);
   const fits = Boolean(record && (record.memberId || ALONE[object]) && mayEdit && can(`${object}.${object === 'legacy_record' ? 'view' : 'edit'}`) && objectOf(object)?.fields.some((f) => f.key === 'sensitive_tags'));
-  return fits && record ? { items: [{ key: 'sensitive-tag', label: 'Add sensitive tag', onClick: () => setOpen(true) }], dialog: open ? <TagDialog object={object} id={record.id} home={ALONE[object] ?? `/o/member/${String(record.memberId)}`} has={Array.isArray(record.tags) ? record.tags as string[] : []} onClose={() => setOpen(false)} /> : null } : { items: [], dialog: null };
+  return fits && record ? { items: [{ key: 'sensitive-tag', icon: <Icon name="shield" />, label: 'Add sensitive tag', onClick: () => setOpen(true) }], dialog: open ? <TagDialog object={object} id={record.id} home={ALONE[object] ?? `/o/member/${String(record.memberId)}`} has={Array.isArray(record.tags) ? record.tags as string[] : []} onClose={() => setOpen(false)} /> : null } : { items: [], dialog: null };
 }
 
 function TagDialog({ object, id, home, has, onClose }: { object: string; id: string; home: string; has: string[]; onClose: () => void }) {

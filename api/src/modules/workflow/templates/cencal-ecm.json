@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 24",
+ "version": "1.0 (16 December 2026), revision 26",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -2148,7 +2148,21 @@
      {
       "to": "b_elig",
       "label": "Resolved: check again",
-      "kind": "loop_back"
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.eligibility_verified_on",
+         "op": "relative",
+         "value": "this_month"
+        },
+        {
+         "field": "member.date_of_birth",
+         "op": "is_not_empty"
+        }
+       ]
+      }
      }
     ],
     "exclusive": true,
@@ -2702,7 +2716,25 @@
        ]
       }
      },
-     "note": "Completes when the plan’s referral form for this case is recorded as sent."
+     "note": "Completes when the plan’s referral form for this case is recorded as sent.",
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "authorization.status",
+         "op": "in",
+         "value": [
+          "pended",
+          "approved",
+          "partial",
+          "denied"
+         ]
+        }
+       ]
+      },
+      "on": "authorization.requested_on"
+     }
     },
     "evidence": [
      {
@@ -2786,7 +2818,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Review and send the referral to {{vars.plan}}"
+     "subject": "Review and send the referral to {{vars.plan}}",
+     "wasSent": "Was the referral sent to {{vars.plan}}?"
     }
    },
    {
@@ -2875,7 +2908,33 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "proof": {
+      "when": {
+       "match": "any",
+       "conditions": [
+        {
+         "field": "subject.engagement_status",
+         "op": "in",
+         "value": [
+          "accepted",
+          "declined",
+          "excluded"
+         ]
+        },
+        {
+         "field": "last_outreach.outcome",
+         "op": "in",
+         "value": [
+          "reached",
+          "reached_helper",
+          "booked"
+         ]
+        }
+       ]
+      },
+      "pass": "c_d2"
+     }
     },
     "source": {
      "labels": [
@@ -2969,7 +3028,24 @@
       "object": "outreach_attempt",
       "on": "created"
      },
-     "note": "Completes when an outreach attempt is logged for the episode."
+     "note": "Completes when an outreach attempt is logged for the episode.",
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.engagement_status",
+         "op": "in",
+         "value": [
+          "accepted",
+          "declined",
+          "excluded"
+         ]
+        }
+       ]
+      },
+      "pass": "c_d2"
+     }
     },
     "deadline": {
      "clock": "outreach_period"
@@ -3859,7 +3935,33 @@
        ]
       }
      },
-     "note": "Completes when “unable to reach” is proposed to the supervisor from the member’s contact log, with the attempts as evidence."
+     "note": "Completes when “unable to reach” is proposed to the supervisor from the member’s contact log, with the attempts as evidence.",
+     "proof": {
+      "when": {
+       "match": "any",
+       "conditions": [
+        {
+         "field": "subject.engagement_status",
+         "op": "in",
+         "value": [
+          "accepted",
+          "declined",
+          "excluded"
+         ]
+        },
+        {
+         "field": "last_outreach.outcome",
+         "op": "in",
+         "value": [
+          "reached",
+          "reached_helper",
+          "booked"
+         ]
+        }
+       ]
+      },
+      "pass": "c_d2"
+     }
     },
     "source": {
      "labels": [
@@ -4110,7 +4212,22 @@
        }
       ]
      },
-     "note": "The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309)."
+     "note": "The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309).",
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.consent_status",
+         "op": "in",
+         "value": [
+          "signed",
+          "declined"
+         ]
+        }
+       ]
+      }
+     }
     },
     "evidence": [
      {
@@ -4958,7 +5075,20 @@
        ]
       }
      },
-     "note": "Completes when a signed, billable note is on the episode."
+     "note": "Completes when a signed, billable note is on the episode.",
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.stage",
+         "op": "eq",
+         "value": "enrolled"
+        }
+       ]
+      },
+      "on": "subject.enrolled_on"
+     }
     },
     "source": {
      "labels": [
@@ -5221,7 +5351,22 @@
        }
       ]
      },
-     "note": "Completes when an authorization for the episode is recorded as sent, or when checked off with the confirmation."
+     "note": "Completes when an authorization for the episode is recorded as sent, or when checked off with the confirmation.",
+     "fieldAgain": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "authorization.status",
+        "op": "in",
+        "value": [
+         "submitted",
+         "pended",
+         "approved",
+         "partial"
+        ]
+       }
+      ]
+     }
     },
     "evidence": [
      {
@@ -5839,25 +5984,16 @@
    {
     "key": "e_denrec",
     "phase": "p5",
-    "title": "Record the denial; keep all care records",
-    "description": "The denial is recorded from CenCal's record. Nothing already documented is deleted.",
-    "kind": "action",
+    "title": "What follows the denial?",
+    "description": "The denial is on record, and nothing already documented is deleted. Decide with the member and the supervisor: a new request with what was missing, support with the member’s appeal, or the end of services. While an appeal is open, leave this open.",
+    "kind": "decision",
     "lane": "agency",
-    "role": "named_user",
+    "role": "lead_care_manager",
     "roleLabel": "Named user",
     "completion": {
-     "mode": "field_value",
+     "mode": "manual",
      "allowManual": true,
-     "field": {
-      "match": "all",
-      "conditions": [
-       {
-        "field": "authorization.status",
-        "op": "eq",
-        "value": "denied"
-       }
-      ]
-     }
+     "note": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides."
     },
     "source": {
      "labels": [
@@ -5883,13 +6019,67 @@
     },
     "next": [
      {
+      "to": "e_rec",
+      "label": "The plan approved after all",
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "authorization.status",
+         "op": "in",
+         "value": [
+          "approved",
+          "partial"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "to": "e_req",
+      "label": "Send a new request",
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "authorization.status",
+         "op": "in",
+         "value": [
+          "submitted",
+          "pended"
+         ]
+        }
+       ]
+      }
+     },
+     {
       "to": "n_reason",
-      "kind": "flow"
+      "label": "Services end",
+      "kind": "flow",
+      "when": {
+       "match": "any",
+       "conditions": [
+        {
+         "field": "subject.closure_reason",
+         "op": "is_not_empty"
+        },
+        {
+         "field": "subject.stage",
+         "op": "in",
+         "value": [
+          "closing",
+          "closed"
+         ]
+        }
+       ]
+      }
      }
     ],
     "guidance": {
      "datasetId": "e_denrec",
-     "shape": "action",
+     "shape": "decision",
      "datasetLane": "agency",
      "who": "A named agency user.",
      "originalTitle": "Record the denial; keep all care records",
@@ -5911,7 +6101,8 @@
      "open": {
       "label": "Open the authorization",
       "path": "/o/member/{member}#authorization"
-     }
+     },
+     "conversionNote": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides."
     },
     "layout": {
      "col": 8,
@@ -5919,8 +6110,9 @@
     },
     "task": {
      "create": true,
-     "subject": "Record the denial with its date and reason"
-    }
+     "subject": "Authorization denied: decide the next step with the member"
+    },
+    "asks": true
    },
    {
     "key": "e_rec",
@@ -6379,7 +6571,18 @@
     "role": "lead_care_manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "member.date_of_birth",
+         "op": "is_not_empty"
+        }
+       ]
+      }
+     }
     },
     "source": {
      "labels": [
@@ -6586,7 +6789,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Complete the assessment and send it for review"
+     "subject": "Complete the assessment and send it for review",
+     "noLaterThan": "subject.assessment_due"
     }
    },
    {
@@ -7153,7 +7357,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Send the assessment to {{vars.plan}}"
+     "subject": "Send the assessment to {{vars.plan}}",
+     "wasSent": "Was the assessment sent to {{vars.plan}}?"
     }
    },
    {
@@ -7480,7 +7685,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Write the care plan with the member and send it for review"
+     "subject": "Write the care plan with the member and send it for review",
+     "noLaterThan": "subject.care_plan_due"
     }
    },
    {
@@ -7905,7 +8111,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Send the care plan to {{vars.plan}}"
+     "subject": "Send the care plan to {{vars.plan}}",
+     "wasSent": "Was the care plan sent to {{vars.plan}}?"
     }
    },
    {
@@ -9031,7 +9238,19 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "outgoing.id",
+         "op": "is_not_empty"
+        }
+       ]
+      },
+      "pass": "i_create"
+     }
     },
     "source": {
      "labels": [
@@ -9332,9 +9551,18 @@
      "allowManual": true,
      "event": {
       "object": "referral_out",
-      "on": "created"
+      "on": "any",
+      "conditions": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "sent_on",
+         "op": "is_not_empty"
+        }
+       ]
+      }
      },
-     "note": "Completes when an outgoing referral is created for the member."
+     "note": "Completes when the outgoing referral is sent."
     },
     "source": {
      "labels": [
@@ -9392,7 +9620,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when an outgoing referral is created for the member.",
+     "conversionNote": "Completes when the outgoing referral is sent.",
      "open": {
       "label": "Refer out",
       "path": "/referrals-out?new=1&member={member}"
@@ -9741,7 +9969,7 @@
      "row": 0
     },
     "task": {
-     "create": true,
+     "create": false,
      "subject": "Follow the referral until its outcome is known"
     }
    },
@@ -12816,7 +13044,27 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "renewal.status",
+         "op": "in",
+         "value": [
+          "submitted",
+          "pended",
+          "approved",
+          "partial",
+          "denied"
+         ]
+        }
+       ]
+      },
+      "on": "renewal.requested_on",
+      "pass": "l_submit"
+     }
     },
     "source": {
      "labels": [
@@ -12960,7 +13208,27 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "renewal.status",
+         "op": "in",
+         "value": [
+          "submitted",
+          "pended",
+          "approved",
+          "partial",
+          "denied"
+         ]
+        }
+       ]
+      },
+      "on": "renewal.requested_on",
+      "pass": "l_submit"
+     }
     },
     "source": {
      "labels": [
@@ -13036,7 +13304,27 @@
     "completion": {
      "mode": "manual",
      "allowManual": true,
-     "note": "Answered when the supervisor decides the reauthorization packet in the review queue."
+     "note": "Answered when the supervisor decides the reauthorization packet in the review queue.",
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "renewal.status",
+         "op": "in",
+         "value": [
+          "submitted",
+          "pended",
+          "approved",
+          "partial",
+          "denied"
+         ]
+        }
+       ]
+      },
+      "on": "renewal.requested_on",
+      "pass": "l_submit"
+     }
     },
     "source": {
      "labels": [
@@ -13145,7 +13433,22 @@
        }
       ]
      },
-     "note": "Completes when the renewal authorization is recorded as sent, or when checked off with the confirmation."
+     "note": "Completes when the renewal authorization is recorded as sent, or when checked off with the confirmation.",
+     "fieldAgain": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "renewal.status",
+        "op": "in",
+        "value": [
+         "submitted",
+         "pended",
+         "approved",
+         "partial"
+        ]
+       }
+      ]
+     }
     },
     "evidence": [
      {
@@ -13538,15 +13841,16 @@
    {
     "key": "l_norec",
     "phase": "p12",
-    "title": "Record the response; reply or start closure",
-    "description": "A request is answered in the portal. A denial is recorded; it never deletes care records. Closure follows if ECM ends.",
-    "kind": "action",
+    "title": "What follows the denial of the renewal?",
+    "description": "The denial is on record, and nothing already documented is deleted. Decide with the member and the supervisor: a new request with what was missing, support with the member’s appeal, or the end of services. While an appeal is open, leave this open.",
+    "kind": "decision",
     "lane": "agency",
-    "role": "named_user",
+    "role": "lead_care_manager",
     "roleLabel": "Named user",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides."
     },
     "source": {
      "labels": [
@@ -13564,13 +13868,67 @@
     },
     "next": [
      {
+      "to": "l_rec",
+      "label": "The plan approved after all",
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "renewal.status",
+         "op": "in",
+         "value": [
+          "approved",
+          "partial"
+         ]
+        }
+       ]
+      }
+     },
+     {
+      "to": "l_submit",
+      "label": "Send a new request",
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "renewal.status",
+         "op": "in",
+         "value": [
+          "submitted",
+          "pended"
+         ]
+        }
+       ]
+      }
+     },
+     {
       "to": "n_reason",
-      "kind": "flow"
+      "label": "Services end",
+      "kind": "flow",
+      "when": {
+       "match": "any",
+       "conditions": [
+        {
+         "field": "subject.closure_reason",
+         "op": "is_not_empty"
+        },
+        {
+         "field": "subject.stage",
+         "op": "in",
+         "value": [
+          "closing",
+          "closed"
+         ]
+        }
+       ]
+      }
      }
     ],
     "guidance": {
      "datasetId": "l_norec",
-     "shape": "action",
+     "shape": "decision",
      "datasetLane": "agency",
      "who": "A named agency user, with the Lead Care Manager.",
      "originalTitle": "Record the response; reply or start closure",
@@ -13587,7 +13945,12 @@
       "Reply sent, or closure started"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides.",
+     "open": {
+      "label": "Open the authorization",
+      "path": "/o/member/{member}#authorization"
+     }
     },
     "layout": {
      "col": 9,
@@ -13595,8 +13958,9 @@
     },
     "task": {
      "create": true,
-     "subject": "Record the denial of the renewal and answer it or start closing"
-    }
+     "subject": "Renewal denied: decide the next step with the member"
+    },
+    "asks": true
    },
    {
     "key": "l_lapse",
@@ -14540,7 +14904,23 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.stage",
+         "op": "in",
+         "value": [
+          "closing",
+          "closed"
+         ]
+        }
+       ]
+      },
+      "pass": "n_reason"
+     }
     },
     "source": {
      "labels": [
@@ -14615,7 +14995,23 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.stage",
+         "op": "in",
+         "value": [
+          "closing",
+          "closed"
+         ]
+        }
+       ]
+      },
+      "pass": "n_reason"
+     }
     },
     "source": {
      "labels": [
@@ -14812,8 +15208,23 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "closure_review.status",
+        "op": "in",
+        "value": [
+         "pending",
+         "approved"
+        ]
+       }
+      ]
+     },
+     "note": "Completes when the closing is sent to its reviewer.",
+     "allowManual": true,
+     "orByPerson": true
     },
     "source": {
      "labels": [
@@ -14863,7 +15274,8 @@
      "open": {
       "label": "Open the closing page",
       "path": "/closing/{episode}"
-     }
+     },
+     "conversionNote": "Completes when the closing is sent to its reviewer."
     },
     "layout": {
      "col": 4,
@@ -15214,7 +15626,19 @@
        ]
       }
      },
-     "note": "Completes when the plan’s discontinuation request (Form E) for this case is recorded as sent."
+     "note": "Completes when the plan’s discontinuation request (Form E) for this case is recorded as sent.",
+     "proof": {
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "subject.closure_plan_response_on",
+         "op": "is_not_empty"
+        }
+       ]
+      },
+      "on": "subject.closure_plan_response_on"
+     }
     },
     "evidence": [
      {
@@ -15297,7 +15721,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Send {{vars.plan}} the request to end {{vars.program}}"
+     "subject": "Send {{vars.plan}} the request to end {{vars.program}}",
+     "wasSent": "Was the request to end {{vars.program}} sent to {{vars.plan}}?"
     }
    },
    {

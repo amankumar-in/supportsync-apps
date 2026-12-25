@@ -24,7 +24,7 @@ import { consentInForce } from '../clinical/consents.js';
 import { processorProblem, taggedProblem } from '../platform-console/processors.js';
 import { logFailure } from '../../lib/errors.js';
 import { sendToPerson } from '../messaging/send.js';
-import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseUrl, ownStatus } from '../scheduling/access.js';
+import { calendarLevel, canManageOthers, eventAccess, loadCalendars, publicBaseUrl } from '../scheduling/access.js';
 import { expandRows, loadEventRow, overrideKey, parseInstanceId, tzOf, type EventRow } from '../scheduling/events.js';
 import { CALL_FIELDS, numberToCall } from './call.js';
 import { mediaProvider } from './media.js';
@@ -690,7 +690,7 @@ async function moveAppointment(ctx: Ctx, visit: VisitRow, to: 'in_session' | 'co
     };
     if (!from.includes(row.status)) await settle(await changeStatus(as, id, 'reopen', { occurrence }));
     if (to === 'cancelled') { await settle(await cancelEvent(as, id, { reason: 'other', note: why ?? null, cancelled_by: 'agency', occurrence, scope: 'this', notify: false })); return { followUpTask: false }; }
-    const done = await settle(await changeStatus(as, id, { in_session: 'start', completed: 'complete', no_show: 'no_show' }[to], { occurrence }));
+    const done = await settle(await changeStatus(as, id, { in_session: 'start', completed: 'complete', no_show: 'no_show' }[to], { occurrence, no_note: true, ...(to === 'completed' ? { times: await (await import('./care.js')).sessionTimes((await refreshVisit(visit.id)) ?? visit) } : {}) }));
     return { followUpTask: Boolean(done.follow_up_task_id) };
   } catch (error) { console.error('Video visit: the appointment could not be updated', visit.id, error); return { followUpTask: false }; }
 }
@@ -776,7 +776,7 @@ export async function queue(ctx: Ctx) {
     const [member] = i.row.member_id && (await getRecord(ctx, 'member', i.row.member_id).then(() => true, () => false)) ? await query<{ first_name: string; last_name: string; preferred_name: string | null }>(`select first_name, last_name, preferred_name from o_member where id = $1 and agency_id = $2`, [i.row.member_id, ctx.agency.id]) : [];
     out.push({
       eventRef: occurrence ? `${i.row.id}_${occurrence}` : i.row.id, visitId: visit?.id ?? null, place: placeOf(i.row), title: i.row.title, start: i.start, end: i.end, mine: involved(i.row, ctx.user.id), staffName: names.get(String(i.row.staff_id)) ?? null,
-      memberName: member ? `${member.preferred_name || member.first_name} ${member.last_name}` : null, status: visit?.status ?? 'not_started', /** The status of the appointment, as the calendar and the day sheet show it. */ appointment: { status: i.row.status, own: ownStatus(ctx.agency, i.row.agency_status) }, outcome: visit?.outcome ? OUTCOMES[visit.outcome] : null,
+      memberName: member ? `${member.preferred_name || member.first_name} ${member.last_name}` : null, status: visit?.status ?? 'not_started', /** The status of the appointment, as the calendar and the day sheet show it. */ appointment: { status: i.row.status, agency_status: i.row.agency_status ?? null }, outcome: visit?.outcome ? OUTCOMES[visit.outcome] : null,
       waiting: seats.filter((s) => s.state === 'waiting').map((s) => ({ id: s.id, name: s.name, role: s.guest_role ?? s.role, since: s.joined_at })),
       inVisit: seats.filter((s) => s.state === 'admitted' && !s.left_at).length,
       window: windowOf(i.start, i.end, settings, at).state, joinFrom: new Date(i.start.getTime() - settings.joinButtonMinutes * 60_000),

@@ -86,10 +86,13 @@ export function Chart({ kind, points: all, height, words, short, order, whole = 
       const zero = kind !== 'scatter';
       const ticks = scaleOf(Math.min(zero ? 0 : Infinity, ...values), Math.max(zero ? 0 : -Infinity, ...values), whole);
       const [low, high] = [ticks[0]!, ticks.at(-1)!];
-      const gutter = Math.max(40, ...ticks.map((t) => widthOf(short(t)) + 12), ...(flat && labels ? [...(stacked ? [...sums.values()].map(([a, b]) => a + b) : points.map((p) => p.y))].map((v) => widthOf(short(v)) + 12) : []));
+      // Lying bars with one figure to a row: the figure stands on the line of its name, and the bar takes the whole width below.
+      const oneLine = flat && Boolean(labels) && (stacked || series.length === 1);
+      const figures = flat && labels ? (stacked ? [...sums.values()].map(([a, b]) => a + b) : points.map((p) => p.y)).map((v) => widthOf(short(v)) + 12) : [];
+      const gutter = oneLine ? Math.max(12, ...ticks.map((t) => widthOf(short(t)) / 2 + 4)) : Math.max(40, ...ticks.map((t) => widthOf(short(t)) + 12), ...figures);
       const W = Math.max(40, width - gutter);
       if (flat) {
-        const inRow = stacked ? 1 : series.length; const bar = inRow > 1 ? (labels ? 11 : Math.max(5, Math.min(9, 26 / inRow))) : cats.length < 4 ? Math.max(12, Math.min(32, (room - 24) / cats.length / 3)) : 12; const apart = labels && inRow > 1 ? 4 : 2; const few = cats.length < 4 && inRow === 1; const row = Math.max(Math.min((room - 24) / cats.length, few ? 104 : 56), 20 + (bar + apart) * inRow + 6);
+        const inRow = stacked ? 1 : series.length; const bar = oneLine ? 6 : inRow > 1 ? (labels ? 11 : Math.max(5, Math.min(9, 26 / inRow))) : cats.length < 4 ? Math.max(12, Math.min(32, (room - 24) / cats.length / 3)) : 12; const apart = labels && inRow > 1 ? 4 : 2; const few = cats.length < 4 && inRow === 1; const row = Math.max(Math.min((room - 24) / cats.length, oneLine ? 40 : few ? 104 : 56), 20 + (bar + apart) * inRow + 6);
         // A bar that carries its own figure needs no scale below it.
         const plain = Boolean(labels) && !stacked; const H = Math.ceil(row * cats.length); tall = Math.max(Math.min(room, 140), H + (plain ? 4 : 24)); const at = (v: number) => ((v - low) / (high - low)) * W; const seen = new Map<string, [number, number]>();
         track = (_px, py) => { const i = Math.max(0, Math.min(cats.length - 1, Math.floor(py / row))); show(Math.min(W * 0.6, width - 200), row * i + row, cats[i]!); };
@@ -97,18 +100,19 @@ export function Chart({ kind, points: all, height, words, short, order, whole = 
         const written = ticks.reduce<number[]>((kept, t) => { const before = kept.at(-1); return before === undefined || at(t) - widthOf(short(t)) / 2 > at(before) + widthOf(short(before)) / 2 + 8 ? [...kept, t] : kept; }, []);
         drawing = (
           <>
-            {ticks.filter((t) => !plain || t === 0).map((t) => <line key={t} className={t === 0 ? 'ch-base' : 'ch-grid'} x1={Math.round(at(t)) + 0.5} x2={Math.round(at(t)) + 0.5} y1={0} y2={H} />)}
+            {/* Scale lines stand beside the bars only, never through a name. A bar with its figure needs one only where values go below zero. */}
+            {ticks.filter((t) => !plain || (t === 0 && low < 0)).flatMap((t) => cats.map((c, i) => <line key={`${t} ${c}`} className={t === 0 ? 'ch-base' : 'ch-grid'} x1={Math.round(at(t)) + 0.5} x2={Math.round(at(t)) + 0.5} y1={row * i + 18} y2={row * (i + 1)} />))}
             {!plain && written.map((t) => <text key={t} className="ch-tick" x={at(t)} y={H + 18} textAnchor={t === low ? 'start' : 'middle'}>{short(t)}</text>)}
-            {cats.map((c, i) => <text key={c} className="ch-cat" x={0} y={row * i + 14}>{cut(c, width - 8)}</text>)}
+            {cats.map((c, i) => <text key={c} className="ch-cat" x={0} y={row * i + 14}>{cut(c, width - 8 - (figures.length ? Math.max(...figures) : 0))}</text>)}
             {points.map((p, index) => {
               const i = catAt.get(p.x)!; const k = seriesAt.get(p.series)!; let from = 0;
               if (stacked) { const s = seen.get(p.x) ?? [0, 0]; from = p.y < 0 ? s[0] : s[1]; seen.set(p.x, p.y < 0 ? [s[0] + p.y, s[1]] : [s[0], s[1] + p.y]); }
               const [a, b] = [at(from), at(from + p.y)].sort((m, n) => m - n) as [number, number]; const y = row * i + 20 + (stacked ? 0 : slotAt.get(p.series)! * (bar + apart)); const gap = stacked && a > at(0) ? 1 : 0; const w = Math.max(p.y === 0 ? 0 : 1.5, b - a - gap); const r = Math.min(3, w);
               const ends = !stacked || Math.abs(from + p.y) >= Math.abs(p.y < 0 ? sums.get(p.x)![0] : sums.get(p.x)![1]) - 1e-9;
               const shape = p.y >= 0 && ends ? `M${a + gap} ${y}h${w - r}q${r} 0 ${r} ${r}v${bar - 2 * r}q0 ${r} ${-r} ${r}h${r - w}z` : `M${a + gap} ${y}h${w}v${bar}h${-w}z`;
-              return <g key={index} {...pick(index, name(p))}><path className={`ch-mark ${colorClass(k)}`} d={shape} />{labels && !stacked && <text className="ch-value" x={width} y={y + bar / 2 + 4} textAnchor="end">{short(p.y)}</text>}</g>;
+              return <g key={index} {...pick(index, name(p))}><path className={`ch-mark ${colorClass(k)}`} d={shape} />{labels && !stacked && <text className="ch-value" x={width} y={oneLine ? row * i + 14 : y + bar / 2 + 4} textAnchor="end">{short(p.y)}</text>}</g>;
             })}
-            {labels && stacked && cats.map((c, i) => <text key={c} className="ch-value" x={width} y={row * i + 20 + bar / 2 + 4} textAnchor="end">{short(sums.get(c)![0] + sums.get(c)![1])}</text>)}
+            {labels && stacked && cats.map((c, i) => <text key={c} className="ch-value" x={width} y={row * i + 14} textAnchor="end">{short(sums.get(c)![0] + sums.get(c)![1])}</text>)}
           </>
         );
       } else {
