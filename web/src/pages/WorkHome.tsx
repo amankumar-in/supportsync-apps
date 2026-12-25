@@ -12,7 +12,7 @@ import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
-import { MyWeek, MyWork, useLate, useMyWork, useUnread } from './MyWork';
+import { MyWeek, MyWork, useLate, useMyWork, useNothingWaiting, useUnread } from './MyWork';
 import { HomeSteps, useSetupSteps } from '../modules/setup/home/HomeSteps';
 import { seesSetup } from '../shell/nav';
 import '../styles/home.css';
@@ -68,11 +68,13 @@ export function WorkHome({ below }: { below?: ReactNode }) {
   // A visit whose time has passed and that has no result comes before the next one: it is what is still open.
   const past = (a: Visit) => Boolean(a.member) && !a.all_day && Date.parse(a.end) <= at && !OVER.includes(a.visit?.outcome ?? a.status) && !['checked_in', 'in_session'].includes(a.status);
   const unrecorded = visits.filter(past); const lead = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? unrecorded[0] ?? next;
+  const quiet = useNothingWaiting(); const booked = Boolean(work.data?.week.length);
   const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late === 0);
   const said = !day.data && schedule ? null : [
-    !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
+    quiet && !booked && !visits.length ? 'Nothing is waiting for you and nothing is booked.' : null,
+    quiet && !booked && !visits.length ? null : !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
       : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
-    unread.failed ? 'Some of your work could not be loaded.' : late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
+    unread.failed ? 'Some of your work could not be loaded.' : quiet ? (booked || visits.length ? 'Nothing is waiting for you.' : null) : late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
   ].filter(Boolean).join(' ');
   return (
     <Page open className="hm-page">
@@ -84,11 +86,11 @@ export function WorkHome({ below }: { below?: ReactNode }) {
       </header>
       <Columns side={(
         <>
-          {schedule && <Panel title="This week" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
+          {schedule && booked && <Panel title="Coming days" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
           {w && (w.caseload > 0 || w.backup > 0) && (
             <Panel title="Your members">
               <dl className="hm-facts">
-                <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>
+                {w.caseload > 0 && <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>}
                 {w.backup > 0 && <div><dt>As backup</dt><dd>{w.backup}</dd></div>}
                 {w.encounters && <div><dt>Encounters per member this month</dt><dd>{w.encounters.average} of 3</dd></div>}
               </dl>

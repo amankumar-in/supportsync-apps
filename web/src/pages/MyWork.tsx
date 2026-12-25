@@ -71,10 +71,12 @@ function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; gr
 export function MyWeek() {
   const work = useMyWork(); const [privacy] = usePrivacy(); const w = work.data; if (!w) return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
   // Days without a visit are left out, so the list says what is coming and no more.
-  if (!w.week.length) return <p className="dy-none">Nothing booked this week</p>;
+  // From today on: five working days, and a weekend day only when something is booked on it.
+  const days: Array<dayjs.Dayjs> = [];
+  for (let n = 0, working = 0; n < 9 && working < 5; n += 1) { const d = dayjs(w.today).add(n, 'day'); if (d.day() % 6) { working += 1; days.push(d); } else if (w.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'))) days.push(d); }
   return (
     <ul className="hm-lines">
-      {Array.from({ length: 7 }, (_, n) => dayjs(w.weekStart).add(n, 'day')).map((d) => {
+      {days.map((d) => {
         const list = w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
         return (
           <li key={day} className={day === w.today ? 'mw-day is-today' : 'mw-day'}>
@@ -128,6 +130,13 @@ export function useLate(): number | null {
   const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const w = work.data; if (!w || unread.failed || unread.loading) return null;
   const t = w.today; const late = (r: Row, date: string) => Boolean(r[date]) && String(r[date]) < t;
   return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
+}
+
+/** Whether the list has nothing at all to say, so that Home says it in its first sentence and shows no empty part. */
+export function useNothingWaiting(): boolean {
+  const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const gaps = useGaps(); const drafts = useDrafts(); const { can } = useMeta();
+  if (!work.data || unread.failed || unread.loading || (can('member.view') && !gaps.data)) return false;
+  return !lines.length && !gaps.data?.gaps.length && !drafts.data?.drafts.length && Object.values(work.data.sections).every((rows) => !rows.length);
 }
 
 export function MyWork() {
@@ -223,10 +232,12 @@ export function MyWork() {
   });
   const { sections, most } = pick(parts, everything ? null : MOST, (p) => (more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
   const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
+  // Nothing to say is said once, under the greeting.
+  if (total === 0 && !failed && !unread.loading) return null;
   return (
     <Panel
       title="Waiting for you" count={failed ? undefined : (!everything || kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
-      extra={total === 0 && can('task.view') ? <Link to="/tasks">All tasks</Link> : everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
+      extra={everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
     >
       {/* first, so that nobody reads the list as the whole of it */}
       {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={unread.retry}>Try again</Button>} /></div>}
@@ -255,7 +266,7 @@ export function MyWork() {
           </section>
         );
       })}
-      {total === 0 && !failed && <p className="dy-none mw-pad">{unread.loading ? 'Loading' : 'Nothing right now'}</p>}
+      {total === 0 && !failed && <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 2 }} /></div>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
       {everything ? (
         <p className="mw-all"><Link to="/">Only the most pressing</Link>{can('task.view') && <> · <Link to="/tasks">All tasks</Link></>}</p>
