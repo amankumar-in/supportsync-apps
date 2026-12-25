@@ -259,7 +259,9 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
           ]} />
         </>
       )}
-      {sharing && d && <ShareDialog target={{ type: 'file', id, name: d.name }} onClose={() => { setSharing(false); void reload(); }} />}
+      {sharing && d && <ShareDialog target={{ type: 'file', id, name: d.name }} onClose={() => { setSharing(false); void reload(); }}
+        /* Move leads to the Folder box of this panel, where a file is moved from here. */
+        onMove={recordScope ? undefined : () => { setSharing(false); setTab('details'); window.setTimeout(() => (form.getFieldInstance('folder_id') as { focus?: () => void } | undefined)?.focus?.(), 300); }} />}
       {sending && d && <SendDialog key={sending} doc={d} mode={sending} onRecord={() => setSending('record')} onClose={() => { setSending(null); void reload(); }} />}
       {pages && d && <PageTools doc={d} mode={pages} onClose={(made) => { setPages(null); void reload(); if (made) onMade?.(made); }} />}
       <Modal open={locking} title="Lock" okText="Lock" confirmLoading={busy} onCancel={() => setLocking(false)} onOk={() => void setLock('lock', hours)}>

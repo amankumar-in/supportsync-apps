@@ -114,8 +114,9 @@ export function DocumentAdminPage() {
         <FormPanel title={editing.label} ok="Save" done="Category saved" onClose={() => setEditing(null)} initial={{ required_fields: editing.required_fields, folders: editing.folders, role: idsOf(editing, 'role'), team: idsOf(editing, 'team'), user: idsOf(editing, 'user') }}
           run={async (v: CategoryForm) => {
             const access = WHO.flatMap((type) => (v[type] ?? []).map((id) => ({ type, id }))); const words = (list: Array<{ type: string; id: string }>) => list.map((a) => `${a.type}:${a.id}`).sort().join();
-            if (words(access) !== words(editing.access)) await act('set_document_category_access', { category: editing.value, access });
+            // The details first: a refusal there leaves who may open the category as it was. The change of access asks for the password and comes last.
             await act('set_document_category_rules', { category: editing.value, required_fields: v.required_fields ?? [], folders: Object.fromEntries(Object.entries(v.folders ?? {}).filter(([, name]) => name?.trim())) });
+            if (words(access) !== words(editing.access)) await act('set_document_category_access', { category: editing.value, access });
           }}>
           <Section title="Who can open it">
             <p className="rl-note">Without a role, team, or person here, everyone who can open documents opens this category. Whoever added a document can always open it.</p>

@@ -97,7 +97,7 @@ export function StartSigningButton({ documentId, documentName, memberId, object,
             </Form.Item>
           )}
           {!documentId && <Form.Item label="Member"><LookupInput object="member" value={member ?? undefined} onChange={(v) => { setMember(v); setPicked(null); }} /></Form.Item>}
-          <Form.Item label="Title"><Input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} /></Form.Item>
+          <Form.Item label="Name the signer reads"><Input value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} /></Form.Item>
           <Form.Item label="Signers" extra={sale ? 'Order forms and BAAs are signed by both sides.' : undefined}>
             {suggestions.isLoading ? <Spin size="small" /> : (
               <>

@@ -31,7 +31,7 @@ function namedIn(rows: Named[], text: string, together: boolean): Array<{ id: st
   return rows.filter((row) => {
     const [first, last] = [words(row.first_name), words(row.last_name)];
     return together ? text.includes(`${first.trimEnd()}${last}`) || text.includes(`${last.trimEnd()}${first}`) : text.includes(first) && text.includes(last);
-  }).map((row) => ({ id: row.id, name: `${row.first_name} ${row.last_name}` }));
+  }).map((row) => ({ id: row.id, name: `${row.last_name}, ${row.first_name}` }));
 }
 
 /** Only people this person may open are ever named back to them. With a text, the last name narrows the list in the database. */
