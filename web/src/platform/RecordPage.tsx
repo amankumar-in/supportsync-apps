@@ -10,6 +10,7 @@ import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDate, formatDateTime, nearDays } from '../lib/format';
 import { Face } from '../ui/Face';
+import { useSize } from '../ui/size';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
 import { sortOf } from '../lib/trail';
@@ -108,6 +109,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   // takes edit=1 out of the address, so a reload does not open it again.
   const editOpen = searchParams.get('edit') === '1';
   const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else { next.delete('edit'); next.delete('field'); } setSearchParams(next, { replace: true }); };
+  const phone = useSize() === 'phone';
   const [cloneOpen, setCloneOpen] = useState(false); const [chartPaper, setChartPaper] = useState(false); const [ownerOpen, setOwnerOpen] = useState(false); const [info, setInfo] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
@@ -185,9 +187,11 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   const tabKeys = [...(extra.tabs ?? []), ...relatedTabs].map((t) => t.key).filter((k) => !layout || layout.some((g) => g.tabs.includes(k)));
   // A record with nothing around it (a service code) is its facts, in a width a person reads.
   const bare = whole && !relatedTabs.length && !extra.tabs?.length;
+  // On a phone the tabs stand right under the name (Attio): what is late or next leads, the facts follow it, then the lists and what happened.
+  const facts = <RecordDetails key={id} def={def} record={record} said={inHead} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} beside />;
   const items: TabItem[] = [
     whole
-      ? { key: 'details', label: 'Overview', children: <><ActivityTimeline object={object} id={id} canAdd={false} only="planned" /><Around def={def} id={id} of={String(record._name ?? '')} counts={counts.data?.counts} tabs={tabKeys} onTab={(key) => setTab(key, null)} /><ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" only="past" /></> }
+      ? { key: 'details', label: 'Overview', children: <><ActivityTimeline object={object} id={id} canAdd={false} only="planned" />{phone && facts}<Around def={def} id={id} of={String(record._name ?? '')} counts={counts.data?.counts} tabs={tabKeys} onTab={(key) => setTab(key, null)} /><ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" only="past" /></> }
       : { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
     ...(extra.tabs ?? []),
     ...relatedTabs,
@@ -235,7 +239,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
         )}
       />
       {extra.banner && <div className="rc-notices">{extra.banner}</div>}
-      <Columns side={whole ? <><RecordDetails key={id} def={def} record={record} said={inHead} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} beside />{own?.facts}{extra.side}</> : (
+      <Columns side={whole ? <>{!phone && facts}{own?.facts}{extra.side}</> : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}
           {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
