@@ -43,7 +43,7 @@ list('foster_together', 'Placed together', [c('yes', 'Together', 'green'), c('no
 list('foster_plan_status', 'Corrective action plan status', [c('open', 'Open', 'blue'), c('review', 'Supervisor review requested', 'gold'), c('corrected', 'Corrected', 'green', true), c('dismissed', 'Dismissed', 'default', true)], true);
 list('foster_rate_unit', 'Rate per', [c('month', 'Month'), c('day', 'Day')], true);
 list('foster_statement_kind', 'Statement type', [c('county', 'County statement', 'blue'), c('family', 'Family payment', 'purple')], true);
-list('foster_statement_status', 'Statement status', [c('draft', 'Draft'), c('approved', 'Approved', 'geekblue'), c('sent', 'Sent', 'gold'), c('paid', 'Paid', 'green', true), c('void', 'Void', 'default', true)], true);
+list('foster_statement_status', 'Statement status', [c('draft', 'Draft'), c('approved', 'Approved', 'geekblue'), c('sent', 'Sent', 'gold'), c('part_paid', 'Partly paid', 'orange'), c('paid', 'Paid', 'green', true), c('void', 'Void', 'default', true)], true);
 
 // ----- Who sees what -----
 /** People who run foster care see every home. A social worker sees the homes they work and the homes where children of their caseload live. */
@@ -313,10 +313,10 @@ defineObject({
   fields: [
     pick('kind', 'Statement type', 'foster_statement_kind', { required: true, readOnly: true }), ref('organization_id', 'Placement agency', 'organization', { readOnly: true }), ref('home_id', 'Home', 'foster_home', { readOnly: true }), date('period_from', 'From', { readOnly: true }), date('period_to', 'To', { readOnly: true }),
     pick('status', 'Status', 'foster_statement_status', { required: true, default: 'draft', readOnly: true }), num('days', 'Days', { readOnly: true }), money('total', 'Total', { readOnly: true }), user('prepared_by', 'Prepared by', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), date('approved_on', 'Approved date', { readOnly: true }),
-    date('sent_on', 'Sent date', { readOnly: true }), date('paid_on', 'Paid date', { readOnly: true }), money('paid_amount', 'Amount paid', { readOnly: true }), text('reference', 'Payment reference', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }), json('lines', 'Lines', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
+    date('sent_on', 'Sent date', { readOnly: true }), date('paid_on', 'Paid date', { readOnly: true }), money('paid_amount', 'Amount paid', { readOnly: true }), money('balance', 'Still to pay', { readOnly: true }), json('payments', 'Payments', { readOnly: true }), text('reference', 'Payment reference', { readOnly: true }), text('void_reason', 'Void reason', { readOnly: true }), json('lines', 'Lines', { readOnly: true }), json('steps', 'Steps', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Statement', columns: 2, fields: ['kind', 'organization_id', 'home_id', 'period_from', 'period_to', 'days', 'total', 'prepared_by', 'approved_by', 'approved_on', 'sent_on', 'paid_on', 'paid_amount', 'reference', 'void_reason'] }],
-  listColumns: ['number', 'kind', 'organization_id', 'home_id', 'period_from', 'days', 'total', 'status'], defaultSort: { field: 'period_from', dir: 'desc' },
+  sections: [{ key: 'main', label: 'Statement', columns: 2, fields: ['kind', 'organization_id', 'home_id', 'period_from', 'period_to', 'days', 'total', 'prepared_by', 'approved_by', 'approved_on', 'sent_on', 'paid_on', 'paid_amount', 'balance', 'reference', 'void_reason'] }],
+  listColumns: ['number', 'kind', 'organization_id', 'home_id', 'period_from', 'days', 'total', 'balance', 'status'], defaultSort: { field: 'period_from', dir: 'desc' },
   ownAccessRule: true, rowFilter: (ctx) => (ctx.can('foster.pay') || ctx.can('foster.manage') ? null : 'false'),
   hooks: { beforeSave: (_ctx, next) => { if (!isSystemWrite(next)) throw badRequest('Prepare statements from the Payments tab.'); }, beforeDelete: kept('statement', 'Void it instead.') },
 });

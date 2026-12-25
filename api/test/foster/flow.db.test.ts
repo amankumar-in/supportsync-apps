@@ -136,8 +136,13 @@ describe.skipIf(!url)('foster care', () => {
     await money.confirmRate(biller, rate.id); await step(biller, 'foster_statement', county.id, 'recalculate'); await step(admin, 'foster_statement', county.id, 'approve');
     const paid = await get('foster_statement', county.id); expect(Number(paid.total)).toBe(3000); expect(Number(paid.days)).toBe(30); expect((paid.lines as unknown[])).toHaveLength(2); expect(JSON.stringify(paid.lines)).not.toContain('Kid');
     expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeA)!.id)).days)).toBe(10); expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeB)!.id)).days)).toBe(20);
-    await step(biller, 'foster_statement', county.id, 'sent', { sent_on: '2026-12-02', how: 'Portal' }); await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 2900, reference: 'T1' })).rejects.toThrow(/Note/);
-    await step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 3000, reference: 'T1' });
+    await step(biller, 'foster_statement', county.id, 'sent', { sent_on: '2026-12-02', how: 'Portal' }); await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-10-30', paid_amount: 3000, reference: 'T1' })).rejects.toThrow(/before 11\/01\/2026/);
+    await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 3000.01, reference: 'T1' })).rejects.toThrow(/Note/);
+    // A short payment leaves the rest open, and a second payment closes it.
+    await step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-01', paid_amount: 1000.1, reference: 'T1' });
+    expect(await get('foster_statement', county.id)).toMatchObject({ status: 'part_paid' }); expect(Number((await get('foster_statement', county.id)).balance)).toBe(1999.9);
+    await step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 1999.9, reference: 'T2' });
+    const settled = await get('foster_statement', county.id); expect(settled.status).toBe('paid'); expect(Number(settled.paid_amount)).toBe(3000); expect(Number(settled.balance)).toBe(0); expect(settled.payments as unknown[]).toHaveLength(2);
     // An absence found later is a correction on the next month, never a change to the paid one.
     await engine.createRecord(worker, 'foster_absence', { placement_id: placementB, member_id: child, type: 'hospital', from_at: '2026-11-20T20:00:00Z', to_at: '2026-11-23T20:00:00Z', paid: 'no', paid_basis: 'ZZTEST contract' });
     day('2027-01-04'); await money.prepare(biller, '2026-12'); const [next] = await db.query<{ total: string; lines: Array<{ adjustment: boolean; amount: number }> }>(`select total, lines from o_foster_statement where agency_id = $1 and kind = 'county' and period_from = '2026-12-01'`, [agencyId]);
