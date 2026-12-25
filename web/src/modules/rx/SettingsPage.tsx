@@ -28,7 +28,7 @@ export function SettingsPage() {
   return (
     <Page>
       <Head title="Prescribing" tab="Prescribing" status={<Status tone={s.on && !d.problem ? 'good' : 'none'}>{s.on && !d.problem ? 'On' : 'Off'}</Status>}
-        actions={d.can_edit ? <>{s.on ? <Button onClick={off}>Turn off</Button> : <Button onClick={() => void save(false, 'Settings saved')} loading={busy}>Save</Button>}<Button type="primary" loading={busy} onClick={() => void save(true, s.on ? 'Settings saved' : 'Prescribing is on')}>{s.on ? 'Save' : 'Turn on prescribing'}</Button></> : undefined} />
+        actions={d.can_edit ? <>{s.on ? <Button onClick={off}>Turn off</Button> : <Button data-saves onClick={() => void save(false, 'Settings saved')} loading={busy}>Save</Button>}<Button type="primary" loading={busy} onClick={() => void save(true, s.on ? 'Settings saved' : 'Prescribing is on')}>{s.on ? 'Save' : 'Turn on prescribing'}</Button></> : undefined} />
       <Notice of={[failed && { tone: 'bad', title: failed }, !failed && s.on && d.problem && { tone: 'bad', title: 'Prescribing is stopped.', why: d.problem }, !failed && !s.on && { tone: 'info', title: 'To turn on prescribing, record the signed vendor contract and the business associate agreement.' }]} />
       <Columns side={<>
         {!d.network.connected && <Side title="Not connected"><ul className="rx-plain">{['Electronic sending and cancellation', 'Pharmacy renewal and change messages', 'Pharmacy directory', 'Drug database and interaction checks', 'Formulary, copay, and prior authorization', 'Medication history from pharmacies'].map((x) => <li key={x}>{x}</li>)}</ul></Side>}

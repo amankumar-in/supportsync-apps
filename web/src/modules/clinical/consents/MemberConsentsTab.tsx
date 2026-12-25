@@ -170,7 +170,7 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { not
     <div className="cl-stack">
       <div className="cl-row-between">
         <span className="cl-row"><PickTag list="consent_status" value={consent.status} />{consent.declined && <Typography.Text type="secondary">Declined {formatDate(consent.declined_on)}</Typography.Text>}</span>
-        {canEdit && live && <span className="cl-row"><Button onClick={onEnd}>End consent</Button><Button danger onClick={onRevoke}>Record revocation</Button></span>}
+        {canEdit && live && <span className="cl-row"><Button onClick={onEnd}>End consent</Button><Button data-saves danger onClick={onRevoke}>Record revocation</Button></span>}
       </div>
       {consent.revocation_effective_on && <Alert type="error" showIcon title={`Revoked. Ended ${formatDate(consent.revocation_effective_on)}.`} description={`Signed ${formatDate(consent.revocation_signed_on)} · Received ${formatDate(consent.revocation_received_on)} · ${label('consent_method', consent.revocation_method)}${consent.revocation_form ? ` · Form ${consent.revocation_form}` : ''}`} />}
       {note && <Alert type="warning" showIcon title={note} />}
@@ -304,7 +304,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
           <div className="cl-stack clc-tab">
             <div className="cl-row-between cl-no-print">
               <span />
-              <span className="cl-row">{canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && (c.status === 'active' || c.status === 'expiring')) && canEdit && <MoreActions items={[{ key: 'withdraw', label: 'Record electronic consent withdrawal', onClick: () => setWithdrawing(true) }]} />}{canCreate && <Button type={canSend ? 'default' : 'primary'} onClick={() => setWizard({ type: null })}>Record paper consent</Button>}{canSend && <Button type="primary" icon={<SendOutlined />} onClick={() => setSending({ type: null })}>Send consents</Button>}</span>
+              <span className="cl-row">{canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && (c.status === 'active' || c.status === 'expiring')) && canEdit && <MoreActions items={[{ key: 'withdraw', label: 'Record electronic consent withdrawal', onClick: () => setWithdrawing(true) }]} />}{canCreate && <Button data-saves type={canSend ? 'default' : 'primary'} onClick={() => setWizard({ type: null })}>Record paper consent</Button>}{canSend && <Button type="primary" icon={<SendOutlined />} onClick={() => setSending({ type: null })}>Send consents</Button>}</span>
             </div>
             <WaitingConsents memberId={panel.member.id} />
             <ConsentBasisPanel memberId={panel.member.id} />
@@ -332,7 +332,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
               <div className="cl-table cl-table-plain">
                 <DataTable<ConsentRow> opens={{ run: (row) => setOpenId(row.id) }}
                   rowKey="id" size="small" dataSource={panel.consents} pagination={panel.consents.length > 15 ? { pageSize: 15 } : false} scroll={{ x: 980 }}
-                  locale={{ emptyText: <Blank action={canCreate ? <Button onClick={() => setWizard({ type: null })}>Record consent</Button> : undefined}>No consents</Blank> }}
+                  locale={{ emptyText: <Blank action={canCreate ? <Button data-saves onClick={() => setWizard({ type: null })}>Record consent</Button> : undefined}>No consents</Blank> }}
                   columns={[
                     { title: 'Consent', key: 'type', render: (_, c) => <span><strong>{label('consent_type', c.type)}</strong>{c.title ? <div className="cl-muted cl-small">{c.title}</div> : null}</span> },
                     { title: 'Form', key: 'form', render: (_, c) => (c.form_number ? <span>{c.form_number}<div className="cl-muted cl-small">{c.form_edition}</div></span> : <span className="ss-empty">—</span>) },

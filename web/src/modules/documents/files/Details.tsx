@@ -1,9 +1,11 @@
 // A file's details panel, as in Drive: what it is, where it belongs, every version, who opened or changed it, the
 // records it is attached to, and its signature requests and sends.
+import { useRecordOffers } from '../../../platform/RecordOffers';
+import { MoreActions } from '../../../ui/Page';
 import { ProofLink } from '../../planforms/ProofFields';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Skeleton, Switch, Tabs, Timeline, TreeSelect, Typography, Upload } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Select, Skeleton, Switch, Tabs, Timeline, TreeSelect, Typography, Upload } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -40,6 +42,7 @@ const LINKABLE = ['member', 'episode', 'referral', 'authorization', 'claim', 'or
 const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : `/o/${object}/${id}`);
 
 export function Details({ id, onClose, folders, recordScope, initialTab, onMade }: { id: string; onClose: () => void; folders: Folder[]; recordScope?: Scope['record']; initialTab?: string; /** A new document made here (a redacted or marked copy). */ onMade?: (id: string) => void }) {
+  const offers = useRecordOffers('document', id);
   const { message, modal } = App.useApp();
   const { can, picklist, option, personName, object: getObject } = useMeta();
   const client = useQueryClient();
@@ -240,13 +243,14 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
     <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title"><FileIcon doc={d} /> <span>{d.name}</span></span> : 'Details'}
       extra={d && (
         <span className="dx-actions">
-          <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
+          <MoreActions folded={offers.menu} items={(phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools) ?? []} />
           {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
           {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>
       )}>
       {q.isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : q.error || !d ? <Unreachable id={id} why={errorText(q.error)} retry={() => void q.refetch()} /> : (
         <>
+          {offers.banner}
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
           <Tabs activeKey={tab} onChange={setTab} items={[
             { key: 'details', label: 'Details', children: details },

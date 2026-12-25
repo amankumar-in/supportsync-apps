@@ -35,7 +35,7 @@ const SecurityPage = lazy(() => import('./pages/SecurityPage').then((m) => ({ de
 const PublicLeadFormPage = lazy(() => import('./pages/PublicLeadFormPage').then((m) => ({ default: m.PublicLeadFormPage })));
 const SignIdentityReturn = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.SignIdentityReturn })));
 const PublicSignPage = lazy(() => import('./modules/documents/sign/PublicSignPage').then((m) => ({ default: m.PublicSignPage })));
-const SharedFilePage = lazy(() => import('./modules/documents/public/SharedFilePage').then((m) => ({ default: m.SharedFilePage })));
+const SharedAddress = lazy(() => import('./pages/SharedAddress').then((m) => ({ default: m.SharedAddress })));
 const UploadRequestPage = lazy(() => import('./modules/documents/public/UploadRequestPage').then((m) => ({ default: m.UploadRequestPage })));
 const AfterHoursPage = lazy(() => import('./pages/AfterHoursPage').then((m) => ({ default: m.AfterHoursPage })));
 const AcceptInvitePage = lazy(() => import('./pages/AcceptInvitePage').then((m) => ({ default: m.AcceptInvitePage })));
@@ -194,7 +194,7 @@ export function App() {
             <Route path="/n/:to" element={<OpenLink />} />
             <Route path="/sign/identity" element={<SignIdentityReturn />} />
             <Route path="/sign/:token" element={<PublicSignPage />} />
-            <Route path="/shared/:token" element={<SharedFilePage />} />
+            <Route path="/shared/:token" element={<SharedAddress />} />
             <Route path="/upload/:token" element={<UploadRequestPage />} />
             <Route path="/book/:agency/:slug" element={<BookingPublicPage />} />
             <Route path="/appointment/:token" element={<AppointmentPublicPage />} />
@@ -212,7 +212,7 @@ export function App() {
             <Route path="/onboarding/:token" element={<OnboardingPublicPage />} />
             <Route path="/questionnaire/:token" element={<QuestionnairePublicPage />} />
             <Route path="/connect/:id" element={<ConnectPage />} />
-            <Route path="/shared/:slug" element={<SharedRecordPage />} />
+            <Route path="/shared-record/:slug" element={<SharedRecordPage />} />
             <Route path="/web-form/:token" element={<OpenFormPage />} />
             <Route path="/form/:token" element={<PublicFormPage />} />
             <Route path="/forgot-password" element={<ForgotPasswordPage />} />

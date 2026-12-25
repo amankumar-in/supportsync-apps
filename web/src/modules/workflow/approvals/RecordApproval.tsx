@@ -13,7 +13,7 @@ import { Ask } from '../../programs/Ask';
 import type { ApprovalProcess, ApprovalRequest } from '../types';
 import { currentStep, DecideButtons, useApprovalActions, waitingOn } from './common';
 
-const useProcesses = (object: string) => useQuery({ queryKey: ['approvals', 'processes', object], staleTime: 10 * 60_000, queryFn: () => api<{ processes: ApprovalProcess[] }>(`/api/approvals/processes?object=${encodeURIComponent(object)}`).then((r) => r.processes.filter((p) => p.enabled !== false)) });
+export const useProcesses = (object: string, enabled = true) => useQuery({ queryKey: ['approvals', 'processes', object], enabled, staleTime: 10 * 60_000, queryFn: () => api<{ processes: ApprovalProcess[] }>(`/api/approvals/processes?object=${encodeURIComponent(object)}`).then((r) => r.processes.filter((p) => p.enabled !== false)) });
 const useRequests = (object: string, recordId: string, enabled: boolean) => useQuery({ queryKey: ['approvals', 'record', object, recordId], enabled, queryFn: () => api<{ requests: ApprovalRequest[] }>(`/api/approvals/requests?object=${encodeURIComponent(object)}&recordId=${recordId}`).then((r) => r.requests) });
 
 export function SubmitForApprovalButton({ object, record }: { object: string; record: RecordRow }) {
@@ -24,7 +24,7 @@ export function SubmitForApprovalButton({ object, record }: { object: string; re
   return (
     <>
       {/* With one approval the button says what is asked for: "Submit for approval" on a new case did not say that it meant its closure. */}
-      {open.length === 1 ? <Button onClick={() => setChosen(open[0]!)}>Ask for approval: {open[0]!.name}</Button> : <Dropdown trigger={['click']} menu={{ items: open.map((p) => ({ key: p.id, label: p.name, onClick: () => setChosen(p) })) }}><Button>Submit for approval <Icon name="down" size={12} /></Button></Dropdown>}
+      {open.length === 1 ? <Button onClick={() => setChosen(open[0]!)}>Ask for approval: {open[0]!.name}</Button> : <Dropdown trigger={['click']} menu={{ items: open.map((p) => ({ key: p.id, label: p.name, onClick: () => setChosen(p) })) }}><Button data-saves>Submit for approval <Icon name="down" size={12} /></Button></Dropdown>}
       {chosen && <Ask title="Submit for approval" ok="Submit" done="Submitted for approval" onClose={() => setChosen(null)} run={(v) => api('/api/approvals/requests', { json: { process: chosen.id, recordId: record.id, comment: typeof v.comment === 'string' ? v.comment.trim() || null : null } })}>
         <p className="wfb-say"><b>{chosen.name}</b>{locks(chosen) && <><br />{locks(chosen)}</>}</p>
         <Form.Item name="comment" label="Comment for the approver"><Input.TextArea autoSize={{ minRows: 3, maxRows: 8 }} maxLength={2000} /></Form.Item>

@@ -25,7 +25,7 @@ export function StateRules({ may }: { may: boolean }) {
       <Modal open={Boolean(open)} title={open?.label} onCancel={() => setOpen(null)} okText="Save edition" confirmLoading={busy} onOk={() => form.submit()} footer={may ? undefined : null}>
         <Problem error={problem} />
         {rule?.waiting.map((e) => <Space key={e.id} wrap className="ss-gap-bottom"><span>{e.value} from {formatDate(e.from)}, {e.source}, entered by {e.proposed_by_name}</span>
-          {may && e.proposed_by !== d.me && <Button loading={busy} onClick={() => void save(`/api/console/state-rules/${e.id}/approve`, 'POST', {}, 'Edition approved')}>Approve</Button>}
+          {may && e.proposed_by !== d.me && <Button data-saves loading={busy} onClick={() => void save(`/api/console/state-rules/${e.id}/approve`, 'POST', {}, 'Edition approved')}>Approve</Button>}
           {may && <Button type="text" danger onClick={() => void save(`/api/console/state-rules/${e.id}`, 'DELETE', undefined, 'Edition removed')}>Remove</Button>}</Space>)}
         <Form form={form} layout="vertical" disabled={!may} onFinish={(v) => void submit(v)}>
           <Form.Item name="value" label="New value" extra={`In force now: ${open?.value ?? ''}`} rules={[{ required: true, whitespace: true, message: 'New value is required.' }]}><Input maxLength={400} /></Form.Item>

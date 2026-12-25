@@ -1,5 +1,6 @@
 // The notes of one group session (/notes/groups/:id), written on one page: the part about the group once, each person's own part below it. Who came is read
 // from the roll call on the calendar. Then one note for each person who came, read one after the other and signed together.
+import { OwnHead } from '../../../platform/RecordOffers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, InputNumber, Modal, Radio, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -7,7 +8,7 @@ import { Link, useParams } from 'react-router';
 import { formatClock, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Icon } from '../../../ui/Icon';
-import { Facts, Head, MoreActions, Notice, Page, Side, Status } from '../../../ui/Page';
+import { Facts, MoreActions, Notice, Page, Side, Status } from '../../../ui/Page';
 import { WriteWithAi } from '../../ai/WriteWithAi';
 import { CalHost } from '../../calendar/host';
 import { GroupRosterDrawer } from '../../calendar/GroupRoster';
@@ -96,7 +97,7 @@ function Session({ view, reload }: { view: View; reload: () => Promise<unknown> 
   const state = draft.state === 'error' ? 'Not saved' : draft.state === 'idle' ? `Saved ${formatClock(draft.at)}` : 'Saving…'; const formats = [...new Map([...(templates.data?.forms ?? []), ...(all.data?.forms ?? [])].map((f) => [f.id, f])).values()];
   return (
     <div className="pl nt">
-      <Head title={event.title || 'Group session'} back={{ to: '/notes/groups', label: 'Group sessions' }} status={<Status tone={view.canceled ? 'warn' : made ? (missing.length || people.some((p) => p.note?.status === 'draft') ? 'info' : 'good') : 'none'}>{view.canceled ? 'Canceled' : !made ? 'Notes to write' : people.some((p) => p.note?.status === 'draft') || missing.length ? 'Notes to sign' : 'Notes signed'}</Status>}
+      <OwnHead of="group_session" id={view.id} title={event.title || 'Group session'} back={{ to: '/notes/groups', label: 'Group sessions' }} status={<Status tone={view.canceled ? 'warn' : made ? (missing.length || people.some((p) => p.note?.status === 'draft') ? 'info' : 'good') : 'none'}>{view.canceled ? 'Canceled' : !made ? 'Notes to write' : people.some((p) => p.note?.status === 'draft') || missing.length ? 'Notes to sign' : 'Notes signed'}</Status>}
         about={<><span>{formatDate(event.start_at)}, {formatClock(event.start_at)} to {formatClock(event.end_at)}</span>{event.staff_id && <span>{personName(event.staff_id)}</span>}<span>{view.number}</span></>}
         actions={<><MoreActions items={[...(view.can.roll && view.roll_call.done ? [{ key: 'roll', label: 'Change roll call', onClick: () => setRolling(true) }] : []), { key: 'cal', label: <Link to={`/o/calendar_event/${event.instance_id.slice(0, 36)}`}>Open calendar entry</Link> }, ...(can('audit.view') ? [{ key: 'audit', label: <Link to={`/o/group_session/${view.id}`}>Audit trail</Link> }] : [])]} />{main}</>} />
       <Notice of={[draft.state === 'error' && { tone: 'warn', title: 'Your last changes are not saved', why: draft.error, action: <span className="dc-do"><Button size="small" onClick={() => void draft.save()}>Try again</Button><Button size="small" type="text" onClick={draft.discard}>Show saved version</Button></span> }, view.off_roster > 0 && { tone: 'warn', title: `Notes exist for ${many(view.off_roster, 'person', 'people')} no longer on the roster`, why: 'The text is saved but not included in any note. Add them back to the roster to use it.' }]} />

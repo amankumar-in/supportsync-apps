@@ -1,5 +1,6 @@
 // One remittance: its lines with what posting would write, lines without a charge, adjustments of the payment as a whole, for a roster the months the
 // payer left out, and the file as received. The payment, its deposit and what is left stand beside it.
+import { OwnHead } from '../../platform/RecordOffers';
 import { App, Button, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -45,7 +46,7 @@ function Detail({ d }: { d: RemittanceDetail }) {
   };
   return (
     <Page>
-      <Head tab="Remittance" back={BACK} title={`Remittance ${r.number}`} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span><Money value={r.total_paid} /> from {label(r, 'payer_id', r.payer_name_on_file ?? 'the payer')}, {formatDate(r.payment_date)}</span>}
+      <OwnHead of="remittance" id={r.id} tab="Remittance" back={BACK} title={`Remittance ${r.number}`} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span><Money value={r.total_paid} /> from {label(r, 'payer_id', r.payer_name_on_file ?? 'the payer')}, {formatDate(r.payment_date)}</span>}
         actions={<><MoreActions items={[...(canPost ? [{ key: 'dep', label: off === null ? 'Record deposit' : 'Change deposit', onClick: () => setAsk('deposit') }] : []), ...(canPost && left > 0.004 && r.payer_id ? [{ key: 'hold', label: 'Hold as unapplied money', onClick: () => setAsk('hold') }] : []), { key: 'print', label: 'Print', onClick: () => window.print() }]} />{canPost && ready > 0 && <Button type="primary" onClick={() => setPosting('all')}>Post {count(ready, 'line')}</Button>}</>} />
       <Notice of={[
         r.balanced === false && { tone: 'bad', title: r.source === '835' ? 'The payer’s figures don’t add up' : 'A line needs a correction', why: r.source === '835' ? 'The payment total doesn’t equal claims paid less adjustments. Ask the payer for a corrected remittance.' : 'Lines marked as posting errors wait until they are corrected.', details: (r.issues ?? []).length > 0 && <ul className="bl-plain">{r.issues!.map((x) => <li key={x}>{x}</li>)}</ul> },

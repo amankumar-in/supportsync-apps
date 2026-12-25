@@ -1,5 +1,6 @@
 // One medication order as a document: what is to be given and how, for whom, why and by whose order, where it stands, what is
 // stored for it and every dose recorded from it. Precedents: PointClickCare order view, Epic MAR order report.
+import { OwnHead } from '../../platform/RecordOffers';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
@@ -10,7 +11,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useWayBack } from '../../lib/way-back';
 import { DataTable } from '../../platform/DataTable';
-import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
+import { Columns, Facts, MoreActions, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { OpenStep } from '../compliance/types';
 import { DoseDetail } from './DoseDetail';
@@ -60,7 +61,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
   const unit = words('med_unit', r.dose_unit) ?? '';
   return (
     <Page>
-      <Head title={nameOf(r)} tab={`Medication order ${String(r.number)}`} status={<MedStatus list="med_order_status" value={r.status} />} back={back}
+      <OwnHead of="med_order" id={r.id} title={nameOf(r)} tab={`Medication order ${String(r.number)}`} status={<MedStatus list="med_order_status" value={r.status} />} back={back}
         about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="med-record"><span>Medication order {String(r.number)}</span></About>}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}</>} />
       <Notice of={[

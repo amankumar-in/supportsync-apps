@@ -15,6 +15,7 @@
 .pf-input { background: #fff; border-color: var(--ant-color-primary-border); outline: none; resize: none; }
 input.pf-input { white-space: nowrap; }
 .pf-input:hover { border-color: var(--ant-color-primary); }
+.pf-input[aria-invalid] { border-color: var(--ant-color-error); box-shadow: 0 0 0 1.5px var(--ant-color-error); }
 .pf-input:focus { border-color: var(--ant-color-primary); box-shadow: 0 0 0 1.5px var(--ant-color-primary-bg-hover); }
 .pf-locked { display: flex; align-items: center; background: #eef1f5; border-color: #c9d1dc; white-space: nowrap; text-overflow: ellipsis; cursor: default; }
 .pf-locked.is-multi { align-items: flex-start; white-space: pre-wrap; }

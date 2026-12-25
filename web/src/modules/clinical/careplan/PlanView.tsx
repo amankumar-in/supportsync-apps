@@ -1,6 +1,7 @@
 // One care plan version, read and written as a document (/care-plans/:id and the member's Care plan tab). The words are edited on the page; goals,
 // objectives and actions stay records, with their status, person and date in the text. An approved plan is locked: progress and comments go on, the
 // words need a new version. AI proposals stand in the text with their source beside them. The owner approved the pictures of this page on 2026-12-23.
+import { OwnHead } from '../../../platform/RecordOffers';
 import type { Editor as Core } from '@tiptap/react';
 import { Alert, App, Button, ConfigProvider, Modal, Segmented } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
@@ -15,7 +16,7 @@ import { UserInput } from '../../../platform/FieldInput';
 import { DocumentEditor } from '../../../ui/document/Editor';
 import { PenNotice, useKeptWords, usePen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
-import { Head, MoreActions, Page, Status, type Tone } from '../../../ui/Page';
+import { MoreActions, Page, Status, type Tone } from '../../../ui/Page';
 import { act } from '../../cards/data';
 import { MemberFacts } from '../../members/Head';
 import { cPost, errorText, useRefreshClinical, useToday } from '../api';
@@ -131,7 +132,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   return (
     <div className="pl">
       {embedded ? <div className="pl-embedded"><h2>Care plan <Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status></h2><div className="pg-actions">{actions}</div></div>
-        : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
+        : <OwnHead of="care_plan" id={plan.id} title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
 
       {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Returned for changes" description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
       {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Reviewer’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}

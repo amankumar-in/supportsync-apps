@@ -38,7 +38,7 @@ export function PrescribersPage() {
         { title: 'State license', render: (_, p) => lines(creds(p, 'professional_license')) },
         { title: 'Actions', align: 'right' as const, render: (_, p) => {
           if (!d.can_manage || p.id === d.me) return null; const a = p.access;
-          if (!a || a.status === 'revoked') return <Button onClick={() => setProofing(p)}>Record identity proofing</Button>;
+          if (!a || a.status === 'revoked') return <Button data-saves onClick={() => setProofing(p)}>Record identity proofing</Button>;
           return <>{a.status === 'pending' && a.requested_by !== d.me && <Button onClick={() => void grant(p)}>Grant access</Button>}<MoreActions items={[{ key: 'revoke', label: 'Revoke access', danger: true, onClick: () => setRevoking(p) }]} /></>;
         } },
       ]} />}

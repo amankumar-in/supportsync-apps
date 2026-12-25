@@ -1,6 +1,7 @@
 // One order as a document: what was ordered, for whom, why and by whom, where it stands, its results with flag and range, and
 // then the review and signature. The next step, linked records and printed forms stand beside it. Precedents: Epic order and
 // result review, the athenahealth clinical inbox.
+import { OwnHead } from '../../platform/RecordOffers';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
@@ -11,7 +12,7 @@ import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useWayBack } from '../../lib/way-back';
 import { DataTable } from '../../platform/DataTable';
-import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Stages } from '../../ui/Page';
+import { Columns, Facts, MoreActions, Notice, Page, Section, Side, Stages } from '../../ui/Page';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { OpenStep } from '../compliance/types';
 import { count } from '../eligibility/shared';
@@ -103,7 +104,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
       </>;
   return (
     <Page>
-      <Head title={String(r.summary ?? r.number)} tab={`Order ${String(r.number)}`} status={<MedStatus list="order_status" value={r.status} />} back={back}
+      <OwnHead of="clinical_order" id={r.id} title={String(r.summary ?? r.number)} tab={`Order ${String(r.number)}`} status={<MedStatus list="order_status" value={r.status} />} back={back}
         about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="orders"><span>{option('order_type', r.type)?.label} order {String(r.number)}</span></About>}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={main.run}>{main.label}</Button>}</>} />
       <Notice of={[

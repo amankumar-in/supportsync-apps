@@ -1,4 +1,5 @@
 // One listing of the directory: what the program does, for whom, what to bring, when and how to reach it, and who checked these facts when. Precedent: the program page of findhelp.
+import { OwnHead } from '../../platform/RecordOffers';
 import { App, Button, Skeleton } from 'antd';
 import { Fragment, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -32,7 +33,7 @@ export function ListingPage() {
   ];
   return (
     <Page>
-      <Head title={String(r.name)} back={back} status={!closed && <span className="bl-row"><ListingTags state={state} accepting={String(r.accepting)} /></span>} about={<span>{[needs.map((n) => n.name).join(', '), r._labels?.organization_id && <Link key="o" to={`/o/organization/${String(r.organization_id)}`}>{r._labels.organization_id}</Link>, q.data.miles !== null && `${milesWords(q.data.miles)} from ${q.data.near.zip}`].filter(Boolean).reduce<ReactNode[]>((all, x) => (all.length ? [...all, ' · ', x] : [x]), []).map((x, i) => <Fragment key={i}>{x}</Fragment>)}</span>}
+      <OwnHead of="resource" id={r.id} title={String(r.name)} back={back} status={!closed && <span className="bl-row"><ListingTags state={state} accepting={String(r.accepting)} /></span>} about={<span>{[needs.map((n) => n.name).join(', '), r._labels?.organization_id && <Link key="o" to={`/o/organization/${String(r.organization_id)}`}>{r._labels.organization_id}</Link>, q.data.miles !== null && `${milesWords(q.data.miles)} from ${q.data.near.zip}`].filter(Boolean).reduce<ReactNode[]>((all, x) => (all.length ? [...all, ' · ', x] : [x]), []).map((x, i) => <Fragment key={i}>{x}</Fragment>)}</span>}
         actions={<>{!closed && <Favorite id={r.id} on={q.data.favorite} />}<MoreActions items={items} />{!closed && can('resource_share.create') && <Button onClick={() => setAsk('share')}>Share</Button>}{!closed && can('referral_out.create') && <Button type="primary" onClick={() => setAsk('refer')}>New referral</Button>}</>} />
       <Notice of={[closed && { tone: 'warn', title: 'This program is closed' }, ...pending.map((s) => ({ tone: 'warn' as const, title: `${kindWords(s.kind)}, reported by ${s.suggested_name ?? 'staff'} on ${formatDate(s.created_at)}`, why: s.note ?? undefined, action: manage && <Button size="small" onClick={() => setAsk({ review: s })}>Review</Button> })),
         state === 'verify' && manage && { tone: 'warn', title: has('verified_on') ? `Last verified on ${formatDate(r.verified_on)}` : 'Nobody has verified this listing yet', action: <Button size="small" onClick={() => setAsk('verify')}>Verify</Button> }]} />

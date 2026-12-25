@@ -24,16 +24,16 @@ import { codeProblem } from '../clinical/icd10.js';
 import { dropFlag, flagOutside, openFlagFor } from '../casework/auth-use.js';
 import { answerCovers } from '../eligibility/order.js';
 import { doubtOn } from '../eligibility/reviews.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { dayIn, stillToCome } from '../../lib/agency-date.js';
 import { count, usDays, usMonth } from '../../lib/words.js';
-import { query } from '../../db/client.js';
+import { query, rehearse } from '../../db/client.js';
 import { tagsSql } from '../../platform/sensitive.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { keepOrigin } from './restricted.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest, logFailure, needs } from '../../lib/errors.js';
+import { badRequest, HttpError, logFailure, needs } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { agencyPicklists, validNpi } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -742,6 +742,7 @@ export function agreedBy(episode: Row, date: string): boolean {
 export async function captureFromNote(ctx: Ctx, noteId: string): Promise<CaptureResult> {
   const note = await get(ctx, 'note', noteId);
   if (!openFor(ctx.agency, 'billing', String(note.service_date))) return { created: false, reason: 'Billing is not part of the agency’s package.' };
+  if (stillToCome(ctx.agency.timezone, isoDate(note.service_date)!, (note.end_time ?? note.start_time) as string | null)) return { created: false, reason: 'The visit has not taken place yet.' };
   if (!note.billable) return { created: false, reason: 'The note is marked not billable.' };
   if (!['signed', 'amended'].includes(String(note.status))) return { created: false, reason: 'The note is not signed.' };
   // A contact that did not take place is not a service. An attempt that reached no one is billable only as outreach (see below).
@@ -1009,7 +1010,8 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   const staff = await staffFacts(ctx, staffId);
   const overrides: Row[] = [];
   if (typeof input.charge === 'number') overrides.push({ code: 'manual_price', by: ctx.user.id, at: now().toISOString(), reason: 'Charge entered manually' });
-  if (typeof input.units === 'number' && (input.minutes === null || input.minutes === undefined)) overrides.push({ code: 'manual_units', by: ctx.user.id, at: now().toISOString(), reason: 'Units entered manually' });
+  // Units that somebody typed stay theirs. Where the contract's rule gives another number from the minutes, billing is asked; they are never changed afterwards.
+  if (typeof input.units === 'number') overrides.push({ code: 'manual_units', by: ctx.user.id, at: now().toISOString(), reason: 'Units entered manually' });
   if (auth) overrides.push({ code: 'manual_authorization', by: ctx.user.id, at: now().toISOString(), reason: 'Authorization chosen manually' });
   const line = await create(ctx, 'service_line', {
     member_id: input.member_id, episode_id: input.episode_id ?? null, payer_id: input.payer_id ?? (coverage?.payer_id as string) ?? null, coverage_id: coverage?.id ?? null, program_id: input.program_id ?? null,
@@ -1024,18 +1026,17 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
   return input.no_claim ? setNonBillable(ctx, line.id, 'Kept for the record, no claim') : checked;
 }
 
-/** What a charge would come to, and which charges it repeats, before it is saved. Nothing is written. */
-export async function previewCharge(ctx: Ctx, i: { member_id: string; service_date: string; service_code: string; modifiers: string[]; units?: number | null; minutes?: number | null; payer_id?: string | null; program_id?: string | null; rendering_user_id?: string | null }) {
-  const code = i.service_code.toUpperCase(); const modifiers = i.modifiers.map((m) => m.toUpperCase()); const codes = await loadCodes(ctx); const known = /^\d{4}$/.test(code) ? 'known' as const : codeStatus(codes, code, modifiers);
+/** What a charge would come to, and which charges it repeats, before it is saved. The units and amount are those saving it would give:
+ *  the charge is made exactly as it will be, and taken back (`rehearse`). A second way of working them out would show one number and save another. */
+export async function previewCharge(ctx: Ctx, given: Omit<ManualCharge, 'service_code' | 'revenue_code' | 'units'> & { service_code: string; units?: number | null }) {
+  const code = given.service_code.toUpperCase(); const modifiers = (given.modifiers ?? []).map((m) => m.toUpperCase()); const codes = await loadCodes(ctx); const revenue = /^\d{4}$/.test(code); const known = revenue ? 'known' as const : codeStatus(codes, code, modifiers);
   const row = codes.find((c) => c.active && c.code === code && sameModifiers(c.modifiers, modifiers)) ?? codes.find((c) => c.active && c.code === code) ?? null;
-  const coverage = await resolveCoverage(ctx, i.member_id, i.service_date, i.payer_id ?? null, { programType: (await find(ctx, 'program', i.program_id))?.type }); const payerId = i.payer_id ?? (coverage?.payer_id as string) ?? null; const contract = payerId ? await resolveContract(ctx, payerId, i.program_id ?? null, i.service_date) : null;
-  const staff = await staffFacts(ctx, i.rendering_user_id ?? ctx.user.id, i.service_date);
-  const rate = contract ? selectRate(await contractRates(ctx, contract.id), { date: i.service_date, code, modifiers, classification: staff?.classification ?? null, telehealth: false, outreach: false }).rate : null;
-  const { rule } = unitRuleFor(contract, rate, row); const counted = rule && i.minutes ? computeUnits(rule, i.minutes) : null; const units = i.units ?? (counted && !counted.needsMinutes ? counted.units : 1);
-  const mods = (r: Row) => modifiersOf(r).sort().join(' '); const same = (await rows(ctx, 'service_line', "t.member_id = $2 and t.service_date = $3 and coalesce(t.service_code, t.revenue_code) = $4 and t.status <> 'non_billable'", [i.member_id, i.service_date, code])).filter((r) => mods(r) === [...modifiers].sort().join(' '));
-  const billed = rate ? await chargeRateFor(ctx, { service_code: code, modifier_1: modifiers[0], modifier_2: modifiers[1], modifier_3: modifiers[2], modifier_4: modifiers[3] }, rate as unknown as Row, i.service_date) : null;
-  const price = rate && billed ? priceLine({ rate: rate.amount, chargeRate: billed.chargeRate, basis: rate.payment_basis as PaymentBasis, units, caseRateAlreadyCounted: false }) : null;
-  return { code: known, name: row?.name ?? null, units, charge: price?.charge ?? null, duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })), scope: await scopeWarning(ctx, i.rendering_user_id ?? ctx.user.id, code, i.service_date) };
+  const mods = (r: Row) => modifiersOf(r).sort().join(' '); const same = (await rows(ctx, 'service_line', "t.member_id = $2 and t.service_date = $3 and coalesce(t.service_code, t.revenue_code) = $4 and t.status <> 'non_billable'", [given.member_id, given.service_date, code])).filter((r) => mods(r) === [...modifiers].sort().join(' '));
+  // What saving would refuse, it refuses then, at the field; here it only means there is no amount to show.
+  const saved = known === 'known' ? await rehearse(() => createCharge(ctx, { ...given, modifiers, service_code: revenue ? null : code, revenue_code: revenue ? code : null, units: given.units ?? undefined })).catch((e: unknown) => { if (e instanceof HttpError) return null; throw e; }) : null;
+  const differs = (((saved?.check_results as Row | null)?.findings ?? []) as Row[]).find((f) => f.code === 'units_changed')?.message as string | undefined;
+  return { code: known, name: row?.name ?? null, units: saved ? n(saved.units) : given.units ?? null, charge: saved?.charge === null || saved?.charge === undefined ? null : n(saved.charge), priced: Boolean(saved), differs: differs ?? null,
+    duplicates: same.map((r) => ({ id: String(r.id), number: String(r.number) })), scope: await scopeWarning(ctx, given.rendering_user_id ?? ctx.user.id, code, given.service_date) };
 }
 
 /** Typed units on a draft claim are held the same way: the full check does not run there, so the finding is kept up to date by itself. */

@@ -14,7 +14,7 @@ import { dueDaysOf, type DueDays } from './defaults.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { closedLink } from './access.js';
@@ -113,7 +113,7 @@ export async function addSection(ctx: Ctx, name: string): Promise<Section> {
 export async function changeSection(ctx: Ctx, id: string, input: { name?: string; position?: number }): Promise<Section> {
   const [row] = await query<Section>(`select id, name, builtin, position from task_section where id = $1 and agency_id = $2 and user_id = $3`, [id, ctx.agency.id, ctx.user.id]);
   if (!row) throw notFound('Section');
-  const name = input.name !== undefined ? input.name.trim().slice(0, 80) : row.name;
+  const name = input.name !== undefined ? fits(input.name.trim(), 80, 'name') : row.name;
   if (!name) throw badRequest('Give the section a name.');
   const [saved] = await query<Section>(`update task_section set name = $2, position = $3 where id = $1 returning id, name, builtin, position`, [id, name, input.position ?? row.position]);
   return saved!;

@@ -19,7 +19,7 @@ const GIVEN = ['quantity', 'unit', 'cost', 'evidence', 'document_id', 'note_id',
 
 export function Deliveries({ d }: { d: CaseWorkView }) {
   const { can, option, personName } = useMeta(); const [open, setOpen] = useState<RecordRow | 'new' | null>(null); const phone = useSize() === 'phone'; const rows = d.deliveries; if (!rows) return null;
-  const amount = (r: RecordRow) => (r.quantity ? `${Number(r.quantity)} ${(option('delivery_unit', r.unit)?.label ?? '').toLowerCase()}` : ''); const add = can('service_delivery.create') && Boolean(d.episode.service_key) && !['closed'].includes(d.episode.stage) && <Button size="small" onClick={() => setOpen('new')}>Record delivery</Button>;
+  const amount = (r: RecordRow) => (r.quantity ? `${Number(r.quantity)} ${(option('delivery_unit', r.unit)?.label ?? '').toLowerCase()}` : ''); const add = can('service_delivery.create') && Boolean(d.episode.service_key) && !['closed'].includes(d.episode.stage) && <Button data-saves size="small" onClick={() => setOpen('new')}>Record delivery</Button>;
   return (
     <Section title="Services delivered" count={rows.length} extra={rows.length > 0 && add}>
       <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={rows.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} opens={{ run: setOpen }} cards={['amount', 'outcome']}
