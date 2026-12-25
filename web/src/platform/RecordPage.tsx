@@ -32,6 +32,7 @@ import { StagePath } from './StagePath';
 import { isFilled, RecordDetails } from './RecordDetails';
 import { RecordForm } from './RecordForm';
 import { OrRestricted } from '../modules/security/RestrictedRecords';
+import { TabParts } from './TabParts';
 
 
 export const listPath = (def: ObjectDef) => def.route ?? `/o/${def.key}`;
@@ -219,7 +220,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
         </>
       )}>
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
-        <GroupedTabs object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <Panel title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Panel> : undefined} />
+        <GroupedTabs record={record} object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <Panel title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Panel> : undefined} />
       </Columns>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
       <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
@@ -261,7 +262,7 @@ function Parts({ items, at, onChange, closed }: { items: TabItem[]; at: string |
 const pane = (children: ReactNode) => <div className="pg-panel rc-pane"><div className="pg-panel-body">{children}</div></div>;
 
 /** One row of tabs. A record type with a layout has a few groups; a group with several parts shows them under each other (Parts). Old links that name a single part (?tab=chart-notes) open the group that holds it. */
-function GroupedTabs({ object, tabKey, subKey, onChange, items, after }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[]; /** What happened, under a page that leads its tab: there it is part of the story, not a column beside it. */ after?: ReactNode }) {
+function GroupedTabs({ record, object, tabKey, subKey, onChange, items, after }: { record: RecordRow; object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[]; /** What happened, under a page that leads its tab: there it is part of the story, not a column beside it. */ after?: ReactNode }) {
   const groups = layoutFor(object);
   if (!groups) return <Tabs className="rc-tabs" activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items.map((i) => ({ ...i, children: pane(i.children) }))} destroyOnHidden />;
   const byKey = new Map(items.map((i) => [i.key, i]));
@@ -276,7 +277,7 @@ function GroupedTabs({ object, tabKey, subKey, onChange, items, after }: { objec
       items={filled.map((g) => ({
         // A group that is one tab keeps that tab's own label, with its count.
         key: g.key, label: g.items.length === 1 && g.items[0]!.key === g.key ? g.items[0]!.label : g.label,
-        children: g.items.length === 1 ? pane(g.items[0]!.children) : g.lead ? <>{g.items[0]!.children}{after}<Parts key={g.key} closed at={g.key === group.key && g.items.slice(1).some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items.slice(1)} /></> : <Parts key={g.key} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items} />,
+        children: g.items.length === 1 ? pane(g.items[0]!.children) : g.lead ? <>{g.items[0]!.children}{after}<Parts key={g.key} closed at={g.key === group.key && g.items.slice(1).some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items.slice(1)} /></> : g.open ? <TabParts key={g.key} object={object} record={record} group={g} items={g.items} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} lead={g.key === filled[0]!.key} /> : <Parts key={g.key} at={g.key === group.key && g.items.some((i) => i.key === sub) ? sub : null} onChange={(key) => onChange(g.key === filled[0]!.key ? null : g.key, key)} items={g.items} />,
       }))}
     />
   );

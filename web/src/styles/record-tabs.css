@@ -1,0 +1,17 @@
+/* One tab of a record with several parts: the parts under each other, a hairline between (platform/TabParts.tsx). */
+.rt-parts { display: grid; grid-template-columns: minmax(0, 1fr); padding-top: var(--ss-8); }
+.rt-parts > * { padding-block: var(--ss-12); }
+.rt-parts > * + * { border-top: 1px solid var(--ss-line); }
+.rt-parts > div > .pg-panel { border: 0; margin: 0; padding-block: 0; }
+.rt-full > h2, .rt-one > h2 { margin: 0 0 var(--ss-12); font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
+.rt-do { display: inline-flex; gap: var(--ss-8); }
+.rt-all { display: inline-block; padding: var(--ss-8) 0 0; }
+.rt-back { margin: 0; padding: var(--ss-4) 0 var(--ss-12); }
+.rt-back a { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: 32px; }
+.rt-links { list-style: none; margin: 0; padding: 0; }
+.rt-parts > ul.rt-links { padding-block: var(--ss-4); }
+.rt-links li + li { border-top: 1px solid var(--ss-line); }
+.rt-links a { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 48px; color: var(--ss-ink); font-weight: 500; }
+.rt-links a:hover { color: var(--ant-color-link); }
+.rt-links .ss-icon { color: var(--ant-color-text-tertiary); }
+.rt-goal { font-weight: 500; }

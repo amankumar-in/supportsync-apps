@@ -17,7 +17,7 @@ import { PacketDialog } from './AuthorizationPacket';
 import { RenewalSteps, type Renewal } from './AuthorizationRenewal';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { Icon } from '../../ui/Icon';
-import { Facts, Fold, Notice, Nothing, Section, Status, type Tone } from '../../ui/Page';
+import { Facts, Fold, Notice, Nothing, Section, Status, type Tone, Folds } from '../../ui/Page';
 import '../../styles/members.css';
 
 interface Item { key: string; label: string; done: boolean; optional?: boolean; detail?: string; fix?: { label: string; path: string }; state?: 'ready' | 'missing' | 'out_of_date' | 'to_confirm'; tickable?: boolean }
@@ -125,7 +125,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
               ? <RenewalSteps memberId={memberId} episodeId={d.episode.id} renewal={d.renewal} canEdit={d.canEdit} checklistReady={d.checklist.ready} onChanged={refresh} />
               : d.canEdit && <div className="cs-auth-actions"><Button loading={busy} onClick={() => void startRenewal()}>Start renewal</Button></div>)}
             {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="cs-auth-actions"><Button disabled={reviewBlocks} onClick={() => open('send')}>Record submission</Button>{reviewBlocks && <Typography.Text type="secondary">A supervisor approves the packet first.</Typography.Text>}{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Plan portal</a>}</div>}
-            {d.rules && <Typography.Text type="secondary" className="cs-auth-detail">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''} {d.rules.expected} {d.rules.public_guide}</Typography.Text>}
+            {d.rules && <Folds><Fold title="Plan’s timing" summary={d.rules.routine}><Typography.Text type="secondary" className="cs-auth-detail">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''} {d.rules.expected} {d.rules.public_guide}</Typography.Text></Fold></Folds>}
           </>
         )}
 
