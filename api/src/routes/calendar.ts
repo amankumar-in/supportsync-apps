@@ -364,7 +364,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     normalizeEvent(next, existing, ctx.agency.timezone);
     const row = { ...(existing ?? {}), ...next } as EventRow;
     row.start_at = new Date(row.start_at); row.end_at = new Date(row.end_at);
-    const base = { ...partiesOf(row), kind: row.kind ?? 'appointment', show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, id: existing?.id ?? null, seriesId: existing?.rrule ? existing.id : existing?.series_id ?? null };
+    const base = { ...partiesOf(row), kind: row.kind ?? 'appointment', show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, travel_minutes_before: Number(row.travel_minutes_before ?? 0), travel_minutes_after: Number(row.travel_minutes_after ?? 0), id: existing?.id ?? null, seriesId: existing?.rrule ? existing.id : existing?.series_id ?? null };
     let candidates: Candidate[] = [{ ...base, start: row.start_at, end: row.end_at }];
     if (row.rrule && !body.occurrence) {
       const tz = row.time_zone || ctx.agency.timezone;
