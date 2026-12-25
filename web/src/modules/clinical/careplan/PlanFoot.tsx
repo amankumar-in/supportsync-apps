@@ -17,12 +17,11 @@ type Run = (work: () => Promise<unknown>, done?: string) => Promise<boolean>;
 const inWords = (list: string[]) => (list.length < 2 ? list.join('') : `${list.slice(0, -1).join(', ')} and ${list.at(-1)}`);
 const small = (s: string) => (/^[A-Z][a-z]/.test(s) ? s[0]!.toLowerCase() + s.slice(1) : s);
 
+/** The facts of the plan on a screen. The page's head names the plan, the member, the birth date and the allergies, so they are not said again here; the agency's letterhead belongs to the printed plan. */
 export function PlanHead({ view }: { view: PlanView }) {
-  const h = view.head; const label = usePickLabel(); const spoken = h.language ? `${label('language', h.language)}${h.interpreter ? ', with interpreter' : ''}` : null; const facts: Array<[string, string | null]> = [['Date of birth', h.born ? formatDate(h.born) : null], ['Medi-Cal ID (CIN)', h.cin], ['Health plan', h.payer], ['Allergies', h.allergies], ['Language', spoken], ['Lead care manager', h.lead]];
+  const h = view.head; const label = usePickLabel(); const spoken = h.language ? `${label('language', h.language)}${h.interpreter ? ', with interpreter' : ''}` : null; const facts: Array<[string, string | null]> = [['Medi-Cal ID (CIN)', h.cin], ['Health plan', h.payer], ['Language', spoken], ['Lead care manager', h.lead]];
   return (
     <header className="pl-letter">
-      <p className="pl-letterhead"><b>{h.agency}</b><span>{h.program}</span></p>
-      <p className="pl-title">Care plan{h.member ? ` for ${h.member}` : ''}</p>
       <dl>{facts.filter(([, v]) => v).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}<div><dt>Plan start</dt><dd>{view.plan.start_date ? formatDate(view.plan.start_date) : 'Not set'}</dd></div></dl>
     </header>
   );
