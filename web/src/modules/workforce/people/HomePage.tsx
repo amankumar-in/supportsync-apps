@@ -3,36 +3,50 @@
 import { Skeleton, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate } from '../../../lib/format';
+import { useMeta } from '../../../lib/meta';
+import { hm } from '../../time/types';
 import { StaffPageFrame, useWorkforce } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Notice } from '../../../ui/Page';
 
 interface Home {
-  today: string; canManage: boolean; staff: { active: number; /** Added, but has not joined yet. */ invited: number; onboarding: number; leaving: number; no_supervisor: number };
+  today: string; canManage: boolean; mine: { worked_minutes: number | null; training: number; training_overdue: number; certificates: number; time_off: number }; staff: { active: number; /** Added, but has not joined yet. */ invited: number; onboarding: number; leaving: number; no_supervisor: number };
   credentials: { total: number; expired: number; due_30: number; due_60: number; due_90: number; missing_evidence: number; incomplete: number; pending_verification: number; current: number } | null;
   screeningDue: number | null; openMatches: number | null; training: Record<string, number>; timeOff: { toDecide: number; upcoming: Array<{ id: string; user_id: string; name?: string; person?: string; type: string; start_date: string; end_date: string }> }; notConfirmed: string[];
 }
 
-function Figure({ value, label, to, alert }: { value: number | null | undefined; label: string; to: string; alert?: boolean }) {
-  if (value == null) return null;
+// A count of zero is left out: the page shows what there is to do.
+function Figure({ value, label, to, alert, keep }: { value: number | null | undefined; label: string; to: string; alert?: boolean; keep?: boolean }) {
+  if (value == null || (value === 0 && !keep)) return null;
   return <div className={`wf-figure${alert && value > 0 ? ' wf-figure-alert' : ''}`}><Link to={to}><span className="wf-figure-value">{value}</span></Link><span className="wf-figure-label">{label}</span></div>;
 }
 
 export function StaffHomePage() {
   const home = useWorkforce<Home>('home');
+  const meta = useMeta();
   const h = home.data;
   return (
     <StaffPageFrame title="Staff overview">
       {home.error ? <Notice of={[{ tone: 'bad', title: 'Could not load the overview', why: (home.error as Error).message }]} /> : !h ? <Skeleton active paragraph={{ rows: 6 }} /> : (
         <div className="wf-stack">
-          <section aria-label="Staff" className="wf-figures">
-            <Figure value={h.staff.active} label="Active staff" to="/workforce/staff" />
-            {h.staff.invited > 0 && <Figure value={h.staff.invited} label="Invited" to="/workforce/staff?status=invited" />}
+          <section aria-label="Mine">
+            <Typography.Title level={5}>Mine</Typography.Title>
+            <div className="wf-figures">
+              {h.mine.worked_minutes != null && <div className="wf-figure"><Link to="/workforce/time"><span className="wf-figure-value">{hm(h.mine.worked_minutes)}</span></Link><span className="wf-figure-label">Worked this pay period</span></div>}
+              <Figure value={h.mine.training_overdue} label="My training overdue" to="/workforce/training" alert />
+              <Figure value={h.mine.training - h.mine.training_overdue} label="My training to do" to="/workforce/training" />
+              <Figure value={h.mine.certificates} label="My credentials to fix" to={`/workforce/staff/${meta.user.id}`} alert />
+              <Figure value={h.mine.time_off} label="My time off ahead" to="/workforce/time-off" keep />
+            </div>
+          </section>
+          {h.canManage && <section aria-label="Staff" className="wf-figures">
+            <Figure value={h.staff.active} label="Active staff" to="/workforce/staff" keep />
+            <Figure value={h.staff.invited} label="Invited" to="/workforce/staff?status=invited" />
             <Figure value={h.staff.onboarding} label="Onboarding" to="/workforce/onboarding" />
             <Figure value={h.staff.leaving} label="Offboarding" to="/workforce/onboarding" />
             <Figure value={h.staff.no_supervisor} label="No supervisor" to="/workforce/staff" alert />
-          </section>
-          {h.credentials && (
+          </section>}
+          {h.canManage && h.credentials && (
             <section aria-label="Credentials" className="wf-figures">
               <Figure value={h.credentials.expired} label="Expired credentials" to="/workforce/credentials?state=expired" alert />
               <Figure value={h.credentials.due_30} label="Expire within 30 days" to="/workforce/credentials?state=due_30" alert />
@@ -45,9 +59,9 @@ export function StaffHomePage() {
             </section>
           )}
           <section aria-label="Training and time off" className="wf-figures">
-            <Figure value={h.training.overdue ?? 0} label="Training overdue" to="/workforce/training" alert />
-            <Figure value={h.training.due ?? 0} label="Training due" to="/workforce/training" />
-            <Figure value={h.training.pending_verification ?? 0} label="Certificates to verify" to="/workforce/training" />
+            {h.canManage && <Figure value={h.training.overdue ?? 0} label="Training overdue" to="/workforce/training" alert />}
+            {h.canManage && <Figure value={h.training.due ?? 0} label="Training due" to="/workforce/training" />}
+            <Figure value={h.training.pending_verification ?? 0} label="Certificates to verify" to="/workforce/training?tab=verify" />
             <Figure value={h.timeOff.toDecide} label="Pending time off requests" to="/workforce/time-off" alert />
           </section>
           {h.canManage && h.notConfirmed.length > 0 && <Notice of={[{ tone: 'warn', title: 'Settings not confirmed', why: <>{h.notConfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></> }]} />}

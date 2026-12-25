@@ -44,7 +44,7 @@ import { BrandLogo, BrandMark } from './Brand';
 import { SetupWatch } from './SetupWatch';
 import { useAskAdmin, useTurnedOff } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
-import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, permissionOfPage, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
+import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, locate, permissionOfPage, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
@@ -118,12 +118,13 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const linkedRecord = useRecord(linked ? linked.key.replace(/_id$/, '') : 'member', linked?.id).data;
   // A page behind a switch the agency has not turned on is left out of the menu (member billing is off by default).
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
-  const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta), meta.off), [meta, can, memberBilling]);
+  const allAreas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta), meta.off), [meta, can, memberBilling]);
+  const areas = useMemo(() => followWork(allAreas, can), [allAreas, can]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]);
   const admin = isAdmin(can);
   // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
-  const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(areas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [areas, adminGroups, admin, meta]);
+  const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(allAreas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [allAreas, adminGroups, admin, meta]);
   const askAdmin = useAskAdmin(); const turnedOff = useTurnedOff(permissionOfPage(location.pathname));
   useSnippets(can('note.view') || can('conversation.view'));
   const marked = useMarked();

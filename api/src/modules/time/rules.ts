@@ -130,3 +130,13 @@ export const rateOn = (rates: MileageRate[], day: string): number | null => [...
 /** Money and hours are written with two decimals; minutes are kept whole and nothing is rounded in anyone's favor. */
 export const hoursText = (minutes: number): string => (minutes / 60).toFixed(2);
 export const clockText = (minutes: number): string => `${Math.floor(minutes / 60)}:${String(Math.round(minutes % 60)).padStart(2, '0')}`;
+
+/** A visit is without hours when more than a quarter of an hour of it lies outside everything that was worked: clocking in a few minutes late is not a missing shift. */
+export function outsideHours(visit: { start: number; end: number }, worked: Array<{ start: number; end: number }>): boolean {
+  let at = visit.start; let outside = 0;
+  for (const w of [...worked].sort((a, b) => a.start - b.start)) {
+    if (w.end <= at || w.start >= visit.end) continue;
+    outside += Math.max(0, w.start - at); at = w.end;
+  }
+  return outside + Math.max(0, visit.end - at) > 15 * 60_000;
+}

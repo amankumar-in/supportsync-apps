@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Radio, Select, Tabs, Typography } from 'antd';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useSearchParams, Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -30,7 +30,7 @@ export function SettingsPage() {
     <Page>
       <Head title="Time card settings" />
       <Loading query={q}>{(v) => (v.settings ? <Tabs activeKey={tab} onChange={(k) => setParams(k === 'general' ? {} : { tab: k }, { replace: true })} items={[
-        { key: 'general', label: 'General', children: <General key={JSON.stringify(v.settings)} s={v.settings} /> }, { key: 'rules', label: 'Overtime and meal periods', children: <Rules key={JSON.stringify(v.settings)} s={v.settings} /> }, { key: 'staff', label: 'Staff', children: <People rows={v.people} /> },
+        { key: 'general', label: 'General', children: <General key={JSON.stringify(v.settings)} s={v.settings} nobody={!v.people.some((p) => p.clock)} /> }, { key: 'rules', label: 'Overtime and meal periods', children: <Rules key={JSON.stringify(v.settings)} s={v.settings} /> }, { key: 'staff', label: 'Staff', children: <People rows={v.people} /> },
         { key: 'payroll', label: 'Payroll codes', children: <Codes key={JSON.stringify(v.settings)} s={v.settings} kinds={v.kinds} /> }, { key: 'expenses', label: 'Mileage and expenses', children: <Mileage s={v.settings} /> },
       ]} /> : <Nothing title="Your role cannot change time card settings" />)}</Loading>
     </Page>
@@ -40,12 +40,12 @@ function useSave() {
   const { refresh } = useMeta(); const act = useActions(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   return { busy, problem, save: async (patch: object, done = 'Settings saved') => { setBusy(true); setProblem(null); try { await api('/api/time/settings', { method: 'PATCH', json: patch }); await refresh(); void act.message.success(done); return true; } catch (e) { setProblem(errorText(e)); return false; } finally { setBusy(false); } } };
 }
-function General({ s }: { s: Settings }) {
+function General({ s, nobody }: { s: Settings; /** No person’s clock is turned on. */ nobody: boolean }) {
   const [form] = Form.useForm(); const { modal } = App.useApp(); const { busy, problem, save } = useSave(); const period = Form.useWatch('period', form) as string | undefined; const counted = ['weekly', 'biweekly'].includes(period ?? s.period);
-  const send = (v: Partial<Settings>) => { const done = v.on === s.on ? 'Settings saved' : v.on ? 'Time clock is on' : 'Time clock is off'; const patch = { ...v, period_start: v.period_start ?? null, late_minutes: v.late_minutes ?? null }; if (s.on && !v.on) modal.confirm({ title: 'Turn off the time clock?', content: 'Its screens are hidden. Time cards stay on file.', okText: 'Turn off', onOk: () => save(patch, done) }); else void save(patch, done); };
+  const send = (v: Partial<Settings>) => { const done = v.on === s.on ? 'Settings saved' : v.on ? (nobody ? 'Saved. Choose who uses the time clock on the Staff tab.' : 'Time clock is on') : 'Time clock is off'; const patch = { ...v, period_start: v.period_start ?? null, late_minutes: v.late_minutes ?? null }; if (s.on && !v.on) modal.confirm({ title: 'Turn off the time clock?', content: 'Its screens are hidden. Time cards stay on file.', okText: 'Turn off', onOk: () => save(patch, done) }); else void save(patch, done); };
   return (
     <Form form={form} layout="vertical" className="cp-settings" initialValues={s} onFinish={(v) => send(v as Partial<Settings>)}>
-      <Notice of={[problem && { tone: 'bad', title: problem }]} />
+      <Notice of={[problem && { tone: 'bad', title: problem }, s.on && nobody && { tone: 'warn', title: 'On for nobody yet', why: <>Each person’s clock is turned on by itself. <Link to="?tab=staff">Choose people</Link></> }]} />
       <Form.Item name="on" valuePropName="checked"><Checkbox>Staff clock in and out</Checkbox></Form.Item>
       <div className="cp-two">
         <Form.Item name="period" required label="Pay period"><Select options={[{ value: 'weekly', label: 'Every week' }, { value: 'biweekly', label: 'Every 2 weeks' }, { value: 'semimonthly', label: '1st to 15th and 16th to month end' }, { value: 'monthly', label: 'Every month' }]} /></Form.Item>

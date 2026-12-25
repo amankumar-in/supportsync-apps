@@ -165,6 +165,8 @@ defineObject({
   key: 'booking_page', label: 'Booking page', plural: 'Booking pages', group: 'scheduling', icon: 'link', route: '/calendar/booking-pages',
   description: 'Public booking page',
   nameField: 'name',
+  // A published page books in the agency's name, for anybody: it is for who runs the calendar for others.
+  writePermission: 'scheduling.manage_others',
   fields: [
     text('name', 'Page title', { required: true, searchable: true }), text('slug', 'URL ending', { required: true, unique: true, maxLength: 60 }),
     area('description', 'Introduction'), json('staff_ids', 'Staff'), ref('program_id', 'Program', 'program'), json('appointment_type_ids', 'Appointment types'),

@@ -31,11 +31,11 @@ export async function staffWork(ctx: Ctx, userId: string) {
          from o_episode e join o_member m on m.id = e.member_id left join o_program pr on pr.id = e.program_id
         where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2) order by e.next_contact_due asc nulls last limit 200`, [agency, userId]) : [],
     has('task', 'task.view') ? query<Record<string, unknown>>(
-      `select t.id, t.subject, t.status, t.priority, t.due_date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_task t left join o_member m on m.id = t.member_id
-        where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') and ${taskSeen} order by t.due_date asc nulls last limit 50`, taskArgs) : [],
+      `select count(*) over()::int as total, t.id, t.subject, t.status, t.priority, t.due_date, t.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_task t left join o_member m on m.id = t.member_id
+        where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status not in ('done', 'cancelled') and ${taskSeen} order by t.due_date asc nulls last limit 500`, taskArgs) : [],
     has('calendar_event', 'calendar_event.view') ? query<Record<string, unknown>>(
-      `select e.id, e.title, e.start_at, e.end_at, e.status, e.location_type, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_calendar_event e left join o_member m on m.id = e.member_id
-        where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $2 and e.start_at >= $3 and coalesce(e.status, '') not in ('cancelled') order by e.start_at limit 100`, [agency, userId, at]) : [],
+      `select count(*) over()::int as total, e.id, e.title, e.start_at, e.end_at, e.status, e.location_type, e.member_id, concat_ws(', ', m.last_name, m.first_name) as member from o_calendar_event e left join o_member m on m.id = e.member_id
+        where e.agency_id = $1 and e.deleted_at is null and e.staff_id = $2 and e.start_at >= $3 and coalesce(e.status, '') not in ('cancelled') order by e.start_at limit 500`, [agency, userId, at]) : [],
     has('calendar_event', 'calendar_event.view') ? query<Record<string, unknown>>(
       `select v.id, v.status, v.modality, v.outcome, v.started_at, v.ended_at, e.title, e.start_at, v.member_id, concat_ws(', ', m.last_name, m.first_name) as member from video_visit v join o_calendar_event e on e.id = v.event_id left join o_member m on m.id = v.member_id
         where v.agency_id = $1 and e.staff_id = $2 order by coalesce(v.started_at, e.start_at) desc limit 10`, [agency, userId]) : [],
@@ -48,6 +48,8 @@ export async function staffWork(ctx: Ctx, userId: string) {
   return {
     caseload: { lead, backup, capacity: person.caseload_capacity == null ? null : Number(person.caseload_capacity), over: person.caseload_capacity != null && lead > Number(person.caseload_capacity) },
     cases: cases.map((c) => ({ ...c, enrolled_on: dayOf(c.enrolled_on), next_contact_due: dayOf(c.next_contact_due) })),
+    // The lists are cut at a length a page can hold; the numbers beside them are counted by the database.
+    openTasks: Number(tasks[0]?.total ?? 0), upcoming: Number(appointments[0]?.total ?? 0),
     tasks: tasks.map((t) => ({ ...t, due_date: dayOf(t.due_date) })),
     appointments: appointments.map((a) => ({ ...a, start_at: iso(a.start_at), end_at: iso(a.end_at) })),
     visits: visits.map((v) => ({ ...v, started_at: iso(v.started_at), ended_at: iso(v.ended_at), start_at: iso(v.start_at) })),

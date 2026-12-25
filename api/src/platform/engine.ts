@@ -1530,7 +1530,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
   await getRecord(ctx, key, id); const object = await resolveObject(ctx.agency.id, key);
   const lines = await withWords(ctx.agency.id, await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
-    `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action <> 'view' order by at desc limit 500`,
+    `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action not in ('view', 'refused') order by at desc limit 500`,
     [ctx.agency.id, key, id],
   ));
   // The reason typed for a change of a restricted record is kept with its words (db/tags.ts, seal_audit). Whoever got here may open them.

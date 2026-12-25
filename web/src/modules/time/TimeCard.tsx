@@ -19,6 +19,8 @@ import { useSize } from '../../ui/size';
 import { addDay, at, hm, mealText, type CardView, type Day, type Entry, type Visits } from './types';
 
 const span = (e: { start_at?: string | null; end_at?: string | null }) => `${formatClock(e.start_at)} to ${e.end_at ? formatClock(e.end_at) : 'now'}`;
+/** “9:00 AM to 5:00 PM (8h)”: whoever approves sees how long, not only when. */
+export const spanWithLength = (from?: string | null, to?: string | null) => `${formatClock(from)} to ${formatClock(to)}${from && to ? ` (${hm((Date.parse(to) - Date.parse(from)) / 60_000)})` : ''}`;
 /** “2 visits, 9:00 AM to 11:30 AM”. */
 const visitsText = (v: Visits) => `${v.count} ${v.count === 1 ? 'visit' : 'visits'}, ${formatClock(v.start)} to ${formatClock(v.end)}`;
 const has = (d: Day) => d.entries.length > 0 || d.off.length > 0;
@@ -34,7 +36,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
   const withdraw = () => modal.confirm({ title: 'Withdraw this time card?', content: 'It goes back to open, and you can change it and submit it again.', okText: 'Withdraw', onOk: () => act.save(() => api('/api/time/card/withdraw', { json: body() }), 'Time card withdrawn') });
   const opened = card.days.find((d) => d.day === day); const t = card.totals;
   const change = can.edit || can.request; const phone = useSize() === 'phone'; const [all, setAll] = useState(false);
-  const missing = change ? card.days.filter((d) => view.visits[d.day] && !has(d) && !view.requests.some((q) => q.day === d.day && q.status === 'pending')) : [];
+  const missing = change ? card.days.filter((d) => view.visits[d.day] && !d.off.length && !view.requests.some((q) => q.day === d.day && q.status === 'pending')) : [];
   // On a phone the card opens at this week, with every other day that has something on it.
   const week = dayjs(view.today).startOf('week'); const quiet = (d: Day) => !has(d) && !view.visits[d.day] && !view.requests.some((q) => q.day === d.day); const near = (d: Day) => !quiet(d) || (dayjs(d.day) >= week && dayjs(d.day) < week.add(7, 'day'));
   const rows = phone && !all ? card.days.filter(near) : card.days;
@@ -59,7 +61,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
         </div>
       </div>
       <Notice of={[
-        ...missing.map((d) => ({ tone: 'warn' as const, title: `${dayjs(d.day).format('dddd, MMM D')}: ${view.visits[d.day]!.count === 1 ? '1 visit' : `${view.visits[d.day]!.count} visits`}, no hours`, why: `${formatClock(view.visits[d.day]!.start)} to ${formatClock(view.visits[d.day]!.end)}`, action: <Button size="small" onClick={() => setAdding(d)}>Add hours</Button> })),
+        ...missing.map((d) => ({ tone: 'warn' as const, title: `${dayjs(d.day).format('dddd, MMM D')}: ${view.visits[d.day]!.count === 1 ? '1 visit' : `${view.visits[d.day]!.count} visits`}, ${d.entries.length ? 'outside worked hours' : 'no hours'}`, why: `${formatClock(view.visits[d.day]!.start)} to ${formatClock(view.visits[d.day]!.end)}`, action: <Button size="small" onClick={() => setAdding(d)}>Add hours</Button> })),
         card.return_note && card.status === 'returned' && { tone: 'warn', title: 'Returned', why: card.return_note },
         card.reopened && !view.mine && { tone: 'warn', title: 'This card changed after it was in a payroll file', why: 'Approve it again and make a new file.' },
         view.mine && view.submit_problem && can.submit && card.days.some(has) && { tone: 'info', title: view.submit_problem },
@@ -130,7 +132,7 @@ function DayPanel({ view, day, onClose }: { view: CardView; day: Day; onClose: (
     <Drawer open size={960} onClose={onClose} title={dayjs(day.day).format('dddd, MMMM D, YYYY')} extra={change && day.day <= view.today ? <Button onClick={() => setEdit({ entry: null })}>Add hours</Button> : null}>
       <div className="tm-stack">
         <Notice of={[
-          ...requests.filter((r) => r.status === 'pending').map((r) => ({ tone: 'warn' as const, title: view.mine ? `Hours waiting for ${view.approver ?? 'an approver'}` : 'Hours waiting for approval', why: `${r.action === 'void' ? 'Remove hours' : `${r.action === 'add' ? 'Add' : 'Change to'} ${span(r)}`}. ${r.reason}`, action: view.mine ? <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${r.id}/withdraw`, { json: {} }), 'Request withdrawn')}>Withdraw</Button> : <span className="tm-actions"><DecideCorrection id={r.id} /></span> })),
+          ...requests.filter((r) => r.status === 'pending').map((r) => ({ tone: 'warn' as const, title: view.mine ? `Hours waiting for ${view.approver ?? 'an approver'}` : 'Hours waiting for approval', why: `${r.action === 'void' ? 'Remove hours' : `${r.action === 'add' ? 'Add' : 'Change to'} ${spanWithLength(r.start_at, r.end_at)}`}. ${r.reason}`, action: view.mine ? <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${r.id}/withdraw`, { json: {} }), 'Request withdrawn')}>Withdraw</Button> : <span className="tm-actions"><DecideCorrection id={r.id} /></span> })),
           day.meals.length > 0 && { tone: day.decision ? 'info' : 'warn', title: day.meals.map(mealText).join(', '), why: day.decision ? `${day.decision.premium ? 'Premium owed' : 'Premium not owed'}, decided by ${day.decision.by_name}${day.decision.note ? `. ${day.decision.note}` : ''}` : undefined, action: can.decide ? <Button size="small" onClick={() => setMeal(true)}>{day.decision ? 'Change' : 'Decide premium'}</Button> : undefined },
         ]} />
         <DataTable<Entry> rowKey="id" size="middle" pagination={false} dataSource={[...day.entries, ...voided]} opens={{ run: (e) => setEdit({ entry: e }), when: (e) => change && e.status === 'closed' }} cards={['Length', 'Source']} rowClassName={(e) => (e.status === 'void' ? 'tm-void' : '')} locale={{ emptyText: view.visits[day.day] ? `No hours. ${visitsText(view.visits[day.day]!)}` : 'No hours' }}
@@ -183,24 +185,31 @@ function MealDialog({ day, userId, onClose }: { day: Day; userId: string; onClos
 function EntryDialog({ view, day, entry, visits, onClose }: { view: CardView; day: Day; entry: Entry | null; /** The visits of the day, as a start to check. */ visits?: Visits; onClose: () => void }) {
   const { meta } = useMeta(); const tz = meta.agency.timezone; const act = useActions(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const direct = view.can.edit;
   const was = { start: entry ? toAgencyWall(entry.start_at, tz) : visits ? toAgencyWall(visits.start, tz) : undefined, end: entry?.end_at ? toAgencyWall(entry.end_at, tz) : visits ? toAgencyWall(visits.end, tz) : undefined };
-  const start = Form.useWatch('start', form) as Dayjs | undefined; const end = Form.useWatch('end', form) as Dayjs | undefined; const next = Boolean(start && end && end.format('HH:mm') <= start.format('HH:mm'));
+  const start = Form.useWatch('start', form) as Dayjs | undefined; const end = Form.useWatch('end', form) as Dayjs | undefined; const night = Form.useWatch('night', form) as boolean | undefined; const { modal } = App.useApp();
+  // An end before the start is a mistake until the person says the shift ran past midnight.
+  const before = Boolean(start && end && end.format('HH:mm') <= start.format('HH:mm')); const next = before && night === true;
+  const length = start && end && (!before || next) ? end.hour() * 60 + end.minute() - start.hour() * 60 - start.minute() + (next ? 1440 : 0) : null;
+  const ranPast = Boolean(entry?.end_at && toAgencyWall(entry.end_at, tz).format('YYYY-MM-DD') > toAgencyWall(entry.start_at, tz).format('YYYY-MM-DD'));
   const save = async (v: { start: Dayjs; end: Dayjs; reason: string }) => {
+    const long = length !== null && length > view.max_hours * 60;
+    if (long && !(await new Promise<boolean>((yes) => { modal.confirm({ title: `${hm(length)} in one shift?`, content: `That is longer than the longest shift of ${view.max_hours} hours. Check the start and the end.`, okText: 'The hours are right', cancelText: 'Change them', onOk: () => yes(true), onCancel: () => yes(false) }); }))) return;
     setBusy(true); setProblem(null);
     // A time left as it was keeps its seconds.
     const same = (a: Dayjs, b?: Dayjs) => b?.format('HH:mm') === a.format('HH:mm'); const from = entry && same(v.start, was.start) ? entry.start_at : at(day.day, v.start.format('HH:mm'), tz); const to = entry?.end_at && same(v.end, was.end) && same(v.start, was.start) ? entry.end_at : at(next ? addDay(day.day) : day.day, v.end.format('HH:mm'), tz);
     try {
-      const r = await api<{ applied: boolean }>('/api/time/entries', { json: { action: entry ? 'change' : 'add', entry_id: entry?.id, user_id: view.card.user_id, day: day.day, start_at: from, end_at: to, reason: v.reason } });
-      void act.message.success(r.applied ? 'Hours saved' : `Hours sent to ${view.approver ?? 'an approver'}`); onClose();
+      const r = await api<{ applied: boolean }>('/api/time/entries', { json: { action: entry ? 'change' : 'add', entry_id: entry?.id, user_id: view.card.user_id, day: day.day, start_at: from, end_at: to, reason: v.reason, ...(long ? { long_ok: true } : {}) } });
+      void act.message.success(r.applied ? `${hm(length ?? 0)} saved` : `${hm(length ?? 0)} sent to ${view.approver ?? 'an approver'}`); onClose();
     } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
   };
   return (
     <Modal open title={entry ? 'Change hours' : 'Add hours'} okText={direct ? 'Save' : 'Send for approval'} confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>
-      <Form form={form} layout="vertical" initialValues={{ start: was.start, end: was.end, reason: visits ? `Hours for ${visits.count === 1 ? 'a visit' : `${visits.count} visits`}, not clocked` : undefined }} onFinish={(v) => void save(v as never)}>
+      <Form form={form} layout="vertical" initialValues={{ start: was.start, end: was.end, night: ranPast, reason: visits ? `Hours for ${visits.count === 1 ? 'a visit' : `${visits.count} visits`}, not clocked` : undefined }} onFinish={(v) => void save(v as never)}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <div className="cp-two">
           <Form.Item name="start" label="Start time" rules={[{ required: true, message: 'Start time is required.' }]}><TimePicker use12Hours format="h:mm A" needConfirm={false} className="ss-full" /></Form.Item>
-          <Form.Item name="end" label="End time" extra={next ? `Ends ${formatDate(addDay(day.day))}` : undefined} rules={[{ required: true, message: 'End time is required.' }]}><TimePicker use12Hours format="h:mm A" needConfirm={false} className="ss-full" /></Form.Item>
+          <Form.Item name="end" label="End time" extra={length !== null ? `${hm(length)}${next ? `, ends ${formatDate(addDay(day.day))}` : ''}` : undefined} dependencies={['start', 'night']} rules={[{ required: true, message: 'End time is required.' }, ({ getFieldValue }) => ({ validator: (_, v: Dayjs | undefined) => { const from = getFieldValue('start') as Dayjs | undefined; return v && from && v.format('HH:mm') <= from.format('HH:mm') && !getFieldValue('night') ? Promise.reject(new Error('The end is before the start.')) : Promise.resolve(); } })]}><TimePicker use12Hours format="h:mm A" needConfirm={false} className="ss-full" /></Form.Item>
         </div>
+        {before && <Form.Item name="night" valuePropName="checked"><Checkbox>Ends the next day, {formatDate(addDay(day.day))}</Checkbox></Form.Item>}
         <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
       </Form>
     </Modal>

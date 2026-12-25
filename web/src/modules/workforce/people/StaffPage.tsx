@@ -40,6 +40,7 @@ interface Profile {
 interface Work {
   caseload: { lead: number; backup: number; capacity: number | null; over: boolean };
   cases: Array<{ id: string; number: string; stage: string; member_id: string; member: string; program: string | null; next_contact_due: string | null; lead: boolean }>;
+  openTasks: number; upcoming: number;
   tasks: Array<{ id: string; subject: string; status: string; priority: string | null; due_date: string | null; member_id: string | null; member: string | null }>;
   appointments: Array<{ id: string; title: string | null; start_at: string; end_at: string | null; status: string | null; member_id: string | null; member: string | null }>;
   visits: Array<{ id: string; title: string | null; status: string; outcome: string | null; started_at: string | null; start_at: string | null; member: string | null }>;
@@ -73,8 +74,8 @@ export function StaffPage() {
       <section className="wf-figures" aria-label="Workload">
         <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>
         <div className="wf-figure"><span className="wf-figure-value">{w.caseload.backup}</span><span className="wf-figure-label">Backup cases</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{w.tasks.length}</span><span className="wf-figure-label">Open tasks</span></div>
-        <div className="wf-figure"><span className="wf-figure-value">{w.appointments.length}</span><span className="wf-figure-label">Upcoming appointments</span></div>
+        <div className="wf-figure"><span className="wf-figure-value">{w.openTasks}</span><span className="wf-figure-label">Open tasks</span></div>
+        <div className="wf-figure"><span className="wf-figure-value">{w.upcoming}</span><span className="wf-figure-label">Upcoming appointments</span></div>
         <div className={`wf-figure${(w.noteCounts.draft ?? 0) > 0 ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{w.noteCounts.draft ?? 0}</span><span className="wf-figure-label">Unsigned notes</span></div>
       </section>
       <section aria-label="Caseload">
@@ -102,7 +103,7 @@ export function StaffPage() {
       </section>
       <section aria-label="Upcoming appointments">
         <Typography.Title level={5}>Upcoming appointments</Typography.Title>
-        <DataTable opens={{ to: (r) => `/o/calendar_event/${r.id}` }} size="small" rowKey="id" dataSource={w.appointments} pagination={false} locale={{ emptyText: 'No upcoming appointments' }} cards={[]} scroll={{ x: 'max-content' }}
+        <DataTable opens={{ to: (r) => `/o/calendar_event/${r.id}` }} size="small" rowKey="id" dataSource={w.appointments} pagination={w.appointments.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} locale={{ emptyText: 'No upcoming appointments' }} cards={[]} scroll={{ x: 'max-content' }}
           columns={[
             { title: 'Date and time', key: 't', render: (_, r) => <Link to={`/o/calendar_event/${r.id}`} className="ss-row-link">{formatDateTime(r.start_at)}</Link> },
             { title: 'Appointment', dataIndex: 'title' },
@@ -175,7 +176,7 @@ export function StaffPage() {
   const more = [...(trainee && can('supervision_assignment.edit') ? [{ key: 'end', label: 'Change placement end', onClick: () => setDialog('end') }] : []), ...(trainee && can('workforce.manage') && can('setup.users') && can('setup.roles') ? [{ key: 'hire', label: 'Hire', onClick: () => setDialog('hire') }] : []), ...(p.canManage && !p.self && !leaves && statusOf(person) !== 'former' ? [{ key: 'leave', label: 'Start offboarding', onClick: () => setDialog('leave') }] : [])];
   return (
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
-      actions={<>{more.length > 0 && <MoreActions items={more} />}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
+      actions={<>{more.length > 0 && <MoreActions items={more} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
       {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
         <div className="wf-alerts">
           {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}

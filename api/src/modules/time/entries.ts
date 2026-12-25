@@ -82,7 +82,7 @@ export async function comment(ctx: Ctx, entryId: string, text: string): Promise<
 }
 
 // ----- Changes -----
-export interface Change { action: 'add' | 'change' | 'void'; entry_id?: string | null; user_id: string; day: string; kind?: 'work' | 'meal'; start_at?: string | null; end_at?: string | null; reason: string }
+export interface Change { action: 'add' | 'change' | 'void'; entry_id?: string | null; user_id: string; day: string; kind?: 'work' | 'meal'; start_at?: string | null; end_at?: string | null; reason: string; /** The person confirmed a shift longer than the agency's longest. */ long_ok?: boolean }
 interface Values { user_id: string; entry: Entry | null; day: string; kind: 'work' | 'meal'; start_at: string; end_at: string }
 
 async function check(ctx: Ctx, v: Values): Promise<void> {
@@ -128,6 +128,7 @@ async function apply(ctx: Ctx, c: Change, source: 'staff' | 'manager'): Promise<
 /** Changes an entry, or asks an approver to. Returns which of the two happened. */
 export async function changeTime(ctx: Ctx, c: Change): Promise<{ applied: boolean }> {
   const s = await timeSettings(ctx.agency.id); if (!s.on) throw badRequest('The time clock is off for this agency.');
+  if (c.action !== 'void' && !c.long_ok && c.start_at && c.end_at && Date.parse(c.end_at) - Date.parse(c.start_at) > s.max_hours * 3_600_000) throw badRequest(`That is longer than the longest shift of ${s.max_hours} hours. Check the start and the end.`);
   if (await mayApprove(ctx, c.user_id)) { await apply(ctx, c, 'manager'); await notify(ctx, c.user_id, 'Your time card was changed', c.reason.trim(), `/workforce/time?period=${periodOf(s, c.day).start}`); return { applied: true }; }
   if (c.user_id !== ctx.user.id) throw forbidden('You can change your own time and that of staff you supervise.');
   if (s.staff_edit) { await apply(ctx, c, 'staff'); return { applied: true }; }

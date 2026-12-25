@@ -14,6 +14,7 @@ describe.skipIf(!url)('workforce: people', () => {
   let checks: typeof import('../../src/modules/workforce/checks.js');
   let work: typeof import('../../src/modules/workforce/work.js');
   let settingsOf: typeof import('../../src/modules/workforce/settings.js');
+  let person2: (name: string, role: string) => Promise<Ctx>;
   let admin: Ctx; let sam: Ctx; let cara: Ctx; let tia: Ctx;
   const error = async (run: () => Promise<unknown>) => { try { await run(); } catch (e) { return e as { statusCode?: number; message: string }; } throw new Error('expected an error'); };
   let today = '';
@@ -43,6 +44,7 @@ describe.skipIf(!url)('workforce: people', () => {
       const permissions = new Set(role!.permissions);
       return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[roleKey]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[roleKey]!, key: roleKey, name: roleKey, record_access: 'all' }, permissions, can: (p: string) => permissions.has(p), ip: 'test', userAgent: 'test' };
     };
+    person2 = person;
     admin = await person('Avery Admin', 'agency_admin'); sam = await person('Sam Supervisor', 'supervisor'); cara = await person('Cara Manager', 'care_manager'); tia = await person('Tia Trainee', 'trainee');
     today = settingsOf.todayIn('America/Los_Angeles');
   });
@@ -387,5 +389,51 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(mine.caseload).toMatchObject({ capacity: 2 });
     expect((await work.staffWork(sam, cara.user.id)).tasks.length).toBeGreaterThan(0);
     expect((await error(() => work.staffWork(tia, cara.user.id))).statusCode).toBe(403);
+  });
+
+  it('adds a person wholly or not at all, so a refused dialog can be saved again', async () => {
+    const { addStaffMember } = await import('../../src/modules/workforce/access.js');
+    const [role] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]);
+    const input = { name: 'ZZTEST Half Saved', email: `half-${Date.now()}@zztest-wf.test`, roleId: role!.id };
+    await error(() => addStaffMember(admin, { ...input, mobile_phone: '12' }));
+    expect(await db.query(`select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [admin.agency.id, input.email])).toEqual([]);
+    expect((await addStaffMember(admin, { ...input, mobile_phone: '8055550100' })).user_id).toBeTruthy();
+  });
+
+  it('saves a note for everybody or for nobody', async () => {
+    const { runAction } = await import('../../src/platform/actions.js');
+    const count = async () => (await db.query<{ n: number }>(`select count(*)::int as n from o_supervision_session where agency_id = $1`, [admin.agency.id]))[0]!.n;
+    const before = await count();
+    const session = { session_date: '2026-12-21', format: 'group', duration_minutes: 60, supervisor_id: admin.user.id };
+    await expect(runAction(admin, 'record_group_supervision', { supervisee_ids: [cara.user.id, 'nobody-here'], session })).rejects.toThrow();
+    expect(await count()).toBe(before);
+    await runAction(admin, 'record_group_supervision', { supervisee_ids: [cara.user.id], session });
+    expect(await count()).toBe(before + 1);
+  });
+
+  it('shows a supervision note to the two people in it, their supervisor and who manages staff, and to nobody else', async () => {
+    const note = await engine.createRecord(sam, 'supervision_session', { supervisor_id: sam.user.id, supervisee_id: cara.user.id, session_date: today, format: 'individual', duration_minutes: 60, notes: 'ZZTEST private words' });
+    for (const who of [admin, sam, cara]) expect((await engine.getRecord(who, 'supervision_session', note.id)).id).toBe(note.id);
+    const listed = async (who: Ctx) => (await engine.listRecords(who, 'supervision_session', { pageSize: 100 })).records.map((r) => r.id);
+    expect(await listed(cara)).toContain(note.id);
+    expect(await listed(tia)).not.toContain(note.id);
+    await error(() => engine.getRecord(tia, 'supervision_session', note.id));
+  });
+
+  it('keeps what is recorded about a colleague from the others', async () => {
+    const target = await engine.createRecord(admin, 'productivity_target', { user_id: cara.user.id, metric: 'notes_signed', period: 'week', target: 5, effective_from: today });
+    const check = await engine.createRecord(admin, 'exclusion_screening', { user_id: cara.user.id, list: 'oig_leie', checked_on: today, result: 'possible_match' }, { system: true });
+    for (const [object, id] of [['productivity_target', target.id], ['exclusion_screening', check.id]] as const) {
+      for (const who of [admin, cara, sam]) expect((await engine.getRecord(who, object, id)).id).toBe(id);
+      await error(() => engine.getRecord(tia, object, id));
+    }
+  });
+
+  it('shows the task of an incident or a referral without a member to who works on it, not to everybody who sees tasks', async () => {
+    const task = await engine.createRecord(admin, 'task', { subject: 'ZZTEST Triage privacy incident', assignee_id: admin.user.id, source: 'Compliance', source_key: 'privacy_incident:zz:triage' }, { system: true });
+    const director = await person2('Dee Director', 'executive_director');
+    expect((await engine.getRecord(admin, 'task', task.id)).id).toBe(task.id);
+    await error(() => engine.getRecord(director, 'task', task.id));
+    await error(() => engine.getRecord(tia, 'task', task.id));
   });
 });

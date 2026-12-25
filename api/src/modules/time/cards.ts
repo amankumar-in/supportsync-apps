@@ -13,7 +13,7 @@ import { agencySetup } from '../workflow/store.js';
 import { expandRows, INACTIVE_STATUSES, loadRows } from '../scheduling/events.js';
 import { dropFromCard, putFromCard, unsplit } from './staff-time.js';
 import { entriesOf, historyOf, segmentOf, type Entry } from './entries.js';
-import { daysOf, mealFindings, minutesByDay, overtimeWeek, periodOf, weekStart, type Hours, type MealFinding, type Range, type TimeSettings } from './rules.js';
+import { daysOf, mealFindings, minutesByDay, overtimeWeek, periodOf, weekStart, type Hours, type MealFinding, type Range, type TimeSettings, outsideHours } from './rules.js';
 import { zonedTime } from '../clinical/rules.js';
 import { approverFor, assertMaySee, mayApprove, setupOf, staffRows, teamOf, timeSettings, type PersonSetup, type StaffRow } from './settings.js';
 
@@ -76,11 +76,13 @@ async function one(ctx: Ctx, userId: string, day?: string | null): Promise<Card>
 export interface Visits { count: number; start: string; end: string }
 /** Days with visits but no hours: from the first visit to the end of the last, for the person to add as worked. It says nothing about days without visits. */
 async function visitsWithoutHours(ctx: Ctx, card: Card): Promise<Record<string, Visits>> {
-  const today = agencyToday(ctx); const empty = new Set(card.days.filter((d) => !d.entries.length && d.day <= today).map((d) => d.day)); if (!empty.size) return {};
+  const today = agencyToday(ctx);
+  // Worked time is looked at as a whole: a shift that began the day before, also before this period, covers a visit of this day.
+  const worked = (await entriesOf(ctx.agency.id, [card.user_id], addDays(card.period.start, -1), card.period.end)).map((e) => ({ start: Date.parse(e.start_at), end: e.end_at ? Date.parse(e.end_at) : now().getTime() }));
   const zone = ctx.agency.timezone; const from = zonedTime(card.period.start, '00:00', zone); const to = zonedTime(addDays(card.period.end, 1), '00:00', zone);
   const rows = await loadRows(ctx.agency.id, from, to, { staffIds: [card.user_id], tagged: true, where: `t.kind = 'appointment'` }); const { instances } = await expandRows(ctx.agency.id, rows, from, to, zone); const out: Record<string, Visits> = {};
   for (const i of instances) {
-    if (i.end > now() || i.row.all_day || [...INACTIVE_STATUSES, 'requested', 'no_show'].includes(i.row.status)) continue; const day = dayIn(zone, i.start.getTime()); if (!empty.has(day)) continue;
+    if (i.end > now() || i.row.all_day || [...INACTIVE_STATUSES, 'requested', 'no_show'].includes(i.row.status)) continue; const day = dayIn(zone, i.start.getTime()); if (day > today || !outsideHours({ start: i.start.getTime(), end: i.end.getTime() }, worked)) continue;
     const v = out[day]; const start = i.start.toISOString(); const end = i.end.toISOString(); out[day] = v ? { count: v.count + 1, start: start < v.start ? start : v.start, end: end > v.end ? end : v.end } : { count: 1, start, end };
   }
   return out;
@@ -98,7 +100,7 @@ export async function openCard(ctx: Ctx, userId: string, day?: string | null) {
   const approver = await mayApprove(ctx, userId); const mine = userId === ctx.user.id; const over = agencyToday(ctx) > period.end; const editable = card.status !== 'approved';
   const problem = submitProblem(card, agencyToday(ctx)); const visits = editable && (mine || approver) ? await visitsWithoutHours(ctx, card) : {};
   return {
-    card, visits, not_split: editable ? await unsplit(ctx, userId, card.days) : 0, voided, history, requests, clock: setup.clock, today: agencyToday(ctx), zone: ctx.agency.timezone, mine,
+    card, max_hours: s.max_hours, visits, not_split: editable ? await unsplit(ctx, userId, card.days) : 0, voided, history, requests, clock: setup.clock, today: agencyToday(ctx), zone: ctx.agency.timezone, mine,
     previous: periodOf(s, addDays(period.start, -1)), next: periodOf(s, addDays(period.end, 1)), approver: await approverName(ctx, userId),
     can: { edit: editable && (approver || (mine && s.staff_edit)), request: editable && mine && !approver && !s.staff_edit, comment: true, submit: mine && ['open', 'returned'].includes(card.status), withdraw: mine && card.status === 'submitted', approve: approver && (card.status === 'submitted' || (over && ['open', 'returned'].includes(card.status))), send_back: approver && card.status === 'submitted', reopen: approver && card.status === 'approved', decide: approver && editable },
     submit_problem: problem,

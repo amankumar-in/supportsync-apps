@@ -7,6 +7,9 @@ import { workforceSettings } from '../modules/workforce/settings.js';
 import { objectsOff } from './features.js';
 import { logFailure } from '../lib/errors.js';
 
+/** Pages whose whole content is closed to somebody who only reads (an outside auditor, a support access): they would open to a refusal, so they are not offered. */
+const CLOSED_TO_READERS = ['/exchange', '/billing/files', 'signature_request'];
+
 /** Pages of a feature that is off for this person, by their address: they leave the menu like the record types above. A side step: when it cannot be asked, the page stays. */
 const pagesOff = async (ctx: Ctx): Promise<string[]> => { if (!ctx.can('note.create')) return []; const { dictationOff } = await import('../modules/visits/scribe-more.js'); return (await dictationOff(ctx).catch((e: unknown) => { logFailure('Dictation switch could not be read')(e); return false; })) ? ['/dictations'] : []; };
 import { assertExport } from './record-rights.js';
@@ -159,7 +162,7 @@ export async function platformRoutes(app: FastifyInstance) {
       objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,
       /** Record types of features that the agency turned off: they leave the menu, their records stay. */
-      off: [...objectsOff(ctx.agency), ...(await pagesOff(ctx))], formats: formatsOf(ctx),
+      off: [...objectsOff(ctx.agency), ...(await pagesOff(ctx)), ...(ctx.auditor || ctx.support ? CLOSED_TO_READERS : [])], formats: formatsOf(ctx),
       people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
       teams,
       /** For naming everybody of a role in a note. */

@@ -92,13 +92,14 @@ function ExpenseForm({ view, expense, trip, onClose }: { view: ExpensesView; exp
   const rate = date ? [...view.rates].filter((r) => r.from <= date).sort((a, b) => b.from.localeCompare(a.from))[0]?.rate ?? null : null; const sources = view.sources.filter((s) => s.active || s.id === expense?.funding_source_id);
   const save = async (submit: boolean) => {
     const v = await form.validateFields().catch(() => null) as Record<string, unknown> | null; if (!v) return; setBusy(true); setProblem(null);
+    let draft = false;
     try {
       const json = { type: v.type, date: v.date, description: v.description, from_place: mileage ? v.from_place : null, to_place: mileage ? v.to_place : null, miles: mileage ? v.miles : null, amount: mileage ? null : v.amount, funding_source_id: v.funding_source_id, program_id: v.program_id ?? null, cost_code: v.cost_code ?? null, calendar_event_id: v.calendar_event_id ?? null };
-      const r = saved ? await api<Expense>(`/api/time/expenses/${saved}`, { method: 'PUT', json }) : await api<Expense>('/api/time/expenses', { json }); setSaved(r.id);
+      const r = saved ? await api<Expense>(`/api/time/expenses/${saved}`, { method: 'PUT', json }) : await api<Expense>('/api/time/expenses', { json }); setSaved(r.id); draft = true;
       if (file) { const body = new FormData(); body.append('file', file); await api(`/api/time/expenses/${r.id}/receipt`, { method: 'POST', body }); setFile(null); }
       if (submit) await api('/api/time/expenses/submit', { json: { ids: [r.id] } });
       void act.message.success(submit ? 'Submitted for approval' : 'Expense saved'); onClose();
-    } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
+    } catch (e) { setProblem(draft ? `Saved as a draft. ${errorText(e)}` : errorText(e)); } finally { setBusy(false); }
   };
   const leave = () => { if (form.isFieldsTouched() || file) modal.confirm({ title: 'Discard your changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   return (
