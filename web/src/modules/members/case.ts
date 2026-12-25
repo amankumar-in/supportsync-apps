@@ -1,10 +1,13 @@
 // What the server knows about a member's case, read once for the head, the Case tab and its parts.
 import { useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMemberHistory } from '../eligibility/data';
 import { coverageIsCurrent } from '../eligibility/shared';
 
 export interface Overview {
+  /** Every case of the member, newest first. */
+  cases: Array<{ id: string; number: string; program: string | null; stage: string }>;
   member: { id: string; name: string; status: string; care_manager_id: string | null };
   alerts?: Array<{ text: string; path: string; on?: string }>;
   episode: null | { id: string; number: string; stage: string; engagement_status: string | null; program_type?: string | null; ecm?: boolean; assessment_done?: string | null; care_plan_done?: string | null; care_manager_id: string | null; backup_care_manager_id: string | null; supervisor_id: string | null; enrolled_on: string | null; benefit_start_suggested?: string | null; billable_status?: 'yes' | 'no' | 'unknown' | null; clock_sources?: Partial<Record<'assessment_due' | 'care_plan_due' | 'next_contact_due', { label: string; text: string }>>; key_dates?: Array<{ label: string; on: string }>; documents?: Array<{ key: string; label: string; state: 'present' | 'declined' | 'expired' | 'missing'; on: string | null }>; outreach_period?: { days: number; ends: string; confirmed: boolean } | null; outreach_attempts: number; outreach_attempts_required: number | null; last_contact_on: string | null; next_contact_due: string | null; assessment_due: string | null; care_plan_due: string | null; populations: string[] };
@@ -19,7 +22,7 @@ export interface Overview {
   coverage: { active: boolean | null; run_at: string; payer: string | null } | null;
   contacts: Array<{ kind: 'attempt' | 'note'; id: string; date: string; method: string | null; outcome: string | null; by: string | null; number?: string }>;
   team: Array<{ id: string; name: string | null; user_id: string | null; role: string | null; organization: string | null; phone: string | null }>;
-  holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null }>;
+  holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null; /** The listed task that asks for the same thing. */ task_id?: string | null }>;
   today: string;
 }
 
@@ -30,4 +33,5 @@ export function useHolds(member: { id: string; status?: unknown }): Overview['ho
   return (d?.holds ?? []).filter((h) => !(banner && !d?.coverage && h.kind === 'Coverage'));
 }
 
-export const useCase = (memberId: string) => useQuery({ queryKey: ['case', memberId], queryFn: () => api<Overview>(`/api/members/${memberId}/case`) });
+/** The case that the address names (`?case=`), else the newest open one: the head, the Case tab and the holds all follow the same one. */
+export const useCase = (memberId: string) => { const chosen = useSearchParams()[0].get('case'); const one = chosen && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null; return useQuery({ queryKey: ['case', memberId, one], queryFn: () => api<Overview>(`/api/members/${memberId}/case${one ? `?episode=${one}` : ''}`) }); };

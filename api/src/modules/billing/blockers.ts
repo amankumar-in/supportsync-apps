@@ -71,6 +71,11 @@ async function askedElsewhere(ctx: Ctx, b: Pick<Blocker, 'kind' | 'member_id' | 
   if (b.kind === 'enrollment') return (await query<Asked>(`${open} join o_payer_enrollment e on t.source_key = 'payer_enrollment:' || e.id where ${live} and e.user_id = $2 and e.payer_id = $3 order by t.created_at limit 1`, [ctx.agency.id, b.user_id, b.payer_id]))[0] ?? null;
   return null;
 }
+/** The open task that asks for what puts this problem right: its own, or the work that already asked for the same thing. */
+export async function taskOf(ctx: Ctx, b: Blocker): Promise<string | null> {
+  const [own] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, taskKey(b.key)]);
+  return own?.id ?? (await askedElsewhere(ctx, b))?.id ?? null;
+}
 const WAITING = /: \d[\d,]* charges? on hold$/;
 const says = async (ctx: Ctx, task: Asked | { id: string; subject: string }, words: string, lines?: Line[]): Promise<void> => { const subject = words.slice(0, 250); if (task.subject !== subject) await updateRecord(ctx, 'task', task.id, { subject, ...(lines ? { description_rich: taskLines(lines) } : {}) }, { system: true, quiet: true, reason: 'The number of charges on hold changed' }); };
 /** The key of such a problem holds the case, or the member when the charge stands on no case. */

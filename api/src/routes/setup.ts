@@ -523,10 +523,10 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   /** Case overview for one member (CM-S06). */
-  app.get<{ Params: { id: string } }>('/api/members/:id/case', async (request) => {
+  app.get<{ Params: { id: string }; Querystring: { episode?: string } }>('/api/members/:id/case', async (request) => {
     const ctx = await requireMember(request);
     const { caseOverview } = await import('../modules/casework/overview.js');
-    return caseOverview(ctx, z.string().uuid().parse(request.params.id));
+    return caseOverview(ctx, z.string().uuid().parse(request.params.id), z.object({ episode: z.string().uuid().optional() }).parse(request.query).episode);
   });
 
   /** The one contact log for a member (flow phase 3): what is safe, what was tried, and logging an attempt. */

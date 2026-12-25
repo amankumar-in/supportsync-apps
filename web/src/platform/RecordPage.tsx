@@ -73,6 +73,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if (plain && !recordPath(params.object!, params.id!).startsWith('/o/')) return <Navigate to={recordPath(params.object!, params.id!)} replace />;
   // A staff member's page is addressed by their account.
   if (plain && params.object === 'staff_profile') return <StaffPageOf id={params.id!}><RecordPageInner {...props} /></StaffPageOf>;
+  // A case opens on its member, on the Case tab: one page for the person. Its own record (all fields, workflow, program) opens from there (?record=1).
+  if (plain && params.object === 'episode') return <MemberCaseOf id={params.id!}><RecordPageInner {...props} /></MemberCaseOf>;
   // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).
@@ -95,6 +97,12 @@ function StaffPageOf({ id, children }: { id: string; children: ReactNode }) {
   if (record.isPending) return null;
   const user = record.data?.user_id;
   return user ? <Navigate to={`/workforce/staff/${String(user)}`} replace /> : <>{children}</>;
+}
+/** Goes to the member of a case. Who may not open the member, or a case without one, stays on the case's own page. */
+function MemberCaseOf({ id, children }: { id: string; children: ReactNode }) {
+  const { can } = useMeta(); const record = useRecord('episode', id); const memberId = record.data?.member_id ? String(record.data.member_id) : undefined; const member = useRecord('member', can('member.view') ? memberId : undefined);
+  if (record.isPending || (memberId && can('member.view') && member.isPending)) return null;
+  return member.data ? <Navigate to={`/o/member/${memberId}?tab=case&case=${id}`} replace /> : <>{children}</>;
 }
 /** Compliance and foster care items open on their case page. */
 const CASE_PAGES: Record<string, string> = { corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };

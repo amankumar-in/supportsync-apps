@@ -3,7 +3,7 @@
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
 import { CALL_CARE_TEAM } from '../../platform/alarm.js';
-import { blockers, held, type Blocker } from '../billing/blockers.js';
+import { blockers, held, taskOf, type Blocker } from '../billing/blockers.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
 import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
@@ -63,11 +63,14 @@ defineAction({
   },
 });
 
-export async function caseOverview(ctx: Ctx, memberId: string) {
+/** `episodeId` chooses one of the member's cases; without it the newest open one leads. */
+export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: string) {
   const member = await getRecord(ctx, 'member', memberId);
   const today = agencyToday(ctx);
   const episodes = await safe(async () => (await listRecords(ctx, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
-  const episode = episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? episodes[0] ?? null;
+  const episode = (episodeId && episodes.find((e) => e.id === episodeId)) || (episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? episodes[0] ?? null);
+  // Every case of the member, for the choice on the Case tab. The program reads as the engine names it for this person.
+  const cases = episodes.map((e) => ({ id: String(e.id), number: String(e.number ?? ''), program: (e._labels as Record<string, string> | undefined)?.program_id ?? null, stage: String(e.stage ?? 'referral') }));
   const stage = episode ? String(episode.stage ?? 'referral') : null;
 
   // Read from the records, so that a finished assessment or plan is never asked for again.
@@ -128,7 +131,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const team = await safe(async () => (await listRecords(ctx, 'care_team_member', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], pageSize: 20 })).records, [] as RecordRow[]);
 
   // Holds: anything stopping care or payment, each with its reason and where it is fixed.
-  const holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null }> = [];
+  const holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null; /** The task among those listed that asks for the same thing, so that the page names it once. */ task_id?: string | null }> = [];
   // A coverage hold names who settles it (ELIG-090): the person with the coverage task, or else whoever leads the case.
   const [settles] = episode ? await query<{ name: string }>(`select u.name from "user" u where u.id = coalesce((select t.assignee_id from o_task t where t.agency_id = $1 and t.source_key = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') limit 1), $3)`, [ctx.agency.id, `episode:${String(episode.id)}:coverage`, episode.care_manager_id ?? null]) : [];
   const covered = (reason: string) => holds.push({ kind: 'Coverage', reason, link: `/eligibility?member=${memberId}`, owner: settles?.name ?? null });
@@ -150,7 +153,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
   // A problem that holds several charges is said once, with whoever puts it right; the rest is one number.
   const shared = (await safe(async () => blockers(ctx, { memberId }), [] as Blocker[])).filter((b) => b.kind !== 'charge'); const chargeList = ctx.can('service_line.view') ? `/billing/charges?show=held&member=${memberId}` : null;
-  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? (b.link_to ? `/o/authorization/${b.link_to}` : `/o/member/${memberId}?tab=case-authorization`) : chargeList, owner: b.owner });
+  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? (b.link_to ? `/o/authorization/${b.link_to}` : `/o/member/${memberId}?tab=case-authorization`) : chargeList, owner: b.owner, task_id: await safe(async () => { const id = await taskOf(ctx, b); return id && tasks.records.some((t) => t.id === id) ? id : null; }, null) });
   const named = shared.length ? (await query<{ n: number }>(`select count(distinct l.id)::int as n from o_service_line l join billing_fix f on f.line_id = l.id and f.problem = any($3::text[]) where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.status = 'held'`, [ctx.agency.id, memberId, shared.map((b) => b.key)]))[0]!.n : 0;
   const rest = (charges[0]?.n ?? 0) - named;
   // The care team reads that money waits, as a number; the list of charges opens for who bills.
@@ -164,6 +167,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       where i.subject_id = $1 and s.status in ('available','in_progress') and not coalesce(s.routine, false) and not ($2::boolean and exists (select 1 from o_task t where t.id = s.task_id and t.deleted_at is null and t.status not in ('done', 'cancelled'))) order by s.due_date nulls last limit 3`, [episode.id, ctx.can('task.view')]), []) : [];
 
   return {
+    cases,
     member: { id: memberId, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status, care_manager_id: member.care_manager_id ?? null },
     episode: episode ? {
       id: String(episode.id), number: episode.number, stage, ecm: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).ecm : false, program_type: episode.program_id ? (await rulesFor(query, ctx.agency.id, episode.program_id)).type : null, engagement_status: episode.engagement_status ?? null, program_id: episode.program_id ?? null, payer_id: episode.payer_id ?? null,

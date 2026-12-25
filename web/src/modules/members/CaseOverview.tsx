@@ -4,7 +4,8 @@
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
+import { Choose } from '../../ui/Choose';
 import { api, ApiError } from '../../lib/api';
 import { agencyToday, count, formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -72,7 +73,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
   const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
   const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
-  const q = useCase(member.id);
+  const q = useCase(member.id); const [, setParams] = useSearchParams();
   const holds = useHolds(member);
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
@@ -96,7 +97,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   // A fact stands once: the task that leads the page is not listed again.
   // What the next step or a hold already names is not listed a second time.
-  const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}` && !holds.some((h) => h.reason.replace(/\.$/, '') === t.subject));
+  const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}` && !holds.some((h) => h.task_id === t.id));
   const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
   const steps = d.steps;
   const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
@@ -111,13 +112,14 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const named = people.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
   return (
     <div className="cs">
+      {d.cases.length > 1 && <div className="ss-gap-bottom"><Choose label="Case" value={ep.id} onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); n.set('tab', 'case'); n.set('case', id); return n; }, { replace: true })} options={d.cases.map((c) => ({ value: c.id, label: `${c.program ?? c.number}, ${label('episode_stage', c.stage)}` }))} /></div>}
       <NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} />
       {enrolling && <Ask title="Confirm enrollment" ok="Confirm enrollment" done="Saved" onClose={() => setEnrolling(false)} initial={{ on: suggested ?? agencyToday() }} run={(v) => enroll(undefined, v.on as string)}>
         <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}
       <Stages label="Case stage" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label }))} />
       <Facts items={[
-        ['Case', <Link key="ep" to={`/o/episode/${ep.id}`}>{ep.number}</Link>],
+        ['Case', <Link key="ep" to={`/o/episode/${ep.id}?record=1`}>{ep.number}</Link>],
         (ep.engagement_status || ep.outreach_attempts > 0) && ['Engagement', <span key="eng">{label('engagement_status', ep.engagement_status || 'pending')}{ep.stage === 'outreach' && ep.outreach_attempts > 0 && (!ep.engagement_status || ep.engagement_status === 'pending') && can('episode.edit') && <Button type="link" size="small" onClick={() => void inOutreach()}>Set to Currently in outreach</Button>}</span>],
         ep.stage === 'outreach' && ['Outreach attempts', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}`],
         ep.outreach_period && ['Outreach period', <>{ep.outreach_period.days} days, until {formatDate(ep.outreach_period.ends)}{!ep.outreach_period.confirmed && <small className="cs-source">The plan has not confirmed this length</small>}</>],

@@ -132,7 +132,7 @@ export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: IconNa
 /** An outside auditor reads and does nothing else, so the settings for calendars, messages and writing are not theirs: the server refuses them. */
 export const settingsFor = (meta: { auditor?: boolean }) => SETTINGS_SECTIONS.filter((s) => !meta.auditor || ['profile', 'security', 'spelling', 'region', 'appearance'].includes(s.key));
 
-export interface NavPage { key: string; label: string; path: string; keywords?: string; own?: true; more?: true }
+export interface NavPage { key: string; label: string; path: string; keywords?: string; own?: true; more?: true; /** Stands inside another page of the menu (a switch leads there): search, favorites and the open area know it, the menu does not list it. */ inside?: true }
 export interface NavArea { key: string; label: string; icon: IconName; path: string; pages: NavPage[]; prefixes: string[] }
 export interface AdminGroup { key: string; label: string; icon: IconName; description: string; pages: NavPage[]; prefixes: string[] }
 
@@ -179,10 +179,13 @@ const SALES_AREAS: AreaDef[] = [
 /** The permission a page of the menu names, for the words of a closed page. */
 export const permissionOfPage = (pathname: string): PageDef['permission'] => [...AREAS, ...SALES_AREAS, ...ADMIN].flatMap((a) => a.pages).find((p) => p.path?.split('?')[0] === pathname)?.permission;
 
+/** What the menu lists: a page that stands inside another one is left to the search. */
+export const listed = <A extends { pages: NavPage[] }>(areas: A[]): A[] => areas.map((a) => ({ ...a, pages: a.pages.filter((p) => !p.inside) }));
+
 export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false, off: string[] = []): NavArea[] {
   // Without messaging in the package there is no Inbox: notifications stay under the bell.
   return (company ? SALES_AREAS : AREAS).filter((area) => area.key !== 'inbox' || can('module.messaging')).map((area) => {
-    const pages = area.pages.filter((p) => !p.within || !can(`${p.within}.view`)).map((p) => resolve(p, objects, can, off)).filter((p): p is NavPage => p !== null);
+    const pages = area.pages.map((p) => { const page = resolve(p, objects, can, off); return page && p.within && can(`${p.within}.view`) ? { ...page, inside: true as const } : page; }).filter((p): p is NavPage => p !== null);
     // Whoever opens no members (the administrator of a real agency) is offered no “Members”: what stays of the area is named after what it opens (R-057).
     const label = area.key === 'members' && !can('member.view') ? (pages.find((p) => p.path === '/compliance')?.label ?? pages[0]?.label ?? area.label) : area.label;
     return { key: area.key, label: w(label), icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };
