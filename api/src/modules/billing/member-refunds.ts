@@ -51,7 +51,7 @@ defineAction({
   name: 'decide_member_refund', title: 'Approve or deny a member refund', effect: 'final', permission: [], description: 'A second person approves or returns a refund to a member. The person who asked cannot approve it.',
   input: z.object({ member_refund_id: REFUND, approve: z.boolean().describe('Approve, or return it.'), note: z.string().trim().max(300).nullish().describe('Reason when it is returned.') }),
   run: async (ctx, i) => {
-    if (!canApproveRefund(ctx)) throw forbidden('Approving a refund needs a supervisor or administrator.'); const first = await get(ctx, 'member_refund', i.member_refund_id);
+    if (!canApproveRefund(ctx)) throw forbidden('Your role does not include approving refunds. Somebody who may approve write-offs and refunds, or an administrator, can.'); const first = await get(ctx, 'member_refund', i.member_refund_id);
     return moneyAtOnce(ctx, [String(first.member_id)], async () => {
       const r = await inState(ctx, i.member_refund_id, 'requested');
       if (i.approve && twoPeopleRequired(ctx) && r.requested_by === ctx.user.id) throw forbidden('You asked for this refund, so someone else must approve it.'); if (!i.approve && !i.note) throw fieldError('note', 'Reason is required.');
