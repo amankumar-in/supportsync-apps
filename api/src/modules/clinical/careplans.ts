@@ -260,7 +260,9 @@ export async function approveCarePlan(ctx: Ctx, planId: string, comment?: string
   assertCan(ctx, 'notes.cosign');
   const plan = await getRecord(ctx, 'care_plan', planId, { system: true });
   if (plan.status !== 'in_review') throw badRequest('This care plan is not waiting for approval.');
-  if (plan.author_id === ctx.user.id || plan.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own care plan.'); await assertChecked(ctx, 'care_plan', planId, 'care_plan');
+  if (plan.author_id === ctx.user.id || plan.submitted_by === ctx.user.id) throw forbidden('You cannot approve your own care plan.');
+  // The plan's own page and the review queue both end here: a trainee's plan waits for their supervisor of record whichever way it is decided.
+  await (await import('../workforce/supervision.js')).assertSupervises(ctx, plan.submitted_by as string | null); await assertChecked(ctx, 'care_plan', planId, 'care_plan');
   const { goals, interventions } = await children(ctx, planId);
   // What is approved is the document as it was read: the records, and the form of their words. Comments are talk about it and stay out.
   const snapshot = { ...snapshotOf(plan, goals, interventions), words: withoutComments((await planWords(ctx, plan, goals, interventions)).parts) };
