@@ -20,9 +20,13 @@ type Changes = Record<string, unknown>;
 export interface GateEntry { object: string | null; id: string | null; changes: Changes | null }
 /** What only the module of a record type can say: the keys of an entry whose values are closed to this person. In the order of the entries. */
 type Rule = (ctx: Ctx, entries: Array<GateEntry & { changes: Changes }>) => Promise<Array<string[]>>;
-const rules = new Map<string, Rule>();
+const rules = new Map<string, Rule[]>();
 /** Belongs beside every `registerPresenter` that hides a value. */
-export const registerChangeRule = (object: string, rule: Rule): void => { rules.set(object, rule); };
+export const registerChangeRule = (object: string, rule: Rule): void => { rules.set(object, [...(rules.get(object) ?? []), rule]); };
+/** Everything that any rule of this kind of record hides, per entry. */
+const hiddenBy = async (object: string, ...[ctx, list]: Parameters<Rule>): Promise<Array<string[]> | undefined> => {
+  const all = await Promise.all((rules.get(object) ?? []).map((rule) => rule(ctx, list))); return all.length ? list.map((_, i) => all.flatMap((r) => r[i] ?? [])) : undefined;
+};
 
 const isPair = (c: unknown): c is { from: unknown; to: unknown } => Boolean(c) && typeof c === 'object' && !Array.isArray(c) && ('from' in (c as object) || 'to' in (c as object));
 const nothing = (v: unknown) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length);
@@ -45,7 +49,7 @@ export async function readableChanges<T extends { changes: unknown }>(ctx: Ctx, 
     // The words of a task about its case, when the case is restricted and was not opened.
     const about = some((f) => f.withCase); const quiet = new Set<string>();
     if (about.length) for (const r of await query<{ id: string }>(`select t.id from ${tableOf(type)} t where t.agency_id = $1 and t.id::text = any($2::text[]) and ((t.episode_id is not null and not exists (select 1 from o_episode e where e.id = t.episode_id)) or (t.referral_id is not null and not exists (select 1 from o_referral r where r.id = t.referral_id)))`, [ctx.agency.id, about.flatMap((l) => (l.id ? [l.id] : []))])) quiet.add(r.id);
-    const more = await rules.get(object)?.(ctx, list);
+    const more = await hiddenBy(object, ctx, list);
     list.forEach((l, i) => {
       for (const key of Object.keys(l.changes)) {
         const f = field(key);

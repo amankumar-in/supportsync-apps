@@ -2,6 +2,7 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { CALL_CARE_TEAM } from '../../platform/alarm.js';
 import { blockers, held, type Blocker } from '../billing/blockers.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
@@ -40,7 +41,7 @@ const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().ca
 /** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
 const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Record<string, string> | undefined)?.episode_id !== RESTRICTED && (r._labels as Record<string, string> | undefined)?.program_id !== RESTRICTED);
 /** The names of a case's steps say what the care is: a role without clinical records reads only that a step is open. */
-const plain = <T extends { title: string }>(ctx: Ctx, step: T): T => (ctx.can('note.view') ? step : { ...step, title: 'Open step of the case' });
+const plain = <T extends { title: string }>(ctx: Ctx, step: T): T => (ctx.can('note.view') || step.title === CALL_CARE_TEAM ? step : { ...step, title: 'Open step of the case' });
 
 /** The same lead as on the member's page (lead.ts), for a page of a list. */
 export async function leadOf(ctx: Ctx, memberId: string): Promise<Lead | null> {

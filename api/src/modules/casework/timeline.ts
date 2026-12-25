@@ -3,6 +3,7 @@
 // care plans, tasks, authorizations, documents, consents, outgoing referrals, transitions, charges and claims),
 // plus messages sent to them. Built from the audit trail, so it is complete and never edited. Each entry is
 // shown only if the viewer may see that kind of record; restricted notes need the sensitive-information right.
+import { hiddenTasks } from '../tasks/plain-view.js';
 import { withWords } from '../../platform/audit-words.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -57,8 +58,12 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
     options.before ? [ctx.agency.id, memberId, options.before] : [ctx.agency.id, memberId]) : [];
   const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
   const top = await withWords(ctx.agency.id, rows.slice(0, limit)); const lines = await changeLines(ctx, top.map((r) => ({ object: r.obj, record_id: r.record_id, changes: r.summary || r.action !== 'update' ? null : r.changes })));
-  const entries: TimelineEntry[] = top.map((r, i) => ({
-    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj)?.label ?? r.obj, r.action, lines[i]!), reason: r.reason, userName: r.user_name, source: sourceOf(r.user_agent),
+  // A task whose words this person does not read is named here as it is on the list, and is not found by those words.
+  const hidden = await hiddenTasks(ctx, top.filter((r) => r.obj === 'task').map((r) => r.record_id));
+  for (const r of top) if (r.obj === 'task' && hidden.has(r.record_id)) { r.record_label = hidden.get(r.record_id)!; r.summary = r.summary && null; r.reason = null; }
+  const shown = options.q?.trim() ? top.filter((r) => !(r.obj === 'task' && hidden.has(r.record_id))) : top;
+  const entries: TimelineEntry[] = shown.map((r, i) => ({
+    id: String(r.id), at: new Date(r.at).toISOString(), object: r.obj, objectLabel: getObject(r.obj)?.label ?? r.obj, recordId: r.record_id, recordLabel: r.record_label, action: r.action, summary: r.summary ?? describe(types.get(r.obj)?.label ?? r.obj, r.action, lines[top.indexOf(r)]!), reason: r.reason, userName: r.user_name, source: sourceOf(r.user_agent),
   }));
   for (const m of messages) {
     entries.push({ id: `msg-${m.id}`, source: 'Message', at: new Date(m.at).toISOString(), object: 'message', objectLabel: m.channel === 'sms' ? 'Text message' : m.channel === 'email' ? 'Email' : 'Message', recordId: m.id, recordLabel: null, action: m.status, summary: `${m.channel === 'sms' ? 'Text' : m.channel === 'email' ? 'Email' : 'Message'} ${m.status === 'sent' || m.status === 'delivered' ? 'sent' : m.status}${m.kind ? ` (${m.kind.replace(/_/g, ' ')})` : ''}`, reason: null, userName: null });
