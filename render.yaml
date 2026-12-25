@@ -61,6 +61,41 @@ services:
         generateValue: true
       - key: PLATFORM_ADMIN_EMAIL
         sync: false
+      - key: ANCHOR_DIR
+        value: /var/data/anchors
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=1536
+      # Addresses, senders and the keys of outside services stand in the dashboard only.
+      - key: PUBLIC_WEB_URL
+        sync: false
+      - key: PUBLIC_SITE_URL
+        sync: false
+      - key: PUBLIC_SITE_EMAIL
+        sync: false
+      - key: VISIT_STUN_URLS
+        sync: false
+      - key: OPERATOR_TWO_STEP
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: MAIL_TEST_RECIPIENTS
+        sync: false
+      - key: ZEPTOMAIL_API_URL
+        sync: false
+      - key: ZEPTOMAIL_TOKEN
+        sync: false
+      - key: VAPID_SUBJECT
+        sync: false
+      - key: VAPID_PUBLIC_KEY
+        sync: false
+      - key: VAPID_PRIVATE_KEY
+        sync: false
+      - key: DEEPSEEK_API_KEY
+        sync: false
+      - key: SPEECH_TOKEN
+        sync: false
+      - key: STEDI_API_KEY
+        sync: false
 
   # The pages, served by nginx with the settings of web/server/site.conf.
   - type: web
@@ -81,4 +116,49 @@ services:
       - key: VITE_API_URL
         sync: false
       - key: PREVIOUS_SITE_URL
+        sync: false
+
+  # The public website (site/README.md). Its settings are the build arguments of site/Dockerfile; none is secret but the mail token.
+  - type: web
+    name: supportsync-site
+    runtime: docker
+    region: oregon
+    plan: starter
+    rootDir: site
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - site/**
+    envVars:
+      - key: PORT
+        value: '8080'
+      - key: COMPANY_NAME
+        sync: false
+      - key: SALES_EMAIL
+        sync: false
+      - key: SUPPORT_EMAIL
+        sync: false
+      - key: PRIVACY_EMAIL
+        sync: false
+      - key: LEGAL_DATE
+        sync: false
+      - key: SITE_URL
+        sync: false
+      - key: LOGIN_URL
+        sync: false
+      - key: MEMBER_URL
+        sync: false
+      - key: DEMO_TIMES
+        sync: false
+      - key: APP_API
+        sync: false
+      - key: MAIL_TO
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      - key: ZEPTOMAIL_API_URL
+        sync: false
+      - key: ZEPTOMAIL_TOKEN
         sync: false
