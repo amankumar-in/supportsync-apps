@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Checkbox, Button, Form, Input, Modal } from 'antd';
 import { TimePicker } from '../../platform/pickers';
 import { useEffect, useState } from 'react';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { formatClock, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
@@ -36,7 +36,7 @@ export function ClockButton({ narrow }: { narrow?: boolean }) {
 
 /** A shift nobody ended. Pressing Clock out asks when it did; that is marked as entered by hand on the time card. */
 function MissingClockOut({ clock, onClose }: { clock: Running; onClose: () => void }) {
-  const { meta } = useMeta(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
+  const { meta } = useMeta(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [form] = Form.useForm();
   const tz = meta.agency.timezone;
   const picked = Form.useWatch('end', form) as { format: (f: string) => string } | undefined; const night = Form.useWatch('night', form) as boolean | undefined;
   const before = Boolean(picked && at(clock.day, picked.format('HH:mm'), tz) <= clock.since!);
@@ -44,8 +44,17 @@ function MissingClockOut({ clock, onClose }: { clock: Running; onClose: () => vo
   const save = async (v: { end: { format: (f: string) => string }; reason: string }) => {
     // An end before the clock-in is a mistake until the person says it was the next day.
     if (!ended) { form.setFields([{ name: 'end', errors: ['That is before you clocked in.'] }]); return; }
-    setBusy(true); setProblem(null); const end = ended;
-    try { await api('/api/time/clock/finish', { json: { end_at: end, reason: v.reason } }); void message.success('Clock-out saved'); onClose(); } catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
+    const end = ended;
+    const send = async (longOk: boolean): Promise<void> => {
+      setBusy(true); setProblem(null);
+      try { await api('/api/time/clock/finish', { json: { end_at: end, reason: v.reason, ...(longOk ? { long_ok: true } : {}) } }); void message.success('Clock-out saved'); onClose(); }
+      catch (e) {
+        // Longer than the agency's longest shift: the same question as on the time card.
+        if (e instanceof ApiError && e.code === 'long_shift') modal.confirm({ title: `${hm((Date.parse(end) - Date.parse(clock.since!)) / 60_000)} in one shift?`, content: e.message, okText: 'The hours are right', cancelText: 'Change them', onOk: () => void send(true) });
+        else setProblem(errorText(e));
+      } finally { setBusy(false); }
+    };
+    await send(false);
   };
   return (
     <Modal open title="Clock out" okText="Save" confirmLoading={busy} onCancel={onClose} onOk={() => form.submit()} destroyOnHidden>

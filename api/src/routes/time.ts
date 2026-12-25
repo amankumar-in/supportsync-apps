@@ -33,7 +33,7 @@ export async function timeRoutes(app: FastifyInstance) {
   // The clock
   app.get('/api/time/clock', async (request) => entries.clockState(await requireMember(request)));
   app.post('/api/time/clock', async (request) => { const b = z.object({ action: z.enum(['in', 'out']), comment: maybe(500) }).strict().parse(request.body); return entries.punch(await requireMember(request), b.action, b); });
-  app.post('/api/time/clock/finish', async (request) => entries.finishShift(await requireMember(request), z.object({ end_at: at, reason: words(500) }).strict().parse(request.body)));
+  app.post('/api/time/clock/finish', async (request) => entries.finishShift(await requireMember(request), z.object({ end_at: at, reason: words(500), long_ok: z.boolean().optional() }).strict().parse(request.body)));
   // Cards
   app.get('/api/time/card', async (request) => { const ctx = await requireMember(request); const q = z.object({ user: person.optional(), period: day.optional() }).parse(request.query); return cards.openCard(ctx, q.user ?? ctx.user.id, q.period); });
   app.get('/api/time/team', async (request) => cards.teamCards(await requireMember(request), z.object({ period: day.optional() }).parse(request.query).period));
