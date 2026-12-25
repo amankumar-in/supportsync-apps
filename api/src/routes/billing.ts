@@ -630,12 +630,13 @@ export async function billingRoutes(app: FastifyInstance) {
     const list = PROTECTED[object]!;
     const protectedValues: Row = {}; const otherValues: Row = {};
     for (const [k, v] of Object.entries(body)) { if (k.startsWith('_') || k === 'change_source') continue; if (list === 'all' || list.includes(k)) protectedValues[k] = v; else otherValues[k] = v; }
+    const from = sourceOf(body);
     // One save is kept as a whole: when the request is refused, the other fields of the form are not written either.
     const { saved, current, change } = await atOnce(async () => {
       const saved = action === 'update' && id && Object.keys(otherValues).length ? await updateRecord(ctx, object, id, otherValues) : null;
       const current = id ? await getRecord(ctx, object, id, { system: true }) : null;
       const changed = action !== 'update' || (current && Object.keys(protectedValues).some((k) => JSON.stringify(protectedValues[k] ?? null) !== JSON.stringify(current[k] ?? null)));
-      return { saved, current, change: changed ? await requestChange(ctx, { object, recordId: id, action, values: action === 'delete' ? {} : protectedValues, ...sourceOf(body) }) : null };
+      return { saved, current, change: changed ? await requestChange(ctx, { object, recordId: id, action, values: action === 'delete' ? {} : protectedValues, ...from }) : null };
     });
     if (!change) return saved ?? current;
     reply.code(202);
