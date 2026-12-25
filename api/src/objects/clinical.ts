@@ -609,7 +609,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('name', 'Medication', { required: true, searchable: true, drugName: 'drug' }), text('dose', 'Dose'), pick('route', 'Route', 'med_route'), text('frequency', 'Frequency'),
     bool('as_needed', 'As needed'), text('indication', 'Indication'), pick('obtained', 'Prescribed or bought', 'med_obtained'), text('prescriber', 'Prescriber'), text('pharmacy', 'Pharmacy'),
-    date('start_date', 'Start date'), date('stop_date', 'Stop date', { visibleWhen: { field: 'status', in: ['stopped'] } }), text('stop_reason', 'Stop reason', { visibleWhen: { field: 'status', in: ['stopped'] } }), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
+    date('start_date', 'Start date'), date('stop_date', 'Stop date'), text('stop_reason', 'Stop reason', { visibleWhen: { field: 'status', in: ['stopped'] } }), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
     pick('adherence', 'Adherence', 'med_adherence'), pick('source', 'Source', 'med_source', { required: true, default: 'member' }), date('last_verified_on', 'Last verified date'),
     text('rxnorm_code', 'RxNorm code', { maxLength: 20 }), bool('controlled', 'Controlled substance'), bool('sensitive', 'Restricted'), text('erx_reference', 'E-prescribing reference', { readOnly: true }), area('notes', 'Notes'),
     bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400, visibleWhen: { field: 'long_acting', in: [true] } }), date('injection_last_on', 'Last injection date', { visibleWhen: { field: 'long_acting', in: [true] } }), date('injection_next_on', 'Next injection due', { visibleWhen: { field: 'long_acting', in: [true] } }),
@@ -628,6 +628,11 @@ defineObject({
     beforeSave: (ctx, next, existing) => {
       const start = toDay(next.start_date ?? existing?.start_date); const stop = toDay(next.stop_date ?? existing?.stop_date);
       if (start && stop && stop < start) throw badRequest('The stop date is before the start date.');
+      // Taken again after it was stopped: the old stop date and reason go, or a record sent elsewhere still reads as ended. A new date in the same save is a planned end and stays.
+      if (existing?.status === 'stopped' && next.status !== undefined && next.status !== 'stopped') {
+        if (next.stop_date === undefined || toDay(next.stop_date) === toDay(existing.stop_date)) next.stop_date = null;
+        next.stop_reason = null;
+      }
       if (next.stop_date && next.status === undefined && (existing?.status ?? 'active') === 'active') next.status = 'stopped';
       if (!ctx.system && next.status === 'stopped' && existing && existing.status !== 'stopped' && !String(next.stop_reason ?? existing.stop_reason ?? '').trim()) throw badRequest('Stop reason is required.');
       // The next injection follows from the last one and the interval, unless a date is given.

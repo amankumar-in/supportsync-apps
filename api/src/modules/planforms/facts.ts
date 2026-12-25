@@ -14,7 +14,7 @@ import { agencyPicklists, getRecord, validNpi } from '../../platform/engine.js';
 import { getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
 import { planService } from '../programs/services-list.js';
-import { resolveCoverage } from '../billing/lines.js';
+import { openCoverage, resolveCoverage } from '../billing/lines.js';
 import { planOfPayer } from '../platform-console/send-gate.js';
 import { programName } from './library/fields.js';
 import { freshLibrary } from './library/store.js';
@@ -146,7 +146,9 @@ async function facts(ctx: Ctx, s: Subject): Promise<Record<string, Fact>> {
   const full = [str(member?.first_name ?? referral?.person_first_name), str(member?.last_name ?? referral?.person_last_name)];
   m('member.full_name', full[0] && full[1] ? `${full[0]} ${full[1]}` : null);
   m('member.cin', member?.cin ?? referral?.person_cin, { conflictWith: member?.cin ? referral?.person_cin?.toString().toUpperCase() === String(member.cin).toUpperCase() ? null : referral?.person_cin : null });
-  m('member.plan_member_id', person.plan_member_id);
+  // The member's number at this plan stands on the member or on the coverage with this plan: Key facts shows the one of the coverage, so the form takes it too.
+  const covered = !str(person.plan_member_id) && member && payer ? await openCoverage(ctx, String(member.id), String(payer.id), s.today) : null;
+  m('member.plan_member_id', str(person.plan_member_id) ?? covered?.member_number_text);
   m('member.dob', dob, { conflictWith: member?.date_of_birth ? day(referral?.person_dob) : null });
   m('member.age_at_referral', s.age === null ? null : String(s.age));
   const reach = memberReach(person, 'plan_file'); const unsafe = person.safety_hold ? SAFETY_HOLD_WHY : undefined;
