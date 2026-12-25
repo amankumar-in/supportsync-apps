@@ -24,7 +24,8 @@ import { codeFor } from './closing-reasons.js';
 import { rulesFor } from './program-rules.js';
 import { attemptCountsSql, outreachMade, outreachNeeds, outreachRule } from '../programs/outreach.js';
 
-const REACHED = ['reached', 'reached_helper', 'booked'];
+/** Outcomes of an attempt in which somebody spoke with the member or with who speaks for them. */
+export const REACHED = ['reached', 'reached_helper', 'booked'];
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 /** The case a contact counts for: one this person works on, so that work in one program never lands on another program's case (PROG-038). */

@@ -291,6 +291,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   **An approval is work only once something was sent for it** (`settleApproval` in `workflow/runtime.ts`): the task goes to the person the review was sent to and follows it; until then the lead is asked to send it (`task.unsent`). Whoever gives out work by itself asks `opensRecord` (`platform/opens.ts`)
   first: nobody gets a task about a case they cannot open. Whether a signed assessment still needs a reviewer is `needsReviewSql` (`casework/case-facts.ts`).
   When a task is late, due or open is `tasks/standing.ts`, for every list and count.
+  **A step that a later record proves** closes by itself with that record as its note: `completion.proof` in the template, only for a fact that cannot be true otherwise (the plan's decision proves that the referral was sent; a request on file does not). A step that a person opened again stays open.
+  Where nothing proves a sending and its date has passed, the task asks once (`task.wasSent`, `askIfSent`). `task.noLaterThan` names the date of the case that a task never stands past.
+- **What leads a member** (member page, lists, Home, the assistant) is `leadFor` (`casework/lead.ts`): what holds the case up, ranked there, never the oldest date. No screen picks a next step of its own.
 - **What holds a charge** is one problem with one owner and one task (`billing/blockers.ts`: a missing authorization, an enrollment, a contract). Every page reads `blockers(ctx, …)`; a new kind of hold that several charges share gets its key in `problemOf`.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
   (a signed note, a decided authorization), read through record events, not from a tick, unless the step allows one.

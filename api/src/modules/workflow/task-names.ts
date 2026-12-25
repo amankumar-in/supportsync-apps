@@ -3,6 +3,7 @@
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { logFailure } from '../../lib/errors.js';
+import { sameState } from '../../platform/setup-history.js';
 import { programWordSql } from '../../platform/program-name.js';
 import { isEcmType } from '../casework/program-rules.js';
 import type { StepDef, WorkflowBody } from './types.js';
@@ -42,7 +43,11 @@ export function withTaskNames(body: WorkflowBody, template: WorkflowBody): { bod
   const from = new Map(template.steps.map((s) => [s.key, s])); let named = 0;
   const steps = body.steps.map((s) => {
     const t = from.get(s.key); if (!t?.task?.subject || t.title !== s.title || (s.task?.subject && !WAS[s.key]?.includes(s.task.subject))) return s;
-    if (s.task?.subject === t.task.subject && s.task?.unsent === t.task.unsent) return s; named += 1; return { ...s, task: { ...(s.task ?? { create: true }), subject: t.task.subject, ...(t.task.unsent ? { unsent: t.task.unsent } : {}) } };
+    // What proves the step although its own record is missing comes along as long as the step is still finished by the same thing.
+    const { proof, note: _note, ...same } = t.completion; const { proof: has, note: _own, ...is } = s.completion; const takes = Boolean(proof) && !has && sameState(is, same);
+    const extra = { ...(t.task.unsent ? { unsent: t.task.unsent } : {}), ...(t.task.wasSent ? { wasSent: t.task.wasSent } : {}), ...(t.task.noLaterThan ? { noLaterThan: t.task.noLaterThan } : {}) };
+    if (!takes && s.task?.subject === t.task.subject && Object.entries(extra).every(([k, v]) => s.task?.[k as keyof typeof extra] === v)) return s;
+    named += 1; return { ...s, ...(takes ? { completion: { ...s.completion, proof } } : {}), task: { ...(s.task ?? { create: true }), subject: t.task.subject, ...extra } };
   });
   return { body: named ? { ...body, steps } : body, named };
 }
