@@ -149,7 +149,7 @@ export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRo
   }
   const told = role ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and role_id = $2 and status = 'active'`, [ctx.agency.id, role])).map((p) => p.user_id) : [reviewer];
   for (const who of told) await tellReviewer(ctx, who, item);
-  await closeTask(ctx, `review_return:${input.object}:${input.record_id}`);
+  await closeTask(ctx, `review_return:${input.object}:${input.record_id}`); await closeTask(ctx, `review_return:${input.object}:${input.record_id}:assessment`);
   return item;
 }
 

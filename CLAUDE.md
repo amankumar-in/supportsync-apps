@@ -281,6 +281,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   People are assigned from the case (`careManagerOf`, `supervisorOf`,
   `taskAssignee`), and the task goes to someone's list, not to nobody.
 - **One piece of work is one task** (`tasks/same-work.ts`): where the workflow of a case and a rule may ask for the same thing, it is a line in `SAME_WORK`: what finishes the step, and the keys of the rules' tasks. Whoever comes second joins the task that is there, and the earlier date counts.
+  The task of a workflow step says what a person does, starting with a verb: `task.subject` in the template (`workflow/task-names.ts`; the plan and the program are `{{vars.plan}}` and `{{vars.program}}`, never typed in), while the title stays the words of the chart. Lists and notices read `coalesce(s.task_name, s.title)`.
+  A question that the records can answer gets a `when` on its branch: a missing or old record is not a no, so it then asks a person (`asks`). An answer of an earlier round does not count again (`fresh`). A changed template raises its version, and its changes stand in `scripts/ecm-template-decisions.json` too.
   When a task is late, due or open is `tasks/standing.ts`, for every list and count.
 - **What holds a charge** is one problem with one owner and one task (`billing/blockers.ts`: a missing authorization, an enrollment, a contract). Every page reads `blockers(ctx, …)`; a new kind of hold that several charges share gets its key in `problemOf`.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it

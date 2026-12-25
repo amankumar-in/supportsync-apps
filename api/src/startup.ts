@@ -47,6 +47,7 @@ import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
 import { adoptTimeOff } from './modules/workforce/time-off.js';
 import { tagsCatchUp } from './modules/security/sensitive-records.js';
 import { endAskedTasks } from './modules/casework/authorization.js';
+import { nameWorkflowTasks } from './modules/workflow/task-names.js';
 import { joinSameWork } from './modules/tasks/same-work.js';
 import { joinOwnFunds } from './modules/time/funding.js';
 import { countBroadcasts } from './modules/messaging/broadcast.js';
@@ -129,6 +130,8 @@ export const START_STEPS: StartStep[] = [
   { key: 'asked_requests', failed: 'Tasks for authorization requests that were already decided could not be closed', run: endAskedTasks },
   { key: 'own_funds', failed: 'The agency’s own funds, listed twice, could not be joined', run: joinOwnFunds },
   { key: 'broadcast_counts', failed: 'Older broadcasts could not be counted again', run: countBroadcasts },
+  // Before the same work is joined, because a workflow may close or open tasks here.
+  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: nameWorkflowTasks },
   { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork },
   // After the facts, because a check reads them.
   { key: 'blockers', failed: 'Held charges could not be sorted by what holds them', run: sortBlockers },

@@ -131,16 +131,18 @@ export async function cancelBroadcast(ctx: Ctx, id: string): Promise<{ stopped: 
   return { stopped: stopped.length };
 }
 
+/** The numbers of a broadcast, from its recipients. A message that waits for its hour is not sent yet: it counts once it has left. */
 export async function recount(broadcastId: string): Promise<void> {
   await query(
     `update o_broadcast b set delivered_count = s.delivered, sent_count = s.sent, simulated_count = s.simulated, skipped_count = s.skipped, failed_count = s.failed
-       from (select count(*) filter (where status in ('sent','delivered') and exists (select 1 from outbox_message x where x.id = outbox_id and x.meta ->> 'simulated' = 'true'))::int as simulated, count(*) filter (where status in ('sent','queued','delivered'))::int as sent, count(*) filter (where status = 'delivered')::int as delivered, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
+       from (select count(*) filter (where status in ('sent','delivered') and exists (select 1 from outbox_message x where x.id = outbox_id and x.meta ->> 'simulated' = 'true'))::int as simulated, count(*) filter (where status in ('sent','delivered'))::int as sent, count(*) filter (where status = 'delivered')::int as delivered, count(*) filter (where status = 'skipped')::int as skipped, count(*) filter (where status = 'failed')::int as failed from msg_broadcast_recipient where broadcast_id = $1) s where b.id = $1`, [broadcastId]);
 }
 
-/** At the start of the server: the numbers of a broadcast that was sent before they were counted from its recipients, or before a simulated text was told apart from a real one. */
+const UNCOUNTED = `b.status in ('sending', 'sent', 'cancelled') and (b.simulated_count is null or b.sent_count > (select count(*) from msg_broadcast_recipient r where r.broadcast_id = b.id and r.status in ('sent', 'delivered')))`;
+/** At the start of the server: the numbers of a broadcast that was sent before they were counted from its recipients, before a simulated text was told apart from a real one, or while waiting messages counted as sent. */
 export async function countBroadcasts(): Promise<void> {
-  for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_broadcast where deleted_at is null and simulated_count is null and status in ('sending', 'sent', 'cancelled')`)) await inAgency(a.id, async () => {
-    for (const b of await query<{ id: string }>(`select id from o_broadcast where agency_id = $1 and deleted_at is null and simulated_count is null and status in ('sending', 'sent', 'cancelled')`, [a.id])) await recount(b.id);
+  for (const a of await query<{ id: string }>(`select distinct agency_id as id from o_broadcast b where b.deleted_at is null and ${UNCOUNTED}`)) await inAgency(a.id, async () => {
+    for (const b of await query<{ id: string }>(`select b.id from o_broadcast b where b.agency_id = $1 and b.deleted_at is null and ${UNCOUNTED}`, [a.id])) await recount(b.id);
   });
 }
 
