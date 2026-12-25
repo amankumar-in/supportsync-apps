@@ -445,8 +445,12 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const c = await actions.createEvent(admin, { ...base, start_at: at(17, 8), end_at: at(17, 9) }, { override_reason: 'Test' });
     const over = await check({ start_at: at(18, 8), end_at: at(18, 9) });
     expect(over[0].message).toMatch(/0 used and 3 already booked of 3 approved/);
+    // What the list shows as left takes off the same booked visits, and follows the calendar.
+    const bookedAndLeft = async () => { const r = await engine.getRecord(admin, 'authorization', auth.id); return [Number(r.units_booked), Number(r.units_left)]; };
+    await expect.poll(bookedAndLeft).toEqual([3, 0]);
     // A weekly series: with one unit freed, only the first date fits.
     await actions.deleteEvent(admin, String(c.event!.id));
+    await expect.poll(bookedAndLeft).toEqual([2, 1]);
     const series = await check({ start_at: at(22, 8), end_at: at(22, 9), rrule: 'FREQ=WEEKLY;COUNT=3' });
     expect(series.length).toBe(2);
     expect(series.every((w: any) => w.occurrence)).toBe(true);

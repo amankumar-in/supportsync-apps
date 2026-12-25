@@ -673,6 +673,12 @@ async function unitsBooked(agencyId: string, authorizationId: string, auth: Auth
   return { rule, committed: Number(auth.units_used ?? 0) + booked, booked, byDay };
 }
 
+/** The units that visits on the calendar hold on an authorization and no charge counts yet. */
+export async function bookedUnits(ctx: Ctx, authorizationId: string): Promise<number> {
+  const [auth] = await query<AuthRow>(`select status, start_date::text, end_date::text, units_authorized, units_used, service_code from o_authorization where agency_id = $1 and id = $2`, [ctx.agency.id, authorizationId]);
+  return auth ? (await unitsBooked(ctx.agency.id, authorizationId, auth, null, [], ctx.agency.timezone)).booked : 0;
+}
+
 /** What is left on an authorization for visits of this length. */
 export async function authorizationRoom(ctx: Ctx, authorizationId: string, input: { serviceCode: string | null; minutes: number; excludeIds: string[] }): Promise<{ end_date: string | null; units_left: number | null; units_per_visit: number } | null> {
   const [auth] = await query<AuthRow>(`select status, start_date::text, end_date::text, units_authorized, units_used, service_code from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, authorizationId]);

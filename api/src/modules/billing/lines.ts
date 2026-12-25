@@ -1183,7 +1183,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       if (record.member_id) await recheckWhere(ctx, `t.member_id = $2`, [record.member_id]);
       break;
     case 'authorization': {
-      const keys = Object.keys(changes).filter((k) => k !== 'units_used');
+      const keys = Object.keys(changes).filter((k) => k !== 'units_used' && k !== 'units_booked');
       // What the plan approved is used up in the order of the services: a later charge never keeps the room of an earlier one.
       if (type !== 'created' && keys.some((k) => ['units_authorized', 'units_used_prior', 'amount_authorized', 'max_per_day', 'max_per_week', 'max_per_month', 'status', 'start_date', 'end_date'].includes(k))) await query(`update o_service_line set auth_counted = false where agency_id = $1 and authorization_id = $2 and deleted_at is null and claim_id is null and status = any($3::text[])`, [ctx.agency.id, record.id, OPEN]);
       if (record.member_id && (type === 'created' || keys.length)) await recheckWhere(ctx, `t.member_id = $2 and (t.status = 'held' or t.authorization_id = $3)`, [record.member_id, record.id]); await recomputeAuthorization(ctx, record.id);
