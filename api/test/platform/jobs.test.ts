@@ -15,8 +15,8 @@ describe('background jobs', () => {
     startJobs(); vi.advanceTimersByTime(2000); expect(seen).toEqual(['once', 'every', 'every']);
     const late = every(() => seen.push('late'), 100); vi.advanceTimersByTime(150); late.stop(); vi.advanceTimersByTime(500); expect(seen.filter((x) => x === 'late')).toHaveLength(1);
   });
-  it('are started after the tables and the start-up steps, and before the first request', () => {
-    const s = readFileSync('src/index.ts', 'utf8'); const at = ['await syncObjectTables()', "across('start-up', repairs)", 'app.ready()', 'startJobs()', 'app.listen('].map((x) => s.indexOf(x));
+  it('are started after the tables and every start-up step, and people do not wait for the long ones', () => {
+    const s = readFileSync('src/server.ts', 'utf8'); const at = ['await syncObjectTables()', 'now.first)', 'app.ready()', "process.on('SIGTERM'", 'app.listen(', "across('start-up', repairs)", 'startJobs()'].map((x) => s.indexOf(x));
     expect(at.every((x) => x > 0)).toBe(true); expect([...at].sort((a, b) => a - b)).toEqual(at);
   });
   it('have no timer of their own', () => {

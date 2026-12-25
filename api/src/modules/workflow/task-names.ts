@@ -54,6 +54,8 @@ export const oldSubjects = (def: StepDef): string[] => [`Decide: ${def.title}`, 
 /** At the start: every workflow in use, and every task that is open, gets the names. A workflow the agency never changed also moves to the current edition of its template. Finds nothing the second time. */
 export async function nameWorkflowTasks(): Promise<void> {
   const { getTemplate } = await import('./templates/index.js'); const { upgradeFromTemplate } = await import('./definitions.js'); const { forgetVersions, idle, systemActor, withInstance } = await import('./runtime.js');
+  // One case that fails stops no other. The step then counts as failed, so the console tells it and the next start tries again.
+  let failed: unknown = null; const note = (what: string) => (error: unknown) => { failed ??= error; logFailure(what)(error); };
   for (const g of await query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`)) await inAgency(g.id, async () => {
     for (const d of await query<{ id: string; template_key: string }>(`select d.id, d.template_key from wf_definition d where d.agency_id = $1 and d.template_key is not null order by d.created_at`, [g.id])) {
       const template = getTemplate(d.template_key); if (!template) continue;
@@ -62,11 +64,12 @@ export async function nameWorkflowTasks(): Promise<void> {
       }
       forgetVersions();
       const tasks = async (answers: boolean) => { for (const i of await query<{ id: string }>(`select distinct i.id from wf_instance i join wf_step s on s.instance_id = i.id where i.agency_id = $1 and i.definition_id = $2 and i.status = 'active' and s.status in ('available', 'in_progress', 'blocked')`, [g.id, d.id]))
-        await withInstance(i.id, systemActor, (run) => run.renameTasks(answers)).catch(logFailure('Naming the tasks of a workflow')); };
+        await withInstance(i.id, systemActor, (run) => run.renameTasks(answers)).catch(note('Naming the tasks of a workflow')); };
       // Named first, so that a task the new edition closes has its name in the history; then again for how a question is answered in that edition.
       await tasks(false);
-      await upgradeFromTemplate(g.id, d.id, systemActor).catch(logFailure('Bringing a workflow up to its template')); await tasks(true);
+      await upgradeFromTemplate(g.id, d.id, systemActor).catch(note('Bringing a workflow up to its template')); await tasks(true);
     }
     await idle();
   });
+  if (failed) throw failed;
 }
