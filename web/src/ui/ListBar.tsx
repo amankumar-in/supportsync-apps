@@ -47,11 +47,14 @@ export function ListHead({ title, view, actions, about, status, back, children }
   /** One line under the row. */ about?: ReactNode; status?: ReactNode; back?: { to: string; label: string };
   /** Search and Filter. */ children?: ReactNode;
 }) {
-  const inBar = Boolean(useContext(ActsSlot).el);
+  const inBar = Boolean(useContext(ActsSlot).el); const name = useContext(NameSlot);
+  // A phone's list without search or filter has no row for its dots: they stand in the top bar, beside the plus.
+  const up = name && !children && !status;
   return (
     <>
       <Head title={title} back={back} actions={inBar ? actions : undefined} />
-      <div className="ss-list-toolbar">{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && actions}</div>
+      <div className="ss-list-toolbar">{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && !up && actions}</div>
+      {!inBar && up && actions ? createPortal(actions, name) : null}
       {about && <p className="ls-about">{about}</p>}
     </>
   );
