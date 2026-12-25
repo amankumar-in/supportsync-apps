@@ -19,7 +19,7 @@ import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
-import { INACTIVE_STATUSES, asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, oneBookingAtATime, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
+import { ANSWERED, INACTIVE_STATUSES, ONE_DATE, asInstance, dayOfSeries, firstKey, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, oneBookingAtATime, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailBooker, emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { titleOutside } from './access.js';
 import { assertGroupService, groupLimit } from '../programs/groups.js';
@@ -84,6 +84,8 @@ function copyFields(row: EventRow, extraExclude: string[] = []): Record<string, 
     const value = row[field.key];
     if (value !== null && value !== undefined) out[field.key] = plain(value);
   }
+  // A copy taken from a series is another date: nobody answered it and nobody has come to it.
+  if (row.rrule && ANSWERED.includes(String(out.status ?? ''))) out.status = 'scheduled';
   return out;
 }
 
@@ -525,6 +527,8 @@ export async function materialize(ctx: Ctx, master: EventRow, key: string, undo:
   const tz = tzOf(master, ctx.agency.timezone);
   const data = { ...copyFields(master), series_id: master.id, original_start: occurrence.start.toISOString(), start_at: occurrence.start.toISOString(), end_at: occurrence.end.toISOString(), ics_uid: master.ics_uid, confirmation_status: 'not_requested' } as Record<string, unknown>;
   if (master.all_day) Object.assign(data, { start_date: localDate(occurrence.start, tz), end_date: localDate(occurrence.end.getTime() - 1, tz) });
+  // The first date is the one that was answered or attended, so its own entry takes that along.
+  if (key === firstKey(master, ctx.agency.timezone)) Object.assign(data, { status: master.status }, Object.fromEntries(ONE_DATE.flatMap((k) => (master[k as keyof EventRow] == null ? [] : [[k, plain(master[k as keyof EventRow])]]))));
   const saved = await createRecord(ctx, 'calendar_event', data, { system: true });
   undo.created(saved.id);
   return (await freshRow(ctx.agency.id, saved.id))!;
@@ -557,7 +561,7 @@ export async function readRow(ctx: Ctx, id: string, occurrence?: string | null):
     const found = findOccurrence(t.row, t.key, ctx.agency.timezone);
     if (!found) throw notFound('That occurrence of the repeating entry');
     const [own] = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start = $3`, [ctx.agency.id, t.row.id, found.start]);
-    return own ? { row: own, master: t.row, start: own.start_at, end: own.end_at, own: true } : { row: t.row, master: t.row, start: found.start, end: found.end, own: false };
+    return own ? { row: own, master: t.row, start: own.start_at, end: own.end_at, own: true } : { row: dayOfSeries(t.row, t.key, ctx.agency.timezone), master: t.row, start: found.start, end: found.end, own: false };
   }
   return { row: t.row, master: t.master, start: t.row.start_at, end: t.row.end_at, own: true };
 }

@@ -18,7 +18,7 @@ import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
 import { answersForSql, mainPayerSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { blockAllows, findTimes, merge, type Interval, type Party, type SuggestedTime } from './availability.js';
-import { busyByParty, busyFor, expandRows, findOccurrence, freshRow, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
+import { busyByParty, busyFor, dayOfSeries, expandRows, findOccurrence, freshRow, holidaysBetween, loadEventRow, loadRows, presentAll, TABLE, workingFor, type EventRow, type Instance } from './events.js';
 import { describeRRule } from './rrule.js';
 import { fromLocal, localDate, localKey, parseDate, parseTime, startOfDay, toLocal, WEEKDAYS, weekdayOf } from './tz.js';
 
@@ -114,7 +114,7 @@ export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null,
   if (row.rrule && occurrence) {
     const one = findOccurrence(row, occurrence, ctx.agency.timezone);
     if (!one || (row.exdates ?? []).includes(occurrence)) throw notFound('That occurrence of the repeating entry');
-    instance = { row, start: one.start, end: one.end, key: occurrence, seriesId: row.id, exception: false };
+    instance = { row: dayOfSeries(row, occurrence, ctx.agency.timezone), start: one.start, end: one.end, key: occurrence, seriesId: row.id, exception: false };
   }
   const [event] = await presentAll(ctx, [instance]);
   if (!event) throw notFound('Calendar entry');
