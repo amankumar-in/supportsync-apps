@@ -60,7 +60,8 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   const pdf = useQuery({ queryKey: ['esign-doc-bytes', detail.document?.id], enabled: Boolean(detail.document), staleTime: Infinity, retry: false, queryFn: async () => (await fetchBytes(contentPath(detail.document!.id, { reason: 'Preparing a signature request' }))).data });
   const suggestions = useQuery({ queryKey: ['esign-suggest', request.member_id], enabled: !correcting, queryFn: () => api<{ signers: Suggestion[]; safetyHold: boolean; why: string | null; short: string | null }>(`/api/esign/suggest${request.member_id ? `?member=${request.member_id}` : ''}`) });
 
-  const touch = () => setDirty(true);
+  // A refusal speaks of the boxes as they were: once they change, it no longer stands.
+  const touch = () => { setDirty(true); setProblem(null); };
   // A helper who may not sign: the way to their record, where the authority is kept.
   const refused = recipients.find((r) => r.kind === 'helper' && r.contact_id && problem?.startsWith(`${r.name} cannot sign`))?.contact_id;
   const colorOf = useMemo(() => new Map(recipients.map((s, i) => [s.local, i % 6])), [recipients]);
@@ -119,6 +120,8 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
     if (!last) return;
     const y = clamp(0.86 - eligible.findIndex((s) => s.local === active) * 0.075, 0.05, 0.9);
     put([fresh('signature', last.number, 0.1, y), fresh('date', last.number, 0.56, y + 0.02)]);
+    // The boxes land at the foot of the last page: go there, so the person sees them.
+    window.setTimeout(() => { const all = document.querySelectorAll('.ss-pdf-scroll .ss-place-box'); all[all.length - 1]?.scrollIntoView({ block: 'center', behavior: 'smooth' }); }, 150);
   };
 
   const signing = recipients.filter((r) => signs(r.role));
@@ -302,7 +305,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 {days('Then every (days)', 'remind_every_days', 30)}
                 {days('Warn me before it expires (days)', 'expiry_warning_days', 60)}
                 {Boolean(request.verbal_allowed) && <Form.Item extra={detail.verbal?.why ?? undefined}><Checkbox checked={settings.verbal_allowed} onChange={(e) => set('verbal_allowed', e.target.checked)}>Allow verbal consent</Checkbox></Form.Item>}
-                {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>Allow forwarding</Checkbox></Form.Item>}
+                {recipients.some((r) => r.kind === 'outside') && !(request.member_id && ['consent', 'release', 'to_sign'].includes(request.category ?? '')) && <Form.Item><Checkbox checked={settings.may_pass_on} onChange={(e) => set('may_pass_on', e.target.checked)}>Allow forwarding</Checkbox></Form.Item>}
               </Form>
             </Fold>
           )}

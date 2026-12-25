@@ -24,3 +24,8 @@ export function longDate(value: string | null | undefined, lang: Lang, timeZone?
 export function clockTime(value: string, lang: Lang, timeZone?: string): string {
   return new Date(value).toLocaleTimeString(lang === 'es' ? 'es-US' : 'en-US', { hour: 'numeric', minute: '2-digit', ...(/Z$|[+-]\d\d:?\d\d$/.test(value) ? { timeZone: timeZone ?? displayTimeZone() } : {}) });
 }
+
+/** "By December 28", or "Was due December 20" once the day has passed in the agency's day, so that a late to-do does not read like one still ahead. */
+export function dueWords(day: string, lang: Lang, t: { due: (d: string) => string; wasDue: (d: string) => string }): string {
+  const today = new Date().toLocaleDateString('en-CA', { timeZone: displayTimeZone() }); return (day.slice(0, 10) < today ? t.wasDue : t.due)(longDate(day, lang));
+}

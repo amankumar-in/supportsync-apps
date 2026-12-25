@@ -264,7 +264,7 @@ export function CarePlanPage() {
               {p.review_due && <p className="pt-quiet">{t.reviewBy(longDate(p.review_due, lang))}</p>}
             </Card>
           )}
-          <h2 className="pt-section">{t.goals}</h2>
+          {(p.goals ?? []).length > 0 && <h2 className="pt-section">{t.goals}</h2>}
           {oncePerPlan(p.goals ?? []).goals.map((g) => (
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}
@@ -469,7 +469,7 @@ export function SettingsPage({ me }: { me: Me }) {
 
 // ---------- Bills and payments (only where the agency bills members) ----------
 
-interface Bills { available: boolean; owes?: number; credit?: number; balance?: number; charges?: Array<{ id: string; date: string; what: string; you_owe: number }>; statements?: Array<{ id: string; number: string; date: string; amount_due: number }>; receipts?: Array<{ id: string; number: string; date: string; amount: number; how: string }>; superbill?: boolean; can_pay?: boolean; online?: boolean; test?: boolean }
+interface Bills { available: boolean; payment_options?: string | null; owes?: number; credit?: number; balance?: number; charges?: Array<{ id: string; date: string; what: string; you_owe: number }>; statements?: Array<{ id: string; number: string; date: string; amount_due: number }>; receipts?: Array<{ id: string; number: string; date: string; amount: number; how: string }>; superbill?: boolean; can_pay?: boolean; online?: boolean; test?: boolean }
 interface BillStatement { number: string; date: string; agency: { name: string; phone: string | null }; message: string; payment_options: string; amount_due: number; credit: number; charges: Array<{ date: string; what: string; you_paid: number; you_owe: number }>; payments: Array<{ date: string; description: string; amount: number }> }
 const dollars = (v: number) => v.toLocaleString('en-US', { style: 'currency', currency: 'USD' });
 
@@ -519,9 +519,11 @@ export function BillsPage({ me }: { me: Me }) {
       {me.acting?.scopes.includes('messages') && <Link to="/my/messages?new=1&topic=Billing"><Button size="large" block>{t.askBill}</Button></Link>}
       {running && <PaymentPlan />}
       <Card tone={b.balance && !running ? 'do' : 'plain'}>
-        {b.balance ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance)}</strong></p> : <p>{t.nothingOwed}</p>}
-        {Boolean(b.credit) && <p className="pt-quiet">{t.credit(dollars(b.credit ?? 0))}</p>}
-        {b.online === false && Boolean(b.balance) && <p className="pt-quiet">{t.payNotConnected}</p>}
+        {(b.balance ?? 0) > 0 ? <p className="pt-bill-total"><span>{t.youOwe}</span><strong>{dollars(b.balance!)}</strong></p> : <p>{t.nothingOwed}</p>}
+        {/* The balance already has the credit taken off, so it is said as part of the sum and never as still to come (R-210). */}
+        {Boolean(b.credit) && ((b.balance ?? 0) >= 0 ? <p className="pt-quiet">{t.creditUsed(dollars((b.balance ?? 0) + (b.credit ?? 0)), dollars(b.credit ?? 0))}</p> : <p className="pt-quiet">{t.credit(dollars(-b.balance!))}</p>)}
+        {(b.balance ?? 0) > 0 && b.payment_options && <><h3 className="pt-section">{t.howToPay}</h3><p className="pt-pre">{b.payment_options}</p></>}
+        {b.online === false && (b.balance ?? 0) > 0 && !b.payment_options && <p className="pt-quiet">{t.payNotConnected}</p>}
         {b.can_pay && (
           <Fold closed={running} label={t.payMore}><div className="pt-pay">
             <label htmlFor="pt-pay-amount">{t.payAmount}</label>

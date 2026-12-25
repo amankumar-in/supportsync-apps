@@ -104,12 +104,13 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
 /** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left.
  *  13. A field with a number box or a picker in it also refuses what the box says it did not take, when it is left and when the form is saved. */
 function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
-  const boxes = useRef(new Map<string, string | null>()); const counted = useRef(false); const [counts, setCounts] = useState(false);
-  const report = useCallback((id: string, problem: string | null | undefined) => { if (problem === undefined) boxes.current.delete(id); else { boxes.current.set(id, problem); if (!counted.current) { counted.current = true; setCounts(true); } } }, []);
+  const boxes = useRef(new Map<string, string | null>()); const counted = useRef(false); const [counts, setCounts] = useState(false); const [holds, setHolds] = useState(false);
+  const report = useCallback((id: string, problem: string | null | undefined) => { const tell = () => setHolds([...boxes.current.values()].some(Boolean)); if (problem === undefined) { boxes.current.delete(id); tell(); } else { boxes.current.set(id, problem); if (!counted.current) { counted.current = true; setCounts(true); } tell(); } }, []);
   const own = rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? (waitsForSave(r as never) as typeof r) : r));
   const named = rest.name !== undefined;
+  // What a box holds and does not take has its own reason. "is required" beside it would be a second one, and wrong.
   const allowed = { validateTrigger: 'onBlur', validator: () => { const wrong = [...boxes.current.values()].find(Boolean); return wrong ? Promise.reject(new Error(wrong)) : Promise.resolve(); } };
-  const item = <Library.Item<Values> {...rest} rules={named && counts ? [...(own ?? []), allowed] : own} />;
+  const item = <Library.Item<Values> {...rest} {...(holds && own?.some((x) => typeof x === 'object' && x.required) ? { required: true } : {})} rules={named && counts ? [...(holds ? [] : own ?? []), allowed] : own} />;
   return named ? <FieldProblem.Provider value={report}>{item}</FieldProblem.Provider> : item;
 }
 const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
@@ -180,10 +181,20 @@ function useTyped(open: boolean | undefined) {
  *  instead of closing it (WCAG 2.4.3). The library leaves the focus on a frame without a name around a panel, and on nothing in the second case. */
 function useFocusBack(open: boolean | undefined) {
   // Taken while it is drawn: once it stands, the focus is already inside.
-  const [from, setFrom] = useState<Element | null>(() => (open ? document.activeElement : null)); const [was, setWas] = useState(Boolean(open)); if (Boolean(open) !== was) { setWas(Boolean(open)); if (open) setFrom(document.activeElement); }
+  const [from, setFrom] = useState<Element | null>(() => (open ? opener() : null)); const [was, setWas] = useState(Boolean(open)); if (Boolean(open) !== was) { setWas(Boolean(open)); if (open) setFrom(opener()); }
   const back = useRef(from); useEffect(() => { back.current = from; });
-  useEffect(() => () => { const e = back.current; window.setTimeout(() => { if (e instanceof HTMLElement && e.isConnected && (!document.activeElement || document.activeElement === document.body)) e.focus({ preventScroll: true }); }, 0); }, []);
+  const give = (after: number) => { const e = back.current; window.setTimeout(() => { if (e instanceof HTMLElement && e.isConnected && (!document.activeElement || document.activeElement === document.body)) e.focus({ preventScroll: true }); }, after); };
+  // Closed and still there: the library gives the focus back once the window has faded, to an entry of a menu that is gone by then.
+  const shown = useRef(Boolean(open)); useEffect(() => { if (shown.current && !open) give(400); shown.current = Boolean(open); }, [open]);
+  useEffect(() => () => give(0), []);
 }
+/** A window opened from a menu belongs to the button of that menu: the entry itself is gone when the window closes. */
+let menuButton: HTMLElement | null = null;
+const opener = (): Element | null => (menuButton?.isConnected ? menuButton : document.activeElement);
+if (typeof window !== 'undefined') for (const press of ['pointerdown', 'keydown']) window.addEventListener(press, (e) => {
+  const at = e.target instanceof Element ? e.target : null; const inMenu = at?.closest('.ant-dropdown, .ant-dropdown-menu-submenu'); const open = [...document.querySelectorAll<HTMLElement>('.ant-dropdown-open')].at(-1);
+  if (inMenu && open) menuButton = open.matches('button, a, [tabindex]') ? open : open.querySelector<HTMLElement>('button, a'); else if (!at?.closest('[role=dialog]')) menuButton = null;
+}, true);
 /* A window that a key press opens takes the focus while that press is still going on, and the rest of the press would then press whatever holds the focus: the
  * cross, Cancel or OK. A window could so be opened and closed, or confirmed, by one Enter. The press ends where it was made. */
 let pressing: KeyboardEvent | null = null; let byKey = false;

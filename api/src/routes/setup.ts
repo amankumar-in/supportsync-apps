@@ -15,6 +15,7 @@ import '../modules/casework/auth-actions.js';
 import '../modules/casework/renewal-rules.js';
 import { assertDatedPeople, IDENTITY_CHECKS, recoveryCode, acceptInvitation, addStaffMember, cancelInvitation, correctEmail, neverJoined, readInvitation, saveStaffFacts } from '../modules/workforce/access.js';
 import { myWork } from '../modules/casework/my-work.js';
+import { agencyTotals, seesAgencyTotals } from '../modules/home/agency-totals.js';
 import { supervisorDashboard } from '../modules/casework/supervisor.js';
 import { recheckWhere } from '../modules/billing/lines.js';
 import { boundKey, devicesOf, removeDevice, factOf, mayChangeWays, onlyFor, waysOf, fromUs, passwordUnlocks } from '../auth/devices.js';
@@ -605,6 +606,13 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/api/authorizations/:id/use', async (request) => (await import('../modules/casework/auth-use.js')).authUse(await requireMember(request), z.string().uuid().parse(request.params.id)));
   app.post<{ Params: { id: string } }>('/api/members/:id/authorization/streamlined', async (request) => (await import('../modules/casework/authorization.js')).startStreamlined(await requireMember(request), z.string().uuid().parse(request.params.id), z.object({ startedOn: dayString.nullable().optional() }).parse(request.body ?? {}).startedOn));
 
+  /** The executive director's figures: totals only (modules/home/agency-totals.ts). */
+  app.get('/api/home/agency-totals', async (request) => {
+    const ctx = await requireMember(request);
+    if (!seesAgencyTotals(ctx)) throw forbidden();
+    return { totals: await agencyTotals(ctx) };
+  });
+
   /** My Work: what to do now, for the signed-in person (CM-S01). */
   app.get('/api/home/my-work', async (request) => {
     const ctx = await requireMember(request);
@@ -622,12 +630,12 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   /** Global search across the record types the person can see. */
-  app.get<{ Querystring: { q?: string } }>('/api/search', async (request) => {
+  app.get<{ Querystring: { q?: string; initials?: string } }>('/api/search', async (request) => {
     const ctx = await requireMember(request);
     const q = (request.query.q ?? '').trim();
     if (q.length < 2) return { groups: [], alike: [], near: [] };
     const { searchAll } = await import('../modules/records/search.js');
-    return searchAll(ctx, q);
+    return searchAll(ctx, q, 6, request.query.initials === '1');
   });
   void isUuid; void tableOf;
 }

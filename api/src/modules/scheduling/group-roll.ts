@@ -23,9 +23,15 @@ const taskKey = (eventId: string, memberId: string) => `group_evidence:${eventId
 
 interface Mark { member_id: string; attendance: string; evidence?: (typeof EVIDENCE)[number] | null; note?: string }
 
+/** A session has begun at its time, or earlier when it really started earlier: a visit may open some minutes before. */
+export async function sessionStarted(agencyId: string, row: { id: string; start_at: Date; status: string }): Promise<boolean> {
+  if (row.start_at <= now() || ['in_session', 'completed'].includes(row.status)) return true;
+  return (await query(`select 1 from video_visit where agency_id = $1 and event_id = $2 and occurrence = '' and started_at is not null`, [agencyId, row.id])).length > 0;
+}
+
 async function confirmRollCall(ctx: Ctx, i: { event_id: string; topic?: string; started_at?: string; marks: Mark[]; version?: string }) {
   const { row, undo } = await groupSession(ctx, i.event_id);
-  if (row.start_at > now()) throw conflict('Roll call opens when the session starts.');
+  if (!(await sessionStarted(ctx.agency.id, row))) throw conflict('Roll call opens when the session starts.');
   if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(row.status)) throw conflict('This session was canceled.');
   const allowed = (await picklistOptions(ctx.agency.id, 'group_attendance')).filter((o) => o.active !== false).map((o) => o.value);
   const roster: RosterEntry[] = (row.roster ?? []).map((e) => ({ ...e }));

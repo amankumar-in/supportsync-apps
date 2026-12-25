@@ -112,7 +112,7 @@ export function findDoables(all: Iterable<Doable>, text: string, limit = 12): Do
 
 // ---------- What leaves for the model ----------
 
-const CONTACT = /^(street|unit|city|zip|address|mailing_.*|phone|mobile|home_phone|work_phone|email|phone_.*|address_.*|latitude|longitude)$/; const PLACE = /^(street|unit|city|zip|address|mailing_.*|address_.*|latitude|longitude|location_.*)$/; const NUMBER = /^((home_|work_|mobile_)?phone(_.*)?|mobile)$/; const NEVER = /^(ssn|.*_token|.*Token|token|.*feed.*|.*secret.*|password|storage_key|confirm_token|_labels|custom|agency_id|deleted_at)$/;
+const CONTACT = /^(street|unit|city|zip|address|mailing_.*|phone|mobile|home_phone|work_phone|email|phone_.*|address_.*|latitude|longitude)$/; const PLACE = /^(street|unit|city|zip|address|mailing_.*|address_.*|latitude|longitude|location_.*)$/; const NUMBER = /^((home_|work_|mobile_)?phone(_.*)?|mobile)$/; const NEVER = /^(ssn|homeOnFile|.*_token|.*Token|token|.*feed.*|.*secret.*|password|storage_key|confirm_token|_labels|custom|agency_id|deleted_at)$/;
 /** A moment in the agency's own time with its offset. Left in UTC, an evening visit reads as the next day. */
 export function localTime(iso: string, zone: string): string {
   const at = new Date(iso); if (Number.isNaN(at.getTime())) return iso; const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: zone, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23', timeZoneName: 'longOffset' }).formatToParts(at).map((x) => [x.type, x.value]));

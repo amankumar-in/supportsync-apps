@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { errorText } from '../../console/api';
-import { formatDate } from '../../lib/format';
+import { agencyToday, formatDate } from '../../lib/format';
 import { isCompany, useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 
@@ -23,7 +23,7 @@ export function OpportunityRequests({ opportunity }: { opportunity: RecordRow })
   if (!company || !query.data?.company) return null;
   const { requests, operator } = query.data;
   const send = async (v: { days: number; warnDays: number; note?: string }) => { setBusy(true); try { await api('/api/sales/requests', { json: { opportunityId: opportunity.id, ...v } }); await client.invalidateQueries({ queryKey: ['sales-requests', opportunity.id] }); setAsking(false); void message.success('Demo requested'); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
-  const demoOpen = requests.some((r) => r.kind === 'demo' && r.status === 'open');
+  const demoOpen = requests.some((r) => r.kind === 'demo' && (r.status === 'open' || (r.status === 'done' && Boolean(r.ends_on) && r.ends_on!.slice(0, 10) >= agencyToday())));
   return (
     <Space orientation="vertical" className="ss-full ss-gap-bottom">
       {requests.map((r) => {

@@ -105,7 +105,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   const [asking, setAsking] = useState<{ files: File[]; folderId: string | null; then: (members: Array<string | null> | null) => void } | null>(null);
   /** Files for a record, or for the queue of unfiled ones, have an owner or will get one. Any other is asked about first. */
   const owned = (target: UploadTarget) => Boolean(target.record || target.unfiled);
-  const owner = (target: UploadTarget, member: string | null): UploadTarget => (member ? { ...target, record: { object: 'member', id: member } } : target);
+  const owner = (target: UploadTarget, member: string | null): UploadTarget => (member ? { ...target, record: { object: 'member', id: member }, label: 'A member’s documents' } : target);
 
   const queue = useCallback((list: Array<{ file: File; target: UploadTarget }>) => {
     setCollapsed(false);

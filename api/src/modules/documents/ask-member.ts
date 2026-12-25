@@ -1,6 +1,7 @@
 // Asking a member for a document (DocuSign's supplemental documents, SimplePractice's document requests). It is a to-do of the member: on
 // the member website when they use it, and by a private upload link when they do not. Whatever way the file comes, it answers the same
 // to-do and waits in the same place for staff to check it.
+import { refusePastDue } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { button, mailIn, small } from '../messaging/mail.js';
 import { z } from 'zod';
@@ -20,7 +21,7 @@ import { createPublicLink } from './sharing.js';
 const LINK_DAYS = 14;
 
 export async function askForDocument(ctx: Ctx, i: { member_id: string; title: string; detail?: string | null; due_on?: string | null; episode_id?: string | null; send_link: 'none' | 'sms' | 'email' | 'show' }) {
-  await getRecord(ctx, 'member', i.member_id);
+  await getRecord(ctx, 'member', i.member_id); refusePastDue(ctx, i.due_on);
   const { createTodo } = await import('../portal/service.js');
   const todo = await createTodo(ctx, i.member_id, { kind: 'upload', title: i.title, detail: i.detail, due_on: i.due_on, episode_id: i.episode_id });
   if (i.send_link === 'none') return { todo_id: todo.id, sent: false, problem: null, path: null };

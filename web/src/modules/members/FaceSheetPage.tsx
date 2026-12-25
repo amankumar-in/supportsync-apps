@@ -13,6 +13,7 @@ import { useChart } from '../clinical/api';
 import { LoadError, PrintPage } from '../clinical/shared';
 import { MemberPhoto } from './ChartNotes';
 import { useChartPrint } from './print';
+import { allergyName } from '../../lib/allergy-words';
 
 const useRows = (object: string, id: string | undefined, allowed: boolean) => useQuery({ queryKey: ['face-sheet', object, id], enabled: Boolean(id) && allowed,
   queryFn: () => api<{ records: RecordRow[] }>(`/api/o/${object}/query`, { json: { filters: [{ field: 'member_id', op: 'eq', value: id }], pageSize: 50 } }).then((r) => r.records) });
@@ -52,7 +53,7 @@ export function FaceSheetPage() {
       {section('Coverage', table(['Plan', 'Member ID', 'Start', 'End'], (coverage.data ?? []).filter((x) => x.status === 'active').map((x) => [x._labels?.payer_id ?? String(x.plan_name ?? ''), String(x.member_number_text ?? ''), day(x.effective_date ?? x.start_date), day(x.end_date)]), 'None recorded'))}
       {section('Programs', table(['Program', 'Stage', 'Enrolled', 'Lead care manager'], (episodes.data ?? []).filter((x) => x.stage !== 'closed').map((x) => [x._labels?.program_id ?? '', word('episode_stage', x.stage), day(x.enrolled_on), x.care_manager_id ? personName(x.care_manager_id) : '']), 'No open program'))}
       {section('Care team', table(['Name', 'Role', 'Organization', 'Phone'], [...(m.pcp_name ? [[String(m.pcp_name), 'Primary care provider', m._labels?.pcp_organization_id ?? '', '']] : []), ...(team.data ?? []).filter((x) => x.active !== false).map((x) => [String(x.name), word('care_team_role', x.role), String(x.organization_name ?? ''), phone(x.phone)])], 'None recorded'))}
-      {c && section('Allergies', <p>{c.allergies.list.length ? c.allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ') : c.allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</p>)}
+      {c && section('Allergies', <p>{c.allergies.list.length ? c.allergies.list.map((a) => `${allergyName(a)}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ') : c.allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</p>)}
       {c && section('Diagnoses', table(['Code', 'Diagnosis'], c.problems.active.map((d) => [String(d.code ?? ''), String(d.description ?? '')]), 'None recorded'))}
       {c && section('Medications', table(['Medication', 'Dose', 'Frequency', 'Prescriber'], c.medications.active.map((x) => [String(x.name), String(x.dose ?? ''), String(x.frequency ?? ''), String(x.prescriber ?? '')]), 'None recorded'))}
     </PrintPage>

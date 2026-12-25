@@ -11,7 +11,7 @@ import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { useAll, useBilling } from './data';
 import { EncountersTab } from './EncountersTab';
 import { RevenueTab } from './RevenueTab';
-import { AgeTag, count, DeadlineTag, LoadError, Money, money, NoAccess, paths, usePhone, usePickLabel } from './shared';
+import { AgeTag, DeadlineTag, LoadError, Money, money, NoAccess, paths, usePhone, usePickLabel } from './shared';
 
 interface Child { key: string; count: number; amount: number | null; oldest: string | null; reason?: string; /** One problem that holds many charges, with who puts it right. */ title?: string; owner?: string | null; staff?: string | null; payer?: string | null }
 interface Queue extends Child { stage: string; label: string; dueSoon: number; overdue: number; children?: Child[] }
@@ -34,7 +34,7 @@ export function BillingHome() {
   const items = [...(tab === 'work' ? [{ key: 'empty', label: empty ? 'Hide empty queues' : 'Show empty queues', onClick: () => setEmpty(!empty) }] : []), ...(figures ? [{ key: 'reports', label: 'Billing reports', onClick: () => navigate(paths.reports) }, { key: 'close', label: 'Month close', onClick: () => navigate('/billing/month-close') }] : [])];
   return (
     <Page className="ss-list">
-      <Head title="Billing home" about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} waits in ${count(open.length, 'queue')}` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
+      <Head title="Billing home" about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} not yet paid for, each charge counted once` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
       {work && (figures || ecm) && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} items={[{ key: 'work', label: 'Work queues' }, ...(figures ? [{ key: 'revenue', label: 'Revenue' }] : []), ...(ecm || tab === 'encounters' ? [{ key: 'encounters', label: 'ECM encounters' }] : [])]} />}
       {tab === 'revenue' ? <RevenueTab /> : tab === 'encounters' ? <EncountersTab /> : queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : <Queues all={empty ? all : open} loading={queues.isLoading} />}
     </Page>

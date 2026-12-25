@@ -10,11 +10,12 @@ import { agencyToday, formatClock, formatNumber } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
 import { MyDanger } from '../modules/crisis/CrisisMark';
 import { DraftsCard } from '../modules/ai/Drafts';
-import { OnboardingHomeLine } from '../modules/onboarding/HomeCard';
+import { OnboardingHomeLine, SetupHomeLine } from '../modules/onboarding/HomeCard';
 import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
 import { MyDayAgenda, useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Head, Lead, Page, Section } from '../ui/Page';
+import { AgencyTotals } from './AgencyTotals';
 import { MyWeek, MyWork } from './MyWork';
 import { SupervisorHome } from './SupervisorHome';
 import { Waiting } from './Waiting';
@@ -58,7 +59,9 @@ export function HomePage() {
         about={c && <>{schedule && <span>{count(c.appointments, 'appointment')}</span>}{tasks && <span>{count(c.tasks_due + c.tasks_overdue, 'task')} due</span>}</>}
       />
       <MyDanger />
+      {can('setup.agency') && !isCompany(meta) && <><SetupHomeLine /><OnboardingHomeLine /></>}
       {day.data && <TodayLead day={day.data} at={day.dataUpdatedAt} />}
+      <AgencyTotals />
       {(schedule || tasks) && (
         <div className={schedule && (tasks || workHome) ? 'hm-two' : undefined}>
           {schedule && <Section title={isCompany(meta) ? 'Today’s meetings' : 'Schedule'} extra={<Link to="/calendar">Open calendar</Link>}><MyDayAgenda only="appointments" max={7} /></Section>}
@@ -75,7 +78,7 @@ export function HomePage() {
           {!home.isLoading && !home.error && !dashboard && <Waiting />}
         </div>
       )}
-      {can('setup.agency') && <OnboardingHomeLine />}
+      {can('setup.agency') && isCompany(meta) && <OnboardingHomeLine />}
     </Page>
   );
 }

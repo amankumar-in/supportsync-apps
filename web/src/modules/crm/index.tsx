@@ -34,7 +34,7 @@ registerRecordExtras('organization', (record) => ({
 }));
 registerRecordLayout('organization', [
   { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'people', label: 'People', tabs: ['people'] }, { key: 'referrals', label: 'Referrals', tabs: ['referrals'] }, { key: 'rel-resource-organization_id', label: 'Programs', tabs: ['rel-resource-organization_id'] }, { key: 'agreements', label: 'Agreements', tabs: ['agreements'] }, { key: 'rel-opportunity-organization_id', label: 'Opportunities', tabs: ['rel-opportunity-organization_id'] },
-  { key: 'requests', label: 'Requests', tabs: ['requests'] }, { key: 'hierarchy', label: 'Hierarchy', tabs: ['hierarchy'] }, { key: 'rel-task-organization_id', label: 'Tasks', tabs: ['rel-task-organization_id'] }, { key: 'messages', label: 'Messages', tabs: ['messages'] }, { key: 'workflow', label: 'Workflow', tabs: ['workflow'] }, { key: 'files', label: 'Files', tabs: ['files'] }, { key: 'history', label: 'History', tabs: ['history'] },
+  { key: 'requests', label: 'Requests', tabs: ['requests'] }, { key: 'hierarchy', label: 'Hierarchy', tabs: ['hierarchy'] }, { key: 'rel-task-organization_id', label: 'Tasks', tabs: ['rel-task-organization_id'] }, { key: 'rel-calendar_event-organization_id', label: 'Meetings', tabs: ['rel-calendar_event-organization_id'] }, { key: 'messages', label: 'Messages', tabs: ['messages'] }, { key: 'workflow', label: 'Workflow', tabs: ['workflow'] }, { key: 'files', label: 'Files', tabs: ['files'] }, { key: 'history', label: 'History', tabs: ['history'] },
 ]);
 registerRecordExtras('contact', (record) => ({
   actions: <><TextFromPhone number={record.mobile ?? record.phone} />{record.organization_id ? <SendToCareTeam organizationId={String(record.organization_id)} organizationName={String((record._labels as Record<string, string | null> | undefined)?.organization_id ?? '')} contactId={record.id} contactName={String(record._name ?? '')} /> : null}</>,
@@ -42,7 +42,7 @@ registerRecordExtras('contact', (record) => ({
 }));
 registerRecordExtras('campaign', (record) => ({ tabs: [{ key: 'people', label: 'People', children: <CampaignPeople campaign={record} /> }, { key: 'results', label: 'Results', children: <CampaignResults campaign={record} /> }] }));
 registerRecordLayout('campaign', [
-  { key: 'people', label: 'People', tabs: ['people'] }, { key: 'results', label: 'Results', tabs: ['results'] }, { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'rel-lead-campaign_id', label: 'Leads', tabs: ['rel-lead-campaign_id'] },
+  { key: 'people', label: 'People', tabs: ['people'] }, { key: 'results', label: 'Results', tabs: ['results'] }, { key: 'details', label: 'Details', tabs: ['details'] }, { key: 'rel-lead-campaign_id', label: 'Leads from this campaign', tabs: ['rel-lead-campaign_id'] },
   { key: 'rel-opportunity-campaign_id', label: 'Opportunities', tabs: ['rel-opportunity-campaign_id'] }, { key: 'workflow', label: 'Workflow', tabs: ['workflow'] }, { key: 'history', label: 'History', tabs: ['history'] },
 ]);
 for (const object of ['contact', 'lead'] as const) registerBulkAction(object, ({ ids, done }) => <AddToCampaign object={object} ids={ids} onDone={done} />);

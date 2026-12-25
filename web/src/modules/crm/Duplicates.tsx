@@ -16,7 +16,7 @@ import { Notice, type Situation } from '../../ui/Page';
 
 interface Candidate { id: string; name: string; reasons: string[]; score: number }
 interface MergeEntry { id: string; duplicate_id: string; merged_at: string; merged_by: string | null }
-const useDuplicates = (def: ObjectDef, record: RecordRow) => useQuery({ queryKey: ['duplicates', def.key, record.id, record.updated_at], queryFn: () => api<{ supported: boolean; candidates: Candidate[]; merges: MergeEntry[] }>(`/api/o/${def.key}/${record.id}/duplicates`) });
+const useDuplicates = (def: ObjectDef, record: RecordRow) => useQuery({ queryKey: ['duplicates', def.key, record.id, record.updated_at], queryFn: () => api<{ supported: boolean; candidates: Candidate[]; merges: MergeEntry[]; member?: { id: string | null; name: string | null } | null }>(`/api/o/${def.key}/${record.id}/duplicates`) });
 
 /** Whether this person may merge members: by permission, or because a program names their role to confirm identity (MEMB-231). */
 export function useMayMergeMembers(): boolean {
@@ -66,10 +66,14 @@ function useContactRules(def: ObjectDef, record: RecordRow): Array<Situation | f
 }
 
 /** The possible-duplicates line of a record's one notice, with the window that merges. */
-export function useDuplicateSituation(def: ObjectDef, record: RecordRow): { situation: Situation | false; window: ReactNode } {
+export function useDuplicateSituation(def: ObjectDef, record: RecordRow): { member: Situation | false; situation: Situation | false; window: ReactNode } {
   const { can } = useMeta(); const invalidate = useInvalidateRecords(); const [merging, setMerging] = useState<string | null>(null); const { data, refetch } = useDuplicates(def, record);
   const canMerge = can(`${def.key}.edit`) && can(`${def.key}.delete`); const found = data?.supported && record.status !== 'converted' ? data.candidates : [];
+  const onFile = record.status !== 'converted' ? data?.member : null;
   return {
+    member: Boolean(onFile) && (onFile!.id
+      ? { tone: 'warn' as const, title: 'Already a member', why: <><Link to={recordPath('member', onFile!.id)}>{onFile!.name}</Link> has the same details.</> }
+      : { tone: 'warn' as const, title: 'May already be a member', why: 'Ask a supervisor before you contact this person.' }),
     situation: found.length > 0 && {
         tone: 'warn', title: found.length === 1 ? 'Possible duplicate' : `${found.length} possible duplicates`,
         why: <>{found.slice(0, 2).map((c, i) => <span key={c.id}>{i > 0 && '; '}<Link to={recordPath(def.key, c.id)}>{c.name}</Link> ({c.reasons.join(', ').toLowerCase()})</span>)}{found.length > 2 && `; and ${found.length - 2} more under Merge`}</>,
@@ -81,5 +85,5 @@ export function useDuplicateSituation(def: ObjectDef, record: RecordRow): { situ
 
 export function RecordNotice({ def, record }: { def: ObjectDef; record: RecordRow }) {
   const contact = useContactRules(def, record); const duplicates = useDuplicateSituation(def, record);
-  return <><Notice of={[...contact, duplicates.situation]} />{duplicates.window}</>;
+  return <><Notice of={[...contact, duplicates.member, duplicates.situation]} />{duplicates.window}</>;
 }

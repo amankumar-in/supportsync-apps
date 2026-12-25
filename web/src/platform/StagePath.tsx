@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
 import { api } from '../lib/api';
-import { formatDate } from '../lib/format';
+import { agencyToday, formatDate } from '../lib/format';
 import { inProcess, mayGo } from '../lib/pipeline';
 import type { ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
@@ -22,13 +22,18 @@ export function StagePath({ def, record, canEdit }: { def: ObjectDef; record: Re
   const options = stagesFor(process, record[field.key]).filter((o) => o === here || inProcess(o, process)); const going = options.filter((o) => !o.closed); const closed = options.filter((o) => o.closed && (o === here || mayGo(here, o)));
   const isClosed = Boolean(here?.closed); const may = canEdit && !(def.key === 'lead' && record.status === 'converted');
   const steps = isClosed ? [...going, here!] : [...going, ...(closed.length ? [{ value: '__closed', label: closed.length === 1 ? closed[0]!.label : 'Close' }] : [])];
-  const at = isClosed ? steps.length : Math.max(0, going.findIndex((o) => o.value === here?.value)); const now = history.data?.steps[0];
+  const at = isClosed ? steps.length : Math.max(0, going.findIndex((o) => o.value === here?.value)); const first = history.data?.steps[0];
+  // An enrollment is recorded with its own date, which can lie before the day somebody moved the case.
+  const enrolled = def.key === 'episode' && here?.value === 'enrolled' && record.enrolled_on ? String(record.enrolled_on).slice(0, 10) : null;
+  const now = first && enrolled ? { ...first, days: Math.max(0, Math.round((Date.parse(agencyToday()) - Date.parse(enrolled)) / 86_400_000)) } : first;
   return (
     <div className="sp">
       <Stages
         label={field.label} at={at}
         items={steps.map((step) => ({
           key: step.value,
+          // A stage the record never stood in is not drawn as passed.
+          skipped: Boolean(history.data?.steps.length) && step.value !== '__closed' && !history.data!.steps.some((s) => s.stage === step.value),
           label: step.value === '__closed' && closed.length > 1 && may
             ? <Dropdown trigger={['click']} menu={{ items: closed.map((o) => ({ key: o.value, label: o.label, onClick: () => move(record, o) })) }}><button type="button" className="pg-stage-more">{step.label}<Icon name="down" size={12} /></button></Dropdown>
             : step.label,

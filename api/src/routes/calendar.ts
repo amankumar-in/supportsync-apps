@@ -470,7 +470,11 @@ export async function calendarRoutes(app: FastifyInstance) {
         order by c.member_id, ${answersForSql('c', mainPayerSql('$1', 'c.member_id'))} desc, c.service_date desc, ${newestSql('c')}`, params);
     const [batch] = await query<{ id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number }>(
       `select id, status, total, done, failed_count, skipped_count from o_eligibility_batch where agency_id = $1 and deleted_at is null and criteria->>'day_sheet' = $2 order by created_at desc limit 1`, [ctx.agency.id, q.date]);
+    // Who is booked that day and can't be opened by this person: the sheet says so, never that their coverage is unverified.
+    const booked = (await query<{ member_id: string }>(`select distinct e.member_id from o_calendar_event e where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and e.member_id is not null and (e.start_at at time zone $2)::date = $3::date`, [ctx.agency.id, tz, q.date])).map((r) => r.member_id);
+    const { visibleIds } = await import('../platform/engine.js'); const seen = ctx.can('member.view') ? await visibleIds(ctx, 'member', booked) : new Set<string>();
     return {
+      closed: booked.filter((id) => !seen.has(id)),
       can_see: true, can_check: ctx.can('eligibility.run'), batch: batch ?? null,
       members: Object.fromEntries(rows.map((r) => [r.member_id, { check_id: r.id, status: r.status, active: r.active, headline: r.headline, payer: r.payer, for_date: r.service_date, same_month: (r.service_date ?? '').slice(0, 7) === q.date.slice(0, 7), checked_at: r.run_at?.toISOString() ?? null, share_of_cost: r.share_of_cost }])),
     };

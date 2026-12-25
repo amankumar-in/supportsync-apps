@@ -18,6 +18,7 @@ import './transitions.js';
 import { clocksOf, eventDay, qualifies } from './tcs.js';
 import type { Clock } from './tcs-rules.js';
 import { ageOn, bmiCategory, consentStatus, toDay, transitionFollowUp, type ConsentFacts } from './rules.js';
+import { ALLERGY_RANK } from './allergy-words.js';
 
 type Row = Record<string, unknown>;
 
@@ -76,7 +77,6 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
 
 // Where a list is shortened on screen, the most serious is never what gets cut.
 const WARNING_RANK = ['critical', 'high', 'moderate', 'low'];
-const ALLERGY_RANK = ['life_threatening', 'severe', 'moderate', 'unknown', 'mild'];
 function worstFirst(order: string[], a: unknown, b: unknown) { const at = (v: unknown) => { const i = order.indexOf(String(v)); return i < 0 ? order.length : i; }; return at(a) - at(b); }
 
 // ----- Medication reconciliation -----

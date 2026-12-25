@@ -6,6 +6,7 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { reachesOutside } from '../platform-console/outside.js';
 import { keepFile } from '../../platform/kept-files.js';
 import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
@@ -327,7 +328,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
       const { bytes, anchors } = await textToPdfWithAnchors({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}`, signatureLines: lines });
       const today = todayIn(ctx.agency.timezone);
       const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
-      document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? 'consent', kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
+      document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', category: template.category ?? UNNAMED, kind: 'generated', source: 'template', memberId: subject.memberId, links, documentDate: today, text: merged.text, signatureStatus: 'draft', description: `Made from the template “${template.name}” (version ${template.version ?? 1}) to be signed.` });
       explanation = { ...explain, font_size: template.font_size ?? 11, anchors, template_body_sha256: sha256Of(Buffer.from(template.body!, 'utf8')), words: { body: merged.text, closing: null, questions: [] } };
     }
     await query(`update o_document_template set times_used = coalesce(times_used, 0) + 1 where id = $1 and agency_id = $2`, [template.id, ctx.agency.id]);
@@ -338,7 +339,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     const { bytes, anchors, answers } = await textToPdfWithAnchors({ title: page.title, body: /^# /.test(page.body) ? page.body : `# ${page.title}\n\n${page.body}`, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'form', memberId: subject.memberId, episodeId: subject.episodeId }), footer: page.footer, fontSize: page.fontSize, questions: page.questions, closing: page.closing, captions: page.captions, signatureLines: lines });
     const today = todayIn(ctx.agency.timezone);
     const links = [...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []), ...(subject.episodeId && subject.object !== 'episode' ? [{ object: 'episode', recordId: subject.episodeId }] : [])];
-    document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? 'consent', kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
+    document = await createDocumentFromBuffer(ctx, bytes, { name: `${input.title?.trim() || input.text.title} ${today}.pdf`, mime: 'application/pdf', category: input.text.category ?? UNNAMED, kind: 'generated', source: 'system', memberId: subject.memberId, links, documentDate: today, text: input.text.body });
     const words = (text: string) => text.replace(/^#+\s*|^---$|\*\*/gm, '');
     explanation = {
       ...page.explanation, font_size: page.fontSize ?? 11, anchors, language: page.language, words: { body: page.body, closing: page.closing ?? null, questions: (page.questions ?? []).map((q) => ({ text: q.text, answers: q.answers, ...(page.asked && !page.asked.includes(q.key) ? { read_only: true } : {}) })) }, reading: [page.title, words(page.body), ...(page.questions ?? []).flatMap((q) => [q.text, q.answers.join('. ')]), words(page.closing ?? '')].filter(Boolean).join('\n'),
@@ -369,7 +370,7 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     member_id: subject.memberId ?? document.member_id, episode_id: subject.episodeId, related_object: subject.object, related_id: subject.recordId, order_mode: 'sequential', identity_check: 'none',
     expires_at: new Date(now().getTime() + settings.signing_expiry_days * 86400_000).toISOString(), remind_every_days: settings.reminder_days,
     first_reminder_days: settings.first_reminder_days, expiry_warning_days: settings.expiry_warning_days, may_pass_on: false, parts,
-    require_explanation: false, explanation, verbal_allowed: Boolean(template?.verbal_allowed ?? input.text?.template?.verbal), category: template?.category ?? document.category ?? 'consent',
+    require_explanation: false, explanation, verbal_allowed: Boolean(template?.verbal_allowed ?? input.text?.template?.verbal), category: template?.category ?? document.category ?? UNNAMED,
     source_sha256: document.sha256, progress: 'Not sent yet', payload: input.payload ?? null, keys: input.payload ? Object.fromEntries(REQUEST_KEYS.flatMap((k) => (input.payload![k] === undefined || input.payload![k] === null ? [] : [[k, input.payload![k]]]))) : null,
   }), { system: true })) as RequestRow;
   await record(ctx.agency.id, request.id, null, 'created', { by: ctx.user.id, by_name: ctx.user.name, document_sha256: document.sha256, template_id: template?.id ?? null, template_version: template?.version ?? null });
@@ -567,7 +568,7 @@ export async function issueToken(signer: SignerRow, expires: Date, host: string 
   return token;
 }
 
-interface Notified { signer_id: string; url: string | null; delivered: boolean; refused?: string }
+interface Notified { signer_id: string; url: string | null; delivered: boolean; refused?: string; /** Nothing leaves this agency or server: the link is handed over instead. */ off?: boolean }
 export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestRow, signer: SignerRow, reminder = false): Promise<Notified> {
   if (signer.role === 'copy') return { signer_id: signer.id, url: null, delivered: true };
   if (await paperOnly(ctx.agency, signer)) {
@@ -609,7 +610,11 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
   const handOver = !answer.sent && !signer.email && !signer.phone && (signer.kind === 'outside' || signer.kind === 'staff');
   if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
-  if (answer.sent) return { signer_id: signer.id, url: null, delivered: true };
+  if (answer.sent) {
+    if (await reachesOutside(ctx.agency.id, signer.email ? 'email' : 'text')) return { signer_id: signer.id, url: null, delivered: true };
+    await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, 'Not sent, email is off.']);
+    return { signer_id: signer.id, url, delivered: false, off: true };
+  }
   if (handOver) return { signer_id: signer.id, url, delivered: false };
   const refused = `Not sent. ${answer.reasons[0] ?? ''} ${OTHER_WAYS}`;
   await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, refused]);
@@ -1004,7 +1009,9 @@ export async function publicState(token: string) {
 }
 
 /** Only an outside party, only when the sender allowed it, and never on a member's consent or release (FORM-215). */
-export const canPassOn = (request: RequestRow, signer: SignerRow) => Boolean(request.may_pass_on) && signer.kind === 'outside' && !['access_code', 'phone_code'].includes(signer.identity_check) && !(request.member_id && ['consent', 'release'].includes(String(request.category)));
+/** The category of a paper to sign that nobody named. It was 'consent' before, so a housing letter was filed as a consent; it keeps what a consent asks of the signer: proof of who they are, and no passing on. Papers signed earlier stay as they are. */
+export const UNNAMED = 'to_sign';
+export const canPassOn = (request: RequestRow, signer: SignerRow) => Boolean(request.may_pass_on) && signer.kind === 'outside' && !['access_code', 'phone_code'].includes(signer.identity_check) && !(request.member_id && ['consent', 'release', UNNAMED].includes(String(request.category)));
 
 /** The signer behind a private link who may act now, for the other things their page can do. */
 export async function publicContext(token: string) {
@@ -1446,7 +1453,7 @@ async function complete(agency: AgencyRow, request: RequestRow): Promise<void> {
   const kept = await keepBuffer(agency.id, pdf, 'application/pdf');
   const links = await query<{ object: string; record_id: string }>(`select object, record_id from doc_link where document_id = $1 and agency_id = $2`, [request.document_id, agency.id]);
   const signedDoc = await createDocument(system, {
-    ...kept, name: `${request.title.replace(/\.pdf$/i, '')} (signed).pdf`, mime: 'application/pdf', folderId: sourceDoc?.folder_id ?? null, category: request.category ?? sourceDoc?.category ?? 'consent', kind: 'signed', source: 'esign',
+    ...kept, name: `${request.title.replace(/\.pdf$/i, '')} (signed).pdf`, mime: 'application/pdf', folderId: sourceDoc?.folder_id ?? null, category: request.category ?? sourceDoc?.category ?? UNNAMED, kind: 'signed', source: 'esign',
     locked: true, lockReason: 'This signed copy is locked. It can’t be changed or deleted.', memberId: request.member_id ?? sourceDoc?.member_id ?? null, sensitive: Boolean(sourceDoc?.sensitive),
     links: links.map((l) => ({ object: l.object, recordId: l.record_id })), signatureStatus: 'completed', ownerId: request.owner_id, documentDate: todayIn(tz, completedAt),
     description: `Signed copy of ${request.number}, with its certificate of completion.`,

@@ -240,7 +240,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
       extra={d && (
         <span className="dx-actions">
           <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
-          {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} memberId={d.member_id} />}
+          {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} documentName={d.name} memberId={d.member_id} />}
           {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
           {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>
@@ -259,7 +259,9 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
           ]} />
         </>
       )}
-      {sharing && d && <ShareDialog target={{ type: 'file', id, name: d.name }} onClose={() => { setSharing(false); void reload(); }} />}
+      {sharing && d && <ShareDialog target={{ type: 'file', id, name: d.name }} onClose={() => { setSharing(false); void reload(); }}
+        /* Move leads to the Folder box of this panel, where a file is moved from here. */
+        onMove={recordScope ? undefined : () => { setSharing(false); setTab('details'); window.setTimeout(() => (form.getFieldInstance('folder_id') as { focus?: () => void } | undefined)?.focus?.(), 300); }} />}
       {sending && d && <SendDialog key={sending} doc={d} mode={sending} onRecord={() => setSending('record')} onClose={() => { setSending(null); void reload(); }} />}
       {pages && d && <PageTools doc={d} mode={pages} onClose={(made) => { setPages(null); void reload(); if (made) onMade?.(made); }} />}
       <Modal open={locking} title="Lock" okText="Lock" confirmLoading={busy} onCancel={() => setLocking(false)} onOk={() => void setLock('lock', hours)}>

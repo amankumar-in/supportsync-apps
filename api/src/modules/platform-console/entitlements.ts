@@ -4,6 +4,7 @@
 // The word "plan" is never used for a package: a plan is always a health plan.
 import { dayIn } from '../../lib/agency-date.js';
 import { HttpError } from '../../lib/errors.js';
+import { usDay } from '../../lib/words.js';
 
 export interface CatalogEntry { key: string; name: string; description: string; neverGated?: boolean; scope: 'tenant' | 'cell' | 'seat' }
 
@@ -78,8 +79,13 @@ export function requireEntitlement(agency: AgencyLike, key: string, today?: stri
   const answer = checkEntitlement(agency, key, today);
   if (answer.allowed) return;
   if (answer.reason === 'unknown_key') throw new Error(`Unknown entitlement key "${key}". Add it to the module catalog.`);
-  const name = catalogEntry(key)!.name;
-  throw new HttpError(404, 'not_in_package', `${name} is not part of your agency’s package. Your agency administrator can ask SupportSync about it.`);
+  throw new HttpError(404, 'not_in_package', `${notHeldWords(agency, key, today)}. Your agency administrator can ask SupportSync about it.`);
+}
+/** The day a module starts, where it is ordered and has not started. */
+export const startsOn = (agency: AgencyLike, key: string, today?: string): string | null => (checkEntitlement(agency, key, today).reason === 'not_started' ? entitlementsOf(agency, today)!.modules[key]!.from ?? null : null);
+/** Why a module is not there: it starts later, or it was not ordered. */
+export function notHeldWords(agency: AgencyLike, key: string, today?: string): string {
+  const name = catalogEntry(key)?.name ?? 'This feature'; const from = startsOn(agency, key, today); return from ? `${name} starts on ${usDay(from)}` : `${name} is not part of your agency’s package`;
 }
 
 /** Builds the grants a package gives. The never-gated floor is always added and can never be left out. */

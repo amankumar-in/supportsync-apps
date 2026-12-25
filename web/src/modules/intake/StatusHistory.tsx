@@ -74,7 +74,7 @@ export function StatusHistory({ referralId, memberId }: { referralId: string; me
           d.stale_since && !d.closed && { tone: 'warn', title: 'No status for too long', why: last ? `Last status: ${formatDate(last.on_date)}.` : 'None was recorded since the referral came.' },
           s && { tone: 'info', title: s.statuses ? 'Choose the next status' : `Suggested: ${label.status(s.status)}${s.closure_reason ? `, ${label.reason(s.closure_reason)}` : ''}, ${formatDate(s.on)}`, why: s.why, action: <span className="bl-row"><Button size="small" onClick={() => setDialog({ dismiss: s })}>Dismiss</Button><Button size="small" onClick={() => setDialog({ preset: s })}>{s.choose ? 'Choose reason' : s.statuses ? 'Choose status' : 'Review'}</Button></span> },
         ]} />
-        {d.entries.length === 0 ? (waiting || s || d.stale_since ? null : <Nothing title="No status recorded" />) : <ul className="cr-lines">{[...d.entries].reverse().map((e) => (
+        {d.entries.length === 0 ? <Nothing title="No status recorded" /> : <ul className="cr-lines">{[...d.entries].reverse().map((e) => (
           <li key={e.id} className={e.replaced ? 'is-replaced' : undefined}>
             <div><b>{label.status(e.status)}</b><small>{[e.closure_reason && label.reason(e.closure_reason), e.note, e.source === 'plan' ? 'Set by the plan' : e.by_name, e.correction_reason && `Correction: ${e.correction_reason}`, e.reported_via && [ROUTES.find((r) => r.value === e.reported_via)?.label, e.reported_ref, e.reported_by].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}</small></div>
             <span className="cr-when">{formatDate(e.on_date)}</span>{e.replaced ? <Status tone="none">Corrected</Status> : told(e)}{e.reported_doc && <ProofLink id={e.reported_doc} />}

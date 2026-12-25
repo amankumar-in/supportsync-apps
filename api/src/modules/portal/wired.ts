@@ -311,7 +311,7 @@ export async function openToSign(view: View, signerId: string) {
   const line = isUuid(signerId) ? (await signerLines(view)).find((l) => l.id === signerId) : undefined;
   if (!line) throw neutral();
   // A consent or release signed here needs the member's password again for this document (FORM-202).
-  if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release') and s.identity_check not in ('access_code', 'phone_code', 'sso', 'id_check')`, [line.id, view.agency.id, view.account.user_id]);
+  if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release', 'to_sign') and s.identity_check not in ('access_code', 'phone_code', 'sso', 'id_check')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
   await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
   // The certificate says how the person got to the document.

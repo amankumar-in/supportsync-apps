@@ -348,7 +348,9 @@ export async function platformRoutes(app: FastifyInstance) {
     const counts: Record<string, number> = {};
     for (const rel of object.related ?? []) {
       if (!ctx.can(`${rel.object}.view`)) continue;
-      const result = await listRecords(ctx, rel.object, { filters: [{ field: rel.field, op: 'eq', value: request.params.id }], pageSize: 1 });
+      // A record's files are shown without the restricted ones to whoever may not read them, so the count beside the tab leaves them out too.
+      const seen = rel.object === 'document' && !ctx.can('phi.sensitive') ? [{ field: 'sensitive', op: 'ne' as const, value: true }] : [];
+      const result = await listRecords(ctx, rel.object, { filters: [{ field: rel.field, op: 'eq', value: request.params.id }, ...seen], pageSize: 1 });
       counts[`${rel.object}.${rel.field}`] = result.total;
     }
     return { counts };

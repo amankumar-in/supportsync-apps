@@ -1,5 +1,5 @@
 // Beside the care plan: the one next step, whom the plan was given to, its versions and how far the goals are. Under the page on a small screen.
-import { Button, Dropdown, Progress } from 'antd';
+import { Button, Dropdown, Progress, Space } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime } from '../../../lib/format';
@@ -53,8 +53,8 @@ export function PlanRest({ view, run, onOpenPlan, onCompare, onRecord, onSend }:
       {view.goals.some((g) => plan.status !== 'draft' || Number(g.progress_pct ?? 0) > 0 || g.status === 'met') && <Side title="Progress"><ul className="pl-progress">{view.goals.map((g, i) => { const pct = Math.round(Number(g.progress_pct ?? 0)); const words = <><span>Goal {i + 1}</span><span>{g.status === 'met' ? 'Met' : `${pct}%`}</span><Progress percent={pct} size="small" showInfo={false} aria-label={`Goal ${i + 1}: ${pct} percent`} /></>; return <li key={g.id}>{plan.status === 'active' && can('care_plan_goal.edit') ? <button type="button" title={`Record progress: ${g.goal}`} onClick={() => onRecord(g)}>{words}</button> : <div title={g.goal}>{words}</div>}</li>; })}</ul></Side>}
       <Side title="Member copy" extra={can('feature.print') && <Link to={`/care-plans/${plan.id}/print`}>Print</Link>}>
         {plan.summary_shared_at ? step(String(plan.summary_shared_how), formatDateTime(plan.summary_shared_at)) : step('Not given yet')}
-        {plan.status === 'active' && can('care_plan.edit') && <Button data-saves size="small" onClick={onSend}>Send summary</Button>}
-        {current && can('care_plan.edit') && <Dropdown trigger={['click']} menu={{ items: SHARED_WAYS.map((how) => ({ key: how, label: how, onClick: () => void run(() => cPost(`/care-plans/${plan.id}/summary-shared`, { how }), 'Recorded') })) }}><Button data-saves size="small">Record delivery<Icon name="down" size={12} /></Button></Dropdown>}
+        <Space wrap size={8}>{plan.status === 'active' && can('care_plan.edit') && <Button data-saves size="small" onClick={onSend}>Send summary</Button>}
+        {current && can('care_plan.edit') && <Dropdown trigger={['click']} menu={{ items: SHARED_WAYS.map((how) => ({ key: how, label: how, onClick: () => void run(() => cPost(`/care-plans/${plan.id}/summary-shared`, { how }), 'Recorded') })) }}><Button data-saves size="small">Record delivery<Icon name="down" size={12} /></Button></Dropdown>}</Space>
       </Side>
       <Side title="Versions" extra={view.versions.length > 1 && <Button type="link" size="small" onClick={onCompare}>Compare</Button>}>
         <ul className="pl-versions">{view.versions.map((v) => <li key={v.id} aria-current={v.id === plan.id ? 'true' : undefined}>{v.id === plan.id ? <b>Version {v.version}</b> : <button type="button" onClick={() => onOpenPlan(v.id)}>Version {v.version}</button>}<span>{v.approved_at ? `Approved ${formatDate(v.approved_at)}${v.superseded_on ? `, replaced ${formatDate(v.superseded_on)}` : ''}` : label('care_plan_status', v.status)}</span>{v.change_reason && <span>{v.change_reason}</span>}</li>)}</ul>

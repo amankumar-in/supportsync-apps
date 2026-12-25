@@ -56,7 +56,7 @@ function DaySheet() {
   interface Cover { check_id: string; status: string | null; active: boolean | null; headline: string | null; payer: string | null; for_date: string | null; same_month: boolean; checked_at: string | null; share_of_cost: number | null }
   const cover = useQuery({
     queryKey: ['cal', 'day-coverage', date],
-    queryFn: () => cal<{ can_see: boolean; can_check: boolean; members: Record<string, Cover>; batch: { id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number } | null }>(`/api/calendar/day-coverage?date=${date}`),
+    queryFn: () => cal<{ can_see: boolean; can_check: boolean; closed?: string[]; members: Record<string, Cover>; batch: { id: string; status: string; total: number; done: number; failed_count: number; skipped_count: number } | null }>(`/api/calendar/day-coverage?date=${date}`),
     enabled: Boolean(boot), refetchInterval: (q) => (['queued', 'running'].includes(q.state.data?.batch?.status ?? '') ? 2500 : false),
   });
   const checking = ['queued', 'running'].includes(cover.data?.batch?.status ?? '');
@@ -68,6 +68,7 @@ function DaySheet() {
   };
   const coverage = (e: CalEvent) => {
     if (!e.member_id || e.kind !== 'appointment') return null;
+    if (cover.data?.closed?.includes(e.member_id)) return <Typography.Text type="secondary">You can’t open this member. Ask your supervisor.</Typography.Text>;
     const c = cover.data?.members[e.member_id];
     if (!c) return <Typography.Text type="secondary">Unverified</Typography.Text>;
     const tag = c.status === 'active' ? <Tag color="green" variant="filled">Active</Tag> : c.status === 'inactive' ? <Tag color="red" variant="filled">Not active</Tag> : <Tag color="orange" variant="filled">Not found</Tag>;
@@ -80,9 +81,9 @@ function DaySheet() {
     );
   };
   const day = data?.days[0];
-  const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event').sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
+  const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event' || e.restricted === true).sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
   const counts = {
-    total: all.filter((e) => isAppointment(e) && !isCancelled(e) && e.status !== 'rescheduled').length,
+    total: all.filter((e) => (isAppointment(e) || (e.restricted && e.title === 'Restricted appointment')) && !isCancelled(e) && e.status !== 'rescheduled').length,
     waiting: all.filter((e) => e.status === 'checked_in').length,
     in_session: all.filter((e) => e.status === 'in_session').length,
     not_arrived: all.filter((e) => ['scheduled', 'confirmed', 'requested'].includes(e.status) && e.kind === 'appointment').length,
@@ -112,15 +113,17 @@ function DaySheet() {
     return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
   }, [shown, staffById]);
 
+  // The same person booked twice at one time: the rows say so.
+  const overlaps = new Set(all.filter((a) => a.staff_id && !isCancelled(a) && all.some((b) => b.instance_id !== a.instance_id && b.staff_id === a.staff_id && !isCancelled(b) && b.start_at < a.end_at && a.start_at < b.end_at)).map((a) => a.instance_id));
   const columns = [
-    { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}</span> },
+    { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}{overlaps.has(e.instance_id) && <Tag color="orange" className="calf-late-tag">Overlaps</Tag>}</span> },
     { title: 'Member', key: 'who', render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
     { title: 'Type', key: 'type', render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
     ...(who !== 'me' && group === 'time' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
     { title: 'Location', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
     ...(shown.some((e) => e.description) ? [{ title: 'Details', key: 'details', width: 220, ellipsis: true, render: (_: unknown, e: CalEvent) => e.description }] : []),
     ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
-    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
+    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} own={e.agency_status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
 
@@ -172,7 +175,7 @@ function DaySheet() {
       {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
         <Empty description={all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></Empty>
       ) : phone ? (
-        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<StatusTag status={e.status} />} />)}</div>
+        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<>{overlaps.has(e.instance_id) && <Tag color="orange">Overlaps</Tag>}<StatusTag status={e.status} own={e.agency_status} /></>} />)}</div>
       ) : group === 'staff' && who !== 'me' ? (
         <div className="calf-groups">
           {byStaff.map(([staffId, list]) => (

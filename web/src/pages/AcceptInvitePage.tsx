@@ -2,11 +2,11 @@ import { Alert, Button, Form, Input, Spin } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
-import { api, ApiError } from '../lib/api';
+import { api, ApiError, activeAgency } from '../lib/api';
 import { signIn } from '../lib/sign-in';
 import { AuthLayout } from './AuthLayout';
 
-interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean }
+interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean; first?: boolean }
 
 export function AcceptInvitePage() {
   const { token } = useParams();
@@ -29,7 +29,9 @@ export function AcceptInvitePage() {
     setBusy(true);
     setProblem(null);
     try {
-      await api(`/api/invitations/${token}/accept`, { json: values });
+      const joined = await api<{ agencyId: string }>(`/api/invitations/${token}/accept`, { json: values });
+      // The agency just joined is the one that opens, not the one this browser had last.
+      activeAgency.set(joined.agencyId);
       // An existing account signs in with its own password, which was not asked for here.
       if (data.hasAccount || !values.password) { navigate('/sign-in', { replace: true, state: { email: data.email } }); return; }
       // The same sign-in as every other: the server asks for the second step where one is set, and an agency that requires one asks to set it up before anything opens.
@@ -47,7 +49,7 @@ export function AcceptInvitePage() {
       <p className="ss-auth-lede">Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</p>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       <Form layout="vertical" size="large" className="ss-auth-form" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
-        <Form.Item label="Enrollment code" name="code" extra="Your administrator gives you this code." rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>
+        <Form.Item label="Enrollment code" name="code" extra={data.first ? 'SupportSync gives you this code by phone.' : 'Your administrator gives you this code.'} rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>
         {!data.hasAccount && (
           <>
             <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input autoComplete="name" /></Form.Item>

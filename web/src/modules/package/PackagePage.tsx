@@ -43,7 +43,7 @@ function ModulesTab({ asking, onClose }: { asking: boolean; onClose: () => void 
 }
 
 export function PackagePage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const [asking, setAsking] = useState(false); const tab = params.get('tab') ?? 'modules';
+  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const [asking, setAsking] = useState(params.has('ask') && can('setup.agency')); const tab = params.get('tab') ?? 'modules';
   return (
     <Page>
       <Head title="Package" actions={can('setup.agency') && <Button type="primary" onClick={() => { setParams({}, { replace: true }); setAsking(true); }}>Ask SupportSync</Button>} />

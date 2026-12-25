@@ -2,14 +2,14 @@
 // episode it belongs to, the language and whether staff fill it or the member gets a link.
 import { languageName } from '../forms-eval';
 import { App, Form, Modal, Radio, Select, Typography } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { RecordSelect } from '../../calendar/shared';
 import { cPost, errorText, useClinical, useMemberEpisodes, useOnlyCase, useRefreshClinical, type FormRow, type ResponseView } from '../api';
 import { TraineeWords } from '../supervision/TraineeAccess';
 import { useMeta } from '../../../lib/meta';
 
-export function StartFormModal({ open, onClose, memberId, memberName, formId, episodeId, hideKeys }: { open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; formId?: string; episodeId?: string; hideKeys?: string[] }) {
+export function StartFormModal({ open, onClose, memberId, memberName, formId, formKey, episodeId, hideKeys }: { /** The form by its key, where its ID is not known. */ formKey?: string; open: boolean; onClose: () => void; memberId?: string; memberName?: string | null; formId?: string; episodeId?: string; hideKeys?: string[] }) {
   const navigate = useNavigate();
   const { picklist } = useMeta();
   const { message } = App.useApp();
@@ -21,6 +21,7 @@ export function StartFormModal({ open, onClose, memberId, memberName, formId, ep
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], open ? '/forms?status=published' : null);
   const episodes = useMemberEpisodes(chosenMember); useOnlyCase(episodes.data, form);
   const startable = (forms.data?.forms ?? []).filter((f) => f.status === 'published' && f.category !== 'note_template' && !(hideKeys ?? []).includes(f.key));
+  const byKey = startable.find((f) => f.key === formKey)?.id; useEffect(() => { if (byKey && !form.getFieldValue('formId')) form.setFieldValue('formId', byKey); }, [byKey, form]);
   const chosen = startable.find((f) => f.id === chosenFormId);
   const submit = async () => {
     // A missing answer is shown under its box; there is nothing more to do.

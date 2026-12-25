@@ -115,7 +115,7 @@ export function CampaignResults({ campaign }: { campaign: RecordRow }) {
   if (q.isLoading) return <Skeleton active />; if (!r) return <Nothing title="Results could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   return (
     <>
-      <Section title="Outreach" className="crm-tab"><Facts items={[['People', n(r.people)], ['Reached', r.people ? `${n(r.reached)} (${Math.round((r.reached / r.people) * 100)}%)` : '0'], ['Responses', r.response_rate === null ? n(r.responses) : `${n(r.responses)} (${r.response_rate}%)`], r.leads !== null && ['Leads', n(r.leads)], r.converted !== null && ['Converted leads', n(r.converted)]]} /></Section>
+      <Section title="Outreach" className="crm-tab"><Facts items={[['People', n(r.people)], ['Reached', r.people ? `${n(r.reached)} (${Math.round((r.reached / r.people) * 100)}%)` : '0'], ['Responses', r.response_rate === null ? n(r.responses) : `${n(r.responses)} (${r.response_rate}%)`], r.leads !== null && ['Leads from this campaign', n(r.leads)], r.converted !== null && ['Converted leads', n(r.converted)]]} /></Section>
       <Section title="Partners and referrals"><Facts items={[['New partners', n(r.partners)], ['Referrals', r.referrals.count === undefined ? option('referral_volume', r.referrals.band)?.label ?? r.referrals.band : n(r.referrals.count)]]} /></Section>
       {o && <Section title="Opportunities"><Facts items={[['From this campaign', n(o.started)], ['Open', n(o.open)], ['Closed won', n(o.won)], ['Closed won amount', formatDollars(o.won_amount)]]} /></Section>}
       {can('broadcast.view') && <Broadcasts campaign={campaign.id} />}

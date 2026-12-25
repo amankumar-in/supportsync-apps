@@ -26,7 +26,7 @@ describe('what cannot be compared, and amounts', () => {
   it('says what to compare by hand', () => {
     expect(knownDrug('Metformin')).toBe(true);
     expect(byHand([{ allergen: 'Penicillin' }], 'Metformin')).toBeNull();
-    expect(byHand([{ allergen: 'Zzcaine' }, { allergen: 'Peanuts', type: 'food' }], 'Zzmab')).toBe('Zzcaine, Zzmab: compare by hand');
+    expect(byHand([{ allergen: 'Zzcaine' }, { allergen: 'Peanuts', type: 'food' }], 'Zzmab')).toBe('Not in the drug list, compare by hand: Zzcaine, Zzmab');
     expect(byHand([], 'Zzmab')).toBeNull();
   });
   it('refuses more doses than the hours between them leave room for', () => {

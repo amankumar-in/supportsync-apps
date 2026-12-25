@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { hiddenFields } from '../../platform/fields.js';
 import { stillToCome } from '../../lib/agency-date.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
@@ -19,7 +20,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
-import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, resolveObject, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { listForms, publishedForm } from './forms.js';
@@ -211,7 +212,7 @@ export async function noteVersions(ctx: Ctx, id: string) {
   const note = await loadNote(ctx, id);
   const versions = await query<{ snapshot: Record<string, unknown> | null }>(`select v.id, v.version, v.reason, v.saved_at, v.saved_by, u.name as saved_by_name, v.snapshot from o_note_version v left join "user" u on u.id = v.saved_by where v.agency_id = $1 and v.note_id = $2 and v.deleted_at is null order by v.version desc`, [ctx.agency.id, id]);
   // What this person may not read on the note is not told by an earlier version of it either.
-  const closed = new Set((note._masked as string[] | undefined) ?? []);
+  const closed = new Set([...hiddenFields(ctx, await resolveObject(ctx.agency.id, 'note')), ...((note._masked as string[] | undefined) ?? [])]);
   const open = (part: unknown) => Object.fromEntries(Object.entries((part ?? {}) as Record<string, unknown>).filter(([k]) => !closed.has(k.split('.')[0]!)));
   return { versions: closed.size ? versions.map((v) => ({ ...v, snapshot: v.snapshot && { ...open(v.snapshot), ...(v.snapshot.words ? { words: open(v.snapshot.words) } : {}) } })) : versions };
 }

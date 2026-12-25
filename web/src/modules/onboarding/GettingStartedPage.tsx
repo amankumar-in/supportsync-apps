@@ -1,7 +1,7 @@
 // The agency's own onboarding: the plan shared with SupportSync, the questionnaire and comments.
-import { Alert, Skeleton, Tabs } from 'antd';
+import { Alert, Button, Skeleton, Tabs } from 'antd';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { errorText } from '../../console/api';
 import { Comments, PlanBoard, PlanSummary } from '../../onboarding/PlanBoard';
@@ -24,7 +24,7 @@ export function GettingStartedPage() {
       <Head title="Getting started" />
       {query.isLoading && <Skeleton active />}
       {query.error && <Alert type="error" showIcon title={errorText(query.error)} />}
-      {data && !data.project && <Nothing title="No onboarding plan" />}
+      {data && !data.project && <Nothing title="No onboarding plan"><Link to="/admin?tab=steps"><Button type="primary">Open setup steps</Button></Link></Nothing>}
       {data?.project && (
         <>
           <PlanSummary view={data as ProjectView} />

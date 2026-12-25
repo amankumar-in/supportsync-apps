@@ -31,12 +31,13 @@ export function PrescriptionPage() {
   const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); void message.success(done); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const print = () => void download(`/api/rx/prescriptions/${id}/pdf`).catch((e: unknown) => message.error(problem(e)));
   const printed = () => modal.confirm({ title: 'Mark as printed', content: 'The prescriber signed the printed copy by hand and it was handed over.', okText: 'Mark printed', onOk: () => run(() => act('record_prescription_delivery', { prescription_id: id, method: 'print' }), 'Marked as printed') });
-  const main = d.can.approve ? { label: 'Approve', run: () => setOpen('approve') } : d.can.submit ? { label: 'Submit for approval', run: () => void run(() => act('submit_prescription', { prescription_id: id }), 'Submitted for approval') }
-    : d.can.resend ? { label: 'Send again', run: () => void run(() => act('send_prescription_again', { prescription_id: id }), 'Sent again') } : d.can.deliver ? (r.route_chosen === 'fax' ? { label: 'Record fax', run: () => setOpen('fax') } : { label: 'Mark printed', run: printed }) : null;
+  // While the notice says it cannot be signed yet, no Approve button leads into a dialog that ends gray.
+  const main = d.can.approve ? (d.blocked ? null : { label: 'Approve', run: () => setOpen('approve') }) : d.can.submit ? { label: 'Submit for approval', run: () => void run(() => act('submit_prescription', { prescription_id: id }), 'Submitted for approval') }
+    : d.can.resend ? { label: 'Send again', run: () => void run(() => act('send_prescription_again', { prescription_id: id }), 'Sent again') } : d.can.deliver ? (r.route_chosen === 'fax' ? { label: 'Record fax', run: () => setOpen('fax') } : d.can.print ? { label: 'Print', run: print } : { label: 'Mark printed', run: printed }) : null;
   const menu = [
     ...(d.can.edit ? [{ key: 'edit', label: 'Edit prescription', onClick: () => setOpen('edit') }] : []),
     ...(d.can.return ? [{ key: 'return', label: 'Return to preparer', onClick: () => setOpen('return') }] : []),
-    ...(d.can.print ? [{ key: 'print', label: 'Print', onClick: print }] : []),
+    ...(d.can.print && main?.label !== 'Print' ? [{ key: 'print', label: 'Print', onClick: print }] : []),
     ...(d.can.deliver && main?.label !== 'Record fax' ? [{ key: 'fax', label: 'Record fax', onClick: () => setOpen('fax') }] : []),
     ...(d.can.deliver && main?.label !== 'Mark printed' ? [{ key: 'printed', label: 'Mark printed', onClick: printed }] : []),
     ...(d.on && (can('rx.prepare') || can('rx.manage')) ? [{ key: 'favorite', label: 'Save as favorite', onClick: () => setOpen('favorite') }] : []),
@@ -51,7 +52,8 @@ export function PrescriptionPage() {
       <Notice of={[
         r.status === 'error' && { tone: 'bad', title: 'The pharmacy did not receive this prescription.', why: String(r.transmission_error ?? '') },
         d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
-        ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: w.reason ?? r.override_reason ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
+        // One reason given for several warnings is said once, under the last of them.
+        ...d.warnings.map((w, i, all) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: (w.reason ?? r.override_reason) && !all.slice(i + 1).some((x) => String(x.reason ?? r.override_reason) === String(w.reason ?? r.override_reason)) ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
         r.status === 'signed' && { tone: 'warn', title: 'Not sent to the pharmacy yet.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },

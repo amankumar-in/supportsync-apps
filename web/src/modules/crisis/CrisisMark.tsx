@@ -15,7 +15,7 @@ import { Notice, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 
 export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; on_me: boolean; people: string[]; call: string | null }
-export interface MyCrisis extends OpenCrisis { subject: string; who: string | null; first_name: string | null; last_name: string | null }
+export interface MyCrisis extends OpenCrisis { subject: string; who: string | null; person?: string; first_name: string | null; last_name: string | null }
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 const REASONS = ['A figure of speech', 'About something in the past', 'Nobody is in danger, I checked with them'];
 

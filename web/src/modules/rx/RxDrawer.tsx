@@ -86,9 +86,12 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
           <Form.Item name="kind" label="Type"><Choose options={[{ value: 'medication', label: 'Medication' }, { value: 'supply', label: 'Supply' }, { value: 'compound', label: 'Compound' }]} /></Form.Item>
           <div className="rxd-two">
             <Form.Item name="name" label="Medication" rules={need('Medication')}><DrugName kind="drug" /></Form.Item><Form.Item name="strength" label="Strength"><Input maxLength={80} placeholder="10 mg" /></Form.Item>
+          </div>
+          {/* The warning stands right under the name, in sight while the medication is chosen, on a phone too. */}
+          {written && d.warnings.length > 0 && <Notice of={d.warnings.map((w) => ({ tone: 'warn' as const, title: w.text }))} />}
+          <div className="rxd-two">
             <Form.Item name="controlled_schedule" label="Controlled substance"><PicklistInput picklist="med_schedule_class" /></Form.Item><Form.Item name="indication" label="Reason for the medication"><Input maxLength={300} /></Form.Item>
           </div>
-          {written && d.warnings.length > 0 && <Notice of={d.warnings.map((w) => ({ tone: 'warn' as const, title: w.text }))} />}
           {v.kind === 'compound' && <Form.Item name="ingredients" label="Ingredients" rules={need('Ingredients')}><Input.TextArea maxLength={2000} autoSize={{ minRows: 2 }} /></Form.Item>}
           <Typography.Title level={5}>Directions</Typography.Title>
           <Form.Item><Choose label="How to write the directions" value={mode} onChange={(m) => { setMode(m); setDirty(true); }} options={[{ value: 'parts', label: 'Build' }, { value: 'typed', label: 'Type' }, { value: 'taper', label: 'Taper or titration' }]} /></Form.Item>

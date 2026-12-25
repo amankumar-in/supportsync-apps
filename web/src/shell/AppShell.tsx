@@ -35,6 +35,7 @@ import { RecordForm } from '../platform/RecordForm';
 import { useRecord } from '../lib/records';
 import { Frame, type Menu, type MenuArea } from '../ui/Frame';
 import { SupportBar } from '../modules/security/SupportAccess';
+import { SetupBack } from '../modules/setup/home/SetupBack';
 import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
 import { Icon, type IconName } from '../ui/Icon';
@@ -214,7 +215,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, can)}
+      mainId="ss-main" going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, can)}
       phoneMore={(
         <>
           {createMenu}
@@ -225,7 +226,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       )}
       tools={(
         <>
-          {can('feature.time_clock') && <ClockButton narrow={phone} />}
+          {can('feature.time_clock') && can('feature.agency_pages') && <ClockButton narrow={phone} />}
           {!phone && where.kind === 'app' && <span className="fr-near">{shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}</span>}
           {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
           {!phone && <HelpButton />}

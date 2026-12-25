@@ -1,7 +1,8 @@
 // The closing sections of the care plan's page: the care domains, the care team, how the member took part, and the signatures. They are facts from records,
 // so they are filled in and not typed. A signature is shown as what the record proves: who, how and when. No drawn handwriting stands in for one.
-import { App, Button, Dropdown, Form, Input, Modal, Radio, Select } from 'antd';
+import { Alert, App, Button, Dropdown, Form, Input, Modal, Radio, Select } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
@@ -9,6 +10,7 @@ import { Icon } from '../../../ui/Icon';
 import { CallCareTeam } from '../CareTeamContact';
 import { SignatureLines, type useMemberSignature } from '../MemberSignature';
 import { usePickLabel } from '../shared';
+import { act } from '../../cards/data';
 import { Funds } from './PlanWork';
 import { saveRow, type PlanView, type TeamRow } from './data';
 
@@ -29,15 +31,26 @@ export function PlanHead({ view }: { view: PlanView }) {
 }
 
 function Domains({ view, run, onAddGoal }: { view: PlanView; run: Run; onAddGoal: (domain: string) => void }) {
-  const { plan } = view; const of = (state: string) => view.domainCoverage.filter((d) => d.state === state); const goals = of('goal'); const none = of('no_need'); const missing = of('missing'); if (!view.domainCoverage.length) return null;
-  const set = (key: string, on: boolean) => { const domains = { ...(plan.domains ?? {}) }; if (on) domains[key] = 'no_need'; else delete domains[key]; void run(() => saveRow('care_plan', plan.id, { domains })); };
+  const { plan } = view; const of = (state: string) => view.domainCoverage.filter((d) => d.state === state); const goals = of('goal'); const none = of('no_need'); const missing = of('missing');
+  const [asking, setAsking] = useState<(typeof missing)[number] | null>(null); const [form] = Form.useForm<{ reason: string }>(); if (!view.domainCoverage.length) return null;
+  const undo = (key: string) => { const domains = { ...(plan.domains ?? {}) }; delete domains[key]; void run(() => saveRow('care_plan', plan.id, { domains })); };
+  const mark = (domain: string, reason: string | null) => run(() => act('mark_area_without_need', { care_plan_id: plan.id, domain, reason }));
+  // What the assessment itself ruled out takes one press. Anything else is somebody's judgment and takes a reason.
+  const noNeed = (d: (typeof missing)[number]) => { if (d.ruled_out) { void mark(d.key, null); return; } form.resetFields(); setAsking(d); };
+  const save = async () => { const v = await form.validateFields().catch(() => null); if (v && asking && await mark(asking.key, v.reason)) setAsking(null); };
+  const shows = (d: (typeof missing)[number]) => d.findings.map((f, i) => <span key={i}>{i > 0 && ', '}{f.path ? <Link to={f.path}>{f.label}</Link> : f.label}{f.quote ? `: ${f.quote}` : ''}</span>);
   return (
     <section>
       <h2>Care domains reviewed</h2>
       {goals.length > 0 && <p>Goals were set for {inWords(goals.map((d) => small(d.label)))}.</p>}
-      {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Undo: ${d.label}`, onClick: () => set(d.key, false) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
+      {none.length > 0 && <p>No need was identified for {inWords(none.map((d) => small(d.label)))}.{view.can.edit && <> <Dropdown trigger={['click']} menu={{ items: none.map((d) => ({ key: d.key, label: `Undo: ${d.label}`, onClick: () => undo(d.key) })) }}><button type="button" className="pl-chip">Change<Icon name="down" size={12} /></button></Dropdown></>}</p>}
+      {none.some((d) => d.reason || d.findings.length > 0) && <ul className="pl-missing">{none.filter((d) => d.reason || d.findings.length > 0).map((d) => <li key={d.key}>{d.findings.length > 0 && <Icon name="warning" />}<span><b>{d.label}</b>, no need{d.reason ? `: ${d.reason.reason} (${d.reason.by_name}, ${formatDate(d.reason.on)})` : ', without a reason'}{d.findings.length > 0 && <><br />Shows a need: {shows(d)}</>}</span></li>)}</ul>}
       {missing.length > 0 && !view.can.edit && <p>Not covered in this version: {inWords(missing.map((d) => small(d.label)))}.</p>}
-      {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => set(d.key, true)}>No need identified</Button></span></li>)}</ul>}
+      {missing.length > 0 && view.can.edit && <ul className="pl-missing">{missing.map((d) => <li key={d.key}><Icon name="warning" /><span><b>{d.label}</b> is not covered yet{d.findings.length > 0 && <><br />Shows a need: {shows(d)}</>}</span><span className="pl-do"><Button size="small" onClick={() => onAddGoal(d.key)}>Add goal</Button><Button size="small" type="text" aria-label={`No need for ${d.label}`} onClick={() => noNeed(d)}>No need identified</Button></span></li>)}</ul>}
+      <Modal open={Boolean(asking)} onCancel={() => setAsking(null)} title={asking ? `No need identified: ${asking.label}` : ''} okText="Record no need" onOk={() => void save()} destroyOnHidden>
+        {asking && (asking.findings.length > 0 ? <Alert className="ss-gap-bottom" type="warning" showIcon title="An answer shows a need" description={shows(asking)} /> : <p>The assessment doesn’t say whether there is a need.</p>)}
+        <Form form={form} layout="vertical" requiredMark="optional"><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 3 }} maxLength={500} /></Form.Item></Form>
+      </Modal>
     </section>
   );
 }
@@ -76,7 +89,7 @@ function Participation({ view, run }: { view: PlanView; run: Run }) {
         <Form form={form} layout="vertical" requiredMark="optional">
           <Form.Item name="member_participated" label="Member participated" rules={[{ required: true, message: 'Member participated is required.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>
           {took !== false && <Form.Item name="participation_method" label="Method"><Select allowClear options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'Phone' }, { value: 'video', label: 'Video' }]} /></Form.Item>}
-          <Form.Item name="participation_date" label="Date"><DateInput /></Form.Item>
+          <Form.Item name="participation_date" label="Date"><DateInput what="Date" max="today" /></Form.Item>
           <Form.Item name="participants" label="Others present"><Input autoComplete="off" /></Form.Item>
         </Form>
       </Modal>
@@ -91,7 +104,7 @@ function Signatures({ view, onSign, asked, onAsk }: { view: PlanView; onSign: ()
     <section className="pl-signatures">
       <h2>Signatures</h2>
       <div>
-        {plan.member_signed_at ? box(plan.member_signer_name, plan.member_signer_relationship ? `For the member (${label('relationship', plan.member_signer_relationship).toLowerCase()})` : 'Member', `Signed ${formatDateTime(plan.member_signed_at)}, ${label('consent_method', plan.member_signature_method).toLowerCase()}`, plan.member_signature_note && <span>{plan.member_signature_note}</span>)
+        {plan.member_signed_at ? box(plan.member_signer_name, plan.member_signer_relationship ? `For the member (${label('relationship', plan.member_signer_relationship).toLowerCase()})` : 'Member', `Signed ${plan.member_signed_on ? formatDate(plan.member_signed_on) : formatDateTime(plan.member_signed_at)}, ${plan.member_signature_method === 'written' ? 'on paper' : plan.member_signature_method === 'verbal' ? 'spoken' : label('consent_method', plan.member_signature_method).toLowerCase()}`, <>{plan.member_signed_on && <span>Recorded {formatDateTime(plan.member_signed_at)}</span>}{plan.member_signature_file_id && <Link to={`/o/document/${plan.member_signature_file_id}`}>Signed paper</Link>}{plan.member_signature_method === 'written' && !plan.member_signature_file_id && <span>No scan on file</span>}{plan.member_signature_note && <span>{plan.member_signature_note}</span>}</>)
           : box(head.member, 'Member', plan.member_declined_signature ? label('signature_decline_reason', plan.member_decline_reason) || 'Declined to sign' : null, <>{plan.member_declined_signature && plan.member_signature_note && <span>{plan.member_signature_note}</span>}{!plan.member_declined_signature && <span>Not signed</span>}{maySign && asked.mayAsk && <Button size="small" onClick={onAsk}>Ask for signature</Button>}{maySign && <Button data-saves size="small" onClick={onSign}>Record paper or spoken signature</Button>}</>)}
         {!plan.member_signed_at && asked.waiting && <SignatureLines lines={[asked.waiting]} may={maySign} />}
         {box(personName(plan.submitted_by ?? plan.author_id), 'Prepared by', plan.submitted_at ? `Signed and submitted ${formatDateTime(plan.submitted_at)}` : null, !plan.submitted_at && <span>Not submitted</span>)}

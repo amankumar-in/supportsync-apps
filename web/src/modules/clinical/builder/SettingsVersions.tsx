@@ -56,7 +56,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
           <Checkbox disabled={disabled} checked={Boolean(settings.keepHidden)} onChange={(e) => setSettings({ keepHidden: e.target.checked || undefined })}>Keep answers of questions that become hidden</Checkbox>
         </div>
       </Section>
-      <Section title="Closing messages" count={closings.length} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={() => setClosings((list) => [...list, { key: uniqueKey('closing', list.map((c) => c.key)), when: { all: [] }, message: 'Thank you.' }])}>Add message</Button>}>
+      {!(disabled && closings.length === 0) && <Section title="Closing messages" count={closings.length} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={() => setClosings((list) => [...list, { key: uniqueKey('closing', list.map((c) => c.key)), when: { all: [] }, message: 'Thank you.' }])}>Add message</Button>}>
         {closings.map((c, i) => (
           <div key={c.key} className="clb-rule-box">
             <header><b>Message {i + 1}</b>{!disabled && <Button type="text" icon={<Icon name="trash" />} aria-label={`Remove message ${i + 1}`} onClick={() => setClosings((list) => list.filter((x) => x.key !== c.key))} />}</header>
@@ -64,7 +64,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
             <TextField id={`clb-close-${c.key}`} label="Message" value={c.message} spanish={spanish} multiline disabled={disabled} onChange={(v) => setClosings((list) => list.map((x) => (x.key === c.key ? { ...x, message: v ?? '' } : x)))} />
           </div>
         ))}
-      </Section>
+      </Section>}
       <Section title="Respondents">
         <div className="clb-props">
           <Row label="Completed by">

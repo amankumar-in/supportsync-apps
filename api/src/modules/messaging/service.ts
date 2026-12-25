@@ -17,14 +17,14 @@ import { cleanDoc, docHtml, docText, isFormatted, textDoc, withPictures, type Ri
 import { aboutMember, answerSubject, copyProblems, baseSubject, findCopies, othersOn, type Copy, type CopyInput } from './email.js';
 import { EMAIL_FILES_LIMIT, filesById } from './files.js';
 import { agreementFacts, agreementsOf } from './agreements.js';
-import { discreetWords, NO_NAME } from './discreet.js';
+import { discreetBecause, discreetWords, noName } from './discreet.js';
 import { callFacts, memberName, phoneWords, tellInstead } from './call-instead.js';
 import { taskLines, type Line } from '../../platform/task-lines.js';
 import { createTask } from '../clinical/common.js';
 import { turnedOff } from './notices.js';
 import { helperMay, WHY } from '../portal/visibility.js';
 import { caseIsClosed, partOf, SEND_USES, type SendUse, type SendUseRule } from './uses.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { dayIn, refusePastDue } from '../../lib/agency-date.js';
 import { createHmac } from 'node:crypto';
 import { query, transaction } from '../../db/client.js';
 import { openAlso, openTags } from '../../db/scope.js';
@@ -141,7 +141,7 @@ async function assertInboxes(ctx: Ctx, ids: Array<string | null>): Promise<void>
 
 // ---------- First-time content for an agency ----------
 
-const STARTER_TEMPLATES: Array<{ name: string; channel: string; purpose: Purpose; folder: string; shortcut: string; subject?: string; body: string; es?: string; approved: boolean }> = [
+export const STARTER_TEMPLATES: Array<{ name: string; channel: string; purpose: Purpose; folder: string; shortcut: string; subject?: string; body: string; es?: string; approved: boolean }> = [
   { name: 'Please call us', channel: 'sms', purpose: 'operational', folder: 'follow_up', shortcut: 'call', approved: true, body: 'Hi {{person.preferred_name|there}}, please call us at {{agency.phone}} when you have a moment.', es: 'Hola {{person.preferred_name|}}, por favor llámenos al {{agency.phone}} cuando pueda.' },
   { name: 'We tried to reach you', channel: 'sms', purpose: 'operational', folder: 'outreach', shortcut: 'tried', approved: true, body: 'Hi {{person.preferred_name|there}}, we tried to reach you today. Call us at {{agency.phone}}.', es: 'Hola {{person.preferred_name|}}, hoy intentamos comunicarnos con usted. Llámenos al {{agency.phone}}.' },
   { name: 'New secure message', channel: 'sms', purpose: 'secure_prompt', folder: 'general', shortcut: 'secure', approved: true, body: 'You have a new secure message {{link.secure}}', es: 'Tiene un nuevo mensaje seguro {{link.secure}}' },
@@ -685,7 +685,7 @@ export async function decide(agency: AgencyRow, input: DecideInput): Promise<Dec
   // Discreet notifications: only the product's own words leave. Words that somebody typed, or an announcement, would be lost, so they do not go at all.
   const discreet = outsideChannel && person?.discreet === true;
   const quiet = discreet ? discreetWords(channel, purpose === 'sensitive' ? 'call' : use ? use.discreet : purpose === 'secure_prompt' ? 'site' : 'none', { text: input.body, name: settings.discreetName, phone: settings.helpPhone, onSite: person!.appAccess, lang, unsubscribeUrl }) : null;
-  const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? 'The member has discreet notifications, so a message with its own words does not go by text or email. Send a secure message, or call.' : channel === 'sms' && !settings.discreetName?.trim() ? NO_NAME : 'The member has discreet notifications, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.';
+  const lost = !discreet || quiet ? null : use?.discreet === 'none' || (!use && purpose !== 'secure_prompt' && purpose !== 'sensitive') ? `${discreetBecause(agency)}, so a message with its own words does not go by text or email. Send a secure message, or call.` : channel === 'sms' && !settings.discreetName?.trim() ? noName(agency) : `${discreetBecause(agency)}, and there is no phone number to put in the message. Add “Phone number for help” in Setup, Texting and email.`;
   const mailing = contactOf(agency).mailing; const postal = channel === 'email' && (input.recipients ?? 1) > 1 ? addressLine(mailing?.street ? mailing : (agency as { address?: Record<string, string> | null }).address) || null : null;
   // Members and helpers agree to texts per number and topic. Business contacts and leads have one yes or no on their record.
   const topic = use?.topic ?? input.topic ?? topicOf(purpose); const agreed = channel === 'sms' && address && (person?.kind === 'member' || person?.kind === 'helper') ? await agreementFacts(agency.id, person, channel, address) : null; const onNumber = agreed !== null && restsOnNumber(agreed, topic);
@@ -1247,6 +1247,7 @@ export async function todoFromThread(ctx: Ctx, threadId: string, input: { kind: 
   // A to-do is read by more people than a tagged conversation, helpers of the member among them.
   if ((thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length) throw badRequest('This conversation is restricted. Ask the member in the conversation instead.');
   const { createTodo } = await import('../portal/service.js');
+  refusePastDue(ctx, (input as { due_on?: string | null }).due_on);
   const made = await createTodo(ctx, thread.member_id, input);
   await addEvent(ctx.agency.id, threadId, `${ctx.user.name} asked the member on the member website: ${input.title.trim()}.`, { id: ctx.user.id, name: ctx.user.name });
   return made;

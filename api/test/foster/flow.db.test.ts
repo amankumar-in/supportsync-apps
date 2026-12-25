@@ -45,7 +45,7 @@ describe.skipIf(!url)('foster care', () => {
     return { home: h.id, parent: parent.id };
   };
   const finishHome = async (home: string, parent: string) => {
-    for (const r of await homes.requirementsOf(agencyId, 'home_id', home)) if (r.blocks && r.rule !== 'preapproval_training') await homes.decideRequirement(worker, r.id, { ...none, result: 'complete', done_on: '2026-09-20' });
+    for (const r of await homes.requirementsOf(agencyId, 'home_id', home)) if (r.blocks && r.rule !== 'preapproval_training') await homes.decideRequirement(worker, r.id, { ...none, reference: r.needs_reference ? 'ZZ-1' : null, result: 'complete', done_on: '2026-09-20' });
     await engine.createRecord(worker, 'foster_training', { home_id: home, person_id: parent, topic: 'Pre-approval', kind: 'preapproval', hours: 8, completed_on: '2026-09-10' });
     await engine.createRecord(worker, 'foster_training', { home_id: home, person_id: parent, topic: 'Pre-approval 2', kind: 'preapproval', hours: 4, completed_on: '2026-09-12' });
     await expect.poll(async () => homes.openBlocks(await homes.requirementsOf(agencyId, 'home_id', home))).toEqual([]);
@@ -68,7 +68,7 @@ describe.skipIf(!url)('foster care', () => {
     await finishHome(homeA, a.parent);
     await expect(step(worker, 'foster_home', homeA, 'approve', { approved_on: '2026-10-01', capacity: 2 })).rejects.toThrow(/not open/);
     await engine.updateRecord(worker, 'foster_home', homeA, { status: 'approved', capacity: 6 }).catch(() => undefined); expect(await get('foster_home', homeA)).toMatchObject({ status: 'applicant', capacity: null });
-    await expect(step(boss, 'foster_home', homeA, 'approve', { approved_on: '2026-10-01', capacity: 1 })).rejects.toThrow(/Reason for lower/);
+    await expect(step(boss, 'foster_home', homeA, 'approve', { approved_on: '2026-10-01', capacity: 1 })).rejects.toThrow(/asked for a capacity of 2/);
     await step(boss, 'foster_home', homeA, 'approve', { approved_on: '2026-10-01', capacity: 2 });
     expect(await get('foster_home', homeA)).toMatchObject({ status: 'approved', capacity: 2 }); expect(homes.day((await get('foster_home', homeA)).update_due)).toBe('2028-10-01');
     await expect.poll(async () => (await homes.requirementsOf(agencyId, 'home_id', homeA)).find((r) => r.rule === 'first_aid')?.due_on).toBe('2026-12-30');
@@ -87,7 +87,7 @@ describe.skipIf(!url)('foster care', () => {
     day('2026-10-05');
     // No day before the home was approved, and an authority given after the start is said on purpose.
     const early = { start_on: '2026-09-30', worker_id: worker.user.id, authority: 'court_order', authority_on: '2026-09-29', representative: 'ZZTEST County', use_address: true };
-    await expect(step(worker, 'foster_request', r.id, 'place', early)).rejects.toThrow(/approved on 10\/01\/2026/);
+    await expect(step(worker, 'foster_request', r.id, 'place', early)).rejects.toThrow(/approved on Oct 1, 2026/);
     await expect(step(worker, 'foster_request', r.id, 'place', { ...early, start_on: '2026-10-04', authority_on: '2026-10-05' })).rejects.toThrow(/after the start date/);
     const { go } = await step(worker, 'foster_request', r.id, 'place', { start_on: '2026-10-05', worker_id: worker.user.id, authority: 'court_order', authority_on: '2026-10-04', representative: 'ZZTEST County', use_address: true }); placementA = go!.split('/').pop()!;
     expect(await get('foster_placement', placementA)).toMatchObject({ status: 'placed', home_id: homeA }); expect(await get('foster_request', r.id)).toMatchObject({ status: 'placed' });
@@ -137,7 +137,7 @@ describe.skipIf(!url)('foster care', () => {
     expect(await money.prepare(biller, '2026-11')).toMatchObject({ made: 3 });
     const list = await db.query<{ id: string; kind: string; home_id: string | null }>(`select id, kind, home_id from o_foster_statement where agency_id = $1`, [agencyId]); const county = list.find((s) => s.kind === 'county')!;
     await expect(step(biller, 'foster_statement', county.id, 'approve')).rejects.toThrow(/not open/); await expect(step(admin, 'foster_statement', county.id, 'approve')).rejects.toThrow(/not confirmed/);
-    await money.confirmRate(biller, rate.id); await step(biller, 'foster_statement', county.id, 'recalculate'); await step(admin, 'foster_statement', county.id, 'approve');
+    await money.confirmRate(admin, rate.id); await step(biller, 'foster_statement', county.id, 'recalculate'); await step(admin, 'foster_statement', county.id, 'approve');
     const paid = await get('foster_statement', county.id); expect(Number(paid.total)).toBe(3000); expect(Number(paid.days)).toBe(30); expect((paid.lines as unknown[])).toHaveLength(2); expect(JSON.stringify(paid.lines)).not.toContain('Kid');
     expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeA)!.id)).days)).toBe(10); expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeB)!.id)).days)).toBe(20);
     await step(biller, 'foster_statement', county.id, 'sent', { sent_on: '2026-12-02', how: 'Portal' }); await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-10-30', paid_amount: 3000, reference: 'T1' })).rejects.toThrow(/before 11\/01\/2026/);

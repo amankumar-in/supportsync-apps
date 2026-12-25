@@ -79,15 +79,16 @@ export function TemplatePage() {
     setBusy(true); setProblem(null); setRefused({});
     try {
       const { mapping, folder, ...rest } = patch;
-      // Where a template is filed is no part of its text: it moves at once, also when the text waits as a draft.
-      if (folder !== undefined) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: { folder } });
+      // The text first: it is what a server refuses. Folder and field mapping follow only when it was saved, so a refusal leaves nothing half changed.
       if (beside && !('status' in rest)) { if (Object.keys(rest).length) await act('save_document_template_draft', { template_id: id, values: rest }); }
       else if (Object.keys(rest).length) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: rest });
       if (mapping) await api(`/api/documents/templates/${id}/mapping`, { method: 'PUT', json: { mapping } });
+      // Where a template is filed is no part of its text: it moves also when the text waits as a draft.
+      if (folder !== undefined) await api(`/api/o/document_template/${id}`, { method: 'PATCH', json: { folder } });
       await client.invalidateQueries({ queryKey: ['document-template', id] });
       void client.invalidateQueries({ queryKey: ['document-templates'] }); await client.invalidateQueries({ queryKey: ['document-template-state', id] });
       setDraft({}); void message.success(done);
-    } catch (error) { setProblem(errorText(error)); if (error instanceof ApiError) setRefused(Object.fromEntries(error.fields.map((f) => [f.path, f.message]))); }
+    } catch (error) { setProblem(errorText(error)); void client.invalidateQueries({ queryKey: ['document-template', id] }); if (error instanceof ApiError) setRefused(Object.fromEntries(error.fields.map((f) => [f.path, f.message]))); }
     finally { setBusy(false); }
   };
 

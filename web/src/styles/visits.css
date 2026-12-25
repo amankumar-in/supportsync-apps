@@ -273,6 +273,8 @@ p.vv-late { margin: 0; }
   .vv-room.vv-with-panel { grid-template-columns: minmax(0, 1fr); }
   .vv-with-panel .vv-main { grid-area: 1 / 1; }
   .vv-with-panel .vv-panel { grid-area: 1 / 1; z-index: 3; }
+  .vv-over { grid-area: 1 / 1; z-index: 4; position: relative; pointer-events: none; }
+  .vv-over .vv-question { pointer-events: auto; }
   .vv-stage { padding: var(--ss-4) var(--ss-8); }
   .vv-stage[data-count='2'] { --vv-cols: 1; }
   .vv-stage:is([data-count='5'], [data-count='6'], [data-count='7'], [data-count='8'], [data-count='9']) { --vv-cols: 2; }

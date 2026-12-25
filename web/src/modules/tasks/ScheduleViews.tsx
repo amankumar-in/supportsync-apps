@@ -4,6 +4,7 @@ import { LeftOutlined, RightOutlined } from '@ant-design/icons';
 import { Button, Popover, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useState, type DragEvent } from 'react';
+import { useSize } from '../../ui/size';
 import { reschedule, runOf, type DragMode } from './schedule';
 import type { useTaskActions } from './TaskRowView';
 import type { TaskRow } from './taskUtils';
@@ -75,6 +76,8 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
   const [month, setMonth] = useState(() => dayjs(today).startOf('month'));
   const start = month.startOf('week'); const drop = useDrop({ tasks, actions });
   const days = Array.from({ length: 42 }, (_, i) => start.add(i, 'day'));
+  // A phone has no room for titles in a month: a day shows how many, and the chosen day's tasks stand below.
+  const phone = useSize() === 'phone'; const [picked, setPicked] = useState(today); const chosen = on(tasks, picked);
   return (
     <div className="tk-cal">
       <Move unit="month" title={month.format('MMMM YYYY')} back={() => setMonth(month.subtract(1, 'month'))} forward={() => setMonth(month.add(1, 'month'))} reset={() => setMonth(dayjs(today).startOf('month'))} />
@@ -83,6 +86,11 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
           {['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'].map((d) => <div key={d} className="tk-cal-dow">{d}</div>)}
           {days.map((d) => {
             const key = iso(d); const list = on(tasks, key);
+            if (phone) return (
+              <button type="button" key={key} className={`tk-cal-cell tk-cal-day${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}${key === picked ? ' is-picked' : ''}`} aria-pressed={key === picked} aria-label={`${d.format('dddd, MMMM D')}, ${list.length} ${list.length === 1 ? 'task' : 'tasks'}`} onClick={() => setPicked(key)}>
+                <span className="tk-cal-date">{d.date()}</span>{list.length > 0 && <span className="tk-cal-count">{list.length}</span>}
+              </button>
+            );
             return (
               <div key={key} className={`tk-cal-cell${d.month() !== month.month() ? ' is-other' : ''}${key === today ? ' is-today' : ''}`} {...drop(key)}>
                 {onAddOnDay ? <button type="button" className="tk-cal-date tk-cal-add" onClick={() => onAddOnDay(key)} aria-label={`Add task on ${d.format('dddd, MMMM D')}`} title="Add task">{d.date()}</button> : <span className="tk-cal-date">{d.date()}</span>}
@@ -96,6 +104,7 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
             );
           })}
         </div>
+        {phone && <div className="tk-cal-all"><Typography.Text strong>{dayjs(picked).format('dddd, MMM D')}</Typography.Text>{chosen.length ? chosen.map((t) => <Piece key={t.id} t={t} day={picked} today={today} onOpen={onOpen} label />) : <Typography.Text type="secondary">No tasks</Typography.Text>}{onAddOnDay && <Button type="link" size="small" onClick={() => onAddOnDay(picked)}>Add task</Button>}</div>}
         <Undated tasks={tasks.filter((t) => !t.due_date)} onOpen={onOpen} />
       </div>
     </div>

@@ -6,6 +6,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { UserInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { act } from '../cards/data';
@@ -25,6 +26,7 @@ export const openChecks = (v: VisitView): number => { if (v.group) return openIn
 function Check({ done, optional, title, children }: { done: boolean; optional?: boolean; title: string; children: ReactNode }) {
   return <li className={`vv-check${done ? ' is-done' : optional ? '' : ' is-open'}`}><Icon name={done ? 'ok' : 'clock'} label={done ? 'Confirmed' : optional ? 'Optional' : 'Open'} /><div><b>{title}</b>{children}</div></li>;
 }
+const onFile = (h: { place: string; state: string | null }) => [h.place, h.state].filter(Boolean).join(', ');
 const by = (s: { byName: string; at: string }) => <small>{s.byName}, {formatDateTime(s.at)}</small>;
 
 /** One member's checks, or each member's own in a group. */
@@ -53,8 +55,8 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
       {away && (
         <Check done={Boolean(c.location)} title="Member location">
           {c.location ? <><span>{c.location.description}, {c.location.state}{c.location.atHome ? ' (at home)' : ''}</span>{by(c.location)}{c.location.state !== 'CA' && <span className="vv-late">Outside California. Check your agency’s licensing rule.</span>}</> : may ? (
-            <Form form={form} layout="vertical" requiredMark={false} size="small" initialValues={{ state: 'CA', place: '' }} onFinish={(x: { place: string; state: string; atHome?: boolean }) => void save({ location: { description: x.place, state: x.state, atHome: x.atHome === true } })}>
-              {v.member?.lastKnownPlace && <small>On file: {v.member.lastKnownPlace}</small>}
+            <Form form={form} layout="vertical" requiredMark={false} size="small" initialValues={{ state: 'CA', place: '' }} onValuesChange={(x: { atHome?: boolean }) => { const home = v.member?.homeOnFile; if (x.atHome && home && !String(form.getFieldValue('place') ?? '').trim()) form.setFields([{ name: 'place', value: home.place, errors: [] }, { name: 'state', value: home.state ?? 'CA' }]); }} onFinish={(x: { place: string; state: string; atHome?: boolean }) => void save({ location: { description: x.place, state: x.state, atHome: x.atHome === true } })}>
+              {v.member && (v.member.homeOnFile || v.member.lastKnownPlace) && <small>On file: {v.member.homeOnFile ? onFile(v.member.homeOnFile) : v.member.lastKnownPlace}</small>}
               <div className="vv-place"><Form.Item name="place" rules={neededText('Address')}><Input maxLength={300} placeholder="Address or place" aria-label="Address or place" /></Form.Item><Form.Item name="state"><Select aria-label="State" showSearch={{ optionFilterProp: 'label' }} options={STATES.map((s) => ({ value: s, label: s }))} /></Form.Item></div>
               <div className="vv-row"><Button size="small" htmlType="submit" disabled={busy}>Confirm location</Button><Form.Item name="atHome" valuePropName="checked" noStyle><Checkbox>At home</Checkbox></Form.Item></div>
             </Form>
@@ -75,21 +77,23 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
 }
 
 /** The member says yes or no aloud, a second person hears it, and staff write down exactly that on the agency's own form. */
-export function SpokenConsent({ v, member, set, onClose, after }: Pick<Tools, 'v' | 'set'> & { member: { id: string; name: string }; onClose: () => void; /** Called when the member agreed to this visit's kind. */ after?: () => void }) {
+export function SpokenConsent({ v, member, set, onClose, after, why }: Pick<Tools, 'v' | 'set'> & { member: { id: string; name: string }; /** What waits for this consent, when it was not opened by its own button. */ why?: string; onClose: () => void; /** Called when the member agreed to this visit's kind. */ after?: () => void }) {
+  const { meta, personName } = useMeta(); const others = useMemo(() => meta.people.filter((p) => p.id !== meta.user.id).map((p) => p.id), [meta]);
   const type = v.checks.consent.type; const forms = useForms(); const form = forms.data?.forms.find((f) => f.active && !f.state && (f.consent_type === type || f.questions.some((q) => q.consent_type === type))); const [lang, setLang] = useState<'english' | 'spanish'>(v.member?.language === 'spanish' ? 'spanish' : 'english');
   const answers = [{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }];
   const save = async (x: Record<string, unknown>) => {
-    const next = await act<VisitView>('record_spoken_telehealth_consent', { visit_id: v.id, member_id: member.id, agrees_video: x.video === 'yes', agrees_audio: x.audio === 'yes', witness: x.witness, script_read: x.script === true, note: (x.note as string | undefined)?.trim() || null });
+    const next = await act<VisitView>('record_spoken_telehealth_consent', { visit_id: v.id, member_id: member.id, agrees_video: x.video === 'yes', agrees_audio: x.audio === 'yes', witness: personName(x.witness as string), script_read: x.script === true, note: (x.note as string | undefined)?.trim() || null });
     set(next); if (x[type === 'telehealth_audio' ? 'audio' : 'video'] === 'yes') after?.();
   };
   return (
     <Ask title="Record verbal consent" ok="Record consent" wide onClose={onClose} onOk={save}>
+      {why && <p>{why}</p>}
       <p>{member.name} answers aloud, with a second person listening as a witness.</p>
       {form ? <Script formKey={form.key} lang={lang} onLang={setLang} /> : forms.data && <Alert className="ss-gap-bottom" type="warning" showIcon title="No active consent form covers telehealth." action={<Link to="/admin/consent-forms">Consent forms</Link>} />}
       <Form.Item name="script" valuePropName="checked" rules={[{ validator: (_, x) => (x ? Promise.resolve() : Promise.reject(new Error('Read the script aloud first.'))) }]}><Checkbox>I read this script aloud</Checkbox></Form.Item>
       <Form.Item name="video" label="Agrees to video visits" rules={needed('An answer')}><Choose options={answers} label="Agrees to video visits" /></Form.Item>
       <Form.Item name="audio" label="Agrees to phone visits" rules={needed('An answer')}><Choose options={answers} label="Agrees to phone visits" /></Form.Item>
-      <Form.Item name="witness" label="Witness" rules={neededText('Witness')}><Input maxLength={160} /></Form.Item>
+      <Form.Item name="witness" label="Witness" rules={needed('Witness')}><UserInput only={others} placeholder="Search staff" /></Form.Item>
       <Form.Item name="note" label="Comments (optional)"><Input.TextArea maxLength={500} autoSize={{ minRows: 2 }} /></Form.Item>
     </Ask>
   );

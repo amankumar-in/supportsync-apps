@@ -146,8 +146,8 @@ export async function billingRoutes(app: FastifyInstance) {
     return mb.applyCredit(await requireMember(request), params(request), body.line_id, body.amount);
   });
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/self-pay', async (request) => {
-    const body = z.object({ financial_class: z.enum(['self_pay', 'sliding_fee']), amount: z.number().positive().nullish(), reason: z.string().max(300) }).parse(request.body);
-    return mb.markSelfPay(await requireMember(request), params(request), { financialClass: body.financial_class, amount: body.amount, reason: body.reason });
+    const body = z.object({ financial_class: z.enum(['self_pay', 'sliding_fee']), amount: z.number().positive().nullish(), reason: z.string().max(300), anyway: z.boolean().optional() }).parse(request.body);
+    return mb.markSelfPay(await requireMember(request), params(request), { financialClass: body.financial_class, amount: body.amount, reason: body.reason, anyway: body.anyway });
   });
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/self-pay/undo', async (request) => mb.undoSelfPay(await requireMember(request), params(request), z.object({ reason: z.string().max(300) }).parse(request.body).reason));
   app.post<{ Params: { id: string } }>('/api/billing/charges/:id/copay', async (request) => mb.setCopay(await requireMember(request), params(request), z.object({ amount: z.number().min(0) }).parse(request.body).amount));

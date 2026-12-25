@@ -55,7 +55,8 @@ const SALT = /^(hydrochloride|hcl|hydrobromide|sodium|potassium|calcium|magnesiu
 const TAIL = new Set(['acid', 'oil', 'carbonate', 'bicarbonate', 'chloride', 'hydroxide', 'oxide']);
 const HEAD = new Set(['vitamin', 'insulin']);
 const GENERAL = new Set([...TAIL, 'vitamin']);
-const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+// "Acetaminofén" keeps its e: the mark is taken off the letter, the letter stays.
+const plain = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // "Not penicillin": the word after "not" or "no" is what the person is not allergic to.
 const affirmed = (s: string) => plain(s).replace(/\b(not|no) (?!known\b)[a-z0-9]+/g, ' ').replace(/ +/g, ' ').trim();
 
@@ -92,14 +93,27 @@ function distance(a: string, b: string): number {
   }
   return d[a.length]![b.length]!;
 }
-/** The known word that a word was most likely meant to be. */
-function meant(word: string): string | null {
-  if (word.length < 5 || VOCABULARY.has(word) || FORM.test(word) || SALT.test(word) || TAIL.has(word) || HEAD.has(word) || /^(tolerate[sd]?|tolerating|known|allergies|reaction)$/.test(word)) return null;
+// Names of one class end alike and differ in front: saxagliptin is not a misspelled sitagliptin. Where both words carry
+// the same ending, the part before it may differ by one letter only.
+const STEMS = ['gliptin', 'gliflozin', 'glutide', 'sartan', 'statin', 'prazole', 'conazole', 'tidine', 'floxacin', 'cillin', 'mycin', 'cycline', 'azepam', 'azolam', 'dipine', 'triptan', 'setron', 'parin', 'xaban', 'olol', 'pril', 'vir'];
+function otherOfClass(word: string, known: string): boolean {
+  const stem = STEMS.find((t) => word.endsWith(t) && known.endsWith(t));
+  return !!stem && distance(word.slice(0, -stem.length), known.slice(0, -stem.length)) > 1;
+}
+function nearest(word: string): string | null {
   let best: string | null = null; let at = word.length < 8 ? 2 : 3;
-  for (const known of VOCABULARY) if (Math.abs(known.length - word.length) < at && known[0] === word[0]) { const n = distance(word, known); if (n < at) { at = n; best = known; } }
+  for (const known of VOCABULARY) if (Math.abs(known.length - word.length) < at && known[0] === word[0] && !otherOfClass(word, known)) { const n = distance(word, known); if (n < at) { at = n; best = known; } }
   // "Cefalexin" for cephalexin: f and ph sound alike, and so the first letters may differ only there.
   if (!best && word.includes('f')) { const ph = word.replace('f', 'ph'); if (VOCABULARY.has(ph)) best = ph; }
   return best;
+}
+/** The known word that a word was most likely meant to be. */
+function meant(word: string): string | null {
+  if (word.length < 5 || VOCABULARY.has(word) || FORM.test(word) || SALT.test(word) || TAIL.has(word) || HEAD.has(word) || /^(tolerate[sd]?|tolerating|known|allergies|reaction)$/.test(word)) return null;
+  const best = nearest(word); if (best) return best;
+  // The Spanish name of a medication is the same word with a last letter: cefalexina, azitromicina, ibuprofeno.
+  if (word.length > 6 && /[ao]$/.test(word)) { const bare = word.slice(0, -1); return VOCABULARY.has(bare) ? bare : nearest(bare); }
+  return null;
 }
 /** The name with its misspelled words put right, or nothing when no word looks misspelled. */
 export function didYouMean(name: string): string | null {
@@ -145,7 +159,8 @@ export function meetsAllergy(name: string, allergen: string): { why: string } | 
 
 /** Whether this list knows every part of the name. What it does not know is compared by its name only, and a person is told so. */
 export const knownDrug = (name: string): boolean => {
-  const text = affirmed(name); if (!text) return false;
+  // A misspelled name that was read as a known one is compared like it, so it is not handed to a person as well.
+  const text = affirmed(didYouMean(name) ?? name); if (!text) return false;
   if (FAMILIES.some((f) => f.called.some((c) => ` ${text} `.includes(` ${c} `)))) return true;
   const words = ingredients(text);
   return words.length > 0 && words.every((w) => GENERICS.has(w) || NON_DRUG.has(w) || w.startsWith('insulin_'));

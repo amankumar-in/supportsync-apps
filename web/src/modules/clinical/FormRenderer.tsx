@@ -529,7 +529,9 @@ export function ScoreDisplay({ evaluation, scoreKey, words, large }: { evaluatio
 }
 
 const stripLabel = (message: string, label: string) => {
-  const rest = message.startsWith(`${label}: `) ? message.slice(label.length + 2) : message;
+  // The message names its question, for the list of what is missing: without the colon at its end, cut when it is long, and after its section when it is asked twice (forms-eval.ts). Under the question it is not said again.
+  const name = label.trim().replace(/[\s:.]+$/, ''); const whole = message.indexOf(`${name}: `); const cut = message.indexOf('…: ');
+  const rest = whole >= 0 ? message.slice(whole + name.length + 2) : cut >= 0 && label.length > 60 ? message.slice(cut + 3) : message;
   return rest.charAt(0).toUpperCase() + rest.slice(1);
 };
 
@@ -571,6 +573,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     if (field.type === 'heading') return <Typography.Title key={field.key} level={5} className="cl-ff-heading cl-span-4">{label}</Typography.Title>;
     if (field.type === 'instructions') return <div key={field.key} className="cl-ff-instructions cl-span-4">{label}{field.help ? <div>{words(field.help)}</div> : null}</div>;
     if (field.type === 'divider') return <hr key={field.key} className="cl-ff-divider cl-span-4" />;
+    // A member is not told a score that is not shown to them: the field would only say "Not scored yet" after every answer.
+    if (field.type === 'score' && !c.signedIn && ((field.score ? evaluation?.scores[field.score]?.value : null) ?? null) === null) return null;
     if (field.type === 'pdf') {
       if (!field.document) return null;
       // The member's check of their own answers, and their copy: a page to read is not an answer, and its name alone would look like an empty one.

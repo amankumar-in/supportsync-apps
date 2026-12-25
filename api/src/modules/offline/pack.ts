@@ -46,7 +46,8 @@ export async function buildPack(ctx: Ctx, eventId: string, occurrence: string | 
         address: reach.address ? addressLines(reach.address) : null, address_why: reach.addressWhy ?? null, location_notes: reach.address ? text(m.location_notes) : null, safety_flags: (m.safety_flags as string[] | null) ?? [], safety_notes: text(m.safety_notes),
       },
       allergies: await list('allergy', ['allergen', 'reaction', 'severity'], [{ field: 'status', op: 'eq', value: 'active' }]), medications: await list('medication', ['name', 'dose', 'frequency'], [{ field: 'status', op: 'eq', value: 'active' }]),
-      episode_id, forms, goals: await list('care_plan_goal', ['goal', 'status', 'target_date'], []).catch(ifMissing(null)),
+      episode_id, forms, // Only the goals of a plan that counts: a draft's are not agreed yet.
+      goals: await list('care_plan', [], [{ field: 'status', op: 'eq', value: 'active' }]).then((plans) => (plans?.length ? list('care_plan_goal', ['goal', 'status', 'target_date'], [{ field: 'care_plan_id', op: 'in', value: plans.map((p) => p.id) as never }]) : [])).catch(ifMissing(null)),
       may: { outreach: ctx.can('outreach_attempt.create'), note: ctx.can('note.create'), form: ctx.can('form_response.create'), photo: ctx.can('document.create') },
       options: { note_type: await options('note_type'), outreach_method: (await options('outreach_method')).filter((o) => o.value !== 'mass'), outreach_outcome: await options('outreach_outcome'), place_of_service: await options('place_of_service'), safety_flag: await options('safety_flag') },
     };

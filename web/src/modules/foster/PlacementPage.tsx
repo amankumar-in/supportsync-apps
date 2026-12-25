@@ -27,6 +27,7 @@ export function PlacementPage() {
       const needed = (d.requirements ?? []).filter((x) => ['needed', 'failed'].includes(x.status)).length; const start = r.start_on ? String(r.start_on).slice(0, 10) : null; const end = r.end_on ? String(r.end_on).slice(0, 10) : null;
       const days = start && start <= today && r.status !== 'cancelled' ? Math.round((Date.parse(end ?? today) - Date.parse(start)) / 86_400_000) : null;
       return {
+        title: d.child?.name ? `${d.child.name}${d.child.age === null ? '' : `, age ${d.child.age}`}` : undefined, sub: d.home_name,
         banner: d.next_request && r.status === 'placed' ? <Alert type="info" showIcon className="ss-gap-bottom" title={<>Moving: <Link to={`${PATHS.foster_request}/${d.next_request.id}`}>{d.next_request.number}</Link> is looking for the next home.</>} /> : null,
         tabs: [
           { key: 'requirements', label: `Requirements${needed ? ` (${needed})` : ''}`, children: <Requirements rows={d.requirements ?? []} canEdit={can('foster_requirement.edit')} manages={d.manages} /> },

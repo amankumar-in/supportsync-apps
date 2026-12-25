@@ -44,7 +44,7 @@ const W = {
     details: 'Your details', first: 'First name', last: 'Last name', email: 'Email', phone: 'Mobile phone', phoneCall: 'Phone number for callbacks', dob: 'Date of birth', cin: 'Medi-Cal ID (CIN)', cinHelp: 'On your Medi-Cal card: 8 numbers and a letter.', plan: 'Health plan',
     okText: 'You may text me about this appointment. Message and data rates may apply. Reply STOP to stop.', noHealth: 'Do not include health details here. Your contact details are used only for this appointment.',
     book: 'Book', send: 'Send request', requestSent: 'Request sent', booked: 'You are booked', willConfirm: 'Staff will confirm your time soon.', confirmation: 'A confirmation is on its way.', fillBefore: 'Please fill in before your visit:', sentLater: 'we will send it to you',
-    addCal: 'Add to my calendar', change: 'Change or cancel', needFirst: 'First name is required.', needLast: 'Last name is required.', badEmail: 'Enter a valid email address.', needContact: 'Enter an email or a phone number.', oneContact: 'Enter an email, a mobile phone, or both.', needPhone: 'Enter a phone number for callbacks.', answer: 'Answer is required.', badCin: 'Enter 8 numbers followed by a letter.', other: 'Something went wrong. Please try again.', zone: 'Time zone', back: 'Back', organization: 'Organization', next: 'Continue', start: 'A few questions first', contactTitle: 'How can we reach you?', sendContact: 'Send', sent: 'Message sent', sentSub: 'Thank you for contacting us. We will be in touch.', okContact: 'You may text me. Message and data rates may apply. Reply STOP to stop.',
+    addCal: 'Add to my calendar', change: 'Change or cancel', needFirst: 'First name is required.', needLast: 'Last name is required.', badEmail: 'Enter a valid email address.', needContact: 'Enter an email or a phone number.', needOrganization: 'Organization is required.', badPhone: 'Enter a 10-digit phone number.', oneContact: 'Enter an email, a mobile phone, or both.', needPhone: 'Enter a phone number for callbacks.', answer: 'Answer is required.', badCin: 'Enter 8 numbers followed by a letter.', other: 'Something went wrong. Please try again.', zone: 'Time zone', back: 'Back', organization: 'Organization', next: 'Continue', start: 'A few questions first', contactTitle: 'How can we reach you?', sendContact: 'Send', sent: 'Message sent', sentSub: 'Thank you for contacting us. We will be in touch.', okContact: 'You may text me. Message and data rates may apply. Reply STOP to stop.',
   },
   es: {
     codeTitle: 'Escriba su código', codeSent: (to: string) => `Enviamos un código de 6 dígitos a ${to}.`, codeAgain: 'Enviar otro código',
@@ -53,7 +53,7 @@ const W = {
     details: 'Sus datos', first: 'Nombre', last: 'Apellido', email: 'Correo electrónico', phone: 'Teléfono celular', phoneCall: 'Teléfono para devolverle la llamada', dob: 'Fecha de nacimiento', cin: 'Número de Medi-Cal (CIN)', cinHelp: 'En su tarjeta de Medi-Cal: 8 números y una letra.', plan: 'Plan de salud',
     okText: 'Pueden enviarme mensajes de texto sobre esta cita. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.', noHealth: 'No incluya información de salud aquí. Sus datos de contacto se usan solo para esta cita.',
     book: 'Programar', send: 'Enviar solicitud', requestSent: 'Solicitud enviada', booked: 'Su cita está programada', willConfirm: 'El personal confirmará su hora pronto.', confirmation: 'Le enviaremos una confirmación.', fillBefore: 'Complete antes de su cita:', sentLater: 'se lo enviaremos',
-    addCal: 'Agregar a mi calendario', change: 'Cambiar o cancelar', needFirst: 'El nombre es obligatorio.', needLast: 'El apellido es obligatorio.', badEmail: 'Escriba un correo electrónico válido.', needContact: 'Escriba un correo o un teléfono.', oneContact: 'Escriba un correo, un teléfono celular o ambos.', needPhone: 'Escriba un teléfono para devolverle la llamada.', answer: 'La respuesta es obligatoria.', badCin: 'Escriba 8 números seguidos de una letra.', other: 'Algo salió mal. Inténtelo de nuevo.', zone: 'Zona horaria', back: 'Atrás', organization: 'Organización', next: 'Continuar', start: 'Primero, unas preguntas', contactTitle: '¿Cómo podemos comunicarnos con usted?', sendContact: 'Enviar', sent: 'Mensaje enviado', sentSub: 'Gracias por escribirnos. Nos comunicaremos con usted.', okContact: 'Pueden enviarme mensajes de texto. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.',
+    addCal: 'Agregar a mi calendario', change: 'Cambiar o cancelar', needFirst: 'El nombre es obligatorio.', needLast: 'El apellido es obligatorio.', badEmail: 'Escriba un correo electrónico válido.', needContact: 'Escriba un correo o un teléfono.', needOrganization: 'La organización es obligatoria.', badPhone: 'Escriba un teléfono de 10 dígitos.', oneContact: 'Escriba un correo, un teléfono celular o ambos.', needPhone: 'Escriba un teléfono para devolverle la llamada.', answer: 'La respuesta es obligatoria.', badCin: 'Escriba 8 números seguidos de una letra.', other: 'Algo salió mal. Inténtelo de nuevo.', zone: 'Zona horaria', back: 'Atrás', organization: 'Organización', next: 'Continuar', start: 'Primero, unas preguntas', contactTitle: '¿Cómo podemos comunicarnos con usted?', sendContact: 'Enviar', sent: 'Mensaje enviado', sentSub: 'Gracias por escribirnos. Nos comunicaremos con usted.', okContact: 'Pueden enviarme mensajes de texto. Pueden aplicarse tarifas de mensajes y datos. Responda STOP para dejar de recibirlos.',
   },
 };
 
@@ -180,10 +180,10 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
       ) : (
         <>
           <Form.Item name="email" label={t.email} extra={t.oneContact} rules={[{ type: 'email', message: t.badEmail }, ({ getFieldValue }) => ({ validator: (_, v) => (v || getFieldValue('phone') ? Promise.resolve() : Promise.reject(new Error(t.needContact))) })]}><Input maxLength={200} autoComplete="email" inputMode="email" /></Form.Item>
-          <Form.Item name="phone" label={t.phone} dependencies={['email']}><Input maxLength={30} autoComplete="tel" inputMode="tel" /></Form.Item>
+          <Form.Item name="phone" label={t.phone} dependencies={['email']} rules={[{ validator: (_, v?: string) => { const digits = (v ?? '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return !v?.trim() || digits.length === 10 ? Promise.resolve() : Promise.reject(new Error(t.badPhone)); } }]}><Input maxLength={30} autoComplete="tel" inputMode="tel" /></Form.Item>
         </>
       )}
-      {page.ask_organization && <Form.Item name="organization" label={t.organization} rules={[{ required: screened?.to !== 'contact', message: t.answer }]}><Input maxLength={200} autoComplete="organization" /></Form.Item>}
+      {page.ask_organization && <Form.Item name="organization" label={t.organization} rules={[{ required: screened?.to !== 'contact', message: t.needOrganization }]}><Input maxLength={200} autoComplete="organization" /></Form.Item>}
     </>
   );
 
@@ -195,7 +195,7 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
         subTitle={<span>{booked.appointment_type} · {when({ start: booked.start, end: booked.end })}<br />{booked.confirmation_message ?? (booked.status === 'requested' ? t.willConfirm : t.confirmation)}</span>}
         extra={[
           <Button key="ics" href={booked.ics_url.startsWith('http') ? booked.ics_url : `${API_URL}${booked.ics_url}`} icon={<CalendarOutlined />}>{t.addCal}</Button>,
-          <Button key="manage" type="primary" href={booked.manage_url}>{t.change}</Button>,
+          <Button key="manage" type="link" href={booked.manage_url}>{t.change}</Button>,
         ]}
       >
         {booked.forms.length > 0 && (

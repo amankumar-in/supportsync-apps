@@ -27,7 +27,7 @@ export async function applyVisit(ctx: Ctx, noteId: string, lineId: string): Prom
   if (visit.entry || !(event.self_pay || n(event.copay) > 0)) return;
   const { markSelfPay, setCopay } = await import('./member-billing.js');
   try {
-    if (event.self_pay) await markSelfPay(sys, lineId, { financialClass: 'self_pay', reason: 'Booked as a self-pay visit' });
+    if (event.self_pay) await markSelfPay(sys, lineId, { financialClass: 'self_pay', reason: 'Booked as a self-pay visit', anyway: true });
     else await setCopay(sys, lineId, n(event.copay));
   } catch (error) {
     if (!(error instanceof HttpError)) throw error;
@@ -59,6 +59,6 @@ export async function chargeMissedVisit(ctx: Ctx, eventId: string) {
   // Everything the member-billing rules check (Medi-Cal, Medicare notice, the agency's switch) is checked again by markSelfPay.
   const line = await create(ctx, 'service_line', { member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, service_date: date, units: 1, charge: fee.amount, status: 'held', hold_detail: 'Being checked.', charge_label: event.status === 'no_show' ? 'Missed appointment fee' : 'Late cancellation fee', calendar_event_id: event.id, paid: 0, adjusted: 0, owner_id: null });
   const { markSelfPay } = await import('./member-billing.js');
-  try { return { charge: await markSelfPay(ctx, line.id, { financialClass: 'self_pay', amount: fee.amount, reason: String(line.charge_label) }), date: isoDate(line.service_date) }; }
+  try { return { charge: await markSelfPay(ctx, line.id, { financialClass: 'self_pay', amount: fee.amount, reason: String(line.charge_label), anyway: true }), date: isoDate(line.service_date) }; }
   catch (error) { await update(ctx, 'service_line', line.id, { status: 'non_billable', non_billable_reason: error instanceof HttpError ? error.message.slice(0, 250) : 'The fee could not be charged.' }); throw error; }
 }

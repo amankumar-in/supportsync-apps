@@ -17,7 +17,7 @@ import { CalPage, DayPicker, StaffSelect, StatusTag } from './shared';
 import { addDays, clock, dayOf, isDay, longDate, minuteOf, shortDate, today as todayIn } from './time';
 
 interface Line {
-  instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; staff_name: string | null; appointment_type: string | null; state: string; why?: string; channel: 'sms' | 'email' | null; to: string | null;
+  instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; agency_status: string | null; staff_name: string | null; appointment_type: string | null; state: string; why?: string; channel: 'sms' | 'email' | null; to: string | null;
   text: string | null; send_after: string | null; last_reminded_at: string | null; last_channel: string | null; delivery: string | null; answer: 'confirmed' | 'cancelled' | 'cannot_come' | 'waiting' | null; answered_at: string | null;
 }
 const ANSWER: Record<string, [string, string | undefined]> = { confirmed: ['Confirmed', 'green'], cancelled: ['Canceled', 'red'], cannot_come: ['Can’t come', 'red'], waiting: ['No answer yet', undefined] };
@@ -74,7 +74,7 @@ function ReminderRun() {
     { title: 'Time', key: 'time', width: 95, render: (_: unknown, l: Line) => clock(minuteOf(l.start_at, tz), format) },
     { title: 'Member', key: 'member', width: 160, render: (_: unknown, l: Line) => <Link to={`/o/member/${l.member_id}`}>{l.member_name ?? 'Member'}</Link> },
     { title: 'Appointment', key: 'type', width: 160, render: (_: unknown, l: Line) => <span className="calf-time"><span>{l.appointment_type ?? 'Appointment'}</span><span className="calf-time-date">{l.staff_name}</span></span> },
-    { title: 'Status', key: 'status', width: 115, render: (_: unknown, l: Line) => <StatusTag status={l.status} /> },
+    { title: 'Status', key: 'status', width: 115, render: (_: unknown, l: Line) => <StatusTag status={l.status} own={l.agency_status} /> },
     { title: 'Send to', key: 'to', width: 165, render: (_: unknown, l: Line) => (l.state === 'ready'
       ? <span className="calf-time"><span>{channelName(l.channel)} · {l.to}</span>{l.send_after && <span className="calf-time-date">Sends after quiet hours, {clock(minuteOf(l.send_after, tz), format)}</span>}</span>
       : l.state === 'already_reminded' ? <Typography.Text type="secondary">Already reminded</Typography.Text> : <Typography.Text type="secondary">{notSentText(l.state, l.why)}</Typography.Text>) },

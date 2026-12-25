@@ -23,7 +23,7 @@ import { neutralLinks } from '../portal/links.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { vendorMissing } from '../platform-console/tenant-info.js';
 import { adapterFor, simulators, type OutboundMessage } from './adapters.js';
-import { askedFor, discreetWords, NO_NAME } from './discreet.js';
+import { askedFor, discreetBecause, discreetWords, noName } from './discreet.js';
 import { readsMessages } from '../portal/reads-messages.js';
 import { copyProblems, senderOf, type Copy } from './email.js';
 import { fileBytes, filesById } from './files.js';
@@ -176,7 +176,7 @@ async function deliverOne(row: OutboxRow, fetchImpl?: typeof fetch): Promise<voi
       if (answer) body = body.replace(`${settings.displayName}: `, name ? `${name}: ` : '');
       else {
         const words = discreetWords(channel, row.kind === 'booking_code' ? 'code' : 'link', { text: body, name: settings.discreetName, phone: settings.helpPhone, onSite: asked.memberId ? await readsMessages(row.agency_id, { object: 'member', id: asked.memberId }) : false, lang: langOf(asked.lang), unsubscribeUrl: channel === 'email' ? `${publicApiUrl()}/api/messaging/unsubscribe/${unsubscribeToken(row.agency_id, address.toLowerCase())}` : null });
-        if (!words) return finish(row, 'blocked', { error: channel === 'sms' && !name ? NO_NAME : 'The member has discreet notifications, and this message can’t be sent without its original content.' }); body = words.body; subject = words.subject;
+        if (!words) return finish(row, 'blocked', { error: channel === 'sms' && !name ? noName(agency) : `${discreetBecause(agency)}, and this message can’t be sent without its original content.` }); body = words.body; subject = words.subject;
       }
     }
   }

@@ -14,6 +14,7 @@ import { fingerprint, signedText, type DocNode } from '../documents/signed-doc.j
 import { block, checkPart, documentKind, keepPart, wordsOf, withoutComments, type Words } from '../documents/words.js';
 import { createTask } from './common.js';
 import { toDay } from './rules.js';
+import { allergyName, worstAllergySql } from './allergy-words.js';
 
 type Row = Record<string, unknown>;
 documentKind('note', { label: 'Note', own: true, open: (n) => n.status === 'draft', fields: { note: { fields: ['narrative', 'member_response', 'plan', 'content'], maps: ['content'] } } });
@@ -45,9 +46,9 @@ export async function noteHead(ctx: Ctx, note: RecordRow) {
   const [member, program, allergies] = await Promise.all([
     note.member_id ? getRecord(ctx, 'member', String(note.member_id)).catch(ifMissing(null)) : null,
     programName(ctx.agency.id, note.program_id as string | null, note.member_id as string | null),
-    note.member_id && ctx.can('allergy.view') ? query<{ allergen: string; no_known_allergies: boolean | null }>(`select allergen, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, note.member_id]) : null,
+    note.member_id && ctx.can('allergy.view') ? query<{ allergen: string; severity: string | null; no_known_allergies: boolean | null }>(`select allergen, severity, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by ${worstAllergySql()}`, [ctx.agency.id, note.member_id]) : null,
   ]);
-  const list = allergies?.filter((a) => !a.no_known_allergies).map((a) => a.allergen) ?? [];
+  const list = allergies?.filter((a) => !a.no_known_allergies).map((a) => allergyName(a)) ?? [];
   return { agency: ctx.agency.name, program, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: (member?.date_of_birth as string | null | undefined) ?? null, allergies: allergies ? (list.length ? list.join(', ') : allergies.length ? 'No known allergies' : 'Not recorded') : null };
 }
 

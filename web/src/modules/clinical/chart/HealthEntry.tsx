@@ -77,6 +77,8 @@ export function StopMedication({ med, onClose, onDone }: { med: RecordRow; onClo
 export type AskedPart = 'problems' | 'labs' | 'immunizations' | 'procedure' | 'family' | 'social' | 'stays';
 export function EmptyPart({ part, none, memberId, may, onChanged }: { part: AskedPart; none: ChartView['none']; memberId: string; may: boolean; onChanged: () => void }) {
   const [open, setOpen] = useState(false); const said = none[part];
+  // Nobody asks a member for lab results: they arrive or are entered, so an empty list only says that there are none.
+  if (part === 'labs' && !said) return <p className="hr-said"><b>No lab results</b></p>;
   return (
     <>
       <p className="hr-said">{said ? <><b>None reported</b><span>Recorded by {said.by}, {formatDate(said.on)}</span></> : <b>Not asked</b>}{may && <Button type="link" size="small" onClick={() => setOpen(true)}>{said ? 'Ask again' : 'Record none'}</Button>}</p>

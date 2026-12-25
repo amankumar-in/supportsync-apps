@@ -36,13 +36,16 @@ function useEntered() {
   const box = useRef<HTMLInputElement | null>(null);
   return { box, enter: (e: { target: EventTarget | null }) => { if (e.target instanceof HTMLInputElement) box.current = e.target; } };
 }
-const halfDate = (text: string, showTime: boolean) => (showTime && dayjs(text, DATE_FORMATS, true).isValid() ? `“${text}” has no time. Type the date and the time, such as ${text} 9:30 AM.`
-  : `“${text}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.`);
+const spanish = () => document.documentElement.lang === 'es';
+/** The reasons in the reader's language, as the number box says its range. */
+const say = (english: string, inSpanish: string) => (spanish() ? inSpanish : english);
+const halfDate = (text: string, showTime: boolean) => (showTime && dayjs(text, DATE_FORMATS, true).isValid() ? say(`“${text}” has no time. Type the date and the time, such as ${text} 9:30 AM.`, `“${text}” no tiene hora. Escriba la fecha y la hora, por ejemplo ${text} 9:30 AM.`)
+  : say(`“${text}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.`, `“${text}” no es una fecha completa. Escriba el mes, el día y el año completo, por ejemplo ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 o 01312026'}.`));
 /** A month and a day without a year. Where the field takes days ahead, the nearest such day is meant; a date that lies in the past by its nature is never guessed. */
-const noYear = (text: string) => `“${text}” has no year. Add the year, such as ${text}${/\d[-/]\d/.test(text) ? '/' : ', '}1990.`;
+const noYear = (text: string) => { const such = `${text}${/\d[-/]\d/.test(text) ? '/' : ', '}1990`; return say(`“${text}” has no year. Add the year, such as ${such}.`, `“${text}” no tiene año. Agregue el año, por ejemplo ${such}.`); };
 /** A way of showing that has no year gets one for a day of another year. Strings only: with a function the library lets nobody type. */
 const shownAs = (shapes: string[], ...days: Array<Dayjs | null | undefined>) => (days.some((d) => d && d.year() !== wallNow()().year()) ? shapes.map((f) => (/Y/.test(f) ? f : `${f}, YYYY`)) : shapes);
-const halfTime = (text: string) => `“${text}” is not a full time. Type it with AM or PM, such as 9:30 AM.`;
+const halfTime = (text: string) => say(`“${text}” is not a full time. Type it with AM or PM, such as 9:30 AM.`, `“${text}” no es una hora completa. Escríbala con AM o PM, por ejemplo 9:30 AM.`);
 
 /** What is wrong with what was typed: kept until the box is left with something that is taken, told to the form around it, and gone when the value changes from elsewhere. */
 function useNotTaken(value: unknown) {
@@ -99,8 +102,12 @@ function useShut() {
   const [shut, setShut] = useState(false);
   return { shut: () => setShut(true), open: () => setShut(false), props: shut ? { open: false } : {} };
 }
-/** The whole text is chosen when the field is entered, so that typing replaces it: a phone has no quick way to choose it. */
-const chooseAll = (e: FocusEvent<HTMLElement>) => { const box = e.target; if (box instanceof HTMLInputElement && !box.readOnly) window.setTimeout(() => { if (document.activeElement === box) box.select(); }, 0); };
+/** The whole text is chosen when the field is entered, so that typing replaces it: a phone has no quick way to choose it. At once for the keyboard, and again
+ *  after the press of a mouse, which puts the cursor somewhere; not once something was typed, or the next digit would replace the first. */
+const chooseAll = (e: FocusEvent<HTMLElement>) => {
+  const box = e.target; if (!(box instanceof HTMLInputElement) || box.readOnly) return; box.select(); let typed = false; const note = () => { typed = true; };
+  box.addEventListener('beforeinput', note, { once: true }); window.setTimeout(() => { box.removeEventListener('beforeinput', note); if (!typed && document.activeElement === box) box.select(); }, 0);
+};
 /** On a phone the calendar covers the field, and the tap that opened it could land on a day. So a tap on the field is for typing, and the calendar opens from its
  *  own button. Precedent: the date field of Material Design on phones. */
 function usePhoneCalendar(first = false, away: () => void = () => {}) {
@@ -126,7 +133,8 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
   const take = (next: Dayjs | null) => { keep(next); onChange?.(next, next ? next.format(formats[0]) : ''); };
   // A moment that already happened: one that lies ahead is refused, also a time typed alone just after midnight.
   const within = (d: Dayjs) => !disabledDate?.(d, { type: 'date' }) && !(minDate && d.isBefore(minDate as Dayjs, 'day')) && !(maxDate && d.isAfter(maxDate as Dayjs, 'day'));
-  const bound = (d: Dayjs) => (minDate && d.isBefore(minDate as Dayjs, 'day') ? `Choose ${(minDate as Dayjs).format('MMM D, YYYY')} or later.` : maxDate && d.isAfter(maxDate as Dayjs, 'day') ? `Choose ${(maxDate as Dayjs).format('MMM D, YYYY')} or earlier.` : 'This date can’t be chosen here.');
+  const dayWords = (d: Dayjs) => (spanish() ? d.toDate().toLocaleDateString('es-US', { day: 'numeric', month: 'short', year: 'numeric' }) : d.format('MMM D, YYYY'));
+  const bound = (d: Dayjs) => (minDate && d.isBefore(minDate as Dayjs, 'day') ? say(`Choose ${dayWords(minDate as Dayjs)} or later.`, `Elija el ${dayWords(minDate as Dayjs)} o después.`) : maxDate && d.isAfter(maxDate as Dayjs, 'day') ? say(`Choose ${dayWords(maxDate as Dayjs)} or earlier.`, `Elija el ${dayWords(maxDate as Dayjs)} o antes.`) : say('This date can’t be chosen here.', 'Esta fecha no se puede elegir aquí.'));
   const refused = (d: Dayjs) => tooLate?.(d) ?? (within(d) ? null : refusal?.(d) ?? bound(d));
   // A date in the past by its nature takes no day in the coming week.
   const ahead = () => [1, 2, 3, 4, 5, 6, 7].some((n) => !refused(wallNow()().add(n, 'day')));
@@ -136,7 +144,7 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
   const hand = (box: HTMLInputElement): boolean => {
     const text = draft.of(box); if (text === undefined || rest.disabled || rest.inputReadOnly) return true;
     if (!text) {
-      if (value && rest.allowClear === false) { not.set('Enter a date.', box); return false; }
+      if (value && rest.allowClear === false) { not.set(say('Enter a date.', 'Escriba una fecha.'), box); return false; }
       draft.drop(box); not.set(null); if (value) take(null); return true;
     }
     const typed = read(text); if (!typed) { not.set(unread(text), box); return false; }
@@ -172,12 +180,15 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
     else if (said) not.set(said, around.current?.querySelector('input'));
     else if (!same(next, value, unit)) { not.set(null); take(next); }
   }; });
-  return (<span className="ss-contents" ref={around} onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { typedOver(); shut.open(); draft.note(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); chose(e); }}>
+  // Now and Today are an answer, like a day: the calendar closes, and the focus goes back into the field without opening it again.
+  const answered = (e: { target: EventTarget | null }) => { if (!(e.target as Element).closest('.ant-picker-footer-extra button')) return; calendar.close(); shut.shut(); if (calendar.phone) return; window.setTimeout(() => { quiet.current = true; around.current?.querySelector('input')?.focus({ preventScroll: true }); quiet.current = false; }, 0); };
+  const quiet = useRef(false);
+  return (<span className="ss-contents" ref={around} onClick={answered} onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { typedOver(); shut.open(); draft.note(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); chose(e); }}>
     <AntDate
       previewValue={false} {...rest} status={not.wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...shut.props}
       // With a time, the library throws away unconfirmed typing when its calendar closes. A refused moment has to stay as typed.
       {...(showTime && not.wrong ? { needConfirm: false } : {})} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? shownAs(shapes, value) : format} preserveInvalidOnBlur={plain}
-      onFocus={(e, i) => { shut.open(); entered.enter(e); if (plain) chooseAll(e); onFocus?.(e, i); }}
+      onFocus={(e, i) => { if (!quiet.current) shut.open(); entered.enter(e); if (plain) chooseAll(e); onFocus?.(e, i); }}
       onBlur={(e, i) => { const box = leftBox(e, entered.box.current); if (plain && box) hand(box); onBlur?.(e, i); }}
       onKeyDown={rest.onKeyDown}
       onOpenChange={(open) => { const box = entered.box.current; if (!open && plain && box && document.activeElement !== box) hand(box); rest.onOpenChange?.(open); }}
@@ -203,8 +214,8 @@ function DateRange({ format, onBlur, onFocus, onChange, value: given, disabledDa
     if (!draft.any()) return; const boxes = [...root.querySelectorAll('input')]; const said = [0, 1].map((n) => draft.of(boxes[n] ?? null));
     const bad = said.findIndex((t) => Boolean(t && !read(t))); if (bad >= 0) { not.set(unread(said[bad]!), boxes[bad]); return; }
     let pair = said.map((t, n) => (t === undefined ? now[n]! : t ? read(t) : null)) as Pair;
-    const out = pair.findIndex((d, n) => said[n] !== undefined && d && disabledDate?.(d, { type: 'date' })); if (out >= 0) { not.set('This date can’t be chosen here.', boxes[out]); return; }
-    const missing = pair.findIndex((d, n) => !d && !empty[n]); if (missing >= 0 && (pair.some(Boolean) || now.some(Boolean))) { not.set('Enter both dates.', boxes[missing]); return; }
+    const out = pair.findIndex((d, n) => said[n] !== undefined && d && disabledDate?.(d, { type: 'date' })); if (out >= 0) { not.set(say('This date can’t be chosen here.', 'Esta fecha no se puede elegir aquí.'), boxes[out]); return; }
+    const missing = pair.findIndex((d, n) => !d && !empty[n]); if (missing >= 0 && (pair.some(Boolean) || now.some(Boolean))) { not.set(say('Enter both dates.', 'Escriba las dos fechas.'), boxes[missing]); return; }
     if (pair[0] && pair[1] && pair[0].isAfter(pair[1], 'day')) pair = [pair[1], pair[0]];
     if (same(pair[0], now[0], 'day') && same(pair[1], now[1], 'day')) { draft.clear(); not.set(null); return; }
     take(pair);
@@ -214,7 +225,7 @@ function DateRange({ format, onBlur, onFocus, onChange, value: given, disabledDa
     draft.cancel(e); if ((e.key !== 'Tab' && e.key !== 'Enter') || !(e.target instanceof HTMLInputElement)) return; const text = draft.of(e.target); if (text === undefined) return;
     const typed = text ? read(text) : null;
     // Text that is no date is said at once, and Tab still goes on to the other end.
-    const said = text && !typed ? unread(text) : typed && disabledDate?.(typed, { type: 'date' }) ? 'This date can’t be chosen here.' : !text && now.some(Boolean) && !empty.some(Boolean) ? 'Enter both dates.' : null;
+    const said = text && !typed ? unread(text) : typed && disabledDate?.(typed, { type: 'date' }) ? say('This date can’t be chosen here.', 'Esta fecha no se puede elegir aquí.') : !text && now.some(Boolean) && !empty.some(Boolean) ? say('Enter both dates.', 'Escriba las dos fechas.') : null;
     if (!said) return; not.set(said, e.target); if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); shut.shut(); }
   };
   // Both ends taken out: the period is taken out, there and then. Where the field is left from differs too much to wait for it.
@@ -239,7 +250,7 @@ export function TimePicker({ format, onBlur, onFocus, onChange, value: given, st
   const hand = (box: HTMLInputElement): boolean => {
     const text = draft.of(box); if (text === undefined || rest.disabled || rest.inputReadOnly) return true;
     if (!text) {
-      if (value && rest.allowClear === false) { not.set('Enter a time.', box); return false; }
+      if (value && rest.allowClear === false) { not.set(say('Enter a time.', 'Escriba una hora.'), box); return false; }
       draft.drop(box); not.set(null); if (value) take(null); return true;
     }
     const typed = typedDate(text, formats); if (!typed) { not.set(halfTime(text), box); return false; }

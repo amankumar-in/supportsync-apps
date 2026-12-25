@@ -7,7 +7,7 @@ import { fileFor, staffFile } from './embedded.js';
 import { lookupRoutes } from './lookup.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { dayIn, refusePastDue } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, requireMember } from '../../lib/context.js';
 import { badRequest, HttpError, ifRefused, notFound } from '../../lib/errors.js';
@@ -53,7 +53,7 @@ defineAction({
     due_date: z.iso.date().nullish().describe('Due date.'), reminder_days: z.number().int().min(1).max(90).nullish().describe('Days between reminders.'), language: langInput.nullish().describe('Language of the form. Left out: the member’s written language.'),
     send: z.enum(['none', 'portal', 'link', 'email', 'text', 'kiosk']).default('none').describe('none, portal (member website), link to copy, email, text, or kiosk (hand over this device).'),
   }),
-  run: (ctx, i) => assign(ctx, { memberId: i.member_id, packetId: i.packet_id, formId: i.form_id, episodeId: i.episode_id, dueDate: i.due_date, reminderDays: i.reminder_days, language: i.language, send: i.send }),
+  run: (ctx, i) => { refusePastDue(ctx, i.due_date, 'due_date'); return assign(ctx, { memberId: i.member_id, packetId: i.packet_id, formId: i.form_id, episodeId: i.episode_id, dueDate: i.due_date, reminderDays: i.reminder_days, language: i.language, send: i.send }); },
 });
 defineAction({ name: 'create_assignment_link', title: 'Create a link to assigned forms', effect: 'final', permission: ['forms.assign'], description: 'Makes a new private link to a member’s assigned forms. The last link stops working.', input: z.object({ assignment_id: uuid.describe('The assignment.'), kiosk: z.boolean().default(false).describe('True to hand this device to the member.') }), run: (ctx, i) => assignmentLink(ctx, i.assignment_id, i.kiosk ? 0 : 14) });
 defineAction({ name: 'cancel_form_assignment', title: 'Cancel assigned forms', effect: 'change', permission: ['forms.assign'], description: 'Withdraws forms asked of a member. Its link stops working.', input: z.object({ assignment_id: uuid.describe('The assignment.') }), run: (ctx, i) => cancelAssignment(ctx, i.assignment_id) });

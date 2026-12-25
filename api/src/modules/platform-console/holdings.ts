@@ -8,7 +8,7 @@ import { addDays, dayIn } from '../../lib/agency-date.js';
 import { platformInfo } from './tenant-info.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
-import { catalogEntry, checkEntitlement, entitlementsOf } from './entitlements.js';
+import { notHeldWords, catalogEntry, checkEntitlement, entitlementsOf } from './entitlements.js';
 
 registerDdl(
   // The answer of checkEntitlement in SQL, for jobs that go through all agencies in one query. A test compares the two.
@@ -76,7 +76,7 @@ export function closedInCompany(key: string): boolean { const def = getObject(ke
 export const holdsMember = (key: string): boolean => key === 'member' || key === 'referral' || Boolean(getObject(key)?.fields.some((f) => f.key === 'member_id' && f.required));
 /** What stays possible whatever is off: seeing sensitive records with the right to, consent and records requests, holds, the audit trail and the agency's own export. */
 const FLOOR = (p: string) => moduleOfPermission(p) === 'safety' || /^(phi|safety|privacy|compliance|audit)\./.test(p) || /^data\.(export|export_health|approve_export|approve_disposal)$/.test(p);
-const off = (m: string, why: Holding): Why => { const name = catalogEntry(m)?.name ?? 'This feature'; return why === 'closing' ? { code: 'read_only', message: `${name} ended for your agency. Open work can be finished; nothing new can be started. Your agency administrator can ask SupportSync about it.` } : why === 'read_only' ? { code: 'read_only', message: `${name} ended for your agency. Its records can be read and exported, not changed. Your agency administrator can ask SupportSync about it.` } : { code: 'not_in_package', message: `${name} is not part of your agency’s package. Your agency administrator can ask SupportSync about it.` }; };
+const off = (agency: AgencyLike, m: string, why: Holding): Why => { const name = catalogEntry(m)?.name ?? 'This feature'; return why === 'closing' ? { code: 'read_only', message: `${name} ended for your agency. Open work can be finished; nothing new can be started. Your agency administrator can ask SupportSync about it.` } : why === 'read_only' ? { code: 'read_only', message: `${name} ended for your agency. Its records can be read and exported, not changed. Your agency administrator can ask SupportSync about it.` } : { code: 'not_in_package', message: `${notHeldWords(agency, m)}. Your agency administrator can ask SupportSync about it.` }; };
 
 /** Addresses of whole areas, for the routes that ask for no permission of a module. The first match decides. */
 const ROUTES: Array<[RegExp, string]> = ([
@@ -88,7 +88,7 @@ const ASKS = /\/(query|search|lookup|aggregate|preview|export|run|check|parse)(\
 /** Addresses that start something new or change how an area is set up: refused while an ended module is only being finished. */
 const STARTS = /^\/api\/(workflow\/(templates|starter|definitions|instances(\?|$)|calendar)|automation\/|approvals\/(processes|starter|requests(\?|$))|messaging\/(broadcasts|threads(\?|$)|rules)|chat\/(channels|direct)(\?|$)|calendar\/(events(\?|$)|events\/[^/]+\/duplicate|calendars|waitlist|booking-pages))/;
 /** Why this address does not answer for the agency, or null. An area that ended still answers questions; it takes no changes. */
-export function routeRefusal(agency: AgencyLike, method: string, url: string): Why | null { const m = moduleOfRoute(url); if (['core', 'safety'].includes(m) || !entitlementsOf(agency)) return null; const h = holding(agency, m); return h === 'held' || (h === 'closing' && (method === 'GET' || ASKS.test(url) || !STARTS.test(url))) || (h === 'read_only' && (method === 'GET' || ASKS.test(url))) ? null : off(m, h); }
+export function routeRefusal(agency: AgencyLike, method: string, url: string): Why | null { const m = moduleOfRoute(url); if (['core', 'safety'].includes(m) || !entitlementsOf(agency)) return null; const h = holding(agency, m); return h === 'held' || (h === 'closing' && (method === 'GET' || ASKS.test(url) || !STARTS.test(url))) || (h === 'read_only' && (method === 'GET' || ASKS.test(url))) ? null : off(agency, m, h); }
 
 /** Statuses of an agency. Suspended keeps the floor working; read-only keeps everything readable; closed lets nobody in. */
 export const STATUSES = { active: 'Active', read_only: 'Read-only', suspended: 'Suspended', closed: 'Closed' } as const; export type Status = keyof typeof STATUSES;
@@ -102,7 +102,7 @@ export function heldPermissions(agency: AgencyLike, permissions: Iterable<string
     if (readOnly && /\.(create|edit|delete|approve)$/.test(p)) { take(p, { code: 'switched_off', message: readOnly }); continue; }
     if (agency.status === 'read_only' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is read-only.${reason ? ` ${reason}` : ''} Your agency administrator can ask SupportSync about it.` }); continue; }
     if (agency.status === 'suspended' && m !== 'core' && !READS.test(p)) { take(p, { code: 'suspended', message: `Your agency’s access is suspended.${reason ? ` ${reason}` : ''} Your agency administrator can ask SupportSync about it.` }); continue; }
-    if (!packed) continue; let h = seen.get(m); if (!h) { h = holding(agency, m); seen.set(m, h); } if (h === 'held' || (h === 'read_only' && READS.test(p)) || (h === 'closing' && (!p.endsWith('.create') || CLOSING[m]!.includes(p.slice(0, -7))))) continue; take(p, off(m, h));
+    if (!packed) continue; let h = seen.get(m); if (!h) { h = holding(agency, m); seen.set(m, h); } if (h === 'held' || (h === 'read_only' && READS.test(p)) || (h === 'closing' && (!p.endsWith('.create') || CLOSING[m]!.includes(p.slice(0, -7))))) continue; take(p, off(agency, m, h));
   }
   return { permissions: all, withheld };
 }

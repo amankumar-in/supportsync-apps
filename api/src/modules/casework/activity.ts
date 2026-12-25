@@ -7,6 +7,7 @@ import { readsAnswers } from '../clinical/forms.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
+import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { getPicklist } from '../../platform/registry.js';
 import { usDays } from '../../lib/words.js';
@@ -52,9 +53,13 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
       push('assignment', 'assigned the case', r, parts.join('. '), null);
     }
   }
+  const told = new Set<string>();
   for (const r of await read<Found & { title: string | null; form_number: string | null; type: string; declined: boolean | null; method: string | null; revoked: Date | null }>('consent.view',
-    `select c.id, c.created_at as at, u.name as by, c.title, c.form_number, c.type, c.declined, c.method, c.revocation_received_on as revoked from o_consent c left join "user" u on u.id = c.created_by where c.agency_id = $1 and c.deleted_at is null and ${scope('c', true)} order by c.created_at desc limit 100`))
+    `select c.id, c.created_at as at, u.name as by, c.title, c.form_number, c.type, c.declined, c.method, c.revocation_received_on as revoked from o_consent c left join "user" u on u.id = c.created_by where c.agency_id = $1 and c.deleted_at is null and ${scope('c', true)} order by c.created_at desc limit 100`)) {
+    // The same paper recorded twice on one day by one person, in one way, is one line.
+    const same = `${r.form_number ?? r.title ?? r.type}|${r.by}|${r.method}|${r.declined}|${r.at ? dayIn(ctx.agency.timezone, r.at) : ''}`; if (told.has(same)) continue; told.add(same);
     push('consent', r.declined ? 'recorded that consent was declined' : 'recorded a consent', r, `${r.form_number ?? r.title ?? label('consent_type', r.type)}${!r.declined && r.method ? `, ${label('consent_method', r.method).toLowerCase()}` : ''}`, `/o/consent/${r.id}`);
+  }
   for (const r of await read<Found & { number: string; type: string; service_date: string | null; sensitive: boolean | null }>('note.view',
     `select n.id, n.signed_at as at, coalesce(n.signer_name, u.name) as by, n.number, n.type, to_char(n.service_date, 'YYYY-MM-DD') as service_date, n.sensitive from o_note n left join "user" u on u.id = n.signed_by where n.agency_id = $1 and n.deleted_at is null and n.signed_at is not null and ${scope('n', true)} order by n.signed_at desc limit 200`))
     push('note', 'signed a note', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${label('note_type', r.type)}${r.service_date ? `, service on ${r.service_date}` : ''}`, `/notes/${r.id}`);
@@ -101,10 +106,11 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
     for (const r of await read<Found & { number: string; status: string | null }>('claim.view',
       `select c.id, c.submitted_at as at, u.name as by, c.number, c.status from o_claim c left join "user" u on u.id = c.submitted_by where c.agency_id = $1 and c.deleted_at is null and c.submitted_at is not null and c.member_id = $2 order by c.submitted_at desc limit 100`))
       push('claim', 'sent a claim', r, `${r.number}${r.status ? ` (${label('claim_status', r.status).toLowerCase()})` : ''}`, `/billing/claims/${r.id}`);
-    for (const r of await read<Found & { number: string; name: string; category: string | null; sensitive: boolean | null; auto: boolean }>('document.view',
-      `select d.id, d.created_at as at, u.name as by, d.number, d.name, d.category, d.sensitive, d.kind is not distinct from 'record_copy' as auto from o_document d left join "user" u on u.id = d.created_by where d.agency_id = $1 and d.deleted_at is null and d.member_id = $2 and coalesce(d.kind, '') <> 'form_draft' order by d.created_at desc limit 100`))
+    for (const r of await read<Found & { number: string; name: string; category: string | null; sensitive: boolean | null; auto: boolean; own: boolean | null }>('document.view',
+      `select d.id, d.created_at as at, case when d.source = 'member_app' then null else u.name end as by, d.source = 'member_app' as own, d.number, d.name, d.category, d.sensitive, d.kind is not distinct from 'record_copy' as auto from o_document d left join "user" u on u.id = d.created_by where d.agency_id = $1 and d.deleted_at is null and d.member_id = $2 and coalesce(d.kind, '') <> 'form_draft' order by d.created_at desc limit 100`))
       // The fixed copy the software files of each finished record is marked, so that a screen can fold these into one line.
-      push('document', r.by ? 'filed a document' : 'A document was filed', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${r.name}`, `/o/document/${r.id}`, r.auto ? { auto: true } : {});
+      // What came through the member website is the member's own (or a helper's): the care manager it was filed under did not file it.
+      push('document', r.own ? 'A document came through the member website' : r.by ? 'filed a document' : 'A document was filed', r, r.sensitive ? `${r.number} (restricted)` : `${r.number} ${r.name}`, `/o/document/${r.id}`, r.auto ? { auto: true } : {});
   }
   // Video visits that ended with an outcome: the outcome and length, opening the visit.
   for (const r of await read<Found & { outcome: string | null; modality: string; started_at: Date | null; ended_at: Date | null }>('calendar_event.view',

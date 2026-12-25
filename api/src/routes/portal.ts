@@ -50,7 +50,7 @@ import { queueOutbox } from '../modules/scheduling/tables.js';
 import { getRecord } from '../platform/engine.js';
 import { safeContactProblem } from '../modules/programs/groups.js';
 import { HttpError } from '../lib/errors.js';
-import { agencyToday } from '../lib/agency-date.js';
+import { agencyToday, refusePastDue } from '../lib/agency-date.js';
 import { every, once, type Job } from '../lib/jobs.js';
 
 let overdueTimer: Job | null = null;
@@ -396,8 +396,8 @@ export async function portalRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { id: string } }>('/api/members/:id/portal/todos', async (request, reply) => {
     const body = z.object({ task_id: uuid.nullable().optional(), kind: z.string().min(1).max(40), title: z.string().min(1).max(200), detail: z.string().max(2000).nullable().optional(), question: z.string().max(1000).nullable().optional(), due_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), only_member: z.boolean().optional(), template_id: uuid.nullable().optional(), episode_id: uuid.nullable().optional(), fact: z.string().max(20).nullable().optional() }).parse(request.body);
-    reply.code(201);
-    return portal.createTodo(await staff(request, member(request), 'edit'), member(request), body);
+    reply.code(201); const ctx = await staff(request, member(request), 'edit'); refusePastDue(ctx, body.due_on);
+    return portal.createTodo(ctx, member(request), body);
   });
   app.post<{ Params: { id: string; change: string } }>('/api/members/:id/portal/changes/:change/action', async (request) => {
     const body = z.object({ action: z.enum(['verify', 'decline']), reason: z.string().max(500).nullable().optional(), no_notice_reason: z.string().max(500).nullable().optional() }).parse(request.body);

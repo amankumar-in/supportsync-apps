@@ -2,9 +2,9 @@
    place on every screen (styles/tokens.css, "The page frame"). A tablet held upright gets a rail of icons, a phone a bar at the
    bottom with everything else under More. The agency app and the console both use it. */
 import { Drawer, Dropdown } from 'antd';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useLocation, useNavigationType } from 'react-router';
+import { Link, useLocation, useNavigate, useNavigationType } from 'react-router';
 import { nameOf } from '../lib/title';
 import { useScrollPlace } from '../lib/scroll';
 import { cameFrom, forget, visit } from '../lib/trail';
@@ -41,15 +41,18 @@ export function Kept({ children }: { children: ReactNode }) {
 const Above = createContext<Array<{ to: string; label: string }>>([]);
 /** The way back from a record, shown in the top bar so that the title keeps its place. It leads to the page the person came from; `to` is for a page that was opened directly. */
 export function Back({ to, label, onBack }: { to?: string; label: string; onBack?: () => void }) {
-  const slot = useContext(BarSlot); const above = useContext(Above); const { pathname } = useLocation();
+  const slot = useContext(BarSlot); const above = useContext(Above); const { pathname } = useLocation(); const navigate = useNavigate();
   if (!slot) return null;
   const shown = (to && !onBack ? cameFrom(pathname) : null) ?? { to, label };
   const inside = <><Icon name="back" /><span>{shown.label}</span></>;
-  const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={onBack}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
+  // Back to where the person came from goes back in the history: a list then stands where it was left, with its search and its page.
+  const steps_ = 'back' in shown ? shown.back : undefined; const go_ = (e: MouseEvent) => { if (!steps_ || e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); void navigate(-steps_); };
+  const click = onBack ?? go_;
+  const back = shown.to ? <Link to={shown.to} className="fr-back" onClick={click}>{inside}</Link> : <button type="button" className="fr-back" onClick={onBack}>{inside}</button>;
   // The parents of the page, from its area down. The way back stands first and may lead somewhere else: to where the person came from.
   const steps = above.filter((s) => s.to !== pathname); const home = steps.some((s) => s.to === shown.to || s.label === shown.label);
   // Where the person came from is one of the parents: the arrow alone goes back, and the parents stand in their order.
-  const arrow = home && steps.length > 1; const go = arrow && shown.to ? <Link to={shown.to} className="fr-back is-bare" onClick={onBack} aria-label={`Back to ${shown.label}`} title={`Back to ${shown.label}`}>{inside}</Link> : back;
+  const arrow = home && steps.length > 1; const go = arrow && shown.to ? <Link to={shown.to} className="fr-back is-bare" onClick={click} aria-label={`Back to ${shown.label}`} title={`Back to ${shown.label}`}>{inside}</Link> : back;
   return createPortal(<>{go}{steps.length > (home ? 1 : 0) && <nav aria-label="Breadcrumb" className="fr-crumbs"><ol>{steps.map((s) => <li key={s.label}><Link to={s.to}>{s.label}</Link></li>)}</ol></nav>}</>, slot);
 }
 

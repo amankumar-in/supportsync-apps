@@ -8,7 +8,7 @@ import type { PlanResearch } from './defaults.js';
 
 export const BUILD_NOTICE = 'This level measures what’s built. It doesn’t mean production readiness, legal approval, or plan acceptance.';
 export const NOT_RESEARCHED = 'not yet researched';
-export const LEVEL_NAMES = ['Manual-assisted', 'Statewide prefill', 'Plan-mapped', 'Route-connected'] as const;
+export const LEVEL_NAMES = ['By hand', 'Statewide prefill', 'Plan-mapped', 'Route-connected'] as const;
 export const LEVEL_WORKS = [
   'Staff attach the plan’s own blank form, fill and sign it by hand and upload it. SupportSync tracks the steps, tasks and deadlines.',
   'Statewide forms and data fill in from verified facts.',
@@ -57,7 +57,7 @@ export function computeLevel(input: LevelInput): LevelResult {
     one.push(capped);
   }
   if (program.statewide === null) one.push(`Statewide rules for ${program.name} are ${NOT_RESEARCHED}.`);
-  else for (const key of program.statewide) if (!input.builtComponents.includes(key)) one.push(`Build the statewide part: ${STATEWIDE_COMPONENTS[key] ?? key}.`);
+  else for (const key of program.statewide) if (!input.builtComponents.includes(key)) one.push(`SupportSync still has to build: ${STATEWIDE_COMPONENTS[key] ?? key}.`);
 
   // Level 2: research complete, no known form unmapped, every map confirmed by a named person.
   const two: string[] = [];

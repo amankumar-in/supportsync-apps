@@ -192,6 +192,13 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       void message.warning(`${evaluation.errors.length} ${evaluation.errors.length === 1 ? 'answer needs' : 'answers need'} correction before you can complete the form.`);
       return;
     }
+    // A “No” about a need beside an answer that shows one is asked about once, before the assessment is completed.
+    if (r.category === 'assessment') {
+      try {
+        await flush(); const { against } = await runAction<{ against: Array<{ field: string; area: string; shows: string | null }> }>('check_need_answers', { response_id: r.id });
+        if (against.length && !(await new Promise<boolean>((yes) => { modal.confirm({ title: 'No need in these areas?', width: 560, okText: 'Complete form', cancelText: 'Check answers', content: <><p>The need is answered No, but another answer shows one:</p><ul>{against.map((a) => <li key={a.field + String(a.shows)}><strong>{a.area}</strong>: {a.shows ?? 'an answer you cannot see'}</li>)}</ul></>, onOk: () => yes(true), onCancel: () => yes(false) }); }))) { setListing(false); goTo(against[0]!.field); return; }
+      } catch (e) { void message.error(errorText(e)); return; }
+    }
     const result = await act('complete', () => cPost<ResponseView>(`/responses/${r.id}/complete`, { answers, unanswered: unanswered ?? [] }), 'Form completed');
     if (result) setListing(false);
     if (result && 'tasks' in result && result.tasks?.length) void message.info(`${result.tasks.length} follow-up ${result.tasks.length === 1 ? 'task' : 'tasks'} created`);
@@ -346,6 +353,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         <span className="rs-count">{done} of {total} answered</span>
       </>}
       <span className="rs-bar-end">
+        {step === 'missing' && <Button size="small" onClick={nextMissing}>{missing === needed.length ? 'Find missing answers' : 'Find answers to correct'}</Button>}
         {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small">Sections</Button></Dropdown>}
         {drafting && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
         {saveState === 'failed' && <Button size="small" onClick={() => void flush()}>Try again</Button>}

@@ -295,8 +295,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   first: nobody gets a task about a case they cannot open. Whether a signed assessment still needs a reviewer is `needsReviewSql` (`casework/case-facts.ts`).
   When a task is late, due or open is `tasks/standing.ts`, for every list and count.
   **A step that a later record proves** closes by itself with that record as its note: `completion.proof` in the template, only for a fact that cannot be true otherwise (the plan's decision proves that the referral was sent; a request on file does not). A step that a person opened again stays open.
-  Where nothing proves a sending and its date has passed, the task asks once (`task.wasSent`, `askIfSent`). `task.noLaterThan` names the date of the case that a task never stands past.
-- **What leads a member** (member page, lists, Home, the assistant) is `leadFor` (`casework/lead.ts`): what holds the case up, ranked there, never the oldest date. No screen picks a next step of its own.
+  Where nothing proves a sending and its date has passed, the task asks once (`task.wasSent`, `askIfSent`). `task.noLaterThan` names the date of the case that is the task's due date; the agency's own target counts only while the case has none.
+- **What leads a member** (member page, lists, Home, the assistant) is `leadFor` (`casework/lead.ts`): what is late, else what is due first, ranked there; `who` is the person when it is somebody else's work. No screen picks a next step of its own.
+  **One piece of work has one last day**: that of its open task, in every place. The plan's or state's own day (`assessment_due`, `care_plan_due`) stands in the details when it is another one. `src/scripts/compare-days.ts` asks all places for every member.
 - **What holds a charge** is one problem with one owner and one task (`billing/blockers.ts`: a missing authorization, an enrollment, a contract). Every page reads `blockers(ctx, …)`; a new kind of hold that several charges share gets its key in `problemOf`.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
   (a signed note, a decided authorization), read through record events, not from a tick, unless the step allows one.
@@ -429,7 +430,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
   its next version. The steps under a goal belong to its wording: after a rewording they are offered again (`clinical/goal-steps.ts`, `steps_to_review`). “No need” is recorded only from the
-  signed assessment or by a person. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
+  signed assessment or by a person. An answer or screening that shows a need outweighs a “No” beside it
+  (`clinical/care-needs.ts`): the area stays open, and marking it needs a reason (`mark_area_without_need`). Who recorded part of a case closing never approves it. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
 - **Ready-made reports**: one question is one report. Another cut of the same records is a view of it: a line in `FAMILIES` (`modules/reports/library-views.ts`), not a second entry in the library. What a role needs every day is in `USUAL` (`usual.ts`).
   A report counts money on charges, not claims: a corrected or second-payer claim holds the same charge again (`OPEN_WITH_PAYER`, `ANSWERED` in `library-parts.ts`). A new report about money, notes or visits gets a line in `test/reports/money-notes.db.test.ts`.
   A person's own view keeps only the filter bar (`views.ts`) and always counts like its report.

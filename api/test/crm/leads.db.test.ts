@@ -46,7 +46,9 @@ describe.skipIf(!url)('leads and follow-ups', () => {
     const addressAfter = async (member: RecordRow) => { const l = await lead({ email: null, phone: null }); const r = await convert.convertLead(admin, l.id, { mode: 'member', existingMemberId: member.id, programId }); return (await get('referral', r.referralId!)).person_address; };
     expect(await addressAfter(open)).toContain('12 Harbor Way'); expect(await addressAfter(hidden)).toBeNull(); expect(await addressAfter(held)).toBeNull();
     // A lead from the website form keeps that on its referral (MEMB-078).
-    const web = await lead({ email: null, phone: null, source: 'website_form' }); const made = await convert.convertLead(admin, web.id, { mode: 'member', existingMemberId: open.id, programId });
+    const web = await lead({ email: null, phone: null, source: 'website_form' }); const made = await convert.convertLead(admin, web.id, { mode: 'member', existingMemberId: (await make('member', { first_name: 'ZZTEST Wes', last_name: 'Webform', date_of_birth: '1983-05-05' })).id, programId });
+    // A second lead for somebody who has an open referral there makes no second one.
+    await expect(addressAfter(open)).rejects.toThrow('already has an open referral');
     expect((await get('referral', made.referralId!)).arrived_by).toBe('web_form');
   });
 

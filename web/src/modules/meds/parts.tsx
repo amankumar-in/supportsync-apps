@@ -70,8 +70,8 @@ export function Trail({ object, id, label, steps }: { object: string; id: string
       <Fold title="Activity" summary={last ? `${last.label} · ${last.by_name} · ${formatDateTime(last.at)}` : 'No activity'}>
         {steps.length ? <ol className="md-activity">{steps.map((s) => <li key={`${s.at}${s.label}`}><b>{s.label}</b><span>{s.by_name} · {formatDateTime(s.at)}</span>{s.note && <p>{s.note}</p>}</li>)}</ol> : <p>No activity</p>}
       </Fold>
-      {can('document.view') && <Fold title="Files" summary="Documents on this record"><RecordFiles object={object} id={id} label={label} /></Fold>}
-      <section className="pg-fold"><button type="button" aria-expanded={history} onClick={() => setHistory(!history)}><b>Change history</b><span>{!history && 'Change history'}</span><Icon name={history ? 'up' : 'down'} size={12} /></button>{history && <div><RecordHistory object={object} id={id} /></div>}</section>
+      {can('document.view') && <Fold title="Files"><RecordFiles object={object} id={id} label={label} /></Fold>}
+      <section className="pg-fold"><button type="button" aria-expanded={history} onClick={() => setHistory(!history)}><b>Change history</b><span /><Icon name={history ? 'up' : 'down'} size={12} /></button>{history && <div><RecordHistory object={object} id={id} /></div>}</section>
     </Folds>
   );
 }

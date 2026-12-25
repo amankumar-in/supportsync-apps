@@ -628,6 +628,7 @@ export async function decideReview(ctx: Ctx, id: string, decision: 'approved' | 
   const hand = await isByHand(ctx.agency.id, id); const { record, form, subject } = hand ? await handSubject(ctx, id) : await load(ctx, id);
   if (record.review_status !== 'pending') throw badRequest('This form is not waiting for review.');
   if (record.review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
+  if (decision === 'approved') await (await import('../workforce/supervision.js')).assertSupervises(ctx, record.review_requested_by as string | null);
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   await updateRecord(ctx, 'plan_form', id, internal({ review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null }), { reason: decision === 'approved' ? 'Review: approved' : 'Review: returned for changes' });
   await closeReview(ctx, 'plan_form', id, 'assessment', decision, comment);

@@ -994,7 +994,7 @@ export async function setPrograms(ctx: Ctx, userId: string, programIds: string[]
 async function ownStaffItems(ctx: Ctx, today: string, staff: StaffRow[], credentials: CredentialView[], timeOff: Array<{ status: string; end_date: string }>) {
   const training = staff.some((p) => p.user_id === ctx.user.id) ? (await myTraining(ctx, ctx.user.id)).items.filter((i) => i.group !== 'completed' && i.group !== 'pending') : [];
   let worked: number | null = null;
-  if (ctx.can('feature.time_clock')) {
+  if ((await (await import('../setup/features.js')).availability(ctx, 'time_clock')).on) {
     const card = await (await import('../time/cards.js')).openCard(ctx, ctx.user.id);
     if (card.clock) worked = card.card.totals.worked;
   }

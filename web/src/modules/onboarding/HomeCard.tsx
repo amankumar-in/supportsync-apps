@@ -2,9 +2,11 @@
 import { Button, Progress } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { act } from '../../lib/act';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { Section } from '../../ui/Page';
+import type { StepsAnswer } from '../setup/home/SetupSteps';
 import type { ClientOnboarding } from './GettingStartedPage';
 import '../../styles/home.css';
 
@@ -18,6 +20,22 @@ export function OnboardingHomeLine() {
         <span>{p.done} of {p.total} steps done</span>
         <Progress percent={p.total ? Math.round((p.done / p.total) * 100) : 0} showInfo={false} size="small" aria-label="Steps done" />
         {p.next && <span className="hm-next">Next: {p.next.title}{p.next.due_on ? `, ${formatDate(p.next.due_on)}` : ''}</span>}
+      </div>
+    </Section>
+  );
+}
+
+/** On top of the administrator's Home until the agency is set up: how far it is and the next step, so that a first day does not look like an empty one. */
+export function SetupHomeLine() {
+  const { data } = useQuery({ queryKey: ['setup-steps'], queryFn: () => act<StepsAnswer>('show_setup_steps') });
+  if (!data || data.done >= data.total) return null;
+  const next = data.steps.find((s) => s.key === data.next);
+  return (
+    <Section title="Set up your agency" extra={<Link to="/admin?tab=steps"><Button size="small">All steps</Button></Link>}>
+      <div className="hm-start">
+        <span>{data.done} of {data.total} steps done</span>
+        <Progress percent={Math.round((data.done / data.total) * 100)} showInfo={false} size="small" aria-label="Setup steps done" />
+        {next && <Link to={next.to}><Button type="primary">{next.label}</Button></Link>}
       </div>
     </Section>
   );

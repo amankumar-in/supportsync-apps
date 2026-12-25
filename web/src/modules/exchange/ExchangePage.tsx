@@ -61,7 +61,7 @@ function Files() {
 }
 
 const STAGE: Record<string, [Tone, string]> = { building: ['info', 'In progress'], errors: ['warn', 'Errors to fix'], ready: ['info', 'Ready to send'], sent: ['info', 'Sent'], received: ['good', 'Received'], reported: ['good', 'Confirmed by plan'], rejected: ['bad', 'Rejected by plan'], overdue: ['bad', 'Overdue'] };
-const stageTag = (i: CalendarItem) => { const [tone, words] = STAGE[i.stage] ?? (['none', i.direction === 'inbound' ? 'Expected' : 'Not started'] as [Tone, string]); return <Status tone={tone}>{words}</Status>; };
+const stageTag = (i: CalendarItem) => { const [tone, words] = STAGE[i.stage] ?? (['none', i.direction === 'inbound' ? 'Expected' : 'Not started'] as [Tone, string]); return <Status tone={tone}>{i.stage === 'errors' ? `${count(i.rowsToFix, 'row')} to fix` : words}</Status>; };
 
 function Due({ data, options, open }: { data: Overview; options: Options; open: (what: 'receive' | 'prepare', start: Start) => void }) {
   const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const show = params.get('show') === 'all' ? 'all' : 'open'; const payer = params.get('payer'); const kind = params.get('kind');

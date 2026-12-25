@@ -36,7 +36,8 @@ export function Facts({ def, record, more = [] }: { def: ObjectDef; record: Reco
   })}</>;
 }
 
-interface Parts { title?: ReactNode; tabs: NonNullable<TabsProps['items']>; side: ReactNode; banner?: ReactNode; actions?: MenuProps['items']; more?: Array<{ label: string; fields: string[] }>; noEdit?: boolean; files?: boolean }
+const DONE: Record<string, string> = { submit: 'Sent for approval', send_back: 'Sent back', take_back: 'Payment taken back' };
+interface Parts { title?: ReactNode; /** What belongs beside the title, such as the home of a placement. */ sub?: string | null; tabs: NonNullable<TabsProps['items']>; side: ReactNode; banner?: ReactNode; actions?: MenuProps['items']; more?: Array<{ label: string; fields: string[] }>; noEdit?: boolean; files?: boolean }
 /** Another area that works its items the same way says where its items are read, where their steps go and what its home is called. */
 interface Base { record: RecordRow; steps: OpenStep[]; can_edit?: boolean }
 export interface Area { path: (id: string) => string; home: string; homeName: string }
@@ -55,7 +56,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
   const start = (step: OpenStep) => setDialog({ ...step, run: async (values) => {
     const done = await api<{ go?: string | null; detail?: D | null }>(from.step(id!, step.key), { json: values });
     if (done.detail) client.setQueryData(key, done.detail);
-    void message.success(`${step.label}: saved`); if (done.go) navigate(done.go);
+    void message.success(DONE[step.key] ?? `${step.label}: saved`); if (done.go) navigate(done.go);
   } });
   const main = d.steps.find((s) => s.primary && !s.danger); const others = d.steps.filter((s) => s !== main); 
   /** A step's own button, for the part of the page it belongs to. Nothing when the step is not open. */
@@ -73,7 +74,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
           <RecordBack object={object} record={r} to={back} label={def.plural} />
           <div>
             <Typography.Title level={1} className="ss-page-title">{parts.title ?? number} <StatusTag list={status?.picklist ?? ''} value={r.status} /></Typography.Title>
-            <Typography.Text type="secondary" className="ss-record-kind">{def.label}{parts.title ? ` ${number}` : ''}</Typography.Text>
+            <Typography.Text type="secondary" className="ss-record-kind">{def.label}{parts.title ? ` ${number}` : ''}{parts.sub ? `, ${parts.sub}` : ''}</Typography.Text>
           </div>
         </div>
         <div className="ss-record-actions">

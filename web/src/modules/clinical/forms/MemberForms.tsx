@@ -41,7 +41,7 @@ export function MemberForms({ memberId, memberName }: { memberId: string; member
           { title: 'Forms', key: 'items', render: (_, a) => <ul className="cl-assigned">{a.items.map((i, k) => <li key={k}>{i.response_id && a.status !== 'cancelled' ? <a onClick={() => navigate(`/forms/responses/${i.response_id}`)}>{i.name}</a> : <span>{i.name}</span>}<Status tone={ITEM[i.state]?.[0] ?? 'none'}>{ITEM[i.state]?.[1] ?? i.state}</Status></li>)}</ul> },
           { title: 'Status', key: 'status', render: (_, a) => (a.status === 'done' ? <Status tone="good">Done</Status> : a.status === 'cancelled' ? <Status tone="none">Canceled</Status> : a.due_date && a.due_date < q.data!.today ? <Status tone="bad">Overdue</Status> : <Status tone="info">Open</Status>) },
           { title: 'Due', key: 'due', render: (_, a) => formatDate(a.due_date) },
-          { title: 'Sent by', key: 'sent', render: (_, a) => a.sent_how },
+          { title: 'How it was sent', key: 'sent', render: (_, a) => a.sent_how },
           { title: '', key: 'act', align: 'right', render: (_, a) => (a.status === 'open' && can('forms.assign') ? <MoreActions items={[{ key: 'link', label: 'Copy a link', onClick: () => void give(a, false) }, { key: 'kiosk', label: 'Fill in on this device', onClick: () => void give(a, true) }, { type: 'divider' }, { key: 'cancel', label: 'Cancel', danger: true, onClick: () => cancel(a) }]} /> : null) },
         ]} />
       <AssignDrawer open={assigning} onClose={() => { setAssigning(false); void q.refetch(); }} memberId={memberId} memberName={memberName} />

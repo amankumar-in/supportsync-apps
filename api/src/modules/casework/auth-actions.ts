@@ -7,7 +7,8 @@ import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, resolveObject, updateRecord } from '../../platform/engine.js';
+import { hiddenFields } from '../../platform/fields.js';
 import type { RecordRow } from '../../platform/types.js';
 import { askAgain } from './authorization.js';
 import { closeTask, createTask, todayOf } from '../clinical/common.js';
@@ -83,14 +84,16 @@ export async function authSteps(ctx: Ctx, authId: string): Promise<{ steps: Auth
   const a = await getRecord(ctx, 'authorization', authId, { audit: false }); const log = await readableChanges(ctx, await withWords(ctx.agency.id, await query<{ at: Date; by: string | null; action: string; changes: Record<string, { to: unknown }> | null; reason: string | null }>(`select at, user_name as by, action, changes, reason from audit_log where agency_id = $1 and object = 'authorization' and record_id = $2 and action in ('create', 'update') order by at`, [ctx.agency.id, authId])), () => ({ object: 'authorization', id: authId }));
   const NAMES: Record<string, (r: RecordRow) => { step: string; on: string | null; detail: string | null }> = {
     draft: () => ({ step: 'Prepared', on: null, detail: null }), proposed: () => ({ step: 'Received in a plan file', on: null, detail: null }), submitted: (r) => ({ step: 'Sent to the plan', on: day(r.requested_on), detail: (r.request_reference as string | null) ?? null }), pended: (r) => ({ step: 'The plan requested more information', on: day(r.info_requested_on), detail: (r.info_requested as string | null) ?? null }),
-    approved: (r) => ({ step: 'Approved', on: day(r.decision_on), detail: (r.plan_reference as string | null) ?? null }), partial: (r) => ({ step: 'Partly approved', on: day(r.decision_on), detail: (r.denial_reason as string | null) ?? null }), denied: (r) => ({ step: 'Denied', on: day(r.decision_on), detail: (r.denial_reason as string | null) ?? null }), withdrawn: (r) => ({ step: 'Withdrawn', on: day(r.withdrawn_on), detail: (r.withdrawn_reason as string | null) ?? null }), replaced: () => ({ step: 'Replaced', on: null, detail: null }), expired: () => ({ step: 'Expired', on: day(a.end_date), detail: null }), cancelled: () => ({ step: 'Canceled', on: null, detail: null }),
+    approved: (r) => ({ step: 'Approved', on: day(r.decision_on), detail: (r.plan_reference as string | null) ?? null }), partial: (r) => ({ step: 'Partly approved', on: day(r.decision_on), detail: (r.denial_reason as string | null) ?? null }), denied: (r) => ({ step: 'Denied', on: day(r.decision_on), detail: (r.denial_reason as string | null) ?? null }), withdrawn: (r) => ({ step: 'Withdrawn', on: day(r.withdrawn_on), detail: (r.withdrawn_reason as string | null) ?? null }), replaced: () => ({ step: 'Replaced', on: null, detail: null }), expired: (r) => ({ step: 'Expired', on: day(r.end_date), detail: null }), cancelled: () => ({ step: 'Canceled', on: null, detail: null }),
   };
+  // What a step says beside its name comes from fields of the record: one that is closed to this person's role is left out, as on the page.
+  const hidden = hiddenFields(ctx, await resolveObject(ctx.agency.id, 'authorization')); const shown = Object.fromEntries(Object.entries(a).filter(([k]) => !hidden.includes(k))) as RecordRow;
   // The entry of the creation does not name the status; the first change tells what it was until then.
   const steps: AuthStep[] = []; let status = ''; const first = (log.find((l) => l.changes?.status) as { changes: Record<string, { from?: unknown }> } | undefined)?.changes.status?.from ?? a.status;
   for (const l of log) {
     const to = l.action === 'create' ? String(first ?? 'draft') : (l.changes?.status?.to as string | undefined); const reply = l.changes?.info_replied_on?.to;
     if (reply) { steps.push({ step: 'Reply sent to the plan', on: day(reply), at: l.at.toISOString(), by: l.by, detail: (l.changes?.info_reply_reference?.to as string | undefined) ?? null }); status = 'submitted'; continue; }
-    if (to && to !== status && NAMES[to]) { steps.push({ ...NAMES[to]!(a), at: l.at.toISOString(), by: l.by }); status = to; }
+    if (to && to !== status && NAMES[to]) { steps.push({ ...NAMES[to]!(shown), at: l.at.toISOString(), by: l.by }); status = to; }
   }
   const [received] = await query<{ on: string | null; ref: string | null }>(`select to_char(agency_day(agency_id, acknowledged_at), 'YYYY-MM-DD') as "on", ack_reference as ref from o_plan_form where agency_id = $1 and authorization_id = $2 and deleted_at is null and acknowledged_at is not null order by acknowledged_at limit 1`, [ctx.agency.id, authId]);
   if (received) { const at = steps.findIndex((s) => s.step === 'Sent to the plan'); steps.splice(at + 1, 0, { step: 'Received by the plan', on: received.on, at: null, by: null, detail: received.ref }); }

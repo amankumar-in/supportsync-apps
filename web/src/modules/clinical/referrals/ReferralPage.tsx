@@ -11,6 +11,7 @@ import { recordPath } from '../../../platform/FieldValue';
 import { RecordBack } from '../../../platform/RecordBack';
 import { RecordForm } from '../../../platform/RecordForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
+import { RecordHistory } from '../../../platform/RecordPage';
 import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../../ui/Page';
 import { RecordFiles } from '../../documents/files/RecordFiles';
 import { MemberFacts } from '../../members/Head';
@@ -86,6 +87,7 @@ function View({ r }: { r: RecordRow }) {
             tracked && has('referral_type') && ['Referral type', label('referral_type', r.referral_type)], tracked && has('referrer_kind') && ['Referring individual relationship', label('referrer_kind', r.referrer_kind)], has('outcome_notes') && ['Follow-up comments', <span key="o" className="cl-pre">{String(r.outcome_notes)}</span>]]} />
         </Section>
         <Section title="Documents"><RecordFiles object="referral_out" id={r.id} label={`Referral ${String(r.number)}`} category="referral" emptyText="No documents" /></Section>
+        <Folds><Fold title="Change history" summary="Who changed what, and when"><RecordHistory object="referral_out" id={r.id} /></Fold></Folds>
       </Columns>
       {ask === 'send' && <NewReferralDrawer open draft={r} onClose={close} />}{ask === 'edit' && <RecordForm object="referral_out" open record={r} title="Edit details" onClose={close} onSaved={() => { close(); refresh(); }} />}{ask === 'follow' && <FollowUpDialog referral={r} onClose={close} />}{ask === 'again' && <ReferAgainDialog referral={r} onClose={close} />}
       {ask === 'status' && <StatusDialog referral={r} onClose={close} />}{typeof ask === 'object' && ask && 'suggested' in ask && <StatusDialog referral={r} preset={ask.suggested.status} reason={ask.suggested.reason} onClose={close} />}{typeof ask === 'object' && ask && 'plan' in ask && <PlanDialog ask={ask.plan} object="referral_out" id={r.id} onClose={close} />}
