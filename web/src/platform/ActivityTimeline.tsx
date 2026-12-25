@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Dropdown, Form, Input, Segmented, Select, Skeleton, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
-import { formatDate, formatDateTime, fromNow } from '../lib/format';
+import { formatDate, formatDateTime, fromNow, nearDays } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { canKeep, keep } from '../lib/offline';
 import { htmlToText, textToHtml } from '../lib/richtext';
@@ -16,8 +16,9 @@ import { DateInput } from './FieldInput';
 import { NoteEditor } from './NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from './Talk';
 import { Drop } from '../ui/Drop';
+import { useSize } from '../ui/size';
 import { Icon, type IconName } from '../ui/Icon';
-import { Nothing, Notice, Status } from '../ui/Page';
+import { Nothing, Notice, Panel, Side, Status } from '../ui/Page';
 
 interface Entry { id: string; type: string; subject: string | null; body: string | null; pinned: boolean; occurred_at: string; user_id: string | null; user_name: string | null; edited_at?: string | null; resolved_at?: string | null; resolved_by_name?: string | null; replies?: Said[]; meta: Record<string, unknown> }
 interface Data { entries: Entry[]; upcoming?: Planned[]; more?: boolean; draft?: string | null }
@@ -64,7 +65,7 @@ function Thread({ of }: { of: Entry[] }) {
 
 interface Narrow { kind?: string | null; who?: string | null; from?: string | null; to?: string | null }
 
-export function ActivityTimeline({ object, id, canAdd }: { object: string; id: string; canAdd: boolean }) {
+export function ActivityTimeline({ object, id, canAdd, frame }: { object: string; id: string; canAdd: boolean; /** The part of the page it stands in: its buttons then stand beside the heading Activity. */ frame?: 'side' | 'panel' }) {
   const { meta, option, object: getObject } = useMeta();
   const { message, modal } = App.useApp();
   // On a member, a call, text, email or meeting is a contact attempt: one log, read by the outreach count, clocks and billing.
@@ -117,18 +118,20 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
   const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { notTold((await api<{ not_told?: string[] }>(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } })).not_told); } catch (e) { const rich = (note as { rich?: string; body?: string }); if (!(await keptHere(e, { type: 'note', body: rich.rich ? htmlToText(rich.rich) : rich.body }))) { failed(e); throw null; } } setWriting(false); void refresh(); };
   const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
-  const begun = htmlToText(data?.draft); const start = begun ? <span className="at-draft">Draft: {begun}</span> : crm ? 'Write a note' : 'Log a note, call or text';
+  // What opens the editor is a button beside the heading, never a line that looks like a field. A begun draft says so, with its first words under the heading.
+  const phone = useSize() === 'phone';
+  const begun = htmlToText(data?.draft); const write = <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : crm ? 'Write note' : 'Log activity'}</Button>;
+  const tools = canAdd && !writing && <span className="at-start">{write}{crm && <><Button size="small" onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} folded={frame !== 'panel' || phone} onDone={() => void refresh()} /></>}</span>;
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
-  return (
+  const body = (
     <div className="ss-activity">
       {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
       {versions && <Versions id={versions} noun="note" onClose={() => setVersions(null)} />}
       {logging && <LogContact object={object} id={id} dialed={logging === 'dialed'} onClose={(saved) => { setLogging(null); if (saved) void refresh(); }} />}
-      {canAdd && !writing && (crm
-        ? <div className="at-start"><button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button><Button icon={<Icon name="phone" />} onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} onDone={() => void refresh()} /></div>
-        : <button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button>)}
+      {!frame && tools}
+      {canAdd && !writing && begun && <p className="at-draft">{begun}</p>}
       {canAdd && writing && !crm && <Segmented size="small" block value={type} onChange={(value) => { setType(String(value)); setProblem(null); }} options={types.map((t) => ({ value: t.value, label: t.label }))} />}
       {canAdd && writing && type === 'note' && <NoteEditor object={object} id={id} draft start={data?.draft} okText="Save note" hint={!crm ? undefined : object === 'lead' ? 'Leave out health details' : 'Leave out member details'} problem={problem} onSave={saveNote} onCancel={cancel} />}
       {canAdd && writing && type !== 'note' && (
@@ -175,7 +178,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
               <Form.Item label="To"><DateInput value={narrow.to ?? undefined} onChange={(v) => setNarrow({ ...narrow, to: (v as string | null) ?? null })} /></Form.Item>
               <Button disabled={!set} onClick={() => setNarrow({})}>Clear filters</Button>
             </Form>
-          )}><Button icon={<Icon name="filter" />} aria-label={set ? `Filter activity, ${set} set` : 'Filter activity'}><Badge count={set} size="small" color="var(--ant-color-primary)" /></Button></Drop>
+          )}><Button icon={<Icon name="filter" />} aria-label={set ? `Filter activity, ${set} set` : 'Filter activity'}>{set > 0 && <Badge count={set} size="small" color="var(--ant-color-primary)" />}</Button></Drop>
         </div>
       )}
       {isLoading ? <Skeleton active /> : error ? <Nothing title="Activity could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : !entries.length ? <p className="ss-quiet">{got.length ? 'Nothing found' : 'No activity yet'}</p> : (
@@ -196,7 +199,7 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
               <li key={entry.id} className={entry.pinned ? 'is-pinned' : undefined}>
                 <Icon name={icon(entry.type, m.kind)} size={20} />
                 <div>
-                  {related && <div className="at-what">{m.link ? <Link to={String(m.link)}>{plain(m.text)}</Link> : plain(m.text)}{Boolean(m.when) && `, ${formatDateTime(m.when)}`}</div>}
+                  {related && <div className="at-what">{m.link ? <Link to={String(m.link)}>{nearDays(plain(m.text))}</Link> : nearDays(plain(m.text))}{Boolean(m.when) && `, ${nearDays(formatDateTime(m.when))}`}</div>}
                   {Boolean(m.outcome) && !related && <div className="at-what"><Status tone={outcome?.color === 'green' ? 'good' : 'none'}>{outcome?.label ?? String(m.outcome)}</Status> <span className="ss-quiet">{[m.method ? option('outreach_method', m.method)?.label ?? String(m.method) : '', m.minutes ? `${String(m.minutes)} min` : '', m.contact_used ? String(m.contact_used) : '', m.next_attempt_on || m.next_on ? `next ${attempt ? 'attempt ' : 'step '}${formatDate(m.next_attempt_on ?? m.next_on)}` : ''].filter(Boolean).join(', ')}</span></div>}
                   {entry.subject && <div className="at-what">{plain(entry.subject)}</div>}
                   {Boolean(m.thread) && threads.has(String(m.thread)) && <Thread of={threads.get(String(m.thread))!} />}
@@ -226,4 +229,5 @@ export function ActivityTimeline({ object, id, canAdd }: { object: string; id: s
       {entries.length > FIRST && <Button type="link" className="at-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${entries.length}`}</Button>}
     </div>
   );
+  return frame === 'side' ? <Side title="Activity" extra={tools}>{body}</Side> : frame === 'panel' ? <Panel title="Activity" extra={tools}>{body}</Panel> : body;
 }

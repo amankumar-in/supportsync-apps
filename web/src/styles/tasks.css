@@ -363,4 +363,4 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 }
 .tk-detail .pg-notice li:has(.pg-notice-do) { flex-wrap: wrap; }
 .tk-detail .pg-notice li:has(.pg-notice-do) > div:first-of-type { flex: 1 1 80%; }
-.tk-detail .pg-notice-do { padding-inline-start: 28px; }
+@media (min-width: 601px) { .tk-detail .pg-notice-do { padding-inline-start: 28px; } }
