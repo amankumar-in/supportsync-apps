@@ -3,6 +3,7 @@
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { logFailure } from '../../lib/errors.js';
+import { programWordSql } from '../../platform/program-name.js';
 import { isEcmType } from '../casework/program-rules.js';
 import type { StepDef, WorkflowBody } from './types.js';
 
@@ -18,10 +19,10 @@ export function askingLine(def: StepDef): string | null {
   return `${question}Answer on the workflow: ${ways.map((b) => b.label).join(' or ')}.`;
 }
 
-/** The names of the plan and the program of a case, for the subjects of its tasks. */
+/** The names of the plan and the program of a case, for the subjects of its tasks. Others read them too and they are kept with the step, so a program with a tag is only "the program". */
 export async function caseNames(subject: Record<string, unknown> | null): Promise<{ plan: string; program: string }> {
   const [row] = subject ? await query<{ plan: string | null; program: string | null; type: string | null }>(
-    `select (select coalesce(nullif(p.short_name, ''), p.name) from o_payer p where p.id = $1) as plan, (select g.name from o_program g where g.id = $2) as program, (select g.type from o_program g where g.id = $2) as type`, [subject.payer_id ?? null, subject.program_id ?? null]) : [];
+    `select (select coalesce(nullif(p.short_name, ''), p.name) from o_payer p where p.id = $1) as plan, (select ${programWordSql('g', 'the program')} from o_program g where g.id = $2) as program, (select case when g.record_tag is null then g.type end from o_program g where g.id = $2) as type`, [subject.payer_id ?? null, subject.program_id ?? null]) : [];
   return { plan: row?.plan ?? 'the health plan', program: isEcmType(row?.type) ? 'ECM' : row?.program ?? 'the program' };
 }
 
@@ -30,7 +31,7 @@ export function withTaskNames(body: WorkflowBody, template: WorkflowBody): { bod
   const from = new Map(template.steps.map((s) => [s.key, s])); let named = 0;
   const steps = body.steps.map((s) => {
     const t = from.get(s.key); if (!t?.task?.subject || t.title !== s.title || (s.task?.subject && !WAS[s.key]?.includes(s.task.subject))) return s;
-    if (s.task?.subject === t.task.subject) return s; named += 1; return { ...s, task: { ...(s.task ?? { create: true }), subject: t.task.subject } };
+    if (s.task?.subject === t.task.subject && s.task?.unsent === t.task.unsent) return s; named += 1; return { ...s, task: { ...(s.task ?? { create: true }), subject: t.task.subject, ...(t.task.unsent ? { unsent: t.task.unsent } : {}) } };
   });
   return { body: named ? { ...body, steps } : body, named };
 }
