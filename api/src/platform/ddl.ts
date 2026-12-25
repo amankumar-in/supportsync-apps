@@ -9,6 +9,7 @@ import { query } from '../db/client.js';
 import { ownerPool } from '../db/owner.js';
 import { LOCKS } from '../db/locks.js';
 import { protectTables } from '../db/isolation.js';
+import { openLedger } from '../db/schema-made.js';
 import { asOwner } from '../db/scope.js';
 import { TAG_CHILDREN, TAG_RECORDS, TAG_FUNCTIONS, sealingSql, type SealedColumns } from '../db/tags.js';
 import { allObjects } from './registry.js';
@@ -65,11 +66,12 @@ const extraSteps: Array<() => Promise<void>> = [];
 export function registerTables(make: () => Promise<void>): void { inTime(make.name || 'registerTables'); extraSteps.push(make); }
 
 /** Makes what is missing with the account that owns the tables, then puts the agency rule on every new one (db/isolation.ts). */
-export const syncObjectTables = (): Promise<void> => asOwner(async () => {
+export const syncObjectTables = (): Promise<{ changed: boolean }> => asOwner(async () => {
   // One server at a time, start to end: two that start together each change the same rows in their one-time steps and lock each other out.
   // This connection only holds the lock; the work goes through the others. It is the owner's: on a new database the limited account is made by this work.
   const lock = await ownerPool.connect();
-  try { await lock.query(`select pg_advisory_lock($1)`, [LOCKS['tables at start-up']]); await makeTables(); await protectTables(); }
+  try { await lock.query(`select pg_advisory_lock($1)`, [LOCKS['tables at start-up']]); 
+    const ledger = await openLedger(); await asOwner(makeTables, ledger.skips); if (ledger.ran()) await protectTables(); await ledger.finish(); return { changed: ledger.ran() > 0 }; }
   finally { await lock.query(`select pg_advisory_unlock_all()`).catch(() => undefined); lock.release(); }
 });
 /** The server says that all its tables are made. A module that is loaded later and names a new one is refused, instead of failing at its first use. */
@@ -123,22 +125,22 @@ async function makeTables(): Promise<void> {
   }
   if ((await query<{ n: number }>(`select count(*)::int as n from pg_attribute where attrelid in (to_regclass('public.o_episode'), to_regclass('public.o_care_team_member')) and attname = 'sensitive_tags' and not attisdropped`))[0]!.n === 2) await alone(RESTRICTED_CARE);
   // A tool that loads only some modules has only their tables; the test of tagged records checks that the whole server has them all.
-  const there = async (table: string) => (await query<{ t: string | null }>(`select to_regclass($1)::text as t`, [table]))[0]!.t !== null;
+  const tables = new Set((await query<{ t: string }>(`select relname as t from pg_class where relnamespace = 'public'::regnamespace and relkind in ('r', 'p')`)).map((r) => r.t)); const there = (table: string) => tables.has(table);
   for (const [table, c] of Object.entries(TAG_CHILDREN)) {
-    if (!(await there(table)) || !(await there(c.parent))) continue;
+    if (!(there(table)) || !(there(c.parent))) continue;
     await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid, add column if not exists record_of_tags uuid; ${sealingSql(table, c, null)}
       drop trigger if exists tags_from_parent on ${table}; create trigger tags_from_parent before insert or update of ${c.by} on ${table} for each row execute function tags_from_parent('${c.parent}', '${c.by}');
       drop trigger if exists tags_to_${table} on ${c.parent}; create trigger tags_to_${table} after update of sensitive_tags, member_id on ${c.parent} for each row when (old.sensitive_tags is distinct from new.sensitive_tags or (new.sensitive_tags is not null and old.member_id is distinct from new.member_id)) execute function tags_to_children('${table}', '${c.by}');`);
   }
-  for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid, add column if not exists record_of_tags uuid; ${sealingSql(table, c, null)}
+  for (const [table, c] of Object.entries(TAG_RECORDS)) if (there(table)) await alone(`alter table ${table} add column if not exists sensitive_tags text[], add column if not exists member_of_tags uuid, add column if not exists record_of_tags uuid; ${sealingSql(table, c, null)}
     drop trigger if exists tags_from_record on ${table}; create trigger tags_from_record before insert or update on ${table} for each row execute function tags_from_record('${c.object}', '${c.id}');`);
   // A file is refused in every column that holds the reference to one, and removed from the store when its row is.
   for (const s of FILE_GONE_DDL) await alone(s);
-  for (const [table, c] of fileTables()) if (await there(table)) await alone(onlyFilesSql(table, c));
+  for (const [table, c] of fileTables()) if (there(table)) await alone(onlyFilesSql(table, c));
   // What is stored encrypted on every row is refused in clear.
-  for (const [table, c] of alwaysSealed()) if (await there(table)) await alone(onlySealedSql(table, c));
+  for (const [table, c] of alwaysSealed()) if (there(table)) await alone(onlySealedSql(table, c));
   // When a tagged record goes to another member (two files of one person joined, or apart again), the words kept about it go along.
-  const about: string[] = []; for (const [table, c] of Object.entries(TAG_RECORDS)) if (await there(table)) about.push(table, c.object, c.id);
+  const about: string[] = []; for (const [table, c] of Object.entries(TAG_RECORDS)) if (there(table)) about.push(table, c.object, c.id);
   if (about.length) for (const def of allObjects()) if (def.fields.some((f) => f.key === 'sensitive_tags')) {
     const table = tableOf(def); await alone(`drop trigger if exists tags_to_records on ${table}; create trigger tags_to_records after update of member_id on ${table} for each row when (new.sensitive_tags is not null and old.member_id is distinct from new.member_id) execute function tags_to_records('${def.key}', ${about.map((a) => `'${a}'`).join(', ')});`);
   }
