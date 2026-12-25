@@ -39,7 +39,7 @@ export function DisclosureActions({ record: r }: { record: RecordRow }) {
     { key: 'outcome', label: 'Delivery', type: 'text', required: true, initial: r.delivery === 'failed' ? 'failed' : 'received', options: [{ value: 'received', label: 'Received' }, { value: 'failed', label: 'Failed' }] }, { key: 'on', label: 'Date', type: 'date', required: true, initial: agencyToday() }, { key: 'note', label: 'Comments', type: 'textarea', required: true, help: 'Who confirmed it, or why it failed.' },
   ];
   const mayDeliver = Boolean(r.delivery) && r.delivery !== 'received' && can('disclosure.create') && (manages || r.disclosed_by === meta.user.id);
-  const deliver = mayDeliver && <Button onClick={() => setDialog({ label: 'Record delivery', asks: delivery, run: async (v) => { await act('record_disclosure_delivery', { disclosure_id: r.id, ...v }); await reload(); void message.success('Delivery recorded'); } })}>Record delivery</Button>;
+  const deliver = mayDeliver && <Button data-saves onClick={() => setDialog({ label: 'Record delivery', asks: delivery, run: async (v) => { await act('record_disclosure_delivery', { disclosure_id: r.id, ...v }); await reload(); void message.success('Delivery recorded'); } })}>Record delivery</Button>;
   if (!manages) return deliver ? <>{deliver}{dialog && <StepDialog step={dialog} onClose={() => setDialog(null)} />}</> : null;
   const correct: Ask[] = [
     { key: 'kind', label: 'Correction', type: 'text', required: true, initial: 'details', options: [{ value: 'details', label: 'Change details' }, { value: 'error', label: 'Entered in error' }] }, { key: 'reason', label: 'Reason', type: 'textarea', required: true },

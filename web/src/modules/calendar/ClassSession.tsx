@@ -80,7 +80,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
           {v.plan.approved_at
             ? <Typography.Text type="success"><CheckCircleFilled /> Approved · {v.plan.approved_by} · {formatDate(v.plan.approved_at)}</Typography.Text>
             : v.plan.topic ? <Typography.Text type="secondary">Not approved{v.plan.written_by ? ` · Written by ${v.plan.written_by}` : ''}</Typography.Text> : null}
-          {v.can_approve && <Button loading={busy === 'approve'} onClick={() => void run('approve', async () => { await done(await cal<ClassView>(`${base}/approve`, { json: {} })); void message.success('Plan approved'); })}>Approve plan</Button>}
+          {v.can_approve && <Button data-saves loading={busy === 'approve'} onClick={() => void run('approve', async () => { await done(await cal<ClassView>(`${base}/approve`, { json: {} })); void message.success('Plan approved'); })}>Approve plan</Button>}
         </Space>
       </section>
 
@@ -117,11 +117,11 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
             ...(v.dv ? [{ title: 'Safe contact', key: 'safe', render: (_: unknown, r: ClassView['roster'][number]) => {
               const s = r.safe_contact; if (!s) return <Typography.Text type="warning">No active referral</Typography.Text>;
               return <Space size={8} wrap><Typography.Text type={s.ok ? undefined : 'warning'}>{s.ok && s.on ? `Checked ${formatDate(s.on)}` : s.on ? 'Needs a new check' : 'Not checked'}</Typography.Text>
-                {v.can_edit && can('county_authorization.edit') && !s.ok && <Button size="small" onClick={() => setCheck({ id: s.referral_id, name: r.name })}>Record check</Button>}</Space>;
+                {v.can_edit && can('county_authorization.edit') && !s.ok && <Button data-saves size="small" onClick={() => setCheck({ id: s.referral_id, name: r.name })}>Record check</Button>}</Space>;
             } }] : []),
             ...(v.can_edit ? [{ title: '', key: 'answer', render: (_: unknown, r: ClassView['roster'][number]) => (
               <Dropdown trigger={['click']} menu={{ items: [{ key: 'accepted', label: 'Accepted' }, { key: 'declined', label: 'Declined' }], onClick: ({ key }) => void run(`a-${r.member_id}`, async () => { await done(await cal<ClassView>(`${base}/answer`, { json: { member_id: r.member_id, answer: key } })); }) }}>
-                <Button size="small" loading={busy === `a-${r.member_id}`}>Record response</Button>
+                <Button data-saves size="small" loading={busy === `a-${r.member_id}`}>Record response</Button>
               </Dropdown>
             ) }] : []),
           ]}

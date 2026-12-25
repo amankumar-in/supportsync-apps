@@ -56,7 +56,7 @@ function Body({ data }: { data: Data }) {
     const c = s.confirmations[key];
     if (c) return <Tooltip title={`${confirmable[key]}: ${c.source}`}><Status tone="good">Confirmed by {c.byName} · {formatDate(c.at)}</Status></Tooltip>;
     if (!set) return <Typography.Text type="secondary">Not set</Typography.Text>;
-    return <span className="wf-setting-status"><Status tone="warn">Not confirmed</Status>{canEdit && <Button size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
+    return <span className="wf-setting-status"><Status tone="warn">Not confirmed</Status>{canEdit && <Button data-saves size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
   };
   const row = (label: string, control: ReactNode, confirmKey?: string, set = true) => (
     <div className="wf-setting"><span className="wf-setting-label">{label}</span><span className="wf-setting-control">{control}</span><span className="wf-setting-confirm">{confirmKey ? status(confirmKey, set) : null}</span></div>

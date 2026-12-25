@@ -188,7 +188,7 @@ function Approve({ onOpen }: { onOpen: (userId: string) => void }) {
           { title: 'Week', key: 'w', render: (_, w) => weekLabel(w.week) },
           { title: 'Total hours', dataIndex: 'total', align: 'right' },
           { title: 'By category', key: 'c', render: (_, w) => [...w.byCategory.entries()].map(([c, h]) => `${pick('wf_hours_category', c)} ${h}`).join(', ') },
-          { title: 'Actions', key: 'a', render: (_, w) => <Space size={4} wrap><Button size="small" onClick={() => void decide(w, true)}>Approve</Button><Button size="small" onClick={() => { form.resetFields(); setReturning(w); }}>Return</Button></Space> },
+          { title: 'Actions', key: 'a', render: (_, w) => <Space size={4} wrap><Button data-saves size="small" onClick={() => void decide(w, true)}>Approve</Button><Button size="small" onClick={() => { form.resetFields(); setReturning(w); }}>Return</Button></Space> },
         ]} />
       <Modal open={Boolean(returning)} title="Return week" okText="Return" onCancel={() => setReturning(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(returning!, false, v.note)) setReturning(null); }).catch(() => null)}>

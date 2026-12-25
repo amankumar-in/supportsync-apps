@@ -172,7 +172,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
       )}
       <div className="wf-filters">
         <Typography.Text>{d.dueCount} of {d.people.length} staff due · every {count(d.everyDays, 'day')}</Typography.Text>
-        {manage && <Button disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
+        {manage && <Button data-saves disabled={!picked.length} onClick={() => { roundForm.setFieldsValue({ list: d.lists[0], checkedOn: dayjs(d.today) }); setRound(true); }}>Record manual check{picked.length ? ` (${picked.length})` : ''}</Button>}
         {manage && <Upload accept=".csv,text/csv" showUploadList={false} beforeUpload={(file) => { void readFile(file); return false; }}><Button icon={<Icon name="upload" />} loading={busy && !round}>Import OIG LEIE file</Button></Upload>}
       </div>
       <DataTable opens={{ to: (r) => `/workforce/staff/${r.user_id}?tab=credentials` }} size="middle" rowKey="user_id" dataSource={d.people} pagination={d.people.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={[]} scroll={{ x: 'max-content' }}

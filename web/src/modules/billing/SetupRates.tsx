@@ -61,7 +61,7 @@ function RatePanel({ contract, row, like, groups, onRemove, onClose }: { contrac
   const start: RateValues = row ? { ...row, modifiers: mods(row), amount: hasAmount(row.amount) ? row.amount : null } : like ? { ...like, id: undefined, modifiers: mods(like), amount: null, charge_amount: null, contract_clause: null } : fresh;
   return (
     <PanelForm<RateValues> title={row ? 'Change rate' : 'Add rate'} ok="Send for approval" initial={start} onClose={onClose}
-      extra={(again) => (row ? onRemove && <Button type="text" danger onClick={onRemove}>Remove</Button> : <Button onClick={again}>Send and add another</Button>)}
+      extra={(again) => (row ? onRemove && <Button type="text" danger onClick={onRemove}>Remove</Button> : <Button data-saves onClick={again}>Send and add another</Button>)}
       onSave={async (_, form, again) => {
         const v = form.getFieldsValue(true) as RateValues; const words = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null);
         const values = { service_code: words(v.service_code)?.toUpperCase() ?? null, revenue_code: words(v.revenue_code), ...modifierFields(v.modifiers), description: words(v.description), service_group: words(v.service_group), staff_classification: v.staff_classification ?? null, telehealth: Boolean(v.telehealth), outreach: Boolean(v.outreach), payment_basis: v.payment_basis,

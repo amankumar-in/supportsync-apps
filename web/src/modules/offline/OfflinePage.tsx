@@ -92,7 +92,7 @@ function Waits({ state, online, open }: { state: OfflineState; online: boolean; 
   const drop = (w: Waiting) => modal.confirm({ title: `Delete ${KIND[w.kind].toLowerCase()}?`, content: 'It was not sent. What you wrote is lost.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { if (await takeBack(w.id)) void message.success('Deleted'); else void message.warning('It is being sent already.'); } });
   const place = (w: Waiting): [string, Doing] | null => { if (w.sending || (w.kind !== 'note' && w.kind !== 'form')) return null; const v = state.visits.find((x) => isOf(w, keptOf(x))); return v ? [v.id, w.kind === 'note' ? 'note' : `form:${String(w.data.form_id)}`] : null; };
   return (
-    <Section title="Not sent yet" count={state.waiting.length} extra={online && <Button size="small" loading={state.syncing} onClick={() => void send()}>Send now</Button>}>
+    <Section title="Not sent yet" count={state.waiting.length} extra={online && <Button data-saves size="small" loading={state.syncing} onClick={() => void send()}>Send now</Button>}>
       <ul className="of-rows">{state.waiting.map((w) => {
         const to = place(w); const words = <><b>{KIND[w.kind]}{w.about ? `, ${w.about}` : ''}</b><span>{formatDateTime(w.madeAt)}{w.sending && state.syncing ? ', sending' : ''}</span></>;
         return <li key={w.id}>{to ? <button type="button" onClick={() => open(...to)}>{words}</button> : <div>{words}</div>}{!w.sending && <Button type="text" size="small" onClick={() => drop(w)}>Delete</Button>}</li>;

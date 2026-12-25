@@ -57,7 +57,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
   const shown = [...blocking(charge), ...(open ? warningsOf(charge) : [])];
   const situations = shown.map((f) => findingSituation(charge, f, {
     canCorrect, onCorrect, tells: (reason) => picklist('hold_reason')?.options.find((x) => x.value === reason)?.tells, onAccept: (open || (canCorrect && f.code === 'units_changed')) && canEdit && mayDecide && f.code !== 'possible_overlap' && (f.code !== 'no_authorization' || can('billing.release_held')) ? (x) => { setFinding(x); setAsk('accept'); } : undefined,
-    other: f.code === 'possible_overlap' && open && (mayDecide || can('notes.cosign')) ? <Button size="small" onClick={() => setAsk('overlap')}>Decide</Button> : f.code === 'sensitive_disclosure' && can('phi.sensitive') ? <Button size="small" onClick={() => setAsk('disclosure')}>Record basis</Button>
+    other: f.code === 'possible_overlap' && open && (mayDecide || can('notes.cosign')) ? <Button size="small" onClick={() => setAsk('overlap')}>Decide</Button> : f.code === 'sensitive_disclosure' && can('phi.sensitive') ? <Button data-saves size="small" onClick={() => setAsk('disclosure')}>Record basis</Button>
       : f.code === 'manual_hold' && open && canEdit ? <Button size="small" onClick={() => setAsk('release')}>Release</Button> : f.code === 'ndc_missing' && open && canEdit ? <Button size="small" onClick={() => setAsk('drug')}>Add drug</Button> : undefined,
   }));
   // The notice opens the form at the field it names. A second button for the same form would be a choice between two equal things.

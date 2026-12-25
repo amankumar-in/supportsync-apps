@@ -58,7 +58,7 @@ export function PrescriptionPage() {
         <Side title="Pharmacy">{d.pharmacy ? <Facts items={[['Name', d.pharmacy.name], ['Address', [d.pharmacy.street, d.pharmacy.city, d.pharmacy.state, d.pharmacy.zip].filter(Boolean).join(', ')], d.pharmacy.phone && ['Phone', formatPhone(d.pharmacy.phone)], d.pharmacy.fax && ['Fax', formatPhone(d.pharmacy.fax)]]} /> : <Typography.Text type="secondary">No pharmacy</Typography.Text>}</Side>
         {controlled && <Side title={d.pdmp_name || 'Prescription monitoring database'} extra={d.pdmp_url ? <a href={d.pdmp_url} target="_blank" rel="noreferrer noopener">Open database</a> : undefined}>
           {r.pdmp_checked_at ? <Facts items={[['Checked by', d.pdmp_checked_by], ['Date and time', formatDateTime(r.pdmp_checked_at)], Boolean(r.pdmp_note) && ['Note', String(r.pdmp_note)]]} /> : <Typography.Paragraph type="secondary">Not checked</Typography.Paragraph>}
-          {d.can.pdmp && <Button onClick={() => setOpen('pdmp')}>Record check</Button>}
+          {d.can.pdmp && <Button data-saves onClick={() => setOpen('pdmp')}>Record check</Button>}
         </Side>}
       </>}>
         <Section title="Prescription">

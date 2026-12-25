@@ -19,7 +19,7 @@ export function SendReferrerStatus({ referralId, updated }: { referralId: string
   });
   return (
     <Tooltip title={d.why ?? (last ? `Sent ${formatDateTime(last.sent_at)}. ${last.opened_at ? `Opened ${formatDateTime(last.opened_at)}` : 'Not opened'}` : null)}>
-      <Button disabled={!d.allowed} onClick={send}>Send status to referrer</Button>
+      <Button data-saves disabled={!d.allowed} onClick={send}>Send status to referrer</Button>
     </Tooltip>
   );
 }
