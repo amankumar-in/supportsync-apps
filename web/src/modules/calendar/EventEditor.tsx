@@ -426,10 +426,10 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               <Select mode="multiple" className="ss-full ss-gap-top" allowClear placeholder="Equipment or vehicles" value={v.resource_ids} onChange={(ids) => set('resource_ids', ids)} options={(boot?.resources ?? []).filter((r) => r.id !== v.room_id).map((r) => ({ value: r.id, label: `${r.name}${r.type ? ` · ${r.type}` : ''}` }))} aria-label="Equipment or vehicles" maxTagCount="responsive" />
             )}
             {['member_home', 'community', 'address'].includes(v.location_type ?? '') && (
-              <Space wrap className="ss-gap-top">
+              <div className="cal-travel ss-gap-top">
                 <InputNumber min={0} max={240} value={v.travel_minutes_before ?? undefined} onChange={(n) => set('travel_minutes_before', n ?? null)} addonBefore="Travel before" addonAfter="min" aria-label="Travel minutes before" />
                 <InputNumber min={0} max={240} value={v.travel_minutes_after ?? undefined} onChange={(n) => set('travel_minutes_after', n ?? null)} addonBefore="Travel after" addonAfter="min" aria-label="Travel minutes after" />
-              </Space>
+              </div>
             )}
             <Input.TextArea placeholder="Location notes" value={v.location_notes} onChange={(e) => set('location_notes', e.target.value)} autoSize={{ minRows: 1, maxRows: 3 }} maxLength={500} aria-label="Location notes" className="ss-gap-top" />
             {isAppt && (

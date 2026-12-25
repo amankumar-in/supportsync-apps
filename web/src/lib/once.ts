@@ -1,5 +1,7 @@
 // A change is made once (api/src/platform/request-keys.ts). Pressed twice, the second press waits for the first and shares its answer. Sent again after the connection broke,
 // the request carries the key it had, and the server hands out the first answer instead of doing the work a second time. Staff app and member website both send their changes here.
+import { announceChanged } from './refresh';
+
 const under = new Map<string, Promise<unknown>>(); const unanswered = new Map<string, string>();
 const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 /** Without an answer nobody knows whether it was saved: no connection, or a server that is being replaced. */
@@ -14,7 +16,10 @@ export function once<T>(same: string, send: (key: string) => Promise<T>, again =
   const key = unanswered.get(same) ?? crypto.randomUUID(); unanswered.set(same, key);
   const run = async (): Promise<T> => {
     for (let tries = 0; ; tries++) {
-      try { const answer = await send(key); unanswered.delete(same); return answer; } catch (e) { if (!lost(e)) unanswered.delete(same); if (!lost(e) || !again || tries >= patience(e)) throw e; await wait(700 * (tries + 1)); }
+      try { const answer = await send(key); unanswered.delete(same); return answer; } catch (e) {
+        // The server has this key and lost its answer: it may be saved. The key is kept, so that a second press cannot save it twice, and the page is read again to show what is there.
+        const unclear = (e as { code?: string } | null)?.code === 'request_unclear'; if (unclear) announceChanged();
+        if (!lost(e) && !unclear) unanswered.delete(same); if (!lost(e) || !again || tries >= patience(e)) throw e; await wait(700 * (tries + 1)); }
     }
   };
   const work = run().finally(() => { under.delete(same); }); under.set(same, work); return work;
