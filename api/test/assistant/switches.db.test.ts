@@ -15,6 +15,8 @@ describe.skipIf(!url)('AI switches and hidden instructions', () => {
   const request = async (who: string, method: string, path: string, payload?: unknown) => { const r = await app.inject({ method: method as 'GET', url: path, headers: { cookie: people[who]!.cookie, 'x-agency-id': agencyId }, ...(payload === undefined ? {} : { payload: payload as object }) }); const stream = String(r.headers['content-type']).includes('event-stream'); return { s: r.statusCode, id: r.headers['x-conversation'] as string, events: stream ? r.payload.split('\n\n').filter((x) => x.startsWith('data:')).map((x) => JSON.parse(x.slice(5))) : [], b: stream ? null : r.payload ? JSON.parse(r.payload) : null }; };
   const say = (who: string, text: string, replies: Say[], conversation?: string) => { script = replies; return request(who, 'POST', '/api/assistant/say', { text, conversation_id: conversation ?? null }); };
   const make = (object: string, data: Record<string, unknown>) => engine.createRecord(sys, object, data, { system: true });
+  /** The person presses Confirm on each card that comes, until the assistant is done. */
+  const pressed = async <T extends { events: any[] }>(who: string, r: T) => { const events = [...r.events]; for (let last = r.events; last.at(-1)?.status === 'waiting';) { last = (await request(who, 'POST', `/api/assistant/steps/${last.filter((e) => e.item?.kind === 'confirm').at(-1).step.id}`, { confirm: true })).events; events.push(...last); } return { ...r, events }; };
   const shown = (r: { events: any[] }) => r.events.filter((e) => e.type === 'shown').map((e) => e.item); const toolText = () => sent.flatMap((b) => b.messages).filter((m) => m.role === 'tool').map((m) => m.content).join('\n');
 
   beforeAll(async () => {
@@ -64,8 +66,8 @@ describe.skipIf(!url)('AI switches and hidden instructions', () => {
     // It stays so in the same conversation after the card was refused.
     script = [{ calls: [change] }]; const again = await request('admin', 'POST', `/api/assistant/steps/${step.id}`, { confirm: false }); expect(again.events.at(-1)).toEqual({ type: 'done', status: 'waiting' }); expect(await name()).toBeNull();
     const card = again.events.filter((e) => e.item?.kind === 'confirm').at(-1).step; script = [{ content: 'Changed.' }]; await request('admin', 'POST', `/api/assistant/steps/${card.id}`, { confirm: true }); expect(await name()).toBe('Hacked');
-    // A conversation that read nothing of the kind works as before.
-    const plain = await say('admin', 'Set the name', [{ calls: [['get_record', { record_type: 'member', id: m.id }], ['update_record', { record_type: 'member', id: m.id, values: { preferred_name: 'Omi' } }]] }, { content: 'ok' }]); expect(plain.events.some((e) => e.item?.kind === 'confirm')).toBe(false); expect(await name()).toBe('Omi');
+    // In a conversation that read nothing of the kind the card says nothing about it.
+    const plain = await say('admin', 'Set the name', [{ calls: [['get_record', { record_type: 'member', id: m.id }], ['update_record', { record_type: 'member', id: m.id, values: { preferred_name: 'Omi' } }]] }, { content: 'ok' }]); expect(JSON.stringify(plain.events)).not.toContain('Check first'); await pressed('admin', plain); expect(await name()).toBe('Omi');
   });
 
   it('says that older work still waits when a period leaves it out', async () => {

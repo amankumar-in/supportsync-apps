@@ -15,6 +15,10 @@ describe.skipIf(!url)('the assistant', () => {
   const request = async (who: string, method: string, path: string, payload?: unknown) => { const r = await app.inject({ method: method as 'GET', url: path, headers: { cookie: people[who]!.cookie, 'x-agency-id': agencyId }, ...(payload === undefined ? {} : { payload: payload as object }) }); const stream = String(r.headers['content-type']).includes('event-stream'); return { s: r.statusCode, id: r.headers['x-conversation'] as string, events: stream ? r.payload.split('\n\n').filter((x) => x.startsWith('data:')).map((x) => JSON.parse(x.slice(5))) : [], b: stream ? null : r.payload ? JSON.parse(r.payload) : null }; };
   const say = (who: string, text: string, replies: Say[], conversation?: string) => { script = replies; return request(who, 'POST', '/api/assistant/say', { text, conversation_id: conversation ?? null }); };
   const make = (object: string, data: Record<string, unknown>) => engine.createRecord(sys, object, data, { system: true });
+  /** What was shown without the line above a card, and a card only once. */
+  const beside = (r: { events: any[] }) => shown(r).filter((x, i, all) => x.text !== 'Check this before you confirm.' && (x.kind !== 'confirm' || all.findIndex((y) => y.step_id === x.step_id) === i));
+  /** The person presses Confirm on each card that comes, until the assistant is done. */
+  const pressed = async <T extends { events: any[] }>(who: string, r: T) => { const events = [...r.events]; for (let last = r.events; last.at(-1)?.status === 'waiting';) { last = (await request(who, 'POST', `/api/assistant/steps/${last.filter((e) => e.item?.kind === 'confirm').at(-1).step.id}`, { confirm: true })).events; events.push(...last); } return { ...r, events }; };
   const shown = (r: { events: any[] }) => r.events.filter((e) => e.type === 'shown').map((e) => e.item); const toolText = () => sent.flatMap((b) => b.messages).filter((m) => m.role === 'tool').map((m) => m.content).join('\n');
 
   beforeAll(async () => {
@@ -24,25 +28,27 @@ describe.skipIf(!url)('the assistant', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-asst-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Assistant Agency', slug, timezone: 'America/Los_Angeles' }); agencyId = agency.id;
     for (const [key, name, role] of [['admin', 'Avery Quill', 'agency_admin'], ['ana', 'Ana Ortiz', 'care_manager'], ['ben', 'Ben Cho', 'care_manager']] as const) { const email = `${key}@${slug}.test`; const id = await addUserToAgency({ agencyId, roleId: agency.roles[role]!, name, email, password: PASS }); const r = await app.inject({ method: 'POST', url: '/api/auth/sign-in/email', headers: { 'x-forwarded-for': `10.9.0.${++n}` }, payload: { email, password: PASS } }); people[key] = { id, cookie: [r.headers['set-cookie']].flat().map((c) => String(c).split(';')[0]).join('; ') }; }
     sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
+    // The tests ask faster than a person can.
+    (await import('../../src/modules/ai/log.js')).PER_MINUTE.person = 1000;
   }, 120_000);
   beforeEach(() => { clock.setClockOffset(0); script = []; sent = []; });
   afterAll(async () => { clock?.setClockOffset(0); provider?.setProviderFetch(null); await app?.close(); await db?.pool.end().catch(() => undefined); });
 
   it('works as the person: their records only, their name in the history, marked as the assistant', async () => {
     const mine = await make('member', { first_name: 'ZZTEST', last_name: 'Mine', date_of_birth: '1980-01-01', care_manager_id: people.ana!.id, status: 'active' }); const theirs = await make('member', { first_name: 'ZZTEST', last_name: 'Theirs', date_of_birth: '1980-01-01', care_manager_id: people.ben!.id, status: 'active' });
-    const r = await say('ana', 'Set the preferred name', [{ calls: [['get_record', { record_type: 'member', id: mine.id }], ['get_record', { record_type: 'member', id: theirs.id }], ['update_record', { record_type: 'member', id: mine.id, values: { preferred_name: 'Mia' } }], ['open_page', { record_type: 'member', id: mine.id, title: 'Mine' }]] }, { content: 'I set it.' }]);
-    expect(r.s).toBe(200); expect(shown(r).map((x) => [x.kind, x.ok ?? null])).toEqual([['step', true], ['step', false], ['step', true], ['open', null], ['text', null]]); expect(r.events.some((e) => e.type === 'changed')).toBe(true); expect(toolText()).not.toContain('Theirs');
+    const r = await pressed('ana', await say('ana', 'Set the preferred name', [{ calls: [['get_record', { record_type: 'member', id: mine.id }], ['get_record', { record_type: 'member', id: theirs.id }], ['update_record', { record_type: 'member', id: mine.id, values: { preferred_name: 'Mia' } }], ['open_page', { record_type: 'member', id: mine.id, title: 'Mine' }]] }, { content: 'I set it.' }]));
+    const told = beside(r); expect(r.s).toBe(200); expect(told.map((x) => [x.kind, x.ok ?? null])).toEqual([['step', true], ['step', false], ['confirm', null], ['open', null], ['text', null]]); expect(r.events.some((e) => e.type === 'changed')).toBe(true); expect(toolText()).not.toContain('Theirs');
     expect(shown(r).find((x) => x.kind === 'open').path).toBe(`/o/member/${mine.id}`); expect((await import('../../src/modules/assistant/tools.js')).recordPage('care_plan', mine.id)).toBe(`/care-plans/${mine.id}`);
     expect((await engine.getRecord(sys, 'member', mine.id)).preferred_name).toBe('Mia'); const log = await db.query<any>(`select user_id, user_name from audit_log where agency_id = $1 and record_id = $2 and action = 'update' order by at desc limit 1`, [agencyId, mine.id]); expect(log[0]).toEqual({ user_id: people.ana!.id, user_name: 'Ana Ortiz (assistant)' });
     // Another person cannot open the conversation, and reasoning goes back to the provider with the next request.
     expect((await request('ben', 'GET', `/api/assistant/conversations/${r.id}`)).s).toBe(404); expect((await request('ben', 'POST', '/api/assistant/say', { text: 'hi', conversation_id: r.id })).s).toBe(404); expect(sent[1].messages.find((m: any) => m.role === 'assistant').reasoning_content).toBe('thinking');
-    const back = (await request('ana', 'GET', `/api/assistant/conversations/${r.id}`)).b; expect(back.items[0]).toMatchObject({ kind: 'user', text: 'Set the preferred name' }); expect(back.items).toHaveLength(6);
+    const back = (await request('ana', 'GET', `/api/assistant/conversations/${r.id}`)).b; expect(back.items[0]).toMatchObject({ kind: 'user', text: 'Set the preferred name' }); expect(back.items).toHaveLength(7);
   });
 
   it('does not guess a member’s pronouns: a draft with "she" goes back once, on the record and in the answer', async () => {
     const m = await make('member', { first_name: 'ZZTEST', last_name: 'Noword', date_of_birth: '1980-01-01', care_manager_id: people.ana!.id, status: 'active' }); const read: [string, any] = ['get_record', { record_type: 'member', id: m.id }]; const note = (t: string): [string, any] => ['update_record', { record_type: 'member', id: m.id, values: { sticky_note: t } }];
-    const r = await say('ana', 'Write the sticky note', [{ calls: [read] }, { calls: [note('Call her sister first')] }, { calls: [note('Call her sister first')] }, { content: 'She wants a call.' }, { content: 'The member wants a call.' }]);
-    expect(shown(r).filter((x) => x.kind === 'text').map((x) => x.text)).toEqual(['The member wants a call.']); expect(shown(r).filter((x) => x.kind === 'step').map((x) => x.ok)).toEqual([true, false, true]); expect(r.events.some((e) => e.type === 'clear')).toBe(true);
+    const r = await pressed('ana', await say('ana', 'Write the sticky note', [{ calls: [read] }, { calls: [note('Call her sister first')] }, { calls: [note('Call her sister first')] }, { content: 'She wants a call.' }, { content: 'The member wants a call.' }]));
+    expect(beside(r).filter((x) => x.kind === 'text').map((x) => x.text)).toEqual(['The member wants a call.']); expect(shown(r).filter((x) => x.kind === 'step').map((x) => x.ok)).toEqual([true, false]); expect(r.events.some((e) => e.type === 'clear')).toBe(true);
   });
 
   it('never runs a final step by itself: it waits for the person’s own click, once, with what the card showed', async () => {
@@ -63,7 +69,7 @@ describe.skipIf(!url)('the assistant', () => {
 
   it('marks the answers it wrote until a person changes them', async () => {
     const m = await make('member', { first_name: 'ZZTEST', last_name: 'Marks', date_of_birth: '1980-01-01', status: 'active' }); const n = await make('note', { member_id: m.id, type: 'care_coordination', service_date: '2026-11-04', status: 'draft', author_id: people.admin!.id, plan: 'Written by hand' }); const marks = async () => (await request('admin', 'POST', '/api/actions/get_assistant_answers', { record_type: 'note', id: n.id })).b.fields.sort();
-    await say('admin', 'Fill the note', [{ calls: [['update_record', { record_type: 'note', id: n.id, values: { narrative: 'Called.', member_response: 'Fine.' } }]] }, { content: 'ok' }]); expect(await marks()).toEqual(['member_response', 'narrative']);
+    await pressed('admin', await say('admin', 'Fill the note', [{ calls: [['update_record', { record_type: 'note', id: n.id, values: { narrative: 'Called.', member_response: 'Fine.' } }]] }, { content: 'ok' }])); expect(await marks()).toEqual(['member_response', 'narrative']);
     expect((await request('admin', 'PATCH', `/api/clinical/notes/${n.id}/draft`, { patch: { narrative: 'Called twice.' } })).s).toBe(200); expect(await marks()).toEqual(['member_response']); expect((await request('ben', 'POST', '/api/actions/get_assistant_answers', { record_type: 'note', id: n.id })).s).toBe(404);
   });
 
@@ -110,7 +116,7 @@ describe.skipIf(!url)('the assistant', () => {
   });
 
   it('starts a new record where its form starts, unless the person named another status', async () => {
-    const add = async (text: string, last: string) => { await say('admin', text, [{ calls: [['create_record', { record_type: 'member', values: { first_name: 'ZZTEST', last_name: last, date_of_birth: '1980-01-01', status: 'active' } }]] }, { content: 'Added.' }]); return (await db.query<any>(`select status from o_member where agency_id = $1 and last_name = $2`, [agencyId, last]))[0]?.status; };
+    const add = async (text: string, last: string) => { await pressed('admin', await say('admin', text, [{ calls: [['create_record', { record_type: 'member', values: { first_name: 'ZZTEST', last_name: last, date_of_birth: '1980-01-01', status: 'active' } }]] }, { content: 'Added.' }])); return (await db.query<any>(`select status from o_member where agency_id = $1 and last_name = $2`, [agencyId, last]))[0]?.status; };
     expect(await add('Add a member ZZTEST Starter, born January 1, 1980', 'Starter')).toBe('prospect'); expect(await add('Add an active member ZZTEST Runner, born January 1, 1980', 'Runner')).toBe('active');
   });
 

@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { drizzle } from 'drizzle-orm/node-postgres';
 import pg from 'pg';
+import { readsWhileAsking } from '../lib/ask-first.js';
 import { HttpError } from '../lib/errors.js';
 import { env } from '../env.js';
 import { SYSTEM_ROLE, appUrl } from './accounts.js';
@@ -146,7 +147,7 @@ class SignInPool {
   async connect() {
     // Within a transaction it asks beside it, so that the transaction never waits for the pool it stands in.
     const client = await take(current() || beside() ? sidePool : pool);
-    const query = (config: { text: string; rowMode?: 'array'; types?: unknown }, params: unknown[] = []) => /^\s*(begin|commit|rollback|savepoint|release)\b/i.test(config.text) ? client.query(config.text) : ask(client, { agency: null, way: 'sign-in' }, config.text, params, config);
+    const query = async (config: { text: string; rowMode?: 'array'; types?: unknown }, params: unknown[] = []) => { readsWhileAsking(config.text); return /^\s*(begin|commit|rollback|savepoint|release)\b/i.test(config.text) ? client.query(config.text) : ask(client, { agency: null, way: 'sign-in' }, config.text, params, config); };
     return { query, release: () => client.release() };
   }
 }
@@ -171,7 +172,7 @@ function askIn(at: Work, scope: Scope, text: string, params: unknown[]): Promise
 /** Plain SQL with parameters, for the record engine. */
 export async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   if (/^\s*(begin|commit|rollback|savepoint|release)\b/i.test(text)) throw new Error('A step that may be taken back is `transaction`, also inside another one; `query` takes no words of a transaction.');
-  const scope = scoped(); if (scope.owner && !params.length && scope.leaveOut && await scope.leaveOut(text)) return [];
+  readsWhileAsking(text); const scope = scoped(); if (scope.owner && !params.length && scope.leaveOut && await scope.leaveOut(text)) return [];
   if (scope.owner) return (await ownerPool.query(text, params.map((v) => filesOutOf(scope.agency, v)))).rows as T[];
   const at = await present(); return (await (at ? askIn(at, scope, text, params) : connected((client) => ask(client, scope, text, params)))).rows as T[];
 }

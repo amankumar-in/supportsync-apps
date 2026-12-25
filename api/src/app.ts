@@ -1,4 +1,5 @@
 import { registerPrintMarks } from './platform/print-marks.js';
+import { onlyAsking } from './lib/ask-first.js';
 import { ScheduleConflict, scheduleConflictBody } from './modules/scheduling/actions.js';
 import { registerDoor } from './modules/crisis/door.js';
 import { freshSpanish, spanishHeader } from './modules/languages/review.js';
@@ -127,7 +128,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
     const statusCode = (error as { statusCode?: number }).statusCode;
     if (statusCode && statusCode < 500) return reply.code(statusCode).send({ code: 'bad_request', message: errorIn(request.headers, (error as Error).message) });
     // The person sees a number that support can look up (console, System health). It names nobody.
-    const reference = newReference(); request.log.error({ err: error, reference }); void noteServerError(request, error, reference).catch(logFailure('A server error could not be noted'));
+    const reference = newReference(); request.log.error({ err: error, reference }); if (!onlyAsking()) void noteServerError(request, error, reference).catch(logFailure('A server error could not be noted'));
     if (env.NODE_ENV === 'test') console.error(error);
     return reply.code(500).send({ code: 'server_error', message: errorIn(request.headers, 'Something went wrong. Please try again.'), reference });
   });

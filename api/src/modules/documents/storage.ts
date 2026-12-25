@@ -1,6 +1,7 @@
 // Where file contents live. Files are stored on disk under UPLOAD_DIR/<agency id>/<first two letters of
 // the hash>/<SHA-256 of the content>. The name a person gave a file is never used as a path, the same
 // content is stored once per agency, and one agency's files are never in another agency's folder.
+import { endsAsking } from '../../lib/ask-first.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { createWriteStream } from 'node:fs';
 import { chmod, mkdir, readFile, rename, stat, unlink, writeFile } from 'node:fs/promises';
@@ -192,6 +193,7 @@ export async function keepBuffer(agencyId: string, data: Buffer | Uint8Array, mi
 
 /** Removes something the server made for a while (an export), unless a document has the same contents. */
 export async function dropBuffer(agencyId: string, sha256: string): Promise<void> {
+  endsAsking();
   const used = await query(`select 1 from o_document where agency_id = $1 and sha256 = $2 union all select 1 from doc_version where agency_id = $1 and sha256 = $2 limit 1`, [agencyId, sha256]); if (used.length) return;
   await unlink(blobPath(agencyId, sha256)).catch(() => undefined); await query(`delete from doc_blob where agency_id = $1 and sha256 = $2 and scan_status = 'made_by_system'`, [agencyId, sha256]);
 }

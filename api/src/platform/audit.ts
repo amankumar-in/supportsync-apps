@@ -5,6 +5,7 @@ import { now } from '../lib/clock.js';
 import { registerDdl } from './ddl.js';
 import { logFailure } from '../lib/errors.js';
 import { scopeNow } from '../db/scope.js';
+import { onlyAsking } from '../lib/ask-first.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 
 registerDdl(`alter table audit_log add column if not exists outcome text, add column if not exists role_name text, add column if not exists session_id text, add column if not exists device_id text, add column if not exists grant_id uuid, add column if not exists member_id uuid, add column if not exists reworded_at timestamptz`,
@@ -39,6 +40,8 @@ export interface AuditEntry {
 }
 
 export async function audit(entry: AuditEntry, q: typeof query = query): Promise<void> {
+  // A question whether a step is allowed opens nothing for anybody, so it leaves no line of its own.
+  if (onlyAsking() && (entry.action === 'view' || entry.action === 'refused')) return;
   const at = scopeNow();
   const refused = entry.outcome === 'refused' || /refused/.test(entry.action) || entry.action === 'security_event';
   if (at?.trace) { at.trace.audited = true; if (entry.action === 'refused') at.trace.refused = true; }

@@ -1,6 +1,7 @@
 // Background work. The app is built before the tables of a new version are changed, so nothing here runs by itself:
 // a job is only noted, and server.ts starts all of them with `startJobs` once the tables and the start-up steps are done.
 // Every timer that reaches the database goes through here; test/platform/jobs.test.ts refuses one of its own.
+import { endsAsking } from './ask-first.js';
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
@@ -32,7 +33,7 @@ const work = (run: () => unknown) => { const one = Promise.resolve(asJob(run)).c
 /** Runs again and again, counted from the start of the jobs. */
 export const every = (run: () => unknown, ms: number): Job => job(run, () => setInterval(() => work(run), ms), clearInterval);
 /** Runs once, this long after the start of the jobs. */
-export const once = (run: () => unknown, ms: number): Job => job(run, () => setTimeout(() => work(run), ms), clearTimeout);
+export const once = (run: () => unknown, ms: number): Job => (endsAsking(), job(run, () => setTimeout(() => work(run), ms), clearTimeout));
 
 /** Only server.ts calls this, after the tables are done. */
 export function startJobs(): void {

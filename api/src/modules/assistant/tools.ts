@@ -19,6 +19,7 @@ import { actionCards, hiddenActions, inputOf, routeActions, type CardSpec, type 
 import './catalog/index.js';
 import { helpTopics, pages } from './guide.js';
 import type { ToolSpec } from './provider.js';
+import { askFirst } from '../../lib/ask-first.js';
 import { asAssistant } from './scope.js';
 import { GENDERED, noDashes, past, tried } from './wording.js';
 
@@ -26,10 +27,23 @@ import { GENDERED, noDashes, past, tried } from './wording.js';
 const PAGES: Record<string, string> = { note: '/notes', care_plan: '/care-plans', form_response: '/forms/responses', plan_form: '/plan-forms', group_session: '/notes/groups', form_definition: '/setup/forms', claim: '/billing/claims', claim_batch: '/billing/batches', remittance: '/billing/remittances', referral: '/referrals' };
 export const recordPage = (type: string, id: string): string => `${PAGES[type] ?? `/o/${type}`}/${id}`;
 export interface Caller { app: FastifyInstance; headers: Record<string, string>; ctx: Ctx; runId: string; /** Members this run read about. */ members?: Set<string>; warned?: Set<string>; /** Something it read speaks to the AI: from then on nothing is changed without the person’s click (TELE-244). */ told?: boolean }
+/** AI is off for the plan and program of a member this request is about. */
+async function pausedFor(c: Caller, url: string, body: unknown): Promise<string | null> {
+  const about = [...url.matchAll(/[0-9a-f]{8}-[0-9a-f-]{27}/g)].map((m) => m[0]).concat(Object.entries({ ...obj(body), ...obj(obj(body).values) }).flatMap(([k, v]) => (/member/i.test(k) && isUuid(v) ? [v as string] : [])));
+  const [paused] = (await pausedMembers(c.ctx.agency.id, about, 'assistant')).values(); return paused ? `${paused} The person can do this on the page.` : null;
+}
+/** Why this step would be refused, or null. The route itself is asked and does nothing (lib/ask-first.ts); what it can only tell with the person's own words stays for the press. */
+async function refusedFirst(c: Caller, d: Doable, input: Record<string, unknown>, inBrowser = false): Promise<string | null> {
+  const q = d.request(input); if (!q.url) return null;
+  const paused = inBrowser ? null : await pausedFor(c, q.url, q.body); if (paused) return paused;
+  // A card with something to type, choose or open is sent by the person's own browser, so there it is not the assistant who asks.
+  const as = <T>(run: () => Promise<T>) => (inBrowser ? run() : asAssistant({ runId: c.runId }, run));
+  const r = await askFirst(() => as(async () => c.app.inject({ method: q.method as 'GET', url: q.url, headers: { ...c.headers, ...(q.body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(q.body !== undefined ? { payload: JSON.stringify(q.body) } : {}) })));
+  try { const b = obj(JSON.parse(r.payload)); return (r.statusCode === 403 && b.code !== 'identity_needed') || b.code === 'not_in_package' ? String(b.message) : null; } catch { return null; }
+}
 /** One request to the app, as the person. */
 export async function call(c: Caller, method: string, url: string, body?: unknown): Promise<{ status: number; body: unknown }> {
-  const about = [...url.matchAll(/[0-9a-f]{8}-[0-9a-f-]{27}/g)].map((m) => m[0]).concat(Object.entries(obj(body)).flatMap(([k, v]) => (/member/i.test(k) && isUuid(v) ? [v as string] : [])));
-  const [paused] = (await pausedMembers(c.ctx.agency.id, about, 'assistant')).values(); if (paused) return { status: 503, body: { message: `${paused} The person can do this on the page.` } };
+  const paused = await pausedFor(c, url, body); if (paused) return { status: 503, body: { message: paused } };
   const r = await asAssistant({ runId: c.runId }, async () => c.app.inject({ method: method as 'GET', url, headers: { ...c.headers, ...(body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(body !== undefined ? { payload: JSON.stringify(body) } : {}) }));
   const type = String(r.headers['content-type'] ?? ''); if (r.statusCode < 400 && !type.includes('json')) return { status: r.statusCode, body: r.payload ? { note: 'The app answered with a file, which you cannot read.' } : { ok: true } };
   try { let got = r.payload ? JSON.parse(r.payload) : { ok: true }; if (r.statusCode < 400) { const kept = await withoutPaused(c.ctx.agency.id, got, (row) => (isUuid(row.id) && (row.object === 'member' || ('first_name' in row && 'last_name' in row)) ? (row.id as string) : null)); if (kept.left) got = kept.value && typeof kept.value === 'object' && !Array.isArray(kept.value) ? { left_out: `${kept.left} left out. ${kept.message}`, ...kept.value } : { left_out: `${kept.left} left out. ${kept.message}`, rows: kept.value }; noteMembers(c, url, got); if (ordersInside(got)) c.told = true; } return { status: r.statusCode, body: got }; } catch { return { status: r.statusCode, body: {} }; }
@@ -92,26 +106,39 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
   { name: 'save_record_changes', title: 'Change a record', effect: 'final', contacts: false, description: '', input: { type: 'object', properties: {}, required: ['record_type', 'id', 'values'] }, request: (i) => ({ method: 'PATCH', url: `/api/o/${encodeURIComponent(String(i.record_type))}/${encodeURIComponent(String(i.id))}`, body: i.values ?? {} }) },
 ];
 /** The rule: whatever changes something waits on a card for the person's own press. These lists are the only exceptions, so that a step added later asks by itself.
- *  An exception is the person's own view, list or reminder, a comment, a task, a draft beside a draft, a check run again, or taking back a deletion. Never money, coverage, a plan's answer, whose record something is, access, or words of a member. */
+ *  An exception is the person's own view, list or reminder, a comment, an ordinary task (see `ordinaryTasks`), a check run again, or taking back a deletion. Never money, coverage, a plan's answer, whose record something is, access, somebody's safety, or words that somebody wrote before. */
 const RUNS_AT_ONCE = new Set([
   // The person's own settings, lists and notices
-  'update_my_profile', 'change_my_preferences', 'save_my_formats', 'update_my_calendar_settings', 'update_notification_preferences', 'update_my_notifications', 'mark_notifications_read', 'mark_conversation_read', 'mark_channel_read', 'add_favorite', 'remove_favorite', 'favorite_report', 'favorite_dashboard', 'show_dashboard_on_home',
+  'update_my_profile', 'change_my_preferences', 'save_my_formats', 'update_my_calendar_settings', 'update_notification_preferences', 'update_my_notifications', 'mark_channel_read', 'add_favorite', 'remove_favorite', 'favorite_report', 'favorite_dashboard', 'show_dashboard_on_home',
   'set_favorite_diagnosis', 'set_pick_favorites', 'set_resource_favorite', 'clear_recent_searches', 'set_folder_notices', 'save_draft_wishes', 'save_view', 'change_saved_view', 'save_report_view', 'copy_report', 'copy_dashboard', 'create_report_folder', 'open_direct_chat', 'start_training',
   // Tasks and comments
   'follow_task', 'take_tasks', 'snooze_task', 'copy_task', 'restore_task', 'add_task_comment', 'react_to_comment', 'order_subtasks', 'set_task_cover', 'create_task_section', 'update_task_section', 'move_task_to_section', 'create_task_from_conversation', 'create_task_for_plan_action', 'create_referral_consent_task', 'add_plan_form_task', 'task_from_draft_check', 'call_instead_of_message',
   'add_record_comment', 'comment_on_document', 'resolve_comment', 'react_to_note', 'resolve_note', 'add_form_comment', 'comment_on_time_entry',
   // The calendar, when nobody is written to (see reaches)
-  'book_appointment', 'snooze_calendar_reminder', 'undo_calendar_change', 'restore_calendar_entry', 'open_visit_for_appointment', 'start_safety_checkin',
-  // Drafts, copies and taking back a deletion
-  'accept_care_plan_draft', 'set_goal_steps', 'save_visit_staff_notes', 'copy_document', 'set_document_shortcut', 'restore_document', 'restore_record', 'start_workflow_step',
+  'book_appointment', 'snooze_calendar_reminder', 'open_visit_for_appointment', 'start_safety_checkin',
+  // Copies and taking back a deletion
+  'copy_document', 'set_document_shortcut', 'restore_document', 'restore_record', 'start_workflow_step',
   // Checks that only look again
   'recheck_charge', 'recheck_charges', 'recheck_claims', 'check_integration', 'check_own_domain', 'sync_outside_calendar', 'refresh_outside_calendar_subscription', 'sync_mail_logging', 'run_report_in_background',
 ]);
-/** Record types that the assistant adds and changes at once: work lists and the address book of partners. Every other record is saved from a card. */
-const SAVED_AT_ONCE = ['task', 'note', 'organization', 'contact', 'lead', 'opportunity', 'campaign', 'crm_request'];
+/** Record types that the assistant adds at once: a draft note, work lists and the address book of partners. Every other record is saved from a card. */
+const ADDED_AT_ONCE = ['task', 'note', 'organization', 'contact', 'lead', 'opportunity', 'campaign', 'crm_request'];
+/** Of these it also changes some at once: an ordinary task, and the sales list. A note, a person's or an organization's details were written by somebody, so they are replaced from a card. */
+const CHANGED_AT_ONCE = ['task', 'opportunity', 'campaign', 'crm_request'];
+/** What a person agreed to is saved from a card, also on a new contact or lead. */
+const AGREED = /consent|do_not_contact|opt_out|_ok$|^ok_/;
 /** Marked as drafts, but what they write stands on the record at once. */
 const NO_DRAFT = new Set(['log_care_team_call', 'mark_area_without_need', 'add_batch_payment']);
-const effectOf = (name: string, effect: ActionEffect): ActionEffect => (effect === 'change' ? (RUNS_AT_ONCE.has(name) ? 'change' : 'final') : effect === 'draft' && (NO_DRAFT.has(name) || /^(delete|discard|approve|revoke)_/.test(name)) ? 'final' : effect);
+/** A draft step that writes over what is there already. What goes onto a plan form is only suggested beside the box, so it takes nothing away. */
+const OVERWRITES = /^(save|edit|rewrite|restore|change|update|remove|replace|put|set|fix|move|decide|refresh|revise|apply)_/; const ONLY_SUGGESTS = new Set(['save_plan_form_entries']);
+/** Steps that leave the task as it is, whatever it is about. */
+const BESIDE_A_TASK = new Set(['follow_task', 'copy_task', 'add_task_comment', 'react_to_comment', 'create_task_section', 'update_task_section']);
+/** Tasks are harmless only when somebody just wrote them down. One that is urgent, or that the product made (an alarm, a safety check, a step with a deadline), is never put off, renamed, handed on or closed without the person's press (R-2924). */
+async function ordinaryTasks(c: Caller, input: unknown): Promise<boolean> {
+  const ids = [...new Set(JSON.stringify(input ?? {}).match(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi) ?? [])]; if (!ids.length) return true;
+  return !(await query(`select 1 from o_task where agency_id = $1 and id = any($2::uuid[]) and (priority = 'urgent' or source_key is not null or coalesce(source, 'person') <> 'person') limit 1`, [c.ctx.agency.id, ids])).length;
+}
+const effectOf = (name: string, effect: ActionEffect): ActionEffect => (effect === 'change' ? (RUNS_AT_ONCE.has(name) ? 'change' : 'final') : effect === 'draft' && (NO_DRAFT.has(name) || (OVERWRITES.test(name) && !ONLY_SUGGESTS.has(name)) || /^(delete|discard|approve|revoke)_/.test(name)) ? 'final' : effect);
 /** A step that can be taken back, but with this input writes to the member or a guest: a text that left does not come back. */
 const reaches = (input: Record<string, unknown>) => input.notify_member === true || input.notify === true;
 export function doables(ctx: Ctx): Map<string, Doable> {
@@ -286,11 +313,12 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
     const written = JSON.stringify(args.values ?? args.input ?? {}); const once = (c.warned ??= new Set()); if (GENDERED.test(written) && !once.has(written) && (await pronounsUnknown(c))) { once.add(written); return failed('Checked the wording', 'The record does not hold the member’s pronouns, and your text has she, her, he, his, Ms. or Mr. Write the member’s name or “they” instead. If the word is about someone else, send the same again.'); }
   }
   // What the role cannot do is refused here, not on a card that could only fail.
-  const right = { create_record: 'create', update_record: 'edit' }[name]; if (right && !SAVED_AT_ONCE.includes(type) && !c.ctx.can(`${type}.${right}`)) return failed(`Tried to ${right === 'create' ? 'add' : 'change'} ${an(label)}`, `Your role does not allow you to ${right} ${plural}.`);
+  const right = { create_record: 'create', update_record: 'edit' }[name]; if (right && !c.ctx.can(`${type}.${right}`)) return failed(`Tried to ${right === 'create' ? 'add' : 'change'} ${an(label)}`, `Your role does not allow you to ${right} ${plural}.`);
   if (name === 'create_record') args.values = await asTheFormStarts(c, o!, obj(args.values));
   // Whether somebody is covered, and by which plan, is never written by the assistant alone: the person checks every value on a card and saves it (ELIG-084, ELIG-163).
   // The same once something it read gave the AI orders: a step that such text may have caused is not run (TELE-244).
-  if (['create_record', 'update_record'].includes(name) && (!SAVED_AT_ONCE.includes(type) || c.told)) { const d = all.get(name === 'create_record' ? 'save_new_record' : 'save_record_changes')!; return { model: '', ok: true, title: `${name === 'create_record' ? 'Add' : 'Change'} ${label}`, confirm: { doable: d, input: { record_type: type, ...(args.id ? { id: args.id } : {}), values: obj(args.values) }, ...(c.told ? { warn: [TOLD] } : {}) } }; }
+  const atOnce = name === 'create_record' ? ADDED_AT_ONCE.includes(type) && !Object.keys(obj(args.values)).some((k) => type !== 'task' && AGREED.test(k)) : name === 'update_record' && CHANGED_AT_ONCE.includes(type) && (type !== 'task' || (await ordinaryTasks(c, args.id)));
+  if (['create_record', 'update_record'].includes(name) && (!atOnce || c.told)) { const d = all.get(name === 'create_record' ? 'save_new_record' : 'save_record_changes')!; const no = await refusedFirst(c, d, { record_type: type, id: args.id, values: obj(args.values) }); if (no) return failed(`Tried to ${name === 'create_record' ? 'add' : 'change'} ${an(label)}`, no); return { model: '', ok: true, title: `${name === 'create_record' ? 'Add' : 'Change'} ${label}`, confirm: { doable: d, input: { record_type: type, ...(args.id ? { id: args.id } : {}), values: obj(args.values) }, ...(c.told ? { warn: [TOLD] } : {}) } }; }
   switch (name) {
     case 'find_actions': { const found = findDoables(all.values(), String(args.search ?? '')); return { model: JSON.stringify({ actions: found.map((d, i) => ({ name: d.name, title: d.title, effect: d.effect, description: d.description, ...(d.card && !d.card.page ? { on_the_card: CARD_WORDS[d.card.does], ...(d.card.asks?.length ? { the_person_gives: d.card.asks.map((a) => a.label) } : {}) } : {}), ...(i < 6 ? { input: d.input } : { input: 'Search for its exact title to see its input.' }) })) }), ok: true, title: 'Looked up how to do it' }; }
     case 'describe_record_type': { const d = await describeType(c.ctx, type); return d ? { model: JSON.stringify(d), ok: true, title: `Read the ${label} fields` } : failed(`Read the ${label} fields`, 'This person cannot open that record type.'); }
@@ -335,7 +363,8 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const card = cardOf(d, input); if (card?.page) { const path = safePath(card.page.replace(/:([a-zA-Z]+)/g, (_, k: string) => encodeURIComponent(String(input[k] ?? '')))); return path ? { model: JSON.stringify({ ok: true, note: 'The page is open. The person does it there.' }), ok: true, title: past(d.title), open: { path, title: card.button } } : failed('Opened a page', 'That is not a page of the app.'); }
       // Reaching a member with a safety hold is never the assistant's step: the person reads the warning on the card first (PLAT-256).
       const caused = Boolean(c.told) && d.effect !== 'read';
-      if (d.effect === 'final' || card || held || caused || (d.effect !== 'read' && reaches(input))) return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held || caused ? { warn: [...(held ? [HOLD] : []), ...(caused ? [TOLD] : [])] } : {}) } };
+      const waits = d.effect === 'final' || Boolean(card) || held || caused || (d.effect !== 'read' && (reaches(input) || (!BESIDE_A_TASK.has(d.name) && !(await ordinaryTasks(c, input)))));
+      if (waits) { const no = await refusedFirst(c, d, input, Boolean(card)); if (no) return failed(tried(kind ? `Delete ${kind}` : d.title), no); return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held || caused ? { warn: [...(held ? [HOLD] : []), ...(caused ? [TOLD] : [])] } : {}) } }; }
       const q = d.request(input); const r = await call(c, q.method, q.url, q.body); if (/^\/api\/calendar\//.test(q.url) && d.effect === 'read' && r.status < 400) r.body = calendarForModel(r.body, zone); const out = answer(r, r.status < 400 ? past(d.title) : tried(d.title), d.effect !== 'read', givesLink(d)); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);

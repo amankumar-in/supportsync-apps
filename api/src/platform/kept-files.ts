@@ -10,6 +10,7 @@ import { NOBODY } from '../db/keyring.js';
 import { inAgency } from '../db/scope.js';
 import { fileSealer, isSealedFile, openFile, tagKeyReady } from '../db/tags.js';
 import { env } from '../env.js';
+import { endsAsking } from '../lib/ask-first.js';
 
 const nameOf = (file: string) => path.basename(file);
 /** The folders with an agency's files. Its own holds documents by their fingerprint, and the sealed staging area of a migration; `kept` those that a column names (`keepFile`). */
@@ -17,6 +18,7 @@ export const agencyFolders = (agencyId: string) => [...['', 'exchange', 'reports
 
 /** Writes a sealed file beside its place and moves it there, so that a stop in the middle leaves the old one. A large source is read in pieces. */
 export async function keepSealed(agencyId: string, file: string, source: Buffer | { from: string }, mode = 0o600): Promise<void> {
+  endsAsking();
   await mkdir(path.dirname(file), { recursive: true }); const tmp = `${file}.${randomBytes(6).toString('hex')}.tmp`; const { head, cipher } = fileSealer(agencyId, nameOf(file)); const out = await open(tmp, 'wx', mode);
   try {
     await out.write(Buffer.concat([head, Buffer.alloc(16)])); let at = head.length + 16; const put = async (b: Buffer) => { if (b.length) { await out.write(b, 0, b.length, at); at += b.length; } };
