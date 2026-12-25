@@ -20,7 +20,10 @@ export function dayShortcut(text: string, now: () => Dayjs): Dayjs | null {
   const by = at[2] ? Number(at[2]) * (at[1] === '-' ? -1 : 1) : 0; return now().add(by, ({ w: 'week', m: 'month', y: 'year' } as const)[at[3]?.toLowerCase() as 'w'] ?? 'day');
 }
 
+/** A box that shows the weekday ("Mon, Dec 28, 2026") reads its own writing. The weekday is dropped, not checked: whoever changes the day leaves the old one standing, and the box then shows the right one. */
+const WEEKDAY = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+(?=\S)/i;
+
 /** The date in a field that is being left, read from its finished text and only when the whole text is a date with its full year. */
 export function typedDate(target: EventTarget | null, formats: string[], now?: () => Dayjs): Dayjs | null {
-  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text, formats, true); return date.isValid() ? date : now ? dayShortcut(text, now) : null;
+  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text.replace(WEEKDAY, ''), formats.map((f) => f.replace(/^d{3,4},? /, '')), true); return date.isValid() ? date : now ? dayShortcut(text, now) : null;
 }

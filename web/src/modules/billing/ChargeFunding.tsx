@@ -28,7 +28,7 @@ export function ChargeFunding({ charge, canEdit }: { charge: Charge; canEdit: bo
     <div className="bl-stack-tight">
       <span className="bl-row">{charge.funding?.length ? words(charge.funding) : 'Health plan'}{canEdit && !locked && !asked && <Button size="small" onClick={() => setAsk('change')}>Change</Button>}</span>
       {asked && <span>{asked.by_name} asks for {words(asked.shares)}. {asked.reason}</span>}
-      {asked && canEdit && (asked.by !== meta.user.id || alone) && <span className="bl-row"><Button size="small" onClick={() => setAsk('return')}>Return</Button><Button size="small" loading={busy} onClick={() => void approve()}>Approve</Button></span>}
+      {asked && canEdit && (asked.by !== meta.user.id || alone) && <span className="bl-row"><Button size="small" onClick={() => setAsk('return')}>Return</Button><Button data-saves size="small" loading={busy} onClick={() => void approve()}>Approve</Button></span>}
       <Notice of={[nobody]} />
       {ask === 'change' && (
         <FormDialog<{ shares: Array<{ source_id: string; percent: number }>; reason: string }> wide title="Change funding source" ok="Save funding" initial={{ shares: charge.funding?.length ? charge.funding.map((s) => ({ source_id: s.source_id, percent: s.percent })) : [{ source_id: undefined as unknown as string, percent: 100 }] }} onClose={() => setAsk(null)} onSave={(v) => run('set_service_funding', { ...v, reason: v.reason.trim() }, (r) => (r.applied ? 'Funding saved' : 'Sent to a second person for approval'))}>

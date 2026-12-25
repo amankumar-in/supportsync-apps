@@ -11,7 +11,7 @@ import { openTags } from '../../db/scope.js';
 import { tagsSql } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
-import { badRequest, conflict, HttpError } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, fits } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { createDocument } from '../documents/files.js';
 import { held } from '../documents/esign.js';
@@ -185,7 +185,7 @@ export async function requestAppointment(view: View, input: { reason: string | n
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { openRequest: ask } = await import('../scheduling/requests.js');
   await ask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id), {
-    member_id: view.member.id, reason: input.reason?.trim().slice(0, 500) || null, preferred: input.when?.trim().slice(0, 300) || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
+    member_id: view.member.id, reason: fits(input.reason?.trim() ?? '', 500, 'reason') || null, preferred: fits(input.when?.trim() ?? '', 300, 'when') || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
     tell: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_requested', detail: {} });
   return { ok: true, message: 'Your care team will contact you to set a time.' };

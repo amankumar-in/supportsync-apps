@@ -1,6 +1,7 @@
 // The note as one page (/notes/:id). A draft is written on the paper: goals first, then the words, then the next steps that become tasks at signing. A signed
 // note is the same page, locked, with what was added after signing under it and, for a supervisor, the co-signature. The owner approved its pictures on
 // 2026-12-23. Precedents: Epic NoteWriter (goals first, sign and lock), Google Docs (a page, comments beside it), Notion (values in the text).
+import { OwnHead } from '../../../platform/RecordOffers';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import type { Editor as Core } from '@tiptap/react';
 import { App, Button, ConfigProvider, Dropdown, Skeleton } from 'antd';
@@ -13,7 +14,7 @@ import { useMeta } from '../../../lib/meta';
 import { DocumentEditor, type NoteCard } from '../../../ui/document/Editor';
 import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
-import { Head, MoreActions, Notice, Page, Status, type Situation } from '../../../ui/Page';
+import { MoreActions, Notice, Page, Status, type Situation } from '../../../ui/Page';
 import { useAiButtons } from '../../ai/WriteWithAi';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act } from '../../cards/data';
@@ -165,7 +166,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
         ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), ...(can('feature.print') ? [{ key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }] : []), ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
         ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...(signatureOf.mayAsk ? [{ key: 'member-sign', label: 'Ask for member signature', onClick: () => setOpen('member-sign') }] : []), ...sensitive.items, { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
         ...(corrections.items.length || view.rules.delete.allowed ? [{ type: 'divider' as const }] : []), ...corrections.items, ...(view.rules.delete.allowed ? [{ key: 'delete', danger: true, label: 'Delete draft', onClick: () => void discard() }] : []),
-      ]}>{draft ? <>{edit && note.member_id && note.author_id === meta.user.id && !note.group_session_id && !note.visit_id && can('calendar_event.view') && String(note.service_date ?? '').slice(0, 10) === agencyToday() && <Button icon={<Icon name="mic" />} loading={busy} onClick={() => void toSession()}>Record session</Button>}<Button onClick={() => setOpen('reference')}>Reference</Button></> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
+      ]}>{draft ? <>{edit && note.member_id && note.author_id === meta.user.id && !note.group_session_id && !note.visit_id && can('calendar_event.view') && String(note.service_date ?? '').slice(0, 10) === agencyToday() && <Button data-saves icon={<Icon name="mic" />} loading={busy} onClick={() => void toSession()}>Record session</Button>}<Button onClick={() => setOpen('reference')}>Reference</Button></> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
       {draft ? (mayEdit || view.can.sign) && <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : view.can.cosign ? <Button type="primary" icon={<Icon name="signature" />} loading={busy} onClick={() => void cosignNow()}>Co-sign</Button> : view.can.amend && <Button onClick={() => setOpen('amend')}>Amend note</Button>}
     </>
   );
@@ -174,7 +175,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const comment = can('note.view') && (edit || !mayEdit);
   return (
     <div className="pl nt">
-      <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions}
+      <OwnHead of="note" id={note.id} title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions}
         about={<span className="pg-who">{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       <Notice of={situations} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}

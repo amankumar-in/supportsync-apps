@@ -8,7 +8,7 @@ import { an, count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, fits } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { benefitCodes, followUpActions, rejectReasons, serviceTypes } from '../eligibility/codes.js';
 import { MODIFIERS } from './modifiers.js';
@@ -180,7 +180,7 @@ export async function loadEdition(ctx: Ctx, input: EditionInput, options: { prev
   if (options.preview || problems.length) return { loaded: false, ...summary };
   const [made] = await query<{ id: string }>(
     `insert into code_set_edition (agency_id, code_set, edition, effective_from, source, license_reference, row_count, loaded_by, loaded_by_name, loaded_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) returning id`,
-    [ctx.agency.id, set.key, edition, input.effectiveFrom, input.source?.trim().slice(0, 300) || null, input.licenseReference?.trim().slice(0, 300) || null, rows.length, ctx.user.id, ctx.user.name, now()]);
+    [ctx.agency.id, set.key, edition, input.effectiveFrom, fits(input.source?.trim() ?? '', 300, 'source') || null, fits(input.licenseReference?.trim() ?? '', 300, 'licenseReference') || null, rows.length, ctx.user.id, ctx.user.name, now()]);
   for (let i = 0; i < rows.length; i += 500) {
     const part = rows.slice(i, i + 500);
     await query(`insert into code_set_row (edition_id, code, description, start_date, end_date) select $1, x.code, x.description, x.start_date::date, x.end_date::date from jsonb_to_recordset($2::jsonb) as x(code text, description text, start_date text, end_date text)`,

@@ -147,7 +147,7 @@ export function PageTools({ doc, mode, unfiled, onClose }: { doc: DocumentRow; m
       <header className="dx-work-bar">
         <Button type="text" icon={<Icon name="close" />} aria-label="Close" onClick={close} />
         <span className="dx-work-name"><b>{TITLE[mode]}</b><small>{doc.name}</small></span>
-        {mode === 'arrange' && <Button disabled={!sheets.some((s) => !s.keep) && !changed} loading={busy} onClick={() => void save(unfiled ? 'selected' : 'selected')}>Save as new document</Button>}
+        {mode === 'arrange' && <Button data-saves disabled={!sheets.some((s) => !s.keep) && !changed} loading={busy} onClick={() => void save(unfiled ? 'selected' : 'selected')}>Save as new document</Button>}
         {mode === 'arrange' && unfiled && <Button type="primary" disabled={!changed} loading={busy} onClick={() => void save('all')}>Save pages</Button>}
         {mode !== 'arrange' && <Button icon={<Icon name="undo" />} disabled={!marks.length} onClick={() => setMarks((m) => m.slice(0, -1))} aria-label="Undo">Undo</Button>}
         {mode === 'mark' && <Button type="primary" disabled={!marks.length} loading={busy} onClick={() => void save('all')}>Save copy</Button>}

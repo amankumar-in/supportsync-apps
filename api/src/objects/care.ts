@@ -491,7 +491,7 @@ defineObject({
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
     date('status_date', 'Status since', { readOnly: true }), datetime('status_reminded_at', 'Status reminder sent', { readOnly: true }),
     pick('urgency', 'Urgency', 'referral_urgency', { quickAdd: true, default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { quickAdd: true, required: true }), ref('payer_id', 'Payer', 'payer'),
-    datetime('received_at', 'Date received', { quickAdd: true, required: true, default: '$now' }), date('referral_date', 'Referral date'),
+    datetime('received_at', 'Date received', { quickAdd: true, required: true, default: '$now', dates: 'not_future' }), date('referral_date', 'Referral date', { dates: 'not_future' }),
     pick('origin', 'Origin', 'referral_origin', { quickAdd: true }), ref('source_organization_id', 'Referring organization', 'organization', { quickAdd: true }), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
     /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
@@ -541,8 +541,7 @@ defineObject({
         }
         // Without intake staff or supervisors the administrators hold it, so that a referral always has an owner and, where a second person works here, a backup.
         if (!next.owner_id || !next.backup_owner_id) { const admins = await holdersOf(ctx.agencyId, 'agency_admin'); next.owner_id ??= (fit(admins)[0] ?? admins[0])?.user_id ?? null; next.backup_owner_id ??= fit(admins).find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
-        // A person cannot save an ECM referral that nobody stands behind (PROG-043). One that arrives by itself is kept, and an administrator is asked for a backup below.
-        if (!ctx.system && next.program_id && (!next.owner_id || !next.backup_owner_id) && (await ctx.query(`select 1 from o_program p where p.id = $1 and p.agency_id = $2 and ${(await import('../modules/casework/program-rules.js')).isEcmSql('p')}`, [next.program_id, ctx.agencyId])).length) throw fieldError(next.owner_id ? 'backup_owner_id' : 'owner_id', `${next.owner_id ? 'Backup owner' : 'Owner'} is required. No second person is set up to work on referrals.`);
+        // Where nobody else can stand behind it, it is saved without a backup and an administrator is asked for one (PROG-043, modules/programs/case.ts).
         if (!next.acknowledge_by && next.payer_id) {
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
           if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);
@@ -735,7 +734,7 @@ defineObject({
   nameTemplate: '{method} {outcome}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
-    datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true, ownIn: { field: 'outcome_own', list: 'outreach_outcome' } }),
+    datetime('attempted_at', 'Date and time', { required: true, default: '$now', dates: 'not_future' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true, ownIn: { field: 'outcome_own', list: 'outreach_outcome' } }),
     // The agency's own name for what happened, where it added one; `outcome` then holds what it counts as, which every rule reads (COMM-224).
     pick('outcome_own', 'Agency outcome', 'outreach_outcome', { readOnly: true }),
     pick('took_place', 'Contact method', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),
@@ -1013,7 +1012,7 @@ defineObject({
     ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
     area('description', 'Details', { withCase: true }), json('description_rich', 'Formatted details', { withCase: true }), { key: 'checklist', label: 'Checklist', type: 'json', withCase: true }, tags('labels', 'Labels'),
-    text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)'),
+    text('recurrence', 'Recurrence', { }), num('estimate_minutes', 'Estimate (minutes)', { min: 0, max: 2400 }),
     datetime('completed_at', 'Completion date', { readOnly: true }), user('completed_by', 'Completed by', { readOnly: true }), text('source', 'Source', { readOnly: true }), text('source_key', 'Workflow step', { readOnly: true }), text('rule_version', 'Made under', { readOnly: true }),
     num('position', 'Order', { readOnly: true }), datetime('reminded_at', 'Reminder sent', { readOnly: true }), json('watcher_ids', 'Watchers'), num('occurrence', 'Occurrence', { readOnly: true }), text('repeat_of', 'Repeats from', { readOnly: true }),
     taskCoverField,

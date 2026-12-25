@@ -101,7 +101,7 @@
 .cl-foot { display: flex; justify-content: flex-end; gap: var(--ss-8); flex-wrap: wrap; }
 .cl-foot-left { margin-inline-end: auto; }
 @media (max-width: 600px) { .cl-foot .ant-btn { flex: 1; } }
-.cl-days.ant-input-number { width: calc(var(--ss-48) * 3.5); }
+.cl-days.ss-number { width: calc(var(--ss-48) * 3.5); }
 
 /* A form open to everybody: who it is about, before its questions. */
 .cl-who > h2 { margin: 0 0 var(--ss-16); font-size: var(--ant-font-size-xl); }

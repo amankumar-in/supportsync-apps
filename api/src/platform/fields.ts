@@ -1,6 +1,7 @@
 // What an agency can say about a field, in one place: how a custom field is read from its setup, its SQL (also for formulas and totals over linked
 // records), the rules of its settings, and which roles may see or change it (precedent: Salesforce custom fields and field-level security).
 // The engine, reports, exports and the assistant ask here; none of them keeps a rule of its own.
+import { isAhead } from '../lib/clock.js';
 import type { Ctx } from '../lib/context.js';
 import { count } from '../lib/words.js';
 import { tableOf } from './ddl.js';
@@ -161,7 +162,10 @@ export function settingProblems(fields: FieldDef[], s: Saving): Array<{ path: st
     if (s.changed.has(f.key)) {
       if (f.pattern && typeof v === 'string' && !patternFits(f.pattern, v)) say(f.patternMessage ?? `use the format ${f.pattern.replace(/9/g, '0')}.`);
       if (f.decimals !== undefined && typeof v === 'number' && Math.abs(v * 10 ** f.decimals - Math.round(v * 10 ** f.decimals)) > 1e-6) say(f.decimals ? `use ${count(f.decimals, 'decimal')} or fewer.` : 'enter a whole number.');
-      if (f.dates === 'not_future' && day(v) > s.today) say('enter today or an earlier date.');
+      // A moment that already happened is told to the minute, and only of what a person writes: what comes from outside is kept as sent.
+      const past = f.dates === 'not_future' || (f.max === 0 && (f.type === 'date' || f.type === 'datetime'));
+      if (past && f.type === 'datetime') { if (s.person && isAhead(String(v instanceof Date ? v.toISOString() : v))) say('this has not happened yet. Enter the date and time it happened.'); }
+      else if (past && day(v) > s.today) say('enter today or an earlier date.');
       if (f.dates === 'not_past' && day(v) < s.today) say('enter today or a later date.');
     }
     if (f.after && (s.changed.has(f.key) || s.changed.has(f.after))) { const other = s.value(f.after); const from = fields.find((x) => x.key === f.after); if (from && other && day(v) < day(other)) say(`must not be before ${from.label}.`); }
