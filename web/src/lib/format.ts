@@ -68,6 +68,10 @@ export const formatClock = (value: unknown) => {
 };
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 /** How long ago. A moment that this clock has not reached yet (a server a little ahead) is "just now", never "in 3 minutes" for something that happened. */
+/** Words that hold days ("Dec 23, 2026 3:00 PM"): a day within half a year of today needs no year, and a day or a time never breaks over two lines. */
+export const nearDays = (text: string) => text
+  .replace(/\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})\b/g, (_all, m: string, d: string, y: string) => { const day = dayjs(`${m} ${d}, ${y}`); return day.isValid() && Math.abs(day.diff(agencyDay(), 'day')) < 183 ? `${m}\u00a0${d}` : `${m}\u00a0${d}, ${y}`; })
+  .replace(/(\d{1,2}:\d{2}) ([AP]M)\b/g, '$1\u00a0$2');
 export const fromNow = (value: unknown) => (!value ? '' : dayjs(String(value)).isAfter(dayjs()) ? 'just now' : dayjs(String(value)).fromNow());
 /** When a piece of work is due, in the same words on every page: "Late, due Dec 23" (red), "Today", else the day. Nothing when it has no date.
  * A row of a list is `short` ("Late, Dec 23"), so that the work beside it keeps its room. */

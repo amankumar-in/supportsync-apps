@@ -162,7 +162,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   if (detail.thread.merged_into_id) return <Alert type="info" showIcon className="msg-composer-off" title="Merged into another conversation. Reply there." />;
 
   // On a phone the messages have the screen; the reply box opens when it is asked for.
-  if (phone && !open) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); typeHere(60); }}>{!empty ? `Draft: ${body.trim().slice(0, 60) || files.files[0]?.name}` : channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}<Icon name="edit" /></button></div>;
+  if (phone && !open) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); typeHere(60); }}>{!empty ? `Draft: ${body.trim().slice(0, 60) || files.files[0]?.name}` : channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}</button></div>;
 
   const previewBlocked = Boolean(preview && (preview.checks.some((c) => !c.passed && c.effect === 'block') || preview.reasons.length > preview.checks.filter((c) => !c.passed).length));
   const onKey = (e: React.KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); } };

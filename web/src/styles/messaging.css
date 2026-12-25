@@ -493,4 +493,4 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-conversation > .pg-notice { flex: none; margin: 0; padding: var(--ss-4) var(--ss-16) var(--ss-8); border-radius: 0; }
 .msg-conversation > .pg-notice li { flex-wrap: wrap; }
 .msg-conversation > .pg-notice li > div:first-of-type { flex: 1 1 calc(100% - 28px); }
-.msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; }
+@media (min-width: 601px) { .msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; } }
