@@ -13,13 +13,13 @@ export const ACCENT = '#d4472f';
 const FONT = "'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 /**
- * The finish of the whole app, one setting. `plain` is the look of today. `soft` follows Linear: one soft gray scale without a blue cast, no hairlines,
+ * The finish of the whole app, one setting. `plain` is the earlier look. `soft` follows Linear: one soft gray scale without a blue cast, no hairlines,
  * bars and tabs that float as white pills, round buttons, and a person's initials in calm colors. It changes no layout: every part stays where it is.
  * Its values are the last block of styles/tokens.css, its rules for the shared parts are styles/finish.css, and both apply only while the page says
- * `data-finish="soft"` (set in main.tsx from this constant). Build with VITE_FINISH=soft to see it; taking it away again is deleting those two blocks and this one.
+ * `data-finish="soft"` (set in main.tsx from this constant). The owner chose `soft` for the whole app on 2026-12-25; VITE_FINISH=plain shows the earlier look.
  */
 export type Finish = 'plain' | 'soft';
-export const FINISH: Finish = import.meta.env?.VITE_FINISH === 'soft' ? 'soft' : 'plain';
+export const FINISH: Finish = import.meta.env?.VITE_FINISH === 'plain' ? 'plain' : 'soft';
 const SOFT_FONT = "'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
 
 function mix(hex: string, base: string, weight: number): string {
