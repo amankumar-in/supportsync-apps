@@ -84,10 +84,11 @@ defineAction({
   run: async (ctx, i) => {
     const check = await getRecord(ctx, 'eligibility_check', i.check_id, { audit: false }); const mbi = cleanMbi((check.summary as { memberId?: string } | null)?.memberId);
     if (check.run_reason !== 'medicare_number' || !check.member_id || mbiProblem(mbi)) throw fieldError('check_id', 'This lookup found no Medicare number.'); if (check.test_check === true) throw fieldError('check_id', 'A test lookup proves nothing about the member.');
-    const memberId = String(check.member_id); const reason = `Medicare number from lookup ${String(check.number)}`; await updateRecord(ctx, 'member', memberId, { mbi }, { reason });
-    let coverages = 0;
-    if (ctx.can('coverage.edit')) for (const c of await query<{ id: string; member_number_text: string | null }>(`select c.id, c.member_number_text from o_coverage c join o_payer y on y.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and y.type = 'medicare_b' and ${coverageInUseSql('c', '$3::date')}`, [ctx.agency.id, memberId, eligibilitySettings(ctx).today]))
-      if (mbiProblem(c.member_number_text)) { await updateRecord(ctx, 'coverage', c.id, { member_number_text: mbi }, { reason }); coverages += 1; }
-    return { member_id: memberId, coverages };
+    const memberId = String(check.member_id); const reason = `Medicare number from lookup ${String(check.number)}`;
+    // Asked before the number is saved on the member: saving it carries it to their coverage by itself (member-ids.ts), and the answer still counts that coverage.
+    const waiting = ctx.can('coverage.edit') ? (await query<{ id: string; member_number_text: string | null }>(`select c.id, c.member_number_text from o_coverage c join o_payer y on y.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and y.type = 'medicare_b' and ${coverageInUseSql('c', '$3::date')}`, [ctx.agency.id, memberId, eligibilitySettings(ctx).today])).filter((c) => mbiProblem(c.member_number_text)) : [];
+    await updateRecord(ctx, 'member', memberId, { mbi }, { reason });
+    for (const c of waiting) if (mbiProblem((await getRecord(ctx, 'coverage', c.id, { audit: false })).member_number_text)) await updateRecord(ctx, 'coverage', c.id, { member_number_text: mbi }, { reason });
+    return { member_id: memberId, coverages: waiting.length };
   },
 });

@@ -11,7 +11,8 @@ import { audit } from './audit.js';
 import { registerSaveCheck, visibleIds } from './engine.js';
 
 interface Other { id: string; text: string }
-const day = (v: unknown): string | null => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
+// These checks run before the form's values are looked over: what is no date is left to that check, which names the field. Asked of the database it would end as a server error.
+const day = (v: unknown): string | null => { const text = v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : ''; return /^\d{4}-\d{2}-\d{2}$/.test(text) && new Date(`${text}T00:00:00Z`).toJSON()?.startsWith(text) ? text : null; };
 const span = (from: string | null, to: string | null) => (from && to ? `${readableDay(from)} to ${readableDay(to)}` : from ? `from ${readableDay(from)}` : to ? `until ${readableDay(to)}` : 'without dates');
 /** Days in common, where an empty date is open. */
 const meets = (from: string, to: string, a: string, b: string) => `coalesce(${from}, '-infinity'::date) <= coalesce(${b}::date, 'infinity'::date) and coalesce(${to}, 'infinity'::date) >= coalesce(${a}::date, '-infinity'::date)`;
