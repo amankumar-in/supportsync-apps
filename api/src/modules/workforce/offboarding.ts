@@ -32,7 +32,7 @@ const enrolled = (agencyId: string, userId: string, today: string) => query<{ id
 export async function tickSteps(ctx: Ctx, userId: string): Promise<void> {
   const run = await leavingRun(ctx.agency.id, userId); if (!run) return;
   const today = agencyToday(ctx); const [[work], things, plans, [m]] = await Promise.all([openWorkOf(ctx, [userId]), outstanding(ctx.agency.id, userId), enrolled(ctx.agency.id, userId, today), query<{ status: string }>(`select status from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, userId])]);
-  const left = toHandOver(work); const done: Record<StepKind, boolean> = { access: m?.status !== 'active', profile: m?.status !== 'active', work: !left.some((x) => x.key !== 'supervision'), supervision: !left.some((x) => x.key === 'supervision'), equipment: !things.length, enrollment: !plans.length };
+  const left = toHandOver(work); const done: Record<StepKind, boolean> = { access: m?.status === 'deactivated', profile: m?.status === 'deactivated', work: !left.some((x) => x.key !== 'supervision'), supervision: !left.some((x) => x.key === 'supervision'), equipment: !things.length, enrollment: !plans.length };
   for (const [kind, is] of Object.entries(done)) if (is) await closeTask(ctx, stepKey(run.id, kind as StepKind));
 }
 onRecordEvent(async ({ object, record, ctx }) => {
@@ -58,7 +58,7 @@ defineAction({
     const [[work], things, plans, [m], steps] = await Promise.all([openWorkOf(ctx, [i.user_id]), outstanding(ctx.agency.id, i.user_id), enrolled(ctx.agency.id, i.user_id, today), query<{ status: string }>(`select status from membership where agency_id = $1 and user_id = $2`, [ctx.agency.id, i.user_id]),
       query<{ id: string; subject: string; status: string; due_date: string | null; assignee_id: string | null; assignee: string | null; description: string | null }>(`select t.id, t.subject, t.status, t.due_date::text as due_date, t.assignee_id, u.name as assignee, t.description from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and starts_with(t.source_key, $2) and t.deleted_at is null order by t.due_date nulls last, t.created_at`, [ctx.agency.id, `staff_checklist_run:${run.id}`])]);
     return {
-      run: { id: run.id, last_day: run.anchor_date, takeover_id: run.takeover_id, takeover: run.takeover }, today, signed_out: m?.status !== 'active', work: work?.items ?? [], equipment: things, enrollments: plans, can_change: ctx.can('workforce.manage'),
+      run: { id: run.id, last_day: run.anchor_date, takeover_id: run.takeover_id, takeover: run.takeover }, today, signed_out: m?.status === 'deactivated', work: work?.items ?? [], equipment: things, enrollments: plans, can_change: ctx.can('workforce.manage'),
       steps: steps.map((t) => ({ ...t, subject: t.subject.replace(/^Offboarding: /, '').replace(/ \([^)]*\)$/, ''), done: t.status === 'done', canceled: t.status === 'cancelled' })),
     };
   },
@@ -80,7 +80,7 @@ defineAction({
   name: 'cancel_offboarding', title: 'Cancel offboarding', effect: 'change', permission: ['workforce.manage'], description: 'The person stays: the last day is taken off and the open steps are canceled. Work that was handed over stays with the new owner.', input: z.object({ user_id: PERSON }),
   run: async (ctx, i) => {
     const run = await leavingRun(ctx.agency.id, i.user_id); if (!run) throw notFound('Checklist');
-    if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.user_id])).length) throw badRequest('Their access has already ended. Turn it on again on the Access tab first.');
+    if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status in ('active', 'invited')`, [ctx.agency.id, i.user_id])).length) throw badRequest('Their access has already ended. Turn it on again on the Access tab first.');
     await setLastDay(ctx, i.user_id, null, 'active');
     for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and starts_with(source_key, $2) and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, `staff_checklist_run:${run.id}`])) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'Offboarding was canceled' }, SYS);
     await updateRecord(ctx, 'staff_checklist_run', run.id, own({ status: 'cancelled' }), SYS); return { ok: true };
