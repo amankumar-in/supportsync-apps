@@ -1,7 +1,7 @@
 // What every calendar screen shares: the actions (move, cancel, undo, conflict dialog), the full
 // editor and the details panel. Wrap a screen in <CalHost> and use useCalHost() to open them.
-import { Drawer, Grid, Modal, Spin } from 'antd';
-import { createContext, lazy, Suspense, useCallback, useContext, useMemo, useState, type ReactNode } from 'react';
+import { Drawer, Grid, Spin } from 'antd';
+import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { CalActionsProvider } from './actions';
 import type { CalEvent, Draft } from './types';
 
@@ -38,13 +38,18 @@ function Inner({ children }: { children: ReactNode }) {
   const closeDetails = useCallback(() => setDetails(null), []);
   const value = useMemo<CalHostApi>(() => ({ newEntry, editEvent, duplicateInEditor, showEvent: setDetails, closeDetails, editorOpen: Boolean(editor) }), [newEntry, editEvent, duplicateInEditor, closeDetails, editor]);
   const phone = !screens.md;
-  const body = details ? <Suspense fallback={<div className="ss-center-block"><Spin /></div>}><EventDetails event={details} onClose={closeDetails} /></Suspense> : null;
+  const beside = !phone && Boolean(details);
+  useEffect(() => {
+    document.body.classList.toggle('cal-side-open', beside);
+    return () => document.body.classList.remove('cal-side-open');
+  }, [beside]);
+  const body = details ? <Suspense fallback={<div className="ss-center-block"><Spin /></div>}><EventDetails key={details.instance_id} event={details} onClose={closeDetails} /></Suspense> : null;
   return (
     <Context.Provider value={value}>
       {children}
       {phone
         ? <Drawer open={Boolean(details)} placement="bottom" onClose={closeDetails} closable={false} className="cal-sheet" size="auto" destroyOnHidden>{body}</Drawer>
-        : <Modal open={Boolean(details)} onCancel={closeDetails} footer={null} closable={false} width={460} centered className="cal-details-modal" destroyOnHidden>{body}</Modal>}
+        : <Drawer open={Boolean(details)} placement="right" onClose={closeDetails} mask={false} closable={false} size={420} className="cal-side" destroyOnHidden>{body}</Drawer>}
       <Suspense fallback={null}>{editor && <EventEditor target={editor} onClose={() => setEditor(null)} />}</Suspense>
     </Context.Provider>
   );
