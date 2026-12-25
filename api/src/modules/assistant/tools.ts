@@ -20,7 +20,7 @@ import './catalog/index.js';
 import { helpTopics, pages } from './guide.js';
 import type { ToolSpec } from './provider.js';
 import { asAssistant } from './scope.js';
-import { GENDERED, noDashes, past } from './wording.js';
+import { GENDERED, noDashes, past, tried } from './wording.js';
 
 /** Where a record is worked on. Record types without a page of their own open on the plain record page. */
 const PAGES: Record<string, string> = { note: '/notes', care_plan: '/care-plans', form_response: '/forms/responses', plan_form: '/plan-forms', group_session: '/notes/groups', form_definition: '/setup/forms', claim: '/billing/claims', claim_batch: '/billing/batches', remittance: '/billing/remittances', referral: '/referrals' };
@@ -91,46 +91,44 @@ const routeList: Doable[] = []; const RECORDS: Doable[] = [
   { name: 'save_new_record', title: 'Save a record', effect: 'final', contacts: false, description: '', input: { type: 'object', properties: {}, required: ['record_type', 'values'] }, request: (i) => ({ method: 'POST', url: `/api/o/${encodeURIComponent(String(i.record_type))}`, body: i.values ?? {} }) },
   { name: 'save_record_changes', title: 'Change a record', effect: 'final', contacts: false, description: '', input: { type: 'object', properties: {}, required: ['record_type', 'id', 'values'] }, request: (i) => ({ method: 'PATCH', url: `/api/o/${encodeURIComponent(String(i.record_type))}/${encodeURIComponent(String(i.id))}`, body: i.values ?? {} }) },
 ];
-/** Record types that say whether a service is covered, what is paid, or that somebody agreed: written only by a person. */
-const PERSON_WRITES = ['authorization', 'auth_flag', 'coverage', 'eligibility_check', 'coverage_change', 'county_authorization', 'authorization_request', 'streamlined_arrangement', 'consent', 'disclosure',
-  'service_line', 'claim', 'claim_submission', 'charge_batch', 'billing_batch', 'billing_transaction', 'billing_change', 'billing_period', 'remittance', 'remittance_line', 'bank_deposit', 'payment_batch', 'payment_batch_item', 'overpayment_case', 'member_receipt', 'member_refund', 'member_statement', 'payment_plan', 'payment_method',
-  'till_count', 'processor_transaction', 'payer_contract', 'rate', 'fee_schedule_item', 'sliding_fee_scale', 'sliding_fee_grant', 'foster_rate', 'foster_statement', 'grant_expense', 'flex_fund', 'staff_credential', 'program_qualification', 'legal_hold'];
-/** Steps that a person decides on the card, also where a click could take them back: money and what is billed (BILL-286), coverage and authorizations (ELIG-163), who may open what, an approval or a statement in the person's name, and what stops somebody outside from reading. The assistant's own switches are the person's too. */
-const PERSON_DECIDES = new Set([
-  'save_assistant_settings', 'hold_charges', 'release_charges', 'accept_charge_checks', 'correct_charges', 'approve_charges', 'withdraw_charge_approval', 'mark_charges_not_billable', 'restore_charges', 'resolve_overlap', 'place_group_hold', 'release_group_holds', 'record_disclosure_basis', 'save_charge_rule', 'remove_charge_rule',
-  // Money
-  'apply_payer_credit', 'transfer_payer_credit', 'hold_payer_money', 'move_payer_takeback', 'request_payer_refund', 'record_payer_refund', 'post_negative_payment', 'transfer_charge_balance', 'request_write_offs', 'request_member_refund', 'decide_retro_charges', 'pay_flex_funds', 'close_billing_month', 'reopen_billing_month', 'reopen_cash_till', 'add_payment_roster',
-  'set_member_sliding_fee', 'end_member_sliding_fee', 'accept_county_suggestions', 'set_county_session', 'code_note', 'link_service_to_grant', 'unlink_service_from_grant', 'end_single_person_billing',
-  // Coverage, enrollment and authorizations
-  'mark_coverage_verified', 'deactivate_coverage', 'reactivate_coverage', 'add_plan_file_coverage', 'use_medicare_number', 'save_insurance_card', 'check_lead_eligibility', 'confirm_enrollment', 'clear_outside_authorization', 'link_services_to_authorization', 'withdraw_authorization', 'confirm_imported_authorizations', 'confirm_plan_file_authorizations', 'record_plan_authorization_status',
-  'start_streamlined_period', 'accept_county_referral', 'record_county_extension_answer', 'close_county_referral', 'cancel_left_open',
-  // Who may open what
-  'start_emergency_access', 'start_after_hours_access', 'open_audit_log', 'set_up_controlled_access', 'change_placement_end', 'add_sign_on_domain', 'verify_sign_on_domain', 'unlock_user', 'add_sensitive_tags', 'decide_tag_request', 'set_staff_places', 'hand_over_staff_work',
-  'turn_off_open_signing_link', 'withdraw_secure_email', 'cancel_data_export',
-  // A statement in the person's name, or what somebody else agreed to
-  'check_authority', 'confirm_clinical_setting', 'confirm_documentation_rule', 'confirm_copied_section', 'confirm_blank_form_current', 'mark_destination_contact_verified', 'tick_review_item', 'set_care_plan_template_status', 'record_no_known_allergies', 'record_no_medications', 'confirm_safe_contact', 'decide_member_contact_change', 'verify_message_file',
-  'record_message_agreement', 'end_message_agreement', 'allow_text_details',
-  // Leaves the agency
-  'retry_registry_report', 'report_accessibility_barrier',
+/** The rule: whatever changes something waits on a card for the person's own press. These lists are the only exceptions, so that a step added later asks by itself.
+ *  An exception is the person's own view, list or reminder, a comment, a task, a draft beside a draft, a check run again, or taking back a deletion. Never money, coverage, a plan's answer, whose record something is, access, or words of a member. */
+const RUNS_AT_ONCE = new Set([
+  // The person's own settings, lists and notices
+  'update_my_profile', 'change_my_preferences', 'save_my_formats', 'update_my_calendar_settings', 'update_notification_preferences', 'update_my_notifications', 'mark_notifications_read', 'mark_conversation_read', 'mark_channel_read', 'add_favorite', 'remove_favorite', 'favorite_report', 'favorite_dashboard', 'show_dashboard_on_home',
+  'set_favorite_diagnosis', 'set_pick_favorites', 'set_resource_favorite', 'clear_recent_searches', 'set_folder_notices', 'save_draft_wishes', 'save_view', 'change_saved_view', 'save_report_view', 'copy_report', 'copy_dashboard', 'create_report_folder', 'open_direct_chat', 'start_training',
+  // Tasks and comments
+  'follow_task', 'take_tasks', 'snooze_task', 'copy_task', 'restore_task', 'add_task_comment', 'react_to_comment', 'order_subtasks', 'set_task_cover', 'create_task_section', 'update_task_section', 'move_task_to_section', 'create_task_from_conversation', 'create_task_for_plan_action', 'create_referral_consent_task', 'add_plan_form_task', 'task_from_draft_check', 'call_instead_of_message',
+  'add_record_comment', 'comment_on_document', 'resolve_comment', 'react_to_note', 'resolve_note', 'add_form_comment', 'comment_on_time_entry',
+  // The calendar, when nobody is written to (see reaches)
+  'book_appointment', 'snooze_calendar_reminder', 'undo_calendar_change', 'restore_calendar_entry', 'open_visit_for_appointment', 'start_safety_checkin',
+  // Drafts, copies and taking back a deletion
+  'accept_care_plan_draft', 'set_goal_steps', 'save_visit_staff_notes', 'copy_document', 'set_document_shortcut', 'restore_document', 'restore_record', 'start_workflow_step',
+  // Checks that only look again
+  'recheck_charge', 'recheck_charges', 'recheck_claims', 'check_integration', 'check_own_domain', 'sync_outside_calendar', 'refresh_outside_calendar_subscription', 'sync_mail_logging', 'run_report_in_background',
 ]);
-/** Deleting, approving and taking back a link are the person's, whatever a later step is called. */
-const DECIDES = /^(delete|discard|approve|revoke)_/;
-const decidedByPerson = (name: string) => PERSON_DECIDES.has(name) || DECIDES.test(name);
+/** Record types that the assistant adds and changes at once: work lists and the address book of partners. Every other record is saved from a card. */
+const SAVED_AT_ONCE = ['task', 'note', 'organization', 'contact', 'lead', 'opportunity', 'campaign', 'crm_request'];
+/** Marked as drafts, but what they write stands on the record at once. */
+const NO_DRAFT = new Set(['log_care_team_call', 'mark_area_without_need', 'add_batch_payment']);
+const effectOf = (name: string, effect: ActionEffect): ActionEffect => (effect === 'change' ? (RUNS_AT_ONCE.has(name) ? 'change' : 'final') : effect === 'draft' && (NO_DRAFT.has(name) || /^(delete|discard|approve|revoke)_/.test(name)) ? 'final' : effect);
 /** A step that can be taken back, but with this input writes to the member or a guest: a text that left does not come back. */
 const reaches = (input: Record<string, unknown>) => input.notify_member === true || input.notify === true;
 export function doables(ctx: Ctx): Map<string, Doable> {
-  if (!routeList.length) routeList.push(...routeActions.map(routeDoable).map((d) => (d.effect !== 'final' && d.effect !== 'read' && decidedByPerson(d.name) ? { ...d, effect: 'final' as const } : d)));
-  const named: Doable[] = actionsFor(ctx).filter((a) => !hiddenActions[a.name]).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: (a.effect !== 'read' && decidedByPerson(a.name)) || (actionCards.has(a.name) && actionCards.get(a.name)!.does !== 'file') ? 'final' as const : a.effect, contacts: false, ...(actionCards.has(a.name) ? { card: actionCards.get(a.name)! } : {}), input: withoutAsks(obj(a.input), actionCards.get(a.name)), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));
+  if (!routeList.length) routeList.push(...routeActions.map(routeDoable).map((d) => ({ ...d, effect: effectOf(d.name, d.effect) })));
+  const named: Doable[] = actionsFor(ctx).filter((a) => !hiddenActions[a.name]).map((a) => ({ name: a.name, title: a.title, description: a.description, effect: actionCards.has(a.name) && actionCards.get(a.name)!.does !== 'file' ? 'final' as const : effectOf(a.name, a.effect), contacts: false, ...(actionCards.has(a.name) ? { card: actionCards.get(a.name)! } : {}), input: withoutAsks(obj(a.input), actionCards.get(a.name)), request: (input) => ({ method: 'POST', url: `/api/actions/${a.name}`, body: input }) }));
   return new Map([...routeList, ...RECORDS, ...named].map((d) => [d.name, d]));
 }
 const STOP = new Set(['a', 'an', 'the', 'to', 'of', 'for', 'and', 'or', 'in', 'on', 'with', 'my', 'from', 'by', 'is', 'it', 'this', 'that']);
 const stem = (w: string) => w.replace(/(ies)$/, 'y').replace(/(sses|shes|ches|xes)$/, (m) => m.slice(0, -2)).replace(/([^s])s$/, '$1').replace(/(ing|ed)$/, '');
 const wordsOf = (t: string) => t.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !STOP.has(w)).map(stem);
+/** Words people use for the same step. */
+const ALIKE = [['submit', 'send'], ['text', 'message', 'sms'], ['book', 'schedule'], ['move', 'reschedule'], ['upload', 'add'], ['approve', 'review', 'decide'], ['picklist', 'dropdown'], ['turn', 'set'], ['reassign', 'transfer'], ['user', 'staff', 'employee'], ['deactivate', 'access'], ['call', 'phone'], ['log', 'record'], ['write', 'start', 'draft'], ['close', 'end']];
 /** Reached only through create_record and update_record. */
 const BY_CARD = new Set(['save_new_record', 'save_record_changes']);
 export function findDoables(all: Iterable<Doable>, text: string, limit = 12): Doable[] {
-  const want = [...new Set(wordsOf(text))]; const list = [...all].filter((d) => !BY_CARD.has(d.name)).map((d) => ({ d, name: new Set(wordsOf(`${d.name} ${d.title}`)), about: new Set(wordsOf(d.description)) })); const weight = new Map(want.map((w) => [w, Math.log(1 + list.length / (1 + list.filter((x) => x.name.has(w) || x.about.has(w)).length))]));
-  return list.map((x) => ({ d: x.d, score: want.reduce((s, w) => s + weight.get(w)! * (x.name.has(w) ? 3 : x.about.has(w) ? 1 : 0), 0) - x.name.size * 0.05 })).filter((x) => x.score > 0.5).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.d);
+  const want = [...new Set(wordsOf(text))]; const list = [...all].filter((d) => !BY_CARD.has(d.name)).map((d) => ({ d, name: new Set(wordsOf(`${d.name} ${d.title}`)), about: new Set(wordsOf(d.description)) })); const same = (w: string) => ALIKE.find((g) => g.includes(w))?.filter((x) => x !== w) ?? []; const weight = new Map(want.map((w) => [w, Math.log(1 + list.length / (1 + list.filter((x) => x.name.has(w) || x.about.has(w)).length))]));
+  return list.map((x) => ({ d: x.d, score: want.reduce((s, w) => s + weight.get(w)! * (x.name.has(w) ? 3 : same(w).some((y) => x.name.has(y)) ? 2 : x.about.has(w) ? 1 : 0), 0) - x.name.size * 0.05 })).filter((x) => x.score > 0.5).sort((a, b) => b.score - a.score).slice(0, limit).map((x) => x.d);
 }
 
 // ---------- What leaves for the model ----------
@@ -279,18 +277,20 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
   if (c.ctx.support && name !== 'search_guidance' && !(name === 'run_action' && LIBRARY.some((l) => { try { return (JSON.parse(raw) as { name?: unknown }).name === l; } catch { return false; } }))) return failed('Tried a step', 'Closed during support access. Only the rules library can be read.');
   const zone = c.ctx.agency.timezone; const answer = answerIn(zone);
   let args: Record<string, any>; try { args = noDashes(obj(JSON.parse(raw || '{}'))); } catch { return failed('Tried a step', 'The input is not valid JSON. Send it again.'); }
-  const type = String(args.record_type ?? ''); const objects = await objectsFor(c.ctx); const o = objects.find((x) => x.key === type); const plural = type === 'calendar_event' ? 'calendar entries' : (o?.plural ?? 'records').toLowerCase(); const label = (o?.label ?? 'record').toLowerCase();
-  if (type && !o) return failed('Looked for records', `There is no record type “${type}”. Record types: ${await recordTypes(c.ctx)}`);
+  const asked = String(args.record_type ?? ''); const objects = await objectsFor(c.ctx);
+  // The person says “charge”, the record type is service_line: its name on the screen finds it too.
+  const o = objects.find((x) => x.key === asked) ?? objects.find((x) => [x.label, x.plural].some((n) => n.toLowerCase() === asked.replaceAll('_', ' ').toLowerCase())); const type = o?.key ?? asked; const plural = type === 'calendar_event' ? 'calendar entries' : (o?.plural ?? 'records').toLowerCase(); const label = (o?.label ?? 'record').toLowerCase();
+  if (!o && (type || ['create_record', 'update_record'].includes(name))) return failed('Looked for records', `There is no record type “${type}”. Record types: ${await recordTypes(c.ctx)}`);
   // Text that will stand on the record: a guessed "she" is sent back once. The same words again are about someone else, and pass.
   if (['create_record', 'update_record', 'run_action'].includes(name)) {
     const written = JSON.stringify(args.values ?? args.input ?? {}); const once = (c.warned ??= new Set()); if (GENDERED.test(written) && !once.has(written) && (await pronounsUnknown(c))) { once.add(written); return failed('Checked the wording', 'The record does not hold the member’s pronouns, and your text has she, her, he, his, Ms. or Mr. Write the member’s name or “they” instead. If the word is about someone else, send the same again.'); }
   }
   // What the role cannot do is refused here, not on a card that could only fail.
-  const right = { create_record: 'create', update_record: 'edit' }[name]; if (right && PERSON_WRITES.includes(type) && !c.ctx.can(`${type}.${right}`)) return failed(`Tried to ${right === 'create' ? 'add' : 'change'} ${an(label)}`, `Your role does not allow you to ${right} ${plural}.`);
+  const right = { create_record: 'create', update_record: 'edit' }[name]; if (right && !SAVED_AT_ONCE.includes(type) && !c.ctx.can(`${type}.${right}`)) return failed(`Tried to ${right === 'create' ? 'add' : 'change'} ${an(label)}`, `Your role does not allow you to ${right} ${plural}.`);
   if (name === 'create_record') args.values = await asTheFormStarts(c, o!, obj(args.values));
   // Whether somebody is covered, and by which plan, is never written by the assistant alone: the person checks every value on a card and saves it (ELIG-084, ELIG-163).
   // The same once something it read gave the AI orders: a step that such text may have caused is not run (TELE-244).
-  if (['create_record', 'update_record'].includes(name) && (PERSON_WRITES.includes(type) || c.told)) { const d = all.get(name === 'create_record' ? 'save_new_record' : 'save_record_changes')!; return { model: '', ok: true, title: `${name === 'create_record' ? 'Add' : 'Change'} ${label}`, confirm: { doable: d, input: { record_type: type, ...(args.id ? { id: args.id } : {}), values: obj(args.values) }, ...(c.told ? { warn: [TOLD] } : {}) } }; }
+  if (['create_record', 'update_record'].includes(name) && (!SAVED_AT_ONCE.includes(type) || c.told)) { const d = all.get(name === 'create_record' ? 'save_new_record' : 'save_record_changes')!; return { model: '', ok: true, title: `${name === 'create_record' ? 'Add' : 'Change'} ${label}`, confirm: { doable: d, input: { record_type: type, ...(args.id ? { id: args.id } : {}), values: obj(args.values) }, ...(c.told ? { warn: [TOLD] } : {}) } }; }
   switch (name) {
     case 'find_actions': { const found = findDoables(all.values(), String(args.search ?? '')); return { model: JSON.stringify({ actions: found.map((d, i) => ({ name: d.name, title: d.title, effect: d.effect, description: d.description, ...(d.card && !d.card.page ? { on_the_card: CARD_WORDS[d.card.does], ...(d.card.asks?.length ? { the_person_gives: d.card.asks.map((a) => a.label) } : {}) } : {}), ...(i < 6 ? { input: d.input } : { input: 'Search for its exact title to see its input.' }) })) }), ok: true, title: 'Looked up how to do it' }; }
     case 'describe_record_type': { const d = await describeType(c.ctx, type); return d ? { model: JSON.stringify(d), ok: true, title: `Read the ${label} fields` } : failed(`Read the ${label} fields`, 'This person cannot open that record type.'); }
@@ -325,18 +325,18 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
     case 'get_help': return { model: JSON.stringify({ topics: helpTopics(String(args.search ?? '')) }), ok: true, title: 'Read the help' };
     case 'run_action': {
       const d = all.get(String(args.name ?? '')); if (!d) return failed('Tried a step', `There is no action “${String(args.name)}” for this person. Use find_actions.`); const input = obj(args.input);
-      if (c.ctx.auditor && d.effect !== 'read') return failed(`Tried: ${d.title}`, 'An auditor reads records here. Changes, exports, reports and downloads are closed.');
+      if (c.ctx.auditor && d.effect !== 'read') return failed(tried(d.title), 'An auditor reads records here. Changes, exports, reports and downloads are closed.');
       if (d.name === 'delete_record') { const kindOf = objects.find((x) => x.key === String(input.record_type ?? '')); if (kindOf && !c.ctx.can(`${kindOf.key}.delete`)) return failed(`Tried to delete ${an(kindOf.label.toLowerCase())}`, `Your role does not allow you to delete ${kindOf.plural.toLowerCase()}.`); }
-      const own = ownAct(d, input); if (own) return failed(past(d.title), own);
-      let held = false; const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: past(d.title) };
-      if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { held = await heldMember(c.ctx, input); if (held && d.effect === 'read' && !d.card) return failed(past(d.title), 'This member has a safety hold. What says how to reach them is not shown to you. Tell the person to follow the safety plan on the record.'); }
+      const own = ownAct(d, input); if (own) return failed(tried(d.title), own);
+      let held = false; const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: tried(d.title) };
+      if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { held = await heldMember(c.ctx, input); if (held && d.effect === 'read' && !d.card) return failed(tried(d.title), 'This member has a safety hold. What says how to reach them is not shown to you. Tell the person to follow the safety plan on the record.'); }
       // The card names the kind of record: “Delete task”, not “Delete a record”.
       const kind = d.name === 'delete_record' ? (await objectsFor(c.ctx)).find((x) => x.key === String(input.record_type ?? input.object ?? ''))?.label.toLowerCase() : null;
       const card = cardOf(d, input); if (card?.page) { const path = safePath(card.page.replace(/:([a-zA-Z]+)/g, (_, k: string) => encodeURIComponent(String(input[k] ?? '')))); return path ? { model: JSON.stringify({ ok: true, note: 'The page is open. The person does it there.' }), ok: true, title: past(d.title), open: { path, title: card.button } } : failed('Opened a page', 'That is not a page of the app.'); }
       // Reaching a member with a safety hold is never the assistant's step: the person reads the warning on the card first (PLAT-256).
       const caused = Boolean(c.told) && d.effect !== 'read';
       if (d.effect === 'final' || card || held || caused || (d.effect !== 'read' && reaches(input))) return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held || caused ? { warn: [...(held ? [HOLD] : []), ...(caused ? [TOLD] : [])] } : {}) } };
-      const q = d.request(input); const r = await call(c, q.method, q.url, q.body); if (/^\/api\/calendar\//.test(q.url) && d.effect === 'read' && r.status < 400) r.body = calendarForModel(r.body, zone); const out = answer(r, past(d.title), d.effect !== 'read', givesLink(d)); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
+      const q = d.request(input); const r = await call(c, q.method, q.url, q.body); if (/^\/api\/calendar\//.test(q.url) && d.effect === 'read' && r.status < 400) r.body = calendarForModel(r.body, zone); const out = answer(r, r.status < 400 ? past(d.title) : tried(d.title), d.effect !== 'read', givesLink(d)); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);
   }

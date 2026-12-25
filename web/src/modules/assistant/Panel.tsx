@@ -40,7 +40,9 @@ function grouped(steps: StepItem[]): StepItem[] {
 }
 const LOOKS = /^(Read|Found|Looked|Counted|Searched|Asked|Checked the|Previewed|Compared)\b/;
 /** What came of the work: one line for what was read, then what was changed. Every single step is there on request. A card brings its own lines. */
+const SLOW_CHAT = 'The AI is slow right now. You can go on working, the answer will be here.';
 function Steps({ items, working, card }: { items: StepItem[]; working?: string | null; card?: boolean }) {
+  const [slow, setSlow] = useState(false); useEffect(() => { setSlow(false); if (!working) return undefined; const t = setTimeout(() => setSlow(true), 12_000); return () => clearTimeout(t); }, [working, items.length]);
   const [all, setAll] = useState(false);
   const last = items.filter((s, i) => !s.one || !items.slice(i + 1).some((x) => x.one === s.one)); const own = last.filter((s) => s.one); const read = card && own.length ? null : readLine(items);
   const did = card && own.length ? own : last.filter((s) => (s.one || !s.read) && !(s.ok && !s.one && LOOKS.test(s.title)) && s.ok); const short: StepItem[] = [...(read ? [{ kind: 'step' as const, title: read, ok: true }] : []), ...grouped(did).slice(-4)];
@@ -48,7 +50,7 @@ function Steps({ items, working, card }: { items: StepItem[]; working?: string |
   return (
     <ul className="as-done">
       {shown.map((s, i) => <li key={i} className={s.ok ? undefined : 'is-failed'}>{s.ok ? <CheckOutlined /> : <WarningOutlined />}<span>{s.title}{s.link && <>. <Link to={s.link.path}>{s.link.title}</Link></>}</span></li>)}
-      {working && <li className="is-working"><LoadingOutlined /><span>{working}</span></li>}
+      {working && <li className="is-working"><LoadingOutlined /><span>{working}{slow && `. ${SLOW_CHAT}`}</span></li>}
       {!all && !working && hidden > 0 && items.length > 3 && <li><Button type="link" size="small" onClick={() => setAll(true)}>Show all {items.length} steps</Button></li>}
     </ul>
   );

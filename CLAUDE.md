@@ -468,6 +468,7 @@ permissions and agency. The audit trail names the person with "(assistant)".
   called by the screen with `POST /api/actions/<name>`. `input` is a zod object where every field has `.describe(…)` and closed choices are enums.
 - `effect`: `read`, `draft` (a person still reviews it), `change` (can be changed back) or `final` (signs, submits, sends, bills, deletes, discloses,
   changes access, or reaches someone outside). A `final` step is stored and runs only from the person's own click (`run.ts`, `decide`). Mark it honestly.
+  In the chat every step that changes something waits on a card. The only exceptions are `RUNS_AT_ONCE` and `SAVED_AT_ONCE` in `assistant/tools.ts`: a new step asks by itself, and goes on a list only when it is harmless (a person's own view, a comment, a task).
 - **Nothing a person can do is left out.** Every other staff route is listed once in `modules/assistant/catalog/<area>.ts`: `route(…)`, or `card(…)` when the person gives or gets something the assistant must not see (a file, a link, a code, a
   password, a signature, a decision, a photo). A named action gets its card with `actionCard(name, …)`. `skip(why, …)` takes only the few reasons of `SKIP_REASONS` (webhook, worker job, telemetry and the like), and `catalog.test.ts` holds the whole list. After
   adding or changing a route, a menu item or a help topic run `npm run assistant:inputs` (it reads the inputs, pages and help from the code).

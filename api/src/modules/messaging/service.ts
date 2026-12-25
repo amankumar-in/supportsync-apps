@@ -877,6 +877,8 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (!input.purpose) purpose = rendered.template.purpose;
     if (missing.length && !input.dryRun && (locked || body === rendered.body)) throw badRequest(missingText(missing));
   }
+  // An AI draft leaves a gap in square brackets where a fact was missing: such words never reach a member.
+  const gap = input.channel !== 'note' && typed && !input.dryRun ? /\[[^[\]\n]{2,}\]/.exec(body)?.[0] : null; if (gap) throw badRequest(`Fill in or remove what stands in square brackets: ${gap}`);
   // What a helper would read about a sensitive matter is refused on every channel (COMM-115).
   if (thread.sensitive && input.channel !== 'note' && (input.channel !== 'secure' || person?.kind === 'helper')) purpose = 'sensitive';
 

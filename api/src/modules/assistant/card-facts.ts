@@ -25,7 +25,7 @@ const LABELS: Record<string, string> = {
 };
 /** How a stored value reads. `input:value` wins over `value`. */
 const VALUES: Record<string, string> = {
-  sms: 'Text message', secure: 'Secure message', in_app: 'In the app', 'channel:note': 'Internal note', 'purpose:operational': 'Operational notice', 'purpose:action_prompt': 'Something to do', 'purpose:secure_prompt': 'New secure message', 'purpose:sensitive': 'Sensitive message',
+  'member.cin': 'Medi-Cal number (CIN)', 'member.dob': 'Date of birth', sms: 'Text message', secure: 'Secure message', in_app: 'In the app', 'channel:note': 'Internal note', 'purpose:operational': 'Operational notice', 'purpose:action_prompt': 'Something to do', 'purpose:secure_prompt': 'New secure message', 'purpose:sensitive': 'Sensitive message',
   'scope:this': 'This entry only', 'scope:following': 'This and the following entries', 'scope:all': 'All of them', edi_837p: 'Electronic claim (837P)', '837p': 'Professional claim (837P)', '837i': 'Institutional claim (837I)', x12_278: 'Electronic request (278)', sftp: 'File transfer (SFTP)', stedi: 'Clearinghouse', portal: 'The plan’s website', mail_vendor: 'Mailing service',
   mcp: 'Health plan', county_mhp: 'County mental health plan', ccda: 'C-CDA', MIF: 'Member Information File', ECM_RTF: 'ECM Return Transmission File', OUTREACH: 'Initial Outreach Tracker', CS_AUTH: 'Community Supports Authorization Status File', CS_RTF: 'Community Supports Return Transmission File', fhir: 'FHIR', sud_part2: 'Substance use treatment (Part 2)', sud_other: 'Substance use, other', part2: 'Substance use treatment (Part 2)', part2_payment_consent: 'Consent for payment (Part 2)', hiv: 'HIV', idd: 'Intellectual or developmental disability', prn: 'As needed', np: 'Nurse practitioner', psych_np: 'Psychiatric nurse practitioner', pa: 'Physician assistant', psych_pa: 'Psychiatric physician assistant', rn: 'RN', lvn: 'LVN', lcsw: 'LCSW', lpcc: 'LPCC', lmft: 'LMFT', lep: 'LEP',
   'lang:en': 'English', 'lang:es': 'Spanish', 'language:en': 'English', 'language:es': 'Spanish', 'language:both': 'English and Spanish', free_busy: 'Free or busy only', dob_phone: 'Date of birth and phone', not_found: 'Not found', gt: 'More than', gte: 'At least', lt: 'Less than', lte: 'At most', asc: 'From the start', desc: 'From the end', textarea: 'Long text', richtext: 'Formatted text', datetime: 'Date and time', multipicklist: 'Several choices', picklist: 'Drop-down', autonumber: 'Automatic number', boolean: 'Yes or no', cancelled: 'Canceled', and: 'All conditions', or: 'Any condition',
@@ -54,6 +54,8 @@ export function valueOf(key: string, v: unknown, zone: string): string {
   if (MOMENT.test(s)) { const local = !/(Z|[+-]\d{2}:?\d{2})$/.test(s); return new Intl.DateTimeFormat('en-US', { timeZone: local ? 'UTC' : zone, dateStyle: 'medium', timeStyle: 'short' }).format(new Date(local ? `${s}Z` : s)).replace(/\u202f/g, ' '); }
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return dayWords(s);
   if (/^([01]\d|2[0-3]):[0-5]\d(:\d{2})?$/.test(s)) { const h = Number(s.slice(0, 2)); return `${h % 12 || 12}:${s.slice(3, 5)} ${h < 12 ? 'AM' : 'PM'}`; }
+  // A name stands on the card letter for letter: it is what the person checks.
+  if (/(^|_)name$/.test(k)) return s.slice(0, 400);
   if (FILE.test(s)) return s === 'txt' ? 'Text file' : s.toUpperCase();
   if (/^-?\d+(\.\d+)?$/.test(s) && MONEY.test(k)) return cents(s);
   const known = VALUES[`${k.replace(/s$/, '')}:${s}`] ?? VALUES[`${k}:${s}`] ?? VALUES[s]; if (known) return known;
