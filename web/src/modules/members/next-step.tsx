@@ -4,7 +4,6 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
 import { dueWords } from '../../lib/format';
-import { withoutName } from '../../lib/words';
 import { useMeta } from '../../lib/meta';
 
 
@@ -20,7 +19,7 @@ export function useNextStep(ids: string[]) {
     const t = steps.data.steps[id]; if (!t) return null;
     const due = dueWords(t.due, steps.data.today); const late = t.tone === 'bad' || due.look === 'is-late';
     // The row already names the member, so the sentence does not say the name again.
-    const title = withoutName(t.title, t.name);
+    const title = t.short || t.title;
     const words = <><span title={title}>{title}</span>{(due.words || late) && <small>{due.words || 'Late'}</small>}</>;
     const look = `ls-next${late ? ' is-late' : due.look ? ` ${due.look}` : ''}`;
     return t.link ? <Link to={t.link} className={look}>{words}</Link> : <span className={look}>{words}</span>;
