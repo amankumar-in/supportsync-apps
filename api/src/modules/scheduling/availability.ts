@@ -277,7 +277,7 @@ export function bookingSlots(input: BookingSlotInput): number[] {
 
 export type ConflictCode =
   | 'staff_double_booked' | 'room_double_booked' | 'member_double_booked' | 'outside_working_hours' | 'time_off' | 'holiday'
-  | 'buffer' | 'daily_limit' | 'weekly_limit' | 'room_over_capacity' | 'authorization' | 'type_not_allowed' | 'notice' | 'credential' | 'block_limit' | 'agency_rule' | 'long_visit' | 'cannot_open';
+  | 'buffer' | 'daily_limit' | 'weekly_limit' | 'room_over_capacity' | 'authorization' | 'type_not_allowed' | 'notice' | 'credential' | 'block_limit' | 'agency_rule' | 'long_visit' | 'cannot_open' | 'member_record';
 
 export interface ConflictWarning {
   code: ConflictCode;

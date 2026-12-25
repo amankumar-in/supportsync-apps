@@ -100,7 +100,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     // A restricted record says why it is opened first.
     if (response.status === 428 && body?.code === 'opening_reason' && await giveOpeningReason(body.details)) return send<T>(path, init, key);
     // The chart speaks against a medication: the person says why they go on, and the same request goes again with that reason.
-    if (response.status === 409 && body?.code === 'medication_warning') {
+    if (response.status === 409 && (body?.code === 'medication_warning' || body?.code === 'already_on_file')) {
       const reason = await askToGoOn(body.details.warnings as MedicationWarning[]);
       if (reason) return send<T>(path, { ...init, headers: { ...(extra as Record<string, string> | undefined), 'x-medication-reason': encodeURIComponent(reason) } }, key);
       throw new ApiError(409, 'not_saved', 'Not saved.');

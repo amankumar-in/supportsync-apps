@@ -24,9 +24,13 @@ const EXCLUSIVE = [...ECM_TYPES, 'ccm'];
 /** ECM and Complex Care Management are never both open for one member. Neither are ECM and ECM after release: they are one benefit, and the plan's file has one row for the member. */
 export async function refuseSecondCareManagement(q: Q, agencyId: string, episode: Record<string, unknown>, id: string | null): Promise<void> {
   if (!episode.member_id || !episode.program_id || episode.stage === 'closed') return;
-  const [mine] = await q<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id]); if (!mine || !EXCLUSIVE.includes(mine.type)) return;
+  const [mine] = await q<{ type: string }>(`select type from o_program where agency_id = $1 and id = $2`, [agencyId, episode.program_id]);
   // Two people saving at the same moment wait for each other here, so that both can't pass the check.
+  // One open case for one program. A second one would get its own tasks, dates and charges for the same work.
   await q(`select pg_advisory_xact_lock(hashtext($1))`, [`care-management:${String(episode.member_id)}`]);
+  const [same] = await q<{ number: string }>(`select number from o_episode where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and coalesce(stage, '') <> 'closed' and ($4::uuid is null or id <> $4) limit 1`, [agencyId, episode.member_id, episode.program_id, id]);
+  if (same) throw badRequest(`This member already has an open case in this program (${same.number}). Continue in that case.`);
+  if (!mine || !EXCLUSIVE.includes(mine.type)) return;
   const [other] = await q<{ number: string; type: string }>(`select e.number, p.type from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' and p.type = any($3::text[]) and p.type <> $4 and ($5::uuid is null or e.id <> $5) limit 1`, [agencyId, episode.member_id, EXCLUSIVE, mine.type, id]);
   if (!other) return; if (isEcmType(other.type) && isEcmType(mine.type)) throw badRequest(`The member already has an open Enhanced Care Management episode (${other.number}). Continue post-release care in that episode.`);
   throw badRequest(`The member has an open ${isEcmType(other.type) ? 'Enhanced Care Management' : 'Complex Care Management'} episode (${other.number}). A member can’t have both. Use Transfer to another program on that episode.`);
