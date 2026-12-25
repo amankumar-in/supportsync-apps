@@ -34,6 +34,9 @@ async function takeBack(ctx: Ctx, claimId: string, amount: number, on: string, r
     const due = round2(n(c.amount) - n(c.recouped)); const part = Math.min(due, taken); taken = round2(taken - part); const all = due - part <= 0.005;
     await update(ctx, 'overpayment_case', c.id, { recouped: round2(n(c.recouped) + part), remittance_id: remittanceId, ...(all ? { status: 'recouped', returned_on: on, return_method: 'Recouped by the payer on a later remittance' } : {}) }, all ? 'Recouped by the payer' : `The payer took back ${part.toFixed(2)}; ${round2(due - part).toFixed(2)} is still to return`);
   }
+  // What the payer took beyond the open cases is said on the last of them, so that it stands with the claim and not in the ledger alone.
+  const last = open[open.length - 1];
+  if (last && taken > 0.005) await update(ctx, 'overpayment_case', last.id, { remittance_id: remittanceId }, `The payer took back ${taken.toFixed(2)} more than was open on this claim. The amount stands in the ledger and on no case.`);
   return open.length > 0;
 }
 
@@ -458,7 +461,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
     provider_adjustments: remit.providerAdjustments.map((a) => ({ ...a, meaning: PLB_REASON[a.reason] ?? a.reason })), balanced: remit.balanced, issues: remit.issues, payer_name_on_file: remit.payer.name || null, payee_npi: remit.payee.npi || null,
   });
 
-  let unmatched = 0;
+  let unmatched = 0; let waiting = 0;
   for (const { source: c, claim } of matched) {
     const isReversal = c.status === '22';
     const claimLines = claim ? await linesAsSent(ctx, claim) : [];
@@ -493,7 +496,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
         ?? (services.length === 1 && claimLines.length === 1 ? claimLines[0]! : null);
       if (line) used.add(line.id); else unmatched++;
       // A payer's file that names a claim we hold as never sent waits for a person: the charge is left open until the submission is recorded.
-      const waits = claim && neverSent(claim);
+      const waits = claim && neverSent(claim); if (waits && line) waiting++;
       const why = waits ? `${notSent(claim)} Then match this line.` : !claim ? `No claim on record matches claim number ${c.patientControlNumber || '(none)'}${c.payerClaimNumber ? ` or payer claim number ${c.payerClaimNumber}` : ''}.` : !line ? `Claim ${claim.number} was found, but none of its charges match ${s.code} on ${s.serviceDate ?? 'this date'}.` : note;
       await create(ctx, 'remittance_line', {
         ...base, service_line_id: waits ? null : line?.id ?? null, service_date: s.serviceDate ?? c.serviceFrom, service_code: s.code || null, modifiers: s.modifiers.join(' ') || null, units_paid: s.unitsPaid, billed: s.charge, allowed: s.allowed, paid: s.paid,
@@ -520,7 +523,7 @@ export async function importRemit(ctx: Ctx, remit: Remit835, rawText: string, op
   return {
     remittance: saved, payment: remit.payment, claims: remit.claims.length, unmatched, posting, balanced: remit.balanced, issues: remit.issues,
     statusMeanings: Object.fromEntries([...new Set(remit.claims.map((c) => c.status))].map((s) => [s, CLP_STATUS[s] ?? s])),
-    message: !remit.balanced ? 'The file totals don’t match, so nothing was posted. Review it and post manually.' : unmatched ? `${unmatched} ${unmatched === 1 ? 'line' : 'lines'} could not be matched and are waiting in the unmatched list.` : 'Every line was matched.',
+    message: !remit.balanced ? 'The file totals don’t match, so nothing was posted. Review it and post manually.' : [unmatched ? `${unmatched} ${unmatched === 1 ? 'line' : 'lines'} could not be matched and ${unmatched === 1 ? 'is' : 'are'} waiting in the unmatched list.` : null, waiting ? `${waiting} ${waiting === 1 ? 'line waits because its claim is' : 'lines wait because their claims are'} not recorded as sent. Record the submission, then match ${waiting === 1 ? 'it' : 'them'}.` : null].filter(Boolean).join(' ') || 'Every line was matched.',
   };
 }
 

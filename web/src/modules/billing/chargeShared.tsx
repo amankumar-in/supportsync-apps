@@ -2,7 +2,7 @@
 // Follows the charge review queues of the leading practice systems: the reason stands beside the charge and leads to its place.
 import { WhyHeld } from './WhyHeld';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -113,12 +113,14 @@ export function BillMemberDialog({ charge, onClose }: { charge: Charge; onClose:
   // With a sliding fee the server works out the amount from what was measured for this member.
   const fees = useQuery({ queryKey: ['billing', 'sliding-fees', charge.member_id, charge.id], queryFn: () => listFees({ member_id: String(charge.member_id), charge_id: charge.id }) }); const fee = fees.data?.charge ?? null;
   return (
-    <FormDialog<{ financial_class: string; amount?: number; reason: string }> title="Bill member" ok="Bill member" about="No claim is made for this charge. A Medi-Cal member cannot be billed." initial={{ financial_class: 'self_pay', amount: charge.charge ?? undefined }} onClose={onClose}
-      onSave={async (v) => { const own = v.financial_class === 'sliding_fee' && fee; await billingPost(`/charges/${charge.id}/self-pay`, { financial_class: v.financial_class, ...(own ? {} : { amount: v.amount }), reason: v.reason.trim() }); message.success('Member billed'); refresh(); }}>
+    <FormDialog<{ financial_class: string; amount?: number; reason: string; anyway?: boolean }> title="Bill member" ok="Bill member" about="No claim is made for this charge. A Medi-Cal member cannot be billed." initial={{ financial_class: 'self_pay', amount: charge.charge ?? undefined }} onClose={onClose}
+      onSave={async (v) => { const own = v.financial_class === 'sliding_fee' && fee; await billingPost(`/charges/${charge.id}/self-pay`, { financial_class: v.financial_class, ...(own ? {} : { amount: v.amount }), reason: v.reason.trim(), anyway: Boolean(v.anyway) }); message.success('Member billed'); refresh(); }}>
       <Form.Item name="financial_class" label="Price"><Choose options={[{ value: 'self_pay', label: 'Self-pay' }, { value: 'sliding_fee', label: 'Sliding fee' }]} /></Form.Item>
       <Form.Item noStyle dependencies={['financial_class']}>{(f) => (f.getFieldValue('financial_class') !== 'sliding_fee' || (!fee && !fees.data?.scales) ? <Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item>
         : fee ? <div className="bl-worked"><b>{money(fee.amount)}</b><span>{fee.pays}, by the member’s sliding fee.</span></div> : <FormError>No sliding fee is set for this member on the date of service. <Link to={paths.memberAccount(String(charge.member_id))}>Set it on the account</Link></FormError>)}</Form.Item>
       <ReasonField placeholder="No coverage on the date of service" />
+      {/* The server asks for it when a plan covers the date of service. */}
+      {(charge.payer_id || charge.coverage_id) && <Form.Item name="anyway" valuePropName="checked"><Checkbox>Bill the member anyway, although a plan covers this date</Checkbox></Form.Item>}
     </FormDialog>
   );
 }

@@ -222,7 +222,7 @@ export async function memberAccounts(ctx: Ctx) {
 // ---------- Charge actions ----------
 
 /** Bills a charge to the member instead of a payer: no claim is made and the whole charge is the member's. */
-export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialClass: 'self_pay' | 'sliding_fee'; amount?: number | null; reason: string }): Promise<RecordRow> {
+export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialClass: 'self_pay' | 'sliding_fee'; amount?: number | null; reason: string; /** The person saw that a plan covers the date and bills the member all the same. */ anyway?: boolean }): Promise<RecordRow> {
   if (!canTake(ctx) && !ctx.can('service_line.edit')) throw forbidden('Your role does not allow you to change charges.');
   const line = await get(ctx, 'service_line', lineId);
   if (line.claim_id) throw badRequest('This charge is on a claim. Take it off the claim first.');
@@ -233,6 +233,12 @@ export async function markSelfPay(ctx: Ctx, lineId: string, input: { financialCl
   const { abnOnFile, medicareCoverageOn } = await import('./medicare.js');
   const day = String(isoDate(line.service_date));
   if ((await medicareCoverageOn(ctx, line.member_id, day)) && !(await abnOnFile(ctx, line.member_id, (line.service_code as string) ?? null, day))) throw needs('The member has Medicare Part B on the date of service. Billing the member needs a signed Advance Beneficiary Notice (ABN) on file for this service. Add the ABN on the member’s billing tab.', { to: `/o/member/${line.member_id}?tab=billing`, label: 'Open the member’s billing' });
+  // A plan that covers the date was never asked: the member is billed past it only by a person who saw that, and the reason is kept.
+  if (!input.anyway) {
+    const { resolveCoverage } = await import('./lines.js'); const cover = await resolveCoverage(ctx, String(line.member_id), day);
+    const [plan] = cover?.payer_id ? await query<{ name: string; type: string | null }>(`select name, type from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, cover.payer_id]) : [];
+    if (plan && plan.type !== 'self_pay') throw badRequest(`This member has ${plan.name} on the date of service, and no claim went to it. To bill the member all the same, tick “Bill the member anyway”.`);
+  }
   // Where the agency has scales, a sliding fee is what the member was measured at for the date of service, and never a typed amount.
   const { hasScales, slidingFeeOn, slidingShare } = await import('./sliding-fee.js'); const found = input.financialClass === 'sliding_fee' ? await slidingFeeOn(ctx, String(line.member_id), day) : null;
   if (input.financialClass === 'sliding_fee' && !found && (await hasScales(ctx))) throw needs(`The member has no sliding fee for ${onDay(day, 'en-US')}. Set it on their account first.`, { to: `/o/member/${line.member_id}?tab=billing`, label: 'Open the member’s billing' });

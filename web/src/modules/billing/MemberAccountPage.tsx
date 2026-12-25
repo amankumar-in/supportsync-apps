@@ -58,7 +58,7 @@ function AccountView({ a }: { a: Account }) {
         <SlidingFeeBlock memberId={id} onSet={() => setAsk('fee')} onEnd={(fee) => setAsk({ endFee: fee })} />
         {setup?.processor.connected && <CardsBlock setup={setup} onAdd={() => setAsk('card')} onPlan={() => setAsk('plan')} canPlan={canPlan} />}
       </>}>
-        <Section title="Open charges" count={a.lines.length}>
+        <Section title={a.lines.some((l) => !has(l.owes)) ? "Member charges" : "Open charges"} count={a.lines.length}>
           <DataTable<OwedLine> opens={{ to: (l) => (l.opening ? null : `${paths.charges}?tab=all&charge=${l.id}`), when: (l) => !l.opening }} rowKey="id" pagination={{ pageSize: 20, hideOnSinglePage: true, showTotal: (n) => count(n, 'charge') }} dataSource={a.lines} scroll={{ x: 'max-content' }} cards={['Service', 'Balance due', 'Paid']} locale={{ emptyText: <Nothing title="No open charges" /> }} columns={[
             { title: 'Charge', key: 'n', render: (_, l) => <><b className="ss-keep">{l.number}</b><span className="bl-under">{l.opening ? ['Opening balance', l.opening.system, l.opening.reference].filter(Boolean).join(', ') : l.self_pay ? CLASS_LABEL[l.financial_class ?? 'self_pay']?.split(' (')[0] : 'Member share after insurance'}</span></> }, { title: 'Service', key: 's', render: (_, l) => <><span className="ss-keep">{formatDate(l.service_date)}</span>{l.code && <span className="bl-under">{l.code}</span>}</> },
             { title: 'Member responsibility', key: 'p', align: 'right', render: (_, l) => money(l.share) }, { title: 'Paid', key: 'd', align: 'right', render: (_, l) => money(l.paid_by_member) }, { title: 'Balance due', key: 'o', align: 'right', render: (_, l) => <Money value={l.owes} strong /> },
