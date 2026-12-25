@@ -429,7 +429,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .dt-empty > .ant-empty { margin-block: 0; margin-inline: 0; text-align: start; }
 .dt-empty:has(> .pg-nothing) { padding-block: 0; }
 /* A list that never had a row has nothing to search or filter. Its search and unused filters stand aside until something is typed or chosen. */
-:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), :focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
+:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), input:focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
 
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
