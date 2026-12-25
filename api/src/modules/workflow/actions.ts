@@ -404,7 +404,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       const member = await getRecord(ctx, 'member', memberId, how(actionEnv)).catch(ifMissing(null)); if (!member) return { ...base, status: 'skipped', detail: 'The member’s record is not open to this rule.' };
       if (dryRun) return done(`Would send “${template.name}” to the member to sign.`);
       const { createRequest, sendRequest } = await import('../documents/esign.js');
-      const made = await createRequest(ctx, { templateId: action.templateId, memberId, episodeId: object === 'episode' ? recordId : stringOrNull(record.episode_id), object, recordId, signers: [{ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), member_id: memberId, email: stringOrNull(member.email), phone: stringOrNull(member.phone) }] });
+      const made = await createRequest(ctx, { byRule: true, templateId: action.templateId, memberId, episodeId: object === 'episode' ? recordId : stringOrNull(record.episode_id), object, recordId, signers: [{ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), member_id: memberId, email: stringOrNull(member.email), phone: stringOrNull(member.phone) }] });
       await sendRequest(ctx, made.id); return done(`Sent “${template.name}” to the member to sign.`, { request_id: made.id });
     }
     case 'run_rule': {

@@ -280,7 +280,7 @@ export interface RequestText {
   title: string; body: string; footer: string; category?: string; fontSize?: number; questions?: Array<{ key: string; text: string; answers: string[] }>; /** Keys of the questions this signer answers. Left out, all of them. */ asked?: string[]; closing?: string; captions?: { signature: string; date: string }; roles?: Record<string, string>;
   explanation?: { summary?: string; what_it_means?: string; question?: string; options?: string[]; answer?: string; verbal_script?: string }; template?: { id: string; version: number; verbal: boolean } | null; language?: string;
 }
-export interface CreateInput { /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: RequestText; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; /** Several files, joined into one for signing. */ documentIds?: string[]; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
+export interface CreateInput { /** Started by a workflow rule of the agency, which keeps working as it was set up. */ byRule?: boolean; /** A page written for this one request: title, body and footer. Signature lines are added for each signer. */ text?: RequestText; /** Kept with the request for whoever asked for it (for example the consent it will record). */ payload?: Record<string, unknown> | null; documentId?: string; /** Several files, joined into one for signing. */ documentIds?: string[]; templateId?: string; title?: string; memberId?: string | null; episodeId?: string | null; object?: string | null; recordId?: string | null; signers?: SignerInput[] }
 
 export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentRow> {
   await assertTakesAway(ctx, doc);
@@ -316,6 +316,8 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     template = await getTemplate(ctx, input.templateId);
     if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Finish the form first, then send the finished form for signature.');
     if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
+    // A consent form has its own way (consents/send.ts): there its questions are asked and the signed paper becomes the consent on record. As a plain paper to sign it would be neither.
+    if (template.consent_type && input.memberId && !input.byRule) throw badRequest(`“${template.name}” is a consent form. Send it from the member’s Consents and disclosures, so that its questions are asked and the consent is recorded.`);
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
     await templateGate(ctx, template, subject.memberId, subject.episodeId); await assertOffered(ctx, template, subject);

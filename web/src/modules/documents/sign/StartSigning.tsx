@@ -63,7 +63,7 @@ export function StartSigningButton({ documentId, documentName, memberId, object,
   const options = suggestions.data?.signers ?? [];
   // To start with, the member signs (when there is one); staff add themselves or a helper by ticking them. On a sale's paper the customer's contact and you sign.
   const chosen = picked ?? options.filter((s) => (sale ? true : s.kind === 'member') && !s.blocked).map(keyOf);
-  const signable = (templates.data?.records ?? []).filter((t) => (t.kind === 'signable' || t.kind === 'letter') && !others.has(t.id));
+  const signable = (templates.data?.records ?? []).filter((t) => (t.kind === 'signable' || t.kind === 'letter') && !others.has(t.id) && !(member && t.consent_type));
 
   const start = async () => {
     if (!documentId && !template) { setTried(true); return; }
