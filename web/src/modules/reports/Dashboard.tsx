@@ -9,7 +9,7 @@ import ReactGridLayout, { useContainerWidth } from 'react-grid-layout';
 import 'react-grid-layout/css/styles.css';
 import 'react-resizable/css/styles.css';
 import { Link } from 'react-router';
-import { api, download } from '../../lib/api';
+import { api, ApiError, download } from '../../lib/api';
 import { agencyToday, formatClock, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
@@ -43,7 +43,9 @@ function TasksWidget() {
   return <ul className="rp-tasks">{tasks.data.records.map((t) => <li key={t.id}><Link to={recordPath('task', t.id)}>{String(t.subject)}</Link>{t.due_date ? (String(t.due_date) < today ? <Status tone="bad">Overdue {formatDate(t.due_date)}</Status> : <span>{String(t.due_date) === today ? 'Today' : formatDate(t.due_date)}</span>) : null}</li>)}</ul>;
 }
 
-const WidgetFailed = ({ retry, why }: { retry: () => void; why?: string }) => <div className="rp-failed"><p>{why ?? 'Could not load'}</p><Button size="small" onClick={retry}>Try again</Button></div>;
+/** A refusal of the role is no failure to load: asking again changes nothing. */
+const refused = (error: unknown) => error instanceof ApiError && error.status === 403;
+const WidgetFailed = ({ retry, why, final }: { retry: () => void; why?: string; final?: boolean }) => <div className="rp-failed"><p>{why ?? 'Could not load'}</p>{!final && <Button size="small" onClick={retry}>Try again</Button>}</div>;
 
 /** What the board compares with before the reader chooses: tiles that compare by themselves do so with the period before, and the box says it. */
 const startsWith = (d: DashboardDefinition) => (d.compare !== undefined ? d.compare : d.widgets.some((w) => w.compare) ? 'previous' as const : null);
@@ -65,7 +67,7 @@ function Trend({ of, measure }: { of: NonNullable<WidgetAnswer['trend']>; measur
 
 function WidgetBody({ widget, reading, onDrill }: { widget: WidgetSpec; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void }) {
   const { definition, run, result, type, error } = useWidget(widget, reading);
-  if (error) return <WidgetFailed why={error.message} retry={() => void run.refetch()} />;
+  if (error) return <WidgetFailed why={error.message} final={refused(error)} retry={() => void run.refetch()} />;
   if (!definition || !result) return <Skeleton active paragraph={{ rows: widget.kind === 'metric' ? 1 : 3 }} />;
   if (result.missing) return <p className="ss-chart-empty">{result.missing.message}</p>;
   const note = scopeNote(result.notApplied, reading.board?.definition.people); const target = result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
@@ -99,12 +101,12 @@ function LargeWidget({ widget, title, reading, onClose, onDrill }: { widget: Wid
 /** One figure in the list a phone shows: its name, how it stands, and the records behind it one press away. */
 function CountRow({ widget, title, reading, onDrill, more }: { widget: WidgetSpec; title: ReactNode; reading: Reading; onDrill: (target: DrillTarget, source: Source) => void; more: ReactNode }) {
   const { definition, run, result, error } = useWidget(widget, reading); const target = !result || result.totalsOnly || result.suppressed ? undefined : (t: DrillTarget) => onDrill(t, sourceOf(widget));
-  return <li><span>{title}</span><div>{error ? <Button size="small" onClick={() => void run.refetch()}>Try again</Button> : !result || !definition ? <Skeleton.Button active size="small" /> : result.missing ? <em>{result.missing.message}</em> : <ReportVisual result={result} definition={definition} type="metric" height={40} onDrill={target} />}</div>{more}</li>;
+  return <li><span>{title}</span><div>{refused(error) ? <em>{(error as Error).message}</em> : error ? <Button size="small" onClick={() => void run.refetch()}>Try again</Button> : !result || !definition ? <Skeleton.Button active size="small" /> : result.missing ? <em>{result.missing.message}</em> : <ReportVisual result={result} definition={definition} type="metric" height={40} onDrill={target} />}</div>{more}</li>;
 }
 
 function WidgetTitle({ widget, reading }: { widget: WidgetSpec; reading: Reading }) {
   const run = useWidgetRun(widget, reading.board, { filters: reading.filters, compare: asked(reading.compare) }, !widget.title);
-  return <>{widget.title ?? run.data?.title ?? (widget.kind === 'tasks' ? 'My tasks' : widget.reportId ? 'Report' : '')}</>;
+  return <>{widget.title ?? run.data?.title ?? (run.error instanceof ApiError ? run.error.details.title as string | undefined : undefined) ?? (widget.kind === 'tasks' ? 'My tasks' : widget.reportId ? 'Report' : '')}</>;
 }
 
 // ---------- The dashboard ----------

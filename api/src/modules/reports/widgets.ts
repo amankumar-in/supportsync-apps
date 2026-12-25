@@ -6,7 +6,7 @@ import { createHash } from 'node:crypto';
 import { closedTags, openedTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import { heldIds } from '../../platform/staff-roles.js';
 import { objectsRead, totalsProblem } from './audience.js';
@@ -87,14 +87,18 @@ export async function runWidget(viewer: Ctx, widget: WidgetSpec, ask: WidgetAsk 
 async function run(ctx: Ctx, widget: WidgetSpec, ask: WidgetAsk, single: DashboardRow | null): Promise<WidgetAnswer> {
   let report: ReportRow | null = null; if (widget.reportId) { report = await getReport(ctx, widget.reportId); if (report.kind === 'pack') throw badRequest('A report pack holds several reports. Choose one of them.'); }
   if (report?.audience === 'outside') throw forbidden('This report is for readers outside the agency. It is opened by itself.');
+  // A tile that this person's role cannot read keeps its name: the refusal carries it.
+  const titled = (error: unknown): never => { if (error instanceof HttpError && error.statusCode === 403) { const title = widget.title ?? (report ? fullName(report) : undefined); if (title) Object.assign(error, { details: { title } }); } throw error; };
   const base = report?.definition ?? widget.definition; if (!base) throw badRequest('Choose what this widget shows.');
   const settings = await getSettings(ctx.agency.id); const definition = shaped(base, widget); const filters = ask.filters ?? {}; const against = ask.compare === 'none' ? null : ask.compare ?? (widget.compare ? 'previous' : null);
   if (single) { const problem = await oneReaderProblem(ctx, { ...single.definition, widgets: [widget] }); if (problem) throw badRequest(problem); }
   const key = keyFor(ctx, [definition, report?.audience, report?.preset, report?.hide_zeros, filters, against, widget.trend, settings, Boolean(single)]); const found = key && !ask.fresh ? recall(key) : null; if (found) return { ...found, title: widget.title ?? (report ? fullName(report) : found.title) };
-  const started = Date.now(); const options = { dashboard: filters, details: false as const, fiscalStart: settings.fiscalStart }; const small = settings.suppressThreshold; let result: ReportResult; let trend: WidgetAnswer['trend'];
-  if (single) result = { ...(await runReport(ctx, definition, { ...options, suppress: small })), totalsOnly: true };
-  else if (report && report.audience === 'totals') result = await runSaved(ctx, { ...report, definition }, options);
-  else result = against ? await runWithComparison(ctx, definition, { ...options, dashboard: report?.preset ? { ...report.preset, ...filters } : filters }, against) : report ? await runSaved(ctx, { ...report, definition }, { ...options, dashboard: { ...report.preset, ...filters } }) : await runReport(ctx, definition, options);
+  const started = Date.now(); const options = { dashboard: filters, details: false as const, fiscalStart: settings.fiscalStart }; const small = settings.suppressThreshold; let result!: ReportResult; let trend: WidgetAnswer['trend'];
+  try {
+    if (single) result = { ...(await runReport(ctx, definition, { ...options, suppress: small })), totalsOnly: true };
+    else if (report && report.audience === 'totals') result = await runSaved(ctx, { ...report, definition }, options);
+    else result = against ? await runWithComparison(ctx, definition, { ...options, dashboard: report?.preset ? { ...report.preset, ...filters } : filters }, against) : report ? await runSaved(ctx, { ...report, definition }, { ...options, dashboard: { ...report.preset, ...filters } }) : await runReport(ctx, definition, options);
+  } catch (error) { titled(error); }
   if (widget.trend && widget.kind === 'metric' && !result.missing && (single || !result.totalsOnly)) trend = await trendOf(ctx, definition, widget.trend, filters, settings.fiscalStart, single ? small : null);
   const answer: WidgetAnswer = { title: widget.title ?? (report ? fullName(report) : 'Report'), description: report?.description ?? null, definition, result, ...(trend?.length ? { trend } : {}), at: now().toISOString() };
   if (key) remember(key, started, ctx.agency.id, [...objectsRead(definition, await loadObjects(ctx.agency.id))], answer);
