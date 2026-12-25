@@ -1,4 +1,4 @@
-// The executive director's Home: the agency's totals. The role opens no member records, so each figure is read as nobody in particular (reports/audience.ts),
+// The Home of the executive director and the administrator: the agency's totals. A director opens no member records, so each figure is read as nobody in particular (reports/audience.ts),
 // holds no names, and leaves out small numbers by the state's rule (reports/suppress.ts). The figures and how they are split are fixed here: nothing a person can
 // edit, filter or choose changes what is counted, so no number can be taken from another to find one person.
 // Precedent: the overview of Stripe's and Mercury's Home: a few figures, each opening what it is made of.
@@ -24,7 +24,7 @@ const FIGURES: Figure[] = [
   { key: 'unpaid', label: 'Claims not paid', object: 'service_line', filters: () => OPEN_WITH_PAYER, by: 'claim_id.payer_id', byLabel: 'By payer', claims: true },
 ];
 
-export const seesAgencyTotals = (ctx: Ctx): boolean => hasRole(ctx, 'executive_director') && ctx.can('reports.view');
+export const seesAgencyTotals = (ctx: Ctx): boolean => (hasRole(ctx, 'executive_director') || hasRole(ctx, 'agency_admin')) && ctx.can('reports.view');
 
 export async function agencyTotals(ctx: Ctx): Promise<Total[]> {
   const settings = await getSettings(ctx.agency.id); const reader = totalsCtx(ctx); const today = agencyToday(ctx);

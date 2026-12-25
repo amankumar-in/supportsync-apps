@@ -1,4 +1,4 @@
-// The executive director's Home begins with the agency's totals (api modules/home/agency-totals.ts). No names; a small number reads “Not shown”.
+// The Homes of the executive director and the administrator carry the agency's totals (api modules/home/agency-totals.ts). No names; a small number reads “Not shown”.
 // Precedent: the overview of Stripe's and Mercury's Home: a few figures, each opening what it is made of.
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Skeleton } from 'antd';
@@ -14,7 +14,7 @@ interface Total { key: string; label: string; value: number | null; by: string; 
 const said = (v: number | null) => (v === null ? 'Not shown' : formatNumber(v));
 
 const useTotals = () => {
-  const { meta, can } = useMeta(); const director = (meta.role.based_on ?? meta.role.key) === 'executive_director' && can('reports.view');
+  const { meta, can } = useMeta(); const director = ['executive_director', 'agency_admin'].includes(meta.role.based_on ?? meta.role.key) && can('reports.view');
   return { director, q: useQuery({ queryKey: ['home', 'agency-totals'], queryFn: () => api<{ totals: Total[] }>('/api/home/agency-totals'), enabled: director }) };
 };
 const PRESSING = ['late', 'unpaid'];

@@ -34,7 +34,7 @@ function VisitRow({ a, next, past }: { a: Visit; next: boolean; past: boolean })
   return (
     <li className={`hm-visit${next ? ' is-next' : ''}${over ? ' is-over' : ''}`}>
       <time dateTime={a.start}>{a.all_day ? 'All day' : formatClock(a.start)}</time>
-      {a.member ? <Face name={a.member.name} /> : <span className="hm-visit-none" />}
+      {a.member ? <Face name={a.member.name} /> : <span className="hm-visit-none"><Icon name="calendar" size={16} /></span>}
       <span className="hm-visit-who"><Link to={to}>{a.member ? (privacy ? initialsOf(a.member.name) : a.member.name) : a.title ?? 'Appointment'}</Link><small>{[a.member ? (privacy && a.title ? hideName(a.title, a.member.name) : a.title) : null, a.all_day ? null : `${minutes(a)} min`].filter(Boolean).join(' · ')}</small></span>
       <span className="hm-visit-end">
         {status === 'checked_in' && <Status tone="info">Checked in</Status>}{status === 'in_session' && <Status tone="info">In progress</Status>}{status === 'completed' && <Status tone="good">Done</Status>}
@@ -73,6 +73,7 @@ export function WorkHome({ below, beside }: { below?: ReactNode; beside?: ReactN
   const unrecorded = visits.filter(past); const lead = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? unrecorded[0] ?? next;
   // Who looks after other people's work reads today and the days ahead even when both are empty.
   const overseer = ['supervisor', 'executive_director'].includes(meta.role.based_on ?? meta.role.key); const director = (meta.role.based_on ?? meta.role.key) === 'executive_director';
+  const admin = (meta.role.based_on ?? meta.role.key) === 'agency_admin'; // their own work stands first, the agency's totals beside it
   const quiet = useNothingWaiting(); const booked = Boolean(work.data?.week.length);
   // Nothing today and nothing ahead is one line with one way to the calendar, never two parts.
   const empty = Boolean(schedule && day.data && !day.error && work.data && !visits.length && !booked);
@@ -100,6 +101,7 @@ export function WorkHome({ below, beside }: { below?: ReactNode; beside?: ReactN
       <MyDanger />
       <Columns side={(
         <>
+          {admin && <AgencyTotals part="attention" />}
           <AgencyTotals part="agency" />
           {schedule && booked && <Panel title="Coming days" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
           {w && (w.caseload > 0 || (w.backup > 0 && !overseer)) && (
@@ -114,7 +116,7 @@ export function WorkHome({ below, beside }: { below?: ReactNode; beside?: ReactN
           {beside}
         </>
       )}>
-        <AgencyTotals part="attention" />
+        {!admin && <AgencyTotals part="attention" />}
         {setup && <HomeSteps answer={setup} />}
         {empty && director && !first ? null : empty && !first && (care || overseer) ? (
           <p className="hm-quiet-day">{nothingBooked}</p>

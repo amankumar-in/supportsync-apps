@@ -31,7 +31,7 @@
 .hm-visit:first-child { border-top: 0; }
 .hm-visit:hover { background: var(--ss-hover); }
 .hm-visit time { color: var(--ss-ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-visit-none { width: var(--ss-face); }
+.hm-visit-none { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-hover); color: var(--ant-color-text-secondary); }
 .hm-visit-who { display: grid; min-width: 0; line-height: 20px; }
 .hm-visit-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hm-visit-who a { color: var(--ss-ink); font-weight: 600; }
@@ -126,3 +126,5 @@
 @media (max-width: 600px) { .hm-page a.hm-empty { font-size: var(--ss-text-small); } }
 .mw-rest { display: inline-block; margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-face) + var(--ss-12)); font-weight: 500; }
 :root .hm-page a.hm-empty { font-size: var(--ant-font-size); line-height: var(--ant-line-height); text-decoration: none; }
+/* On a phone the figures stand as close as the lines of the other lists, and the charts come into view. */
+@media (max-width: 600px) { :root .hm-page .mw-item.hm-figure > button { min-height: var(--ss-touch); padding-block: 0; } .hm-page .hm-figures { margin-top: var(--ss-8); } }
