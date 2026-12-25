@@ -54,6 +54,9 @@ export async function checkLookups(ctx: Ctx, def: FormDefinition, current: Answe
 /** The answers as this person may read them: a chosen record they can't see shows as restricted. */
 export async function hideLookups(ctx: Ctx, def: FormDefinition, answers: Answers): Promise<Answers> {
   const out = { ...answers };
+  // A file that was filed under the wrong person and taken off is not named here any more.
+  const files = allFields(def).filter((f) => f.type === 'file' && Array.isArray(out[f.key])); const names = files.flatMap((f) => (out[f.key] as Array<{ id?: unknown }>).map((x) => String(x?.id ?? '')));
+  if (names.length) { const { removedAmong } = await import('../documents/misfiled.js'); const gone = await removedAmong(ctx.agency.id, 'form_response', names); if (gone.size) for (const f of files) out[f.key] = (out[f.key] as Array<{ id?: unknown }>).filter((x) => !gone.has(String(x?.id ?? ''))) as never; }
   for (const field of lookups(def)) {
     const value = chosen(out[field.key]);
     if (value && (typeof value.id !== 'string' || !(await seen(ctx, field.lookup.object, value.id)))) out[field.key] = { id: '', name: HIDDEN };

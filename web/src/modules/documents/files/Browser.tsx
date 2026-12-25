@@ -19,6 +19,7 @@ import { CreateDocument, useLetterTemplates } from './CreateDocument';
 import { Details } from './Details';
 import { FileIcon, FolderIcon } from './FileIcon';
 import { FolderDialog } from './FolderDialog';
+import { useMisfiled } from './Misfiled';
 import { folderTree, MoveDialog } from './MoveDialog';
 import { Preview } from './Preview';
 import { StartSigningButton } from '../sign/StartSigning';
@@ -79,6 +80,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   const phone = useSize() === 'phone';
   const uploads = useUploads();
   const refresh = useRefreshDocuments();
+  const misfiled = useMisfiled(() => void refresh());
   const overview = useOverview();
   const [ask, reasonDialog] = useReasonPrompt();
   const [toSign, setToSign] = useState<DocumentRow | null>(null);
@@ -192,6 +194,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       { key: 'star', label: doc.starred ? 'Remove star' : 'Add star', onClick: () => void run(() => patchDocument(doc.id, { starred: !doc.starred })) },
       { key: 'tag', label: 'Add tag', onClick: () => { form.setFieldsValue({ tag: '' }); setTagging([doc.id]); } },
     ] : []),
+    ...misfiled.items(doc),
     ...(can('document.create') ? [{ key: 'copy', label: 'Make a copy', onClick: () => void run(() => act('copy_document', { document_id: doc.id }), 'Copy created') }] : []),
     ...(canDelete ? [{ type: 'divider' as const }, { key: 'trash', label: 'Move to trash', danger: true, disabled: Boolean(doc.locked), onClick: () => toTrash([doc.id]) }] : []),
   ]);
@@ -442,6 +445,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
         onOk={() => void run(() => api(`/api/documents/${attachId}/links`, { json: { object: scope.record!.object, record_id: scope.record!.id } }), 'Linked').then((ok) => { if (ok) setAttach(false); })}>
         <LookupInput object="document" value={attachId ?? undefined} onChange={(value) => setAttachId(value ?? null)} placeholder="Search documents" />
       </Modal>
+      {misfiled.dialog}
       {reasonDialog}
     </div>
   );

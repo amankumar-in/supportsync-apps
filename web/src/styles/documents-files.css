@@ -273,3 +273,6 @@
 /* A document to be read on the screen only is neither copied nor printed. */
 .dx-public.is-kept, .dx-preview-content.is-kept { user-select: none; }
 @media print { .dx-public.is-kept, .dx-preview-content.is-kept { display: none; } }
+
+/* What stays on a record when a file was taken off it. */
+.dx-removed { margin: 8px 0 0; font-size: 13px; color: var(--ant-color-text-secondary); }

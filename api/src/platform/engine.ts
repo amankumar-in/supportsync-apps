@@ -563,6 +563,8 @@ export async function assertFilterValues(ctx: Ctx, object: string, filters: Arra
 }
 
 export interface ListOptions {
+  /** Only records marked as entered in error. */
+  inError?: boolean;
   q?: string;
   /** The words may also be the name of the record's member: a picker of records that are named by a number. */
   memberToo?: boolean;
@@ -625,7 +627,10 @@ function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<Lis
 }
 
 function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: Sql): string {
-  const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted ? 't.deleted_at is not null' : 't.deleted_at is null'];
+  const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted || options.inError ? 't.deleted_at is not null' : 't.deleted_at is null'];
+  // "Entered in error" is a list for everybody who reads the type; the other deleted records are for who may restore.
+  if (options.inError) where.push(object.fields.some((f) => f.key === 'error_at') ? 't.error_at is not null' : 'false');
+  else if (options.deleted && object.fieldMap.has('error_at')) where.push('t.error_at is null');
   const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
@@ -780,7 +785,7 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   options = await withGroups(ctx, askedOf(ctx, whole, options), options.system, key);
-  if (options.deleted && !options.system && !ctx.can('data.restore')) throw forbidden();
+  if (options.deleted && !options.inError && !options.system && !ctx.can('data.restore')) throw forbidden();
   const page = Math.max(1, Math.floor(options.page ?? 1));
   const pageSize = Math.min(Math.max(1, Math.floor(options.pageSize ?? 25)), 10000);
   const sql = new Sql();
@@ -854,13 +859,14 @@ export async function visibleNames(ctx: Ctx, key: string, ids: string[], options
   return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
 
-export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean; /** One covered field to give in full. Only for `showValue` (platform/shown-values.ts), which decides and logs. */ shown?: string } = {}): Promise<RecordRow> {
+export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean; /** Also one marked as entered in error, only to read (modules/clinical/entered-in-error.ts). */ inError?: boolean; /** One covered field to give in full. Only for `showValue` (platform/shown-values.ts), which decides and logs. */ shown?: string } = {}): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   if (!isUuid(id)) throw notFound(object.label);
   const sql = new Sql();
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`];
-  if (!options.deleted) where.push('t.deleted_at is null');
+  const marked = Boolean(options.inError) && whole.fieldMap.has('error_at');
+  if (!options.deleted) where.push(marked ? '(t.deleted_at is null or t.error_at is not null)' : 't.deleted_at is null');
   const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
@@ -1531,18 +1537,19 @@ export async function fieldProblem(ctx: Ctx, key: string, path: string, value: u
   return null;
 }
 
-export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {
+export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions & { /** Marked as entered in error (modules/clinical/entered-in-error.ts): also what is kept once signed, and the record says why. */ inError?: boolean } = {}): Promise<void> {
   const object = await resolveObject(ctx.agency.id, key);
-  if (!options.system) { assertObjectPermission(ctx, object, 'delete'); if (object.base.neverDeleted) throw badRequest(object.base.neverDeleted); }
+  if (!options.system) { assertObjectPermission(ctx, object, 'delete'); if (object.base.neverDeleted && !options.inError) throw badRequest(object.base.neverDeleted); }
   const record = await getRecord(ctx, key, id, { system: options.system });
   // A legal hold keeps the member's records, whoever asks for the deletion.
   if (object.base.phi) await refuseHeld(ctx, key, record);
-  if (object.base.hooks?.beforeDelete && !options.skipHooks) {
+  if (object.base.hooks?.beforeDelete && !options.skipHooks && !options.inError) {
     const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
     await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query, can: (permission) => ctx.can(permission) }, raw!);
   }
   await query(`update ${tableOf(object.base)} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });
+  if (options.inError) await query(`update ${tableOf(object.base)} set error_at = $3, error_by_name = $4, error_reason = $5 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.name, options.reason]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', summary: options.inError ? 'Marked as entered in error' : undefined, object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });
   await emit({ type: 'deleted', ctx, object: key, record, previous: record, changes: {} });
 }
 
@@ -1555,7 +1562,8 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
   const object = await resolveObject(ctx.agency.id, key);
   // Whoever deleted it can take that back for ten minutes; later an administrator restores it.
   if (!ctx.can('data.restore')) { const [own] = await query(`select 1 as ok from ${tableOf(object.base)} where id = $1 and agency_id = $2 and updated_by = $3 and deleted_at > $4`, [id, ctx.agency.id, ctx.user.id, new Date(now().getTime() - 10 * 60_000)]); if (!own) throw forbidden(); }
-  await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
+  const there = await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
+  if (there.error_at) throw badRequest('A record marked as entered in error stays that way. Enter it again correctly.');
   const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null and ($5::timestamptz is null or deleted_at >= $5) returning id`, [id, ctx.agency.id, now(), ctx.user.id, since]);
   if (!rows.length) throw since ? badRequest('This record can no longer be restored.') : notFound(object.label);
   const record = await getRecord(ctx, key, id, { system: true });
@@ -1565,7 +1573,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 }
 
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
-  await getRecord(ctx, key, id);
+  await getRecord(ctx, key, id, { inError: true });
   const lines = await withWords(ctx.agency.id, await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
     `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action not in ('view', 'refused') order by at desc limit 500`,
     [ctx.agency.id, key, id],

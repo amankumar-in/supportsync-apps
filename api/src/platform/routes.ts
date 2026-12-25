@@ -60,6 +60,7 @@ const listSchema = z.object({
   page: z.coerce.number().int().min(1).optional(),
   pageSize: z.coerce.number().int().min(1).max(500).optional(),
   deleted: z.boolean().optional(),
+  inError: z.boolean().optional(),
   current: z.boolean().optional(),
 });
 

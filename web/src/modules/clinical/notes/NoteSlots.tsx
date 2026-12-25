@@ -17,6 +17,7 @@ import { FormRenderer } from '../FormRenderer';
 import { tr, type FormDefinition, type FormEvaluation, type FormField } from '../forms-eval';
 import { usePickLabel } from '../shared';
 import type { Attached, GoalLink, GoalOption, NextStep, NoteRow, NoteView } from './data';
+import { RemovedLines } from '../../documents/files/Misfiled';
 import { fromPlain, partKey, plainOf } from './note-doc';
 
 export type Writer = Omit<ComponentProps<typeof WriteWithAi>, 'label' | 'name' | 'children' | 'field' | 'value' | 'onChange'>;
@@ -100,10 +101,11 @@ function StepLine({ step, first, onEnd }: { step: NextStep; first: boolean; onEn
 
 // ----- Attached files and assessments -----
 function AttachedList() {
-  const { note, set, edit, attach } = useTools(); const list = note.attached ?? []; const to = (a: Attached) => (a.object === 'document' ? `/documents?doc=${a.id}` : `/forms/responses/${a.id}`);
+  const { note, set, edit, attach, view } = useTools(); const list = note.attached ?? []; const to = (a: Attached) => (a.object === 'document' ? `/documents?doc=${a.id}` : `/forms/responses/${a.id}`);
   return (
     <div>
       {list.map((a) => <div key={a.id} className="nt-file"><Icon name={a.object === 'document' ? 'file' : 'assessment'} /><a href={to(a)} target="_blank" rel="noreferrer">{a.label}</a>{edit && <Button type="text" size="small" className="pl-more" icon={<Icon name="close" />} aria-label={`Remove ${a.label}`} onClick={() => set({ attached: list.filter((x) => x.id !== a.id) })} />}</div>)}
+      <RemovedLines files={view.removed} />
       {edit && <div className={`pl-add${list.length ? '' : ' nt-first'}`}><Button type="text" size="small" icon={<Icon name="attach" />} onClick={attach.file}>File</Button><Button type="text" size="small" icon={<Icon name="plus" />} onClick={attach.assessment}>Completed assessment</Button></div>}
     </div>
   );
