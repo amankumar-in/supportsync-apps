@@ -240,7 +240,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
       extra={d && (
         <span className="dx-actions">
           <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
-          {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} memberId={d.member_id} />}
+          {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} documentName={d.name} memberId={d.member_id} />}
           {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
           {!d.deleted_at && can('document.edit') && <Button icon={<Icon name="addPerson" />} onClick={() => setSharing(true)}>Share</Button>}
         </span>

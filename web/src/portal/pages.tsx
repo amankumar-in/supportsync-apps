@@ -264,7 +264,7 @@ export function CarePlanPage() {
               {p.review_due && <p className="pt-quiet">{t.reviewBy(longDate(p.review_due, lang))}</p>}
             </Card>
           )}
-          <h2 className="pt-section">{t.goals}</h2>
+          {(p.goals ?? []).length > 0 && <h2 className="pt-section">{t.goals}</h2>}
           {oncePerPlan(p.goals ?? []).goals.map((g) => (
             <Card key={g.id} title={g.in_your_words || g.goal}>
               {g.in_your_words && g.in_your_words !== g.goal && <p className="pt-quiet">{g.goal}</p>}

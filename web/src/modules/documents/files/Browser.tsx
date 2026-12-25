@@ -270,16 +270,19 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
 
   const sorted = (key: string) => ({ key, sorter: true, sortOrder: sort.key === key ? (sort.dir === 'asc' ? 'ascend' as const : 'descend' as const) : null });
   const file = (draw: (d: FileItem) => ReactNode) => (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? draw(row) : null);
+  const has = (of: (d: FileItem) => unknown) => rows.some((r) => r.rowType === 'file' && Boolean(of(r)));
   const columns: ColumnsType<BrowserRow> = [
     { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
     ...(compact ? [
       { title: 'State', key: 'state', render: file((d) => { const s = state(d); return s ? <Status tone={s.tone}>{s.label}</Status> : null; }) },
-      { title: 'Kind', key: 'kind_label', responsive: ['lg' as const], render: file((d) => option('document_kind', d.kind)?.label) },
-      { title: 'Edition', key: 'edition', responsive: ['xl' as const], render: file((d) => d.edition) },
-      { title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) },
+      { title: 'Kind', key: 'kind_label', className: 'ss-nowrap', responsive: ['lg' as const], render: file((d) => option('document_kind', d.kind)?.label) },
+      // A column with nothing in it on this page takes the room of the date.
+      ...(has((d) => d.edition) ? [{ title: 'Edition', key: 'edition', responsive: ['xl' as const], render: file((d) => d.edition) }] : []),
+      ...(has((d) => d.signers) ? [{ title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) }] : []),
     ] : []),
-    { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
-    ...(compact ? [{ title: 'Hash', key: 'hash', width: 100, responsive: ['xl' as const], render: file((d) => <code className="dx-hash">{d.sha256.slice(0, 8)}</code>) }, { title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }] : [
+    // On a record's tab the date stays longest, then the category, then the hash: the column on the right is the first to go at a narrow width.
+    ...(compact ? [{ title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }, { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) }, { title: 'Hash', key: 'hash', width: 100, responsive: ['xl' as const], render: file((d) => <code className="dx-hash">{d.sha256.slice(0, 8)}</code>) }] : [
+      { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
       { title: 'Member', key: 'member', width: 180, render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
       { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
       { title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d) => personName(d.owner_id ?? d.created_by)) },
@@ -414,7 +417,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       {preview !== null && docs[preview] && <Preview docs={docs} index={preview} onIndex={setPreview} onClose={() => setPreview(null)} onDetails={(doc) => { setPreview(null); setDetails({ id: doc.id }); }} />}
       {details && <Details key={details.id} id={details.id} initialTab={details.tab} onClose={() => setDetails(null)} onMade={(made) => setDetails({ id: made })} folders={overview.data?.folders ?? []} recordScope={scope.record} />}
       {sharing && <ShareDialog target={sharing} onClose={() => setSharing(null)} onMove={!scope.record && sharing.type === 'file' ? () => { setMoving({ ids: [sharing.id], as: 'move' }); setSharing(null); } : undefined} />}
-      {toSign && <StartSigningButton documentId={toSign.id} memberId={toSign.member_id} shown={{ open: true, onClose: () => setToSign(null) }} />}
+      {toSign && <StartSigningButton documentId={toSign.id} documentName={toSign.name} memberId={toSign.member_id} shown={{ open: true, onClose: () => setToSign(null) }} />}
       {sharingMany && <ShareMany docs={sharingMany} onClose={(done) => { setSharingMany(null); if (done) setSelected([]); }} />}
       {creating && scope.record && <CreateDocument record={scope.record} onDetails={(made) => { setCreating(false); setDetails({ id: made }); }} onClose={(made) => { setCreating(false); if (made) setDetails({ id: made }); }} />}
       {scanning && <ScanDialog target={target} onClose={() => setScanning(false)} />}

@@ -129,7 +129,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
           </span>
         </span>
         <span className="dx-preview-tools">
-          {doc.mime === 'application/pdf' && !doc.locked && !doc.deleted_at && <StartSigningButton documentId={doc.id} memberId={doc.member_id} />}
+          {doc.mime === 'application/pdf' && !doc.locked && !doc.deleted_at && <StartSigningButton documentId={doc.id} documentName={doc.name} memberId={doc.member_id} />}
           {kind === 'text' && <input className="dx-preview-find" type="search" value={find} placeholder="Find" aria-label="Find in document" onChange={(e) => setFind(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter' && find) (window as unknown as { find?: (s: string, a?: boolean, b?: boolean, c?: boolean) => boolean }).find?.(find, false, e.shiftKey, true); }} />}
           {zoomable && (
             <>

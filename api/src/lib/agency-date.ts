@@ -6,6 +6,7 @@
 // A moment (timestamptz, Date, ISO text with a time) has a day only in a time zone: use dayIn or agencyDay.
 // A plain date column is already a day ("YYYY-MM-DD" text): slice it, never convert it.
 import { now, nowMs } from './clock.js';
+import { fieldError } from './errors.js';
 
 export const DEFAULT_ZONE = 'America/Los_Angeles';
 
@@ -70,3 +71,6 @@ export const AGENCY_DAY_SQL = `create or replace function agency_day(agency uuid
 
 /** A moment as a number, to put rows in order of time. Never compare `String(date)`: a time written out begins with its weekday. */
 export const timeOf = (v: unknown): number => (v ? new Date(v as string | Date).getTime() || 0 : 0);
+
+/** A day that somebody is asked to keep: one that has passed is refused, because the person asked would read a date behind them. */
+export function refusePastDue(ctx: WithAgency, day: string | null | undefined, path = 'due_on'): void { if (day && day < agencyToday(ctx)) throw fieldError(path, 'Due date cannot be in the past.'); }

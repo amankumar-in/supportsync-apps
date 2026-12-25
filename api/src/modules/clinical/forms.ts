@@ -8,7 +8,7 @@ import { isEcmType } from '../casework/program-rules.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { rulesForType } from '../programs/rule-catalog.js';
 import { ruleFor, ruleNumber } from '../programs/rules.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { dayIn, refusePastDue } from '../../lib/agency-date.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { enterAgency, enterTagsBy } from '../../db/scope.js';
@@ -433,7 +433,7 @@ export async function formToStart(ctx: Ctx, input: Pick<StartResponseInput, 'for
 }
 
 export async function startResponse(ctx: Ctx, input: StartResponseInput) {
-  assertCan(ctx, 'form_response.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx);
+  assertCan(ctx, 'form_response.create'); await (await import('./note-corrections.js')).assertTraineeSupervised(ctx); refusePastDue(ctx, input.dueDate, 'dueDate');
   const { formRecord, published, def, language, facts } = await formToStart(ctx, input);
   const settings = settingsOf(ctx);
   const practiceSetting = def.settings?.practiceModeSetting as keyof typeof settings | undefined;
