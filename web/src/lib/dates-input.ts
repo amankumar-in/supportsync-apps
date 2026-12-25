@@ -24,11 +24,18 @@ export function dayShortcut(text: string, now: () => Dayjs): Dayjs | null {
 const WEEKDAY = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+(?=\S)/i;
 
 /** The date in a field that is being left, read from its finished text and only when the whole text is a date: with its full year, or a day without one, which is the nearest such day. */
-export function typedDate(target: EventTarget | null, formats: string[], now?: () => Dayjs): Dayjs | null {
-  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text.replace(WEEKDAY, ''), formats.map((f) => f.replace(/^d{3,4},? /, '')), true); if (date.isValid()) return date; return now ? dayShortcut(text, now) ?? nearestDay(text, now) : null;
+export function typedDate(target: EventTarget | null, formats: string[], now?: () => Dayjs, /** A field for a day that lies behind (a birth, a start) takes no day without its year. */ needsYear = false): Dayjs | null {
+  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text.replace(WEEKDAY, ''), formats.map((f) => f.replace(/^d{3,4},? /, '')), true); if (date.isValid()) return date; return twoDigits(text) ?? (now ? dayShortcut(text, now) ?? (needsYear ? null : nearestDay(text, now)) : null);
 }
 
 /** A day typed without its year ("Dec 30", "12/30") is the nearest such day, before or after today: that is how people type a day close by. The box then shows it with its year, so nobody saves a year they did not see. */
+/** "12/30/26" is how most people type a year, and it means 2026. It is read only from the finished text, never while typing: on the way to 04/05/1977 the box passes "04/05/19". */
+function twoDigits(text: string): Dayjs | null {
+  const m = /^(\d{1,2})([/-])(\d{1,2})\2(\d{2})$/.exec(text.trim()); if (!m) return null;
+  const day = dayjs(`${m[1]}/${m[3]}/20${m[4]}`, 'M/D/YYYY', true); return day.isValid() ? day : null;
+}
+/** Whether a text is a day without its year. */
+export const lacksYear = (text: string): boolean => NO_YEAR.some((f) => dayjs(`${text.trim()} 2024`, `${f} YYYY`, true).isValid());
 const NO_YEAR = ['M/D', 'MM/DD', 'M-D', 'MMM D', 'MMMM D'];
 function nearestDay(text: string, now: () => Dayjs): Dayjs | null {
   const today = now().startOf('day'); let best: Dayjs | null = null;
