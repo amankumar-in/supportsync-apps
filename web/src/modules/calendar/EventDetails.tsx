@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { formatDate } from '../../lib/format';
 import { VisitLocation } from './VisitLocation';
 import { count } from '../../lib/format';
 import { SafetyCheckIn } from './SafetyCheckIn';
@@ -378,7 +379,7 @@ interface BookingAnswerData {
 /** "es", "es-MX" and "en-GB" read as Spanish and English; anything else by its name in English. */
 /** “Approved, Jan 5, 2026 to Jul 4, 2026, 40 of 60 units left”. */
 function authorizationWords(a: { start: string | null; end: string | null; approved: number | null; left: number | null }, status: string | undefined): string {
-  const dates = a.start || a.end ? `${a.start ? shortDate(a.start, true) : 'no start'} to ${a.end ? shortDate(a.end, true) : 'no end'}` : null;
+  const dates = a.start || a.end ? `${a.start ? formatDate(a.start) : 'no start'} to ${a.end ? formatDate(a.end) : 'no end'}` : null;
   return [status, dates, a.approved === null || a.left === null ? null : `${a.left} of ${count(a.approved, 'unit')} left`].filter(Boolean).join(', ');
 }
 
