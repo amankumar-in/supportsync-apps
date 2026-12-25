@@ -61,9 +61,10 @@ export function MonthClosePage() {
   return (
     <Page className="ss-list ls-led">
       <ListHead title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of fiscal year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
-        {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
         {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>}
-        view={amounts && c ? <ViewSwitch value={tab} onChange={(k) => set({ tab: k === 'checklist' ? null : k })} views={[{ key: 'checklist', name: 'Checklist', count: left || undefined }, { key: 'totals', name: 'Totals' }, { key: 'unbilled', name: 'Unbilled services', count: f?.unbilled.count || undefined }]} /> : <ViewSwitch value="month" views={[{ key: 'month', name: 'Month close' }]} />} />
+        view={amounts && c ? <ViewSwitch value={tab} onChange={(k) => set({ tab: k === 'checklist' ? null : k })} views={[{ key: 'checklist', name: 'Checklist', count: left || undefined }, { key: 'totals', name: 'Totals' }, { key: 'unbilled', name: 'Unbilled services', count: f?.unbilled.count || undefined }]} /> : <ViewSwitch value="month" views={[{ key: 'month', name: 'Month close' }]} />}>
+        {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
+      </ListHead>
       {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
         <Notice of={[
           nobody,

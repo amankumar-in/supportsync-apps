@@ -931,6 +931,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .fr-name-slot > .ls-view { flex: 0 1 auto; min-width: 0; height: var(--ss-touch); align-items: center; font-size: var(--ss-text-section); }
   .fr-name-slot > .ls-view > small { display: none; }
   .fr-name-slot > .ls-plus { order: 5; flex: none; }
+  .fr-name-slot > .ant-btn:not(.ls-plus) { order: 4; flex: none; margin-inline-start: auto; border: 0; box-shadow: none; background: none; color: var(--ss-ink); }
+  .ls-led > .ss-list-toolbar:not(:has(> :not(.ss-toolbar-spacer, .ls-sort-slot:empty))) { min-height: 0; margin: 0; }
   .fr-top.is-looking .fr-name-slot > * { display: none; }
   .ls-led > .ss-list-toolbar { min-height: var(--ss-touch); margin-bottom: 0; }
   .ls-led > .ss-list-toolbar > .ls-quiet { flex: 1 1 0; min-width: 0; padding-inline: 0; }
