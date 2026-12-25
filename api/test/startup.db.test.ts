@@ -14,7 +14,7 @@ describe.skipIf(!url)('the start of the server', () => {
     Object.assign(process.env, { DATABASE_URL: own.toString(), BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
     db = await import('../src/db/client.js'); start = await import('../src/startup.js'); await (await import('../src/db/migrate.js')).runMigrations(); await (await import('../src/app.js')).buildApp({ logger: false }); await (await import('../src/platform/ddl.js')).syncObjectTables(); await (await import('../src/lib/agencies.js')).syncRolePermissions();
   }, 180_000);
-  afterAll(async () => { await db?.pool.end().catch(() => undefined); await admin(`drop database if exists ${name} with (force)`); });
+  afterAll(async () => { await db?.pool.end().catch(() => undefined); await (await import('../src/db/owner.js')).ownerPool.end().catch(() => undefined); await admin(`drop database if exists ${name} with (force)`); });
 
   it('has no failure on an empty database, and none the second time', async () => { expect(await run()).toEqual([]); expect(await run()).toEqual([]); }, 120_000);
   it('has no failure with an agency from before, and gives members who said yes their entry', async () => {
