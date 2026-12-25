@@ -134,8 +134,9 @@ export async function enterResults(ctx: Ctx, id: string, input: ResultInput, fro
   const poc = r.type === 'point_of_care'; if (poc && (!input.lot_number?.trim() || !input.kit_expires_on)) throw badRequest('Test kit lot and expiration date are required.');
   if (poc && input.kit_expires_on! < (input.collected_on ?? input.resulted_on)) throw badRequest('This test kit had expired.');
   const flags = (await picklistOptions(ctx.agency.id, 'lab_flag')).map((o) => o.value); if (input.lines.some((l) => !flags.includes(l.flag))) throw badRequest('Choose a flag for each result.');
-  // A number outside its own reference range is never recorded as Normal: the member and the reviewer read the flag, not the range.
-  for (const l of input.lines) { const out = l.flag === 'normal' ? outsideRange(l.value, l.reference_range) : null; if (out) throw badRequest(`${l.test_name}: ${l.value.trim()} is ${out} the reference range ${String(l.reference_range).trim()}. Choose another flag than Normal, or correct the value or the range.`); }
+  // A number that a person types outside its own reference range is not recorded as Normal: the member and the reviewer read the flag, not the range.
+  // A lab's own file is filed as the lab sent it.
+  if (!from) for (const l of input.lines) { const out = l.flag === 'normal' ? outsideRange(l.value, l.reference_range) : null; if (out) throw badRequest(`${l.test_name}: ${l.value.trim()} is ${out} the reference range ${String(l.reference_range).trim()}. Choose another flag than Normal, or correct the value or the range.`); }
   const earlier = await query<{ id: string; test_name: string }>(`select id, test_name from o_lab_result where agency_id = $1 and order_id = $2 and deleted_at is null and replaced_by_id is null`, [ctx.agency.id, id]);
   let shown = false;
   for (const { sensitive: protectedKind, ...l } of input.lines) {
