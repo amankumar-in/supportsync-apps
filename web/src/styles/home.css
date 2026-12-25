@@ -96,3 +96,4 @@
 .mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }
 /* What is late is said in the color of late work. */
 .hm-hello p b { color: var(--ss-bad); font-weight: 500; }
+.hm-total { color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 650; }
