@@ -23,7 +23,7 @@ function Figure({ value, label, to, alert, keep }: { value: number | null | unde
 
 export function StaffHomePage() {
   const home = useWorkforce<Home>('home');
-  const meta = useMeta();
+  const { meta } = useMeta();
   const h = home.data;
   return (
     <StaffPageFrame title="Staff overview">
