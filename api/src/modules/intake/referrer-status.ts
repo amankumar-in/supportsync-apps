@@ -1,6 +1,7 @@
 // A referrer sees where their referral stands, through a secure link, when the agency allows it (SCRM-070), as Salesforce Health Cloud
 // shows a referral's status to the provider who sent it. Only the date, the reference and the status go: never a reason, a diagnosis or a name in full.
 // "Unable to reach" and "declined" are different answers. Each send and each opening is kept, and a send about a member is a logged disclosure.
+import { emailArrives } from '../messaging/channel.js';
 import { button, mailIn, small } from '../messaging/mail.js';
 import { createHash, randomBytes } from 'node:crypto';
 import { z } from 'zod';
