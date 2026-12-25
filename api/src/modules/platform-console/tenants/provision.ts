@@ -6,7 +6,7 @@ import { handOverLink } from '../../../auth/held-link.js';
 import { newCode } from '../../portal/recovery.js';
 import { reachesOutside } from '../outside.js';
 import { usDay } from '../../../lib/words.js';
-import { STATUSES, type Status } from '../holdings.js';
+import { STATUSES, type Status, settingUpFictional } from '../holdings.js';
 import { query } from '../../../db/client.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
@@ -165,7 +165,7 @@ async function afterRequest(opportunityId: string, input: ProvisionInput, operat
   if (opp.owner_id !== operator.user.id) await notifyUsers(opp.agency_id, [opp.owner_id], { kind: 'info', title: input.kind === 'production' ? `${input.name} is ready` : `Demo tenant ready: ${input.name}`, body: null, link: `/o/opportunity/${opportunityId}` });
 }
 
-export async function seedDemo(...input: Parameters<typeof runSeedDemo>) { return operatorWork('set-up', () => runSeedDemo(...input)); }
+export async function seedDemo(...input: Parameters<typeof runSeedDemo>) { return operatorWork('set-up', () => settingUpFictional(() => runSeedDemo(...input))); }
 async function runSeedDemo(agencyId: string, roles: Record<string, string>): Promise<void> {
   const ids = await addDemoStaff(agencyId, roles);
   const ctx = await systemCtx(agencyId);
