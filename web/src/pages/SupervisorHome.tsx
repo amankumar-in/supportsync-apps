@@ -5,7 +5,7 @@ import { Avatar, Button, Segmented, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../lib/api';
-import { initials } from '../lib/format';
+import { count, initials } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { DataTable } from '../platform/DataTable';
 import { Count, Nothing, Section, Status } from '../ui/Page';
