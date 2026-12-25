@@ -2,11 +2,12 @@
 import { DndContext, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core';
 import { Button, Dropdown } from 'antd';
 import { Link } from 'react-router';
-import { formatDate } from '../../../lib/format';
+import { agencyToday, dueWords, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { PicklistOption } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
+import { useSize } from '../../../ui/size';
 import { Count, Nothing, Status, type Tone } from '../../../ui/Page';
 import { memberPath, usePickLabel } from '../shared';
 import type { RefRow } from './data';
@@ -19,13 +20,16 @@ export function StateTag({ r }: { r: Stands | Record<string, unknown> }) {
   const o = option(r.plan_tracked === true ? 'referral_loop_status' : 'referral_out_status', r.plan_tracked === true ? r.loop_status : r.status); return <Status tone={o?.closed ? 'none' : TONE[o?.color ?? ''] ?? 'none'}>{o?.label ?? 'Not recorded'}</Status>;
 }
 export function ReferralTable({ rows, loading, showMember = true, empty, view = 'open' }: { rows: RefRow[]; loading?: boolean; showMember?: boolean; empty: string; view?: 'open' | 'draft' | 'closed' }) {
-  const label = usePickLabel();
+  const label = usePickLabel(); const named = useSize() === 'phone' && showMember;
   return (
-    <DataTable<RefRow> rowKey="id" opens={{ to: (r) => pathOf(r.id) }} loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Status', 'Organization', 'Follow-up']} locale={{ emptyText: <Nothing title={empty} /> }}
+    <DataTable<RefRow> rowKey="id" opens={{ to: (r) => pathOf(r.id) }} loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={named ? ['Status', 'Service'] : ['Status', 'Organization', 'Follow-up']}
+      // On a phone a referral is named by its member; under the name the service and who it went to, and the follow-up day once it is late.
+      when={named ? (r) => (r.follow_up_overdue && r.follow_up_date ? <span className="ss-due is-late">{dueWords(r.follow_up_date, agencyToday()).words}</span> : null) : undefined} locale={{ emptyText: <Nothing title={empty} /> }}
       columns={[
-        { title: 'Service', key: 's', render: (_, r) => <><b>{label('referral_out_service', r.service)}</b><span className="bl-under">{[r.number, r.service_detail].filter(Boolean).join(', ')}</span></> },
-        ...(showMember ? [{ title: 'Member', key: 'm', render: (_: unknown, r: RefRow) => <Link to={memberPath(r.member_id)}>{r.member_name || 'Open member'}</Link> }] : []),
-        { title: 'Organization', dataIndex: 'organization_name' }, { title: 'Status', key: 'st', render: (_, r) => <StateTag r={r} /> },
+        ...(named ? [{ title: 'Member', key: 'm', render: (_: unknown, r: RefRow) => <b>{r.member_name || 'Member'}</b> }, { title: 'Service', key: 's', render: (_: unknown, r: RefRow) => [label('referral_out_service', r.service), r.organization_name].filter(Boolean).join(' · ') }] : [
+          { title: 'Service', key: 's', render: (_: unknown, r: RefRow) => <><b>{label('referral_out_service', r.service)}</b><span className="bl-under">{[r.number, r.service_detail].filter(Boolean).join(', ')}</span></> },
+          ...(showMember ? [{ title: 'Member', key: 'm', render: (_: unknown, r: RefRow) => <Link to={memberPath(r.member_id)}>{r.member_name || 'Open member'}</Link> }] : []),
+          { title: 'Organization', dataIndex: 'organization_name' }]), { title: 'Status', key: 'st', render: (_, r) => <StateTag r={r} /> },
         ...(view !== 'draft' ? [{ title: 'Sent', dataIndex: 'sent_on', render: (v: string | null) => <span className="ss-keep">{v ? formatDate(v) : 'Not sent'}</span>, sorter: (a: RefRow, b: RefRow) => String(a.sent_on).localeCompare(String(b.sent_on)) }] : []),
         ...(view === 'open' ? [{ title: 'Last update', key: 'u', render: (_: unknown, r: RefRow) => (r.aging ? r.aging.stale ? <Status tone="warn">{`${days(r.aging.daysSinceUpdate)} ago`}</Status> : r.aging.daysSinceUpdate === 0 ? 'Today' : `${days(r.aging.daysSinceUpdate)} ago` : null), sorter: (a: RefRow, b: RefRow) => (a.aging?.daysSinceUpdate ?? 0) - (b.aging?.daysSinceUpdate ?? 0) },
           { title: 'Follow-up', key: 'f', render: (_: unknown, r: RefRow) => (!r.follow_up_date ? null : r.follow_up_overdue ? <Status tone="bad">{formatDate(r.follow_up_date)}</Status> : <span className="ss-keep">{formatDate(r.follow_up_date)}</span>), sorter: (a: RefRow, b: RefRow) => String(a.follow_up_date ?? '9').localeCompare(String(b.follow_up_date ?? '9')) }] : []),

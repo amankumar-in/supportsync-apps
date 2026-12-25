@@ -1,11 +1,12 @@
 // Outgoing referrals for the whole agency: a work queue split by state, with a board by status.
-import { Button, Input, Select, Tabs } from 'antd';
+import { Select } from 'antd';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { useRecord } from '../../../lib/records';
-import { Icon } from '../../../ui/Icon';
-import { Count, Head, Page } from '../../../ui/Page';
+import { FavoriteLine, ListHead, ListSearch, NewButton, ViewSwitch } from '../../../ui/ListBar';
+import { MoreActions, Page } from '../../../ui/Page';
+import { MoreFilters } from '../../billing/shared';
 import { searchBox } from '../../../ui/Choose';
 import { LoadError } from '../shared';
 import { AGE_LABEL, fromRecord, fromWork, useClosedReferrals, useReferral, useWorklist, type RefRow } from './data';
@@ -24,18 +25,19 @@ export function ReferralsOutPage() {
   if (params.get('open')) return <Navigate to={`/referrals-out/${params.get('open')}`} replace />;
   const fits = (r: RefRow) => (!service || r.service === service) && (!search.trim() || `${r.organization_name ?? ''} ${r.member_name} ${r.number ?? ''}`.toLowerCase().includes(search.trim().toLowerCase())) && (!age || view === 'closed' || view === 'board' || view === 'draft' || r.aging?.bucket === age);
   const pick: Record<View, () => RefRow[]> = { open: () => openRows.filter((r) => !r.draft), overdue: () => openRows.filter((r) => !r.draft && r.follow_up_overdue), stale: () => openRows.filter((r) => Boolean(r.aging?.stale)), draft: () => openRows.filter((r) => r.draft), board: () => [...openRows, ...closedRows].filter((r) => r.plan_tracked === (path === 'plan')), closed: () => closedRows };
-  const rows = pick[view]().filter(fits); const c = work.data?.counts; const services = (picklist('referral_out_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label })); const tab = (key: View, label: string, n?: number, late?: boolean) => ({ key, label: <>{label}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
+  const rows = pick[view]().filter(fits); const c = work.data?.counts; const services = (picklist('referral_out_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label })); const tab = (key: View, name: string, count?: number, late?: boolean) => ({ key, name, count, late });
   return (
-    <Page>
-      <Head title="Outgoing referrals" actions={can('referral_out.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => set('new', '1')}>New referral</Button>} />
-      <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
-      <div className="ss-list-toolbar">
-        <Input className="cr-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />
-        <Select className="cr-filter" allowClear placeholder="Service" aria-label="Service" showSearch={searchBox(services.length)} value={service} onChange={setService} options={services} />
-        {['open', 'overdue', 'stale'].includes(view) && <Select className="cr-filter" allowClear placeholder="Days since sent" aria-label="Days since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
-        {view === 'board' && <Select<Path> className="cr-filter" aria-label="Path" value={path} onChange={setPath} options={[{ value: 'own', label: 'Not tracked by a plan' }, { value: 'plan', label: 'Tracked by a health plan' }]} />}
-        <Select className="cr-filter" allowClear aria-label="Owner" placeholder="All owners" value={mine ? 'mine' : undefined} onChange={(v?: string) => set('mine', v ? '1' : null)} options={[{ value: 'mine', label: 'My referrals' }]} />
-      </div>
+    <Page className="ss-list ls-led">
+      <ListHead title="Outgoing referrals" actions={<><MoreActions items={[]} folded={<FavoriteLine title="Outgoing referrals" />} />{can('referral_out.create') && <NewButton words="New referral" onClick={() => set('new', '1')} />}</>}
+        view={<ViewSwitch value={view} onChange={(k) => set('tab', k === 'open' ? null : k)} views={[tab('open', 'Open referrals', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />}>
+        <ListSearch what="referrals" value={search} onChange={setSearch} />
+        <MoreFilters active={[service, age, mine].filter(Boolean).length}>
+          <Select allowClear placeholder="Service" aria-label="Service" showSearch={searchBox(services.length)} value={service} onChange={setService} options={services} />
+          {['open', 'overdue', 'stale'].includes(view) && <Select allowClear placeholder="Days since sent" aria-label="Days since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
+          {view === 'board' && <Select<Path> aria-label="Path" value={path} onChange={setPath} options={[{ value: 'own', label: 'Not tracked by a plan' }, { value: 'plan', label: 'Tracked by a health plan' }]} />}
+          <Select allowClear aria-label="Owner" placeholder="All owners" value={mine ? 'mine' : undefined} onChange={(v?: string) => set('mine', v ? '1' : null)} options={[{ value: 'mine', label: 'My referrals' }]} />
+        </MoreFilters>
+      </ListHead>
       {work.error || (view === 'closed' && closed.error) ? <LoadError error={work.error ?? closed.error} onRetry={() => { void work.refetch(); void closed.refetch(); }} />
         : view === 'board' ? <ReferralBoard rows={rows} tracked={path === 'plan'} canEdit={can('referral_out.edit')} onMove={(r, status) => setMove({ id: r.id, status })} />
           : <ReferralTable rows={rows} loading={view === 'closed' ? closed.isLoading : work.isLoading} empty={EMPTY[view]} view={view === 'closed' ? 'closed' : view === 'draft' ? 'draft' : 'open'} />}
