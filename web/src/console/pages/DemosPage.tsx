@@ -16,7 +16,7 @@ import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import '../../styles/demos.css';
 
-interface Demo { wrote: string | null; id: string; status: string; start: string; end: string; host_id: string | null; host: string | null; type: string | null; video: boolean; online: boolean; organization: string | null; name: string | null; email: string | null; phone: string | null; answers: Array<{ label: string; value: string }>; lead_id: string | null; opportunity_id: string | null; opportunity: string | null; stage: string | null; reason: string | null }
+interface Demo { wrote: string | null; join: string | null; id: string; status: string; start: string; end: string; host_id: string | null; host: string | null; type: string | null; video: boolean; online: boolean; organization: string | null; name: string | null; email: string | null; phone: string | null; answers: Array<{ label: string; value: string }>; lead_id: string | null; opportunity_id: string | null; opportunity: string | null; stage: string | null; reason: string | null }
 interface Message { id: string; at: string; kind: 'demo' | 'message'; subject: string; text: string | null; name: string | null; organization: string | null; email: string | null; phone: string | null; first_name: string | null; last_name: string | null; job_title: string | null; days: string[]; times: string[]; wanted: string | null; lead_id: string; opportunity_id: string | null; answered_at: string | null; answered_by: string | null }
 interface Data { time_zone: string; waiting: number; demos: Demo[]; messages: Message[]; people: Array<{ id: string; name: string }>; reasons: Array<{ value: string; label: string }>; types: Array<{ id: string; name: string; default_duration: number }> }
 type Who = { first_name?: string; last_name?: string; email?: string; phone?: string; organization?: string; message_id?: string };
@@ -116,6 +116,8 @@ function DemoDrawer({ demo, data, toSales, onClose }: { demo: Demo; data: Data; 
         <>
           {open && (
             <Space wrap className="ss-gap-bottom">
+              {/* From ten minutes before, as for every video visit. */}
+              {demo.video && demo.join && Date.now() >= Date.parse(demo.start) - 10 * 60_000 && <Button type="primary" href={demo.join} target="_blank" rel="noopener noreferrer">Start video</Button>}
               {!started(demo) && demo.status !== 'confirmed' && <Button type="primary" loading={busy} onClick={() => void act('mark', { as: 'confirm' }, 'Demo confirmed')}>Confirm</Button>}
               {started(demo) && <><Button type="primary" loading={busy} onClick={() => void act('mark', { as: 'held' }, 'Marked as held')}>Held</Button><Button loading={busy} onClick={() => void act('mark', { as: 'missed' }, 'Marked as missed')}>Missed</Button></>}
               <Button onClick={() => { clear(); setMode('move'); }}>Move</Button>

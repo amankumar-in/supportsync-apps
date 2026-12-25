@@ -35,7 +35,7 @@ export interface RequestDetail {
   events: Array<{ at: string; kind: string; label: string; who: string; hash: string; detail: string | null }>;
   settings: { signing_expiry_days: number; reminder_days: number }; /** This request waits for me, its editor. */ my_edit: boolean; ways: { phone_code: boolean; sso: string | null; id_check: string | null };
 }
-export interface LinkResult { signer_id: string; url: string | null; delivered: boolean; refused?: string; name?: string }
+export interface LinkResult { signer_id: string; url: string | null; delivered: boolean; refused?: string; off?: boolean; name?: string }
 export interface InboxRow { nothing_went?: boolean;
   id: string; number: string; title: string; status: string; progress: string | null; member_id: string | null; sent_at: string | null; expires_at: string | null; completed_at: string | null; owner_id: string | null;
   consent_basis?: string | null;

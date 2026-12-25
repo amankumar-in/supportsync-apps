@@ -343,3 +343,11 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-detail .pg-notice li:has(.pg-notice-do) { flex-wrap: wrap; }
 .tk-detail .pg-notice li:has(.pg-notice-do) > div:first-of-type { flex: 1 1 80%; }
 .tk-detail .pg-notice-do { padding-inline-start: 28px; }
+/* Somebody who may not edit reads values, not locked boxes. */
+.tk-fields.is-readonly :is(.ant-select-disabled, .ant-picker-disabled, .ant-input-number-disabled), .tk-fields.is-readonly .ant-select-disabled .ant-select-selector { background: transparent; border-color: transparent; color: var(--ant-color-text); cursor: default; }
+.tk-fields.is-readonly :is(.ant-select-disabled, .ant-picker-disabled) * { color: var(--ant-color-text); cursor: default; }
+.tk-fields.is-readonly :is(.ant-select-disabled .ant-select-arrow, .ant-select-disabled .ant-select-suffix, .ant-picker-disabled .ant-picker-suffix) { display: none; }
+/* The month on a phone: each day is one button with its number of tasks. */
+.tk-cal-cell.tk-cal-day { border-block-start: 0; border-inline-start: 0; background: transparent; font: inherit; color: inherit; align-items: center; min-width: 0; cursor: pointer; }
+.tk-cal-cell.tk-cal-day.is-picked { background: var(--ant-color-primary-bg); }
+.tk-cal-count { font-weight: 600; color: var(--ant-color-primary); }

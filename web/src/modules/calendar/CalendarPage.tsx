@@ -1,6 +1,7 @@
 // The calendar. Views: Day, Week, Work week, Custom, Month, Year, Schedule, By staff and By room.
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
+import { useOffline } from '../../lib/offline';
 import { Stopped } from '../../platform/Stopped';
 import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -8,7 +9,7 @@ import type { MenuProps } from 'antd';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useNavigate, useParams, useSearchParams, Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { StartImport } from '../imports/StartImport';
@@ -346,6 +347,7 @@ function Calendar() {
   };
 
   // ----- Offline and errors -----
+  const kept = useOffline();
   const [online, setOnline] = useState(typeof navigator === 'undefined' ? true : navigator.onLine);
   useEffect(() => { const up = () => { setOnline(true); refresh(); }; const down = () => setOnline(false); window.addEventListener('online', up); window.addEventListener('offline', down); return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); }; }, [refresh]);
 
@@ -499,7 +501,7 @@ function Calendar() {
         </Dropdown>
       </header>
 
-      {!online && <Alert type="warning" showIcon icon={<DisconnectOutlined />} className="cal-banner-alert" title="You are offline. Changes can’t be saved until you reconnect." />}
+      {!online && <Alert type="warning" showIcon icon={<DisconnectOutlined />} className="cal-banner-alert" title={kept.visits.length ? 'You are offline. Visits kept on this device can still be written.' : 'You are offline. Changes can’t be saved until you reconnect.'} action={kept.store !== 'off' && <Link to="/offline"><Button size="small">Offline work</Button></Link>} />}
       {events.isError && <Alert type="error" showIcon className="cal-banner-alert" title="Could not update the calendar" description={errorText(events.error)} action={<Button size="small" onClick={() => void events.refetch()}>Retry</Button>} />}
       {searchOpen && (
         <SearchFilterBar value={searchFilters} onChange={setSearchFilters}>

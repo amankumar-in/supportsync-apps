@@ -60,7 +60,7 @@ function NewExportFields({ parts }: { parts: ExportList['parts'] }) {
           <div className="de-dates"><Form.Item name="from" label="Episode open from"><DateInput /></Form.Item><Form.Item name="to" label="Episode open to"><DateInput /></Form.Item></div>
         </>
       )}
-      <Form.Item name="parts" label="Contents" rules={[{ required: true, type: 'array', min: 1, message: 'Contents is required.' }]}><Checkbox.Group className="de-parts" options={parts.map((p) => ({ ...p, disabled: some && p.value === 'audit' }))} /></Form.Item>
+      <Form.Item name="parts" label="Contents" extra="Holds every value, also fields that some roles cannot read." rules={[{ required: true, type: 'array', min: 1, message: 'Contents is required.' }]}><Checkbox.Group className="de-parts" options={parts.map((p) => ({ ...p, disabled: some && p.value === 'audit' }))} /></Form.Item>
       <SentToFields />
       <Form.Item name="recipient_ids" label="Staff who may also download it"><UserInput multiple placeholder="Only the requester and the approver" /></Form.Item>
       <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item>

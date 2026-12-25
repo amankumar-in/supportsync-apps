@@ -6,6 +6,7 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { reachesOutside } from '../platform-console/outside.js';
 import { keepFile } from '../../platform/kept-files.js';
 import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
@@ -567,7 +568,7 @@ export async function issueToken(signer: SignerRow, expires: Date, host: string 
   return token;
 }
 
-interface Notified { signer_id: string; url: string | null; delivered: boolean; refused?: string }
+interface Notified { signer_id: string; url: string | null; delivered: boolean; refused?: string; /** Nothing leaves this agency or server: the link is handed over instead. */ off?: boolean }
 export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestRow, signer: SignerRow, reminder = false): Promise<Notified> {
   if (signer.role === 'copy') return { signer_id: signer.id, url: null, delivered: true };
   if (await paperOnly(ctx.agency, signer)) {
@@ -609,7 +610,11 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
   // The new link replaces the old one only when it went out, or when it is handed over by staff.
   const handOver = !answer.sent && !signer.email && !signer.phone && (signer.kind === 'outside' || signer.kind === 'staff');
   if (answer.sent || handOver) await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0 where id = $1`, [signer.id, hash, expires]);
-  if (answer.sent) return { signer_id: signer.id, url: null, delivered: true };
+  if (answer.sent) {
+    if (await reachesOutside(ctx.agency.id, signer.email ? 'email' : 'text')) return { signer_id: signer.id, url: null, delivered: true };
+    await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, 'Not sent, email is off.']);
+    return { signer_id: signer.id, url, delivered: false, off: true };
+  }
   if (handOver) return { signer_id: signer.id, url, delivered: false };
   const refused = `Not sent. ${answer.reasons[0] ?? ''} ${OTHER_WAYS}`;
   await query(`update sig_signer set not_sent = $2 where id = $1`, [signer.id, refused]);

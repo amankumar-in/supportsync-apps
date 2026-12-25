@@ -36,13 +36,13 @@ export const bookingPageUrl = (slug: string, pageSlug: string) => `${publicBaseU
 
 // ---------- The list ----------
 
-const DEMO_SELECT = `select e.id, e.status, e.start_at, e.end_at, e.staff_id, u.name as host, t.name as type, e.location_type, e.booked_online, e.booking_answers, e.cancel_note, e.cancel_reason,
+const DEMO_SELECT = `select e.id, e.status, e.start_at, e.end_at, e.staff_id, u.name as host, t.name as type, e.location_type, e.telehealth_url, e.booked_online, e.booking_answers, e.cancel_note, e.cancel_reason,
     (select a.body from activity a where a.agency_id = e.agency_id and a.object = 'lead' and a.record_id = l.id and a.type = 'form' and a.body is not null order by a.occurred_at desc limit 1) as wrote,
     l.id as lead_id, l.company, l.first_name, l.last_name, l.email, l.phone, coalesce(e.opportunity_id, l.converted_opportunity_id) as opportunity_id, o.name as opportunity, o.stage
   from o_calendar_event e left join "user" u on u.id = e.staff_id left join o_appointment_type t on t.id = e.appointment_type_id
     left join o_lead l on l.id = e.lead_id left join o_opportunity o on o.id = coalesce(e.opportunity_id, l.converted_opportunity_id)`;
 
-interface DemoRow { wrote: string | null; id: string; status: string; start_at: Date; end_at: Date; staff_id: string | null; host: string | null; type: string | null; location_type: string | null; booked_online: boolean | null; booking_answers: { contact?: Record<string, string | null> | null; labelled?: Array<{ label: string; value: unknown }> } | null; cancel_note: string | null; cancel_reason: string | null; lead_id: string | null; company: string | null; first_name: string | null; last_name: string | null; email: string | null; phone: string | null; opportunity_id: string | null; opportunity: string | null; stage: string | null }
+interface DemoRow { telehealth_url: string | null; wrote: string | null; id: string; status: string; start_at: Date; end_at: Date; staff_id: string | null; host: string | null; type: string | null; location_type: string | null; booked_online: boolean | null; booking_answers: { contact?: Record<string, string | null> | null; labelled?: Array<{ label: string; value: unknown }> } | null; cancel_note: string | null; cancel_reason: string | null; lead_id: string | null; company: string | null; first_name: string | null; last_name: string | null; email: string | null; phone: string | null; opportunity_id: string | null; opportunity: string | null; stage: string | null }
 
 function present(row: DemoRow) {
   const given = row.booking_answers?.contact;
@@ -50,7 +50,7 @@ function present(row: DemoRow) {
     id: row.id, status: row.status, start: row.start_at, end: row.end_at, host_id: row.staff_id, host: row.host, type: row.type, video: row.location_type === 'telehealth', online: row.booked_online === true,
     organization: row.company || given?.organization || null, name: [given?.first_name || row.first_name, given?.last_name || row.last_name].filter(Boolean).join(' ') || null,
     email: given?.email || row.email, phone: given?.phone || row.phone,
-    wrote: row.wrote,
+    wrote: row.wrote, join: row.telehealth_url,
     answers: (row.booking_answers?.labelled ?? []).filter((a) => a.value !== null && String(a.value).length > 0).map((a) => ({ label: a.label, value: [a.value].flat().join(', ') })),
     lead_id: row.lead_id, opportunity_id: row.opportunity_id, opportunity: row.opportunity, stage: row.stage, reason: row.cancel_note || row.cancel_reason,
   };

@@ -11,6 +11,7 @@ import { enterAgency } from '../../../db/scope.js';
 import { now } from '../../../lib/clock.js';
 import { badRequest, notFound } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
+import { validNpi } from '../../../platform/engine.js';
 import type { Operator } from '../access.js';
 import { PLANS, PROGRAMS, planById } from '../registry.js';
 import { loadAgency, patchPlatformInfo, platformInfo, type PlatformInfo } from '../tenant-info.js';
@@ -160,10 +161,21 @@ export async function saveAnswer(agencyId: string, questionId: string, value: un
   // The audit entry never carries the answer itself: answers can name staff.
   await recordChange(who.actor, { action: 'questionnaire.answer', area: 'readiness', agencyId, target: questionId, summary: `Onboarding answer ${questionId} ${before ? 'changed' : 'given'} by ${who.name.trim()}${who.via === 'link' ? ' through the secure link' : ''}.`, agencySummary: `Onboarding answer ${questionId} ${before ? 'changed' : 'recorded'}${who.via === 'operator' ? ' by SupportSync' : ` by ${who.name.trim()}`}.` }, who.via === 'agency');
   await applyAnswers(agencyId, who);
+  if (typeof value === 'string') await fillProfile(agencyId, questionId, value.trim());
   // A program under 42 CFR Part 2 is the agency's own call, with its counsel: its privacy officer gets the task (CONS-062).
   if (questionId === 'Q04' && (value === 'yes' || value === 'unsure')) {
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [agencyId]);
     if (agency) await part2Arrived(await systemCtxFor(agency));
+  }
+}
+
+/** What the questionnaire asks in the profile's own words goes into the profile when that is still empty, so that it is not typed twice. */
+async function fillProfile(agencyId: string, questionId: string, said: string): Promise<void> {
+  // Q01 also asks for other trading names: only an answer that is one name is the legal name.
+  if (questionId === 'Q01' && said && said.length <= 200 && !/doing business|\bd\.?\/?b\.?\/?a\b|[;\n]/i.test(said)) await query(`update agency set legal_name = $2 where id = $1 and coalesce(legal_name, '') = ''`, [agencyId, said]);
+  if (questionId === 'Q03') {
+    const numbers = new Set((said.match(/\b\d{10}\b/g) ?? []).filter(validNpi));
+    if (numbers.size === 1) await query(`update agency set npi = $2 where id = $1 and coalesce(npi, '') = ''`, [agencyId, [...numbers][0]]);
   }
 }
 

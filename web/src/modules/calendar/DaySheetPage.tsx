@@ -113,8 +113,10 @@ function DaySheet() {
     return [...map.entries()].sort(([a], [b]) => (staffById.get(a)?.name ?? '').localeCompare(staffById.get(b)?.name ?? ''));
   }, [shown, staffById]);
 
+  // The same person booked twice at one time: the rows say so.
+  const overlaps = new Set(all.filter((a) => a.staff_id && !isCancelled(a) && all.some((b) => b.instance_id !== a.instance_id && b.staff_id === a.staff_id && !isCancelled(b) && b.start_at < a.end_at && a.start_at < b.end_at)).map((a) => a.instance_id));
   const columns = [
-    { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}</span> },
+    { title: 'Time', key: 'time', width: 150, render: (_: unknown, e: CalEvent) => <span className={late(e) ? 'calf-late' : undefined}><EventTime event={e} tz={tz} format={format} />{late(e) && <Tag color="orange" className="calf-late-tag">Late</Tag>}{overlaps.has(e.instance_id) && <Tag color="orange" className="calf-late-tag">Overlaps</Tag>}</span> },
     { title: 'Member', key: 'who', render: (_: unknown, e: CalEvent) => <button type="button" className="calf-linklike" onClick={() => host.showEvent(e)}><EventWho event={e} link={false} /></button> },
     { title: 'Type', key: 'type', render: (_: unknown, e: CalEvent) => <EventType event={e} /> },
     ...(who !== 'me' && group === 'time' ? [{ title: 'Staff', key: 'staff', render: (_: unknown, e: CalEvent) => (e.staff_id ? <Space size={6}><StaffAvatar person={staffById.get(e.staff_id)} size={20} />{e._labels?.staff_id ?? staffById.get(e.staff_id)?.name}</Space> : null) }] : []),
@@ -173,7 +175,7 @@ function DaySheet() {
       {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
         <Empty description={all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></Empty>
       ) : phone ? (
-        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<StatusTag status={e.status} own={e.agency_status} />} />)}</div>
+        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<>{overlaps.has(e.instance_id) && <Tag color="orange">Overlaps</Tag>}<StatusTag status={e.status} own={e.agency_status} /></>} />)}</div>
       ) : group === 'staff' && who !== 'me' ? (
         <div className="calf-groups">
           {byStaff.map(([staffId, list]) => (
