@@ -155,7 +155,7 @@ export interface FrameProps {
 function OneLine({ going }: { going: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const more = useRest(box);
-  return <div ref={box} className={more.open ? 'fr-above is-open' : 'fr-above'}><Notices /><div className="fr-going">{going}</div><RestButton {...more} /></div>;
+  return <div ref={box} className={more.open ? 'fr-above is-open' : 'fr-above'}><Notices /><div className="fr-going">{going}</div>{more.lead?.isConnected ? createPortal(<RestButton rest={more.rest} open={more.open} toggle={more.toggle} />, more.lead) : null}</div>;
 }
 
 export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
