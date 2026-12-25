@@ -243,6 +243,30 @@ export function freezeDue(ctx: Ctx, note: Row): boolean {
   const told = toDay(note.freeze_warned_at);
   return Boolean(told) && told! <= addDays(todayOf(ctx), -FREEZE_WARNING_DAYS) && !again.some((d) => d > told!);
 }
+export const UNSIGNED_SUPERVISOR_DAYS = 3;
+/** Past the agency's limit for signing, the author hears once; some days later their supervisor does. One notice for each person, whatever the number of notes. */
+export async function remindUnsigned(ctx: Ctx): Promise<number> {
+  const due = async (column: 'unsigned_told_at' | 'unsigned_escalated_at', before: Date) => query<{ id: string; number: string; author_id: string; episode_id: string | null }>(
+    `select id, number, author_id, episode_id from o_note where agency_id = $1 and deleted_at is null and status = 'draft' and frozen_at is null and author_id is not null and sign_due_at < $2
+       and (${column} is null or ${column} < greatest(reopened_at, returned_at))`, [ctx.agency.id, before]);
+  let told = 0;
+  for (const step of [{ column: 'unsigned_told_at' as const, before: now(), above: false }, { column: 'unsigned_escalated_at' as const, before: new Date(now().getTime() - UNSIGNED_SUPERVISOR_DAYS * 86_400_000), above: true }]) {
+    const rows = await due(step.column, step.before);
+    const by = new Map<string, typeof rows>();
+    for (const n of rows) {
+      const gone = await authorGone(ctx.agency.id, n.author_id);
+      // Where the author can no longer sign, the supervisor hears it at once and only once.
+      const who = step.above || gone ? await supervisorOf(ctx, n.author_id, n.episode_id) : n.author_id;
+      if (who && !(step.above && (gone || who === n.author_id))) by.set(who, [...(by.get(who) ?? []), n]);
+    }
+    for (const [who, notes] of by) {
+      await notify(ctx, who, `${count(notes.length, 'note')} ${notes.length === 1 ? 'is' : 'are'} past the time to sign`, notes.map((n) => n.number).join(', ').slice(0, 1500), notes.length === 1 ? `/notes/${notes[0]!.id}` : '/notes');
+      told += notes.length;
+    }
+    if (rows.length) await query(`update o_note set ${step.column} = $3 where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, rows.map((n) => n.id), now()]);
+  }
+  return told;
+}
 export const FREEZE_WARNING_DAYS = 3;
 /** Tells each author, in one notice for all their notes, which drafts will be frozen, at least three days before. Where the author can no longer sign, their supervisor hears it. */
 export async function warnBeforeFreezing(ctx: Ctx): Promise<number> {
