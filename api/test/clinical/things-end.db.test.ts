@@ -21,6 +21,8 @@ describe.skipIf(!url)('what ends', () => {
     await q(`update o_consent set expires_on = current_date - 3, status = 'active' where id = $1`, [over.id]);
     const { upkeepAllAgencies } = await import('../../src/modules/clinical/supervision.js');
     await upkeepAllAgencies();
+    // Once a day of the agency: a restart, another look or an opened list does nothing again.
+    const { dailyUpkeep } = await import('../../src/modules/clinical/supervision.js'); expect((await dailyUpkeep(admin)).ran).toBe(false);
     const state = async (id: string) => (await q<{ status: string }>(`select status from o_consent where id = $1`, [id]))[0]!.status;
     expect(await state(over.id)).toBe('expired'); expect(await state(soon.id)).toBe('expiring');
     const tasks = () => q<{ id: string; assignee_id: string | null; status: string }>(`select id, assignee_id, status from o_task where source_key = $1`, [`consent_expiry:${soon.id}`]);

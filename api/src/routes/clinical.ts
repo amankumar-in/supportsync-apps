@@ -204,7 +204,6 @@ export async function clinicalRoutes(app: FastifyInstance) {
   });
   app.get<{ Querystring: { scope?: string; userId?: string } }>('/api/clinical/notes/unsigned', async (request) => {
     const ctx = await requireMember(request);
-    await supervision.dailyUpkeep(ctx);
     return notes.unsignedWorklist(ctx, { scope: z.enum(['mine', 'team', 'all']).default('mine').parse(request.query.scope), userId: request.query.userId });
   });
   app.post('/api/clinical/notes/copy-forward', async (request, reply) => reply.code(201).send(await notes.copyForwardNote(await requireMember(request), z.object({ memberId: z.uuid(), fromNoteId: z.uuid().optional(), serviceDate: day.optional() }).parse(request.body))));
@@ -311,7 +310,6 @@ export async function clinicalRoutes(app: FastifyInstance) {
   });
   app.get<{ Querystring: { mine?: string; memberId?: string } }>('/api/clinical/referrals-out/worklist', async (request) => {
     const ctx = await requireMember(request);
-    await supervision.dailyUpkeep(ctx);
     return referrals.referralWorklist(ctx, { mine: bool(request.query.mine), memberId: request.query.memberId ? z.uuid().parse(request.query.memberId) : undefined });
   });
   app.get<{ Params: { id: string } }>('/api/clinical/referrals-out/:id/guide', async (request) => referrals.referralGuide(await requireMember(request), id.parse(request.params).id));
