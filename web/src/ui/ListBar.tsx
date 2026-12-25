@@ -1,38 +1,60 @@
-// The row under the title of a list (Attio's and Linear's view switcher): one control names the view and its count, the search
-// is a button until it is wanted. Every list uses these, the record lists and the work queues alike.
-import { Button, Dropdown, Grid, Input } from 'antd';
-import { useState, type ReactNode } from 'react';
+// The head of a list (Attio's, Stripe's and Linear's list pages): the view is the title, then search and Filter as plain words and
+// icons, and nothing with a border. On a phone the top bar names the view and adds, and one quiet row stands under the tabs. The
+// record lists (platform/ObjectListPage.tsx) and the work queues look the same because both use these parts.
+import { Button, Dropdown, Input } from 'antd';
+import { useContext, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { w } from '../lib/own-words';
 import { formatNumber } from '../lib/format';
+import { ActsSlot, NameSlot } from './Frame';
 import { Icon } from './Icon';
+import { Head } from './Page';
 
 export interface ViewChoice { key: string; name: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean }
 
-export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: Array<ViewChoice | false | null | undefined>; value: string; onChange: (key: string) => void; label?: string }) {
+export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: Array<ViewChoice | false | null | undefined>; value: string; onChange?: (key: string) => void; label?: string }) {
+  const bar = useContext(NameSlot);
   const all = views.filter((v): v is ViewChoice => Boolean(v)); const now = all.find((v) => v.key === value) ?? all[0];
   if (!now) return null;
-  const counted = (v: ViewChoice, shown: boolean) => (v.count !== undefined && shown ? <small className={v.late && v.count ? 'is-late' : undefined}>{formatNumber(v.count)}</small> : null);
-  return (
-    <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [now.key], onClick: ({ key }) => onChange(key), items: all.map((v) => ({ key: v.key, label: <span className="ls-view-line"><span>{w(v.name)}</span>{counted(v, true)}</span> })) }}>
-      <Button className="ls-view" aria-label={`${label}: ${w(now.name)}`}><b>{w(now.name)}</b>{counted(now, true)}<Icon name="down" size={12} /></Button>
+  const counted = (v: ViewChoice) => (v.count !== undefined ? <small className={v.late && v.count ? 'is-late' : undefined}>{formatNumber(v.count)}</small> : null);
+  // A list with one view has nothing to switch: its name is the title.
+  const shown = all.length < 2 ? <span className="ls-view is-one"><b>{w(now.name)}</b>{counted(now)}</span> : (
+    <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [now.key], onClick: ({ key }) => onChange?.(key), items: all.map((v) => ({ key: v.key, label: <span className="ls-view-line"><span>{w(v.name)}</span>{counted(v)}</span> })) }}>
+      <button type="button" className="ls-view" aria-label={`${label}: ${w(now.name)}`}><b>{w(now.name)}</b>{counted(now)}<Icon name="down" size={12} /></button>
     </Dropdown>
   );
+  return bar ? createPortal(shown, bar) : shown;
 }
 
-/** A magnifier that becomes a field when pressed, and stays one while it holds words. */
+/** A magnifier that becomes a field when pressed, and stays one while it holds words. On a phone it is a quiet field from the start. */
 export function ListSearch({ what, value, onChange, open: always }: { what: string; value: string; onChange: (text: string) => void; /** The field stands open from the start. */ open?: boolean }) {
-  const [finding, setFinding] = useState(false); const words = `Search ${w(what)}`;
-  if (!always && !finding && !value) return <Button icon={<Icon name="search" />} aria-label={words} title={words} onClick={() => setFinding(true)} />;
-  return <Input className="ss-list-search" autoFocus={finding} onBlur={() => { if (!value) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={words} aria-label={words} value={value} onChange={(e) => onChange(e.target.value)} />;
+  const [finding, setFinding] = useState(false); const words = `Search ${w(what)}`; const phone = Boolean(useContext(NameSlot));
+  if (!always && !phone && !finding && !value) return <Button type="text" className="ls-find" icon={<Icon name="search" />} aria-label={words} title={words} onClick={() => setFinding(true)} />;
+  return <Input variant={phone ? 'borderless' : undefined} className={phone ? 'ss-list-search ls-quiet' : 'ss-list-search'} autoFocus={finding && !phone} onBlur={() => { if (!value) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={words} aria-label={words} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
-/** The row under the title. On a phone the table puts its sort button at the end of it (platform/DataTable.tsx). */
-export const ListBar = ({ children }: { children: ReactNode }) => <div className="ss-list-toolbar">{children}<span className="ls-sort-slot" /></div>;
+/** The one solid button of a list. On a phone it is a plain plus in the top bar, and keeps its words for a screen reader. */
+export function NewButton({ words, onClick, loading, disabled }: { words: string; onClick: () => void; loading?: boolean; disabled?: boolean }) {
+  const bar = useContext(NameSlot);
+  if (bar) return createPortal(<Button type="text" loading={loading} disabled={disabled} icon={<Icon name="plus" />} className="ls-plus" aria-label={w(words)} title={w(words)} onClick={onClick} />, bar);
+  return <Button type="primary" loading={loading} disabled={disabled} onClick={onClick}>{w(words)}</Button>;
+}
 
-/** The one solid button of a list. On a phone it is a plus, and keeps its words for a screen reader. */
-export function NewButton({ words, onClick, loading }: { words: string; onClick: () => void; loading?: boolean }) {
-  const narrow = !Grid.useBreakpoint().sm;
-  return <Button type="primary" loading={loading} icon={narrow ? <Icon name="plus" /> : undefined} className={narrow ? 'ls-plus' : undefined} aria-label={w(words)} onClick={onClick}>{!narrow && w(words)}</Button>;
+/** Title, view and tools of a work queue. The page takes `className="ss-list ls-led"`: the view stands where the title was. */
+export function ListHead({ title, view, actions, about, status, back, children }: {
+  /** Read out and named on the browser tab; the view is what is seen. */ title: string; view: ReactNode;
+  /** The dots and the one button (NewButton), as for any page head. */ actions?: ReactNode;
+  /** One line under the row. */ about?: ReactNode; status?: ReactNode; back?: { to: string; label: string };
+  /** Search and Filter. */ children?: ReactNode;
+}) {
+  const inBar = Boolean(useContext(ActsSlot).el);
+  return (
+    <>
+      <Head title={title} back={back} actions={inBar ? actions : undefined} />
+      <div className="ss-list-toolbar">{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && actions}</div>
+      {about && <p className="ls-about">{about}</p>}
+    </>
+  );
 }
 
 /** The first column of a row: the name of the thing in bold, its number beside it in gray. */

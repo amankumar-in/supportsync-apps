@@ -2,6 +2,8 @@
 // (Check-in, Intake, Exam, Sign-off, Checkout), and Stripe's detail page (what it is, where it stands, one action). The page says the step that comes now and
 // carries its one button; what the app already knows (the member, the type, the time, the coverage, what would hold the charge) is shown, never asked.
 // The steps are the appointment's own status, its note and its charge: nothing is kept here.
+import { dueWords } from '../../lib/format';
+import { useDrafts, VisitPrepared } from '../ai/Drafts';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -38,6 +40,7 @@ export function VisitPage() {
   const plans = useRecords('care_plan', { filters: [{ field: 'member_id', op: 'eq', value: memberId ?? '' }, { field: 'status', op: 'eq', value: 'active' }], pageSize: 1 }, Boolean(memberId) && can('care_plan.view')); const plan = plans.data?.records[0];
   const goals = useRecords('care_plan_goal', { filters: [{ field: 'care_plan_id', op: 'eq', value: plan?.id ?? '' }, { field: 'status', op: 'in', value: ['not_started', 'in_progress', 'on_hold', 'partly_met', 'not_met'] }], sort: [{ field: 'position', dir: 'asc' }], pageSize: 8 }, Boolean(plan)).data?.records ?? [];
   const before = useRecords('note', { filters: [{ field: 'member_id', op: 'eq', value: memberId ?? '' }, { field: 'status', op: 'in', value: ['signed', 'cosigned', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 1 }, Boolean(memberId) && can('note.view')).data?.records[0];
+  const prepared = Boolean(useDrafts({ type: 'calendar_event', id: id ?? '' }).data?.drafts.some((x) => x.kind === 'visit'));
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (q.error || !event) return <Stopped error={q.error} onRetry={() => void q.refetch()} to={{ path: '/calendar', label: 'Calendar' }} />;
   // An entry of a restricted case that is not opened, or one that is no appointment, is shown by the calendar, which asks for the reason and has every tool.
@@ -91,9 +94,10 @@ export function VisitPage() {
   // One list of what this visit is for: the step the case waits for, what the last note left to staff, papers to sign or fill in, the open tasks, and what holds the case.
   type Agreed = { id: string; text: string; kind?: string; done?: boolean; due_date?: string | null };
   const agreed = ((before?.next_steps as Agreed[] | null | undefined) ?? []).filter((x) => x.text && !x.done); const theirs = agreed.filter((x) => x.kind === 'member');
+  // Where the AI prepared the visit, its summary holds what was agreed and what to ask, with the note as its source: the page then says neither a second time.
   const todo: Array<{ key: string; what: string; from: string; to?: string; due?: string | null }> = [
-    ...(d?.lead ? [{ key: 'lead', what: d.lead.title, from: d.lead.detail ? d.lead.detail.replace(/\d{4}-\d{2}-\d{2}/g, (x) => formatDate(x).replace(/, \d{4}$/, '')).replace(/\.$/, '') : 'Next step of the case', to: d.lead.link && !d.lead.link.startsWith('#') ? d.lead.link : undefined, due: null }] : []),
-    ...agreed.filter((x) => x.kind !== 'member').map((x) => ({ key: `a-${x.id}`, what: x.text, from: `From the note of ${formatDate(before!.service_date).replace(/, \d{4}$/, '')}`, to: `/notes/${String(before!.id)}`, due: x.due_date ?? null })),
+    ...(d?.lead ? [{ key: 'lead', what: d.lead.title, from: d.lead.detail ? d.lead.detail.replace(/^Due (\d{4}-\d{2}-\d{2})/, (all, at: string) => (at < d.today ? dueWords(at, d.today).words : all)).replace(/\d{4}-\d{2}-\d{2}/g, (x) => formatDate(x).replace(/, \d{4}$/, '')).replace(/\.$/, '') : 'Next step of the case', to: d.lead.link && !d.lead.link.startsWith('#') ? d.lead.link : undefined, due: null }] : []),
+    ...(prepared ? [] : agreed.filter((x) => x.kind !== 'member')).map((x) => ({ key: `a-${x.id}`, what: x.text, from: `From the note of ${formatDate(before!.service_date).replace(/, \d{4}$/, '')}`, to: `/notes/${String(before!.id)}`, due: x.due_date ?? null })),
     ...needs.map((n) => ({ key: `n-${n.key}`, what: n.label, from: 'To sign or fill in', to: n.to ?? undefined })),
     ...tasks.map((t) => ({ key: t.id, what: t.subject, from: 'Task', to: `/tasks?task=${t.id}`, due: t.due_date })),
     ...(d?.holds ?? []).filter((h) => !['Care team', 'Coverage'].includes(h.kind)).map((h) => ({ key: `h-${h.reason}`, what: h.reason.replace(/\.$/, ''), from: h.kind, to: h.link ?? undefined })),
@@ -162,12 +166,13 @@ export function VisitPage() {
         )}
         {memberId && !over && (now === 'prepare' || now === 'visit') && (
           <>
+            <VisitPrepared visitId={id} />
             <Panel title="At this visit" count={todo.length || undefined} flush>
               {todo.length === 0 ? <p className="vs-none">Nothing is open for this visit</p> : (
                 <ul className="vs-rows">{todo.map((t) => <li key={t.key}><span className="vs-what">{t.to ? <Link to={t.to}>{t.what}</Link> : <span>{t.what}</span>}<small>{t.from}</small></span>{t.due && <span className={t.due < today ? 'vs-date is-late' : 'vs-date'}>{t.due === today ? 'Today' : formatDate(t.due).replace(/, \d{4}$/, '')}</span>}</li>)}</ul>
               )}
             </Panel>
-            {before && (
+            {before && !prepared && (
               <Panel title="Agreed last time" extra={<Link to={`/notes/${String(before.id)}`}>Open note</Link>}>
                 <p className="vs-from">{[formatDate(before.service_date), before._labels?.type, before.author_id ? personName(String(before.author_id)) : null].filter(Boolean).join(' · ')}</p>
                 {Boolean(before.plan) && <p className="vs-said">{String(before.plan)}</p>}

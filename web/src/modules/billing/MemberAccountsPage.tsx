@@ -5,8 +5,8 @@ import { useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { ListBar, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
-import { Facts, Head, MoreActions, Nothing, Notice, Page } from '../../ui/Page';
+import { ListHead, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Facts, MoreActions, Nothing, Notice, Page } from '../../ui/Page';
 import { useBilling } from './data';
 import { BUCKETS, BUCKET_LABEL, type AccountRow, type Accounts } from './memberData';
 import { PaymentLogTab } from './MemberCards';
@@ -25,10 +25,9 @@ export function MemberAccountsPage() {
   const old = params.get('member'); if (old) return <Navigate replace to={paths.memberAccount(old)} />;
   const tab: Tab = TABS.find((t) => t === params.get('tab')) ?? 'accounts';
   return (
-    <Page className="ss-list">
-      <Head title="Member accounts" actions={d?.on && <><MoreActions items={[...(d.can_take ? [{ key: 's', label: 'Make statements', onClick: () => setMaking(true) }] : []), ...(tab === 'accounts' && d.accounts.length ? files('/api/billing/lists/member-accounts/file', () => ({})) : [])]} />{d.can_take && <NewButton words="Take payment" onClick={() => setPaying(true)} />}</>} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Member accounts" view={d?.on ? <ViewSwitch value={tab} onChange={(t) => setParams(t === 'accounts' ? {} : { tab: t })} views={[{ key: 'accounts', name: 'Balances', count: d?.accounts.length }, { key: 'statements', name: 'Statements' }, { key: 'receipts', name: 'Receipts' }, { key: 'cards', name: 'Card payments' }, { key: 'refunds', name: 'Refunds', count: refunds.data?.refunds.length || undefined }, { key: 'till', name: 'Till' }]} /> : <ViewSwitch value="accounts" views={[{ key: 'accounts', name: 'Member accounts' }]} />} actions={d?.on && <><MoreActions items={[...(d.can_take ? [{ key: 's', label: 'Make statements', onClick: () => setMaking(true) }] : []), ...(tab === 'accounts' && d.accounts.length ? files('/api/billing/lists/member-accounts/file', () => ({})) : [])]} />{d.can_take && <NewButton words="Take payment" onClick={() => setPaying(true)} />}</>} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load member accounts" /> : d && !d.on ? <Notice of={[{ tone: 'info', title: 'Member billing is off', why: d.can_set_up ? undefined : 'An administrator turns it on in Billing setup.', action: d.can_set_up && <Link className="ant-btn ant-btn-default ant-btn-sm" to={paths.setupAt('member')}>Set up member billing</Link> }]} /> : <>
-        <ListBar><ViewSwitch value={tab} onChange={(t) => setParams(t === 'accounts' ? {} : { tab: t })} views={[{ key: 'accounts', name: 'Balances', count: d?.accounts.length }, { key: 'statements', name: 'Statements' }, { key: 'receipts', name: 'Receipts' }, { key: 'cards', name: 'Card payments' }, { key: 'refunds', name: 'Refunds', count: refunds.data?.refunds.length || undefined }, { key: 'till', name: 'Till' }]} /></ListBar>
         <div key={tab}>{tab === 'accounts' ? <Balances data={d} filters={filters} /> : tab === 'statements' ? <StatementsTab filters={filters} /> : tab === 'receipts' ? <ReceiptsTab filters={filters} canTake={Boolean(d?.can_take)} /> : tab === 'cards' ? <PaymentLogTab filters={filters} /> : tab === 'refunds' ? <RefundsTab filters={filters} /> : <TillTab filters={filters} canTake={Boolean(d?.can_take)} />}</div>
       </>}
       {paying && <PaymentModal open onClose={() => setPaying(false)} />}{making && <CreateStatements onClose={() => setMaking(false)} />}

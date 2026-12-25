@@ -12,9 +12,9 @@ import type { RecordRow, SavedView, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { searchBox } from '../../ui/Choose';
-import { Cut, ListBar, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Page } from '../../ui/Page';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { AGE_BANDS, DEADLINES, inTab, isOpen, KEYS, logAction, patchItem, TAB_FILTERS, TABS, toFilters, type FilterKey, type FollowUpFilters, type FollowUpTab } from './followUpData';
 import { NoteDialog } from './FollowUpWork';
@@ -75,7 +75,7 @@ function Worklist() {
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id', 'No member')} number={r.number} /> },
     { title: tab === 'closed' ? 'Payer’s reason' : 'What to do', key: 'reason', className: 'ls-wide', render: (_, r) => { const said = [r.payer_reason_codes, r.payer_reason_text].filter(Boolean).join(' '); const why = <Cut title={said || undefined}>{tab === 'closed' ? r.payer_reason_text ?? r.payer_reason_codes ?? 'None given' : followUpTodo(r)}</Cut>; const due = r.status === 'appealed' ? r.follow_up_on : r.deadline; return phone && tab !== 'closed' && due && deadlineInfo(due, 14).tone !== 'ok' && deadlineInfo(due, 14).tone !== 'none' ? <span className="ls-next">{why}<small><DeadlineTag date={due} warnDays={14} /></small></span> : why; } },
     ...(tab === 'closed' ? [{ title: 'Outcome', key: 'outcome', render: (_: unknown, r: WorkItem) => String(r.outcome ?? '').replace(' · ', ', ') }, { title: 'Closed', key: 'resolved_at', ...sorted('resolved_at'), render: (_: unknown, r: WorkItem) => formatDate(r.resolved_at) }]
-      : [{ title: tab === 'appealed' ? 'Next follow-up' : 'Deadline', key: tab === 'appealed' ? 'follow_up_on' : 'deadline', ...sorted(tab === 'appealed' ? 'follow_up_on' : 'deadline'), render: (_: unknown, r: WorkItem) => <DeadlineTag date={tab === 'appealed' || r.status === 'appealed' ? r.follow_up_on : r.deadline} warnDays={14} /> }, { title: 'Age', key: 'received_on', ...sorted('received_on'), render: (_: unknown, r: WorkItem) => <AgeTag since={r.received_on} /> }, ...(tab === 'appealed' || (phone && tab !== 'closed') ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, r: WorkItem) => <PickTag list="work_item_status" value={r.status} /> }])]),
+      : [{ title: tab === 'appealed' ? 'Next follow-up' : 'Deadline', key: tab === 'appealed' ? 'follow_up_on' : 'deadline', ...sorted(tab === 'appealed' ? 'follow_up_on' : 'deadline'), render: (_: unknown, r: WorkItem) => <DeadlineTag date={tab === 'appealed' || r.status === 'appealed' ? r.follow_up_on : r.deadline} warnDays={14} /> }, { title: 'Age', key: 'received_on', ...sorted('received_on'), render: (_: unknown, r: WorkItem) => <AgeTag since={r.received_on} /> }, ...(tab === 'appealed' || phone ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, r: WorkItem) => <PickTag list="work_item_status" value={r.status} /> }])]),
     { title: 'Amount', key: 'amount', align: 'right', ...sorted('amount'), render: (_, r) => <Money value={r.amount} strong /> },
     ...(tab === 'open' || tab === 'closed' || tab === 'appealed' ? [{ title: 'Type', key: 'type', render: (_: unknown, r: WorkItem) => pick('work_item_type', r.type) }] : []),
     { title: 'Assigned to', key: 'owner', render: (_, r) => label(r, 'assignee_id', 'Unassigned') }, { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') }, { title: 'Claim', key: 'claim', render: (_, r) => label(r, 'claim_id', '') },
@@ -88,15 +88,13 @@ function Worklist() {
   ].filter((x, i, all) => !('type' in x) || i < all.length - 1) as NonNullable<MenuProps['items']>;
   const sum = chosen.reduce((s, r) => s + Number(r.amount ?? 0), 0);
   return (
-    <Page className="ss-list">
-      <Head title="Denials and follow-up" about={viewing?.name} actions={<MoreActions items={menu} />} />
-      <ListBar>
-        <ViewSwitch value={tab} onChange={(t) => update({ tab: t, sort: null, view_id: null })} views={[view('open', 'All open'), view('rejection', 'Rejections', true), view('denial', 'Denials', true), view('underpayment', 'Underpayments'), view('no_response', 'No answer'), view('appealed', 'Appealed'), view('closed', 'Closed')]} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Denials and follow-up" about={viewing?.name} view={<ViewSwitch value={tab} onChange={(t) => update({ tab: t, sort: null, view_id: null })} views={[view('open', 'All open'), view('rejection', 'Rejections', true), view('denial', 'Denials', true), view('underpayment', 'Underpayments'), view('no_response', 'No answer'), view('appealed', 'Appealed'), view('closed', 'Closed')]} />} actions={<MoreActions items={menu} />}>
         <ListSearch what={grouped ? 'claims' : 'follow-up'} value={text} onChange={setText} />
-        {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{rest.length > 0 && <MoreFilters active={restOn}>{rest}</MoreFilters>}{main}</>}
+        <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters>
         {p.claim && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => update({ claim: null })}>Claim {rows[0] ? label(rows[0], 'claim_id', '') : ''}</Button>}
         {filtered && <Button type="text" onClick={() => { setText(''); update(cleared); }}>Clear</Button>}
-      </ListBar>
+      </ListHead>
       {chosen.length > 0 && (
         <div className="ss-bulk-bar" role="region" aria-label="Actions for selected items">
           <b>{chosen.length} selected, {formatMoney(sum)}</b>

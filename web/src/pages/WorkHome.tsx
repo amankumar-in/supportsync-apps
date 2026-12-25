@@ -8,7 +8,6 @@ import { agencyToday, formatClock, zoned } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { usePrivacy } from '../lib/privacy';
 import { count } from '../modules/eligibility/shared';
-import { DraftsCard } from '../modules/ai/Drafts';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
@@ -93,7 +92,6 @@ export function WorkHome() {
                 : <Nothing title="No visits today" action={<Link to="/calendar"><Button>Open calendar</Button></Link>} />}
           </Panel>
         )}
-        <DraftsCard />
         {first ? <FirstDays /> : <MyWork />}
       </Columns>
     </Page>

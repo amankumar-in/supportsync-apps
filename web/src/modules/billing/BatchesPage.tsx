@@ -13,9 +13,9 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DatePicker } from '../../platform/pickers';
-import { Head, MoreActions, Notice, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Notice, Nothing, Page, Status } from '../../ui/Page';
 import { AckImportDrawer } from './AckImport';
 import { useBillingRefresh, useSettings } from './data';
 import { useMakeBatches } from './makeBatches';
@@ -89,23 +89,21 @@ function BatchList() {
   };
   const importItem = { key: 'import', label: 'Import acknowledgment', onClick: () => setImporting(true) };
   return (
-    <Page className="ss-list">
-      <Head title="Batches" actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <NewButton words="Create batches" loading={busy} onClick={() => void batchAll()} />}</>} />
-      <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
-        unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: <Button size="small" onClick={() => setListing(true)}>Review dates</Button> }]} />
-      <Modal open={listing} width={720} title="Dates of service without an eligibility check" onCancel={() => setListing(false)} okText="Check eligibility" confirmLoading={checking} onOk={() => void checkAll()} footer={can('eligibility.run') ? undefined : null}>
-        <DataTable<Uncovered> rowKey="id" size="middle" dataSource={waits.data?.dates ?? []} opens={{ to: (r) => `/billing/charges?charge=${r.id}` }} cards={['Date of service', 'Payer']} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
-          columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
-      </Modal>
-      <ListBar>
-        <ViewSwitch value={tab} onChange={(k) => narrow({ tab: k })} views={[{ key: 'ready', name: 'Ready to send', count: ready }, { key: 'waiting', name: 'Submitted', count: waiting }, { key: 'answered', name: 'Payer responded' }, { key: 'problems', name: 'Problems', count: problems, late: true }, { key: 'all', name: 'All batches' }]} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Batches" view={<ViewSwitch value={tab} onChange={(k) => narrow({ tab: k })} views={[{ key: 'ready', name: 'Ready to send', count: ready }, { key: 'waiting', name: 'Submitted', count: waiting }, { key: 'answered', name: 'Payer responded' }, { key: 'problems', name: 'Problems', count: problems, late: true }, { key: 'all', name: 'All batches' }]} />} actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <NewButton words="Create batches" loading={busy} onClick={() => void batchAll()} />}</>}>
         <ListSearch what="batch or file name" value={text} onChange={setText} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
           <PayerFilter value={payer} onChange={(v) => narrow({ payer: v })} />
           <DatePicker.RangePicker aria-label="Created between" format={DATE_FORMATS} placeholder={['Created from', 'to']} value={from && to ? [dayjs(from), dayjs(to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
         </FilterFold>
         {filtered && <Button type="text" onClick={() => { setText(''); narrow({ payer: null, from: null, to: null }); }}>Clear</Button>}
-      </ListBar>
+      </ListHead>
+      <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
+        unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: <Button size="small" onClick={() => setListing(true)}>Review dates</Button> }]} />
+      <Modal open={listing} width={720} title="Dates of service without an eligibility check" onCancel={() => setListing(false)} okText="Check eligibility" confirmLoading={checking} onOk={() => void checkAll()} footer={can('eligibility.run') ? undefined : null}>
+        <DataTable<Uncovered> rowKey="id" size="middle" dataSource={waits.data?.dates ?? []} opens={{ to: (r) => `/billing/charges?charge=${r.id}` }} cards={['Date of service', 'Payer']} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
+          columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
+      </Modal>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : (
         <DataTable<Batch> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}
           cards={['What to do', 'Claims']}

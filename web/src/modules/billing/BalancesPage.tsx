@@ -6,12 +6,12 @@ import { Link, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, Named, ViewSwitch } from '../../ui/ListBar';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Cut, ListHead, Named, ViewSwitch } from '../../ui/ListBar';
+import { MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { Service } from './Service';
-import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, usePhone, type ReasonRequest, useExportMenu } from './shared';
+import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, type ReasonRequest, useExportMenu } from './shared';
 import type { LedgerEntry } from './types';
 import { WriteOffMany } from './WriteOff';
 import { askedPayer, PayerFilter } from './payerFilter';
@@ -26,14 +26,14 @@ export function BalancesPage() {
   if (!lists && !canAsk && !canDecide) return <Page><NoAccess what="see open balances" /></Page>;
   const waiting = pending.data?.requests.length ?? 0;
   const views = <ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[lists && { key: 'open', name: 'Not paid' }, (canAsk || canDecide) && { key: 'approve', name: 'To approve', count: waiting }]} />;
-  return <Page className="ss-list">{tab === 'open' ? <Open canAsk={canAsk} views={views} /> : <><Head title="Open balances" /><ListBar>{views}</ListBar><ToApprove query={pending} /></>}</Page>;
+  return <Page className="ss-list ls-led">{tab === 'open' ? <Open canAsk={canAsk} views={views} /> : <><ListHead title="Open balances" view={views} /><ToApprove query={pending} /></>}</Page>;
 }
 
 /** What somebody does about a balance now. */
 const todo = (r: Balance) => (r.self_pay ? 'Bill the member' : r.line_status === 'denied' ? 'Work the denial' : r.line_status === 'paid' ? 'Ask the payer for the rest' : r.claim_status === 'adjudicated' ? 'Follow up with the payer' : 'Waiting for the payer');
 
 function Open({ canAsk, views }: { canAsk: boolean; views: ReactNode }) {
-  const { message } = App.useApp(); const refresh = useBillingRefresh(); const phone = usePhone(); const [payer, setPayer] = useState<string>(); const [upTo, setUpTo] = useState<number | null>(null); const [age, setAge] = useState<number>(); const [owed, setOwed] = useState<string>(); const [chosen, setChosen] = useState<string[]>([]); const [asking, setAsking] = useState(false);
+  const { message } = App.useApp(); const refresh = useBillingRefresh(); const [payer, setPayer] = useState<string>(); const [upTo, setUpTo] = useState<number | null>(null); const [age, setAge] = useState<number>(); const [owed, setOwed] = useState<string>(); const [chosen, setChosen] = useState<string[]>([]); const [asking, setAsking] = useState(false);
   const { can } = useMeta(); const amounts = can('rate.view'); const files = useExportMenu(); const asked = { ...askedPayer(payer), ...(upTo ? { max_balance: upTo } : {}), ...(age ? { min_age_days: age } : {}), ...(owed ? { self_pay: owed === 'member' } : {}) };
   const list = useQuery({ queryKey: ['billing', 'open-balances', payer, upTo, age, owed], queryFn: () => act<{ balances: Balance[]; total: number | null }>('list_open_balances', asked) });
   const rows = list.data?.balances ?? []; const picked = rows.filter((r) => chosen.includes(r.id)); const sum = picked.reduce((s, r) => s + r.balance, 0); const on = [payer, upTo, age, owed].filter(Boolean).length; const narrow = <T,>(set: (v: T) => void) => (v: T) => { set(v); setChosen([]); };
@@ -44,11 +44,9 @@ function Open({ canAsk, views }: { canAsk: boolean; views: ReactNode }) {
   const clear = on > 0 && <Button type="text" onClick={() => { setPayer(undefined); setUpTo(null); setAge(undefined); setOwed(undefined); setChosen([]); }}>Clear</Button>;
   return (
     <>
-      <Head title="Open balances" actions={rows.length > 0 && <MoreActions label="More actions for these balances" items={files('/api/billing/lists/open-balances/file', () => asked)} />} />
-      <ListBar>
-        {views}
-        {phone ? <MoreFilters active={on}>{filters}</MoreFilters> : <><MoreFilters active={[upTo, age].filter(Boolean).length}>{filters.slice(2)}</MoreFilters>{filters.slice(0, 2)}</>}{clear}
-      </ListBar>
+      <ListHead title="Open balances" view={views} actions={rows.length > 0 && <MoreActions label="More actions for these balances" items={files('/api/billing/lists/open-balances/file', () => asked)} />}>
+        <MoreFilters active={on}>{filters}</MoreFilters>{clear}
+      </ListHead>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected balances"><b>{picked.length} selected, {money(sum)}</b><Button size="small" onClick={() => setAsking(true)}>Request write-off</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button></div>}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load open balances" /> : (
         <DataTable<Balance> opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : `${paths.charges}?tab=all&charge=${r.id}`) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Owed by']} locale={{ emptyText: <Nothing title={on ? 'Nothing found' : 'No open balances'} /> }}

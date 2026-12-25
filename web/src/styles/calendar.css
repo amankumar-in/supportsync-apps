@@ -517,7 +517,6 @@
 .calf-late { display: inline-flex; gap: 6px; align-items: center; color: var(--ant-color-warning-text); }
 .calf-late-tag.ant-tag { margin: 0; }
 .calf-row-quiet td { opacity: 0.55; }
-.calf-row-late td:first-child { box-shadow: inset 3px 0 0 var(--ant-color-warning); }
 .calf-groups { display: grid; gap: 12px; }
 .calf-cards { display: grid; gap: 8px; }
 .calf-card { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); padding: 10px 12px; display: grid; gap: 6px; background: var(--ant-color-bg-container); }

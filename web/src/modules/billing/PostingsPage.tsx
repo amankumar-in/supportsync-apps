@@ -9,14 +9,14 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyToday, formatDate, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, ListSearch, Named } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { LookupInput, UserInput } from '../../platform/FieldInput';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Facts, Head, MoreActions, Nothing, Notice, Page, Section } from '../../ui/Page';
 import { act } from '../cards/data';
-import { count, LoadError, money, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel } from './shared';
+import { count, LoadError, money, Money, MoreFilters, NoAccess, paths, PickTag, usePickLabel, usePhone } from './shared';
 import { askedPayer, PayerFilter } from './payerFilter';
 
 interface Found { id: string; number: string; status: string; member_id: string; member: string; payer: string | null; service_from: string; service_to: string | null; sent_on: string | null; charged: number; paid: number; adjusted: number; written_off: number; member_owes: number; balance: number; entries: number }
@@ -48,12 +48,11 @@ export function PostingsPage() {
   const rest = [<PayerFilter key="p" value={p.payer} onChange={(v) => update({ payer: v ?? null })} />, <LookupInput key={`m${p.member}`} object="member" placeholder="Member" value={p.member ?? undefined} onChange={(v) => update({ member: (v as string | null) ?? null })} />, <UserInput key="s" placeholder="Staff" value={p.staff ?? undefined} onChange={(v) => update({ staff: (v as string | null) ?? null })} />, ...(can('site.view') ? [<LookupInput key={`t${p.site}`} object="site" placeholder="Site" value={p.site ?? undefined} onChange={(v) => update({ site: (v as string | null) ?? null })} />] : []), range('serviceFrom', 'serviceTo', 'Date of service', 'Service'), range('sentFrom', 'sentTo', 'Date sent', 'Sent'), one('all', 'Claims with posted payments', [{ value: 'yes', label: 'Also claims with nothing posted' }]), one('owes', 'Who owes', OWES), one('reason', 'Write-off reason', options('write_off_reason')), one('tag', 'Tag', options('claim_tag')), amount('least', 'Balance at least'), amount('most', 'Balance at most')];
   const restOn = [p.payer, p.member, p.staff, p.site, p.serviceFrom, p.sentFrom, p.owes, p.reason, p.tag, p.least, p.most, p.all].filter((x) => x !== null).length; const mainOn = [p.postedFrom, p.type].filter(Boolean).length;
   return (
-    <Page className="ss-list">
-      <Head title="Posted payments" actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />} />
-      <ListBar>
+    <Page className="ss-list ls-led">
+      <ListHead title="Posted payments" view={<ViewSwitch value="all" views={[{ key: 'all', name: 'Posted payments' }]} />} actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />}>
         <ListSearch what="claim or check number" value={text} onChange={setText} />
-        {phone ? <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters> : <><MoreFilters active={restOn}>{rest}</MoreFilters>{main}</>}{asked && <Button type="text" onClick={() => { setText(''); setParams({}, { replace: true }); setPage(1); }}>Clear</Button>}
-      </ListBar>
+        <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters>{asked && <Button type="text" onClick={() => { setText(''); setParams({}, { replace: true }); setPage(1); }}>Clear</Button>}
+      </ListHead>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posted payments" /> : <>
         {t && found > 0 && <div className="bl-totals"><Facts items={totalFacts(t)} /></div>}
         <DataTable<Found> opens={{ run: setOpen }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Payer', 'Service']} locale={{ emptyText: <Nothing title={asked ? 'Nothing found' : 'Nothing posted yet'} /> }} pagination={{ current: page, pageSize: PAGE, total: found, onChange: setPage, hideOnSinglePage: true, showTotal: (n) => count(n, 'claim') }} columns={[

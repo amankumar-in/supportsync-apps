@@ -9,15 +9,15 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, ListSearch, Named } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Page } from '../../ui/Page';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { act } from '../cards/data';
 import { AckImportDrawer } from './AckImport';
 import { FILE_KIND, fileName, PayerFileDrawer, type PayerFileRow } from './PayerFile';
-import { count, MoreFilters, usePhone, LoadError, NoAccess, paths } from './shared';
+import { count, MoreFilters, LoadError, NoAccess, paths } from './shared';
 import { askedPayer, PayerFilter } from './payerFilter';
 
 const SIZE = 50; const KEYS = ['kind', 'direction', 'payer', 'from', 'to', 'attention'] as const;
@@ -27,7 +27,7 @@ const ABOUT: Record<string, string> = { batch: 'Go to the batch', claim: 'Go to 
 
 export function PayerFilesPage() { return useMeta().can('claim.view') ? <Files /> : <Page><NoAccess what="see payer files" /></Page>; }
 function Files() {
-  const { can } = useMeta(); const phone = usePhone(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as Record<(typeof KEYS)[number], string | null>;
+  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as Record<(typeof KEYS)[number], string | null>;
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [open, setOpen] = useState<PayerFileRow | null>(null); const [importing, setImporting] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const narrow = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); };
@@ -40,13 +40,12 @@ function Files() {
   const rest = [<PayerFilter key="payer" value={p.payer} onChange={(v) => narrow({ payer: v })} />,
     <DatePicker.RangePicker key="dates" aria-label="Dates" format={DATE_FORMATS} placeholder={['From', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />];
   return (
-    <Page className="ss-list">
-      <Head title="Payer files" actions={can('billing.post') && <Button onClick={() => setImporting(true)}>Import acknowledgment</Button>} />
-      <ListBar>
+    <Page className="ss-list ls-led">
+      <ListHead title="Payer files" view={<ViewSwitch value="all" views={[{ key: 'all', name: 'Payer files' }]} />} actions={can('billing.post') && <MoreActions items={[{ key: 'ack', label: 'Import acknowledgment', onClick: () => setImporting(true) }]} />}>
         <ListSearch what="file name or number" value={text} onChange={setText} />
-        {phone ? <MoreFilters active={KEYS.filter((k) => p[k] && k !== 'to').length}>{[...main, ...rest]}</MoreFilters> : <><MoreFilters active={[p.payer, p.from].filter(Boolean).length}>{rest}</MoreFilters>{main}</>}
+        <MoreFilters active={KEYS.filter((k) => p[k] && k !== 'to').length}>{[...main, ...rest]}</MoreFilters>
         {filtered && <Button type="text" onClick={() => { setText(''); narrow(Object.fromEntries(KEYS.map((k) => [k, null]))); }}>Clear</Button>}
-      </ListBar>
+      </ListHead>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load payer files" /> : (
         <DataTable<PayerFileRow> rowKey={(f) => `${f.source}-${f.id}`} loading={list.isLoading} dataSource={list.data?.files ?? []} scroll={{ x: 'max-content' }} opens={{ run: go }} cards={['Result', 'Type', 'Date']}
           locale={{ emptyText: <Nothing title={filtered ? 'No files found' : 'No payer files'} /> }}

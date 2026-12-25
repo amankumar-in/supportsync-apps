@@ -7,10 +7,10 @@ import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Head, MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { saveSettings, useAll, useBillingRefresh, useSettings } from './data';
 import { ReasonInput } from './RemitManual';
@@ -32,9 +32,8 @@ export function PostingRulesPage() {
   const end = (r: Rule) => modal.confirm({ title: r.status === 'proposed' ? 'Withdraw this rule?' : 'End this rule?', content: r.status === 'proposed' ? undefined : 'Payments already posted with it don’t change.', okText: r.status === 'proposed' ? 'Take back' : 'End rule', okButtonProps: { danger: true }, onOk: async () => { try { await run('end_posting_rule', { rule_id: r.id }, r.status === 'proposed' ? 'Rule withdrawn' : 'Rule ended'); } catch (e) { message.error(errorText(e)); } } });
   const decides = (r: Rule) => r.status === 'proposed' && q.data?.can_approve && (!r.mine || q.data.alone);
   return (
-    <Page className="ss-list">
-      <Head title="Posting rules" back={{ to: paths.remittances, label: 'Remittances' }} actions={q.data?.can_ask && tab !== 'automatic' && <NewButton words="New rule" onClick={() => setAdding(true)} />} />
-      <ListBar><ViewSwitch value={tab} onChange={(t) => setParams(t === 'rules' ? {} : { tab: t })} views={[{ key: 'rules', name: 'Rules', count: waiting || undefined }, { key: 'ended', name: 'Ended' }, { key: 'automatic', name: 'Automatic posting' }]} /></ListBar>
+    <Page className="ss-list ls-led">
+      <ListHead title="Posting rules" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'rules' ? {} : { tab: t })} views={[{ key: 'rules', name: 'Rules', count: waiting || undefined }, { key: 'ended', name: 'Ended' }, { key: 'automatic', name: 'Automatic posting' }]} />} back={{ to: paths.remittances, label: 'Remittances' }} actions={q.data?.can_ask && tab !== 'automatic' && <NewButton words="New rule" onClick={() => setAdding(true)} />} />
       {tab === 'automatic' ? <Automatic /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posting rules" /> : (
         <DataTable<Rule> opens={null} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Posted as', 'Payer', 'Source']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rule') }} locale={{ emptyText: <Nothing title={tab === 'ended' ? 'No ended rules' : 'No rules yet'} /> }} columns={[
           { title: 'Reason code', key: 'r', render: (_, r) => <Named name={<span className="bl-code">{r.reason}</span>} number={r.payer ?? 'Every payer'} /> }, { title: 'Posted as', key: 'a', className: 'ls-wide', render: (_, r) => <Cut title={r.meaning ?? undefined}>{words(r.action)}</Cut> }, { title: 'Source', key: 's', render: (_, r) => <Cut title={r.decision_note ? `${r.note}. ${r.decided_by}: ${r.decision_note}` : r.note}>{r.note}</Cut> },

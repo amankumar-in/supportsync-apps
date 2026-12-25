@@ -6,9 +6,9 @@ import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, ListSearch, Named, NewButton } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Head, MoreActions, Nothing, Page } from '../../ui/Page';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { MergeEditor } from '../documents/merge/MergeEditor';
 import { useAll, useBillingRefresh } from './data';
 import { LETTER_FIELDS, LETTER_KINDS } from './followUpData';
@@ -23,9 +23,10 @@ export function PlaybookPage() {
   const list = useRecords('denial_playbook', { q: q || undefined, sort: [{ field: 'reason_code', dir: 'asc' }], page, pageSize: 50 }, allowed);
   if (!allowed) return <Page><NoAccess what="see the playbook" /></Page>;
   return (
-    <Page className="ss-list">
-      <Head title="Playbook" back={BACK} actions={can('denial_playbook.create') && <NewButton words="New entry" onClick={() => setOpen({ id: null })} />} />
-      <ListBar><ListSearch what="reason codes" value={text} onChange={setText} /></ListBar>
+    <Page className="ss-list ls-led">
+      <ListHead title="Playbook" view={<ViewSwitch value="all" views={[{ key: 'all', name: 'Playbook' }]} />} back={BACK} actions={can('denial_playbook.create') && <NewButton words="New entry" onClick={() => setOpen({ id: null })} />}>
+        <ListSearch what="reason codes" value={text} onChange={setText} />
+      </ListHead>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the playbook" /> : (
         <DataTable<RecordRow> opens={{ run: (r) => setOpen({ id: r.id }) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['What to do', 'Payer']} locale={{ emptyText: <Nothing title={q ? 'Nothing found' : 'No entries'} /> }} pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'entry', 'entries') }} columns={[
           { title: 'Reason code', key: 'c', render: (_, r) => <Named name={String(r.reason_code)} number={r.active === false ? 'Off' : ''} /> }, { title: 'What to do', key: 'a', className: 'ls-wide', render: (_, r) => <Cut>{String(r.action ?? '')}</Cut> },
