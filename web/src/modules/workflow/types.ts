@@ -34,7 +34,7 @@ export interface Completion { mode: 'manual' | 'auto' | 'record_event' | 'field_
 export interface StepSource { labels: SourceLabel[]; confirmed: boolean; citations: Array<{ label: string; by?: string; text: string }>; sources: string[]; bestPractice?: string; humanSignature?: boolean; openItems?: string[] }
 export interface StepDef {
   key: string; phase: string; title: string; description: string; kind: 'action' | 'decision' | 'document' | 'timer' | 'milestone'; lane: string; role?: string; alsoInvolves?: string[]; roleLabel?: string;
-  informational?: boolean; routine?: boolean; exclusive?: boolean; entryConditions?: ConditionGroup; needed?: { when: ConditionGroup; because: string }; completion: Completion; evidence?: EvidenceDef[]; deadline?: DeadlineDef;
+  informational?: boolean; routine?: boolean; exclusive?: boolean; entryConditions?: ConditionGroup; needed?: { when: ConditionGroup; because: string; again?: boolean }; completion: Completion; evidence?: EvidenceDef[]; deadline?: DeadlineDef;
   reminders?: number[]; escalation?: { afterDays: number; to: string }; source: StepSource; next: Branch[]; onEnter?: Action[]; onComplete?: Action[];
   task?: { create?: boolean; subject?: string; /** Asked once when its date has passed and nothing on file proves it. */ wasSent?: string; noLaterThan?: string; taskType?: string; priority?: string }; ends?: 'instance' | 'phase'; clock?: string; guidance?: string; layout?: { col: number; row: number };
 }

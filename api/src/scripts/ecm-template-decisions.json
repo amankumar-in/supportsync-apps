@@ -559,7 +559,8 @@
       }
      ]
     },
-    "because": "The member is an adult and signs for themselves"
+    "because": "The member is an adult, and nothing on file names somebody who signs for them",
+    "again": true
    }
   },
   "d_choice": {

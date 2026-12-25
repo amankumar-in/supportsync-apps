@@ -325,7 +325,7 @@ export function installCasework(): void {
       case 'authorization': await onAuthorization(ctx, record, changes); return typeof record.member_id === 'string' && ['approved', 'partial'].includes(String(record.status)) ? retryEnrollment(ctx, record.member_id) : undefined;
       case 'consent': return onConsent(ctx, record);
       case 'service_line': return event.type === 'created' ? (await import('./authorization.js')).askAfterFirstService(ctx, record) : undefined;
-      case 'task': return changes.status && record.status === 'done' ? (await import('./authorization.js')).askAfterReferral(ctx, record) : undefined;
+      case 'task': return changes.status && ['done', 'cancelled'].includes(String(record.status)) ? (await import('./authorization.js')).askAfterReferral(ctx, record) : undefined;
       case 'eligibility_check': return event.type === 'created' || changes.active ? onEligibility(ctx, record) : undefined;
       default: return undefined;
     }

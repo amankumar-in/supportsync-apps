@@ -849,6 +849,16 @@ export class Run {
     await this.complete(row, def, { via: 'record', actor: systemActor, skip: def.needed!.because }); return true;
   }
 
+  /** A step that was passed because this case had no use for it comes back when a record says that it has (`needed.again`): a conservator is entered after the consent step. */
+  private async bringBackNeeded(): Promise<void> {
+    if (['closing', 'closed'].includes(String((await this.context()).subject?.stage))) return;
+    for (const row of [...this.rows.values()]) {
+      const def = this.def.steps.get(row.step_key); if (!def?.needed?.again || row.status !== 'skipped' || row.skip_reason !== def.needed.because || await this.notNeeded(def)) continue;
+      await this.log('step_reopened', def.key, { reason: 'The records of the case now ask for this step.', title: def.title, was: row.status });
+      await this.activate(def.key, { key: null, iteration: row.iteration, edge: 'loop_back' });
+    }
+  }
+
   private async passOvertakenStep(): Promise<boolean> {
     for (const row of this.rows.values()) {
       const def = this.def.steps.get(row.step_key);
@@ -1021,6 +1031,7 @@ export class Run {
     // A referral gets its member while its workflow runs: from then on it hears of the member's records.
     if (!this.inst.member_id && typeof subject.member_id === 'string') { this.inst.member_id = subject.member_id; await query(`update wf_instance set member_id = $2 where id = $1`, [this.inst.id, subject.member_id]); }
     if (event) await this.checkPhaseTriggers(event);
+    await this.bringBackNeeded();
     const peopleChanged = Boolean(event && event.object === this.inst.subject_object && event.record.id === this.inst.subject_id && Object.keys(event.changes).some((k) => k === 'owner_id' || getObject(event.object)?.fields.find((f) => f.key === k)?.type === 'user'));
     for (const row of [...this.rows.values()]) {
       if (!isOpen(row)) continue;
