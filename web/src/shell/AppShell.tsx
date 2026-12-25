@@ -204,7 +204,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, front)}
+      mainId="ss-main" going={<><SetupWatch /><TemplateApprovals /><SupportBar /><ServiceLines notice={service} />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}<RestrictedBar /><RunBar /><BulkBar /><FileBar /><PausedServices /></>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, front)}
       phoneMore={createMenu || undefined}
       foot={(onGo) => (
         <>

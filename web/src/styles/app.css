@@ -892,8 +892,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-led > .ss-list-toolbar { flex-wrap: nowrap; gap: var(--ss-4); min-height: var(--ss-48); margin-bottom: var(--ss-4); }
 .ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.01em; }
 .ls-led .ls-view > small { font-size: var(--ss-text); font-weight: 400; }
-.ls-plain > .ss-list-toolbar { gap: var(--ss-4); }
-.ls-plain .ls-view { font-size: var(--ss-text); }
 .ss-list > .ss-list-toolbar > .ant-btn-variant-text { color: var(--ant-color-text-secondary); }
 .ss-list > .ss-list-toolbar > .ls-plus.ant-btn { margin-inline-start: var(--ss-4); }
 .ls-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }
@@ -906,6 +904,29 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .ss-list > .ss-list-toolbar .ant-btn-icon-only, .ss-list > .ss-list-toolbar > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
   .ss-list > .ss-list-toolbar .ls-plus.ant-btn { margin: 0; color: var(--ss-ink); }
 }
-.ls-plain > .pg-head { margin-bottom: 0; }
-.ls-plain > .ss-list-toolbar > .ls-view { color: var(--ant-color-text-secondary); }
-.ls-plain > .ss-list-toolbar > .ls-view > b { font-weight: 500; }
+
+/* The list's one quiet row (Bonsai's contact list, Jira Cloud's work list on a phone): the view, search and Filter at the left, what changes the look under one icon at the right. */
+.ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { margin-inline-end: var(--ss-12); font-size: var(--ss-text-section); line-height: var(--ss-24); letter-spacing: 0; }
+.ls-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); padding-bottom: var(--ss-12); }
+.fr-name-slot { display: contents; }
+@media (max-width: 600px) {
+  .fr-name-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-name-slot:not(:empty)) .fr-where { display: none !important; }
+  .fr-name-slot > .ls-view { flex: 0 1 auto; min-width: 0; height: var(--ss-touch); align-items: center; font-size: var(--ss-text-section); }
+  .fr-name-slot > .ls-view > small { display: none; }
+  .fr-name-slot > .ls-plus { order: 5; flex: none; }
+  .fr-top.is-looking .fr-name-slot > * { display: none; }
+  .ls-led > .ss-list-toolbar { min-height: var(--ss-touch); margin-bottom: 0; }
+  .ls-led > .ss-list-toolbar > .ls-quiet { flex: 1 1 0; min-width: 0; padding-inline: 0; }
+  .ls-led > .ss-list-toolbar > .ss-toolbar-spacer { display: none; }
+}
+
+/* A set filter or sort carries its count on the icon (Attio). */
+.ss-list-toolbar .ant-btn-icon-only.ls-on, .ss-list-toolbar .ls-on:has(> .ls-word) { position: relative; }
+@media (max-width: 600px) {
+  .ss-list-toolbar .ls-on.ant-btn { background: none; }
+  .ss-list-toolbar .ls-on > b, .ss-list-toolbar .ls-on > span > b { position: absolute; inset: var(--ss-4) 0 auto auto; min-width: var(--ss-16); height: var(--ss-16); margin: 0; border-radius: var(--ss-8); background: var(--ss-ink); color: var(--ss-surface); font-size: var(--ss-text-tag); line-height: var(--ss-16); text-align: center; }
+  .fr-top:has(.fr-name-slot:not(:empty)) .fr-look { display: none; }
+  .ls-all.ant-btn { padding-inline: 0; }
+}
+.ls-set > .ant-btn:not(.ant-btn-primary) { height: auto; padding: var(--ss-4) 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
+.ls-set > .ant-btn:not(.ant-btn-primary):hover { color: var(--ss-ink); }
