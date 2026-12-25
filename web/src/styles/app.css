@@ -907,7 +907,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
 .ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
-.ss-short tbody > tr > td[data-place='right'][data-usual] { display: none; }
 /* The next step is read whole: two lines when one is not enough, broken between words. */
 .ss-short tbody > tr > td[data-place='under'] .ls-next > span { white-space: normal !important; text-wrap: pretty; }
 .ls-harm { flex: none; align-self: center; margin-inline-start: var(--ss-4); color: var(--ss-bad); vertical-align: -3px; }
@@ -950,7 +949,9 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .ss-list > .ss-list-toolbar { gap: 0; margin-inline-end: calc(var(--ss-8) * -1); }
   .ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
   .ss-list > .ss-list-toolbar > .ls-find { display: none; }
-  .ss-list > .ss-list-toolbar .ant-btn-icon-only, .ss-list > .ss-list-toolbar > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
+  .ss-list > .ss-list-toolbar .ant-btn-icon-only, .ss-list > .ss-list-toolbar > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
+  /* The signs beside a list's search have the size and ink of the drawing; the room to touch stays. */
+  .ss-list > .ss-list-toolbar :is(.ant-btn-icon-only, .ant-btn) > .ant-btn-icon .ss-icon, .ss-list > .ss-list-toolbar .ls-sort-slot .ss-icon { width: calc(var(--ss-16) + var(--ss-4)); height: calc(var(--ss-16) + var(--ss-4)); }
   .ss-list > .ss-list-toolbar .ls-plus.ant-btn { margin: 0; color: var(--ss-ink); }
 }
 
@@ -976,7 +977,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 @media (max-width: 600px) {
   .ss-list-toolbar .ls-on.ant-btn { background: none; }
   .ss-list-toolbar .ls-on > b, .ss-list-toolbar .ls-on > span > b { position: absolute; inset: var(--ss-4) 0 auto auto; min-width: var(--ss-16); height: var(--ss-16); margin: 0; border-radius: var(--ss-8); background: var(--ss-ink); color: var(--ss-surface); font-size: var(--ss-text-tag); line-height: var(--ss-16); text-align: center; }
-  .fr-top:has(.fr-name-slot:not(:empty)) .fr-look { display: none; }
   .ls-all.ant-btn { padding-inline: 0; }
 }
 .ls-set > .ant-btn:not(.ant-btn-primary) { height: auto; padding: var(--ss-4) 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }

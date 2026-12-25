@@ -73,8 +73,10 @@ export const fromNow = (value: unknown) => (!value ? '' : dayjs(String(value)).i
  * A row of a list is `short` ("Late, Dec 23"), so that the work beside it keeps its room. */
 export function dueWords(due: string | null | undefined, today: string, short = false): { words: string; look: '' | 'is-late' | 'is-today' } {
   if (!due) return { words: '', look: '' };
-  const day = formatDate(due).replace(/, \d{4}$/, due.slice(0, 4) === today.slice(0, 4) ? '' : `, ${due.slice(0, 4)}`);
-  return due < today ? { words: short ? `Late, ${day}` : `Late, due ${day}`, look: 'is-late' } : due === today ? { words: 'Today', look: 'is-today' } : { words: day, look: '' };
+  // The year is said only when the day is more than about ten months away, in either direction.
+  const far = Math.abs(Date.parse(`${due.slice(0, 10)}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) > 300 * 86400000;
+  const day = formatDate(due).replace(/, \d{4}$/, far ? `, ${due.slice(0, 4)}` : ''); const next = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  return due < today ? { words: short ? `Late, ${day}` : `Late, due ${day}`, look: 'is-late' } : due === today ? { words: 'Today', look: 'is-today' } : { words: due.slice(0, 10) === next ? 'Tomorrow' : day, look: '' };
 }
 export const formatMoney = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
 /** Minutes as people say them: 1 h 30 min. */
