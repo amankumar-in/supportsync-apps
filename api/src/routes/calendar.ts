@@ -15,10 +15,10 @@ import { approveClassPlan, classReminderPreview, classView, publicClassAnswer, p
 import { clearMember, placeMember, roomBoard } from '../modules/scheduling/board.js';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { query } from '../db/client.js';
+import { atOnce, query } from '../db/client.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, openSql, updateRecord } from '../platform/engine.js';
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
@@ -706,14 +706,16 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     assertCan(ctx, 'waitlist_entry.edit');
     const body = z.object({ event: fields, override_reason: writeOptions.override_reason, notify: z.boolean().optional() }).parse(request.body);
-    const [entry] = await query<{ id: string; member_id: string; appointment_type_id: string | null; program_id: string | null; site_id: string | null }>(`select id, member_id, appointment_type_id, program_id, site_id from o_waitlist_entry where id = $1 and agency_id = $2 and deleted_at is null`, [request.params.id, ctx.agency.id]);
-    if (!entry) throw notFound('Waitlist entry');
-    return withWarnings(reply, async () => {
+    return withWarnings(reply, () => atOnce(async () => {
+      // One entry is one visit: a second person waits here and then hears that it is booked.
+      const [entry] = await query<{ id: string; member_id: string; appointment_type_id: string | null; program_id: string | null; site_id: string | null; status: string | null }>(`select id, member_id, appointment_type_id, program_id, site_id, status from o_waitlist_entry where id = $1 and agency_id = $2 and deleted_at is null for update`, [request.params.id, ctx.agency.id]);
+      if (!entry) throw notFound('Waitlist entry');
+      if (entry.status && !['waiting', 'offered'].includes(entry.status)) throw conflict(entry.status === 'booked' ? 'This waitlist entry already has an appointment.' : 'This waitlist entry is closed.');
       const result = await createEvent(ctx, { appointment_type_id: entry.appointment_type_id, program_id: entry.program_id, site_id: entry.site_id, ...body.event, kind: 'appointment', member_id: entry.member_id }, body);
       await updateRecord(ctx, 'waitlist_entry', entry.id, { status: 'booked', booked_event_id: result.event?.id ?? null }, { system: true });
       reply.code(201);
       return result;
-    });
+    }));
   });
 
   // ===== Booking pages (staff side) =====

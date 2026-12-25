@@ -21,7 +21,7 @@ import { createRecord, mayPutMembers, onRecordEvent, updateRecord } from '../../
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { ensurePersonalCalendar, titleOutside, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
-import { busyFor, holidaysBetween, loadEventRow, loadSchedules, TABLE, workingFor, type EventRow, freshRow, expandRows } from './events.js';
+import { busyFor, holidaysBetween, loadEventRow, loadSchedules, oneBookingAtATime, TABLE, workingFor, type EventRow, freshRow, expandRows } from './events.js';
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent } from './notify.js';
@@ -371,7 +371,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   const tz = page.time_zone || agency.timezone;
 
   const result = await transaction(async (q) => {
-    await lockStaff(q, agency.id, [...(page.staff_ids ?? []), ...(needsRoom(page, type) ? type.allowed_rooms! : [])]);
+    await oneBookingAtATime(agency.id, [...(page.staff_ids ?? []), ...(needsRoom(page, type) ? type.allowed_rooms! : [])]);
     const plan = await planSlots(agency, page, type, new Date(start.getTime() - 3_600_000), new Date(start.getTime() + plan0(type) + 3_600_000));
     const free = plan.byStart.get(start.getTime());
     if (!free?.length) throw conflict('That time was just taken. Please choose another.');
@@ -448,11 +448,6 @@ async function readerLanguage(agencyId: string, booked: unknown, memberId: strin
   if (chosen || !memberId) return chosen ?? 'en';
   const [m] = await query<{ written_language: string | null }>(`select written_language from o_member where id = $1 and agency_id = $2`, [memberId, agencyId]);
   return bookingLanguage(m?.written_language) ?? 'en';
-}
-
-/** One booking at a time for a person or room, whichever page, link or offer it comes from, so neither is booked twice for the same time. */
-async function lockStaff(q: typeof query, agencyId: string, staffIds: string[]): Promise<void> {
-  for (const id of [...new Set(staffIds)].sort()) await q(`select pg_advisory_xact_lock(hashtext($1))`, [`staff:${agencyId}:${id}`]);
 }
 
 async function byToken(token: string): Promise<{ agency: AgencyRow; row: EventRow; page: PageRow | null; language: BookingLanguage }> {
@@ -570,7 +565,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
     const [type] = await query<TypeRow>(`select * from o_appointment_type where id = $1 and agency_id = $2`, [row.appointment_type_id, agency.id]);
     if (!type) throw conflict('This appointment can no longer be changed online. Please call us.');
     await transaction(async (q) => {
-      await lockStaff(q, agency.id, [row.staff_id!, ...(needsRoom(page, type) ? type.allowed_rooms! : [])]);
+      await oneBookingAtATime(agency.id, [row.staff_id!, ...(needsRoom(page, type) ? type.allowed_rooms! : [])]);
       // Keep the same staff member: only times they have open count.
       const plan = await planSlots(agency, { ...page, staff_ids: [row.staff_id!], assignment: 'one' }, type, new Date(start.getTime() - 3_600_000), new Date(start.getTime() + plan0(type) + 3_600_000), row.id);
       if (!plan.byStart.has(start.getTime())) throw conflict('That time is not available. Please choose another.');
@@ -687,7 +682,7 @@ export async function publicAcceptOffer(token: string, ip: string) {
   if (offer.start_at <= now()) return offerView(offer, agency);
   const ctx = systemCtx(agency, 'Member (waitlist offer)', ip, offer.staff_id);
   const outcome = await transaction(async (q) => {
-    await lockStaff(q, agency.id, [offer.staff_id]);
+    await oneBookingAtATime(agency.id, [offer.staff_id]);
     await q(`select pg_advisory_xact_lock(hashtext($1))`, [`offer:${offer.slot_key}`]);
     const [taken] = await query(`select 1 from calendar_slot_offer where agency_id = $1 and slot_key = $2 and status = 'accepted'`, [agency.id, offer.slot_key]);
     const busy = taken ? [] : await busyFor(agency.id, agency.timezone, { staffIds: [offer.staff_id], memberIds: [offer.member_id] }, offer.start_at, offer.end_at);

@@ -90,6 +90,8 @@ Member (never patient or client), Episode, Care manager, Referral (incoming), Ou
 Placement request, Placement, Home (resource family), Medication order, Dose, Medication pass, Order (lab and other), Result, Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Outside record, Health summary, Connected app, Time card (clocked hours), Staff time (hours by activity and
 funding source), Meal period, Expense, Health plan (payer in
 billing), Staff. Agency is the customer; Operator is SupportSync's own staff, in the console only.
+**A member's name** beside a task, an appointment or a conversation is the name they go by, then the family name (“Marcus Bell”); a list whose rows are people sorted by name says “Bell, Marcus”. Both come ready from the server (`platform/member-name.ts`: `calledNameSql`, `listedNameSql`, in code `calledName`; on a record `_labels.member_id` and `_listed.member_id` for the types in `NAMES_MEMBER`).
+The legal first name stays on claims, plan files, signed papers and in the head of the member's own record. No screen puts a name together.
 Stored values never reach the screen: show the picklist label. Add new terms to the glossary in the text brief.
 
 ## Dates and time
@@ -309,6 +311,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **The agency's API** (`/api/v1`, page Admin, API) offers every record type by itself, through the engine and with the access of its key; what is only read or left out, and why, is in `developer/catalog.ts`. The reference comes from the same code (`openapi.ts`).
   A change of what an answer holds is a line in `CHANGES` (`versions.ts`) in the same commit; a field is removed only in a new version.
 - **Calendar**: anything with a time is a `calendar_event` made through `modules/scheduling/actions.ts`, so conflicts,
+  Whatever checks a time and then books it does both inside one `atOnce` that begins with `oneBookingAtATime` (`scheduling/events.ts`), or two people saving at the same moment both get it. What a member's record says against a visit (coverage ended, a death, a stay) is one question there, `memberOnDay`.
   reminders, invitations and visit records work. A due date is a task, not an event. Staff alerts go through `notifyUsers`
   (`scheduling/notify.ts`), so each person's channel choices apply; kinds `reminder` and `arrival` also pop up in the shell.
   A page that prints calls `usePrintRecord`, so the print is in the audit log. Every PDF made for print gets who printed it and when from `platform/print-marks.ts`; a paper that must leave as made is named there with the reason.
@@ -337,6 +340,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Results**: a result that arrives electronically is filed with its order only when the member is certain and the order number is that member's (`health-exchange/file-results.ts`);
   every other one waits in the outside record review, which is also the Unmatched results tab of Orders and results. A restricted result is never shared with the member by itself.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
+- **The same thing twice** (`platform/on-file.ts`): what can never be right (a second program, payer, site or service code of the same name and days) is refused with a button to the one on file (`once`). What can be right (two coverages, authorizations or diagnoses for the same days) asks with a link and wants a reason (`askAbout`, 409 `already_on_file`; `api()` shows the dialog). A page on which a person decided exactly that, with the other record beside it, saves with `decided: true`.
   anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
   Open changes that put a date in doubt hold its charges. A check speaks only for its own payer (`answersForSql`, `eligibility/latest.ts`): never take the newest check of any payer.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
