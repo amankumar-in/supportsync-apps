@@ -58,6 +58,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
         <span className="msg-row-tags">
           {t.crisis ? <Tag color="red" variant="solid" icon={<Icon name="warning" size={12} />}>{t.crisis}</Tag> : null}
           {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
+          {t.words_only ? <span className="msg-quiet">Not read for danger by AI</span> : null}
           <SlaTag sla={t.sla} />{t.escalated_at ? <Tag color="red" variant="filled">Escalated</Tag> : null}
           {t.waiting_since && t.status !== 'closed' ? <span className="msg-quiet">Needs reply · {waitWords(t.waiting_since)}</span>
             : t.status === 'pending' ? <span className="msg-quiet">Waiting for their reply · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}

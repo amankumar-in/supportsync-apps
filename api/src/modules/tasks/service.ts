@@ -16,7 +16,7 @@ import type { RecordRow } from '../../platform/types.js';
 import { groupMentions, noteMarks, readNote } from '../../platform/notes.js';
 import { parentOf, react, REACTIONS, tellReplied } from '../../platform/comments.js';
 import { notify, registerNotificationEvent } from '../messaging/notify.js';
-import { CRISIS } from '../crisis/rule.js';
+import { closesAlarms, CRISIS } from '../../platform/alarm.js';
 import { aboutSomeone, closedLink, mayHear, noticeWords } from './access.js';
 import { onRequestCompleted, onRequestDeclined } from '../documents/sign-events.js';
 import { rollToBusinessDay } from '../workflow/calendar.js';
@@ -70,7 +70,7 @@ export function installTaskEvents(): void {
     if (event.object !== 'note' || event.type === 'deleted' || !note.from_task_id) return;
     if (!['signed', 'pending_cosign'].includes(String(note.status)) || !['completed', ''].includes(String(note.encounter_status ?? ''))) return;
     const [task] = await query<{ status: string; type: string | null; source: string | null }>(`select status, type, source from o_task where id = $1 and agency_id = $2 and deleted_at is null`, [note.from_task_id, event.ctx.agency.id]);
-    if (!task || ['done', 'cancelled'].includes(task.status) || task.source === 'workflow' || !CONTACT_TYPES.includes(String(task.type))) return;
+    if (!task || ['done', 'cancelled'].includes(task.status) || task.source === 'workflow' || !CONTACT_TYPES.includes(String(task.type)) || (task.source === CRISIS && !closesAlarms(event.ctx))) return;
     await updateRecord(event.ctx, 'task', String(note.from_task_id), { status: 'done', ...(task.source === CRISIS ? { outcome: `See note ${String(note.number)}.` } : {}) }, { system: true, reason: `Note ${String(note.number)} signed` });
   });
   onRecordEvent(async (event) => {

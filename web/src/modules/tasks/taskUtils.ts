@@ -33,6 +33,8 @@ export function dueGroup(due: string | null, today: string): string {
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 /** Somebody may be in danger (crisis/rule.ts on the server). It stands above everything else, whatever the dates. */
 export const isSafety = (t: { source?: unknown }) => t.source === 'Safety check';
+/** Who may close one (api platform/alarm.ts). The server decides; the screen leaves out what it would refuse. */
+export const endsAlarm = (can: (permission: string) => boolean) => can('notes.sign') || can('safety.lift_hold');
 /** A message that nobody has checked for danger yet. It stands right below, above all late work. */
 export const isToRead = (t: { source_key?: unknown }) => String(t.source_key ?? '').startsWith('read:');
 /** Danger first, then messages to read, then due date, then priority (urgent first, not alphabetical), then time, then title. */
