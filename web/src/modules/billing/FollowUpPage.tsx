@@ -1,5 +1,6 @@
 // Denials and follow-up: what payers turned back, denied, underpaid or did not answer, split by kind. Follows the denial worklists of the leading
 // claim products: rejections stand grouped by reason, so that claims with the same fault are put right together.
+import { useMore } from '../../platform/more';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, type MenuProps, type TableProps } from 'antd';
 import { useEffect, useState } from 'react';
@@ -46,10 +47,10 @@ function Worklist() {
   const update = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('type'); for (const [k, v] of Object.entries({ tab, ...changes })) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); setChosen([]); };
   const sortKey = params.get('sort') ?? (tab === 'closed' ? '-resolved_at' : 'deadline'); const down = sortKey.startsWith('-'); const sortField = sortKey.replace(/^-/, ''); const sort: Sort[] = [{ field: sortField, dir: down ? 'desc' : 'asc' }, { field: 'number', dir: 'asc' }];
   const payers = usePayers(); const canEdit = can('work_item.edit'); const grouped = tab === 'rejection' && can('claim.view'); const filters = [...TAB_FILTERS[tab], ...payers.filter(p.payer), ...toFilters(p)]; const files = useListExport(); const listParams = { q: q || undefined, filters, sort };
-  const list = useRecords('work_item', { ...listParams, page, pageSize }, !grouped); const amounts = useAggregate('work_item', { q: q || undefined, filters, groupBy: [], sums: ['amount'] }, !grouped); const totals = useAggregate('work_item', { groupBy: ['type', 'status'] }); const rejections = useRejections(p.payer ?? null, q, can('claim.view')); const everyRejection = useRejections(null, '', can('claim.view'));
+  const more = useMore('follow-up', page, pageSize, listParams); const list = useRecords('work_item', { ...listParams, page: more.page, pageSize: more.size }, !grouped); const came = more.hold(list.data, list.error); const amounts = useAggregate('work_item', { q: q || undefined, filters, groupBy: [], sums: ['amount'] }, !grouped); const totals = useAggregate('work_item', { groupBy: ['type', 'status'] }); const rejections = useRejections(p.payer ?? null, q, can('claim.view')); const everyRejection = useRejections(null, '', can('claim.view'));
   const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view'));
   const views = useQuery({ queryKey: ['views', 'work_item'], queryFn: () => api<{ views: SavedView[] }>('/api/o/work_item/views') }); const saved = (views.data?.views ?? []).filter((v) => ((v.config as { followUp?: ViewState }).followUp?.tab as string | undefined) && TABS.includes((v.config as { followUp: ViewState }).followUp.tab)); const viewing = saved.find((v) => v.id === params.get('view_id'));
-  const rows = (list.data?.records ?? []) as WorkItem[]; const total = list.data?.total ?? 0; const n = (t: FollowUpTab) => (totals.data?.rows ?? []).filter((r) => inTab(t, String(r.groups[0]), String(r.groups[1]))).reduce((s, r) => s + r.value, 0);
+  const rows = came.records as WorkItem[]; const total = came.total; const n = (t: FollowUpTab) => (totals.data?.rows ?? []).filter((r) => inTab(t, String(r.groups[0]), String(r.groups[1]))).reduce((s, r) => s + r.value, 0);
   const cleared = { ...Object.fromEntries(KEYS.map((k) => [k, null])), q: null, view_id: null };
 
   const work = async (run: () => Promise<unknown>) => { setBusy(true); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
@@ -107,12 +108,12 @@ function Worklist() {
           <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>
         </div>
       )}
-      {grouped ? <RejectionList query={rejections} filtered={filtered} /> : list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load follow-up" /> : (
+      {grouped ? <RejectionList query={rejections} filtered={filtered} /> : list.error && !came.failed ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load follow-up" /> : (
         <DataTable<WorkItem> className={phone ? 'bl-claims' : undefined} when={(r) => { const due = r.status === 'appealed' ? r.follow_up_on : r.deadline; const tone = due && tab !== 'closed' ? deadlineInfo(due, 14).tone : 'none'; return tone === 'late' || tone === 'warn' ? <DeadlineTag date={due} warnDays={14} /> : label(r, 'claim_id', ''); }} rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={[tab === 'closed' ? 'Payer’s reason' : 'What to do', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
           onChange={(_, __, s, extra) => { if (extra.action !== 'sort' || Array.isArray(s)) return; update({ sort: s.order ? `${s.order === 'descend' ? '-' : ''}${String(s.columnKey)}` : null }); }}
           rowSelection={canEdit || can('billing.correct') || can('billing.request_write_off') ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
           locale={{ emptyText: <Nothing title={filtered ? 'Nothing found' : EMPTY[tab]} /> }}
-          pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (at, size) => { setPage(size === pageSize ? at : 1); setPageSize(size); }, showTotal: (k) => count(k, 'item') }} />
+          pagination={{ more: more.pager(came.failed, () => void list.refetch()), current: more.page, pageSize: more.size, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (at, size) => { setPage(size === pageSize ? at : 1); setPageSize(size); }, showTotal: (k) => count(k, 'item') }} />
       )}
       <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setChosen([])} />
       {ask === 'assign' && <FormDialog<{ user: string }> title={`Assign ${count(chosen.length, 'item')}`} ok="Assign" onClose={() => setAsk(null)} onSave={(v) => each((x) => patchItem(x.id, { assignee_id: v.user }), 'Assigned')}><Form.Item name="user" label="Assign to" rules={[required('Assign to')]}><UserInput /></Form.Item></FormDialog>}

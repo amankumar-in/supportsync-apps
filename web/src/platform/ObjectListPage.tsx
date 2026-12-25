@@ -1,4 +1,5 @@
 import { DataTable } from './DataTable';
+import { useMore } from './more';
 import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Grid, Input, Modal, Popover, Segmented, Select, Space, Switch } from 'antd';
@@ -219,8 +220,12 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const order = byGroup ? [sort.find((s) => s.field === byGroup) ?? { field: byGroup, dir: 'asc' as const }, ...sort.filter((s) => s.field !== byGroup)] : sort;
   // A group that is folded is left out of the question, so that the page fills with the rows of the open ones.
   const closedNow: Filter[] = byGroup && shut.length ? [...(shut.some(Boolean) ? [{ field: byGroup, op: 'not_in' as const, value: shut.filter(Boolean) }] : []), ...(shut.includes('') ? [{ field: byGroup, op: 'is_not_empty' as const }] : [])] : [];
-  const params = { ...scope, filters: [...bound, ...closedNow], sort: order, page, pageSize };
-  const { data, isFetching, isLoading, error, refetch } = useRecords(object, params, layout === 'table');
+  const asked_ = { ...scope, filters: [...bound, ...closedNow], sort: order };
+  const paging = useMore(`${object} ${embedded ? 'inside' : ''}`, page, pageSize, asked_);
+  const params = { ...asked_, page: paging.page, pageSize: paging.size };
+  const list = useRecords(object, params, layout === 'table'); const { isFetching, isLoading, refetch } = list;
+  const came = paging.hold(list.data, list.error); const data = list.data || came.failed ? { ...(list.data ?? { page: 1, pageSize: paging.size }), records: came.records, total: came.total } as NonNullable<typeof list.data> : undefined;
+  const error = came.failed ? null : list.error;
 
   // How many each view holds, beside its name.
   const counts = useQueries({ queries: allViews.map((v) => ({ queryKey: ['records', object, 'count', v.id, v.id === 'viewed' ? seenIds.length : 0, v.config.filters ?? [], v.config.match ?? 'and', v.config.within ?? []], queryFn: () => listRecords(object, { filters: v.id === 'linked' && linked ? [{ field: 'id', op: 'in' as const, value: linked.ids }] : v.id === 'viewed' ? [{ field: 'id', op: 'in' as const, value: seenIds }] : v.config.filters ?? [], match: v.config.match ?? 'and', within: v.config.within, pageSize: 1, current: !fixedFilters?.length && v.id !== 'linked' && v.id !== 'viewed' }).then((r) => r.total), enabled: urlState, staleTime: 60_000 })) });
@@ -487,7 +492,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           footer={whole.some((x) => x.value) && total > 1 ? () => <SumLine sums={whole} count={total} plural={def.plural} /> : undefined}
           rowClassName={(record) => (beside && picked === record.id ? 'is-picked' : '')}
           rowSelection={embedded || !mayChoose ? undefined : { selectedRowKeys: selected, onChange: (keys) => { setSelected(keys as string[]); setEveryone(null); }, preserveSelectedRowKeys: true, getCheckboxProps: (record) => ({ 'aria-label': `Select ${record._name || 'this record'}` }) as unknown as Record<string, unknown> }}
-          pagination={{ current: page, pageSize, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${formatNumber(total)}`, hideOnSinglePage: embedded }}
+          pagination={{ more: paging.pager(came.failed, () => void refetch()), current: paging.page, pageSize: paging.size, total: data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [10, 25, 50, 100], showTotal: (total, range) => `${range[0]}–${range[1]} of ${formatNumber(total)}`, hideOnSinglePage: embedded }}
           opens={{ to: (record) => recordPath(object, record.id), ...(beside ? { run: (record: RecordRow) => setPicked(record.id) } : {}) }}
           locale={{
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (
