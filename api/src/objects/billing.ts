@@ -6,6 +6,7 @@ import { defineObject, definePicklist, getObject } from '../platform/registry.js
 import { dayOfValue, stillToCome } from '../lib/agency-date.js';
 import { openFor } from '../modules/platform-console/holdings.js';
 import { guardSetup } from './setup-guard.js';
+import { rewritten } from '../platform/signed.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -869,6 +870,7 @@ defineObject({
   sections: [{ key: 'main', label: 'Advance Beneficiary Notice', columns: 3, fields: ['number', 'member_id', 'service_code', 'service_description', 'reason', 'estimated_cost', 'option_chosen', 'given_on', 'signed_on', 'signed_by', 'valid_until', 'document_id', 'recorded_by', 'notes'] }],
   listColumns: ['number', 'member_id', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until'],
   hooks: { beforeSave: (ctx, next, existing) => {
+    if (existing?.signed_on && !ctx.system && rewritten(next, existing, (k) => ['notes', 'owner_id', 'sensitive_tags', 'recorded_by'].includes(k), ['document_id', 'valid_until']).length) throw badRequest('This notice is signed and cannot be changed. Record a new notice.');
     const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
     if (v('signed_on') && String(v('signed_on')) < String(v('given_on'))) throw badRequest('The notice cannot be signed before it was given.');
     if (v('signed_on') && !v('signed_by')) throw badRequest('Enter who signed: the member, or their representative’s name.');

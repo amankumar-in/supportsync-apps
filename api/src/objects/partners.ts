@@ -2,6 +2,7 @@
 // Agreements used to be two dates on the organization; those stay there as a copy of the agreements on file, for lists and older reports (modules/partners/agreements.ts).
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
+import { rewritten } from '../platform/signed.js';
 import { area, date, datetime, email, phone, pick, ref, text, user } from './helpers.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -21,6 +22,10 @@ defineObject({
   sections: [{ key: 'main', label: 'Agreement', columns: 2, fields: ['organization_id', 'type', 'title', 'signed_on', 'starts_on', 'expires_on', 'ended_on', 'document_id', 'notes'] }],
   listColumns: ['organization_id', 'type', 'signed_on', 'expires_on', 'ended_on'],
   defaultSort: { field: 'expires_on', dir: 'asc' },
+  // The agreement was signed as it stands. Later it can be ended or annotated, and an empty field filled.
+  hooks: { beforeSave: (ctx, next, existing) => {
+    if (existing?.signed_on && !ctx.system && rewritten(next, existing, (k) => ['ended_on', 'notes', 'owner_id', 'sensitive_tags'].includes(k), ['title', 'starts_on', 'expires_on', 'document_id']).length) throw badRequest('This agreement is signed and cannot be changed. End it and record the new one.');
+  } },
 });
 
 /** What each kind of route needs, in the words of its form. */

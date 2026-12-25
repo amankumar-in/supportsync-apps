@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { openTags } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
+import { rewritten } from '../platform/signed.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import type { HookContext } from '../platform/types.js';
 import { authorityFor, helperProblem, type HelperFacts, type MemberFacts } from '../modules/documents/who-signs.js';
@@ -33,6 +34,10 @@ async function agencyFacts(ctx: HookContext): Promise<{ timezone: string; settin
   const rows = await ctx.query<{ timezone: string; settings: Record<string, unknown> }>(`select timezone, settings from agency where id = $1`, [ctx.agencyId]);
   return { timezone: rows[0]?.timezone ?? 'America/Los_Angeles', settings: resolveClinicalSettings(rows[0]?.settings) };
 }
+const AFTER_SIGNING = new Set(['ended_on', 'ended_reason', 'superseded_on', 'superseded_by_id', 'guardianship_changed_on', 'reminder_on', 'reminder_task_id', 'notes', 'owner_id', 'sensitive_tags']);
+
+const SENT_WITH = new Set(['member_id', 'episode_id', 'service', 'service_detail', 'organization_id', 'organization_name', 'reason', 'what_was_sent', 'shared_kinds']);
+
 const changed = (next: Record<string, unknown>, existing: Record<string, unknown>, allowed: Set<string>) =>
   Object.keys(next).filter((k) => !allowed.has(k) && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null));
 
@@ -934,9 +939,8 @@ defineObject({
       const declined = value<boolean>('declined') === true;
       if (signedOn && signedOn > today) throw badRequest('The date signed cannot be in the future.');
       if (existing?.signed_on && !isSystemWrite(next)) {
-        // What the member signed is never edited afterwards. A change of choices is a new form.
-        const frozen = ['type', 'signer_contact_id', 'child_treatment', 'consent_basis', 'choices', 'signed_on', 'signers', 'method', 'contact_choice', 'criteria', 'categories', 'recipient_name', 'recipient_organization_id'];
-        const touched = frozen.filter((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null) && !(k === 'signed_on' && toDay(next[k]) === toDay(existing[k])));
+        // What the member signed is never edited afterwards, nor the words about it. Only what happens to it later is added: a revocation, an end, a note.
+        const touched = rewritten(next, existing, (k) => k.startsWith('revocation_') || AFTER_SIGNING.has(k), ['episode_id', 'document_id', 'document_ref', 'document_sha256', 'recording_ref']);
         if (touched.length) throw badRequest('A signed consent cannot be changed. To change the choices, record a new form; to end it, record a revocation.');
       }
       const members = memberId ? await ctx.query<{ date_of_birth: string | null; is_minor_consent?: boolean | null }>(`select date_of_birth, is_minor_consent from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agencyId]) : [];
@@ -1098,6 +1102,11 @@ defineObject({
       if (!ctx.system && !isSystemWrite(next)) for (const key of ['sent_on', 'sent_by', 'route', 'route_id', 'external_network', 'external_reference', 'consent_basis', 'consent_id'] as const) {
         const [was, will] = [existing?.[key] ?? (key === 'consent_basis' ? 'none' : null), next[key]]; const same = key === 'sent_on' ? toDay(was) === toDay(will) : (will ?? null) === was; if (will === undefined || same) continue;
         if (existing?.sent_on || key === 'sent_on') throw fieldError(key, existing?.sent_on ? 'How a referral was sent cannot be changed afterward.' : 'Send the draft from the referral, so that the route and the member’s consent are checked.');
+      }
+      // Nor is what was sent: the words and the recipient stay as they left.
+      if (existing?.sent_on && !ctx.system && !isSystemWrite(next)) {
+        const touched = rewritten(next, existing, (k) => !SENT_WITH.has(k));
+        if (touched.length) throw fieldError(touched[0]!, 'This referral has been sent. What was sent cannot be changed.');
       }
       if (!existing && !next.organization_name && next.organization_id) {
         const rows = await ctx.query<{ name: string }>(`select name from o_organization where id = $1 and agency_id = $2`, [next.organization_id, ctx.agencyId]);

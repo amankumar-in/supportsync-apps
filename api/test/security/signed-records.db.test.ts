@@ -1,0 +1,55 @@
+// What a person signed, or what left, is not rewritten from a list, the page, an import or the API. Fictional people.
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import type { Ctx } from '../../src/lib/context.js';
+
+const url = process.env.TEST_DATABASE_URL;
+/* eslint-disable @typescript-eslint/no-explicit-any */
+describe.skipIf(!url)('signed and sent records stay as they are', () => {
+  let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let actions: typeof import('../../src/platform/actions.js'); let consents: typeof import('../../src/modules/clinical/consents.js'); let policy: typeof import('../../src/modules/consents/policy.js');
+  let admin: Ctx; let trainee: Ctx; let member: string;
+  const set = async (clinical: Record<string, unknown>) => { await db.query(`update agency set settings = jsonb_set(settings, '{clinical}', $2::jsonb) where id = $1`, [admin.agency.id, JSON.stringify(clinical)]); admin.agency.settings = { ...admin.agency.settings, clinical }; };
+  const make = (object: string, values: Record<string, unknown>) => engine.createRecord(admin, object, values, { system: true });
+  beforeAll(async () => {
+    Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
+    await import('../../src/objects/index.js'); db = await import('../../src/db/client.js'); engine = await import('../../src/platform/engine.js'); actions = await import('../../src/platform/actions.js'); await import('../../src/modules/consents/actions.js');
+    policy = await import('../../src/modules/consents/policy.js'); consents = await import('../../src/modules/clinical/consents.js'); await import('../all-tables.js');
+    await (await import('../../src/db/migrate.js')).runMigrations(); await (await import('../../src/platform/ddl.js')).syncObjectTables();
+    const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const slug = `zztest-signed-records-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Consent Agency', slug, timezone: 'America/Los_Angeles' }); const [a] = await db.query<any>(`select * from agency where id = $1`, [agency.id]);
+    const staff = async (name: string, key: string): Promise<Ctx> => {
+      const email = `${name.split(' ')[0]!.toLowerCase()}@${slug}.test`; const id = await addUserToAgency({ agencyId: agency.id, roleId: agency.roles[key]!, name, email, password: 'violet-Harbor-lamp-1!' });
+      const [role] = await db.query<{ permissions: string[]; name: string }>(`select permissions, name from role where id = $1`, [agency.roles[key]]); const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agency.id, id]);
+      const permissions = new Set(role!.permissions);
+      return { user: { id, name, email }, agency: a, membership: { id: m!.id, role_id: agency.roles[key]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[key]!, key, name: role!.name, record_access: 'all' }, permissions, can: (p: string) => permissions.has(p), ip: null, userAgent: null } as unknown as Ctx;
+    };
+    admin = await staff('Avery Quill', 'agency_admin'); trainee = await staff('Tess Moss', 'trainee');
+    member = (await make('member', { first_name: 'ZZTEST', last_name: 'Policy', date_of_birth: '1980-05-01', status: 'active', county: 'santa_barbara', phone: '8055550123' })).id;
+  }, 180_000);
+  afterAll(async () => { await db?.pool.end().catch(() => undefined); });
+
+  it('refuses a new title, type or refusal for a signed consent, one at a time or many at once, and still takes a note and a revocation', async () => {
+    const today = (await import('../../src/lib/agency-date.js')).agencyToday(admin);
+    const signed = await make('consent', { member_id: member, type: 'services', title: 'Services' });
+    // As a signature leaves it.
+    await db.query(`update o_consent set signed_on = $2, method = 'written', status = 'active' where id = $1`, [signed.id, today]);
+    for (const patch of [{ title: 'Changed' }, { declined: true }, { declined_on: today }, { type: 'telehealth_video' }, { purpose: 'Other' }]) {
+      await expect(engine.updateRecord(admin, 'consent', signed.id, patch)).rejects.toThrow(/signed consent cannot be changed/);
+    }
+    // What a form sends back unchanged is no change.
+    await engine.updateRecord(admin, 'consent', signed.id, { title: 'Services', signed_on: today, declined: false, notes: 'Filed' });
+    await engine.updateRecord(admin, 'consent', signed.id, { revocation_signed_on: today, revocation_received_on: today, revocation_method: 'written' });
+    const [row] = await db.query<{ title: string; notes: string }>(`select title, notes from o_consent where id = $1`, [signed.id]);
+    expect(row!.title).not.toBe('Changed');
+  });
+
+  it('keeps a signed notice and agreement, and what a sent referral carried', async () => {
+    const today = (await import('../../src/lib/agency-date.js')).agencyToday(admin);
+    const notice = await make('abn_notice', { member_id: member, service_description: 'ZZTEST visit', reason: 'ZZTEST limit', option_chosen: '1', given_on: today, signed_on: today, signed_by: 'ZZTEST Policy' });
+    await expect(engine.updateRecord(admin, 'abn_notice', notice.id, { reason: 'Changed' })).rejects.toThrow(/signed/);
+    const org = await make('organization', { name: 'ZZTEST Partner' });
+    const agreement = await make('partner_agreement', { organization_id: org.id, type: 'mou', title: 'ZZTEST terms', signed_on: today });
+    await engine.updateRecord(admin, 'partner_agreement', agreement.id, { expires_on: today });
+    await expect(engine.updateRecord(admin, 'partner_agreement', agreement.id, { title: 'Changed' })).rejects.toThrow(/signed/);
+    const sent = await make('referral_out', { member_id: member, organization_id: org.id, service: 'other', reason: 'ZZTEST reason', sent_on: today });
+    await expect(engine.updateRecord(admin, 'referral_out', sent.id, { reason: 'Changed' })).rejects.toThrow(/has been sent/);
+  });
+});
