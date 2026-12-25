@@ -126,18 +126,18 @@ export function ReleasePage() {
     const until = new Date(); until.setMonth(until.getMonth() + months); until.setDate(until.getDate() - 1);
     try { await papi('/api/portal/releases', { json: { ...values, until_on: until.toLocaleDateString('en-CA') } }); form.resetFields(); await q.refetch(); void message.success(t.releaseAsked); } catch (e) { void message.error(say(e, t)); } finally { setBusy(false); }
   };
-  const field = (name: 'recipient' | 'contact' | 'what' | 'purpose', label: string, max: number) => <Form.Item name={name} label={label} rules={[{ required: true, whitespace: true, message: label }]}><Input size="large" maxLength={max} /></Form.Item>;
+  const field = (name: 'recipient' | 'contact' | 'what' | 'purpose', label: string, missing: string, max: number) => <Form.Item name={name} label={label} rules={[{ required: true, whitespace: true, message: missing }]}><Input size="large" maxLength={max} /></Form.Item>;
   return (
     <>
       <BackLink to="/my/documents" label={t.backDocuments} />
       <h1 className="pt-hello">{t.releaseLink}</h1>
       <p className="pt-quiet">{t.releaseIntro}</p>
       <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void send(v)}>
-        {field('recipient', t.releaseWho, 200)}{field('contact', t.releaseContact, 300)}{field('what', t.releaseWhat, 500)}
-        <Form.Item name="categories" label={t.releaseKinds} extra={t.releasePrivate} rules={[{ required: true, message: t.releaseKinds }]}>
+        {field('recipient', t.releaseWho, t.whoNeeded, 200)}{field('contact', t.releaseContact, t.contactNeeded, 300)}{field('what', t.releaseWhat, t.whatNeeded, 500)}
+        <Form.Item name="categories" label={t.releaseKinds} extra={t.releasePrivate} rules={[{ required: true, message: t.kindsNeeded }]}>
           <Checkbox.Group className="pt-choices" options={Object.entries(t.releaseCats).map(([value, label]) => ({ value, label }))} /></Form.Item>
-        {field('purpose', t.releaseWhy, 300)}
-        <Form.Item name="months" label={t.releaseUntil} rules={[{ required: true, message: t.releaseUntil }]}><Radio.Group className="pt-choices" options={[3, 6, 12].map((n) => ({ value: n, label: t.releaseMonths(n) }))} /></Form.Item>
+        {field('purpose', t.releaseWhy, t.whyNeeded, 300)}
+        <Form.Item name="months" label={t.releaseUntil} rules={[{ required: true, message: t.untilNeeded }]}><Radio.Group className="pt-choices" options={[3, 6, 12].map((n) => ({ value: n, label: t.releaseMonths(n) }))} /></Form.Item>
         <Button type="primary" size="large" block htmlType="submit" loading={busy}>{t.releaseSend}</Button>
       </Form>
       {(q.data?.releases.length ?? 0) > 0 && (
