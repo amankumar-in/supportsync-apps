@@ -18,6 +18,17 @@ type Kind = 'skip' | 'reopen' | 'reassign' | 'due' | 'override';
 export const canFinish = (step: StepView) => isOpen(step) && !step.informational && !step.byRecord && (step.completionMode === 'manual' || step.allowManual);
 const yesNo = [{ value: 1, label: 'Yes' }, { value: 0, label: 'No' }];
 
+/** “Was this sent?” is asked once: yes with the day it went out, or not yet, and then it stays open as work. */
+export function SentFields() {
+  return <>
+    <Form.Item name="sent" label="Answer" rules={[{ required: true, message: 'Answer is required.' }]}><Choose options={[{ value: 1, label: 'Yes, it was sent' }, { value: 0, label: 'Not yet' }]} /></Form.Item>
+    <Form.Item noStyle shouldUpdate={(a: Values, b: Values) => a.sent !== b.sent}>{({ getFieldValue }) => getFieldValue('sent') === 1 && <>
+      <Form.Item name="on" label="Date sent" rules={[{ required: true, message: 'Date sent is required.' }]}><DateInput /></Form.Item>
+      <Form.Item name="confirmation" label="Confirmation number"><Input maxLength={500} /></Form.Item>
+    </>}</Form.Item>
+  </>;
+}
+export const answerSent = (step: StepView, v: Values) => api(`/api/workflow/steps/${step.id}/sent`, { json: { sent: v.sent === 1, ...(v.sent === 1 ? { on: v.on, confirmation: words(v.confirmation) } : {}) } });
 /** The answer, the proof and the comment a step asks for. */
 export function FinishFields({ step, loose }: { step: StepView; /** Finished without the record: the proof may be missing. */ loose?: boolean }) {
   return <>
@@ -79,7 +90,7 @@ export function useStepMenu(actions: StepActionsApi, canEdit: boolean, canOverri
 export function StepRowActions({ step, menu, canEdit, onOpen }: { step: StepView; menu: NonNullable<MenuProps['items']>; canEdit: boolean; onOpen: () => void }) {
   const navigate = useNavigate();
   return <span className="wf-do">
-    {isOpen(step) && (step.open ? <Button onClick={() => void navigate(step.open!.path)}>{step.open.label}</Button> : canEdit && canFinish(step) && <Button onClick={onOpen}>{step.kind === 'decision' ? 'Decide' : 'Complete'}</Button>)}
+    {isOpen(step) && (step.asksSent && canEdit ? <Button onClick={onOpen}>Answer</Button> : step.open ? <Button onClick={() => void navigate(step.open!.path)}>{step.open.label}</Button> : canEdit && canFinish(step) && <Button onClick={onOpen}>{step.kind === 'decision' ? 'Decide' : 'Complete'}</Button>)}
     {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${step.title}`} /></Dropdown>}
   </span>;
 }

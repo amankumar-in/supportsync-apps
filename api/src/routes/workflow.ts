@@ -420,8 +420,8 @@ export async function workflowRoutes(app: FastifyInstance) {
       `select s.id, s.step_key, s.instance_id, i.subject_object, i.subject_id from wf_step s join wf_instance i on i.id = s.instance_id where i.agency_id = $1 and s.task_id = $2 order by s.iteration desc limit 1`, [ctx.agency.id, request.params.taskId]);
     if (!row) return { stepId: null };
     // Where the work is done, so that the task opens it at once, and whether the step is answered by a person at all.
-    const { canOverride, open, here } = await withInstance(row.instance_id, actorOf(ctx), async (run: Run) => { await run.forView(); const at = run.step(row.step_key); const view = stepView(run, at.row, at.def, new Map(), dateInZone(now(), ctx.agency.timezone)); return { canOverride: await run.canOverride(ctx), open: view.open, here: view.allowManual && !view.byRecord }; });
-    return { open, here, stepId: row.id, instanceId: row.instance_id, subject: { object: row.subject_object, id: row.subject_id }, canOverride };
+    const { canOverride, open, here, asksSent } = await withInstance(row.instance_id, actorOf(ctx), async (run: Run) => { await run.forView(); const at = run.step(row.step_key); const view = stepView(run, at.row, at.def, new Map(), dateInZone(now(), ctx.agency.timezone)); return { canOverride: await run.canOverride(ctx), open: view.asksSent ? null : view.open, asksSent: view.asksSent, here: view.allowManual && !view.byRecord }; });
+    return { open, here, asksSent, stepId: row.id, instanceId: row.instance_id, subject: { object: row.subject_object, id: row.subject_id }, canOverride };
   });
 
   app.get<{ Params: { id: string } }>('/api/workflow/steps/:id', async (request) => {
@@ -452,6 +452,7 @@ export async function workflowRoutes(app: FastifyInstance) {
   stepAction('start', z.object({}), (run, ctx, key) => run.markInProgress(ctx, key));
   stepAction('complete', z.object({ outcome: z.string().max(120).optional(), evidence: z.record(z.string(), z.unknown()).optional(), note: z.string().max(2000).optional(), override: z.boolean().optional(), reason: z.string().max(500).optional() }),
     (run, ctx, key, body) => run.completeByPerson(ctx, key, body as Parameters<Run['completeByPerson']>[2]));
+  stepAction('sent', z.object({ sent: z.boolean(), on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date.').nullish(), confirmation: z.string().max(500).nullish() }), (run, ctx, key, body) => run.answerSent(ctx, key, body as Parameters<Run['answerSent']>[2]));
   stepAction('skip', z.object({ reason: z.string().min(3, 'Give a reason for skipping this step.').max(500), outcome: z.string().max(120).optional() }), (run, ctx, key, body) => run.skipByPerson(ctx, key, String(body.reason), body.outcome as string | undefined));
   stepAction('reopen', z.object({ reason: z.string().min(3, 'Give a reason for reopening this step.').max(500) }), (run, ctx, key, body) => run.reopen(ctx, key, String(body.reason)));
   stepAction('reassign', z.object({ userId: z.string().min(1), reason: z.string().max(500).optional() }), (run, ctx, key, body) => run.reassign(ctx, key, String(body.userId), body.reason as string | undefined));

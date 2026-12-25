@@ -20,7 +20,8 @@ import type { RecordRow } from '../../platform/types.js';
 import { careManaged, unknownFacts } from './care-rules.js';
 import { outreachPeriod } from '../programs/outreach.js';
 import { enrollmentGaps } from './gates.js';
-import { assessmentWork, lastContact, nextStep, planWork, type NextStep } from './next-step.js';
+import { leadFor, type Lead } from './lead.js';
+import { assessmentWork, lastContact, planWork } from './next-step.js';
 import { asksCoverage, type ProgramRules, rulesFor } from './program-rules.js';
 import { caseProgram } from '../programs/case.js';
 import { amendmentsOf } from './amendments.js';
@@ -36,29 +37,18 @@ const STAGES = [
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().catch(ifMissing(fallback)); /* what the role may not see is left out; a fault is said, not shown as nothing */
 
-/** A task whose day has passed comes before the step the records ask for. One answer for the member's page and for the assistant. */
-async function lateTask(ctx: Ctx, tasks: RecordRow[], today: string): Promise<NextStep | null> {
-  const t = tasks.find((x) => x.due_date && String(day(x.due_date)) < today); if (!t) return null; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
-  return { key: 'late_task', tone: 'bad', title: String(t.subject), detail: `Due ${usDays(day(t.due_date) ?? '')}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
-}
 /** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
 const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Record<string, string> | undefined)?.episode_id !== RESTRICTED && (r._labels as Record<string, string> | undefined)?.program_id !== RESTRICTED);
-/** The same next step as on the member's page, for a page of a list: a task whose day has passed, else what the records of the open case ask for, else the next open task. */
-export async function leadOf(ctx: Ctx, memberId: string): Promise<(NextStep & { due: string | null; /** The member's name when the title may repeat it, for a screen that hides names. */ name?: string | null }) | null> {
-  const today = agencyToday(ctx);
-  const tasks = await safe(async () => (await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 })).records, [] as RecordRow[]);
-  const late = await lateTask(ctx, tasks, today); const nameOn = (t?: RecordRow) => (t?._labels as Record<string, string | null> | undefined)?.member_id ?? null; const first = tasks.find((x) => x.due_date && String(day(x.due_date)) < today);
-  if (late) return { ...late, due: day(first?.due_date), name: nameOn(first) };
+/** The same lead as on the member's page (lead.ts), for a page of a list. */
+export async function leadOf(ctx: Ctx, memberId: string): Promise<Lead | null> {
   const episodes = await safe(async () => (await listRecords(ctx, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
   const episode = episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? null;
-  const step = episode ? await nextStep(ctx, episode, today, { assessment: await assessmentWork(ctx, episode), plan: await planWork(ctx, episode), last: await lastContact(ctx, episode) }) : null;
-  if (step) return { ...step, link: step.link?.startsWith('#') || !step.link ? `/o/member/${memberId}` : step.link, due: step.detail?.match(/Due (\d{4}-\d{2}-\d{2})/)?.[1] ?? null };
-  const t = tasks.find((x) => x.due_date) ?? tasks[0]; if (!t) return null;
-  return { key: 'task', tone: day(t.due_date) === today ? 'warn' : 'here', title: String(t.subject), detail: null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: day(t.due_date), name: nameOn(t) };
+  const lead = await leadFor(ctx, memberId, episode, episode ? { assessment: await assessmentWork(ctx, episode), plan: await planWork(ctx, episode), last: await lastContact(ctx, episode) } : null, agencyToday(ctx));
+  return lead && { ...lead, link: lead.link?.startsWith('#') || !lead.link ? `/o/member/${memberId}` : lead.link };
 }
 defineAction({
   name: 'list_next_steps', title: 'See the next step of several members', effect: 'read', permission: ['member.view'],
-  description: 'For each member, the one next step that the member’s page shows first: a late task, what the open case needs next, or the next open task.',
+  description: 'For each member, the one next step that the member’s page shows first: what really holds the case up.',
   input: z.object({ member_ids: z.array(z.uuid()).min(1).max(200).describe('The members.') }),
   run: async (ctx, input) => {
     const steps: Record<string, { title: string; tone: string; link: string | null; due: string | null; name: string | null } | null> = {}; const ids = [...new Set(input.member_ids)];
@@ -168,7 +158,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
-    next, lead: await lateTask(ctx, tasks.records, today) ?? (episode ? await nextStep(ctx, episode, today, work!) : null), steps,
+    next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today), steps,
     tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {
