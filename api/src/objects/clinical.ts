@@ -1183,6 +1183,7 @@ defineObject({
   listColumns: ['number', 'session_date', 'supervisor_id', 'supervisee_id', 'format', 'duration_minutes', 'signed_at'],
   defaultSort: { field: 'session_date', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.signed_at) throw badRequest('A signed supervision session is part of the record and can’t be deleted.'); },
     beforeSave: async (ctx, next, existing) => {
       if (existing?.signed_at && !isSystemWrite(next) && changed(next, existing, new Set(['next_session_on'])).length) throw badRequest('This supervision note is signed and locked.');
       // A note says what took place: a session on a later day has not been held. Imports keep what a prior system had.
