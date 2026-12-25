@@ -855,6 +855,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   th.ls-wide { min-width: 16rem; }
 }
 @media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } }
+/* A wide column beside three figures gives way first. */
+@media (min-width: 768px) and (max-width: 1279px) { th.ls-wide.ls-tight { min-width: 10rem; } }
 /* The work queues follow the same row: 49 px high, a second fact beside the first in gray, a long text cut with dots. */
 @media (min-width: 768px) {
   .ss-list .ant-table-wrapper:not(.ss-stack) .ant-table-tbody > tr > td { height: 49px; }
@@ -875,7 +877,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-short tbody > tr.ant-table-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--ss-12); min-height: 72px; padding: var(--ss-12) 0; }
 .ss-short tbody > tr > td[data-place='first'] { grid-area: 1 / 1; min-height: 0 !important; padding-inline-end: 0 !important; }
 .ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2; justify-self: end; font-size: var(--ss-text-small); }
-.ss-short tbody > tr > td[data-place='under'] { grid-area: 2 / 1 / 3 / 3; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; }
+.ss-short tbody > tr > td[data-place='under'] { grid-area: 2 / 1 / 3 / 3; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; }
 .ss-short tbody > tr > td:is([data-place='more'], [data-place='act']) { display: none; }
 .ss-short tbody > tr > td[data-place='act']:not(.ss-cell-actions):has(.ant-btn:not(.ant-btn-icon-only)) { position: static; display: block; grid-area: 3 / 1 / 4 / 3; margin: var(--ss-4) 0 0; }
 .ss-short tbody > tr > td:is([data-place='first'], [data-place='under']) :is(.ls-name, .ls-next) { display: flex; align-items: baseline; gap: var(--ss-8); min-width: 0; }
@@ -889,7 +891,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-short tbody > tr.ant-table-row { user-select: none; -webkit-touch-callout: none; }
 .ss-short tbody > tr > td[data-place='first'] :is(.ss-row-link, strong, b) { font-size: var(--ss-text); font-weight: 600; }
 /* A list's head on a phone: the title, the dots and a plus. The solid button keeps its name for a screen reader. */
-@media (max-width: 600px) { .pg-head:has(.ls-plus) { flex-wrap: nowrap; } .pg-head:has(.ls-plus) > .pg-head-main { flex: 1 1 0; } .pg-head:has(.ls-plus) > .pg-actions { flex: none; width: auto; } .pg-head:has(.ls-plus) .pg-grow { flex: none; } }
+@media (max-width: 600px) { .pg-head:has(.ls-plus, .ls-compact) { flex-wrap: nowrap; } .pg-head:has(.ls-plus, .ls-compact) > .pg-head-main { flex: 1 1 0; } .pg-head:has(.ls-plus, .ls-compact) > .pg-actions { flex: none; width: auto; } .pg-head:has(.ls-plus, .ls-compact) .pg-grow { flex: none; } }
 @media (max-width: 600px) { .ls-word { display: none; } }
 .ss-short tbody > tr > td[data-place='under'] a:not(.ant-btn) { color: inherit; text-decoration: none; }
 .ss-short.ss-choosing tbody > tr.ant-table-row:has(> .ant-table-selection-column) { padding-inline-start: 36px; }

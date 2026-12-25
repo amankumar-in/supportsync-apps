@@ -1,7 +1,7 @@
 // Claims: every claim, one list split by where it stands. Follows the claim worklists of the leading clearinghouses and practice systems: the
 // finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
 // Older links with ?show= or ?status= still open the right tab.
-import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, type TableProps } from 'antd';
+import { App, Button, Dropdown, Form, InputNumber, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -99,10 +99,13 @@ function ClaimList() {
   // The member is the name of a claim; what its checks or the payer said takes the wide column.
   const finding = (r: Claim) => r.scrub_results?.errors?.[0]?.message ?? r.scrub_results?.warnings?.[0]?.message ?? '';
   const checksFirst = tab === 'draft' || tab === 'approved';
+  // In the list of all claims: what somebody has to do with this one now. Nothing where nothing is left to do.
+  const nextStep = (r: Claim) => (r.status === 'draft' ? finding(r) || 'Review and approve' : r.status === 'approved' ? 'Send to the payer' : r.status === 'rejected' ? r.last_status ?? 'Correct and send again' : r.status === 'submitted' || r.status === 'accepted' ? 'Waiting for the payer' : r.status === 'adjudicated' && Number(r.balance) > 0 ? 'Follow up with the payer' : '');
   const columns: NonNullable<TableProps<Claim>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} number={[r.number, kindOf(r)].filter(Boolean).join(', ')} /> },
     checksFirst
       ? { title: 'Checks', key: 'checks', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut title={finding(r)}><ScrubTag claim={r} /> {finding(r)}</Cut> }
+      : tab === 'all' ? { title: 'Next step', key: 'next', className: 'ls-wide ls-tight', render: (_: unknown, r: Claim) => <Cut>{nextStep(r)}</Cut> }
       : { title: 'Last answer', key: 'answer', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut>{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) ?? '' : '')}</Cut> },
     ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <PickTag list="claim_status" value={r.status} /> }] : []),
     ...(tab === 'submitted' || tab === 'no_response' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => <AgeTag since={r.submitted_at} /> }] : []),
@@ -135,7 +138,7 @@ function ClaimList() {
     { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
   ];
   const view = (t: Tab, name: string, n?: number, late?: boolean) => ({ key: t, name, count: n, late });
-  const lead = tab === 'approved' && canSubmit ? <Button type="primary" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Check all statuses</Button> : null;
+  const lead = tab === 'approved' && canSubmit ? <Button type="primary" className="ls-compact" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button className="ls-compact" loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Check all statuses</Button> : null;
   return (
     <Page className="ss-list">
       <Head title="Claims" actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
@@ -160,7 +163,7 @@ function ClaimList() {
       )}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
         <DataTable<Claim> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.claim(r.id) }}
-          cards={checksFirst ? ['Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Balance', 'Paid', 'Payer'] : ['Last answer', 'Sent', 'Charged', 'Payer']}
+          cards={checksFirst ? ['Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Next step', 'Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Balance', 'Paid', 'Payer'] : ['Last answer', 'Sent', 'Charged', 'Payer']}
           rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
           locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}
           pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'claim') }} />

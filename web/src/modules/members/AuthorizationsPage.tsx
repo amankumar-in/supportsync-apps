@@ -12,7 +12,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Cut, ListBar, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
-import { count, DeadlineTag } from '../billing/shared';
+import { count, DeadlineTag, MoreFilters, usePhone } from '../billing/shared';
 import { Head, MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useSaveRows } from '../../platform/save-rows';
@@ -41,12 +41,15 @@ export function AuthorizationsPage() {
   const rows = show === 'file' || show === 'outside' ? [] : (d?.rows ?? []).filter(TEST[show]).filter(hit); const view = (key: Show, name: string, late?: boolean) => ({ key, name, late, count: n(key) });
   // The member is the name of an authorization; what is wrong with it takes the wide column.
   const owner = (name: string | null | undefined) => name ?? <Status tone="warn">Unassigned</Status>;
+  // A phone row is two lines: how it stands at the right, and under the name how long it still runs.
+  const phone = usePhone(); const left = (r: Row) => (r.days_left !== null && r.days_left >= 0 && r.days_left <= 60 ? `${count(r.days_left, 'day')} left` : null);
+  const whose = <Choose label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />;
   const columns: ColumnsType<Row> = [
     { title: 'Member', key: 'm', sorter: (a, b) => a.member.localeCompare(b.member), render: (_, r) => <Named name={r.member} number={r.number} /> },
-    { title: 'Status', key: 's', className: 'ls-wide', render: (_, r) => <><StateTag state={r.state} />{r.coverage_ended_on && <> <Status tone="bad">Coverage ended</Status></>}{r.imported && <> <Status tone="warn">Imported, not confirmed</Status></>}{r.days_left !== null && r.days_left >= 0 && r.days_left <= 60 && <span className="bl-under">{count(r.days_left, 'day')} left</span>}</> },
+    { title: 'Status', key: 's', className: 'ls-wide', render: (_, r) => <><StateTag state={r.state} />{r.coverage_ended_on && <> <Status tone="bad">Coverage ended</Status></>}{r.imported && <> <Status tone="warn">Imported, not confirmed</Status></>}{!phone && left(r) && <span className="bl-under">{left(r)}</span>}</> },
     { title: 'Units used', key: 'u', align: 'right', render: (_, r) => (r.approved === null ? '' : `${r.used} of ${r.approved}`) },
     ...(show === 'active' ? [{ title: 'Booked', align: 'right' as const, render: (_: unknown, r: Row) => r.booked ?? '' }, { title: 'Left', align: 'right' as const, render: (_: unknown, r: Row) => r.left ?? '' }, { title: 'Units run out about', render: (_: unknown, r: Row) => formatDate(r.runs_out ?? null) }] : []),
-    show === 'waiting' ? { title: 'Due', key: 'd', sorter: (a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'), render: (_, r) => <DeadlineTag date={r.due} /> } : { title: 'End date', key: 'e', sorter: (a, b) => (a.end ?? '9').localeCompare(b.end ?? '9'), render: (_, r) => formatDate(r.end) },
+    show === 'waiting' ? { title: 'Due', key: 'd', sorter: (a, b) => (a.due ?? '9').localeCompare(b.due ?? '9'), render: (_, r) => <DeadlineTag date={r.due} /> } : { title: 'End date', key: 'e', sorter: (a, b) => (a.end ?? '9').localeCompare(b.end ?? '9'), render: (_, r) => (phone ? [left(r), r.end && `Ends ${formatDate(r.end)}`].filter(Boolean).join(' · ') : formatDate(r.end)) },
     { title: 'Care manager', key: 'c', render: (_, r) => owner(r.owner) }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Plan number', key: 'ref', render: (_, r) => r.reference ?? '' }, { title: 'Request', key: 't', render: (_, r) => option('auth_type', r.type)?.label ?? '' },
   ];
   const assign = async (v: { subject: string; assignee_id?: string; due_on?: string }) => { setBusy(true); try { const r = await act<{ made: number }>('assign_authorization_work', { authorization_ids: picked, ...v }); void message.success(`${r.made} ${r.made === 1 ? 'task' : 'tasks'} added`); setPicked([]); setAssigning(false); void client.invalidateQueries({ queryKey: ['tasks'] }); } catch (e) { void message.error(said(e)); } finally { setBusy(false); } };
@@ -58,11 +61,11 @@ export function AuthorizationsPage() {
       <ListBar>
         <ViewSwitch value={show} onChange={(v) => { setPicked([]); setParams(v === 'attention' ? {} : { show: v }, { replace: true }); }} views={[view('attention', 'Needs attention', true), view('waiting', 'With the plan'), view('outside', 'Services without authorization', true), view('file', 'From plan files'), view('active', 'Active'), view('ended', 'Ended'), view('denied', 'Denied or withdrawn')]} />
         <ListSearch what="authorizations" value={q} onChange={setQ} />
-        {show !== 'file' && <Choose label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />}
+        {show !== 'file' && (phone ? <MoreFilters active={mine ? 1 : 0}>{whose}</MoreFilters> : whose)}
       </ListBar>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected authorizations"><b>{picked.length} selected</b><Button size="small" onClick={() => { form.resetFields(); setAssigning(true); }}>Add {count(picked.length, 'task')}</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button></div>}
       {work.error ? <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void work.refetch()}>Try again</Button>}>{said(work.error)}</Nothing> : show === 'file' ? <PlanFileAuthorizations find={find} /> : show === 'outside' ? (
-        <DataTable<Outside> rowKey="id" size="middle" loading={work.isLoading} dataSource={(d?.outside ?? []).filter(hit)} opens={{ to: (r) => `/billing/charges?charge=${r.line_id}` }} cards={['Date of service', 'Reason']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No services without an authorization" /> }} columns={[
+        <DataTable<Outside> rowKey="id" size="middle" loading={work.isLoading} dataSource={(d?.outside ?? []).filter(hit)} opens={{ to: (r) => `/billing/charges?charge=${r.line_id}` }} cards={['Reason', 'Date of service']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No services without an authorization" /> }} columns={[
           { title: 'Member', key: 'm', render: (_, r) => <Named name={r.member} number={r.charge} /> }, { title: 'Reason', key: 'why', className: 'ls-wide', render: (_, r) => <Cut>{option('auth_flag_why', r.why)?.label ?? r.why}</Cut> }, { title: 'Date of service', sorter: (a, b) => a.on.localeCompare(b.on), render: (_, r) => <>{formatDate(r.on)}<span className="bl-under">{count(r.age, 'day')} ago</span></> }, { title: 'Care manager', key: 'c', render: (_, r) => owner(r.owner) }, { title: 'Payer', dataIndex: 'payer' }, { title: 'Note', key: 'n', render: (_, r) => r.note_id && <Link to={`/notes/${r.note_id}`}>Note</Link> },
           ...(d?.can_clear ? [{ title: '', key: 'x', render: (_: unknown, r: Outside) => <Button size="small" onClick={() => setClearing(r)}>None needed</Button> }] : []),
         ]} />

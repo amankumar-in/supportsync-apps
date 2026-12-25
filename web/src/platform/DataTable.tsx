@@ -105,7 +105,7 @@ const NOTHING = /^(|not set|none|not recorded|-|–|—)$/i;
 const blank = (node: unknown): boolean => node === null || node === undefined || node === false || (typeof node === 'string' ? NOTHING.test(node.trim()) : isValidElement(node) && typeof (node.props as { children?: unknown }).children === 'string' && NOTHING.test(((node.props as { children: string }).children).trim()));
 const stacked = <T,>(columns: Columns<T>, order: string[], short = false): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; const list = head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : [];
   // A row that opens something is two lines on a phone (Gmail's and Linear's phone lists): the name with how it stands at the right, under it the one thing to know, and nothing else. The rest is on what opens.
-  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /^(status|stage)$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid/i.test(word(c))) : undefined;
+  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /^(status|stage)$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid|charged/i.test(word(c))) : undefined;
   const under = short ? list.find((c, i) => i > 0 && c !== right && word(c) && word(c) !== 'Actions') : undefined;
   return list.map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
