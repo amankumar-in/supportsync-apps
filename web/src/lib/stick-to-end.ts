@@ -10,7 +10,7 @@ export function useStickToEnd(scroller: RefObject<HTMLElement | null>, key: stri
   useEffect(() => {
     const box = scroller.current; if (!box || off) return undefined;
     let stuck = true;
-    const end = () => { if (stuck) box.scrollTop = box.scrollHeight; };
+    const end = () => { if (stuck) box.scrollTo({ top: box.scrollHeight }); };
     const read = () => { stuck = box.scrollHeight - box.scrollTop - box.clientHeight < AT_END; };
     const sizes = new ResizeObserver(end);
     sizes.observe(box); for (const child of box.children) sizes.observe(child);
