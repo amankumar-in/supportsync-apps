@@ -8,7 +8,7 @@ const url = process.env.TEST_DATABASE_URL; const name = `zztest_start_${process.
 describe.skipIf(!url)('the start of the server', () => {
   let db: typeof import('../src/db/client.js'); let start: typeof import('../src/startup.js'); let agencyId = '';
   const admin = async (sql: string) => { const c = new pg.Client({ connectionString: url }); await c.connect(); try { await c.query(sql); } finally { await c.end(); } };
-  const seen: string[] = []; const log = { error: (e: unknown, m: string) => { seen.push(`${m}: ${String(e)}`); } }; const run = async () => { seen.length = 0; await start.runStartSteps(log, undefined, true); return seen; };
+  const seen: string[] = []; const log = { error: (e: unknown, m: string) => { seen.push(`${m}: ${String(e)}`); } }; const run = async () => { seen.length = 0; await start.runStartSteps(log); return seen; };
   beforeAll(async () => {
     await admin(`create database ${name}`); const own = new URL(url!); own.pathname = `/${name}`;
     Object.assign(process.env, { DATABASE_URL: own.toString(), BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -26,6 +26,24 @@ describe.skipIf(!url)('the start of the server', () => {
     expect(await db.query(`select safe_phone, unsafe_to_text from o_member where id = $1`, [m.id])).toEqual([{ safe_phone: '+18055550101', unsafe_to_text: true }]);
     // Staff take the mark away later: the old choice does not come back at the next start.
     await db.query(`update o_member set unsafe_to_text = false where id = $1`, [m.id]); await run(); expect((await db.query<any>(`select unsafe_to_text from o_member where id = $1`, [m.id]))[0].unsafe_to_text).toBe(false);
+  }, 120_000);
+  it('repeats only the statements about tables that changed, and makes again what somebody removed', async () => {
+    const { syncObjectTables, registerDdl } = await import('../src/platform/ddl.js'); const { ownerPool } = await import('../src/db/owner.js'); const { startMark } = await import('../src/db/start-mark.js'); const sync = async () => (await syncObjectTables()).changed;
+    const has = async (kind: string, what: string) => (await ownerPool.query<{ n: number }>(kind === 'trigger' ? `select count(*)::int as n from pg_trigger where tgname = $1` : `select count(*)::int as n from pg_class where relname = $1`, [what])).rows[0]!.n > 0;
+    const said = async () => (await ownerPool.query<{ v: string }>(`select zz_said() as v`)).rows[0]!.v; await sync(); expect(await sync()).toBe(false);
+    registerDdl(`create or replace function zz_said() returns text language sql as $f$ select 'first' $f$`, `create table if not exists pc_zz (key text primary key)`); expect(await sync()).toBe(true); expect(await said()).toBe('first'); expect(await sync()).toBe(false);
+    // Two statements name the same function: when an earlier one is new, the later one has to win again.
+    registerDdl(`create or replace function zz_said() returns text language sql as $f$ select 'last' $f$`); await sync(); expect(await said()).toBe('last'); expect(await sync()).toBe(false);
+    // An earlier release put its own words back, as after going back a version and forward again.
+    await ownerPool.query(`create or replace function zz_said() returns text language sql as $f$ select 'earlier' $f$`); expect(await sync()).toBe(true); expect(await said()).toBe('last'); expect(await sync()).toBe(false);
+    // A start that breaks off in the middle is followed by a complete one, also for the long steps.
+    registerDdl(`do $f$ begin if to_regclass('public.zz_stop') is not null then raise exception 'broken off'; end if; end $f$`); await sync(); await startMark('kept_facts', 'done'); expect(await sync()).toBe(false); expect(await startMark('kept_facts')).toBe('done');
+    await ownerPool.query(`create table zz_stop (x int)`); await expect(sync()).rejects.toThrow('broken off'); expect((await ownerPool.query(`select 1 from schema_made`)).rowCount).toBe(0); expect(await startMark('kept_facts')).toBeNull();
+    await ownerPool.query(`drop table zz_stop`); expect(await sync()).toBe(true); expect(await sync()).toBe(false);
+    // A removed table and a removed column.
+    await ownerPool.query(`drop table pc_zz`); expect(await sync()).toBe(true); expect(await has('table', 'pc_zz')).toBe(true); expect(await sync()).toBe(false);
+    await ownerPool.query(`alter table o_task drop column source_key cascade`); expect(await sync()).toBe(true); expect(await db.query(`select source_key from o_task limit 1`)).toEqual([]); expect(await has('trigger', 'zz_seal')).toBe(true);
+    await ownerPool.query(`delete from schema_made`); expect(await sync()).toBe(true); expect(await sync()).toBe(false); await ownerPool.query(`drop table pc_zz; drop function zz_said()`);
   }, 120_000);
   it('gives a module of a later version to every package and agency, but the first list changes nothing', async () => {
     const { syncCatalog } = await import('../src/modules/platform-console/catalog-sync.js'); const has = async () => (await db.query<any>(`select settings #> '{entitlements,modules,foster}' as g from agency where id = $1`, [agencyId]))[0].g;
