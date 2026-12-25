@@ -39,12 +39,12 @@ async function facts(ctx: Ctx, from: string, to: string) {
 function linesOf(p: Placed, f: Awaited<ReturnType<typeof facts>>, from: string, to: string, kind: Kind): Line[] {
   const base = { placement_id: p.id, placement: p.number, member_id: p.member_id, member: p.member, case_number: p.external_id, home_id: p.home_id, home: p.home, month: from.slice(0, 7), adjustment: false };
   const first = p.start_on > from ? p.start_on : from; const last = p.end_on && addDays(p.end_on, -1) < to ? addDays(p.end_on, -1) : to;
-  const parts: Array<{ from: string; to: string; rate: Rate | 'several' | null }> = [];
+  const parts: Array<{ from: string; to: string; rate: Rate | 'several' | 'outside' | null }> = [];
   for (let d = first; d <= last; d = addDays(d, 1)) { const rate = pickRate(f.rates, p, d); const open = parts.at(-1); if (open && open.rate === rate) open.to = d; else parts.push({ from: d, to: d, rate }); }
   const away = f.absences.filter((a) => a.placement_id === p.id);
   return parts.map((part) => {
-    const n = placementDays(p, away, part.from, part.to); const rate = part.rate === 'several' ? null : part.rate; const amount = rate ? (kind === 'county' ? rate.county_amount : rate.family_amount) : null;
-    const problem = part.rate === 'several' ? 'More than one rate fits. Choose the rate on the placement.' : !rate ? 'No rate is in effect.' : !rate.confirmed_on ? `The rate “${rate.name}” is not confirmed.` : n.undecided ? `Decide whether ${count(n.undecided, 'absence day is', 'absence days are')} paid.` : null;
+    const n = placementDays(p, away, part.from, part.to); const rate = typeof part.rate === 'string' ? null : part.rate; const amount = rate ? (kind === 'county' ? rate.county_amount : rate.family_amount) : null;
+    const problem = part.rate === 'several' ? 'More than one rate fits. Choose the rate on the placement.' : part.rate === 'outside' ? `The rate “${f.rates.find((r) => r.id === p.rate_id)?.name}” chosen on the placement is not in effect from ${us(part.from)} to ${us(part.to)}. Change the rate on the placement or its dates.` : !rate ? 'No rate is in effect.' : !rate.confirmed_on ? `The rate “${rate.name}” is not confirmed.` : n.undecided ? `Decide whether ${count(n.undecided, 'absence day is', 'absence days are')} paid.` : null;
     return { ...base, from: part.from, to: part.to, ...n, rate_id: rate?.id ?? null, rate: rate?.name ?? null, unit: rate?.unit ?? null, rate_amount: amount, amount: amount === null ? 0 : amountFor({ unit: rate!.unit, amount }, n.days, daysIn(from, to)), problem };
   });
 }
