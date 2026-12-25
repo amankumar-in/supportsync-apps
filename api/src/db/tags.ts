@@ -80,7 +80,6 @@ export function sealingSql(table: string, columns: SealedColumns, mark: string |
 export const TAG_CHILDREN: Record<string, { parent: string; by: string } & SealedColumns> = {
   msg_message: { parent: 'o_conversation', by: 'thread_id', text: ['subject', 'body', 'outside_body', 'urgent_reason'], json: ['doc', 'quoted', 'attachments'], lists: [] },
   doc_text: { parent: 'o_document', by: 'document_id', text: ['content'], json: [], lists: [], clear: ['tsv'] },
-  doc_comment: { parent: 'o_document', by: 'document_id', text: ['body'], json: [], lists: [] },
   doc_version: { parent: 'o_document', by: 'document_id', text: ['name', 'note'], json: [], lists: [] },
   case_closing: { parent: 'o_episode', by: 'episode_id', text: ['decision_reason', 'dhcs_detail', 'loop_reason', 'discussion_note', 'no_discussion_reason', 'handoff_note', 'short_notice_reason', 'review_comment', 'plan_response_note', 'no_response_reason'], json: ['task_outcomes', 'referral_outcomes'], lists: [] },
   // What a reviewer found in a chart, with the answers.
@@ -97,6 +96,9 @@ export const TAG_RECORDS: Record<string, { object: string; id: string } & Sealed
   activity: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: ['meta'], lists: [] },
   activity_version: { object: 'object', id: 'record_id', text: ['subject', 'body'], json: [], lists: [] },
   activity_draft: { object: 'object', id: 'record_id', text: ['body'], json: [], lists: [] },
+  // Comments on a file, a care plan or a note, and why somebody suggested a change (documents/comments.ts, words.ts).
+  doc_text_comment: { object: 'root_object', id: 'root_id', text: ['words', 'quote'], json: [], lists: [] },
+  doc_suggestion: { object: 'root_object', id: 'root_id', text: ['why'], json: [], lists: [] },
   doc_part: { object: 'object', id: 'record_id', text: ['plain'], json: ['doc'], lists: [] },
   // What waits to go out, and what went. The rest of `meta` stays readable: the product asks it for the message, the person and the kind.
   outbox_message: { object: 'related_object', id: 'related_id', text: ['subject', 'body', 'html'], json: [], lists: [], within: { meta: ['staff_body', 'staff_subject', 'doc', 'signature_doc', 'urgent_reason', 'mail'] } },

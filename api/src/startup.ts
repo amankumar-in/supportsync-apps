@@ -48,6 +48,7 @@ import { adoptTimeOff } from './modules/workforce/time-off.js';
 import { tagsCatchUp } from './modules/security/sensitive-records.js';
 import { endAskedTasks } from './modules/casework/authorization.js';
 import { nameWorkflowTasks } from './modules/workflow/task-names.js';
+import { joinComments } from './modules/documents/comments.js';
 import { joinSameWork } from './modules/tasks/same-work.js';
 import { joinOwnFunds } from './modules/time/funding.js';
 import { countBroadcasts } from './modules/messaging/broadcast.js';
@@ -65,6 +66,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
+  { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
