@@ -40,6 +40,8 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
   const [day, setDay] = useState<Day>(draft.start_date ?? dayOf(draft.start_at, tz));
   const [endDay, setEndDay] = useState<Day>(draft.end_date ?? draft.start_date ?? dayOf(draft.start_at, tz));
   const defaultLength = boot?.settings.default_duration ?? 60;
+  // An end that a person chose stays; the kind of appointment sets only an end nobody chose.
+  const endTyped = useRef(false);
   const [startMin, setStartMin] = useState(draft.all_day ? 9 * 60 : minuteOf(draft.start_at, tz));
   const [endMin, setEndMin] = useState(() => {
     if (draft.all_day) return 9 * 60 + defaultLength;
@@ -128,7 +130,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
             <Space size={4} wrap>
               <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin > startMin ? endMin - startMin : defaultLength; setStartMin(m); setEndMin(m + len); }} />
               <span aria-hidden>–</span>
-              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={setEndMin} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">Ends next day</Typography.Text>}{backwards && <Typography.Text type="danger" className="cal-note">End must be after start.</Typography.Text>}
+              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={(m) => { endTyped.current = true; setEndMin(m); }} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">Ends next day</Typography.Text>}{backwards && <Typography.Text type="danger" className="cal-note">End must be after start.</Typography.Text>}
             </Space>
           ) : (
             <Space size={4}><span aria-hidden>to</span><DayPicker ariaLabel="End date" value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
@@ -144,7 +146,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
             <Select
               className="ss-full" allowClear placeholder="Appointment type" value={typeId ?? undefined} showSearch={{ optionFilterProp: 'label' }} aria-label="Appointment type"
               options={types.map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min` }))}
-              onChange={(v) => { setTypeId(v ?? null); const t = v ? typeById.get(v) : null; if (t?.default_duration) setEndMin(startMin + t.default_duration); }}
+              onChange={(v) => { setTypeId(v ?? null); const t = v ? typeById.get(v) : null; if (t?.default_duration && !endTyped.current) setEndMin(startMin + t.default_duration); }}
             />
           </>
         )}

@@ -126,6 +126,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const { modal } = App.useApp();
   const fields = useEditorFields();
   const screens = Grid.useBreakpoint();
+  // An end that a person chose stays when the kind of appointment is chosen after it.
+  const endTyped = useRef(false);
   const [v, setV] = useState<Values>(initial);
   const [tab, setTab] = useState<'details' | 'find'>(startTab);
   const [saving, setSaving] = useState(false);
@@ -291,7 +293,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
             <DayPicker value={v.start_day} onChange={(d) => d && (v.all_day ? patch({ start_day: d, end_day: addDays(d, Math.max(0, diffDays(v.start_day, v.end_day))) }) : setStart(d, v.start_min))} className="cal-editor-date" ariaLabel="Start date" />
             {!v.all_day && <TimeSelect label="Start time" format={format} day={v.start_day} tz={shownTz} value={v.start_min} onChange={(m) => setStart(v.start_day, m)} />}
             <span className="cal-editor-to">to</span>
-            {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={endsWithinADay && v.end_day !== v.start_day ? v.end_min + 1440 : v.end_min} from={endsWithinADay ? v.start_min : undefined} onChange={(m) => patch({ end_min: m % 1440, ...(endsWithinADay ? { end_day: m >= 1440 ? addDays(v.start_day, 1) : v.start_day } : {}) })} />}
+            {!v.all_day && <TimeSelect label="End time" format={format} day={v.start_day} tz={v.end_time_zone ?? shownTz} value={endsWithinADay && v.end_day !== v.start_day ? v.end_min + 1440 : v.end_min} from={endsWithinADay ? v.start_min : undefined} onChange={(m) => { endTyped.current = true; patch({ end_min: m % 1440, ...(endsWithinADay ? { end_day: m >= 1440 ? addDays(v.start_day, 1) : v.start_day } : {}) }); }} />}
             <DayPicker value={v.end_day} min={v.start_day} onChange={(d) => d && set('end_day', d)} className="cal-editor-date" ariaLabel="End date" />
           </div>
           <Space wrap className="cal-editor-when-opts">
@@ -352,7 +354,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               notFoundContent="No appointment types"
               onChange={(id) => {
                 const t = id ? typeById.get(id) : undefined;
-                const end = t ? new Date(startAt.getTime() + t.default_duration * 60000) : endAt;
+                const end = t && !endTyped.current ? new Date(startAt.getTime() + t.default_duration * 60000) : endAt;
                 patch({ appointment_type_id: id ?? null, end_day: dayOf(end, shownTz), end_min: minuteOf(end, shownTz), location_type: v.location_type ?? t?.default_location_type ?? null, is_group: t?.group_allowed ? v.is_group : false, capacity: v.capacity ?? t?.capacity ?? null });
               }}
             />
@@ -535,7 +537,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
       {error && <Alert type="error" showIcon className="cal-editor-alert" title={error} closable onClose={() => setError(null)} />}
       {warnings.length > 0 && (
         <Alert type="warning" showIcon icon={<ExclamationCircleOutlined />} className="cal-editor-alert" title={warnings.length === 1 ? warnings[0]!.message : `${warnings.length} scheduling warnings`}
-          description={warnings.length > 1 ? <ul className="cal-editor-warnlist">{warnings.slice(0, 8).map((w, i) => <li key={i}>{w.occurrence ? <strong>{shortDate(`${w.occurrence.slice(0, 4)}-${w.occurrence.slice(4, 6)}-${w.occurrence.slice(6, 8)}`)}: </strong> : null}{w.message}</li>)}{warnings.length > 8 && <li>{warnings.length - 8} more</li>}</ul> : (conflicts.data?.can_override === false || boot?.me.can_override_conflicts === false ? 'You can’t save over this conflict. Select another time.' : 'You can still save. You will be asked for a reason.')}
+          description={warnings.every((w) => w.ask) ? undefined : warnings.length > 1 ? <ul className="cal-editor-warnlist">{warnings.slice(0, 8).map((w, i) => <li key={i}>{w.occurrence ? <strong>{shortDate(`${w.occurrence.slice(0, 4)}-${w.occurrence.slice(4, 6)}-${w.occurrence.slice(6, 8)}`)}: </strong> : null}{w.message}</li>)}{warnings.length > 8 && <li>{warnings.length - 8} more</li>}</ul> : (conflicts.data?.can_override === false || boot?.me.can_override_conflicts === false ? 'You can’t save over this conflict. Select another time.' : 'You can still save. You will be asked for a reason.')}
           action={<Button size="small" onClick={() => setTab('find')}>Find a time</Button>}
         />
       )}

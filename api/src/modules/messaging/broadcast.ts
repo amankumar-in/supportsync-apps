@@ -55,12 +55,12 @@ async function audience(ctx: Ctx, input: BroadcastInput): Promise<{ people: Reci
 
 interface Evaluated { personId: string; name: string; address: string | null; language: string | null; outcome: 'send' | 'hold' | 'skip'; reasons: string[]; body: string; subject: string | null; sendAt: Date | null; fallback: boolean }
 
-async function evaluateOne(agency: AgencyRow, templates: TemplateRow[], object: PersonObject, id: string, input: { channel: 'sms' | 'email'; templateId: string; total: number }, me: { name: string; title?: string | null } | null, excludeOutboxId?: string | null): Promise<Evaluated & { purpose: Purpose; approved: boolean; checks: unknown[]; person: Awaited<ReturnType<typeof loadPerson>>; rawBody: string; rawSubject: string | null }> {
+async function evaluateOne(agency: AgencyRow, templates: TemplateRow[], object: PersonObject, id: string, input: { channel: 'sms' | 'email'; templateId: string; total: number; at?: Date }, me: { name: string; title?: string | null } | null, excludeOutboxId?: string | null): Promise<Evaluated & { purpose: Purpose; approved: boolean; checks: unknown[]; person: Awaited<ReturnType<typeof loadPerson>>; rawBody: string; rawSubject: string | null }> {
   const person = await loadPerson(agency.id, object, id);
   if (!person) return { personId: id, name: 'Removed record', address: null, language: null, outcome: 'skip', reasons: ['This record no longer exists.'], body: '', subject: null, sendAt: null, fallback: false, purpose: 'operational', approved: false, checks: [], person: null, rawBody: '', rawSubject: null };
   const rendered = await renderFor(agency, templates, input.templateId, person, me);
   const purpose = rendered.template.purpose;
-  const built = await decide(agency, { person, channel: input.channel, purpose, topic: 'notices', notice: true, bulk: true, body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId });
+  const built = await decide(agency, { person, channel: input.channel, purpose, topic: 'notices', notice: true, bulk: true, body: rendered.body, subject: rendered.subject, fromApprovedTemplate: rendered.template.approved === true, recipients: input.total, excludeOutboxId, ...(input.at ? { at: input.at } : {}) });
   const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...(rendered.missing.length ? [missingText(rendered.missing)] : [])];
   const skip = built.decision.outcome === 'block' || Boolean(built.connectionReason) || rendered.missing.length > 0;
   return {
@@ -84,7 +84,7 @@ export async function previewBroadcast(ctx: Ctx, input: BroadcastInput) {
   const sample: Array<Omit<Evaluated, 'address' | 'sendAt'> & { address: string | null; sendAt: Date | null }> = [];
   let send = 0; let hold = 0; let skip = 0; let fallback = 0;
   for (const p of people) {
-    const e = await evaluateOne(ctx.agency, templates, p.object, p.id, { channel: input.channel, templateId: input.templateId, total: Math.max(2, people.length) }, { name: ctx.user.name, title: ctx.membership.title });
+    const e = await evaluateOne(ctx.agency, templates, p.object, p.id, { channel: input.channel, templateId: input.templateId, total: Math.max(2, people.length), ...(input.scheduledAt ? { at: new Date(input.scheduledAt) } : {}) }, { name: ctx.user.name, title: ctx.membership.title });
     if (e.outcome === 'send') send += 1; else if (e.outcome === 'hold') hold += 1; else skip += 1;
     if (e.fallback) fallback += 1;
     // Each person once, under the reason the table shows.
