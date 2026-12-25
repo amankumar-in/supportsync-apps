@@ -40,10 +40,14 @@ export function NewButton({ words, onClick, loading, disabled }: { words: string
   return <Button type="primary" loading={loading} disabled={disabled} onClick={onClick}>{w(words)}</Button>;
 }
 
+/** Actions that stay with the page. */
+const HERE = { el: null, width: 0 };
+
 /** Title, view and tools of a work queue. The page takes `className="ss-list ls-led"`: the view stands where the title was. */
-export function ListHead({ title, view, actions, about, status, back, children }: {
+export function ListHead({ title, view, actions, about, status, back, titled, children }: {
   /** Read out and named on the browser tab; the view is what is seen. */ title: string; view: ReactNode;
   /** The dots and the one button (NewButton), as for any page head. */ actions?: ReactNode;
+  /** The page shows its title, with its actions beside it (Stripe), for a list whose states are tabs and not the title. */ titled?: boolean;
   /** One line under the row. */ about?: ReactNode; status?: ReactNode; back?: { to: string; label: string };
   /** Search and Filter. */ children?: ReactNode;
 }) {
@@ -61,8 +65,8 @@ export function ListHead({ title, view, actions, about, status, back, children }
   const up = Boolean(name) && bare;
   return (
     <>
-      <Head title={title} back={back} actions={inBar ? actions : undefined} />
-      <div ref={setRow} className={up ? 'ss-list-toolbar is-bare' : 'ss-list-toolbar'}>{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && !up && actions}</div>
+      {titled ? <ActsSlot value={HERE}><div className="ls-titled"><Head title={title} back={back} actions={actions} /></div></ActsSlot> : <Head title={title} back={back} actions={inBar ? actions : undefined} />}
+      <div ref={setRow} className={up ? 'ss-list-toolbar is-bare' : 'ss-list-toolbar'}>{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && !up && !titled && actions}</div>
       {!inBar && up && actions ? createPortal(actions, name!) : null}
       {about && <p className="ls-about">{about}</p>}
     </>

@@ -372,6 +372,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
 
   const items = [
     { key: 'reload', icon: <Icon name="refresh" />, label: 'Refresh', onClick: () => void refetch() },
+    // On a phone the layout stands here, so that the search keeps its row.
+    ...(def.stageField && !embedded && !wide ? [{ key: 'layout', icon: <Icon name="columns" />, label: layout === 'board' ? 'Show as table' : 'Show as board', onClick: () => setLayout(layout === 'board' ? 'table' : 'board') }] : []),
     ...(object === 'member' && !embedded ? [{ key: 'privacy', icon: <EyeInvisibleOutlined />, label: privacy ? 'Show names' : 'Show initials only', onClick: () => setPrivacy(!privacy) }] : []),
     ...(can(`data.export&${object}.export`) ? [{ key: 'export', icon: <Icon name="download" />, label: 'Export CSV', onClick: () => void exportFile('csv') }, { key: 'exportx', icon: <Icon name="download" />, label: 'Export Excel', onClick: () => void exportFile('xlsx') }, { key: 'exportp', icon: <Icon name="download" />, label: 'Export PDF', onClick: () => void exportFile('pdf') }, { key: 'print', icon: <Icon name="print" />, label: 'Print list', onClick: () => void printList() }] : []),
             ...(can('data.import') && can(`${object}.import`) && can(`${object}.create`) && def.imports !== 'no' && !def.kept && !embedded ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import', onClick: () => setImportOpen(true) }, { key: 'imports', icon: <Icon name="history" />, label: 'Import history', onClick: () => navigate(`/imports?type=${object}`) }, ...(def.imports === 'change' && can('data.bulk_edit') && canEdit && total > 0 ? [{ key: 'mass', icon: <Icon name="edit" />, label: `Update ${total.toLocaleString('en-US')} ${(total === 1 ? def.label : def.plural).toLowerCase()}`, onClick: () => setMassOpen(true) }] : [])] : []),
@@ -415,7 +417,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       <span className="ls-sort-slot" />
 </>}
       <span className="ss-toolbar-spacer" />
-      {def.stageField && !embedded && (
+      {def.stageField && !embedded && wide && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
       {(wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser away={away} always={own && values && !inRecord ? own.title : undefined} def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
@@ -446,6 +448,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       all={pageChosen && total > selected.length && total <= MOST_CHOSEN ? { total, busy: choosing, run: () => void chooseAll() } : undefined} />
   );
 
+  // On a phone the member who already heads every row is not named a second time under it.
+  const repeats = !wide && cardTitled && rows.length > 0 && rows.every((r) => r._labels?.member_id && cardTitle(r) === r._labels.member_id);
   const aroundTable = (table: ReactNode) => (beside ? <Split place={`list:${object}`} label="Preview" beside={<Preview def={def} id={picked} onClose={() => setAside(false)} />}>{table}</Split> : table);
   const body = (
     <>
@@ -466,7 +470,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           size={rowSize}
           loading={isLoading || (isFetching && !data)}
           dataSource={viewId === 'viewed' && !sort.length && !byGroup ? [...rows].sort((a, b) => seenIds.indexOf(a.id) - seenIds.indexOf(b.id)) : rows}
-          onAway={setAway} columns={tableColumns}
+          onAway={setAway} columns={repeats ? tableColumns.filter((c) => c.key !== 'member_id') : tableColumns}
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}
