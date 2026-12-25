@@ -121,7 +121,9 @@
 :root[data-finish='soft'] .ant-switch.ant-switch-checked .ant-switch-handle::before { background: var(--ss-surface); }
 :root[data-finish='soft'] .ant-switch:not(.ant-switch-checked) .ant-switch-inner { color: var(--ant-color-text-secondary); }
 /* The sign that closes a panel ends on the edge of what stands under it. */
-:root[data-finish='soft'] .ant-drawer-header .ant-drawer-close { margin-inline-end: calc(var(--ss-8) * -1); }
+:root[data-finish='soft'] .ant-drawer-header .ant-drawer-close.ant-drawer-close-end { margin-inline-end: calc(var(--ss-8) * -1); }
+/* Where it stands before the words instead, it starts on that edge and keeps its room from them. */
+:root[data-finish='soft'] .ant-drawer-header .ant-drawer-close:not(.ant-drawer-close-end) { margin-inline: calc(var(--ss-8) * -1) var(--ss-8); }
 /* A form in a side panel (after Midday's panel; on a phone after Jobber's new client): the name of a part stands above its fields, short fields stand in pairs,
    a part that is seldom used is one line until it is opened, and Cancel and Save stay at the foot. No lines between the parts. */
 :root[data-finish='soft'] .ss-form-drawer .ant-drawer-header, :root[data-finish='soft'] .ss-form-drawer .ant-drawer-footer { border-color: transparent; }

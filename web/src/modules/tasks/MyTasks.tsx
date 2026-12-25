@@ -7,10 +7,12 @@ import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, MoreOutli
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput } from '../../platform/FieldInput';
+import { createPortal } from 'react-dom';
+import { useHold } from '../../ui/choosing';
 import { useSize } from '../../ui/size';
 import { listEvery } from '../../lib/records';
 import { BulkBar } from './BulkBar';
@@ -39,7 +41,7 @@ const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, 
 };
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
-export function MyTasks({ layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay }: { layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
+export function MyTasks({ layout, show, sort, group, then, selecting, onSelecting, openId, onOpen, filter, onAddOnDay }: { layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; onSelecting: (on: boolean) => void; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
   const { meta, option, object, can } = useMeta();
   const { message, modal } = App.useApp(); const phone = useSize() === 'phone';
   // Overdue has one way to give all of its tasks a new day (after Todoist's Overdue, Reschedule).
@@ -63,6 +65,10 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   const [dragging, setDragging] = useState<string | null>(null);
   const [selected, setSelected] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
+  // On a phone rows are chosen as in every list: hold one, or "Select tasks", then tap.
+  const choosing = phone && (selecting || selected.length > 0); const hold = useHold('.tk-select');
+  const chose = useRef(selecting); useEffect(() => { if (chose.current && !selecting) setSelected([]); chose.current = selecting; }, [selecting]);
+  const done = () => { setSelected([]); onSelecting(false); };
   // The row under which a new one is being written (Enter).
   const [below, setBelow] = useState<string | null>(null);
   const today = board.data?.today ?? agencyToday();
@@ -258,12 +264,13 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   // A column that says nothing in any row shown is left out.
   const bare = [!all.some((t) => t.priority && t.priority !== 'normal') && 'no-priority', !all.some((t) => t.member_id) && 'no-member'].filter(Boolean).join(' ');
   const heads = !phone && total > 0 ? <div className={selecting ? 'tk-row tk-row-my tk-heads is-selecting' : 'tk-row tk-row-my tk-heads'} aria-hidden>{selecting && <span />}<span /><span>Task</span><span className="tk-priority-cell">Priority</span><span>Due date</span><span className="tk-col-member">Member</span><span>Area</span></div> : null;
-  const box = (t: TaskRow) => (selecting ? <Checkbox className="tk-select" checked={selected.includes(t.id)} onChange={() => select(t.id, 'one')} aria-label={`Select ${t.subject}`} /> : undefined);
-  const bar = <BulkBar tasks={all.filter((t) => selected.includes(t.id))} sections={grouped ? [] : movable} onMove={(ids, sectionId) => placeAll(ids, sectionId)} onDone={actions.refresh} onClear={() => setSelected([])} />;
+  const box = (t: TaskRow) => (selecting || choosing ? <Checkbox className="tk-select" checked={selected.includes(t.id)} onChange={() => select(t.id, 'one')} aria-label={`Select ${t.subject}`} /> : undefined);
+  const bar = <BulkBar tasks={all.filter((t) => selected.includes(t.id))} sections={grouped ? [] : movable} onMove={(ids, sectionId) => placeAll(ids, sectionId)} onDone={actions.refresh} onClear={done} phone={phone} />;
   const toggle = (id: string) => setCollapsed(collapsed.includes(id) ? collapsed.filter((x) => x !== id) : [...collapsed, id]);
   const row = (t: TaskRow, key: string, extra?: { drag?: Record<string, unknown>; trailing?: ReactNode }) => (
     <TaskRowView task={t} today={today} open={openId === t.id} onOpen={onOpen} actions={actions} draggableProps={extra?.drag} trailing={extra?.trailing} leading={box(t)}
-      columns={!phone} selected={selected.includes(t.id)} onSelect={(how) => select(t.id, how)} onAddBelow={() => setBelow(`${key}:${t.id}`)} />
+      columns={!phone} selected={selected.includes(t.id)} onSelect={(how) => select(t.id, how)}
+      choosing={choosing} touch={phone ? hold(choosing, () => { onSelecting(true); select(t.id, 'one'); }, () => select(t.id, 'one')) : undefined} onAddBelow={() => setBelow(`${key}:${t.id}`)} />
   );
   const addBelow = (t: TaskRow, key: string, props: { values?: Record<string, unknown>; sectionId?: string; position?: number }) => (below === `${key}:${t.id}` ? (
     <QuickRow key={`below-${t.id}`} today={today} label={`Add task below ${t.subject}`} autoFocus onClose={() => setBelow(null)} onAdded={(id) => { setBelow(`${key}:${id}`); actions.refresh(); }} {...props} />
@@ -284,7 +291,11 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     );
     return (
       <div className={`tk-list tk-list-my tk-cols ${bare}`}>
-        {bar}{cut}{heads}
+        {bar}{choosing && createPortal(<div className="ss-choose-line" role="status">
+        <b>{selected.length ? '' : 'Select tasks'}</b>
+        <Button type="link" className="ss-choose-all" onClick={() => { setSelected(shownRows.map((t) => t.id)); }}>Select all</Button>
+        <Button type="link" onClick={done}>Done</Button>
+      </div>, document.body)}{cut}{heads}
         {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
         {grouped.map((g) => part(g, `g:${g.key}`, false))}
       </div>
@@ -293,7 +304,11 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
 
   return (
     <div className={`tk-list tk-list-my tk-cols ${bare}`}>
-      {bar}{cut}{heads}
+      {bar}{choosing && createPortal(<div className="ss-choose-line" role="status">
+        <b>{selected.length ? '' : 'Select tasks'}</b>
+        <Button type="link" className="ss-choose-all" onClick={() => { setSelected(shownRows.map((t) => t.id)); }}>Select all</Button>
+        <Button type="link" onClick={done}>Done</Button>
+      </div>, document.body)}{cut}{heads}
       {moving && (
         <Modal open title={`Reschedule ${moving.length === 1 ? '1 overdue task' : `${moving.length} overdue tasks`}`} okText="Reschedule" okButtonProps={{ disabled: !newDay, loading: busy }} onCancel={() => setMoving(null)} onOk={() => void reschedule()}>
           <label className="tk-resched-day"><span>New due date</span><DateInput value={newDay ?? undefined} onChange={(v) => setNewDay(v ?? null)} min={today} aria-label="New due date" /></label>

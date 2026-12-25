@@ -62,11 +62,12 @@ function useSubtasks(): Record<string, [number, number]> {
 
 const done_ = (task: TaskRow) => task.status === 'done';
 
-export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, columns, canComplete = true, onAddBelow, selected, onSelect }: {
+export function TaskRowView({ task, today, open, onOpen, actions, leading, trailing, draggableProps, showAssignee, columns, canComplete = true, onAddBelow, selected, onSelect, choosing, touch }: {
   task: TaskRow; today: string; open: boolean; onOpen: (id: string) => void; actions: ReturnType<typeof useTaskActions>;
   leading?: ReactNode; trailing?: ReactNode; draggableProps?: Record<string, unknown>; showAssignee?: boolean; /** The member and the area stand in columns of their own (Attio's tasks). */ columns?: boolean; canComplete?: boolean;
   /** Enter on the row opens a new one under it; a click opens the task. */ onAddBelow?: () => void;
   /** Ctrl or Command click, and Shift click, select rows. */ selected?: boolean; onSelect?: (how: 'one' | 'range') => void;
+  /** Rows are being chosen by finger: the box stands where the circle stood. */ choosing?: boolean; /** Hold to choose, then tap (ui/choosing.ts). */ touch?: Record<string, unknown>;
 }) {
   const { option, personName, picklist, can } = useMeta();
   // A role that may not complete tasks has no circle to tick; a workflow step is finished on its own screen (TASK-241).
@@ -88,9 +89,9 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
   const priority = task.priority && task.priority !== 'normal' ? option('priority', task.priority) : null;
   return (
-    <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}${selected ? ' is-selected' : ''}`} {...draggableProps}>
+    <div className={`tk-row tk-row-my${done ? ' is-done' : ''}${open ? ' is-open' : ''}${selected ? ' is-selected' : ''}${choosing ? ' is-choosing' : ''}`} {...draggableProps} {...touch}>
       {leading}
-      {mayTick ? (
+      {choosing ? null : mayTick ? (
         <Tooltip title={task.source === 'workflow' && !done ? 'Complete workflow step' : done ? 'Reopen' : 'Mark complete'}>
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
