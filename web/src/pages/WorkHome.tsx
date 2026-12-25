@@ -71,6 +71,8 @@ export function WorkHome({ below, beside }: { below?: ReactNode; beside?: ReactN
   // A visit whose time has passed and that has no result comes before the next one: it is what is still open.
   const past = (a: Visit) => Boolean(a.member) && !a.all_day && Date.parse(a.end) <= at && !OVER.includes(a.visit?.outcome ?? a.status) && !['checked_in', 'in_session'].includes(a.status);
   const unrecorded = visits.filter(past); const lead = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? unrecorded[0] ?? next;
+  // What is going on is not "the next": the next is the first that has not started.
+  const going = open.filter((a) => a.status === 'in_session').length; const later = open.filter((a) => a.status !== 'in_session' && !a.all_day && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0];
   // Who looks after other people's work reads today and the days ahead even when both are empty.
   const overseer = ['supervisor', 'executive_director'].includes(meta.role.based_on ?? meta.role.key); const director = (meta.role.based_on ?? meta.role.key) === 'executive_director';
   const admin = (meta.role.based_on ?? meta.role.key) === 'agency_admin'; // their own work stands first, the agency's totals beside it
@@ -81,7 +83,7 @@ export function WorkHome({ below, beside }: { below?: ReactNode; beside?: ReactN
   const said = !day.data && schedule ? null : [
     quiet && !booked && !visits.length && !director ? 'Nothing is waiting for you and nothing is booked.' : null,
     quiet && !booked && !visits.length && !director ? null : !schedule || (empty && (care || overseer)) ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
-      : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
+      : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${going ? `, ${going} going on` : ''}${later ? `, the next at ${formatClock(later.start)}` : ''}.`,
   ].filter(Boolean).join(' ');
   const saidLate = !day.data && schedule ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (!director && (booked || visits.length) ? 'Nothing is waiting for you.' : null)
     : late === null ? null : late.total === 0 && director ? null : late.words;
