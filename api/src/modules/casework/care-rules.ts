@@ -14,6 +14,7 @@ import type { HookContext, RecordRow } from '../../platform/types.js';
 import { finishedSql } from '../eligibility/latest.js';
 import { closeTask, createTask, supervisorOf } from '../clinical/common.js';
 import { codeFor } from './closing-reasons.js';
+import { leftLines } from './left.js';
 import { asksCoverage, ECM_TYPES, isEcmType, rulesFor, type ProgramRules } from './program-rules.js';
 
 type Q = HookContext['query'];
@@ -92,10 +93,17 @@ export async function closeAfterDeath(ctx: Ctx, memberId: string): Promise<numbe
   for (const t of attempts) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The member died' }, { system: true, reason: 'The member died' });
   await (await import('../forms/assign.js')).cancelMemberAssignments(ctx, memberId, 'The member died');
   const open = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') not in ('closed')`, [ctx.agency.id, memberId]);
+  // What is still booked or to do is listed once, on the first closing task, with the button that cancels it.
+  let left = await leftLines(ctx, memberId);
   for (const { id } of open) {
     const e = await getRecord(ctx, 'episode', id, { system: true }); if (e.stage !== 'closing') await updateRecord(ctx, 'episode', id, { stage: 'closing', closure_reason: codeFor((await rulesFor(query, ctx.agency.id, e.program_id)).type, 'deceased') }, { system: true, reason: 'The member died' });
     await (await import('./closing.js')).startDecided(ctx, id, { from: 'The member died', why: 'The member died.', means: 'deceased' }); const lead = (e.care_manager_id as string | null) ?? ctx.user.id;
-    await createTask(ctx, { subject: `Finish closing case ${String(e.number)}`, assignee_id: (e.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: id, source: 'Case', source_key: `episode:${id}:death` });
+    await createTask(ctx, { subject: `Finish closing case ${String(e.number)}`, assignee_id: (e.care_manager_id as string | null) ?? (await supervisorOf(ctx, lead)) ?? lead, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, episode_id: id, source: 'Case', source_key: `episode:${id}:death`, lines: left.lines });
+    left = { any: false, lines: [] };
+  }
+  if (left.any) {
+    const member = await getRecord(ctx, 'member', memberId, { system: true }); const manager = (member.care_manager_id as string | null) ?? ctx.user.id;
+    await createTask(ctx, { subject: 'Close what is still open after the death', assignee_id: manager, due_date: agencyToday(ctx), priority: 'high', member_id: memberId, source: 'Case', source_key: `member:${memberId}:left`, lines: left.lines });
   }
   return open.length;
 }
