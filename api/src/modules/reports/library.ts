@@ -393,8 +393,14 @@ export const libraryReport = (key: string) => LIBRARY_REPORTS.find((r) => r.key 
  */
 export function countsAsShipped(key: string | null | undefined, definition: ReportDefinition): boolean {
   const item = key ? libraryReport(key) : undefined; if (!item) return false;
-  const counted = ({ rows: _rows, sort: _sort, limit: _limit, showDetails: _details, chart: _chart, blocks: _blocks, ...rest }: ReportDefinition) => canonical({ ...rest, measures: [...(rest.measures ?? [])].sort((a, b) => a.id.localeCompare(b.id)) });
   return counted(definition) === counted(item.definition);
+}
+
+/** A definition without what only says how it is drawn, and with what an editor writes in where nothing was chosen (empty lists, "all of these", the count) read as left out: saving a report unchanged keeps it the ready-made one (R-2923). */
+function counted({ rows: _rows, sort: _sort, limit: _limit, showDetails: _details, showSubtotals: _subtotals, showTotals: _totals, highlights: _highlights, detailSort: _order, chart: _chart, blocks: _blocks, ...rest }: ReportDefinition): string {
+  const measures = rest.measures?.length ? [...rest.measures].sort((a, b) => a.id.localeCompare(b.id)) : [{ id: 'count', fn: 'count' }];
+  const said = Object.entries({ ...rest, measures }).filter(([key, v]) => v !== null && v !== '' && !(Array.isArray(v) && !v.length) && !(key === 'match' && v === 'and'));
+  return canonical(Object.fromEntries(said));
 }
 
 /** What the library holds, for the "ready-made reports" list. */
