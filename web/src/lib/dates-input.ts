@@ -20,7 +20,7 @@ export function dayShortcut(text: string, now: () => Dayjs): Dayjs | null {
   const by = at[2] ? Number(at[2]) * (at[1] === '-' ? -1 : 1) : 0; return now().add(by, ({ w: 'week', m: 'month', y: 'year' } as const)[at[3]?.toLowerCase() as 'w'] ?? 'day');
 }
 
-/** The date in a field that is being left, read from its finished text and only when the whole text is a date with its full year. */
-export function typedDate(target: EventTarget | null, formats: string[], now?: () => Dayjs): Dayjs | null {
-  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text, formats, true); return date.isValid() ? date : now ? dayShortcut(text, now) : null;
+/** What a person typed into a date field, read from the finished text and only when the whole text is a date with its full year. */
+export function typedDate(typed: string | undefined, formats: string[], now?: () => Dayjs): Dayjs | null {
+  const text = typed?.trim() ?? ''; if (!text) return null; const date = dayjs(text, formats, true); return date.isValid() ? date : now ? dayShortcut(text, now) : null;
 }

@@ -14,3 +14,7 @@ it('every screen uses the shared pickers, where a typed date counts as soon as t
 it('a time is never finished before AM or PM is typed', () => {
   const shared = readFileSync(path.join(src, 'lib/dates-input.ts'), 'utf8'); const times = /TIME_FORMATS = \[([^\]]*)\]/g; const lists = [...shared.matchAll(times)].map((m) => m[1]!); expect(lists.length).toBe(2); expect(lists.join(',')).not.toMatch(/H:mm|HH/);
 });
+it('a date field reads only what a person typed, never what its box shows', () => {
+  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); const reads = [...pickers.matchAll(/typedDate\(([^,()]+(\([^()]*\))?)/g)].map((m) => m[1]!);
+  expect(reads.length).toBeGreaterThan(2); expect(reads.filter((what) => !/^said\b/.test(what))).toEqual([]);
+});

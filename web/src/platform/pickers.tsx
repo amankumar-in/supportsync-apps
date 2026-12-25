@@ -43,52 +43,64 @@ function usePhoneCalendar(first = false) {
 const wallNow = (showTime?: unknown) => () => { const at = dayjs(zoned().format('YYYY-MM-DDTHH:mm')); return showTime ? at : at.startOf('day'); };
 const Told = ({ children }: { children: ReactNode }) => <span className="ss-date-told" role="alert"><Icon name="warning" />{children}</span>;
 
+/** What a person typed into a box, kept until the box is left. A box is never read back: what it shows may lack the year ("Jan 25"), so a field that was
+ *  only passed through, or clicked and left, saves nothing. A choice in the calendar replaces what was typed. */
+function useTypedWords() {
+  const words = useRef(new Map<EventTarget, string>());
+  return {
+    note: (e: { target: EventTarget }) => { if (e.target instanceof HTMLInputElement) words.current.set(e.target, e.target.value); },
+    of: (box: EventTarget | null | undefined) => (box ? words.current.get(box) : undefined),
+    done: (box: EventTarget | null | undefined) => { if (box) words.current.delete(box); },
+    chosen: (e: { target: EventTarget | null }) => { if ((e.target as Element | null)?.closest('.ant-picker-dropdown')) words.current.clear(); },
+  };
+}
+
 type OneDateProps = Omit<DatePickerProps, 'onChange' | 'value' | 'defaultValue' | 'multiple'> & { value?: Dayjs | null; onChange?: (date: Dayjs | null, text: string) => void; /** Why this day cannot be chosen, in words for the person who typed it. */ refusal?: (date: Dayjs) => string | null };
 function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledDate, minDate, maxDate, status, refusal, ...rest }: OneDateProps) {
   const [wrong, setWrong] = useState<string | null>(null); const calendar = usePhoneCalendar(Boolean(rest.defaultOpen));
   const unit = showTime ? 'minute' : 'day'; const formats = ways(format, showTime ? DATETIME_FORMATS : DATE_FORMATS); const once = useOnce<Dayjs | null>((a, b) => same(a, b, unit));
-  const plain = !rest.picker || rest.picker === 'date';
+  const plain = !rest.picker || rest.picker === 'date'; const words = useTypedWords();
   const allowed = (d: Dayjs) => !disabledDate?.(d, { type: 'date' }) && !(minDate && d.isBefore(minDate as Dayjs, 'day')) && !(maxDate && d.isAfter(maxDate as Dayjs, 'day'));
-  return (<>
+  return (<span className="ss-contents" onInputCapture={words.note} onPointerDownCapture={words.chosen}>
     <AntDate
       {...rest} status={wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...(calendar.phone && plain && !showTime ? { inputMode: 'numeric' as const } : {})} showTime={showTime} value={value} disabledDate={disabledDate} minDate={minDate} maxDate={maxDate} format={plain ? formats : format}
       onFocus={(e, i) => { once.clear(); if (plain) chooseAll(e); onFocus?.(e, i); }}
-      onBlur={(e, i) => { const typed = plain ? typedDate(e.target, formats, wallNow(showTime)) : null; const half = plain ? unfinished(e, typed) : null; const out = typed && !allowed(typed);
+      onBlur={(e, i) => { const said = words.of(e.target); if (said === undefined) { onBlur?.(e, i); return; } words.done(e.target); const typed = plain ? typedDate(said, formats, wallNow(showTime)) : null; const half = plain ? unfinished(e, typed) : null; const out = typed && !allowed(typed);
         if (half || out) { setWrong(half ? `“${half}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.` : refusal?.(typed!) ?? 'This date can’t be chosen here.'); if (value) { once.tell(null); onChange?.(null, ''); } } else setWrong(null);
         if (typed && allowed(typed) && !same(typed, value, unit)) { once.tell(typed); onChange?.(typed, typed.format(formats[0])); } onBlur?.(e, i); }}
       onKeyDown={(e, stop) => { const typed = plain && e.key === 'Enter' && e.target instanceof HTMLInputElement ? dayShortcut(e.target.value, wallNow(showTime)) : null; if (typed && allowed(typed)) { stop(); e.preventDefault(); setWrong(null); onChange?.(typed, typed.format(formats[0])); } rest.onKeyDown?.(e, stop); }}
       onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (next) setWrong(null); calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
     />
     {wrong && <Told>{wrong}</Told>}
-  </>);
+  </span>);
 }
 
 type Pair = [Dayjs | null, Dayjs | null];
 function DateRange({ format, onBlur, onFocus, onChange, value, disabledDate, allowEmpty, ...rest }: RangePickerProps) {
-  const formats = ways(format, DATE_FORMATS); const box = useRef<HTMLElement | null>(null); const now = (value ?? [null, null]) as Pair; const once = useOnce<Pair>((a, b) => same(a[0], b[0], 'day') && same(a[1], b[1], 'day'));
+  const formats = ways(format, DATE_FORMATS); const box = useRef<HTMLElement | null>(null); const now = (value ?? [null, null]) as Pair; const once = useOnce<Pair>((a, b) => same(a[0], b[0], 'day') && same(a[1], b[1], 'day')); const words = useTypedWords();
   const left = (e: FocusEvent<HTMLElement>) => {
     const root = e.target.closest<HTMLElement>('.ant-picker'); box.current = root; if (!root || root.contains(e.relatedTarget as Node | null)) return; // Still between the two ends.
-    const texts = [...root.querySelectorAll('input')]; let pair = [0, 1].map((n) => typedDate(texts[n] ?? null, formats, wallNow())) as Pair; const empty = Array.isArray(allowEmpty) ? allowEmpty : [Boolean(allowEmpty), Boolean(allowEmpty)];
+    const texts = [...root.querySelectorAll('input')]; if (!texts.some((t) => words.of(t) !== undefined)) return; let pair = [0, 1].map((n) => { const said = words.of(texts[n]); return said === undefined ? now[n]! : typedDate(said, formats, wallNow()); }) as Pair; const empty = Array.isArray(allowEmpty) ? allowEmpty : [Boolean(allowEmpty), Boolean(allowEmpty)];
     if (pair.some((d, n) => (!d && (!empty[n] || Boolean(texts[n]?.value.trim()))) || (d && disabledDate?.(d, { type: 'date' }))) || !pair.some(Boolean)) return;
     if (pair[0] && pair[1] && pair[0].isAfter(pair[1], 'day')) pair = [pair[1], pair[0]];
     if (same(pair[0], now[0], 'day') && same(pair[1], now[1], 'day')) return;
-    once.tell(pair); onChange?.(pair, pair.map((d) => d?.format(formats[0]) ?? '') as [string, string]);
+    texts.forEach(words.done); once.tell(pair); onChange?.(pair, pair.map((d) => d?.format(formats[0]) ?? '') as [string, string]);
   };
-  return <AntDate.RangePicker {...rest} value={value} disabledDate={disabledDate} allowEmpty={allowEmpty} format={formats} onFocus={(e, i) => { if (!box.current?.contains(e.relatedTarget as Node | null)) once.clear(); onFocus?.(e, i); }} onBlur={(e, i) => { left(e); onBlur?.(e, i); }} onChange={(d, s) => { if (!once.repeated((d ?? [null, null]) as Pair)) onChange?.(d, s); }} />;
+  return <span className="ss-contents" onInputCapture={words.note} onPointerDownCapture={words.chosen}><AntDate.RangePicker {...rest} value={value} disabledDate={disabledDate} allowEmpty={allowEmpty} format={formats} onFocus={(e, i) => { if (!box.current?.contains(e.relatedTarget as Node | null)) once.clear(); onFocus?.(e, i); }} onBlur={(e, i) => { left(e); onBlur?.(e, i); }} onChange={(d, s) => { if (!once.repeated((d ?? [null, null]) as Pair)) onChange?.(d, s); }} /></span>;
 }
 
 export const DatePicker = Object.assign(OneDate, { RangePicker: DateRange });
 
 export function TimePicker({ format, onBlur, onFocus, onChange, value, status, ...rest }: TimePickerProps) {
   const [wrong, setWrong] = useState<string | null>(null);
-  const formats = ways(format as Format, TIME_FORMATS); const clock = (d: Dayjs | null | undefined) => d?.format('HH:mm') ?? null; const once = useOnce<Dayjs | null>((a, b) => clock(a) === clock(b));
-  return (<>
+  const words = useTypedWords(); const formats = ways(format as Format, TIME_FORMATS); const clock = (d: Dayjs | null | undefined) => d?.format('HH:mm') ?? null; const once = useOnce<Dayjs | null>((a, b) => clock(a) === clock(b));
+  return (<span className="ss-contents" onInputCapture={words.note} onPointerDownCapture={words.chosen}>
     <AntTime
       {...rest} status={wrong ? 'error' : status} value={value} format={formats as unknown as string}
       onFocus={(e, i) => { once.clear(); chooseAll(e); onFocus?.(e, i); }}
-      onBlur={(e, i) => { const typed = typedDate(e.target, formats); const half = unfinished(e, typed); setWrong(half ? `“${half}” is not a full time. Type it with AM or PM, such as 9:30 AM.` : null); if (half && value) { once.tell(null); onChange?.(null, ''); } if (typed && clock(typed) !== clock(value as Dayjs | null)) { const at = (value as Dayjs | null) ?? dayjs(); const next = at.hour(typed.hour()).minute(typed.minute()).second(0).millisecond(0); once.tell(next); onChange?.(next, next.format(formats[0])); } onBlur?.(e, i); }}
+      onBlur={(e, i) => { const said = words.of(e.target); if (said === undefined) { onBlur?.(e, i); return; } words.done(e.target); const typed = typedDate(said, formats); const half = unfinished(e, typed); setWrong(half ? `“${half}” is not a full time. Type it with AM or PM, such as 9:30 AM.` : null); if (half && value) { once.tell(null); onChange?.(null, ''); } if (typed && clock(typed) !== clock(value as Dayjs | null)) { const at = (value as Dayjs | null) ?? dayjs(); const next = at.hour(typed.hour()).minute(typed.minute()).second(0).millisecond(0); once.tell(next); onChange?.(next, next.format(formats[0])); } onBlur?.(e, i); }}
       onChange={(d, s) => { if (d) setWrong(null); if (!once.repeated((d as Dayjs | null) ?? null)) onChange?.(d, s); }}
     />
     {wrong && <Told>{wrong}</Told>}
-  </>);
+  </span>);
 }
