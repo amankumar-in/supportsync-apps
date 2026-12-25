@@ -10,7 +10,8 @@ import { defineObject, definePicklist as list, getObject } from '../../platform/
 import type { Ctx } from '../../lib/context.js';
 import type { HookContext } from '../../platform/types.js';
 import { area, bool, date, datetime, email, json, multi, num, phone, pick, ref, tags, text, url, user } from '../../objects/helpers.js';
-import { isRequired } from '../../lib/words.js';
+import { count, isRequired } from '../../lib/words.js';
+import { query } from '../../db/client.js';
 import { missingSource, requirementStatus } from './logic.js';
 import { supervisorReads, workforceSettings, type SupervisorSees } from './settings.js';
 
@@ -672,11 +673,15 @@ defineObject({
   defaultSort: { field: 'date', dir: 'desc' },
   rowFilter: (ctx, param) => (ctx.can('workforce.manage') || ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)} or t.supervisor_id = ${param(ctx.user.id)} or t.user_id in (select supervisee_id from o_supervision_assignment where agency_id = ${param(ctx.agency.id)} and supervisor_id = ${param(ctx.user.id)} and deleted_at is null))`),
   hooks: {
-    beforeSave: (ctx, next, existing) => {
+    beforeSave: async (ctx, next, existing) => {
       const own = takeInternal(next); if (own) return;
       if (String(next.user_id ?? existing?.user_id) !== ctx.userId) throw badRequest('You can log only your own hours.');
       if (existing?.status === 'approved' || existing?.status === 'corrected') throw badRequest('Approved hours are locked. Use “Correct”.');
       if (existing?.status === 'submitted') throw badRequest('This week is waiting for approval. Ask the supervisor to return it if something is wrong.');
+      // A day has 24 hours, whatever the number of entries.
+      const day = String(dayText(next.date ?? existing?.date) ?? '').slice(0, 10); const hours = Number(next.hours ?? existing?.hours ?? 0);
+      const [sum] = await query<{ h: number }>(`select coalesce(sum(hours), 0)::float as h from o_supervision_hours where agency_id = $1 and user_id = $2 and date = $3::date and deleted_at is null and status <> 'corrected' and id is distinct from $4::uuid`, [ctx.agencyId, ctx.userId, day, existing?.id ?? null]);
+      if (day && (sum?.h ?? 0) + hours > 24) throw badRequest(`${count(sum!.h, 'hour')} are already logged for this day. A day cannot hold more than 24.`);
     },
     beforeDelete: (_ctx, existing) => { if (['approved', 'corrected'].includes(String(existing.status))) throw badRequest('Approved hours can’t be deleted.'); },
   },

@@ -39,7 +39,7 @@ export const clearanceRules = (settings: WorkforceSettings) => ({
   modes: Object.fromEntries(CLEARANCE_ITEMS.map((i) => [i.key, settings.clearance?.modes?.[i.key] ?? 'block'])) as Record<string, ClearanceMode>,
 });
 
-export interface ClearanceItem { key: string; label: string; mode: ClearanceMode; health: boolean; ok: boolean; /** What is wrong, or null. */ why: string | null; until: string | null; override: { reason: string; until: string; by: string } | null }
+export interface ClearanceItem { key: string; label: string; mode: ClearanceMode; health: boolean; ok: boolean; /** What is wrong, or null. */ why: string | null; until: string | null; /** Met, but the next check is past its day: said, and takes nothing away. */ late?: boolean; override: { reason: string; until: string; by: string } | null }
 export interface Clearance { needed: boolean; cleared: boolean; enforced: boolean; items: ClearanceItem[]; /** Blocking items that are not met and not overridden. */ missing: ClearanceItem[] }
 
 /** The answer for each person asked about. `agency` may be passed by a caller that has it, so a request reads the settings once. */
@@ -59,7 +59,7 @@ export async function clearanceFor(agencyId: string, userIds: string[], agency?:
   for (const person of people) {
     const needed = person.role_keys.some((k) => rules.roles.includes(k)); // An additional role counts like the main one.
     const items = CLEARANCE_ITEMS.filter((def) => needed && rules.modes[def.key] !== 'off' && (!def.roles || person.role_keys.some((k) => def.roles!.includes(k))) && (!def.ownComputer || person.own_computer === true)).map((def): ClearanceItem => {
-      let why: string | null = 'list' in def.from ? 'Not checked' : def.key === 'hipaa' ? 'Not completed' : def.key === 'confidentiality' ? 'Not signed' : 'Not on file'; let until: string | null = null;
+      let why: string | null = 'list' in def.from ? 'Not checked' : def.key === 'hipaa' ? 'Not completed' : def.key === 'confidentiality' ? 'Not signed' : 'Not on file'; let until: string | null = null; let late = false;
       if ('credential' in def.from) {
         const type = def.from.credential;
         const mine = creds.filter((c) => c.user_id === person.user_id && c.type === type).map((c) => ({ ...c, expiry: dayOf(c.expiry_date) }));
@@ -76,8 +76,8 @@ export async function clearanceFor(agencyId: string, userIds: string[], agency?:
         if (last && on) {
           if (last.result === 'possible_match') why = 'Possible match, waiting for review';
           else if (last.result === 'confirmed_match') why = 'Confirmed match';
-          else if (daysBetween(on, today) >= settings.screeningEveryDays) why = `Last checked ${readableDay(on)}`;
-          else { why = null; until = addDays(on, settings.screeningEveryDays - 1); }
+          // A recheck that is overdue takes away nothing somebody had: only a check never done, or a match, stops the work. It is said, and the people who check are asked.
+          else { why = null; until = addDays(on, settings.screeningEveryDays - 1); late = until < today; }
         }
       } else {
         const category = def.from.training; const mine = trainings.filter((t) => t.user_id === person.user_id && t.category === category).map((t) => dayOf(t.expires_on));
@@ -86,7 +86,7 @@ export async function clearanceFor(agencyId: string, userIds: string[], agency?:
         else if (mine.length) why = `Expired ${readableDay((mine as string[]).sort().at(-1)!)}`;
       }
       const o = why ? overrides.filter((x) => x.user_id === person.user_id && x.item === def.key).at(-1) : undefined;
-      return { key: def.key, label: def.label, mode: rules.modes[def.key]!, health: def.health === true, ok: why === null, why, until, override: o ? { reason: o.reason, until: dayOf(o.ends_on)!, by: o.by } : null };
+      return { key: def.key, label: def.label, mode: rules.modes[def.key]!, health: def.health === true, ok: why === null, why, until, ...(late ? { late } : {}), override: o ? { reason: o.reason, until: dayOf(o.ends_on)!, by: o.by } : null };
     });
     const missing = items.filter((i) => i.mode === 'block' && !i.ok && !i.override);
     answer.set(person.user_id, { needed, enforced: rules.on, items, missing, cleared: missing.length === 0 });

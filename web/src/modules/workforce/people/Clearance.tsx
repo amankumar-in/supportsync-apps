@@ -13,7 +13,7 @@ import { Ask } from '../../programs/Ask';
 import { Why } from '../../../platform/Why';
 
 type Mode = 'block' | 'warn' | 'off';
-interface Item { key: string; label: string; mode: Mode; ok: boolean; why: string | null; until: string | null; override: { reason: string; until: string; by: string } | null }
+interface Item { key: string; label: string; mode: Mode; ok: boolean; why: string | null; until: string | null; late?: boolean; override: { reason: string; until: string; by: string } | null }
 interface Answer { needed: boolean; cleared: boolean; enforced: boolean; mayOverride: boolean; recordedBy: string | null; items: Item[] }
 
 const LISTS = ['oig', 'sam', 'medi_cal'];
@@ -39,7 +39,7 @@ export function ClearanceCard({ userId }: { userId: string }) {
           <li key={i.key}>
             <span>{i.label}</span>
             <span className="wf-clear-state">
-              {i.ok ? <Status tone="good">{met(i.key, i.until)}</Status> : i.override ? <Status tone="warn">{`Override until ${formatDate(i.override.until)}`}</Status>
+              {i.ok && i.late && i.until ? <Status tone="warn">{`Recheck overdue since ${formatDate(i.until)}`}</Status> : i.ok ? <Status tone="good">{met(i.key, i.until)}</Status> : i.override ? <Status tone="warn">{`Override until ${formatDate(i.override.until)}`}</Status>
                 : <Status tone={i.mode === 'block' ? 'bad' : 'warn'}>{i.why}</Status>}
               {i.override && <Typography.Text type="secondary">{i.override.by}: {i.override.reason}</Typography.Text>}
               {!i.ok && !i.override && !d.mayOverride && (i.key === 'hipaa' ? <Link to="/workforce/training">Take the training</Link>
