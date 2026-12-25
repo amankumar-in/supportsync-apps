@@ -15,3 +15,8 @@
 .rt-links a:hover { color: var(--ant-color-link); }
 .rt-links .ss-icon { color: var(--ant-color-text-tertiary); }
 .rt-goal { font-weight: 500; }
+
+/* Beside the side column the tab can be narrow: the work stays whole, and whose it is goes under it when both don't fit. */
+.rt-parts .ov-what { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: var(--ss-12); }
+.rt-parts .ov-what > :first-child { flex: 0 1 auto; white-space: normal; }
+.rt-parts .ov-what small { flex: 0 1 auto; }
