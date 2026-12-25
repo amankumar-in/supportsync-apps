@@ -27,6 +27,12 @@ const merged = (next: Record<string, unknown>, existing: Record<string, unknown>
 const supervised = (ctx: Ctx, param: (value: unknown) => string, part: SupervisorSees) => (supervisorReads(ctx.agency, part) ? ` or t.user_id in (select p.user_id from o_staff_profile p where p.agency_id = t.agency_id and p.supervisor_id = ${param(ctx.user.id)} and p.deleted_at is null)` : '');
 /** HR-only rows: people with the HR permission, plus the person the row is about, plus their supervisor where the agency chose that. */
 const hrOrSelf = (part: SupervisorSees) => (ctx: Ctx, param: (value: unknown) => string) => (ctx.can('workforce.hr') ? null : `(t.user_id = ${param(ctx.user.id)}${supervised(ctx, param, part)})`);
+/** A record about one colleague: that person, their supervisor on file, and who manages staff or holds one of these permissions. `also` names further columns that let somebody in. */
+const aboutStaff = (column: string, also: string[] = [], permissions: string[] = []) => (ctx: Ctx, param: (value: unknown) => string) => {
+  if (['workforce.manage', 'workforce.hr', ...permissions].some((p) => ctx.can(p))) return null;
+  const me = param(ctx.user.id);
+  return `(${[column, ...also].map((c) => `t.${c} = ${me}`).join(' or ')} or t.${column} in (select sp.user_id from o_staff_profile sp where sp.agency_id = t.agency_id and sp.supervisor_id = ${me} and sp.deleted_at is null))`;
+};
 /** Training records: the person, their supervisor where the agency lets supervisors read training, and the people who manage or audit training. */
 const ownTraining = (ctx: Ctx, param: (value: unknown) => string) => (['training.manage', 'workforce.manage', 'workforce.hr', 'compliance.manage', 'credentialing.read'].some((p) => ctx.can(p)) ? null : `(t.user_id = ${param(ctx.user.id)}${supervised(ctx, param, 'training')})`);
 /** What HR keeps about a person is changed by HR and by the person: a supervisor who may read it does not write it. */
@@ -382,6 +388,7 @@ defineObject({
   key: 'exclusion_screening', label: 'Exclusion check', plural: 'Exclusion screening log', items: 'Exclusion checks', group: 'workforce', icon: 'file-search', hidden: true, numberPrefix: 'EX', dateField: 'checked_on', route: '/workforce/credentials',
   description: 'Exclusion list screening',
   nameTemplate: '{number}',
+  rowFilter: aboutStaff('user_id', ['checked_by', 'reviewed_by'], ['credentialing.manage', 'credentialing.read', 'compliance.manage']),
   fields: [
     user('user_id', 'Staff member', { required: true }), pick('list', 'List checked', 'wf_screening_list', { required: true }), date('checked_on', 'Date checked', { required: true, default: '$today' }),
     pick('result', 'Result', 'wf_screening_result', { required: true, default: 'clear' }), user('checked_by', 'Checked by', { default: '$me' }),
@@ -608,6 +615,7 @@ defineObject({
   key: 'supervision_assignment', label: 'Supervisor of record', plural: 'Supervisors of record', group: 'workforce', icon: 'solution', hidden: true, dateField: 'start_date', route: '/supervision',
   description: 'Supervisor of record assignment',
   nameTemplate: '{supervisee_name}',
+  rowFilter: aboutStaff('supervisee_id', ['supervisor_id'], ['compliance.manage']),
   fields: [
     user('supervisee_id', 'Supervisee', { required: true }), text('supervisee_name', 'Supervisee name', { readOnly: true, searchable: true }), user('supervisor_id', 'Supervisor', { required: true }),
     pick('supervisee_type', 'Supervisee type', 'wf_supervisee_type'), pick('supervision_kind', 'Supervision', 'wf_supervision_kind', { default: 'individual' }), bool('is_primary', 'Primary supervisor', { default: true }), bool('is_substitute', 'Substitute'),
@@ -717,6 +725,7 @@ defineObject({
   key: 'staff_checklist_run', label: 'Checklist', plural: 'Onboarding and offboarding checklists', group: 'workforce', icon: 'check-square', hidden: true, numberPrefix: 'CL', dateField: 'anchor_date', route: '/workforce/hr',
   description: 'Checklist run',
   nameTemplate: '{number} {subject_name}',
+  rowFilter: aboutStaff('user_id', ['takeover_id', 'started_by']),
   fields: [
     user('user_id', 'Staff member', { required: true }), text('subject_name', 'Name', { readOnly: true, searchable: true }), ref('template_id', 'Template', 'staff_checklist_template'), pick('kind', 'Type', 'wf_checklist_kind', { required: true }),
     date('anchor_date', 'Start date', { required: true }), pick('status', 'Status', 'wf_checklist_status', { default: 'in_progress' }), json('task_ids', 'Tasks', { readOnly: true }),
@@ -756,6 +765,7 @@ defineObject({
   key: 'productivity_target', label: 'Productivity target', plural: 'Productivity targets', group: 'workforce', icon: 'rise', hidden: true, route: '/workforce/hr',
   description: 'Productivity targets',
   nameTemplate: '{metric}',
+  rowFilter: (ctx, param) => { const one = aboutStaff('user_id')(ctx, param); return one && `(t.user_id is null or ${one})`; },
   fields: [
     pick('metric', 'Metric', 'wf_target_metric', { required: true }), pick('period', 'Period', 'wf_target_period', { required: true, default: 'month' }), num('target', 'Target', { required: true, min: 0 }),
     pick('role', 'Role', 'wf_role'), user('user_id', 'Staff member'), date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), text('note', 'Note'),

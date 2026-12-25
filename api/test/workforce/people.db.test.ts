@@ -417,4 +417,13 @@ describe.skipIf(!url)('workforce: people', () => {
     expect(await listed(tia)).not.toContain(note.id);
     await error(() => engine.getRecord(tia, 'supervision_session', note.id));
   });
+
+  it('keeps what is recorded about a colleague from the others', async () => {
+    const target = await engine.createRecord(admin, 'productivity_target', { user_id: cara.user.id, metric: 'notes_signed', period: 'week', target: 5, effective_from: today });
+    const check = await engine.createRecord(admin, 'exclusion_screening', { user_id: cara.user.id, list: 'oig_leie', checked_on: today, result: 'possible_match' }, { system: true });
+    for (const [object, id] of [['productivity_target', target.id], ['exclusion_screening', check.id]] as const) {
+      for (const who of [admin, cara, sam]) expect((await engine.getRecord(who, object, id)).id).toBe(id);
+      await error(() => engine.getRecord(tia, object, id));
+    }
+  });
 });
