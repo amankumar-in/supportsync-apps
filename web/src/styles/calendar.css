@@ -461,7 +461,6 @@
 .cal-when { display: inline-flex; align-items: center; gap: var(--ss-4); margin-inline: auto 0; min-width: 0; }
 .cal-when .cal-title { font-size: var(--ss-text-lead); font-weight: 600; }
 .cal-who.ant-btn, .cal-view-button.ant-btn { font-weight: 500; }
-.cal-bar { display: flex; flex: 1; align-items: center; gap: var(--ss-4); min-width: 0; }
 .cal-week.ds-week { margin: 0; padding: 0 var(--ss-8); border-bottom: 1px solid var(--ss-line); }
 /* A day's head reads "14 Wednesday"; today's number stands in coral. */
 .cal-tg-days .cal-tg-colhead { flex-direction: row; justify-content: center; align-items: center; gap: var(--ss-8); padding: var(--ss-8) 2px; }
