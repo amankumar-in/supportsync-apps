@@ -397,7 +397,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     <div className="ss-list-toolbar">
       {!inName && view}
       {/* A handful of rows needs no search. */}
-      {!few && <>{!finding && !searchText && !embedded && !inName ? <Button type="text" className="ls-find" icon={<Icon name="search" />} aria-label={`Search ${def.plural}`} title={`Search ${itemsOf(def)}`} onClick={() => setFinding(true)} /> : <Input variant={inName ? 'borderless' : undefined} className={inName ? 'ss-list-search ls-quiet' : 'ss-list-search'} autoFocus={finding} onBlur={() => { if (!searchText) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={`Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />}
+      {!few && <>{!finding && !searchText && !embedded && !inName ? <Button type="text" className="ls-find" icon={<Icon name="search" />} aria-label={`Search ${def.plural}`} title={`Search ${itemsOf(def)}`} onClick={() => setFinding(true)} /> : <Input variant={inName ? 'borderless' : undefined} className={inName ? 'ss-list-search ls-quiet' : 'ss-list-search'} onFocus={() => { if (inName) setFinding(true); }} autoFocus={finding && !inName} onBlur={() => { if (!searchText) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={`Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />}
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
         content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
@@ -419,6 +419,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     </div>
   );
   const set = none || embedded ? null : <div className="ls-set">
+      {/* On a phone the list's own search is the only magnifier; it leads on to the search over everything. */}
+      {inName && (finding || searchText) && <Button type="link" className="ls-all" onMouseDown={(e) => e.preventDefault()} onClick={() => navigate('/search', { state: { q: searchText } })}>{searchText ? `Search everywhere for “${searchText}”` : 'Search everywhere'}</Button>}
       {!inRecord && wide && !few && filters.length > 0 && <QuickFilters def={def} filters={filters} match={match} onChange={(f) => { setFilters(f); setPage(1); }} />}
       {dirty && urlState && viewId !== 'viewed' && (
         <Space.Compact>

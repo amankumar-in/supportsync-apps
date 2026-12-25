@@ -919,3 +919,14 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .ls-led > .ss-list-toolbar > .ls-quiet { flex: 1 1 0; min-width: 0; padding-inline: 0; }
   .ls-led > .ss-list-toolbar > .ss-toolbar-spacer { display: none; }
 }
+
+/* A set filter or sort carries its count on the icon (Attio). */
+.ss-list-toolbar .ant-btn-icon-only.ls-on, .ss-list-toolbar .ls-on:has(> .ls-word) { position: relative; }
+@media (max-width: 600px) {
+  .ss-list-toolbar .ls-on.ant-btn { background: none; }
+  .ss-list-toolbar .ls-on > b, .ss-list-toolbar .ls-on > span > b { position: absolute; inset: var(--ss-4) 0 auto auto; min-width: var(--ss-16); height: var(--ss-16); margin: 0; border-radius: var(--ss-8); background: var(--ss-ink); color: var(--ss-surface); font-size: var(--ss-text-tag); line-height: var(--ss-16); text-align: center; }
+  .fr-top:has(.fr-name-slot:not(:empty)) .fr-look { display: none; }
+  .ls-all.ant-btn { padding-inline: 0; }
+}
+.ls-set > .ant-btn:not(.ant-btn-primary) { height: auto; padding: var(--ss-4) 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
+.ls-set > .ant-btn:not(.ant-btn-primary):hover { color: var(--ss-ink); }
