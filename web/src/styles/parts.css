@@ -545,15 +545,16 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (max-width: 600px) {
   .ss-record.pg-open > .pg-head > .pg-actions > .mh-talk { display: flex; }
   .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title .pg-star { display: none; }
-  /* The notice of a record keeps what to do beside its words, so that the tabs begin within the first quarter of the screen. */
-  .ss-record.pg-open > .rc-notices .pg-notice li { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; padding-block: 0; }
-  .ss-record.pg-open > .rc-notices .pg-notice li > .ss-icon { align-self: flex-start; }
-  .ss-record.pg-open > .rc-notices .pg-notice li > .pg-notice-do { margin: 0; }
+  /* A notice of a record with one thing to do keeps it beside its words, so that the tabs begin within the first quarter of the screen. A notice of danger, and one
+     with several buttons, keeps its whole sentence over the full width and its buttons under it. */
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; padding-block: 0; }
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) > .ss-icon { align-self: flex-start; }
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) > .pg-notice-do { margin: 0; }
 }
 /* A long text whose group has the same name says it once. */
 .ss-details.rd-beside .rd-same .ant-descriptions-item-label { display: none; }
 @media (max-width: 600px) { /* The notice of a record on a phone: its words and what to do, two lines at most; who and what kind stand on wider screens. */
-  .ss-record.pg-open > .rc-notices .pg-notice li > div:first-of-type > span { display: none; } }
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) > div:first-of-type > span { display: none; } }
 /* The circle of an open task is a button; who changed something stands under when. */
 .at-tick { display: inline-grid; place-items: center; flex: none; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
 .hs-when { display: grid; }
@@ -571,6 +572,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (max-width: 600px) { .rc-whole .sp-line { flex-wrap: nowrap; } .rc-whole .sp-line > .sp-note { flex: 1 1 0; min-width: 0; } .rc-whole .sp-line > button:not(.ant-btn) { flex: none; } }
 /* A member's head on a phone holds four buttons at the right: the name keeps clear of all four and goes on in a second line. */
 @media (max-width: 600px) {
-  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title { padding-inline-end: calc(var(--ss-touch) * 4); }
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title { padding-inline-end: calc(var(--ss-touch) * 4 + var(--ss-16)); }
   .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title > :is(h1, .pg-name) { min-width: 0; overflow-wrap: anywhere; }
 }
