@@ -34,6 +34,13 @@ describe.skipIf(!url)('sign-in rules and emergency access', () => {
   afterAll(async () => { clock?.setClockOffset(0); await app?.close(); await db?.pool.end().catch(() => undefined); });
 
   const nine = { from: '09:00', to: '17:00' };
+  it('stores only what was changed, and leaves what nobody touched alone', async () => {
+    const stored = async () => (await db.query<{ s: Record<string, unknown> | null }>(`select settings->'security' as s from agency where id = $1`, [agencyId]))[0]!.s ?? {};
+    const shown = (await call('admin', 'GET', '/api/admin/security')).b.policy; const before = await stored();
+    await policy({ ...shown, lockoutMinutes: shown.lockoutMinutes + 5 }); // the page sends every value it shows
+    expect(await stored()).toEqual({ ...before, lockoutMinutes: shown.lockoutMinutes + 5 });
+    await policy({ lockoutMinutes: shown.lockoutMinutes });
+  });
   const hours = (days: AccessHours['days']): AccessHours => ({ mode: 'reason', days, exemptRoles: [], exemptUsers: [] });
   it('uses the agency’s day and time, and carries a night shift past midnight', async () => {
     const { insideHours } = await import('../../src/auth/access-hours.js');

@@ -19,6 +19,9 @@ registerDdl(
      document_id uuid primary key, agency_id uuid not null references agency(id) on delete cascade, content text not null default '',
      tsv tsvector, extracted_with text, updated_at timestamptz not null)`,
   `create index if not exists doc_text_tsv_idx on doc_text using gin (tsv)`,
+  // An administrator said that a file which names a member is the agency's own after all.
+  `alter table doc_text add column if not exists agency_kept_at timestamptz`,
+  `alter table doc_text add column if not exists agency_kept_by text`,
   `create table if not exists doc_template_version (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_id uuid not null,
      version integer not null, snapshot jsonb not null, note text, created_by text, created_at timestamptz not null)`,

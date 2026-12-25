@@ -30,7 +30,7 @@ describe.skipIf(!url)('outside auditors', () => {
   const approval = () => ({ user_id: people.auditor!.id, organization: 'ZZTEST County', purpose: 'Yearly review', program_ids: [id.program_in], from_on: '2026-01-01', to_on: '2026-06-30', starts_on: '2026-01-01', ends_on: '2099-01-01' });
 
   it('opens nothing before the privacy officer approved it, and only they approve', async () => {
-    expect(await call('auditor', 'GET', '/api/meta')).toMatchObject({ s: 403, b: { code: 'access_ended' } }); expect((await act('worker', 'approve_auditor_access', approval())).s).toBe(403);
+    expect(await call('auditor', 'GET', '/api/meta')).toMatchObject({ s: 200, b: { auditorWaiting: true, permissions: [], objects: [], people: [] } }); expect((await call('auditor', 'POST', '/api/o/member/query', {})).b.code).toBe('access_ended'); expect((await act('worker', 'approve_auditor_access', approval())).s).toBe(403);
     expect((await act('officer', 'approve_auditor_access', { ...approval(), user_id: people.worker!.id })).b.message).toMatch(/role Auditor/); expect((await act('officer', 'approve_auditor_access', { ...approval(), part2: true })).b.message).toMatch(/lawyer/);
     const ok = await act('officer', 'approve_auditor_access', approval()); expect(ok.s, ok.text).toBe(200); expect((await call('auditor', 'GET', '/api/meta')).s).toBe(200);
   });
@@ -38,6 +38,29 @@ describe.skipIf(!url)('outside auditors', () => {
     expect(await list('member')).toEqual([id.member_in]); expect(await list('episode')).toEqual([id.episode_in]); expect(await list('note')).toEqual([id.note_in]);
     for (const [object, key] of [['member', 'member_out'], ['episode', 'episode_both'], ['note', 'note_both'], ['note', 'note_late'], ['note', 'note_out']]) expect((await call('auditor', 'GET', `/api/o/${object}/${id[key!]}`)).s, key).toBe(404);
     expect((await call('auditor', 'GET', `/api/o/note/${id.note_in}`)).s).toBe(200);
+    // The role grants the credentialing register to read; reading it is no change.
+    expect((await call('auditor', 'GET', '/api/workforce/credentials')).s).toBe(200);
+    for (const path of ['/api/workforce/directory', '/api/workforce/home', '/api/funding/overview', '/api/time/team']) expect((await call('auditor', 'GET', path)).s, path).toBe(403);
+    expect((await call('auditor', 'GET', '/api/documents/overview')).b?.usage ?? null).toBeNull();
+  });
+  it('keeps the auditor out of staff chat: no channel, no name in a list, no notice', async () => {
+    expect((await call('auditor', 'GET', '/api/chat/channels')).s).toBe(403); expect((await call('auditor', 'POST', '/api/chat/direct', { userIds: [people.worker!.id] })).s).toBe(403);
+    // Somebody who was in the general channel before becoming an auditor leaves it.
+    const general = (await call('worker', 'GET', '/api/chat/channels')).b.channels.find((c: { name: string }) => c.name === 'general');
+    await db.query(`insert into chat_member (channel_id, agency_id, user_id, joined_at) values ($1,$2,$3,now()) on conflict do nothing`, [general.id, agencyId, people.auditor!.id]);
+    const again = (await call('worker', 'GET', '/api/chat/channels')).b.channels.find((c: { id: string }) => c.id === general.id); expect(again.members).not.toContain(people.auditor!.id);
+    expect(await db.query(`select 1 from chat_member where user_id = $1`, [people.auditor!.id])).toEqual([]);
+    expect((await call('worker', 'POST', '/api/chat/direct', { userIds: [people.auditor!.id] })).s).toBe(400);
+    expect((await call('worker', 'POST', `/api/chat/channels/${general.id}/messages`, { body: 'ZZTEST @everyone' })).s).toBe(201);
+    expect(await db.query(`select 1 from notification where user_id = $1 and kind = 'chat'`, [people.auditor!.id])).toEqual([]);
+    const meta = (await call('auditor', 'GET', '/api/meta')).b; expect(meta.permissions).not.toContain('feature.chat'); expect(JSON.stringify(meta.people)).not.toContain('@');
+  });
+  it('lists the files of the approved member and dates, and none of the agency’s own', async () => {
+    const sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId); const engine = await import('../../src/platform/engine.js');
+    for (const [key, member] of [['file_in', id.member_in], ['file_out', id.member_out], ['file_agency', undefined]] as const) id[key] = (await engine.createRecord(sys, 'document', { name: `ZZTEST ${key}`, ...(member ? { member_id: member } : {}) }, { system: true, skipHooks: true })).id;
+    await db.query(`update o_document set created_at = '2026-03-01T12:00:00Z' where agency_id = $1`, [agencyId]);
+    const r = await call('auditor', 'POST', '/api/o/document/query', {}); expect(r.s, r.text).toBe(200); expect(r.b.records.map((x: { id: string }) => x.id)).toEqual([id.file_in]);
+    expect((await call('auditor', 'GET', `/api/o/document/${id.file_agency}`)).s).toBe(404); expect((await call('auditor', 'GET', `/api/o/document/${id.file_in}`)).s).toBe(200);
   });
   it('counts a file by the day it was added', async () => {
     for (const [key, member, day] of [['file_in', 'member_in', '2026-03-01'], ['file_late', 'member_in', '2026-09-01'], ['file_out', 'member_out', '2026-03-01']] as const) {

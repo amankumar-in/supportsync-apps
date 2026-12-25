@@ -135,7 +135,7 @@ export async function platformRoutes(app: FastifyInstance) {
       objectsFor(ctx),
       agencyPicklists(ctx.agency.id).then((lists) => markHidden(ctx.agency.id, lists)),
       query(
-        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system, 'notes.cosign' = any(r.permissions) as cosigns from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
+        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system, 'notes.cosign' = any(r.permissions) as cosigns, coalesce(r.based_on, r.key) = 'auditor' as outside_auditor from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
@@ -144,6 +144,8 @@ export async function platformRoutes(app: FastifyInstance) {
     ]);
     // Who cannot be given members yet, so that a picker says it before a person is chosen. Only the fact, never what is missing.
     const enforced = clearanceRules(workforceSettings(ctx.agency)).on;
+    // An auditor without an approval has no records, no record types and no names.
+    const waiting = ctx.auditor?.id === 'not-approved';
     const stopped = new Set(enforced ? (await agencyClearance(ctx.agency.id)).blocked.map((b) => b.user_id) : []);
     return {
       user: ctx.user,
@@ -158,12 +160,14 @@ export async function platformRoutes(app: FastifyInstance) {
       notCleared: ctx.notCleared ?? null,
       /** Times in which staff worked on paper: what took place then and was saved later says so. */
       outages: await recentOutages(ctx.agency.id),
-      permissions: [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
-      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
+      ...(waiting ? { auditorWaiting: true } : {}),
+      permissions: waiting ? [] : [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...(ctx.auditor ? [] : ['feature.chat', 'feature.agency_pages']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
+      objects: (waiting ? [] : objects).map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,
       /** Record types of features that the agency turned off: they leave the menu, their records stay. */
       off: [...objectsOff(ctx.agency), ...(await pagesOff(ctx)), ...(ctx.auditor || ctx.support ? CLOSED_TO_READERS : [])], formats: formatsOf(ctx),
-      people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
+      // An outside auditor gets the names that stand in the records, and no way to reach anybody.
+      people: waiting ? [] : ctx.auditor ? (people as Array<Record<string, unknown>>).map(({ id, name, title, credentials, status, role }) => ({ id, name, title, credentials, status, role })) : enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
       teams,
       /** For naming everybody of a role in a note. */
       roles,

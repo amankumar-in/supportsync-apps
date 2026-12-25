@@ -30,6 +30,7 @@ import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { completeStandardRoles } from './modules/setup/standard-roles.js';
 import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, grantRecordRights, keepIntakeMailboxRoles, keepEligibilityRights, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
+import { removeAuditorsFromChat } from './modules/messaging/chat.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
 import { fillLinkCopies } from './modules/messaging/service.js';
@@ -89,6 +90,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'portal_content_roles', failed: 'Roles for member website content could not be kept', run: keepPortalContentRoles },
   { key: 'automation_roles', failed: 'Roles for automation rules could not be kept', run: keepAutomationRoles },
   { key: 'record_rights', failed: 'Rights per record type could not be given', run: grantRecordRights },
+  { key: 'auditor_chat', failed: 'Outside auditors could not be taken out of staff chat', run: () => removeAuditorsFromChat() },
   { key: 'group_sessions', failed: 'Group sessions could not be moved to the calendar', run: () => moveGroupsToCalendar() },
   { key: 'plan_areas', failed: 'Care plan areas without a need could not be marked', run: markAreasWithoutNeed },
   { key: 'import_permissions', failed: 'Import permissions could not be granted', run: grantImportPermissions },

@@ -35,6 +35,7 @@ import { openTarget } from './sharing.js';
 import { refuseLeaving } from '../../platform/holds.js';
 import { watermarked } from './public-files.js';
 import { assertAllowedType, storeUpload, uploadHome } from './uploads.js';
+import { agencyAudience, proposeOwners } from './owner.js';
 import { buildZip, uniqueNames } from './zip.js';
 
 const flag = z.enum(['1', 'true', '0', 'false']).optional().transform((v) => v === '1' || v === 'true');
@@ -44,7 +45,7 @@ const listSchema = z.object({ within: z.string().uuid().optional(),
   sensitive: flag, sort: z.string().optional(), dir: z.enum(['asc', 'desc']).optional(), page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).max(500).optional(),
 });
 
-const patchSchema = z.object({
+const patchSchema = z.strictObject({
   name: z.string().min(1, 'Give the file a name.').max(200).optional(), folder_id: z.string().uuid().nullable().optional(), category: z.string().max(60).nullable().optional(), description: z.string().max(4000).nullable().optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).optional(), sensitive: z.boolean().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), document_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   starred: z.boolean().optional(), member_id: z.string().uuid().nullable().optional(), owner_id: z.string().nullable().optional(), custom: z.record(z.string(), z.unknown()).optional(),
@@ -105,8 +106,9 @@ export async function fileRoutes(app: FastifyInstance) {
     const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'}${audited(tagged)} group by tag order by 2 desc limit 60`, tagged);
     const scanner = virusScanner();
     return {
-      folders: folders.filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
-      usage: await storageUsage(ctx), roles, teams, tags, tag_colors: colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
+      // An outside auditor gets no figure, folder or tag of the agency's own files.
+      folders: (ctx.auditor ? [] : folders).filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
+      usage: ctx.auditor ? null : await storageUsage(ctx), roles, teams: ctx.auditor ? [] : teams, tags: ctx.auditor ? [] : tags, tag_colors: ctx.auditor ? [] : colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
       limits: { maxBytes: librarySettings(ctx.agency).max_file_mb * 1024 * 1024, maxFiles: 10, types: Object.keys(ALLOWED_TYPES).filter((t) => !librarySettings(ctx.agency).blocked_types.includes(t)), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
       settings: documentSettings(ctx.agency), fax: faxAdapter().status(),
     };
@@ -147,6 +149,19 @@ export async function fileRoutes(app: FastifyInstance) {
     } catch (error) {
       for (const file of files) await discard(file.received);
       throw error;
+    }
+  });
+
+  /** Asked before files are added: the member each one points to, and who can open it as the agency's own. Nothing is kept. */
+  app.post('/api/documents/owner', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'document.create');
+    const { fields, files } = await readUpload(request);
+    try {
+      const folderId = z.string().uuid().safeParse(fields.folder_id).data ?? null;
+      return { agency: await agencyAudience(ctx, folderId), files: await proposeOwners(ctx, files) };
+    } finally {
+      for (const file of files) await discard(file.received);
     }
   });
 
