@@ -376,6 +376,11 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice.is-bad .pg-notice-fold > .ss-icon:first-child { color: var(--ss-bad); }
   .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
   .pg-notice li { flex-wrap: wrap; }
+  /* The sign stays beside its words; what to do about it stands under the words, where they begin. */
+  .pg-notice li { align-items: flex-start; }
+  .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
+  .pg-notice li > div:first-of-type { flex: 1 1 0; }
+  .pg-notice li > .pg-notice-do { flex: 1 1 100%; margin: var(--ss-4) 0 var(--ss-8) calc(var(--ss-16) + var(--ss-8)); }
   /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
   .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
