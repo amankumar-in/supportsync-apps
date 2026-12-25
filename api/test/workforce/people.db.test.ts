@@ -14,6 +14,7 @@ describe.skipIf(!url)('workforce: people', () => {
   let checks: typeof import('../../src/modules/workforce/checks.js');
   let work: typeof import('../../src/modules/workforce/work.js');
   let settingsOf: typeof import('../../src/modules/workforce/settings.js');
+  let person2: (name: string, role: string) => Promise<Ctx>;
   let admin: Ctx; let sam: Ctx; let cara: Ctx; let tia: Ctx;
   const error = async (run: () => Promise<unknown>) => { try { await run(); } catch (e) { return e as { statusCode?: number; message: string }; } throw new Error('expected an error'); };
   let today = '';
@@ -43,6 +44,7 @@ describe.skipIf(!url)('workforce: people', () => {
       const permissions = new Set(role!.permissions);
       return { user: { id, name, email: `${id}@x.test` }, agency: row!, membership: { id: m!.id, role_id: agency.roles[roleKey]!, team_id: null, title: null, credentials: null, preferences: {} }, role: { id: agency.roles[roleKey]!, key: roleKey, name: roleKey, record_access: 'all' }, permissions, can: (p: string) => permissions.has(p), ip: 'test', userAgent: 'test' };
     };
+    person2 = person;
     admin = await person('Avery Admin', 'agency_admin'); sam = await person('Sam Supervisor', 'supervisor'); cara = await person('Cara Manager', 'care_manager'); tia = await person('Tia Trainee', 'trainee');
     today = settingsOf.todayIn('America/Los_Angeles');
   });
@@ -425,5 +427,13 @@ describe.skipIf(!url)('workforce: people', () => {
       for (const who of [admin, cara, sam]) expect((await engine.getRecord(who, object, id)).id).toBe(id);
       await error(() => engine.getRecord(tia, object, id));
     }
+  });
+
+  it('shows the task of an incident or a referral without a member to who works on it, not to everybody who sees tasks', async () => {
+    const task = await engine.createRecord(admin, 'task', { subject: 'ZZTEST Triage privacy incident', assignee_id: admin.user.id, source: 'Compliance', source_key: 'privacy_incident:zz:triage' }, { system: true });
+    const director = await person2('Dee Director', 'executive_director');
+    expect((await engine.getRecord(admin, 'task', task.id)).id).toBe(task.id);
+    await error(() => engine.getRecord(director, 'task', task.id));
+    await error(() => engine.getRecord(tia, 'task', task.id));
   });
 });
