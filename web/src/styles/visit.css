@@ -65,3 +65,10 @@
 .vp-marks i.is-now { background: var(--ss-coral); }
 .vs-page .pg-status .vp-time { margin-inline-start: var(--ss-8); font-size: var(--ss-text-small); font-weight: 500; color: var(--ant-color-text-secondary); }
 .vs-page .pg-status { display: inline-flex; align-items: center; vertical-align: middle; }
+/* The state's mark starts at the name's edge, and the parts stand as close as on the member page. */
+:root .vs-page .pg-status .ant-tag.cal-status-tag { margin-inline-start: 0; }
+@media (max-width: 767px) {
+  :root .vs-page .pg-main > .pg-panel { padding-block: var(--ss-8); }
+  .vs-page .pg-main .vs-rows li:last-child { padding-bottom: 0; }
+  .vs-page .pg-main .pg-panel p:last-child { margin-bottom: 0; }
+}
