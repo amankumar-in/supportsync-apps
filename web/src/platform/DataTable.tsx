@@ -113,14 +113,13 @@ const stacked = <T,>(columns: Columns<T>, order: string[], short = false, when?:
   return { ...column, ...dated, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : column === right ? 'right' : column === under ? 'under' : name ? (short ? 'more' : 'value') : 'act', 'data-empty': i > 0 && name && blank(shown(column, record, index)) ? true : undefined }) } as Columns<T>[number];
 }); };
 
-/** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
-const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total/i;
-/** Put away last: what is due, by when, and figures. */
-const LATE = /approv|date of birth|due|deadline|end date/i;
-/** 0 stays, 1 goes last, 2 goes first. */
+/** How long a column stays when the page is too narrow for all of them: the higher, the sooner it goes. 0 is never put away: the row's
+ *  name, the wide column that says what to do, and the actions. Then money stays longest, then how the row stands and the day of the
+ *  service, then what is due, then figures, then the rest. */
+const ORDER: Array<[RegExp, number]> = [[/amount|balance|charge|paid|payment|total|at stake/i, 1], [/status|stage|next step|name|member$|service date|date of service/i, 2], [/approv|date of birth|due|deadline|end date/i, 3]];
 const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
-  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions' || STAYS.test(column.title)) return 0;
-  return column.align === 'right' || LATE.test(column.title) ? 1 : 2;
+  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions') return 0;
+  return ORDER.find(([words]) => words.test(column.title as string))?.[1] ?? (column.align === 'right' ? 4 : 5);
 };
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
@@ -147,7 +146,10 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? [], short, when) : props.columns);
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
-  const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
+  // The day of the service is not lost with its column: it then stands at the end of the wide column (the one after the name, else).
+  const dayAway = !phone && when && [...put].some((i) => /service date|date of service|^service$/i.test(String(drawn![i]!.title)));
+  const host = dayAway ? Math.max(drawn!.findIndex((c) => c.className?.includes('ls-wide')), 1) : -1;
+  const columns = put.size ? drawn!.map((c, i) => (i === host ? { ...c, render: (_: unknown, record: T, index: number) => <span className="ls-next"><span>{shown(c, record, index) as ReactNode}</span><small>{when!(record)}</small></span> } as Columns<T>[number] : c)).filter((_, i) => !put.has(i)) : drawn;
   const titles = (drawn ?? []).map((c) => (typeof c.title === 'string' ? c.title : '')).join('|');
   useLayoutEffect(() => {
     const box = table.current?.nativeElement.querySelector<HTMLElement>('.ant-table-content'); if (!box || all) return;
@@ -162,7 +164,9 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
     const wide = new Map(left.map((i) => [i, heads[lead + i - [...put].filter((p) => p < i).length]?.offsetWidth ?? 0]));
     let saved = 0; const go: number[] = [];
     for (const i of left) { if (saved >= over) break; go.push(i); saved += wide.get(i)!; }
-    for (const i of [...go]) { const w = wide.get(i)!; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } }
+    // Those worth most are brought back first, and none comes back while one worth more is still away.
+    let stuck = Infinity;
+    for (const i of [...go].reverse()) { const w = wide.get(i)!; const rank = foldRank(drawn![i]!, i); if (rank > stuck) continue; if (go.length > 1 && saved - w >= over) { go.splice(go.indexOf(i), 1); saved -= w; } else stuck = rank; }
     setAway([...away, ...go]);
   });
   // The head stays in sight. A table that fits its page scrolls with the page, its head under the top bar; one that is wider scrolls inside a box as high as the window, and the box takes the arrow keys.
