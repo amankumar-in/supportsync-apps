@@ -6,7 +6,7 @@ import { act, at, attempt, bindClock, day, goNow, goTo, make, ok, paper, patch, 
 
 const url = process.env.DEMO_DATABASE_URL ?? '';
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname)) { console.error('Only a demo copy on this computer is filled.'); process.exit(1); }
-Object.assign(process.env, { DATABASE_URL: url, DISABLE_JOBS: 'true', MAIL_TEST_RECIPIENTS: '', ZEPTOMAIL_TOKEN: '' }); delete process.env.DEEPSEEK_API_KEY;
+Object.assign(process.env, { DATABASE_URL: url, DISABLE_JOBS: 'true', MAIL_TEST_RECIPIENTS: '', ZEPTOMAIL_TOKEN: '' }); for (const k of Object.keys(process.env)) if (k.endsWith('_API_KEY')) delete process.env[k];
 await import('../objects/index.js');
 const { buildApp } = await import('../app.js');
 const { tablesDone } = await import('../platform/ddl.js');

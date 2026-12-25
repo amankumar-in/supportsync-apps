@@ -1,6 +1,7 @@
 // Tries prepared drafts on a demo copy without an AI provider: it writes down what would be sent, and answers from a file of hand-written answers. So the material of
 // each case can be read, the checks run on real answers, and the drafts stand in the running demo. What the model itself would write can only be seen with a provider.
 //   DEMO_DATABASE_URL=… npx tsx src/scripts/ai-try.ts <kind> <folder>
+// The key of the AI provider has to be set in the environment to any word, such as stand-in: nothing is sent to a provider.
 // A text that is written when somebody asks for it is a named action. Then the third part is a question to the database that names each case: who (user ID), input (JSON) and name.
 //   … ai-try.ts <action> <folder> "select author_id as who, json_build_object('note_id', id) as input, number as name from o_note where …"
 // The folder gets <n>-asked.txt for each question. answers.json in it is a list of { "has": ["words of the question"], "answer": { … } }; the first whose words all stand in the question is given.
@@ -9,7 +10,7 @@ import type { AgencyRow } from '../lib/context.js';
 
 const url = process.env.DEMO_DATABASE_URL ?? ''; const [kind, folder, cases] = process.argv.slice(2);
 if (!url || !['localhost', '127.0.0.1'].includes(new URL(url).hostname) || !kind || !folder) { console.error('A demo copy on this computer, a kind of draft and a folder are needed.'); process.exit(1); }
-Object.assign(process.env, { DATABASE_URL: url, DISABLE_JOBS: 'true', DEEPSEEK_API_KEY: 'stand-in', ZEPTOMAIL_TOKEN: '' });
+Object.assign(process.env, { DATABASE_URL: url, DISABLE_JOBS: 'true', ZEPTOMAIL_TOKEN: '' });
 await import('../objects/index.js');
 const { buildApp } = await import('../app.js');
 const { tablesDone } = await import('../platform/ddl.js');
