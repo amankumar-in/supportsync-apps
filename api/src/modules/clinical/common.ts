@@ -1,5 +1,6 @@
 // Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
 // the review queue and the facts forms are prefilled from.
+import { hold } from '../../lib/job-notices.js';
 import { taskLines, type Line } from '../../platform/task-lines.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { isOpened } from '../../platform/sensitive.js';
@@ -83,7 +84,8 @@ export async function notify(ctx: Ctx, userId: string | null | undefined, title:
   if (!userId || userId === ctx.user.id) return; [title, body] = [usDays(title), usDays(body)]; plainWords('A notification', title, body); [title, body] = [await inOwnWords(ctx.agency.id, title), await inOwnWords(ctx.agency.id, body)];
   const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, userId]);
   if (!member.length) return;
-  await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, title, body, link ?? null, now()]);
+  const say = (words: string, detail: string | null, to: string | null) => query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, words, detail, to, now()]);
+  if (!hold({ agencyId: ctx.agency.id, userId, kind: 'member-care', title, body, link, send: () => say(title, body, link ?? null), sum: say, words: (n) => `${n} follow-ups in member care need your attention` })) await say(title, body, link ?? null);
 }
 
 /** The person's supervisor (workforce/supervisor.ts holds the one rule). */

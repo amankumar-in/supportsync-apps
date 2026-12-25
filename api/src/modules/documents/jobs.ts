@@ -1,5 +1,6 @@
 // Hourly housekeeping: signature requests that ran out of time, reminders to signers, and reminders
 // to the owner of a document that is about to expire or has expired (IDs, releases, insurance cards).
+import { hold } from '../../lib/job-notices.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -29,8 +30,9 @@ export async function expiryReminders(): Promise<number> {
       const fresh = await query(`insert into doc_reminder_log (document_id, kind, at) values ($1,$2,$3) on conflict do nothing returning 1`, [doc.id, kind, now()]);
       if (!fresh.length) continue;
       // The notice names no member and no document: the link opens it for people allowed to see it.
-      await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`,
-        [agency.id, user, doc.days_left < 0 ? 'A document on file has expired' : `A document on file expires in ${doc.days_left} day${doc.days_left === 1 ? '' : 's'}`, 'Open it to see which one, and ask for a new copy if it is still needed.', `/documents?doc=${doc.id}`, now()]);
+      const tell = (title: string, body: string | null, link: string) => query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [agency.id, user, title, body, link, now()]);
+      const title = doc.days_left < 0 ? 'A document on file has expired' : `A document on file expires in ${doc.days_left} day${doc.days_left === 1 ? '' : 's'}`; const body = 'Open it to see which one, and ask for a new copy if it is still needed.'; const link = `/documents?doc=${doc.id}`;
+      if (!hold({ agencyId: agency.id, userId: user, kind: 'document-expiry', title, body, link, send: () => tell(title, body, link), sum: tell, words: (n) => `${n} documents on file are expiring or have expired` })) await tell(title, body, link);
       sent++;
     }
   });
