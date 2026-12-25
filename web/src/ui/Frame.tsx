@@ -192,7 +192,8 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
           {create && <div className="fr-create">{create}</div>}
         </header>
         <Notices />
-        {going}
+        {/* Of the lines that stay while work goes on (support access, an outage, a running queue) one is shown: the first in the order the shell gives them. */}
+        <div className="fr-going">{going}</div>
         <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={wide <= 600 ? nameSlot : null}><ActsSlot value={acts}>{children}</ActsSlot></NameSlot></KeptSlot></BarSlot></Above></main>
       </div>
       {beside}
