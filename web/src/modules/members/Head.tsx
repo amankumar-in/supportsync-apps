@@ -49,6 +49,7 @@ function KeptMember({ member }: { member: RecordRow }) {
       <strong>{name}</strong>{born && <span>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}</span>}
       {Boolean(member.safety_hold) && <span className="is-alert">Safety hold</span>}
       {Boolean(language || member.interpreter_needed) && <span>{[language, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ')}</span>}
+      {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reading language: {option('language', member.written_language)?.label}</span>}
       {plan && <span className="is-last">{plan}</span>}
     </Kept>
   );

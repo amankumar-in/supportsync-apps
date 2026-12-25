@@ -275,14 +275,10 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
     ...(compact ? [
       { title: 'State', key: 'state', render: file((d) => { const s = state(d); return s ? <Status tone={s.tone}>{s.label}</Status> : null; }) },
-      { title: 'Kind', key: 'kind_label', className: 'ss-nowrap', responsive: ['lg' as const], render: file((d) => option('document_kind', d.kind)?.label) },
-      // A column with nothing in it on this page takes the room of the date.
-      ...(has((d) => d.edition) ? [{ title: 'Edition', key: 'edition', responsive: ['xl' as const], render: file((d) => d.edition) }] : []),
-      ...(has((d) => d.signers) ? [{ title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) }] : []),
+      { title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) },
     ] : []),
-    // On a record's tab the date stays longest, then the category, then the hash: the column on the right is the first to go at a narrow width.
-    ...(compact ? [{ title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }, { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) }, { title: 'Hash', key: 'hash', width: 100, responsive: ['xl' as const], render: file((d) => <code className="dx-hash">{d.sha256.slice(0, 8)}</code>) }] : [
-      { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
+    { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
+    ...(compact ? [{ title: 'Date modified', ...sorted('updated_at'), width: 140, render: file((d) => <span title={formatDateTime(d.updated_at)}>{formatDate(d.updated_at)}</span>) }] : [
       { title: 'Member', key: 'member', width: 180, render: file((d) => (d.member_id ? <Link to={`/o/member/${d.member_id}`}>{d.member_name ?? 'Member'}</Link> : null)) },
       { title: trash ? 'Date deleted' : 'Date modified', ...(trash ? { key: 'deleted_at' } : sorted('updated_at')), width: 140, render: file((d) => <span title={formatDateTime(trash ? d.deleted_at : d.updated_at)}>{formatDate(trash ? d.deleted_at : d.updated_at)}</span>) },
       { title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d) => personName(d.owner_id ?? d.created_by)) },
