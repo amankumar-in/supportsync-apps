@@ -80,7 +80,7 @@ export const orderSteps: OrderStep[] = [
   },
   {
     key: 'send', label: 'Record as sent', primary: (r) => !r.collect_here, open: (r, ctx) => ['ordered', 'collected'].includes(String(r.status)) && r.type !== 'point_of_care' && !(r.collect_here && r.status === 'ordered') && worksOrders(ctx),
-    asks: (_r, ctx) => [{ ...date('sent_on', 'Sent on', { required: true, max: 0 }), initial: agencyToday(ctx) }, text('sent_how', 'Sent by', { required: true, maxLength: 160, help: 'For example: fax, courier, or given to the member.' }), text('tracking', 'Lab or tracking number', { maxLength: 120 })],
+    asks: (_r, ctx) => [{ ...date('sent_on', 'Sent on', { required: true, max: 0 }), initial: agencyToday(ctx) }, text('sent_how', 'How it was sent', { required: true, maxLength: 160, help: 'For example: fax, courier, or given to the member.' }), text('tracking', 'Lab or tracking number', { maxLength: 120 })],
     run: async (ctx, r, v) => { await closeTask(ctx, `${ORDER}:${r.id}:send`); return { patch: { ...v, status: 'in_process' }, note: String(v.sent_how) }; },
   },
   {

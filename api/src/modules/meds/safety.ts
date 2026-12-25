@@ -31,7 +31,7 @@ const allergyWords = (real: Array<{ allergen: string; reaction: string | null; s
 export function byHand(allergies: Array<{ allergen: string; type?: string | null; no_known_allergies?: boolean | null }>, medication?: string | string[]): string | null {
   const drugs = allergies.filter((a) => !a.no_known_allergies && !['food', 'environmental', 'latex'].includes(String(a.type ?? '').toLowerCase()));
   const unknown = [...drugs.filter((a) => !knownDrug(a.allergen)).map((a) => a.allergen), ...(drugs.length ? [medication ?? []].flat().filter((m) => !knownDrug(m)) : [])];
-  return unknown.length ? `${[...new Set(unknown)].join(', ')}: compare by hand` : null;
+  return unknown.length ? `Not in the drug list, compare by hand: ${[...new Set(unknown)].join(', ')}` : null;
 }
 
 /** The allergies on the chart that this medication meets. The caller has opened the member already. */
