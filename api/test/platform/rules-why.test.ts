@@ -20,4 +20,4 @@ describe('the reasons behind holds and blocks', () => {
   });
   it('gives each rule a reason, a source and at least one next step', () => { for (const [id, r] of Object.entries(RULES)) expect([id, Boolean(r.label && r.why && r.source), r.next.length > 0]).toEqual([id, true, true]); expect(ruleWhy('visit.none_such')).toBeNull(); });
 });
-const RULE_FILES = /NoteEditorPage|NoteSide|FormSheet|PlanSide/;
+const RULE_FILES = /NoteEditorPage|NotePart|NoteSide|FormSheet|PlanSide/;
