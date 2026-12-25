@@ -33,7 +33,7 @@ export const holdTodo = (code: string | null | undefined, reason: string | null 
 export function findingTodo(finding: { code?: string; message: string } | undefined): string {
   if (!finding) return '';
   if (/housing status is homeless/.test(finding.message)) return FINDING.homeless_code_missing!;
-  return FINDING[finding.code ?? ''] ?? finding.message.replace(/^Charge [A-Z]+-\d+: /, '');
+  return FINDING[finding.code ?? ''] ?? HOLD[finding.code ?? ''] ?? finding.message.replace(/^Charge [A-Z]+-\d+: /, '');
 }
 
 /** By the root cause the reason codes of a denial point to (api, modules/billing/reference.ts). */

@@ -1,13 +1,13 @@
 // Billing home: what waits for a person, in the order money moves, and where the charges of a period stand.
 // Precedent: the work queue lists of the leading hospital and practice billing products: one row per queue with its items, the money in it, the age of the
 // oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
-import { Tabs } from 'antd';
 import { formatNumber } from '../../lib/format';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { ListBar, ViewSwitch } from '../../ui/ListBar';
+import { Head, MoreActions, Nothing, Page } from '../../ui/Page';
 import { useAll, useBilling } from './data';
 import { EncountersTab } from './EncountersTab';
 import { RevenueTab } from './RevenueTab';
@@ -35,7 +35,7 @@ export function BillingHome() {
   return (
     <Page className="ss-list">
       <Head title="Billing home" about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} waits in ${count(open.length, 'queue')}` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
-      {work && (figures || ecm) && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} items={[{ key: 'work', label: 'Work queues' }, ...(figures ? [{ key: 'revenue', label: 'Revenue' }] : []), ...(ecm || tab === 'encounters' ? [{ key: 'encounters', label: 'ECM encounters' }] : [])]} />}
+      {work && (figures || ecm) && <ListBar><ViewSwitch value={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} views={[{ key: 'work', name: 'Work queues' }, figures && { key: 'revenue', name: 'Revenue' }, (ecm || tab === 'encounters') && { key: 'encounters', name: 'ECM encounters' }]} /></ListBar>}
       {tab === 'revenue' ? <RevenueTab /> : tab === 'encounters' ? <EncountersTab /> : queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : <Queues all={empty ? all : open} loading={queues.isLoading} />}
     </Page>
   );
@@ -47,13 +47,14 @@ function Queues({ all, loading }: { all: Queue[]; loading: boolean }) {
   // On a phone each hold reason is a block of its own under the held charges.
   const shown = phone ? rows.flatMap((r) => [{ ...r, children: undefined }, ...(r.children ?? [])]) : rows;
   return (
-    <DataTable<Row> rowKey="id" loading={loading} dataSource={shown} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => r.to }} cards={['Items', 'At stake', 'Oldest', 'Due']} locale={{ emptyText: <Nothing title="No billing work is waiting" /> }} columns={[
+    <DataTable<Row> rowKey="id" loading={loading} dataSource={shown} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => r.to }} cards={['Items']} locale={{ emptyText: <Nothing title="No billing work is waiting" /> }} columns={[
       { title: 'Work queue', key: 'q', render: (_, r) => (r.under ? r.label : <b>{r.label}</b>) },
-      { title: 'Stage', key: 's', render: (_, r) => (r.under ? '' : STAGES[r.stage]) },
-      { title: 'Items', key: 'n', align: 'right', render: (_, r) => formatNumber(r.count) },
+      // A phone row says how many wait under the name, with the money at the right.
+      ...(phone ? [] : [{ title: 'Stage', key: 's', render: (_: unknown, r: Row) => (r.under ? '' : STAGES[r.stage]) }]),
+      { title: 'Items', key: 'n', align: 'right', render: (_, r) => (phone ? `${formatNumber(r.count)} waiting${r.overdue ? `, ${r.overdue} late` : ''}` : formatNumber(r.count)) },
       ...(amounts ? [{ title: 'At stake', key: 'a', align: 'right' as const, render: (_: unknown, r: Row) => (r.key === 'eligibility' || !r.count ? '' : <Money value={r.amount} />) }] : []),
       { title: 'Oldest', key: 'o', render: (_, r) => (!r.count || r.key === 'deadline' ? '' : <AgeTag since={r.oldest} />) },
-      { title: 'Due', key: 'd', render: (_, r) => (r.key === 'deadline' && r.count ? <DeadlineTag date={r.oldest} showDate={false} /> : r.overdue ? <Status tone="bad">{`${r.overdue} overdue`}</Status> : r.dueSoon ? <Status tone="warn">{`${r.dueSoon} due soon`}</Status> : '') },
+      { title: 'Due', key: 'd', render: (_, r) => (r.key === 'deadline' && r.count ? <DeadlineTag date={r.oldest} showDate={false} /> : r.overdue ? <span className="ss-keep ss-due is-late">{`${r.overdue} late`}</span> : r.dueSoon ? <span className="ss-keep ss-due is-today">{`${r.dueSoon} due soon`}</span> : '') },
     ]} />
   );
 }

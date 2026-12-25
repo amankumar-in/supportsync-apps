@@ -92,7 +92,7 @@ export function AgeTag({ since }: { since: string | null | undefined }) {
   if (!since) return null;
   const days = Math.max(0, agencyDay().startOf('day').diff(dayjs(String(since).slice(0, 10)).startOf('day'), 'day'));
   const words = days === 0 ? 'Today' : count(days, 'day');
-  return days > 30 ? <Status tone={days > 60 ? 'bad' : 'warn'}>{words}</Status> : <span className="ss-keep">{words}</span>;
+  return <span className={days > 60 ? 'ss-keep ss-due is-late' : days > 30 ? 'ss-keep ss-due is-today' : 'ss-keep'}>{words}</span>;
 }
 
 // ----- Payer reason codes in plain words -----

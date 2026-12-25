@@ -1,6 +1,6 @@
 // Batches: the claim files, split by where each stands. Follows the submission queue of the leading clearinghouses: what waits to be sent
 // comes first, and for each file sent the answers are counted in its row. Older links with ?show= still open the right tab.
-import { App, Button, Input, Modal, Tabs, type TableProps } from 'antd';
+import { App, Button, Grid, Modal, type TableProps } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -8,14 +8,14 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { fromAgencyWall } from '../../lib/agencyTime';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListBar, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DatePicker } from '../../platform/pickers';
-import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Notice, Nothing, Page, Status } from '../../ui/Page';
+import { Head, MoreActions, Notice, Nothing, Page, Status } from '../../ui/Page';
 import { AckImportDrawer } from './AckImport';
 import { useBillingRefresh, useSettings } from './data';
 import { useMakeBatches } from './makeBatches';
@@ -45,9 +45,18 @@ export function BatchStatus({ batch: b }: { batch: Batch }) {
   return open ? <Status tone="info">{yes ? `${count(open, 'claim')} not answered` : 'File accepted, claims not answered'}</Status> : <Status tone="good">All claims accepted</Status>;
 }
 
+/** What somebody does with a batch now. Nothing when every claim of it was accepted. */
+function todo(b: Batch): string {
+  const no = Number(b.rejected_count ?? 0);
+  if (b.status === 'prepared') return 'Send to the payer';
+  if (['stopped', 'failed', 'rejected'].includes(b.status)) return b.error ? String(b.error) : 'Correct and send again';
+  if (no) return `Correct the ${count(no, 'rejected claim')}`;
+  return b.status === 'transmitted' ? 'Waiting for the payer' : '';
+}
+
 export function BatchesPage() { return useMeta().can('claim.view') ? <BatchList /> : <Page><NoAccess what="see claim batches" /></Page>; }
 function BatchList() {
-  const { can, meta } = useMeta(); const tz = meta.agency.timezone; const { message } = App.useApp(); const refresh = useBillingRefresh(); const settings = useSettings(); const [params, setParams] = useSearchParams();
+  const { can, meta } = useMeta(); const phone = !Grid.useBreakpoint().sm; const tz = meta.agency.timezone; const { message } = App.useApp(); const refresh = useBillingRefresh(); const settings = useSettings(); const [params, setParams] = useSearchParams();
   const asked = params.get('tab') ?? params.get('show') ?? ''; const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : OLD[asked] ?? 'ready'; const payer = params.get('payer'); const from = params.get('from'); const to = params.get('to');
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [importing, setImporting] = useState(false); const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
@@ -58,13 +67,12 @@ function BatchList() {
   const { batchAll } = useMakeBatches(async (_, run) => { setBusy(true); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); refresh(); } });
   const rows = (list.data?.records ?? []) as Batch[]; const filtered = Boolean(q || payer || from); const usage = settings.data?.settings.edi.usageIndicator;
   const columns: NonNullable<TableProps<Batch>['columns']> = [
-    { title: 'Batch', key: 'n', render: (_, b) => <><b className="ss-keep">{b.number}</b>{b.usage_indicator !== 'Production' && <span className="bl-under">Test file</span>}</> },
-    { title: 'Payer', key: 'p', render: (_, b) => label(b, 'payer_id') },
-    ...(tab !== 'problems' && tab !== 'all' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <BatchStatus batch={b} /> }]),
-    ...((tab === 'ready' || tab === 'problems') && rows.some((b) => b.error) ? [{ title: 'Problem', key: 'e', render: (_: unknown, b: Batch) => <span className="bl-needs">{b.error}</span> }] : []),
+    { title: 'Payer', key: 'n', render: (_, b) => <Named name={label(b, 'payer_id')} number={[b.number, b.usage_indicator !== 'Production' ? 'test file' : ''].filter(Boolean).join(', ')} /> },
+    { title: 'What to do', key: 'e', className: 'ls-wide', render: (_, b) => <Cut>{todo(b)}</Cut> },
+    ...(tab !== 'problems' && tab !== 'all' && tab !== 'answered' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <><BatchStatus batch={b} />{phone && <> <Money value={b.total_charge} strong /></>}</> }]),
     ...(tab === 'ready' ? [] : [{ title: 'Payer’s answer', key: 'a', render: (_: unknown, b: Batch) => <span className={b.rejected_count ? 'bl-attention' : undefined}>{answers(b)}</span> }]),
-    { title: 'Created', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDateTime(b.created_at)}</span> },
-    ...(tab === 'ready' ? [] : [{ title: 'Sent', key: 'sent', render: (_: unknown, b: Batch) => b.sent_at && <><span className="bl-nowrap">{formatDateTime(b.sent_at)}</span><span className="bl-under">{label(b, 'sent_by', '')}</span></> }]),
+    { title: 'Created', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDate(b.created_at)}</span> },
+    ...(tab === 'ready' ? [] : [{ title: 'Sent', key: 'sent', render: (_: unknown, b: Batch) => b.sent_at && <Named name={formatDate(b.sent_at)} number={label(b, 'sent_by', '')} /> }]),
     ...(tab === 'waiting' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, b: Batch) => <AgeTag since={b.sent_at} /> }] : []),
     { title: 'Submission method', key: 'tr', render: (_, b) => <PickLabel list="billing_transport" value={b.transport} /> },
     { title: 'Claims', key: 'c', align: 'right', render: (_, b) => b.claim_count ?? 0 },
@@ -79,29 +87,28 @@ function BatchList() {
       void message.success(`Checking ${count(out.members, 'member')}`); go(`/eligibility?batch=${out.batches[0]}`);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'The check could not be started.'); } finally { setChecking(false); }
   };
-  const tabOf = (key: Tab, words: string, n?: number, late?: boolean) => ({ key, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
   const importItem = { key: 'import', label: 'Import acknowledgment', onClick: () => setImporting(true) };
   return (
     <Page className="ss-list">
-      <Head title="Batches" actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>} />
+      <Head title="Batches" actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <NewButton words="Create batches" loading={busy} onClick={() => void batchAll()} />}</>} />
       <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
         unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: <Button size="small" onClick={() => setListing(true)}>Review dates</Button> }]} />
       <Modal open={listing} width={720} title="Dates of service without an eligibility check" onCancel={() => setListing(false)} okText="Check eligibility" confirmLoading={checking} onOk={() => void checkAll()} footer={can('eligibility.run') ? undefined : null}>
         <DataTable<Uncovered> rowKey="id" size="middle" dataSource={waits.data?.dates ?? []} opens={{ to: (r) => `/billing/charges?charge=${r.id}` }} cards={['Date of service', 'Payer']} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
           columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
       </Modal>
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'Submitted', waiting), tabOf('answered', 'Payer responded'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
-      <div className="ss-list-toolbar">
-        <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Batch or file name" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
+      <ListBar>
+        <ViewSwitch value={tab} onChange={(k) => narrow({ tab: k })} views={[{ key: 'ready', name: 'Ready to send', count: ready }, { key: 'waiting', name: 'Submitted', count: waiting }, { key: 'answered', name: 'Payer responded' }, { key: 'problems', name: 'Problems', count: problems, late: true }, { key: 'all', name: 'All batches' }]} />
+        <ListSearch what="batch or file name" value={text} onChange={setText} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
           <PayerFilter value={payer} onChange={(v) => narrow({ payer: v })} />
           <DatePicker.RangePicker aria-label="Created between" format={DATE_FORMATS} placeholder={['Created from', 'to']} value={from && to ? [dayjs(from), dayjs(to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
         </FilterFold>
         {filtered && <Button type="text" onClick={() => { setText(''); narrow({ payer: null, from: null, to: null }); }}>Clear</Button>}
-      </div>
+      </ListBar>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : (
         <DataTable<Batch> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}
-          cards={tab === 'ready' ? ['Payer', 'Problem', 'Submission method', 'Claims', 'Charged'] : tab === 'waiting' ? ['Payer', 'Waiting', 'Payer’s answer', 'Claims', 'Charged'] : ['Payer', 'Status', 'Payer’s answer', 'Sent', 'Charged']}
+          cards={['What to do', 'Claims']}
           locale={{ emptyText: <Nothing title={filtered ? 'No batches found' : EMPTY[tab]} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'batch', 'batches') }} />
       )}

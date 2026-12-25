@@ -1,14 +1,15 @@
 // Expected charges: what booked visits should bring in, by week, site or payer, and what a visit still lacks before it can be billed.
 // Precedent: the visit forecast of the leading practice systems. A visit opens in the calendar.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { Segmented, Select, Tabs } from 'antd';
+import { Segmented, Select } from 'antd';
 import dayjs from 'dayjs';
 import { useSearchParams } from 'react-router';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
+import { Cut, ListBar, ViewSwitch } from '../../ui/ListBar';
 import { DatePicker } from '../../platform/pickers';
-import { Count, Head, MoreActions, Nothing, Page, Section } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Page, Section } from '../../ui/Page';
 import { act } from '../cards/data';
 import { count, LoadError, Money, NoAccess, paths, useExportMenu } from './shared';
 
@@ -38,11 +39,11 @@ export function ExpectedChargesPage() {
           { title: GROUPS.find((x) => x.value === by)!.label, key: 'w', render: (_, w) => <b className="ss-keep">{w.label}</b> }, { title: 'Visits', key: 'v', align: 'right', dataIndex: 'visits' }, { title: 'With a price', key: 'p', align: 'right', dataIndex: 'priced' },
           ...(amounts ? [{ title: 'Charges', key: 'c', align: 'right' as const, render: (_: unknown, w: Line) => <Money value={w.charge} /> }, { title: 'Expected payment', key: 'e', align: 'right' as const, render: (_: unknown, w: Line) => <Money value={w.expected} strong /> }] : []),
         ]} /></Section>}
-        <Tabs className="ss-view-tabs" activeKey={only ? 'missing' : 'all'} onChange={(k) => set({ tab: k === 'missing' ? 'missing' : null })} items={[{ key: 'all', label: <>Visits{r?.visits.length ? <Count n={r.visits.length} /> : null}</> }, { key: 'missing', label: <>Cannot be billed yet{lacking.length ? <Count n={lacking.length} /> : null}</> }]} />
-        <DataTable<Visit> opens={{ to: (v) => `/calendar?date=${v.date}&event=${v.event_id}` }} rowKey={(v) => `${v.event_id}|${v.start}|${v.member_id}`} loading={q.isPending} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'visit') }} scroll={{ x: 'max-content' }} cards={['Visit', 'Service', 'Missing', ...(amounts ? ['Expected payment'] : [])]}
+        <ListBar><ViewSwitch value={only ? 'missing' : 'all'} onChange={(k) => set({ tab: k === 'missing' ? 'missing' : null })} views={[{ key: 'all', name: 'Visits', count: r?.visits.length }, { key: 'missing', name: 'Cannot be billed yet', count: lacking.length }]} /></ListBar>
+        <DataTable<Visit> opens={{ to: (v) => `/calendar?date=${v.date}&event=${v.event_id}` }} rowKey={(v) => `${v.event_id}|${v.start}|${v.member_id}`} loading={q.isPending} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'visit') }} scroll={{ x: 'max-content' }} cards={['What is missing', 'Visit']}
           locale={{ emptyText: <Nothing title={only && r?.visits.length ? 'Every visit can be billed' : 'No billable visits'} /> }} columns={[
-            { title: 'Member', key: 'm', render: (_, v) => <b className="ss-keep">{v.member}</b> }, { title: 'Visit', key: 'd', render: (_, v) => <span className="ss-keep">{formatDateTime(v.start)}</span> }, { title: 'Missing', key: 'x', render: (_, v) => (v.missing ? <span className={v.missing === 'Self-pay' ? undefined : 'bl-needs'}>{v.missing}</span> : 'Nothing') }, { title: 'Service', key: 's', render: (_, v) => [v.code, ...v.modifiers].filter(Boolean).join(' ') || 'No code' },
-            { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' }, { title: 'Payer', key: 'p', render: (_, v) => v.payer ?? 'None' }, { title: 'Site', key: 'l', render: (_, v) => v.site ?? 'No site' },
+            { title: 'Member', key: 'm', render: (_, v) => <b className="ss-keep">{v.member}</b> }, ...(shown.some((v) => v.missing) ? [{ title: 'What is missing', key: 'x', className: 'ls-wide', render: (_: unknown, v: Visit) => <Cut>{v.missing ?? ''}</Cut> }] : []), { title: 'Visit', key: 'd', render: (_, v) => <span className="ss-keep">{formatDateTime(v.start)}</span> }, { title: 'Service', key: 's', render: (_, v) => [v.code, ...v.modifiers].filter(Boolean).join(' ') },
+            { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' }, { title: 'Payer', key: 'p', render: (_, v) => v.payer ?? '' }, { title: 'Site', key: 'l', render: (_, v) => v.site ?? '' },
             ...(amounts ? [{ title: 'Charge', key: 'c', align: 'right' as const, render: (_: unknown, v: Visit) => v.charge !== null && <Money value={v.charge} /> }, { title: 'Expected payment', key: 'e', align: 'right' as const, render: (_: unknown, v: Visit) => v.expected !== null && <Money value={v.expected} strong /> }] : []),
           ]} />
         {Boolean(r?.hidden) && <p className="ss-quiet">{count(r!.hidden, 'visit')} of members you may not open {r!.hidden === 1 ? 'is' : 'are'} left out.</p>}

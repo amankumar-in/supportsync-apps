@@ -1,6 +1,6 @@
 // The row under the title of a list (Attio's and Linear's view switcher): one control names the view and its count, the search
 // is a button until it is wanted. Every list uses these, the record lists and the work queues alike.
-import { Button, Dropdown, Input } from 'antd';
+import { Button, Dropdown, Grid, Input } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { w } from '../lib/own-words';
 import { formatNumber } from '../lib/format';
@@ -28,6 +28,12 @@ export function ListSearch({ what, value, onChange, open: always }: { what: stri
 
 /** The row under the title. On a phone the table puts its sort button at the end of it (platform/DataTable.tsx). */
 export const ListBar = ({ children }: { children: ReactNode }) => <div className="ss-list-toolbar">{children}<span className="ls-sort-slot" /></div>;
+
+/** The one solid button of a list. On a phone it is a plus, and keeps its words for a screen reader. */
+export function NewButton({ words, onClick, loading }: { words: string; onClick: () => void; loading?: boolean }) {
+  const narrow = !Grid.useBreakpoint().sm;
+  return <Button type="primary" loading={loading} icon={narrow ? <Icon name="plus" /> : undefined} className={narrow ? 'ls-plus' : undefined} aria-label={w(words)} onClick={onClick}>{!narrow && w(words)}</Button>;
+}
 
 /** The first column of a row: the name of the thing in bold, its number beside it in gray. */
 export const Named = ({ name, number }: { name: ReactNode; number?: ReactNode }) => <span className="ls-name"><b>{name}</b>{number ? <small>{number}</small> : null}</span>;
