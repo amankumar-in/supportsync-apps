@@ -1,6 +1,8 @@
 /* The member website: one calm column, large type, big buttons. Works on a phone first. */
 .pt-app { min-height: 100vh; display: flex; flex-direction: column; background: var(--ss-surface); color: var(--ant-color-text); font-size: var(--ss-text-section); line-height: 1.5; }
 .pt-head { position: sticky; top: 0; z-index: 5; background: var(--ss-surface); border-bottom: 1px solid var(--ss-line); }
+/* What a form keeps in view stands right under the bar. */
+.pt-head ~ * { --cl-fill-top: 61px; }
 .pt-head-in, .pt-tabs { box-sizing: border-box; width: 100%; max-width: 47.5rem; margin: 0 auto; padding: 12px 24px 4px; }
 .pt-head-in { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; }
 .pt-brand { display: grid; min-width: 0; }

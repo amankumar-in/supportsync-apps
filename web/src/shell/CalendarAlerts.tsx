@@ -11,6 +11,7 @@ interface Item { id: string; kind: string; title: string; body: string | null; l
 const SHOWN = ['reminder', 'arrival'];
 /** Older than this, it stays in the list only: nobody wants yesterday's reminders popping up in the morning. */
 const FRESH = 15 * 60_000;
+const GROUP = 'reminders'; const DANGER = 'danger';
 
 /** Two short tones. Browsers allow sound only after the person has used the page; until then this does nothing. */
 function chime() {
@@ -30,15 +31,38 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
   const { notification } = App.useApp();
   const client = useQueryClient();
   const navigate = useNavigate();
-  const seen = useRef(new Set<string>());
+  const seen = useRef(new Set<string>()); const shown = useRef<string[]>([]); const danger = useRef('');
   useEffect(() => {
     const at = Date.now();
-    const fresh = (items ?? []).filter((n) => SHOWN.includes(n.kind) && !n.read_at && !seen.current.has(n.id) && at - new Date(n.created_at).getTime() < FRESH);
-    for (const n of fresh) {
-      seen.current.add(n.id);
+    // Everything that is due now and not read. One line stands above the page, never one for each (the review found five): a single reminder by its words, several as their number with the list behind it.
+    const due = (items ?? []).filter((n) => SHOWN.includes(n.kind) && !n.read_at && at - new Date(n.created_at).getTime() < FRESH);
+    const fresh = due.filter((n) => !seen.current.has(n.id)); for (const n of fresh) seen.current.add(n.id);
+    const refresh = () => void client.invalidateQueries({ queryKey: ['notifications'] });
+    const readAll = (ids: string[]) => void api('/api/notifications/read', { json: { ids } }).then(refresh).catch(() => undefined);
+    // Somebody may be in danger: a red line of its own above the reminders, however old, until it is opened or a person closed it for everyone. Several stand as one line; the tasks name each person.
+    const open = (items ?? []).filter((n) => n.kind === 'crisis' && !n.read_at); const ids = open.map((n) => n.id); const rung = open.some((n) => !seen.current.has(n.id)); for (const id of ids) seen.current.add(id);
+    if (!open.length) notification.destroy(DANGER);
+    else if (danger.current !== ids.join()) {
+      const read = () => { notification.destroy(DANGER); readAll(ids); }; const link = open.length > 1 ? '/tasks' : open[0]!.link;
+      notification.open({
+        key: DANGER, type: 'error', title: open[0]!.title, description: open.length > 1 ? 'Open your urgent tasks to see who it is and how to reach them.' : open[0]!.body, duration: 0, onClose: read,
+        actions: link && <Button size="small" onClick={() => { read(); navigate(link); }}>Open</Button>,
+      });
+    }
+    danger.current = ids.join();
+    for (const id of shown.current) if (due.length !== 1 || due[0]!.id !== id) notification.destroy(id);
+    shown.current = [];
+    if (due.length > 1) {
+      const ids = due.map((n) => n.id);
+      notification.open({
+        key: GROUP, title: `${due.length} reminders`, description: due[0]!.title, duration: 0, onClose: () => readAll(ids),
+        actions: <Button size="small" onClick={() => { notification.destroy(GROUP); navigate('/notifications'); }}>Show all</Button>,
+      });
+    } else notification.destroy(GROUP);
+    if (due.length === 1 && fresh.length) {
+      const n = due[0]!; shown.current = [n.id];
       const close = () => notification.destroy(n.id);
-      const refresh = () => void client.invalidateQueries({ queryKey: ['notifications'] });
-      const read = () => { close(); void api('/api/notifications/read', { json: { ids: [n.id] } }).then(refresh).catch(() => undefined); };
+      const read = () => { close(); readAll([n.id]); };
       const snooze = (minutes: number) => { close(); void act('snooze_calendar_reminder', { notification_id: n.id, minutes }).then(refresh).catch(() => notification.error({ title: 'Couldn’t snooze the reminder' })); };
       notification.open({
         key: n.id, title: n.title, description: n.body, duration: 0, onClose: read,
@@ -49,7 +73,7 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
           </Space>
         ),
       });
-    }
-    if (fresh.some((n) => n.kind === 'arrival')) chime();
+    } else if (due.length === 1) shown.current = [due[0]!.id];
+    if (rung || fresh.some((n) => n.kind === 'arrival')) chime();
   }, [items, notification, client, navigate]);
 }
