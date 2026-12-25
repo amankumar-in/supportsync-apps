@@ -99,6 +99,16 @@ export interface SendInput {
   /** A young child and a sharing form: does the child get substance use treatment? */ child_treatment?: boolean | null;
   /** No text, email or call goes out: the member did not agree to be contacted that way. The form still waits for them. */ quiet?: boolean;
 }
+/** Why a rule can never send this consent form by itself, whoever the member is: a person has to answer something first, or the member starts it. Null when it can. */
+export async function neverByRule(agencyId: string, templateId: string): Promise<string | null> {
+  const form = await getForm(agencyId, templateId).catch(ifMissing(null)); if (!form) return null;
+  if (form.key === 'ascmi_revocation' || form.consent_type === 'electronic_records') return `“${form.name}” is started by the member, so a rule cannot send it.`;
+  if (isAscmi(form.key)) return `“${form.name}” needs three answers about the member (AB 133) from a person, so a rule cannot send it. Send it from the member’s consents.`;
+  if (form.consent_type === 'release_of_information') return `“${form.name}” names who gets the information and until when. A person fills that in, so a rule cannot send it. Send it from the member’s consents.`;
+  const blanks = blanksIn({ body: Object.values(form.wording.english.texts ?? {}).join('\n') }); if (blanks.length) return `“${form.name}” still has blanks to fill: ${blanks.join(', ')}. Fill them in on the form first.`;
+  return wordingProblem(form, 'english', true);
+}
+
 export async function sendConsents(ctx: Ctx, input: SendInput) {
   const options = await consentOptions(ctx, input.member_id); const member = await getRecord(ctx, 'member', input.member_id);
   if (!input.forms.length) throw fieldError('forms', 'Select at least one consent form.');

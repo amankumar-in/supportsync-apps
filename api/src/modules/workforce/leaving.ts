@@ -2,7 +2,7 @@
 // decides so. Everything that person could still get in with ends at once, and what they leave behind goes to a named person.
 // Precedent: Okta deactivation, which clears sessions and factors before anything else.
 import { z } from 'zod';
-import { query, queryAs } from '../../db/client.js';
+import { atOnce, query, queryAs } from '../../db/client.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -28,19 +28,30 @@ const adminsOf = async (agencyId: string, not: string) => (await query<{ user_id
 /** Ends the access of one person. The caller has checked that this may happen. */
 export async function endAccess(agencyId: string, userId: string, by: { id: string; name: string; ip?: string | null } | null): Promise<void> {
   const { handToTakeover, tickSteps } = await import('./offboarding.js'); const { systemCtx } = await import('../workflow/store.js');
-  const [who] = await query<{ email: string }>(`update membership m set status = 'deactivated', updated_at = $3 from "user" u where u.id = m.user_id and m.agency_id = $1 and m.user_id = $2 returning u.email`, [agencyId, userId, now()]); if (!who) return;
+  const [who] = await query<{ email: string; name: string }>(`update membership m set status = 'deactivated', updated_at = $3 from "user" u where u.id = m.user_id and m.agency_id = $1 and m.user_id = $2 returning u.email, u.name`, [agencyId, userId, now()]); if (!who) return;
+  // The way in is closed first, and whatever else happens it stays closed. Each step after it stands alone: one that fails is taken back by itself, the others are done, and the administrators read what is left to do by hand.
+  const undone: string[] = [];
+  const step = async (what: string, run: () => Promise<unknown>) => { try { await atOnce(async () => { await run(); }); } catch (error) { undone.push(what); console.error('A step of ending access failed', error); } };
   await queryAs('sign-in', `delete from session where user_id = $1`, [userId]);
   await query(`update invitation set revoked_at = $3 where agency_id = $1 and email = $2 and accepted_at is null and revoked_at is null`, [agencyId, who.email, now()]);
   await queryAs('sign-in', `delete from sso_link where agency_id = $1 and user_id = $2`, [agencyId, userId]);
   // Somebody who works at another agency too keeps their authenticator there.
   const [elsewhere] = await queryAs('sign-in', `select 1 from membership where user_id = $1 and agency_id <> $2 and status = 'active' limit 1`, [userId, agencyId]);
   if (!elsewhere) await (await import('../../auth/sessions.js')).resetTwoStep(userId);
-  await query(`update o_staff_profile set status = 'former', end_date = coalesce(end_date, agency_day($1, $3)), updated_at = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId, now()]);
-  const ctx = await systemCtx(agencyId); await handToTakeover(ctx, userId); await tickSteps(ctx, userId);
-  const heir = await heirOf(agencyId, userId, by?.id ?? null); if (heir) await (await import('../scheduling/standing-visits.js')).visitsOfLeaver(ctx, userId, null, heir).catch(logFailure('Listing the visits of a person who left'));
-  const { CHECKLIST_DONE } = await import('./staff-facts.js'); await (await import('../../platform/facts.js')).settle(ctx, CHECKLIST_DONE, (await query<{ id: string }>(`select id from o_staff_checklist_run where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId])).map((r) => r.id));
-  await afterLeaving(agencyId, userId, by?.id ?? null); await leaveQueues(agencyId, userId, by?.id ?? null);
-  await (await import('../scheduling/interop.js')).revokeCalendarAccessOf(agencyId, userId, { id: by?.id ?? null, name: by?.name ?? 'SupportSync', ip: by?.ip ?? null });
+  await step('Set the staff profile to Former', () => query(`update o_staff_profile set status = 'former', end_date = coalesce(end_date, agency_day($1, $3)), updated_at = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId, now()]));
+  const ctx = await systemCtx(agencyId);
+  await step('Give their open work to who takes over', () => handToTakeover(ctx, userId));
+  await step('Give their booked visits to who takes over', async () => { const heir = await heirOf(agencyId, userId, by?.id ?? null); if (heir) await (await import('../scheduling/standing-visits.js')).visitsOfLeaver(ctx, userId, null, heir); });
+  await step('Hand over their members, tasks and unsigned notes', () => afterLeaving(agencyId, userId, by?.id ?? null));
+  await step('Take them out of shared inboxes and task lists', () => leaveQueues(agencyId, userId, by?.id ?? null));
+  await step('End the connection to their own calendar', async () => (await import('../scheduling/interop.js')).revokeCalendarAccessOf(agencyId, userId, { id: by?.id ?? null, name: by?.name ?? 'SupportSync', ip: by?.ip ?? null }));
+  await step('Close their onboarding checklists', async () => { const { CHECKLIST_DONE } = await import('./staff-facts.js'); await (await import('../../platform/facts.js')).settle(ctx, CHECKLIST_DONE, (await query<{ id: string }>(`select id from o_staff_checklist_run where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId])).map((r) => r.id)); });
+  await step('Tick the offboarding steps that are done', () => tickSteps(ctx, userId));
+  if (!undone.length) return;
+  await step('Tell the administrators', async () => {
+    await audit({ agencyId, userId: by?.id ?? null, userName: by?.name ?? 'SupportSync', action: 'setup', object: 'user', recordId: userId, recordLabel: who.name, summary: `Access ended, but ${undone.length === 1 ? 'one step was' : `${undone.length} steps were`} not done: ${undone.join('; ')}` });
+    await notifyUsers(agencyId, await adminsOf(agencyId, userId), { kind: 'info', title: `The access of ${who.name} ended, but ${undone.length === 1 ? 'one step was' : `${undone.length} steps were`} not done`, body: `Do by hand: ${undone.join('; ')}.`, link: `/workforce/staff/${userId}?tab=leaving` });
+  });
 }
 /** Takes the person out of every shared list. An inbox without members is open to everybody, so the last member's place goes to whoever takes over the work. */
 async function leaveQueues(agencyId: string, userId: string, by: string | null): Promise<void> {

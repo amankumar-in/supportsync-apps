@@ -106,6 +106,8 @@ async function checkReferences(ctx: Ctx, id: string | null, object: string, body
 
 export async function saveRule(ctx: Ctx, id: string | null, input: RuleInput, source: SetupSource = 'change'): Promise<RuleRow> {
   const body = checkRule(input.object, input.body); const wording = (await templateProblems(ctx.agency.id, input.object, [...body.actions, ...(body.otherwise ?? [])]))[0]; if (wording) throw badRequest(wording); await checkReferences(ctx, id, input.object, body);
+  // A consent form that this way can never send is said now, not in the log of every run.
+  for (const a of [...body.actions, ...(body.otherwise ?? [])]) if (a.type === 'request_signature') { const never = await (await import('../consents/send.js')).neverByRule(ctx.agency.id, a.templateId); if (never) throw badRequest(never); }
   const at = now(); const note = input.note?.trim() || null; const mayTurnOn = ctx.can('automation.activate');
   if (input.activateAt && input.activateAt <= at) throw badRequest('Choose a time in the future.');
   if ((input.activateAt || input.enabled) && !mayTurnOn) throw forbidden('Your role can build rules but not turn them on.');
@@ -196,11 +198,24 @@ async function activateDue(agencyId?: string): Promise<void> {
 }
 
 /** Tells whoever answers for the rule that something needs them, in the app and the way they chose. Once a day, unless it is about a step they planned. */
-export async function alertOwner(rule: RuleRow, why: string, always = false): Promise<void> {
-  const [mine] = await query<{ id: string }>(`update auto_rule set alerted_at = $2 where id = $1 and ($3 or alerted_at is null or alerted_at < $2::timestamptz - interval '1 day') returning id`, [rule.id, now(), always]); if (!mine) return;
+/** Who looks after a rule: the person it names, else who changed or made it, else the people who may turn rules on. */
+async function ownersOf(rule: RuleRow): Promise<string[]> {
   const active = new Set((await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active'`, [rule.agency_id])).map((m) => m.user_id));
   const owner = [rule.body.settings?.alertUserId, rule.updated_by, rule.created_by].find((u) => u && active.has(u));
-  const to = owner ? [owner] : (await query<{ user_id: string }>(`select m.user_id from staff_account m where m.agency_id = $1 and m.status = 'active' and 'automation.activate' = any(held_permissions(m.agency_id, m.user_id)) limit 5`, [rule.agency_id])).map((m) => m.user_id);
+  return owner ? [owner] : (await query<{ user_id: string }>(`select m.user_id from staff_account m where m.agency_id = $1 and m.status = 'active' and 'automation.activate' = any(held_permissions(m.agency_id, m.user_id)) limit 5`, [rule.agency_id])).map((m) => m.user_id);
+}
+/** One task for the rule, not one for each record it ran on: while it is open, a further run adds nothing. No member is named in it. */
+async function askOwner(rule: RuleRow, why: string): Promise<void> {
+  const [owner] = await ownersOf(rule); if (!owner) return; const agency = await loadAgency(rule.agency_id); if (!agency) return; const ctx = systemCtxFor(agency);
+  // The reason of one run can name a member; the task names none and leads to the runs, where each reason stands for who may read it.
+  const cut = why.indexOf(' was not sent:'); const said = `${cut > 0 ? `${why.slice(0, cut)} was not sent` : 'A step was skipped'} for at least one record. The reason stands with each run of the rule.`;
+  const { createTask } = await import('../clinical/common.js'); const { agencyToday } = await import('../../lib/agency-date.js');
+  await createTask(ctx, { subject: `Repair the automation rule “${rule.name}”`.slice(0, 250), assignee_id: owner, due_date: agencyToday(ctx), source: 'Automation', source_key: `auto_rule:${rule.id}:skipped`, lines: [['Skipped', said], { open: 'Open the rule', to: `/setup/automation/${rule.id}?tab=runs` }] });
+}
+
+export async function alertOwner(rule: RuleRow, why: string, always = false): Promise<void> {
+  const [mine] = await query<{ id: string }>(`update auto_rule set alerted_at = $2 where id = $1 and ($3 or alerted_at is null or alerted_at < $2::timestamptz - interval '1 day') returning id`, [rule.id, now(), always]); if (!mine) return;
+  const to = await ownersOf(rule);
   for (const user of to) await notify(rule.agency_id, user, { event: 'automation.failed', kind: 'automation', title: `The automation rule “${rule.name}” needs you`, body: why, link: `/setup/automation/${rule.id}?tab=runs` });
 }
 
@@ -333,6 +348,8 @@ async function finishRun(rule: RuleRow, runId: string | null, record: Record<str
     await query(`update auto_run set status = $2, finished_at = $3, steps = $4, error = $5, resume_at = $6, next_index = $7, chain = $8, attempt = $9 where id = $1`, [runId, status, waiting ? null : now(), JSON.stringify(forLog(results)), error ?? null, waiting?.resumeAt ?? null, waiting?.nextIndex ?? 0, JSON.stringify(chain), waiting?.attempt ?? 1]);
     await query(`update auto_rule set last_run_at = $2, last_status = $3 where id = $1`, [rule.id, now(), status]);
   } else runId = await logRun(rule, String(record.id), input, status, results, { error, resumeAt: waiting?.resumeAt, nextIndex: waiting?.nextIndex, chain, attempt: waiting?.attempt });
+  // What was skipped because it could not be done (a consent form that was not sent) is one piece of work for whoever looks after the rule, however many members it ran for.
+  if (!input.dryRun) { const told = results.find((r) => r.status === 'skipped' && r.tell); if (told) await askOwner(rule, told.detail).catch((e: unknown) => console.error('The task for the owner of a rule could not be made', e)); }
   if (!input.dryRun && (status === 'failed' || status === 'partial')) { const bad = results.find((r) => r.status === 'failed'); await alertOwner(rule, bad ? `Action ${bad.index + 1}: ${bad.detail}` : error ?? 'A run failed.'); }
   return { runId, status, conditionsMet: true, conditions, results, error };
 }

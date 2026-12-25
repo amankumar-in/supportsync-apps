@@ -8,6 +8,16 @@ import { moduleOn } from '../platform-console/holdings.js';
 import { audit } from '../../platform/audit.js';
 import { endAccess } from './leaving.js';
 
+/** Every agency, once an hour: access with a last day that has passed ends, and people are told a week before. It runs as the agency itself, never inside somebody's request. */
+let asked = 0;
+export async function endAccessOnItsDay(): Promise<void> {
+  if (now().getTime() - asked < 60 * 60_000) return; asked = now().getTime();
+  const { endDatedAccess } = await import('./leaving.js');
+  for (const agency of await query<{ id: string; timezone: string | null }>(`select id, timezone from agency where status <> 'closed'`)) {
+    try { await inAgency(agency.id, () => endDatedAccess(agency.id, dayIn(agency.timezone || 'America/Los_Angeles', now()))); } catch (error) { console.error('Access with a last day could not be ended', agency.id, error); }
+  }
+}
+
 export async function endAccessAfterLastDay(options: { agencyIds?: string[] } = {}): Promise<number> {
   let ended = 0;
   const agencies = await query<{ id: string; timezone: string | null }>(`select id, timezone from agency where ${moduleOn('id', 'workforce')} and ($1::uuid[] is null or id = any($1::uuid[]))`, [options.agencyIds ?? null]);

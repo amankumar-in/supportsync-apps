@@ -58,7 +58,7 @@ export interface ActionEnv {
   gone?: boolean;
 }
 
-export interface ActionResult { index: number; type: string; status: 'done' | 'skipped' | 'failed' | 'waiting' | 'would_do'; detail: string; error?: string; data?: Record<string, unknown>; /** An outside system did not answer: it is worth another try. */ retry?: true; /** One of the actions that run after a failure. */ after?: true }
+export interface ActionResult { index: number; type: string; status: 'done' | 'skipped' | 'failed' | 'waiting' | 'would_do'; detail: string; error?: string; data?: Record<string, unknown>; /** An outside system did not answer: it is worth another try. */ retry?: true; /** Skipped because it could not be done: whoever looks after the rule is asked to repair it. */ tell?: true; /** One of the actions that run after a failure. */ after?: true }
 export interface ActionsOutcome { results: ActionResult[]; waiting?: { resumeAt: Date; nextIndex: number; attempt?: number }; failed: boolean }
 /** How long to wait before the next try of an outside call, in minutes. */
 export const TRY_AGAIN = [5, 30, 120, 360, 720];
@@ -407,7 +407,7 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
       if (template.consent_type) {
         const { sendConsents } = await import('../consents/send.js');
         try { const sent = await sendConsents(ctx, { member_id: memberId, forms: [action.templateId], delivery: 'send', english_if_missing: true }); return done(`Sent the consent form “${template.name}” to the member to sign.`, { request_id: sent.requests[0]?.id }); }
-        catch (error) { if (error instanceof HttpError && error.statusCode < 500) return { ...base, status: 'skipped', detail: `“${template.name}” was not sent: ${error.message}` }; throw error; }
+        catch (error) { if (error instanceof HttpError && error.statusCode < 500) return { ...base, status: 'skipped', detail: `“${template.name}” was not sent: ${error.message}`, ...(/already waiting for a signature/.test(error.message) ? {} : { tell: true as const }) }; throw error; }
       }
       const { createRequest, sendRequest } = await import('../documents/esign.js');
       const made = await createRequest(ctx, { templateId: action.templateId, memberId, episodeId: object === 'episode' ? recordId : stringOrNull(record.episode_id), object, recordId, signers: [{ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), member_id: memberId, email: stringOrNull(member.email), phone: stringOrNull(member.phone) }] });

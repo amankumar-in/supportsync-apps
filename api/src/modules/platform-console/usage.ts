@@ -40,7 +40,7 @@ export interface SeatRow { user_id: string; name: string; email: string; role: s
 /** Gives a seat to everybody who works here and has none, takes it back from who left, and ends a trainee's on the last day. */
 export async function syncSeats(agencyId: string): Promise<void> {
   const a = await loadAgency(agencyId); const today = dayIn(a.timezone); const at = now();
-  await (await import('../workforce/leaving.js')).endDatedAccess(agencyId, today);
+  // Reading an agency's usage changes nobody's access: the agency's own job ends what has passed its last day (endAccessOnItsDay in workforce/last-day.ts).
   await query(`update pc_seat s set released_at = $2, released_by_name = 'SupportSync', reason = 'Access ended' where s.agency_id = $1 and s.released_at is null and not exists (select 1 from membership m where m.agency_id = s.agency_id and m.user_id = s.user_id and m.status = 'active')`, [agencyId, at]);
   const people = await query<{ user_id: string; role_id: string; role_key: string; end_date: string | null; seat_id: string | null; type: string | null; fixed: boolean | null; had: boolean }>(`select m.user_id, r.id as role_id, coalesce(r.based_on, r.key) as role_key, to_char(p.end_date, 'YYYY-MM-DD') as end_date, s.id as seat_id, s.type, s.fixed, exists (select 1 from pc_seat x where x.agency_id = m.agency_id and x.user_id = m.user_id and x.reason = 'Released') as had from membership m join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null left join pc_seat s on s.agency_id = m.agency_id and s.user_id = m.user_id and s.released_at is null where m.agency_id = $1 and m.status = 'active'`, [agencyId]);
   for (const p of people) {

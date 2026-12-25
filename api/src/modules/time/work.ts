@@ -1,6 +1,6 @@
 // What the time clock does by itself: says when a meal period has to start, and asks for time cards
 // when a pay period ends. It never fills in a time.
-import { endAccessAfterLastDay } from '../workforce/last-day.js';
+import { endAccessAfterLastDay, endAccessOnItsDay } from '../workforce/last-day.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -47,6 +47,8 @@ export async function runTimeDay(agencyId: string): Promise<void> {
 }
 export async function runTimeJobs(): Promise<void> {
   let day = false;
+  // In every agency, also one without the staff module: a day on which access ends is kept.
+  await endAccessOnItsDay().catch((e: Error) => console.error('Ending access on its day failed', e));
   for (const a of await query<{ id: string; timezone: string; ran_on: string | null }>(`select a.id, a.timezone, r.ran_on::text as ran_on from agency a left join time_run r on r.agency_id = a.id where ${moduleOpen('a.id', 'workforce')}`)) await inAgency(a.id, async () => {
     await runTimeNow(a.id).catch((e: Error) => console.error('Time clock checks failed', a.id, e));
     if (a.ran_on !== dayIn(a.timezone, now())) { day = true; await runTimeDay(a.id).catch((e: Error) => console.error('Daily time card checks failed', a.id, e)); }
