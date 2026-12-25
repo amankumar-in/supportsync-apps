@@ -20,7 +20,7 @@ import { AGE_BANDS, DEADLINES, inTab, isOpen, KEYS, logAction, patchItem, TAB_FI
 import { NoteDialog } from './FollowUpWork';
 import { RebillModal } from './Rebill';
 import { RejectionList, useRejections } from './RejectionList';
-import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, usePhone, usePickLabel, useListExport } from './shared';
+import { AgeTag, count, deadlineInfo, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, usePhone, usePickLabel, useListExport } from './shared';
 import type { Claim, WorkItem } from './types';
 import { WriteOffMany } from './WriteOff';
 import { PayerFilter, usePayers } from './payerFilter';
@@ -72,9 +72,9 @@ function Worklist() {
   const sorted = (field: string) => ({ sorter: true as const, sortOrder: sortField === field ? (down ? 'descend' as const : 'ascend' as const) : null, showSorterTooltip: false });
   const columns: NonNullable<TableProps<WorkItem>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id', 'No member')} number={r.number} /> },
-    { title: 'Payer’s reason', key: 'reason', className: 'ls-wide', render: (_, r) => <Cut>{r.payer_reason_text ?? r.payer_reason_codes ?? 'None given'}</Cut> },
+    { title: 'Payer’s reason', key: 'reason', className: 'ls-wide', render: (_, r) => { const why = <Cut>{r.payer_reason_text ?? r.payer_reason_codes ?? 'None given'}</Cut>; const due = r.status === 'appealed' ? r.follow_up_on : r.deadline; return phone && tab !== 'closed' && due && deadlineInfo(due, 14).tone !== 'ok' && deadlineInfo(due, 14).tone !== 'none' ? <span className="ls-next">{why}<small><DeadlineTag date={due} warnDays={14} /></small></span> : why; } },
     ...(tab === 'closed' ? [{ title: 'Outcome', key: 'outcome', render: (_: unknown, r: WorkItem) => String(r.outcome ?? '').replace(' · ', ', ') }, { title: 'Closed', key: 'resolved_at', ...sorted('resolved_at'), render: (_: unknown, r: WorkItem) => formatDate(r.resolved_at) }]
-      : [{ title: tab === 'appealed' ? 'Next follow-up' : 'Deadline', key: tab === 'appealed' ? 'follow_up_on' : 'deadline', ...sorted(tab === 'appealed' ? 'follow_up_on' : 'deadline'), render: (_: unknown, r: WorkItem) => <DeadlineTag date={tab === 'appealed' || r.status === 'appealed' ? r.follow_up_on : r.deadline} warnDays={14} /> }, { title: 'Age', key: 'received_on', ...sorted('received_on'), render: (_: unknown, r: WorkItem) => <AgeTag since={r.received_on} /> }, ...(tab === 'appealed' ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, r: WorkItem) => <PickTag list="work_item_status" value={r.status} /> }])]),
+      : [{ title: tab === 'appealed' ? 'Next follow-up' : 'Deadline', key: tab === 'appealed' ? 'follow_up_on' : 'deadline', ...sorted(tab === 'appealed' ? 'follow_up_on' : 'deadline'), render: (_: unknown, r: WorkItem) => <DeadlineTag date={tab === 'appealed' || r.status === 'appealed' ? r.follow_up_on : r.deadline} warnDays={14} /> }, { title: 'Age', key: 'received_on', ...sorted('received_on'), render: (_: unknown, r: WorkItem) => <AgeTag since={r.received_on} /> }, ...(tab === 'appealed' || (phone && tab !== 'closed') ? [] : [{ title: 'Status', key: 'status', render: (_: unknown, r: WorkItem) => <PickTag list="work_item_status" value={r.status} /> }])]),
     { title: 'Amount', key: 'amount', align: 'right', ...sorted('amount'), render: (_, r) => <Money value={r.amount} strong /> },
     ...(tab === 'open' || tab === 'closed' || tab === 'appealed' ? [{ title: 'Type', key: 'type', render: (_: unknown, r: WorkItem) => pick('work_item_type', r.type) }] : []),
     { title: 'Assigned to', key: 'owner', render: (_, r) => label(r, 'assignee_id', 'Unassigned') }, { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') }, { title: 'Claim', key: 'claim', render: (_, r) => label(r, 'claim_id', '') },

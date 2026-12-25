@@ -26,7 +26,8 @@ export function ListSearch({ what, value, onChange, open: always }: { what: stri
   return <Input className="ss-list-search" autoFocus={finding} onBlur={() => { if (!value) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={words} aria-label={words} value={value} onChange={(e) => onChange(e.target.value)} />;
 }
 
-export const ListBar = ({ children }: { children: ReactNode }) => <div className="ss-list-toolbar">{children}</div>;
+/** The row under the title. On a phone the table puts its sort button at the end of it (platform/DataTable.tsx). */
+export const ListBar = ({ children }: { children: ReactNode }) => <div className="ss-list-toolbar">{children}<span className="ls-sort-slot" /></div>;
 
 /** The first column of a row: the name of the thing in bold, its number beside it in gray. */
 export const Named = ({ name, number }: { name: ReactNode; number?: ReactNode }) => <span className="ls-name"><b>{name}</b>{number ? <small>{number}</small> : null}</span>;
