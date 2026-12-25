@@ -239,7 +239,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined}>{sorted ? <b>1</b> : null}</Button></Dropdown>, slot)
         : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
       {selecting && createPortal(<div className="ss-choose-line" role="status">
-        <b>{chosen ? `${chosen} selected` : 'Tap rows to select'}</b>
+        <b>{chosen ? 'Selecting' : 'Tap rows to select'}</b>
         {chosen === 1 && ownActions()}
         <Button type="link" onClick={() => clear.current()}>Done</Button>
       </div>, document.body)}
