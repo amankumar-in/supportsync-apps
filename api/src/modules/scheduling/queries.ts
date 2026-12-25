@@ -281,8 +281,9 @@ export async function memberAppointments(ctx: Ctx, memberId: string, limit = 25)
   // A session this person may not see is left out here: "Busy" on a member's own list would say that something is hidden.
   const shown = await presentAll(ctx, ctx.can('dv.roster') ? instances : instances.filter((i) => !isDvService(i.row.group_service)));
   const live = (e: Record<string, unknown>) => !['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'cancelled'].includes(String(e.status));
-  const upcoming = shown.filter((e) => new Date(String(e.start_at)) >= at);
-  const past = shown.filter((e) => new Date(String(e.start_at)) < at).reverse();
+  // Upcoming holds only what will still take place: a canceled or moved visit stands with the past ones, whatever its day.
+  const upcoming = shown.filter((e) => new Date(String(e.start_at)) >= at && live(e));
+  const past = shown.filter((e) => new Date(String(e.start_at)) < at || !live(e)).reverse();
   const count = (status: string) => shown.filter((e) => e.status === status).length;
   return { next: upcoming.find(live) ?? null, previous: past.find((e) => live(e) && e.status !== 'no_show') ?? null, upcoming: upcoming.slice(0, limit), past: past.slice(0, limit),
     counts: { completed: count('completed'), no_show: count('no_show'), cancelled: count('cancelled_by_member') + count('cancelled_by_agency'), late_cancel: shown.filter((e) => e.late_cancel === true).length } };

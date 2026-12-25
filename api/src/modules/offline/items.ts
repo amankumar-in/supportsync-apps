@@ -67,7 +67,7 @@ export async function receive(ctx: Ctx, deviceId: string | null, item: { id: str
   }
   const state = stateOf(problem); const reviewer = state === 'held' ? ((await supervisorOf(ctx, ctx.user.id)) ?? (await administrator(ctx.agency.id, ctx.user.id))) : null;
   const [r] = await line(state, { reason: state === 'held' ? 'You can no longer change this record. A supervisor will review what you wrote.' : problem.message, payload: await keepFile(ctx.agency.id, Buffer.from(JSON.stringify(item.data ?? null))), reviewer }); if (!r) return (await seen())!;
-  await createTask(ctx, { subject: state === 'held' ? 'Review an offline entry' : `Check an ${kind?.label ?? 'entry'} that was written offline`, assignee_id: reviewer ?? ctx.user.id, source: 'Offline', source_key: `offline:${item.id}:decide` });
+  await createTask(ctx, { subject: state === 'held' ? 'Review an offline entry' : `Check ${/^[aeiou]/i.test(kind?.label ?? 'entry') ? 'an' : 'a'} ${kind?.label ?? 'entry'} that was written offline`, assignee_id: reviewer ?? ctx.user.id, source: 'Offline', source_key: `offline:${item.id}:decide` });
   return answerOf(r);
 }
 
