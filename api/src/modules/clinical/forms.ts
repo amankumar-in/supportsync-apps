@@ -603,7 +603,7 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
       source: danger ? CRISIS : 'Form result', source_key: danger ? `${key}:${assignee ?? ''}` : key,
     });
     tasks.push(made);
-    if (danger) await tellTeam(ctx.agency.id, [{ id: made.id, assignee_id: assignee }], 'Open your urgent task to see who it is.', 'Act now: a safety answer needs follow-up');
+    if (danger) await tellTeam(ctx.agency.id, [{ id: made.id, assignee_id: assignee }], undefined, 'Act now: a safety answer needs follow-up');
   }
   if (fresh.some((i) => i.urgent && (!practice || i.severity === 'critical'))) {
     await notify(ctx, await supervisorOf(ctx, authorId, episodeId), onlyCrisis ? 'A form needs your attention' : 'A completed form needs your attention', 'A screening or assessment raised a flag. Open your work list to see it.', '/forms/responses');
