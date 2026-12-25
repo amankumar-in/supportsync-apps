@@ -15,6 +15,7 @@ import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
 import { MyDayAgenda, useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Head, Lead, Page, Section } from '../ui/Page';
+import { AgencyTotals } from './AgencyTotals';
 import { MyWeek, MyWork } from './MyWork';
 import { SupervisorHome } from './SupervisorHome';
 import { Waiting } from './Waiting';
@@ -59,6 +60,7 @@ export function HomePage() {
       />
       <MyDanger />
       {day.data && <TodayLead day={day.data} at={day.dataUpdatedAt} />}
+      <AgencyTotals />
       {(schedule || tasks) && (
         <div className={schedule && (tasks || workHome) ? 'hm-two' : undefined}>
           {schedule && <Section title={isCompany(meta) ? 'Today’s meetings' : 'Schedule'} extra={<Link to="/calendar">Open calendar</Link>}><MyDayAgenda only="appointments" max={7} /></Section>}
