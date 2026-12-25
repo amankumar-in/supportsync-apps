@@ -151,7 +151,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
     if (await save()) {
       try {
         const result = await api<{ links: LinkResult[] }>(`/api/esign/requests/${request.id}/send`, { json: {} });
-        message.success('Sent for signature');
+        if (result.links.length && result.links.every((l) => l.refused)) message.warning('Ready to sign. No message was sent.'); else message.success('Sent for signature');
         if (result.links.some((l) => l.url || l.refused)) setLinks(result.links); else onChanged();
       } catch (e) { if (e instanceof ApiError && e.code === 'paper_only') setPaper(true); setProblem(errorText(e)); }
     }
