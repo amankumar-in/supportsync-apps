@@ -10,6 +10,7 @@ import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { agencyObjects, agencyPicklists, picklistOptions } from '../../platform/engine.js';
 import { getPicklist } from '../../platform/registry.js';
+import { NOTE_KINDS } from '../portal/note-kinds.js';
 import { recordSetupChange, registerSetupItem, type SetupSource, type SetupState } from '../../platform/setup-history.js';
 import type { PicklistOption } from '../../platform/types.js';
 
@@ -22,6 +23,8 @@ const MEMBER_LISTS = new Set(['language', 'med_route', 'note_type', 'pronouns', 
 /** Standard values that the member website already says in Spanish by itself. */
 const BUILT_IN = new Set(['language', 'med_route', 'pronouns', 'relationship']);
 const ENGLISH = 'english';
+/** The Spanish that comes with the product, for a standard value that still has its standard English. */
+const shipped = (list: string, value: string, label: string, language: string): string | undefined => (language === 'spanish' && list === 'note_type' && NOTE_KINDS.en[value] === label ? NOTE_KINDS.es[value] : undefined);
 
 interface Line { item: string; kind: 'name' | 'label' | 'help' | 'value'; place: string; english: string; members: boolean }
 /** Everything the agency can translate: what it wrote itself, and the standard values that members read. */
@@ -53,12 +56,14 @@ const stateOf = (l: Line, r?: Row) => (!r ? 'missing' as const : r.source === l.
 export async function optionsIn(agencyId: string, list: string, language: string): Promise<Array<PicklistOption & { own?: boolean }>> {
   const options = await picklistOptions(agencyId, list); if (language === ENGLISH) return options;
   const said = new Map((await query<Row>(`select item, text, source from setup_translation where agency_id = $1 and language = $2 and starts_with(item, $3)`, [agencyId, language, `value:${list}:`])).map((r) => [r.item, r]));
-  return options.map((o) => { const r = said.get(`value:${list}:${o.value}`); return r && r.source === o.label ? { ...o, label: r.text, own: true } : o; });
+  return options.map((o) => { const r = said.get(`value:${list}:${o.value}`); const text = r && r.source === o.label ? r.text : shipped(list, o.value, o.label, language); return text ? { ...o, label: text, own: true } : o; });
 }
 /** The same for many lists at once: the labels of a letter. */
 export async function labelsIn(agencyId: string, language: string): Promise<Map<string, { text: string; source: string }>> {
   if (language === ENGLISH) return new Map();
-  return new Map((await query<Row>(`select item, text, source from setup_translation where agency_id = $1 and language = $2 and starts_with(item, 'value:')`, [agencyId, language])).map((r) => [r.item.slice(6), r]));
+  const own = new Map((await query<Row>(`select item, text, source from setup_translation where agency_id = $1 and language = $2 and starts_with(item, 'value:')`, [agencyId, language])).map((r) => [r.item.slice(6), r]));
+  for (const o of await picklistOptions(agencyId, 'note_type')) { const text = shipped('note_type', o.value, o.label, language); const key = `note_type:${o.value}`; if (text && own.get(key)?.source !== o.label) own.set(key, { item: `value:${key}`, text, source: o.label, by: null, updated_at: '' }); }
+  return own;
 }
 /** The key of the language a template is written in. Templates name it in words ("Spanish"). */
 export async function languageKey(agencyId: string, said: string | null | undefined): Promise<string> {
@@ -91,10 +96,14 @@ defineAction({
   input: z.object({ language: z.string().min(2).max(60).optional().describe('The language to show, by its key in the picklist of languages. Without it the first one is shown.') }),
   run: async (ctx, i) => {
     const [on, choices, all] = await Promise.all([languagesOf(ctx.agency.id), choicesOf(ctx), lines(ctx)]);
-    const counted = await Promise.all(on.map(async (l) => { const rows = new Map((await rowsOf(ctx.agency.id, l)).map((r) => [r.item, r])); return { value: l, label: choices.find((c) => c.value === l)?.label ?? l, missing: all.filter((x) => stateOf(x, rows.get(x.item)) !== 'done').length, rows }; }));
+    const counted = await Promise.all(on.map(async (l) => { const rows = new Map((await rowsOf(ctx.agency.id, l)).map((r) => [r.item, r]));
+      for (const x of all) { const [kind, list = '', value = ''] = x.item.split(':'); const text = kind === 'value' ? shipped(list, value, x.english, l) : undefined; if (text && !rows.has(x.item)) rows.set(x.item, { item: x.item, text, source: x.english, by: null, updated_at: '' }); }
+      return { value: l, label: choices.find((c) => c.value === l)?.label ?? l, missing: all.filter((x) => stateOf(x, rows.get(x.item)) !== 'done').length, rows }; }));
     const shown = counted.find((c) => c.value === (i.language ?? on[0]));
-    return { languages: counted.map(({ rows: _, ...c }) => c), choices: choices.filter((c) => !on.includes(c.value)).map((c) => ({ value: c.value, label: c.label })), language: shown?.value ?? null,
-      lines: shown ? all.map((l) => { const r = shown.rows.get(l.item); return { ...l, text: r?.text ?? null, state: stateOf(l, r), was: r && r.source !== l.english ? r.source : null, by: r?.by ?? null, at: r?.updated_at ?? null }; }) : [] };
+    // A visit type of the agency's own has no Spanish until somebody writes it on the type: the member website then shows the English name.
+    const [types] = shown?.value === 'spanish' ? await query<{ n: number }>(`select count(*)::int as n from o_appointment_type where agency_id = $1 and deleted_at is null and status = 'active' and coalesce(btrim(name_es), '') = ''`, [ctx.agency.id]) : [];
+    return { unnamed: types?.n ?? 0, languages: counted.map(({ rows: _, ...c }) => c), choices: choices.filter((c) => !on.includes(c.value)).map((c) => ({ value: c.value, label: c.label })), language: shown?.value ?? null,
+      lines: shown ? all.map((l) => { const r = shown.rows.get(l.item); return { ...l, text: r?.text ?? null, state: stateOf(l, r), was: r && r.source !== l.english ? r.source : null, by: r?.by ?? null, at: r?.updated_at || null }; }) : [] };
   },
 });
 defineAction({
