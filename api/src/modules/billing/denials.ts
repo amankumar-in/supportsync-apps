@@ -476,7 +476,8 @@ export async function recordReturn(ctx: Ctx, caseId: string, input: { method: st
   if (!c.approved_by) throw badRequest('Ask a second person to approve returning this overpayment first.');
   if (!String(c.reason_sent ?? '').trim()) throw badRequest('The written reason given to the payer is missing.');
   if (input.on > today(ctx)) throw badRequest('The return date cannot be in the future.');
-  const amount = round2(n(c.amount));
+  // What the payer already took back is not sent a second time.
+  const amount = round2(n(c.amount) - n(c.recouped));
   const { assertPeriodOpen, recomputeLine } = await import('./posting.js');
   const { recomputeClaim } = await import('./claims.js');
   const postedOn = await assertPeriodOpen(ctx, input.on);

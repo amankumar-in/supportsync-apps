@@ -153,6 +153,7 @@
 .tk-section-toggle .anticon { font-size: 10px; color: var(--ant-color-text-secondary); transition: transform 0.15s; }
 .tk-section-toggle .anticon.is-closed { transform: rotate(-90deg); }
 .tk-section-name { font-size: 14px; }
+.tk-section-name.is-bad { color: var(--ss-bad); }
 .tk-row.is-selected { background: var(--ant-color-primary-bg); }
 .tk-subgroup { padding-inline-start: var(--ss-16); }
 .tk-bulk-pick.ant-select { width: calc(var(--ss-side) / 2); }

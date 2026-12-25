@@ -20,6 +20,8 @@ import { useSecondPerson } from './SecondPerson';
 import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, Money, money, NoAccess, paths, PickTag, required, useListExport } from './shared';
 
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
+/** What is still to return: the payer may have taken part of it back already. */
+const left = (r: RecordRow) => Math.max(0, Math.round((size(r) - Number(r.recouped ?? 0)) * 100) / 100);
 const lines = (of: Array<{ key: string; label: string }>) => <span className="bl-stack-tight">{of.map((i) => <span key={i.key}>{i.label}</span>)}</span>;
 /** The step a case waits for. */
 const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.notice_approved_by && !(r.notice_checklist as string[] | null)?.length ? 'Write the notice' : !r.notice_approved_by ? 'Approve the notice' : !r.approved_by ? 'Approve the return' : 'Refund payer');
@@ -88,7 +90,7 @@ function Case({ c }: { c: RecordRow }) {
   const mine = c.approved_by === meta.user.id && !alone;
   const at = !open ? 4 : !written && !c.notice_approved_by ? 0 : !c.notice_approved_by ? 1 : !c.approved_by ? 2 : 3;
   const nobody = useSecondPerson(at === 3 ? 'overpayment_return' : 'overpayment', open && !alone && ((at === 3 && mine) || (at === 2 && canApprove && c.assignee_id === meta.user.id)), null);
-  const approve = (what: 'notice' | 'return') => modal.confirm({ title: what === 'notice' ? 'Approve the notice?' : `Approve the return of ${money(size(c))}?`, content: what === 'notice' ? 'You confirm that the notice is complete and its reason is correct.' : 'Another person then records that the money went back.', okText: 'Approve', onOk: async () => {
+  const approve = (what: 'notice' | 'return') => modal.confirm({ title: what === 'notice' ? 'Approve the notice?' : `Approve the return of ${money(left(c))}?`, content: what === 'notice' ? 'You confirm that the notice is complete and its reason is correct.' : 'Another person then records that the money went back.', okText: 'Approve', onOk: async () => {
     setBusy(true); try { await billingPost(`/overpayments/${c.id}/${what === 'notice' ? 'notice/approve' : 'approve-return'}`); refresh(); message.success(what === 'notice' ? 'Notice approved' : 'Return approved'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); }
   } });
   const main = at === 0 && canEdit ? <Button type="primary" onClick={() => setAsk('notice')}>Write notice</Button> : at === 1 && canApprove ? <Button type="primary" loading={busy} onClick={() => approve('notice')}>Approve notice</Button> : at === 2 && canApprove ? <Button type="primary" loading={busy} onClick={() => approve('return')}>Approve return</Button> : at === 3 && can('billing.post') && !mine ? <Button type="primary" onClick={() => setAsk('return')}>Record return</Button> : null;
@@ -96,12 +98,12 @@ function Case({ c }: { c: RecordRow }) {
   const late = open && Boolean(c.return_by) && String(c.return_by) < agencyToday();
   return (
     <Page>
-      <Head tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
+      <Head tab="Overpayment" back={BACK} title={String(c.number)} status={<><PickTag list="overpayment_status" value={c.status} />{open && <DueSoon date={c.return_by as string | null} />}</>} about={<span><Money value={open ? left(c) : size(c)} /> to {label(c, 'payer_id', 'the payer')}</span>}
         actions={<><MoreActions items={[...(canEdit && at > 0 ? [{ key: 'notice', label: 'Change notice', onClick: () => setAsk('notice') }] : []), ...(canEdit ? [{ key: 'edit', label: 'Edit', onClick: () => setAsk('edit') }] : []), { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('overpayment_case', c.id)) }]} />{main}</>} />
       <Stages label="Steps of the return" at={at} items={[{ key: 'write', label: 'Write notice' }, { key: 'notice', label: 'Approve notice' }, { key: 'return', label: 'Approve return' }, { key: 'back', label: 'Refund payer' }]} />
       <Notice of={[nobody, late && { tone: 'bad', title: `This was to be returned by ${formatDate(c.return_by)}` }, open && !main && (at === 1 || at === 2) && { tone: 'info', title: `Waiting for a second person to approve the ${at === 1 ? 'notice' : 'return'}`, why: 'Someone who can approve write-offs, or an administrator.' }, open && at === 3 && mine && { tone: 'info', title: 'Waiting for another person to record the return', why: 'You approved it, so another user who posts payments must record the return.' }]} />
       <Columns side={<Side title="Overpayment"><Facts items={[
-        ['Amount', <Money key="a" value={size(c)} strong />], Number(c.recouped ?? 0) > 0 && ['Recouped by the payer', <Money key="r" value={c.recouped} />], ['Cause', <PickTag key="c" list="overpayment_cause" value={c.cause} fallback="None" />], ['Claim', c.claim_id ? <Link key="l" to={paths.claim(String(c.claim_id))}>{label(c, 'claim_id')}</Link> : 'None'], c.member_id && ['Member', <Link key="m" to={paths.record('member', String(c.member_id))}>{label(c, 'member_id')}</Link>],
+        ['Amount', <Money key="a" value={size(c)} strong />], Number(c.recouped ?? 0) > 0 && ['Recouped by the payer', <Money key="r" value={c.recouped} />], open && Number(c.recouped ?? 0) > 0 && ['Still to return', <Money key="s" value={left(c)} strong />], ['Cause', <PickTag key="c" list="overpayment_cause" value={c.cause} fallback="None" />], ['Claim', c.claim_id ? <Link key="l" to={paths.claim(String(c.claim_id))}>{label(c, 'claim_id')}</Link> : 'None'], c.member_id && ['Member', <Link key="m" to={paths.record('member', String(c.member_id))}>{label(c, 'member_id')}</Link>],
         c.remittance_id && ['Remittance', <Link key="e" to={paths.remittance(String(c.remittance_id))}>{label(c, 'remittance_id')}</Link>], ['Identified', formatDate(c.identified_on)], ['Return by', formatDate(c.return_by) || 'None'], ['Assigned to', label(c, 'assignee_id', 'Unassigned')],
       ].map((x) => x || false) as Array<[string, React.ReactNode] | false>} /></Side>}>
         <Section title="Notice to the payer" extra={c.notice_approved_by ? <Status tone="good">Approved</Status> : undefined}>
@@ -115,7 +117,7 @@ function Case({ c }: { c: RecordRow }) {
         <AiText place="billing" field="payer_reason" name="reason" label="Reason given to the payer" rules={[required('Reason given to the payer')]} />
         <Form.Item name="checked" label="The notice contains"><Checkbox.Group className="bl-stack-tight" options={items.map((i) => ({ value: i.key, label: i.label }))} /></Form.Item>
       </FormDialog>}
-      {ask === 'return' && <FormDialog<{ method: string; on: string; proof: string }> title="Record return" ok="Record return" about={`${money(size(c))} went back to ${label(c, 'payer_id', 'the payer')}. This is posted to the ledger and closes the case.`} initial={{ on: agencyToday() }} onClose={() => setAsk(null)} onSave={async (v) => { await billingPost(`/overpayments/${c.id}/return`, { method: v.method, on: v.on, proof: v.proof.trim() }); refresh(); message.success('Return recorded'); }}>
+      {ask === 'return' && <FormDialog<{ method: string; on: string; proof: string }> title="Record return" ok="Record return" about={`${money(left(c))} went back to ${label(c, 'payer_id', 'the payer')}. This is posted to the ledger and closes the case.`} initial={{ on: agencyToday() }} onClose={() => setAsk(null)} onSave={async (v) => { await billingPost(`/overpayments/${c.id}/return`, { method: v.method, on: v.on, proof: v.proof.trim() }); refresh(); message.success('Return recorded'); }}>
         <Form.Item name="on" label="Date returned" rules={[required('Date returned')]}><DateInput what="Date returned" max="today" /></Form.Item><ReturnFields />
       </FormDialog>}
       {ask === 'edit' && <CaseForm c={c} onClose={() => setAsk(null)} onSaved={() => { refresh(); message.success('Overpayment saved'); }} />}

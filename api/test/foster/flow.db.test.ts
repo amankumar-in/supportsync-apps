@@ -85,6 +85,10 @@ describe.skipIf(!url)('foster care', () => {
     await expect(pl.askHome(worker, r.id, homeA, 'ok')).rejects.toThrow(/supervisor/i); await expect(pl.askHome(boss, r.id, homeA, null)).rejects.toThrow(/Reason/);
     await pl.askHome(boss, r.id, homeA, 'The dog stays outside.'); const [offer] = await pl.offersOf(worker, r.id); await pl.answerOffer(worker, offer!.id, { status: 'accepted', decline_reason: null, note: null });
     day('2026-10-05');
+    // No day before the home was approved, and an authority given after the start is said on purpose.
+    const early = { start_on: '2026-09-30', worker_id: worker.user.id, authority: 'court_order', authority_on: '2026-09-29', representative: 'ZZTEST County', use_address: true };
+    await expect(step(worker, 'foster_request', r.id, 'place', early)).rejects.toThrow(/approved on 10\/01\/2026/);
+    await expect(step(worker, 'foster_request', r.id, 'place', { ...early, start_on: '2026-10-04', authority_on: '2026-10-05' })).rejects.toThrow(/after the start date/);
     const { go } = await step(worker, 'foster_request', r.id, 'place', { start_on: '2026-10-05', worker_id: worker.user.id, authority: 'court_order', authority_on: '2026-10-04', representative: 'ZZTEST County', use_address: true }); placementA = go!.split('/').pop()!;
     expect(await get('foster_placement', placementA)).toMatchObject({ status: 'placed', home_id: homeA }); expect(await get('foster_request', r.id)).toMatchObject({ status: 'placed' });
     const [episode] = await db.query<{ stage: string }>(`select stage from o_episode where member_id = $1`, [child]); expect(episode!.stage).toBe('enrolled');
@@ -115,7 +119,7 @@ describe.skipIf(!url)('foster care', () => {
   it('moves a child on one day, and gives nobody new access by itself', async () => {
     day('2026-11-11');
     const { go } = await step(worker, 'foster_placement', placementA, 'move', { urgency: 'planned', needed_by: '2026-11-11', reason: 'Closer to school', notice_on: '2026-11-01', notice_to: 'ZZTEST County' }); const request = go!.split('/').pop()!;
-    await expect(step(worker, 'foster_placement', placementA, 'end', { end_on: '2026-11-11', end_reason: 'reunified', released_to: 'x', released_relationship: 'x', released_address: 'x', representative_told_on: '2026-11-11' })).rejects.toThrow(/first/);
+    await expect(step(worker, 'foster_placement', placementA, 'end', { end_on: '2026-11-11', end_reason: 'reunified', released_to: 'x', released_relationship: 'x', released_street: 'x', released_city: 'x', released_state: 'CA', released_zip: '93454', representative_told_on: '2026-11-11' })).rejects.toThrow(/first/);
     await expect(pl.askHome(boss, request, homeA, 'x')).rejects.toThrow(/cannot take/);
     await pl.askHome(boss, request, homeB, 'No other home.'); await pl.answerOffer(worker, (await pl.offersOf(worker, request))[0]!.id, { status: 'accepted', decline_reason: null, note: null });
     placementB = (await step(worker, 'foster_request', request, 'place', { start_on: '2026-11-11', worker_id: worker.user.id, authority: 'court_order', authority_on: '2026-10-04', representative: 'ZZTEST County', use_address: false })).go!.split('/').pop()!;
@@ -136,8 +140,13 @@ describe.skipIf(!url)('foster care', () => {
     await money.confirmRate(biller, rate.id); await step(biller, 'foster_statement', county.id, 'recalculate'); await step(admin, 'foster_statement', county.id, 'approve');
     const paid = await get('foster_statement', county.id); expect(Number(paid.total)).toBe(3000); expect(Number(paid.days)).toBe(30); expect((paid.lines as unknown[])).toHaveLength(2); expect(JSON.stringify(paid.lines)).not.toContain('Kid');
     expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeA)!.id)).days)).toBe(10); expect(Number((await get('foster_statement', list.find((s) => s.home_id === homeB)!.id)).days)).toBe(20);
-    await step(biller, 'foster_statement', county.id, 'sent', { sent_on: '2026-12-02', how: 'Portal' }); await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 2900, reference: 'T1' })).rejects.toThrow(/Note/);
-    await step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 3000, reference: 'T1' });
+    await step(biller, 'foster_statement', county.id, 'sent', { sent_on: '2026-12-02', how: 'Portal' }); await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-10-30', paid_amount: 3000, reference: 'T1' })).rejects.toThrow(/before 11\/01\/2026/);
+    await expect(step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 3000.01, reference: 'T1' })).rejects.toThrow(/Note/);
+    // A short payment leaves the rest open, and a second payment closes it.
+    await step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-01', paid_amount: 1000.1, reference: 'T1' });
+    expect(await get('foster_statement', county.id)).toMatchObject({ status: 'part_paid' }); expect(Number((await get('foster_statement', county.id)).balance)).toBe(1999.9);
+    await step(biller, 'foster_statement', county.id, 'paid', { paid_on: '2026-12-02', paid_amount: 1999.9, reference: 'T2' });
+    const settled = await get('foster_statement', county.id); expect(settled.status).toBe('paid'); expect(Number(settled.paid_amount)).toBe(3000); expect(Number(settled.balance)).toBe(0); expect(settled.payments as unknown[]).toHaveLength(2);
     // An absence found later is a correction on the next month, never a change to the paid one.
     await engine.createRecord(worker, 'foster_absence', { placement_id: placementB, member_id: child, type: 'hospital', from_at: '2026-11-20T20:00:00Z', to_at: '2026-11-23T20:00:00Z', paid: 'no', paid_basis: 'ZZTEST contract' });
     day('2027-01-04'); await money.prepare(biller, '2026-12'); const [next] = await db.query<{ total: string; lines: Array<{ adjustment: boolean; amount: number }> }>(`select total, lines from o_foster_statement where agency_id = $1 and kind = 'county' and period_from = '2026-12-01'`, [agencyId]);
@@ -158,7 +167,9 @@ describe.skipIf(!url)('foster care', () => {
   it('ends a placement with who the child went to, and then lets the approval end', async () => {
     await expect(step(boss, 'foster_home', homeB, 'inactive', { inactive_from: '2027-01-04', inactive_until: '2027-03-01', inactive_reason: 'x' })).rejects.toThrow(/current or planned placement/);
     await expect(step(worker, 'foster_placement', placementB, 'end', { end_on: '2027-01-04', end_reason: 'reunified', representative_told_on: '2027-01-04' })).rejects.toThrow(/Released to/);
-    await step(worker, 'foster_placement', placementB, 'end', { end_on: '2027-01-04', end_reason: 'reunified', released_to: 'Zztest Parent', released_relationship: 'Mother', released_address: '2 Test St', representative_told_on: '2027-01-03' });
+    await step(worker, 'foster_placement', placementB, 'end', { end_on: '2027-01-04', end_reason: 'reunified', released_to: 'Zztest Parent', released_relationship: 'Mother', released_street: '2 Test Ave', released_city: 'Lompoc', released_state: 'CA', released_zip: '93436', representative_told_on: '2027-01-03' });
+    // Letters go where the child went.
+    expect(await get('member', child)).toMatchObject({ street: '2 Test Ave', city: 'Lompoc', zip: '93436' }); expect((await get('foster_placement', placementB)).released_address).toBe('2 Test Ave, Lompoc, CA 93436');
     expect(await db.query(`select 1 from o_member_contact where member_id = $1 and revoked_on is null`, [child])).toHaveLength(0);
     await step(boss, 'foster_home', homeB, 'inactive', { inactive_from: '2027-01-04', inactive_until: '2027-03-01', inactive_reason: 'Travel' }); await step(boss, 'foster_home', homeB, 'reactivate', { active_on: '2027-01-04' });
     await step(boss, 'foster_home', homeA, 'end', { how: 'rescinded', ended_on: '2027-01-04', ended_reason: 'ZZTEST' }); expect((await get('foster_home', homeA)).status).toBe('rescinded'); expect(await db.query(`select 1 from o_task where agency_id = $1 and source_key = $2`, [agencyId, `foster_home:${homeA}:rescinded`])).toHaveLength(1);
