@@ -28,12 +28,12 @@ import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { isUuid, personId, refusal } from '../lib/context.js';
 import { isText, mayBeNumber, sealedAs, sealedFilter } from './sealed-fields.js';
-import { apartRows, apartSql, withoutAddresses } from './confidential-address.js';
+import { apartRows, apartSql } from './confidential-address.js';
 import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
 import { holdsMember, isCompanyAgency } from '../modules/platform-console/holdings.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
-import { changesFor, closedFields, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
+import { closedFields, columnExpr, computedKey, computedSelect, customField, fieldsFor, hiddenFields, linkComputed, settingProblems, STANDARD_SETTINGS } from './fields.js';
 import { sqlText } from './formula.js';
 import { AGENCY_WIDE } from './agency-wide.js';
 import { logChosen, maySaveBeyond } from './lookup-purposes.js';
@@ -1556,11 +1556,12 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 }
 
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
-  await getRecord(ctx, key, id); const object = await resolveObject(ctx.agency.id, key);
+  await getRecord(ctx, key, id);
   const lines = await withWords(ctx.agency.id, await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
     `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action not in ('view', 'refused') order by at desc limit 500`,
     [ctx.agency.id, key, id],
   ));
   // The reason typed for a change of a restricted record is kept with its words (db/tags.ts, seal_audit). Whoever got here may open them.
-  return (await withoutAddresses(ctx.agency.id, new Map([[key, object]]), lines, () => ({ object: key, id }))).map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: changesFor(ctx, object, l.changes && changes) }; });
+  const { readableChanges } = await import('./change-gate.js');
+  return readableChanges(ctx, lines.map((l) => { const { _reason: said, ...changes } = l.changes ?? {}; return { ...l, reason: l.reason ?? (said as { to?: string } | undefined)?.to ?? null, changes: l.changes && changes }; }), () => ({ object: key, id }));
 }

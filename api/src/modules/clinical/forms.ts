@@ -18,6 +18,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, needs, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, inOwnWords, listRecords, openSql, registerPresenter, updateRecord } from '../../platform/engine.js';
+import { registerChangeRule } from '../../platform/change-gate.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
   allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, HIDDEN_ANSWER, isEmpty, isHidden, neutralAlerts, neutralStop, madeFrom, answeredAmong, sensitiveKeys, hideScores, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
@@ -361,6 +362,20 @@ registerPresenter('form_response', async (ctx, rows) => {
     if (row.score_restricted === true) hideResult(row);
   }
 });
+/** The history of a response says of its scores and warnings no more than the response. A value that stands open on it today is told; any other one may have counted a restricted answer. */
+registerChangeRule('form_response', async (ctx, entries) => {
+  const RESULT = [...SCORE_FIELDS, 'override', 'level_of_care', 'scores', 'alerts', 'stop_reason'] as const; type Now = Record<(typeof RESULT)[number], unknown> & { id: string; score_restricted: boolean | null; form_version_id: string };
+  const touched = entries.filter((e) => RESULT.some((k) => k in e.changes)); if (readsAnswers(ctx) || !touched.length) return entries.map(() => []);
+  const now = new Map((await query<Now>(`select id, form_version_id, score_restricted, ${RESULT.join(', ')} from o_form_response where agency_id = $1 and id::text = any($2::text[])`, [ctx.agency.id, touched.map((e) => e.id)])).map((r) => [r.id, r]));
+  const versions = new Map((await query<{ id: string; definition: FormDefinition }>(`select id, definition from o_form_version where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set([...now.values()].map((r) => r.form_version_id).filter(Boolean))]])).map((v) => [v.id, v.definition]));
+  return entries.map((e) => {
+    const row = now.get(String(e.id)); const def = row && versions.get(row.form_version_id); const made = def && madeFrom(def, sensitiveKeys(def));
+    if (def && !sensitiveKeys(def).size) return [];
+    const main = !def || !made || (def.scoring?.[0] ? made.scores.has(def.scoring[0].key) : false);
+    const open = (key: (typeof RESULT)[number]) => { const c = e.changes[key] as { from?: unknown; to?: unknown } | undefined; return row?.score_restricted === false && [c?.from, c?.to].every((v) => v === null || v === undefined || v === '' || String(v) === String(Number.isFinite(Number(row[key])) ? Number(row[key]) : row[key])); };
+    return RESULT.filter((k) => k in e.changes && (['scores', 'alerts', 'stop_reason'].includes(k) ? true : main && !open(k)));
+  });
+});
 function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation | null) {
   const { link_token_hash: _hash, restricted_by: _by, ...rest } = response;
   // Only what has an answer is hidden: a question still open is asked of everybody.
@@ -374,6 +389,9 @@ function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, eva
   // The answers carried from an earlier copy are answers too, and are hidden the same way.
   const carried = response.carried as { from: string; values: Answers } | null;
   if (carried) shown.carried = { ...carried, values: maskAnswers(hidden, carried.values) };
+  // So are the copies of earlier answers. An answer that was taken back since is hidden there too, from whoever may not read the question.
+  const closed = madeFrom(def, hiddenFields(ctx, def, response)).fields;
+  if (Array.isArray(shown.history)) shown.history = (shown.history as Snapshot[]).map((h) => ({ ...h, answers: maskAnswers(closed, h.answers ?? {}) }));
   // Scores, warnings and what stops the form come from the real answers. The answers themselves do not leave with them.
   if (hidden.size && shown.alerts) shown.alerts = neutralAlerts(def, shown.alerts as FormEvaluation['alerts'], lang, hidden);
   const seen = evaluation && hidden.size ? {

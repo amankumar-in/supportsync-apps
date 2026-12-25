@@ -35,8 +35,8 @@ import { changeLines, structureWords } from './readable.js';
 import { htmlWords } from '../lib/safe-html.js';
 import { markHidden } from './hidden-options.js';
 import {
-  fieldProblem, readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
-  recordHistory, resolveObject, restoreRecord, refuseLocked, updateRecord, visibleNames, type ListOptions,
+  fieldProblem, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
+  recordHistory, restoreRecord, refuseLocked, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
@@ -79,7 +79,6 @@ export const onActivityLogged = (listener: ActivityListener) => { activityListen
 export const activityLogged: ActivityListener = async (...entry) => { for (const listener of activityListeners) await listener(...entry); };
 
 const ownScreenFields = (ctx: Ctx, key: string) => (getObject(key)?.fields ?? []).filter((f) => (f.ownScreen && !ctx.can('phi.sensitive')) || (f.wholeFile && ctx.role.record_access !== 'all')).map((f) => f.key);
-const privateFields = (ctx: Ctx, key: string) => (readsStaffPrivate(ctx) ? [] : (getObject(key)?.fields ?? []).filter((f) => f.privateOf).map((f) => f.key));
 /** Leaves out the fields whose restricted parts only the record's own screen can hide (the answers of a form). */
 function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[] {
   const hidden = ownScreenFields(ctx, key); if (!hidden.length) return rows;
@@ -335,7 +334,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
     const ctx = await requireMember(request);
-    const hidden = new Set([...ownScreenFields(ctx, request.params.object), ...privateFields(ctx, request.params.object), ...(getObject(request.params.object)?.fields ?? []).filter((f) => f.seenWith && !f.sensitive && !seesField(ctx, f)).map((f) => f.key)]);
+    const hidden = new Set(ownScreenFields(ctx, request.params.object));
     const entries = (await recordHistory(ctx, request.params.object, request.params.id)).map((e) => (hidden.size && e.changes ? { ...e, changes: Object.fromEntries(Object.entries(e.changes).filter(([k]) => !hidden.has(k))) } : e));
     const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, record_id: request.params.id, changes: e.changes })));
     return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })) };

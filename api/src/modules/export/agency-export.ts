@@ -12,13 +12,14 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { usDay } from '../../lib/words.js';
 import { conflict, fieldError, forbidden, ifMissing, notFound } from '../../lib/errors.js';
+import { readableChanges } from '../../platform/change-gate.js';
 import { cellWords, changeLines } from '../../platform/readable.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
 import { approvedTags, mayOpenTags, openFrom, TAG_KEYS, type Place, type SensitiveTag } from '../../platform/sensitive.js';
 import { agencyObjects, agencyPicklists, getRecord, listRecords, type ListOptions } from '../../platform/engine.js';
-import { apartRows, REVEAL, withoutAddresses } from '../../platform/confidential-address.js';
+import { apartRows, REVEAL } from '../../platform/confidential-address.js';
 import { createTask, closeTask, notify } from '../clinical/common.js';
 import { officerFor } from '../compliance/settings.js';
 import { dropBuffer, keepBuffer, readBlob, sealBlobs } from '../documents/storage.js';
@@ -134,8 +135,8 @@ async function restrictedZip(ctx: Ctx, row: ExportRow, step: Step): Promise<Expo
   }
   if (row.parts.includes('records')) for (const table of [...Object.keys(TAG_CHILDREN), ...Object.keys(TAG_RECORDS)]) if (table !== 'audit_log') add(table, await query<Record<string, unknown>>(`select * from ${table} where agency_id = $1 and sensitive_tags is not null and ($2::uuid[] is null or member_of_tags = any($2))`, [ctx.agency.id, members]));
   if (row.parts.includes('audit')) {
-    const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o])); const sealed = await query<Record<string, unknown> & { changes: Record<string, unknown> | null; sealed_changes: Record<string, unknown> | null }>(`select * from audit_log where agency_id = $1 and sealed_changes is not null order by at`, [ctx.agency.id]);
-    const lines = await withoutAddresses(ctx.agency.id, types, sealed.map((l) => ({ ...l, changes: l.sealed_changes ?? l.changes })), (l) => { const r = l as Record<string, unknown>; return { object: r.object as string | null, id: r.record_id as string | null }; });
+    const sealed = await query<Record<string, unknown> & { changes: Record<string, unknown> | null; sealed_changes: Record<string, unknown> | null }>(`select * from audit_log where agency_id = $1 and sealed_changes is not null order by at`, [ctx.agency.id]);
+    const lines = await readableChanges(ctx, sealed.map((l) => ({ ...l, changes: l.sealed_changes ?? l.changes })), (l) => { const r = l as Record<string, unknown>; return { object: r.object as string | null, id: r.record_id as string | null }; });
     add('audit_texts', await wordsOf(ctx.agency.id, lines)); add('audit_log', lines);
   }
   for (const f of files) entries.push({ name: `documents/${`${f.number} ${f.name}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '-').slice(0, 160)}`, data: await readBlob(ctx.agency.id, f.sha256) });
@@ -178,10 +179,10 @@ export async function healthFiles(ctx: Ctx, members: string[], step: Step, only:
   const out: ExportFile[] = []; for (const [type, list] of lines) out.push(await keep(ctx, `${type}.ndjson`, type, list.length, Buffer.from(`${list.join('\n')}\n`, 'utf8'), 'application/fhir+ndjson')); return out;
 }
 async function auditCsv(ctx: Ctx, step: Step): Promise<ExportFile> {
-  await step('Audit log'); const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-  const rows = await withoutAddresses(ctx.agency.id, types, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]), (r) => ({ object: r.object as string | null, id: r.record_id as string | null }));
+  await step('Audit log');
+  const rows = await readableChanges(ctx, await query<Record<string, unknown> & { changes: Record<string, unknown> | null }>(`select at, user_name, action, object, record_id, record_label, summary, reason, changes, ip from audit_log where agency_id = $1 order by at`, [ctx.agency.id]), (r) => ({ object: r.object as string | null, id: r.record_id as string | null }));
   // The changes in words, and beside them exactly what was stored: an auditor needs the record's own ID and values.
-  const texts = await wordsOf(ctx.agency.id, rows); const said: string[] = []; for (let i = 0; i < rows.length; i += 1000) said.push(...(await changeLines(ctx, rows.slice(i, i + 1000).map((r) => ({ object: r.object as string | null, changes: r.changes as Record<string, unknown> | null })))).map(cellWords));
+  const texts = await wordsOf(ctx.agency.id, rows); const said: string[] = []; for (let i = 0; i < rows.length; i += 1000) said.push(...(await changeLines(ctx, rows.slice(i, i + 1000).map((r) => ({ object: r.object as string | null, record_id: r.record_id as string | null, changes: r.changes as Record<string, unknown> | null })))).map(cellWords));
   return zipFile(ctx, 'audit-log.zip', 'Audit log', rows.length, [{ name: 'audit-log.csv', rows: rows.length, data: csv([...AUDIT_HEAD], rows.map((r, i) => [r.at, r.user_name, r.action, r.object, r.record_id, r.record_label, r.summary, r.reason, said[i], r.changes, r.ip])) },
     // Long texts stand once, under the pointer that the stored values name.
     { name: 'audit-texts.csv', rows: texts.length, data: csv([...TEXTS_HEAD], texts.map((t) => [t.id, t.object, t.record_id, t.text, t.created_at])) }]);

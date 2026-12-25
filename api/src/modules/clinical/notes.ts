@@ -208,9 +208,12 @@ async function snapshot(ctx: Ctx, note: RecordRow, reason: string): Promise<void
 }
 
 export async function noteVersions(ctx: Ctx, id: string) {
-  await loadNote(ctx, id);
-  const versions = await query(`select v.id, v.version, v.reason, v.saved_at, v.saved_by, u.name as saved_by_name, v.snapshot from o_note_version v left join "user" u on u.id = v.saved_by where v.agency_id = $1 and v.note_id = $2 and v.deleted_at is null order by v.version desc`, [ctx.agency.id, id]);
-  return { versions };
+  const note = await loadNote(ctx, id);
+  const versions = await query<{ snapshot: Record<string, unknown> | null }>(`select v.id, v.version, v.reason, v.saved_at, v.saved_by, u.name as saved_by_name, v.snapshot from o_note_version v left join "user" u on u.id = v.saved_by where v.agency_id = $1 and v.note_id = $2 and v.deleted_at is null order by v.version desc`, [ctx.agency.id, id]);
+  // What this person may not read on the note is not told by an earlier version of it either.
+  const closed = new Set((note._masked as string[] | undefined) ?? []);
+  const open = (part: unknown) => Object.fromEntries(Object.entries((part ?? {}) as Record<string, unknown>).filter(([k]) => !closed.has(k.split('.')[0]!)));
+  return { versions: closed.size ? versions.map((v) => ({ ...v, snapshot: v.snapshot && { ...open(v.snapshot), ...(v.snapshot.words ? { words: open(v.snapshot.words) } : {}) } })) : versions };
 }
 
 export async function restoreVersion(ctx: Ctx, id: string, versionId: string) {

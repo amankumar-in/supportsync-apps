@@ -4,6 +4,7 @@
 import { auditorClause } from '../../platform/auditor-scope.js';
 import { withinClause } from '../../platform/within.js';
 import { withWords } from '../../platform/audit-words.js';
+import { readableChanges } from '../../platform/change-gate.js';
 import { An, an } from '../../lib/words.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { programNameSql } from '../../platform/program-name.js';
@@ -301,7 +302,7 @@ export async function logAccess(ctx: Ctx, doc: Pick<DocumentRow, 'id' | 'name'> 
 
 export async function documentActivity(ctx: Ctx, id: string) {
   await getDocument(ctx, id, { deleted: true });
-  return withWords(ctx.agency.id, await query<{ changes: unknown }>(`select id, at, user_id, user_name, action, summary, changes, reason, ip from audit_log where agency_id = $1 and object = 'document' and record_id = $2 and action <> 'refused' order by at desc limit 300`, [ctx.agency.id, id]));
+  return readableChanges(ctx, await withWords(ctx.agency.id, await query<{ changes: unknown }>(`select id, at, user_id, user_name, action, summary, changes, reason, ip from audit_log where agency_id = $1 and object = 'document' and record_id = $2 and action <> 'refused' order by at desc limit 300`, [ctx.agency.id, id])), () => ({ object: 'document', id }));
 }
 
 // ---------- Search index ----------

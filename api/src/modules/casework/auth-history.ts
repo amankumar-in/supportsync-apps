@@ -1,6 +1,7 @@
 // What an authorization looked like before each change, and every unit counted against it (ELIG-162, ELIG-197).
 // Units are a ledger: a line is added when a charge starts to count and a reversing line when it stops. Nothing is edited or removed.
 import { withWords } from '../../platform/audit-words.js';
+import { CHANGED, CLOSED, readableChanges } from '../../platform/change-gate.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -64,11 +65,11 @@ export async function authHistory(ctx: Ctx, authId: string): Promise<{ versions:
   const entries = charges ? await query<{ id: string; at: Date; charge: string | null; line_id: string; on: string | null; units: number; reason: string; by: string | null }>(`select id, at, line_number as charge, line_id, to_char(service_date, 'YYYY-MM-DD') as "on", units::float as units, reason, by_name as by from auth_unit_ledger where agency_id = $1 and authorization_id = $2 order by at, units`, [ctx.agency.id, authId]) : [];
   const values: Record<string, unknown> = Object.fromEntries(fields.map(([k]) => [k, a[k] ?? null]));
   const back: Array<Omit<AuthVersion, 'number' | 'units_counted'>> = [];
-  for (const l of await withWords(ctx.agency.id, log)) {
+  for (const l of await readableChanges(ctx, await withWords(ctx.agency.id, log), () => ({ object: 'authorization', id: authId }))) {
     const changed = fields.filter(([k]) => l.changes && k in l.changes);
     if (l.action !== 'create' && !changed.length) continue;
     back.push({ at: l.at.toISOString(), by: l.by, changed: l.action === 'create' ? [] : changed.map(([, label]) => label), values: { ...values } });
-    for (const [k] of changed) values[k] = l.changes![k]!.from ?? null;
+    for (const [k] of changed) { const was = l.changes![k]!.from ?? null; values[k] = was === CHANGED ? CLOSED : was; }
   }
   const versions = back.reverse().map((v, i, all) => {
     const until = all[i + 1]?.at;
