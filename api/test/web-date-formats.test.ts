@@ -22,3 +22,6 @@ it('a day or a time that the pointer only rests on never stands in the box, and 
   const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); const drawn = [...pickers.matchAll(/<Ant(Date|Time)(\.RangePicker)?\s+previewValue=\{false\}/g)].length;
   expect(drawn).toBe(3); expect(pickers).toContain("e.key === 'Escape'"); expect(pickers).toContain('.ant-picker-clear');
 });
+it('a field that saves by itself is never emptied by words that are no date', () => {
+  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); expect(pickers).toContain('(value && inForm)'); expect(pickers).toContain('(half && value && inForm)');
+});
