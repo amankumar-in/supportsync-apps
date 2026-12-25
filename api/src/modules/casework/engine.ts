@@ -20,7 +20,8 @@ import './one-story.js';
 import { fillFromAnswer } from '../eligibility/apply.js';
 import { awaitingOutreach, hasAgreed } from './engagement.js';
 import { ifMissing, logFailure } from '../../lib/errors.js';
-import { addDays, agencyDay, agencyToday } from '../../lib/agency-date.js';
+import { addDays, agencyDay, agencyToday, dayIn } from '../../lib/agency-date.js';
+import { taskLines } from '../../platform/task-lines.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -144,7 +145,10 @@ export async function handCase(ctx: Ctx, episode: RecordRow, to: string, note?: 
   if (to === ctx.user.id || episode.stage === 'closed') return; const key = `episode:${episode.id}:acknowledge:${to}`;
   const [there] = note ? await query<{ id: string; description: string | null }>(`select id, description from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, key]) : [];
   if (there) { await updateRecord(ctx, 'task', there.id, { description: [there.description, note].filter(Boolean).join('\n\n') }, { ...SYS, reason: 'Handoff note' }); return; }
-  await createTask(ctx, { subject: 'Read the handoff and take on this case', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: String(episode.id), description: note || undefined, source: 'assignment', source_key: key });
+  // The handoff is never empty: without a note it says where the case comes from and opens the referral. A restricted case gets no words.
+  const from = !note && episode.referral_id && !episode.sensitive_tags ? await getRecord(ctx, 'referral', String(episode.referral_id)).then((r) => (r.sensitive_tags ? null : r)).catch(ifMissing(null)) : null;
+  const facts = from ? taskLines([['Referral', String(from.number ?? '')], from.received_at ? ['Received', dayIn(ctx.agency.timezone, new Date(String(from.received_at)))] : null, from.reason ? ['Reason', String(from.reason)] : null, from.needs ? ['Needs', String(from.needs)] : null, { open: 'Open referral', to: `/referrals/${from.id}` }]) : '';
+  await createTask(ctx, { subject: 'Read the handoff and take on this case', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: String(episode.id), description: note || facts || undefined, source: 'assignment', source_key: key });
 }
 
 export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
