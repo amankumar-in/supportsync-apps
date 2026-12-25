@@ -49,9 +49,9 @@ const FACT: Record<string, string> = { type: 'nt-type', service_date: 'nt-date',
 const BILLED = ['service_code', 'modifiers', 'units', 'diagnosis_code', 'authorization_id', 'billable'];
 function toPart(core: Core | null, key: string) { if (!core || core.isDestroyed) return; let at = -1; core.state.doc.forEach((n, pos) => { if (n.type.name === 'part' && n.attrs.key === key) at = pos; }); if (at >= 0) core.chain().focus(at + 2).scrollIntoView().run(); }
 
-function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen }) {
+function NoteBody({ view, reload, look, tab, writing, stopped, pen }: { view: NoteView; reload: () => void; look: () => Promise<unknown>; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen }) {
   const { meta, can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const today = useToday(); const label = usePickLabel(); const ask = useAsk(); const kept = useKeptWords(); const settings = useClinicalSettings(); const aiOn = useAiButtons();
-  const id = view.note.id; const draft = view.note.status === 'draft'; const frozen = view.rules.frozen; const mayEdit = draft && view.can.edit && !frozen; const edit = mayEdit && writing; const work = useNoteDraft({ view, tab, on: edit }); const { note, set, save, saving } = work;
+  const id = view.note.id; const draft = view.note.status === 'draft'; const frozen = view.rules.frozen; const mayEdit = draft && view.can.edit && !frozen; const edit = mayEdit && writing; const work = useNoteDraft({ view, tab, on: edit, seen: pen.version, look }); const { note, set, save, saving } = work;
   const [core, setCore] = useState<Core | null>(null); const [asked, setAsked] = useState(false); const [plan, setPlan] = useState(false); const [ideas, setIdeas] = useState<Idea[]>([]); const [suggesting, setSuggesting] = useState(false); const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<'sign' | 'history' | 'refer' | 'reference' | 'billing' | 'privacy' | 'assessment' | 'amend' | 'member-sign' | null>(null); const shut = () => setOpen(null); const picker = useRef<HTMLInputElement>(null);
   const template = view.template && view.note.template_form_id === note.template_form_id ? view.template.definition : null; const content = useMemo<Answers>(() => note.content ?? {}, [note.content]); const evaluation = useFormEvaluation(template ?? undefined, content, { today });
@@ -211,7 +211,7 @@ function NoteScreen({ id }: { id: string }) {
   if (query.isLoading) return <Page><Skeleton active paragraph={{ rows: 12 }} /></Page>;
   if (query.error || !query.data) return <OrRestricted object="note" id={id} status={query.error}><Page><LoadError page error={query.error} onRetry={() => void query.refetch()} /></Page></OrRestricted>;
   const view = query.data;
-  return <Page><NoteBody key={`${writes ? pen.copy : `${pen.copy}-read`}`} view={view} reload={pen.restart} tab={pen.pen.tab} writing={writes && pen.pen.state === 'mine'} stopped={penReason(pen.pen, meta.user.id)} pen={pen.pen} /></Page>;
+  return <Page><NoteBody key={`${writes ? pen.copy : `${pen.copy}-read`}`} view={view} reload={pen.restart} look={query.refetch} tab={pen.pen.tab} writing={writes && pen.pen.state === 'mine'} stopped={penReason(pen.pen, meta.user.id)} pen={pen.pen} /></Page>;
 }
 
 export function NoteEditorPage() {

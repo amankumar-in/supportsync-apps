@@ -1,5 +1,6 @@
 // Rates of one payer contract: dated rows split by when they apply, a panel to add or change one, copying to a new period, and CSV in and out.
 // Every change waits for a second person. Precedent: contract fee tables of the leading billing products, with a rate per code, modifiers and dates.
+import { basedOn } from '../../lib/records';
 import { App, Button, Form, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -66,7 +67,7 @@ function RatePanel({ contract, row, like, groups, onRemove, onClose }: { contrac
         const v = form.getFieldsValue(true) as RateValues; const words = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null);
         const values = { service_code: words(v.service_code)?.toUpperCase() ?? null, revenue_code: words(v.revenue_code), ...modifierFields(v.modifiers), description: words(v.description), service_group: words(v.service_group), staff_classification: v.staff_classification ?? null, telehealth: Boolean(v.telehealth), outreach: Boolean(v.outreach), payment_basis: v.payment_basis,
           amount: unpaid(v) ? 0 : v.amount ?? 0, charge_amount: v.charge_amount ?? null, max_units_per_day: v.max_units_per_day ?? null, max_units_per_month: v.max_units_per_month ?? null, effective_from: v.effective_from, effective_to: v.effective_to ?? null, contract_clause: words(v.contract_clause) };
-        await save('rate', row?.id ?? null, row ? { ...values, _version: row.updated_at } : { ...values, contract_id: contract.id }, row ? 'Rate saved' : 'Rate added');
+        await save('rate', row?.id ?? null, row ? basedOn(row, values) : { ...values, contract_id: contract.id }, row ? 'Rate saved' : 'Rate added');
         if (!again) return undefined; form.setFieldsValue({ ...fresh, service_code: undefined, modifiers: undefined, description: undefined, amount: undefined, charge_amount: undefined, revenue_code: undefined, max_units_per_day: undefined, max_units_per_month: undefined, service_group: v.service_group, payment_basis: v.payment_basis, effective_from: v.effective_from, effective_to: v.effective_to, contract_clause: v.contract_clause } as RateValues); return 'stay';
       }}>
       {(form) => <>

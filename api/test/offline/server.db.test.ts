@@ -27,7 +27,7 @@ describe.skipIf(!url)('offline work on the server', () => {
       people[key] = { id, cookie: r.cookies.map((c) => `${c.name}=${c.value}`).join('; ') };
     }
     sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
-    await db.query(`update role set permissions = permissions || array['offline.use'] where agency_id = $1 and key in ('care_manager', 'supervisor', 'trainee')`, [agencyId]);
+    await db.query(`update role set permissions = permissions || array['offline.use', 'scheduling.override_conflicts'] where agency_id = $1 and key in ('care_manager', 'supervisor', 'trainee')`, [agencyId]);
     const [m] = await db.query<{ id: string }>(`select id from membership where agency_id = $1 and user_id = $2`, [agencyId, people.ana!.id]); const under = await call('admin', `/api/setup/users/${m!.id}`, { supervisorUserId: people.sue!.id }, 'PATCH'); expect(under.s, JSON.stringify(under.b)).toBe(200);
     const own = { date_of_birth: '1980-01-01', care_manager_id: people.ana!.id, owner_id: people.ana!.id, status: 'active' };
     member = await make('member', { first_name: 'Zztest', last_name: 'Visit', phone: '(805) 555-0142', street: '12 Zztest Street', city: 'Lompoc', state: 'CA', zip: '93436', ...own });
@@ -100,8 +100,10 @@ describe.skipIf(!url)('offline work on the server', () => {
     const note = async () => (await db.query<any>(`select narrative, status, author_id, appointment_id, updated_at from o_note where id = $1`, [a!.record_id]))[0]; expect(await note()).toMatchObject({ narrative: 'First words. More words.', status: 'draft', author_id: people.ana!.id, appointment_id: event });
     const version = (await note()).updated_at.toISOString(); const other = await call('ana', `/api/clinical/notes/${a!.record_id}/draft`, { patch: { narrative: 'Written on the computer.' }, version }, 'PATCH'); expect(other.s, JSON.stringify(other.b)).toBe(200);
     const late = item('note', { member_id: member, record_id: a!.record_id, version, patch: { narrative: SECRET } }); expect((await send('ana', d, late))[0]!.state).toBe('conflict'); expect((await note()).narrative).toBe('Written on the computer.');
-    const raw = await db.query<{ payload: Buffer }>(`select payload from offline_item where id = $1`, [late.id]); expect(raw[0]!.payload.toString('latin1')).not.toContain(SECRET); expect((await act('ana', 'list_offline_items')).b.items.map((x: any) => x.id)).toContain(late.id);
+    const raw = await db.query<{ lies: string }>(`select payload || '' as lies from offline_item where id = $1`, [late.id]); expect(raw[0]!.lies).not.toContain(SECRET); expect((await act('ana', 'list_offline_items')).b.items.map((x: any) => x.id)).toContain(late.id);
     expect((await act('ana', 'decide_offline_item', { id: late.id, decision: 'leave_out' })).s).toBe(400); expect((await act('ana', 'decide_offline_item', { id: late.id, decision: 'save' })).s).toBe(200); expect((await note()).narrative).toBe(SECRET);
+    // The app changed the note meanwhile, not its words: what was typed outside goes in by itself.
+    const met = item('note', { member_id: member, record_id: a!.record_id, version, was: { narrative: SECRET }, patch: { narrative: `${SECRET} Typed outside.` } }); expect((await send('ana', d, met))[0]!.state).toBe('saved'); expect((await note()).narrative).toBe(`${SECRET} Typed outside.`);
     const twice = item('note', { member_id: member, event_id: event, patch: { narrative: 'A second one.' } }); expect((await send('ana', d, twice))[0]!.state).toBe('conflict');
   });
 
@@ -119,7 +121,7 @@ describe.skipIf(!url)('offline work on the server', () => {
     const made = await forms.createForm(boss, { key: 'zz_offline', name: 'ZZTEST form', category: 'other', definition: { schema: 1, key: 'zz_offline', title: 'ZZTEST form', languages: ['en'], settings: { whoMayFill: ['staff'] }, license: { status: 'agency_owned' }, pages: [{ key: 'p1', sections: [{ key: 's1', fields: [{ key: 'q1', type: 'short_text', label: 'ZZTEST question' }] }] }] } as never }); await forms.publishForm(boss, made.form.id); const form = { id: made.form.id };
     const photo = item('photo', { member_id: member, name: 'home.png', file: PIXEL }); const fake = item('photo', { member_id: member, name: 'home.png', file: Buffer.from('<html>').toString('base64') }); const filled = item('form', { member_id: member, form_id: form.id, answers: { q1: SECRET } });
     const r = await send('ana', d, photo, fake, filled); expect(r.map((x) => [x.state, x.state === 'refused' ? null : x.reason])).toEqual([['saved', null], ['refused', null], ['saved', null]]);
-    expect(await count(`select count(*) as n from doc_link where document_id = $1 and record_id = $2`, [r[0]!.record_id, member])).toBe(1); expect((await db.query(`select status, answers->>'q1' as q1 from o_form_response where id = $1`, [r[2]!.record_id]))[0]).toEqual({ status: 'draft', q1: SECRET });
+    expect(await count(`select count(*) as n from doc_link where document_id = $1 and record_id = $2`, [r[0]!.record_id, member])).toBe(1); expect(await engine.getRecord(sys, 'form_response', r[2]!.record_id!)).toMatchObject({ status: 'draft', answers: { q1: SECRET } });
   });
 
   it('closes a removed device and the device of a person whose access ended', async () => {

@@ -21,6 +21,9 @@ export function useRecord(object: string, id: string | undefined) {
   return useQuery({ queryKey: ['record', object, id], queryFn: () => api<RecordRow>(`/api/o/${object}/${id}`), enabled: Boolean(id) });
 }
 
+/** The changed values of a record with what they held when the form opened. The server keeps what somebody else, or the app, changed meanwhile in other fields, and asks only about the same one. */
+export const basedOn = (record: { updated_at?: unknown }, values: Record<string, unknown>): Record<string, unknown> => ({ ...values, _version: record.updated_at, _was: Object.fromEntries(Object.keys(values).filter((k) => !k.startsWith('_')).map((k) => [k, (record as Record<string, unknown>)[k] ?? null])) });
+
 /** After any save, lists, totals and open records of that type (and anything showing them as related) reload. */
 export function useInvalidateRecords() {
   const client = useQueryClient();
