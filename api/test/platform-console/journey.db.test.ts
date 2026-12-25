@@ -192,7 +192,7 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     // The plan is the one list: the setup steps it did not hold have joined it, none of them twice, and the agency ticks one (R-053).
     const view = await projects.projectView({ agencyId }, 'client');
     expect(view.tasks.filter((x) => x.auto_key?.startsWith('setup:')).map((x) => x.auto_key!.slice(6)).sort()).toEqual(['branding', 'defaults', 'hours', 'layouts', 'names', 'packages', 'payers', 'referral_backup', 'roles', 'security', 'templates']);
-    const names = view.tasks.find((x) => x.auto_key === 'setup:names')!;
+    const names = view.tasks.find((x) => String(x.auto_key) === 'setup:names')!;
     await projects.changeTask({ agencyId }, names.id, { status: 'done' }, { name: 'Zztest Admin', side: 'client' });
     expect((await one<{ by: string }>(`select settings->'setup_steps'->'names'->>'by' as by from agency where id = $1`, [agencyId])).by).toBe('Zztest Admin');
     expect((await projects.projectView({ agencyId }, 'client')).tasks.filter((x) => x.auto_key?.startsWith('setup:'))).toHaveLength(11);
