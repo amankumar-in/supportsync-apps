@@ -104,7 +104,7 @@ export async function groupMentions(ctx: Ctx, object: string, recordId: string, 
 /** Tells the people a note names, once each. The notice says where the note is and nothing of what it says. */
 export async function tellMentioned(ctx: Ctx, object: string, label: string, record: RecordRow, ids: unknown, before: unknown = []): Promise<void> {
   const told = new Set(Array.isArray(before) ? before : []);
-  for (const id of Array.isArray(ids) ? (ids as string[]) : []) if (id !== ctx.user.id && !told.has(id)) await notify(ctx.agency.id, id, { event: 'record.mention', kind: 'mention', title: `${ctx.user.name} mentioned you in a note`, body: `${label}: ${String(record._name ?? record.number ?? '')}`, link: `/o/${object}/${record.id}` });
+  for (const id of Array.isArray(ids) ? (ids as string[]) : []) if (id !== ctx.user.id && !told.has(id)) await notify(ctx.agency.id, id, { event: 'record.mention', kind: 'mention', title: `${ctx.user.name} mentioned you in a note`, body: [label, record.number].filter(Boolean).join(' '), link: `/o/${object}/${record.id}` });
 }
 
 /** Files are kept on a note by number. Their names are read now, and only of the files this person may open. */

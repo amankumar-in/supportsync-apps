@@ -111,11 +111,12 @@ export function MemberFacts({ id }: { id: string }) {
 function Buttons({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const client = useQueryClient(); const ep = useCase(member.id).data?.episode;
   // A workflow step opens the log here with ?contact=1.
+  const contactName = ep && !['referral', 'outreach'].includes(ep.stage) ? 'Log contact' : 'Log outreach attempt';
   const [contact, setContact] = useState(() => new URLSearchParams(window.location.search).get('contact') === '1');
   return (
     <>
       <MemberTodos memberId={member.id} memberName={String(member.first_name ?? member._name ?? 'this member')} />
-      {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} aria-label="Log contact" onClick={() => setContact(true)}><span className="pg-word">Log contact</span></Button>}
+      {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} aria-label={contactName} onClick={() => setContact(true)}><span className="pg-word">{contactName}</span></Button>}
       <Link to={`/o/member/${member.id}/search`} aria-label="Search chart"><Button icon={<Icon name="search" />} tabIndex={-1} aria-hidden /></Link>
       <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<Icon name="note" />}>New note</Button></Link>
       {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}

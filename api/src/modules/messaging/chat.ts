@@ -201,12 +201,12 @@ export async function postMessage(ctx: Ctx, channelId: string, input: { body: st
   await query(`update chat_member set last_read_at = $3 where channel_id = $1 and user_id = $2`, [channelId, ctx.user.id, at]);
   const inThread = input.parentId ? new Set((await query<{ user_id: string }>(`select distinct user_id from chat_message where (id = $1 or parent_id = $1) and deleted_at is null`, [input.parentId])).map((r) => r.user_id)) : new Set<string>();
   const where = channel.kind === 'dm' ? 'a direct message' : `#${channel.name}`;
-  const link = `/chat?c=${channelId}&m=${message!.id}`; const said = chatText(body).slice(0, 140) || 'A file';
+  const link = `/chat?c=${channelId}&m=${message!.id}`;
   for (const m of members) {
-    if (mentions.includes(m.user_id)) await notify(ctx.agency.id, m.user_id, { event: 'chat.mention', kind: 'chat', title: `${ctx.user.name} mentioned you in ${where}`, body: said, link });
+    if (mentions.includes(m.user_id)) await notify(ctx.agency.id, m.user_id, { event: 'chat.mention', kind: 'chat', title: `${ctx.user.name} mentioned you in ${where}`, link });
     else if (m.muted) continue;
-    else if (channel.kind === 'dm') await notify(ctx.agency.id, m.user_id, { event: 'chat.direct', kind: 'chat', title: `${ctx.user.name} sent you a message`, body: said, link });
-    else if (inThread.has(m.user_id)) await notify(ctx.agency.id, m.user_id, { event: 'chat.reply', kind: 'chat', title: `${ctx.user.name} replied in ${where}`, body: said, link });
+    else if (channel.kind === 'dm') await notify(ctx.agency.id, m.user_id, { event: 'chat.direct', kind: 'chat', title: `${ctx.user.name} sent you a message`, link });
+    else if (inThread.has(m.user_id)) await notify(ctx.agency.id, m.user_id, { event: 'chat.reply', kind: 'chat', title: `${ctx.user.name} replied in ${where}`, link });
   }
   const details = detectDetails(body);
   return { message: message!, warning: details.length ? `This looks like it includes ${details.join(' and ')}. Details about a member belong on the member’s record, not in chat.` : null };

@@ -83,7 +83,7 @@ const listSchema = z.object({
 });
 const sendSchema = z.object({
   channel: channelEnum, body: z.string().max(20000).optional(), subject: z.string().max(200).nullable().optional(), templateId: uuid.nullable().optional(), purpose: purposeEnum.optional(), participantId: uuid.nullable().optional(),
-  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), signatureName: z.string().max(40).nullable().optional(), secure: secureShape.optional(), fromQueueId: z.string().uuid().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
+  urgentReason: z.string().max(300).nullable().optional(), attachments: attachmentList.optional(), scheduledAt: z.string().nullable().optional(), snoozeUntil: z.string().nullable().optional(), signatureName: z.string().max(40).nullable().optional(), secure: secureShape.optional(), fromQueueId: z.string().uuid().nullable().optional(), thenStatus: z.enum(['open', 'pending', 'closed']).nullable().optional(),
   promptBy: z.enum(['auto', 'sms', 'email']).nullable().optional(), dryRun: z.boolean().optional(), doc: z.unknown().optional(), cc: z.array(copyShape).max(20).optional(), bcc: z.array(copyShape).max(20).optional(), filesChecked: z.boolean().optional(), undo: z.boolean().optional(), draftId: uuid.nullable().optional(),
 });
 
@@ -168,6 +168,11 @@ export async function messagingRoutes(app: FastifyInstance) {
     const detail = await svc.threadDetail(ctx, request.params.id);
     if (detail.thread.member_id) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'conversation', recordId: detail.thread.id, recordLabel: detail.thread.subject, ip: ctx.ip, userAgent: ctx.userAgent });
     return detail;
+  });
+
+  app.get<{ Params: { id: string } }>('/api/messaging/threads/:id/colleagues', async (request) => {
+    const ctx = await requireMember(request); const thread = await svc.threadFor(ctx, request.params.id, 'view');
+    return { ids: await svc.whoMayJoin(ctx, thread.member_id) };
   });
 
   app.patch<{ Params: { id: string } }>('/api/messaging/threads/:id', async (request) => {

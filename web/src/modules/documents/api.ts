@@ -3,6 +3,7 @@ import { restrictedHeader } from '../../lib/restricted';
 import { API_URL } from '../../config';
 import { activeAgency, api, ApiError } from '../../lib/api';
 import { confirmIdentity } from '../../lib/identity';
+import { nobody, serverBack } from '../../lib/connection';
 
 export interface DocumentRow {
   id: string; number: string; name: string; folder_id: string | null; folder_path?: string | null; category: string | null; description: string | null; tags: string[] | null; sensitive: boolean | null;
@@ -132,6 +133,7 @@ export async function sendInParts(item: { file: File; upload?: string }, fields:
   while (at < item.file.size) {
     try {
       const response = await fetch(`${API_URL}/api/documents/uploads/${state.id}?offset=${at}`, { method: 'PUT', credentials: 'include', signal, headers: { ...authHeaders(), 'Content-Type': 'application/octet-stream' }, body: item.file.slice(at, at + state.part) });
+      if (nobody(response)) throw new Error('No server answered'); // It is being replaced: the same part goes again.
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The upload failed. Please try again.');
       at = body.received; tries = 0;
@@ -154,7 +156,7 @@ export function uploadFile(path: string, file: File, fields: UploadFields | Reco
   // A file for the documents goes in parts, so that a lost connection does not mean sending it again from the start.
   if (path === '/api/documents/upload') return inParts(file, fields, onProgress);
   if (/^\/api\/migrations\/[^/]+\/files(\?|$)/.test(path)) return taken(path, file, onProgress);
-  const xhr = new XMLHttpRequest();
+  let xhr = new XMLHttpRequest(); let stopped = false; const key = crypto.randomUUID();
   const form = new FormData();
   // Text fields go first so the server knows where the file belongs before it arrives.
   for (const [key, value] of Object.entries(fields)) {
@@ -162,22 +164,26 @@ export function uploadFile(path: string, file: File, fields: UploadFields | Reco
     form.append(key, Array.isArray(value) ? value.join(',') : String(value));
   }
   form.append('file', file, file.name);
-  const done = new Promise<{ results?: UploadResult[] } & Record<string, unknown>>((resolve, reject) => {
+  type Done = { results?: UploadResult[] } & Record<string, unknown>;
+  // Nobody answered because a new version starts: the same file, with its key, goes again when it runs.
+  const again = async (tries: number, error: ApiError): Promise<Done> => { if (tries < 5 && !stopped && await serverBack() && !stopped) { xhr = new XMLHttpRequest(); return send(tries + 1); } throw error; };
+  const send = (tries: number): Promise<Done> => new Promise((resolve, reject) => {
     xhr.open('POST', `${API_URL}${path}`);
     xhr.withCredentials = true;
-    for (const [key, value] of Object.entries(authHeaders())) xhr.setRequestHeader(key, value);
+    for (const [name, value] of Object.entries({ ...authHeaders(), 'x-request-key': key })) xhr.setRequestHeader(name, value);
     xhr.upload.onprogress = (event) => { if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100)); };
-    xhr.onerror = () => reject(new ApiError(0, 'offline', 'The upload was interrupted. Check your connection and try again.'));
+    xhr.onerror = () => { again(tries, interrupted()).then(resolve, reject); };
     xhr.onabort = () => reject(new ApiError(0, 'cancelled', 'Upload canceled.'));
     xhr.onload = () => {
       let body: Record<string, unknown> | null = null;
       try { body = JSON.parse(xhr.responseText) as Record<string, unknown>; } catch { body = null; }
       if (xhr.status >= 200 && xhr.status < 300 && body) resolve(body);
+      else if ([502, 503, 504].includes(xhr.status) && !body) again(tries, interrupted()).then(resolve, reject);
       else reject(new ApiError(xhr.status, String(body?.code ?? 'error'), String(body?.message ?? (xhr.status === 413 ? 'This file is too large.' : 'The upload failed. Please try again.'))));
     };
     xhr.send(form);
   });
-  return { done, cancel: () => xhr.abort() };
+  return { done: send(0), cancel: () => { stopped = true; xhr.abort(); } };
 }
 
 function taken(path: string, file: File, onProgress: (percent: number) => void) {

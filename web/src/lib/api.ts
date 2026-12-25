@@ -55,7 +55,9 @@ const OWN_401 = ['wrong_password', 'password_needed', 'identity_required'];
 type Init = RequestInit & { json?: unknown };
 export function api<T>(path: string, init: Init = {}): Promise<T> {
   const method = (init.method ?? (init.json !== undefined ? 'POST' : 'GET')).toUpperCase();
-  if (method === 'GET' || init.body !== undefined || init.signal || init.keepalive || onlyAsks(path)) return send<T>(path, init);
+  if (method === 'GET' || init.keepalive || onlyAsks(path)) return send<T>(path, init);
+  // A file, or work that can be canceled: a key of its own, so that it waits for a new version like every save. It is not shared with a second press.
+  if (init.body !== undefined || init.signal) return send<T>(path, init, crypto.randomUUID());
   return once(`${method} ${path} ${activeAgency.get() ?? ''} ${JSON.stringify(init.headers ?? null)} ${JSON.stringify(init.json ?? null)}`, (key) => send<T>(path, init, key));
 }
 
