@@ -139,6 +139,8 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const { meta, can } = useMeta();
   const refresh = useRefreshMessaging();
   const { data: detail, isLoading, error, refetch } = useThread(id);
+  // Opening it is what ends the line, so it stays for whoever is reading now.
+  const [wordsOnly, setWordsOnly] = useState<string | null>(null); if (detail?.words_only && detail.thread.id === id && wordsOnly !== id) setWordsOnly(id);
   const composer = useRef<ComposerHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const aiOn = useAiButtons(); const aiAway = useAiAway(); const [aiAsk, setAiAsk] = useState<Ask | null>(null);
@@ -296,6 +298,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       </header>
       <Notice of={[
         crisisLine(detail.crisis, onChanged),
+        wordsOnly === id && { tone: 'info' as const, title: 'Not read for danger by AI', why: 'Only the words were checked. Read it yourself for signs of danger.' },
         detail.person?.safetyHold && { tone: 'bad' as const, title: 'Safety hold. Do not contact helpers. Texts and email may only say “Please call us”.' },
         t.replies_off && { tone: 'info' as const, title: 'Replies are off', why: 'The member can read this and ask for a call.' },
         detail.care_warning && { tone: 'warn' as const, title: 'Do not write care details', why: detail.care_warning },

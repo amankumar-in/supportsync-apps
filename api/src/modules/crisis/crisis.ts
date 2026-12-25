@@ -204,6 +204,7 @@ async function check(agencyId: string, id: string, h: Kept): Promise<void> {
   else if (read === 'later') { if (!mine.asked_at) { await openTags('messages', () => askToRead(agencyId, id, h, 'late')); await query(`update crisis_check set asked_at = $2 where id = $1`, [id, now()]); } return; }
   else if (read === 'unsure') await openTags('messages', () => askToRead(agencyId, id, h, 'unsure'));
   else if (read && read !== 'off') await openTags('messages', () => raise(agencyId, h, read, 'assistant'));
+  else if (read === 'off' && h.messageId && !h.maybe) await openTags('messages', () => query(`update msg_message set words_only = true where id = $1 and agency_id = $2 and staff_opened_at is null`, [h.messageId, agencyId]));
   await done(id); if (read !== 'unsure' && read !== 'off') await readAfterAll(agencyId, id, h, Boolean(read));
 }
 const readKey = (id: string, h: Heard, why: 'late' | 'unsure') => `read:${why}:${markOf({ ...h, messageId: h.messageId ?? id })}`;
