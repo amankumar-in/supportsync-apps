@@ -31,8 +31,8 @@ export function ServiceLines({ notice, lang = 'en', plain }: { notice: ServiceNo
     {notice.read_only && <section className="tk-run" aria-label={w.status} role="status"><Icon name="lock" /><span>{plain ? w.readingPlain : w.reading}</span></section>}
     {(plain ? notice.incidents.slice(0, 1) : notice.incidents).map((i) => <section key={i.id} className="tk-run" aria-label={w.status} role="status"><Icon name="warning" /><span>{plain ? w.trouble : i.title}</span>{!plain && <span className="tk-run-do"><a href="/status" target="_blank" rel="noreferrer">{w.status}</a></span>}</section>)}
     {notice.maintenance.filter((m) => m.now || !hidden.includes(m.id)).map((m) => <section key={m.id} className="tk-run" aria-label={w.planned} role="status"><Icon name="settings" />
-      <span>{m.now ? `${w.running} ${formatClock(m.ends_at)}. ${w.slow}` : `${w.planned}: ${over(m)}. ${m.closed ? w.closed : w.slow}`}{m.text && !plain ? ` ${m.text}` : ''}</span>
-      {!m.now && <span className="tk-run-do"><Button size="small" onClick={() => hide(m.id)}>{w.hide}</Button></span>}</section>)}
+      <button type="button" className="tk-run-words" onClick={(e) => e.currentTarget.classList.toggle('is-all')}>{m.now ? `${w.running} ${formatClock(m.ends_at)}. ${w.slow}` : `${w.planned}: ${over(m)}. ${m.closed ? w.closed : w.slow}`}{m.text && !plain ? ` ${m.text}` : ''}</button>
+      {!m.now && <span className="tk-run-do"><Button size="small" className="tk-run-hide" onClick={() => hide(m.id)}><span>{w.hide}</span><Icon name="close" /></Button></span>}</section>)}
   </>;
 }
 /** For pages without a sign-in and for the member website, which have no live connection to an agency. */

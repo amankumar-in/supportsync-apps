@@ -238,7 +238,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .tk-run { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-12); padding: var(--ss-8) var(--ss-pad); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface-sunken); }
 .tk-run.is-inside { margin-bottom: var(--ss-16); padding: var(--ss-8) var(--ss-12); border: 0; border-radius: var(--ss-radius); }
 .tk-run-at { color: var(--ant-color-text-secondary); white-space: nowrap; }
-.tk-run > a { flex: 1; min-width: 0; color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
+.tk-run > a:not(.tk-run-who) { flex: 0 1 auto; min-width: 0; color: var(--ss-ink); font-weight: 600; overflow-wrap: anywhere; }
 .tk-run-do { display: flex; gap: var(--ss-8); margin-inline-start: auto; }
 @media (max-width: 600px) { .tk-run:not(.is-inside) > a { flex-basis: 70%; } }
 
@@ -313,7 +313,8 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
 /* One line above a page. The shell orders them by weight; the others wait until the first is gone. */
 .fr-above, .fr-going { display: contents; }
 .fr-above:not(.is-open) [data-waits] { display: none !important; }
-.fr-waits { display: block; width: 100%; padding: var(--ss-4) var(--ss-pad); border: 0; border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); text-align: start; cursor: pointer; }
+/* "and 2 more" stands at the end of the line that leads, on its ground, never in a row of its own. */
+.fr-waits { flex: none; padding: 0 var(--ss-4); border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-size: var(--ss-text-small); white-space: nowrap; cursor: pointer; }
 .fr-waits:hover { color: var(--ss-ink); }
 .fr-waits:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 @media (max-width: 600px) {
@@ -323,4 +324,15 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
   .ss-notices .ant-notification-notice-actions { flex: none; margin: 0; }
   /* Several reminders are a count and the way to them; the first one's words have no room here. An error keeps all its words. */
   .ss-notices .fr-many .ant-notification-notice-description { display: none; }
+}
+/* Whose task the running queue shows, and a service notice that stays low on a phone: two rows of words until pressed, the close mark at the right. */
+.tk-run-who { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tk-run-words { flex: 1 1 0; min-width: 0; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; }
+.tk-run-hide .ss-icon { display: none; }
+@media (max-width: 600px) {
+  .tk-run:has(> .tk-run-words) { flex-wrap: nowrap; align-items: flex-start; }
+  .tk-run-words:not(.is-all) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .tk-run-hide.ant-btn { width: var(--ss-32); padding: 0; border-color: transparent; background: none; box-shadow: none; }
+  .tk-run-hide .ss-icon { display: inline-block; }
+  .tk-run-hide > span:not(.ss-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 }

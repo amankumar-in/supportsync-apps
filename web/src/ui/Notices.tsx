@@ -14,17 +14,17 @@ const linesOf = (el: HTMLElement) => [...el.querySelectorAll<HTMLElement>('.ant-
 
 /** Lines that wait behind the one that is shown: how many, and whether the person opened them. An error leads before anything else (`leads`). */
 export function useRest(box: RefObject<HTMLElement | null>) {
-  const [rest, setRest] = useState(0); const [open, setOpen] = useState(false);
+  const [rest, setRest] = useState(0); const [open, setOpen] = useState(false); const [lead, setLead] = useState<HTMLElement | null>(null);
   useLayoutEffect(() => {
     const el = box.current; if (!el) return undefined;
     const see = () => {
       const all = linesOf(el); const lead = leads(all) ?? all[0];
       for (const x of all) { if (x === lead) x.removeAttribute('data-waits'); else x.setAttribute('data-waits', ''); }
-      setRest(Math.max(0, all.length - 1)); if (all.length < 2) setOpen(false);
+      setRest(Math.max(0, all.length - 1)); if (all.length < 2) setOpen(false); setLead(lead ?? null);
     };
     see(); const watch = new MutationObserver(see); watch.observe(el, { childList: true, subtree: true }); return () => watch.disconnect();
   }, [box]);
-  return { rest, open, toggle: () => setOpen(!open) };
+  return { rest, open, lead, toggle: () => setOpen(!open) };
 }
 export const RestButton = ({ rest, open, toggle }: { rest: number; open: boolean; toggle: () => void }) => (rest > 0 ? <button type="button" className="fr-waits" aria-expanded={open} onClick={toggle}>{open ? 'Show one' : `and ${rest} more`}</button> : null);
 
