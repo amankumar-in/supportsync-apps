@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Dropdown, Form, Input, Segmented, Select, Skeleton, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
-import { formatDate, formatDateTime, fromNow } from '../lib/format';
+import { formatDate, formatDateTime, fromNow, nearDays } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { canKeep, keep } from '../lib/offline';
 import { htmlToText, textToHtml } from '../lib/richtext';
@@ -16,6 +16,7 @@ import { DateInput } from './FieldInput';
 import { NoteEditor } from './NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from './Talk';
 import { Drop } from '../ui/Drop';
+import { useSize } from '../ui/size';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Notice, Panel, Side, Status } from '../ui/Page';
 
@@ -118,8 +119,9 @@ export function ActivityTimeline({ object, id, canAdd, frame }: { object: string
   const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
   // What opens the editor is a button beside the heading, never a line that looks like a field. A begun draft says so, with its first words under the heading.
+  const phone = useSize() === 'phone';
   const begun = htmlToText(data?.draft); const write = <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : crm ? 'Write note' : 'Log activity'}</Button>;
-  const tools = canAdd && !writing && <span className="at-start">{write}{crm && <><Button size="small" icon={<Icon name="phone" />} onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} onDone={() => void refresh()} /></>}</span>;
+  const tools = canAdd && !writing && <span className="at-start">{write}{crm && <><Button size="small" onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} folded={frame !== 'panel' || phone} onDone={() => void refresh()} /></>}</span>;
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
@@ -176,7 +178,7 @@ export function ActivityTimeline({ object, id, canAdd, frame }: { object: string
               <Form.Item label="To"><DateInput value={narrow.to ?? undefined} onChange={(v) => setNarrow({ ...narrow, to: (v as string | null) ?? null })} /></Form.Item>
               <Button disabled={!set} onClick={() => setNarrow({})}>Clear filters</Button>
             </Form>
-          )}><Button icon={<Icon name="filter" />} aria-label={set ? `Filter activity, ${set} set` : 'Filter activity'}><Badge count={set} size="small" color="var(--ant-color-primary)" /></Button></Drop>
+          )}><Button icon={<Icon name="filter" />} aria-label={set ? `Filter activity, ${set} set` : 'Filter activity'}>{set > 0 && <Badge count={set} size="small" color="var(--ant-color-primary)" />}</Button></Drop>
         </div>
       )}
       {isLoading ? <Skeleton active /> : error ? <Nothing title="Activity could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : !entries.length ? <p className="ss-quiet">{got.length ? 'Nothing found' : 'No activity yet'}</p> : (
@@ -197,7 +199,7 @@ export function ActivityTimeline({ object, id, canAdd, frame }: { object: string
               <li key={entry.id} className={entry.pinned ? 'is-pinned' : undefined}>
                 <Icon name={icon(entry.type, m.kind)} size={20} />
                 <div>
-                  {related && <div className="at-what">{m.link ? <Link to={String(m.link)}>{plain(m.text)}</Link> : plain(m.text)}{Boolean(m.when) && `, ${formatDateTime(m.when)}`}</div>}
+                  {related && <div className="at-what">{m.link ? <Link to={String(m.link)}>{nearDays(plain(m.text))}</Link> : nearDays(plain(m.text))}{Boolean(m.when) && `, ${nearDays(formatDateTime(m.when))}`}</div>}
                   {Boolean(m.outcome) && !related && <div className="at-what"><Status tone={outcome?.color === 'green' ? 'good' : 'none'}>{outcome?.label ?? String(m.outcome)}</Status> <span className="ss-quiet">{[m.method ? option('outreach_method', m.method)?.label ?? String(m.method) : '', m.minutes ? `${String(m.minutes)} min` : '', m.contact_used ? String(m.contact_used) : '', m.next_attempt_on || m.next_on ? `next ${attempt ? 'attempt ' : 'step '}${formatDate(m.next_attempt_on ?? m.next_on)}` : ''].filter(Boolean).join(', ')}</span></div>}
                   {entry.subject && <div className="at-what">{plain(entry.subject)}</div>}
                   {Boolean(m.thread) && threads.has(String(m.thread)) && <Thread of={threads.get(String(m.thread))!} />}

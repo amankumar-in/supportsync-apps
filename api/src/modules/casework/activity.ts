@@ -29,7 +29,8 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   const args = (): unknown[] => (object === 'member' ? [agency, memberId] : [agency, memberId, id, since]);
   const out: RelatedEntry[] = [];
   const push = (kind: string, verb: string, row: Found, text: string, link: string | null, extra: Record<string, unknown> = {}) => {
-    if (!row.at) return; text = usDays(text);
+    // A line says what happened in words: the record's number stays on the record it opens, unless the number is all there is to say (restricted).
+    if (!row.at) return; text = usDays(text).replace(/^[A-Z]{1,5}-\d+:? (?=[^(])/, '').replace(', service on ', ', ');
     out.push({ id: `${kind}:${row.id}:${verb}`, type: 'related', subject: null, body: null, pinned: false, occurred_at: row.at, user_id: null, user_name: row.by, created_at: row.at, updated_at: row.at, meta: { related: true, kind, verb, text, link, ...extra } });
   };
   const read = async <T extends Record<string, unknown>>(permission: string, sql: string, params: unknown[] = args()): Promise<T[]> => (ctx.can(permission) ? query<T>(sql, params).catch((error: unknown) => { console.error('Activity: one source could not be read', permission, error); return [] as T[]; }) : []);
