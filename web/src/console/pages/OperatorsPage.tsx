@@ -89,7 +89,7 @@ function OperatorDrawer({ value, keys, ownPapers, onClose }: { value: Op | null;
           <Form.Item name="ends_on" label="End date"><DayInput /></Form.Item>
         </ConfigProvider>
         {value && <ConfigProvider componentDisabled={papersClosed}>
-          <Form.Item name="trained_on" label="Privacy and security training completed"><DayInput /></Form.Item>
+          <Form.Item name="trained_on" label="Privacy and security training completed" extra="Needed before you can create a real agency, as is the confidentiality agreement."><DayInput /></Form.Item>
           <PaperFiles onAttached={clear} operator={value} kind="training" label="Training certificate" closed={papersClosed} />
           <Form.Item name="confidentiality_on" label="Confidentiality agreement signed"><DayInput /></Form.Item>
           <PaperFiles onAttached={clear} operator={value} kind="confidentiality" label="Signed confidentiality agreement" closed={papersClosed} />

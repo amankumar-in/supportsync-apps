@@ -93,6 +93,10 @@ export function installFollowUps(): void {
   onRecordEvent(async ({ type, ctx, object, record, changes }) => {
     if (object === 'task') { if (type === 'updated' && String(record.source_key ?? '').startsWith('crm_follow_up:')) await fromTask(ctx, record, changes); return; }
     const source = FOLLOW[object]; if (!source) return;
+    // A sale that was just won or lost closed today, and its next step is over (R-276).
+    if (object === 'opportunity' && type === 'updated' && changes.result && ['won', 'lost'].includes(String(record.result))) {
+      await updateRecord(ctx, 'opportunity', record.id, { close_date: agencyToday(ctx), next_step: null, next_step_date: null }, { system: true }); return;
+    }
     const gone = type === 'deleted';
     if (type !== 'updated' || [source.date, 'owner_id', 'status', 'stage', 'relationships', 'next_step', 'name', 'first_name', 'last_name'].some((k) => changes[k])) await syncFollowUp(ctx, object, record, gone);
     if (object === 'organization' && (type !== 'updated' || AGREEMENTS.some((a) => changes[a.field] || changes[a.on]))) await syncAgreements(ctx, record, gone);

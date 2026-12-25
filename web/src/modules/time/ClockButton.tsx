@@ -50,7 +50,7 @@ function MissingClockOut({ clock, onClose }: { clock: Running; onClose: () => vo
       try { await api('/api/time/clock/finish', { json: { end_at: end, reason: v.reason, ...(longOk ? { long_ok: true } : {}) } }); void message.success('Clock-out saved'); onClose(); }
       catch (e) {
         // Longer than the agency's longest shift: the same question as on the time card.
-        if (e instanceof ApiError && e.code === 'long_shift') modal.confirm({ title: `${hm((Date.parse(end) - Date.parse(clock.since!)) / 60_000)} in one shift?`, content: e.message, okText: 'The hours are right', cancelText: 'Change them', onOk: () => void send(true) });
+        if (e instanceof ApiError && e.code === 'long_shift') modal.confirm({ title: `${hm((Date.parse(end) - Date.parse(clock.since!)) / 60_000)} in one shift?`, content: e.message.replace('Check the start and the end.', 'Check the end time.'), okText: 'The hours are right', cancelText: 'Change the end time', onOk: () => void send(true) });
         else setProblem(errorText(e));
       } finally { setBusy(false); }
     };
