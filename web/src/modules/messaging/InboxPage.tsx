@@ -232,7 +232,7 @@ export function InboxPage() {
             {dropped.map((d) => <div key={d.channel} className="msg-hint msg-hint-warn" role="alert"><Icon name="warning" /> <span>{d.name} lost its connection {fromNow(d.since)}. {can('setup.customize') ? <Link to="/setup/messaging?tab=connections">Reconnect</Link> : 'Ask an administrator to reconnect it.'}</span></div>)}
             {phone && bar && createPortal(<>
               <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [view], className: 'msg-menu-scroll', onClick: ({ key }) => setView(key as Shown), items: [...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ key: v, label: <span className="ls-view-line"><span>{LABELS[v]}</span>{countOf(v) ? <small>{countOf(v)}</small> : null}</span> })) }}>
-                <button type="button" className="ls-view" aria-label={`View: ${LABELS[view]}`}><Fits>{LABELS[view]}</Fits>{countOf(view) ? <small>{countOf(view)}</small> : null}<Icon name="down" size={12} /></button>
+                <button type="button" className="ls-view msg-view" aria-label={`View: ${LABELS[view]}`}><Fits>{LABELS[view]}</Fits>{countOf(view) ? <small>{countOf(view)}</small> : null}<Icon name="down" size={12} /></button>
               </Dropdown>
               {can('conversation.create') && <Button type="text" icon={<Icon name="plus" />} className="ls-plus" aria-label="New message" onClick={() => setDialog('new')} />}
             </>, bar)}

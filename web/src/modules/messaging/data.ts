@@ -19,6 +19,7 @@ export interface Thread {
   /** Only on a conversation with a sensitive tag. */ sensitive_tags?: string[] | null;
   episode_id?: string | null; forced_level?: string | null; sensitive: boolean | null; replies_off: boolean | null; snoozed_until: string | null; snoozed: boolean; last_message_at: string | null; last_inbound_at: string | null; last_preview: string | null; waiting_since: string | null;
   message_count: number | null; created_at: string; unread?: boolean; /** What it may be, in words, while the mark of a possible crisis stands. */ crisis?: string | null; person_name?: string | null; person_kind?: string | null; /** The member a helper writes about. */ member_name?: string | null; spam_at?: string | null; trashed_at?: string | null; escalated_at?: string | null; has_attachments?: boolean; merged_into_id: string | null;
+  /** A reply is late: past the team inbox's reply time, or one working day for a member where none is set. */ late?: boolean;
   sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };
 }
 /** Somebody who gets a copy of an email. */

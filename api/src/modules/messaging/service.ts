@@ -308,7 +308,9 @@ export async function matchingIds(ctx: Ctx, input: ListInput): Promise<string[]>
 
 export function presentThread<R extends ThreadRow>(row: R, at: Date) {
   const sla = slaState({ waitingSince: row.waiting_since, dueAt: row.first_response_due_at, respondedAt: row.waiting_since ? null : row.first_responded_at, closed: row.status === 'closed' }, at);
-  return { ...row, last_preview: row.sensitive ? null : row.last_preview, snoozed: Boolean(row.snoozed_until && new Date(row.snoozed_until) > at), sla: { state: sla.state, dueAt: sla.dueAt, minutesLeft: sla.minutesLeft } };
+  // A reply is late by the team inbox's own reply time. A member's conversation without one is late after one working day: that only colors the row, it starts no notice and no escalation.
+  const late = sla.state === 'breached' || (sla.state === 'none' && !row.first_response_due_at && Boolean(row.waiting_since && row.member_id) && row.status !== 'closed' && at.getTime() >= businessDaysAfter(row.waiting_since!, 1).getTime());
+  return { ...row, last_preview: row.sensitive ? null : row.last_preview, snoozed: Boolean(row.snoozed_until && new Date(row.snoozed_until) > at), late, sla: { state: sla.state, dueAt: sla.dueAt, minutesLeft: sla.minutesLeft } };
 }
 
 export type Counts = Record<View, number> & { unread: number; /** Unread conversations of each team inbox and tag. */ queues: Record<string, number>; tags: Record<string, number> };

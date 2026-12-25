@@ -82,7 +82,9 @@ const names = (list: Array<{ name?: string | null; address?: string | null }>) =
 /** What the check of an incoming message found (api modules/crisis/words.ts). */
 const DANGER_WORDS: Record<string, string> = { overdose: 'Possible overdose', emergency: 'Possible emergency', self: 'Possible suicide risk', abuse: 'Possible abuse', others: 'Possible danger to someone else' };
 function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChanged }: { m: Message; mine: boolean; onAction: (action: ItemAction, m: Message) => void; canEdit: boolean; canFile: boolean; /** Reply all has somebody to reach. */ others: boolean; last: boolean; onChanged: () => void }) {
-  const [quoted, setQuoted] = useState(false);
+  const [quoted, setQuoted] = useState(false); const [menu, setMenu] = useState(false); const press = useRef<number | undefined>(undefined);
+  // On a touch screen a long press on the message opens its actions, as in every messenger.
+  const hold = { onTouchStart: () => { press.current = window.setTimeout(() => setMenu(true), 500); }, onTouchEnd: () => window.clearTimeout(press.current), onTouchMove: () => window.clearTimeout(press.current), onContextMenu: (e: React.MouseEvent) => { if (press.current !== undefined) e.preventDefault(); } };
   if (m.channel === 'event') return <li className="msg-event"><span>{m.body}</span> <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time></li>;
   const status = MESSAGE_STATUS[m.status];
   const outsideChannel = m.channel === 'sms' || m.channel === 'email';
@@ -101,7 +103,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
           <time dateTime={m.created_at} title={`${fullWhen(m.created_at)}${m.direction === 'in' && m.staff_opened_at ? `. Opened ${fullWhen(m.staff_opened_at)}` : ''}`}>{zoned(m.created_at).format('h:mm A')}</time>
         </div>
         {(m.cc?.length || m.bcc?.length) ? <div className="msg-meta">{m.cc?.some((c) => c.to) ? <span>Also to {names(m.cc.filter((c) => c.to))}</span> : null}{m.cc?.some((c) => !c.to) ? <span>Cc {names(m.cc.filter((c) => !c.to))}</span> : null}{m.bcc?.length ? <span>Bcc {names(m.bcc)}</span> : null}</div> : null}
-        <div className="msg-bubble">
+        <div className="msg-bubble" {...hold}>
           {called ? <div className="msg-bubble-subject">{[called.outcome, called.minutes ? `${called.minutes} min` : null].filter(Boolean).join(', ')}</div> : null}
           {m.subject && m.channel === 'email' ? <div className="msg-bubble-subject">{m.subject}</div> : null}
           {m.doc && (m.direction === 'in' || !m.outside_body || m.outside_body.includes(m.body)) ? <RichText doc={m.doc} picture={fileUrl} /> : <BodyText text={shown} />}
@@ -116,7 +118,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
         <div className="msg-foot">
           {called?.logged_by && m.direction === 'in' ? <span className="msg-quiet">Logged by {called.logged_by}</span> : null}
           {m.direction === 'out' && status && written ? <Tag color={status.color} variant="filled">{status.label}{m.status === 'scheduled' && m.scheduled_at ? ` until ${zoned(m.scheduled_at).format('ddd h:mm A')}` : ''}</Tag> : null}
-          {simulated ? <Tooltip title="Not connected. Nothing was sent."><Tag color="warning" variant="filled">Simulated</Tag></Tooltip> : null}
+          {simulated && m.direction === 'out' ? <Tooltip title="Not connected. Nothing was sent."><Tag color="warning" variant="filled">Simulated</Tag></Tooltip> : null}
           {m.urgent_reason ? <Tooltip title={`Reason: ${m.urgent_reason}`}><Tag color="orange" variant="filled">Urgent, sent in quiet hours</Tag></Tooltip> : null}
           {m.meta?.shared_phone === true ? <Tooltip title="This number is also on other records"><Tag variant="filled">Shared phone</Tag></Tooltip> : null}
           {m.meta?.keyword === 'confirm' ? <Tag color="green" variant="filled">Replied 1 (confirm)</Tag> : m.meta?.keyword === 'change' ? <Tag color="gold" variant="filled">Replied 2 (change)</Tag> : null}
@@ -126,7 +128,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
           {m.meta?.call_task_id ? <Link to={`/o/task/${String(m.meta.call_task_id)}`}>Call task</Link> : canEdit && m.direction === 'out' && outsideChannel && ['failed', 'blocked'].includes(m.status) ? <Button size="small" type="link" onClick={() => onAction('call', m)}>Create call task</Button> : null}
           {canEdit && email && m.direction === 'in' && last ? <Button size="small" type="link" icon={<Icon name={others ? 'replyAll' : 'reply'} size={12} />} onClick={() => onAction(others ? 'replyAll' : 'reply', m)}>{others ? 'Reply all' : 'Reply'}</Button> : null}
           {m.channel !== 'note' ? (
-            <Dropdown trigger={['click']} menu={{ onClick: ({ key }) => { if (key !== 'eml') onAction(key as ItemAction, m); }, items: [
+            <Dropdown trigger={['click']} open={menu} onOpenChange={setMenu} menu={{ onClick: ({ key }) => { setMenu(false); if (key !== 'eml') onAction(key as ItemAction, m); }, items: [
               ...(canEdit && email ? [{ key: 'reply', label: 'Reply', icon: <Icon name="reply" /> }, ...(others ? [{ key: 'replyAll', label: 'Reply all', icon: <Icon name="replyAll" /> }] : [])] : []),
               ...(canEdit && written && !['blocked', 'cancelled', 'scheduled', 'failed'].includes(m.status) ? [{ key: 'forward', label: 'Forward', icon: <Icon name="forward" /> }] : []), ...(canEdit && m.status === 'scheduled' ? [{ key: 'now', label: 'Send now', icon: <Icon name="send" /> }] : []),
               ...(canEdit ? [{ key: 'task', label: 'Create task', icon: <Icon name="tasks" /> }] : []), ...(email ? [{ type: 'divider' as const }, { key: 'eml', label: <a href={mailUrl(m.id)}>Download email</a>, icon: <Icon name="download" /> }] : []),
@@ -267,6 +269,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     else if (key.startsWith('priority:')) void patch({ priority: key.slice(9) });
   };
 
+  const several = new Set(detail.messages.filter((m) => m.direction === 'in' && m.channel !== 'event').map((m) => m.author_name ?? '')).size > 1;
   const who = detail.person?.name ?? (!t.external_address && t.member_id ? detail.about_member ?? 'Staff discussion' : t.external_address ? (t.external_address.includes('@') ? t.external_address : formatPhone(t.external_address)) : 'No contact');
   const memberId = detail.person?.object === 'member' ? detail.person.id : detail.person?.memberId ?? t.member_id ?? null;
   return (<>
@@ -349,7 +352,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             {!whole && detail.messages.length > FOLD + 4 && <li className="msg-earlier"><Button size="small" onClick={() => setWhole(true)}>Show {detail.messages.length - FOLD} earlier</Button></li>}
             {grouped.map((g) => (
               <li key={g.day} className="msg-day"><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div>
-                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
+                <ol className={several ? 'msg-list' : 'msg-list is-single'}>{g.items.map((m) => <MessageItem key={m.id} m={m} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
               </li>
             ))}
           </ol>
@@ -366,7 +369,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       <CallDialog open={dialog === 'log'} onClose={() => setDialog(null)} detail={detail} onDone={() => void changed()} />
       <TaskDialog open={dialog === 'task' || dialog === 'calltask'} call={dialog === 'calltask'} onClose={() => setDialog(null)} thread={t} messageId={taskMessage} onDone={() => void changed()} />
       <MemberTodoDialog open={dialog === 'todo'} onClose={() => setDialog(null)} threadId={id} member={t.member_id ? { id: t.member_id, name: t.member_name ?? t.person_name ?? 'Member' } : null} onDone={() => void changed()} />
-      <DetailsDrawer open={dialog === 'details'} onClose={() => setDialog(null)} detail={detail} boot={boot} onChanged={() => void changed()} onPatch={patch} />
+      <DetailsDrawer open={dialog === 'details'} onClose={() => setDialog(null)} lead={phone && memberId ? <p className="msg-details-lead"><MemberFacts id={memberId} /></p> : undefined} detail={detail} boot={boot} onChanged={() => void changed()} onPatch={patch} />
       <Modal title="Mark as spam" width={480} open={dialog === 'spam'} onCancel={() => setDialog(null)} okText="Mark as spam" onOk={() => { setDialog(null); void patch({ spam: true, blockSender: blockToo }, 'Moved to spam'); }} destroyOnHidden>
         <Checkbox checked={blockToo} onChange={(e) => setBlockToo(e.target.checked)}>Block {sender?.phone ? formatPhone(sender.phone) : sender?.email ?? 'the sender'}. Later messages go to spam.</Checkbox>
       </Modal>

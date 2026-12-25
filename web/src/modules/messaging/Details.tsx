@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 // Side panel of a conversation: the conversation itself, who is on it, what the person allows, and linked records.
 import { App, Button, Drawer, Space } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -89,6 +90,6 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
     </>
   );
 }
-export function DetailsDrawer({ open, onClose, ...rest }: { open: boolean; onClose: () => void } & Parameters<typeof DetailsBody>[0]) {
-  return <Drawer title="Details and permissions" open={open} onClose={onClose} size={520} destroyOnHidden><DetailsBody {...rest} /></Drawer>;
+export function DetailsDrawer({ open, onClose, lead, ...rest }: { open: boolean; onClose: () => void; /** What a phone's head has no room for: birth date, allergies, alerts. */ lead?: ReactNode } & Parameters<typeof DetailsBody>[0]) {
+  return <Drawer title="Details and permissions" open={open} onClose={onClose} size={520} destroyOnHidden>{lead}<DetailsBody {...rest} /></Drawer>;
 }
