@@ -20,7 +20,7 @@ import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, notFound, ifMissing, logFailure, fits } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -788,7 +788,7 @@ export async function resolveRow(ctx: Ctx, rowId: string, input: Decision): Prom
   if (row.match_status === 'invalid' && ['use_existing', 'create_new'].includes(input.decision)) throw badRequest('The Medi-Cal ID, name or date of birth on this row cannot be read, so it cannot be taken in. Enter the member manually, or ask the plan.');
   const file = await getRecord(ctx, 'exchange_file', row.file_id, { system: true }); if (file.status === 'replaced') throw badRequest('The plan sent a corrected file. Decide there.');
   if (input.decision === 'ask_plan') {
-    await query(`update exchange_file_row set asked_on = $2, asked_note = $3 where id = $1`, [rowId, todayIn(ctx.agency.timezone), input.note.slice(0, 500)]); await logEvent(ctx, file.id, 'plan_asked', `Row ${row.row_index + 1}: ${ctx.user.name} asked the plan. ${input.note}`.slice(0, 1000), { rowId });
+    await query(`update exchange_file_row set asked_on = $2, asked_note = $3 where id = $1`, [rowId, todayIn(ctx.agency.timezone), fits(input.note, 500, 'note')]); await logEvent(ctx, file.id, 'plan_asked', `Row ${row.row_index + 1}: ${ctx.user.name} asked the plan. ${input.note}`.slice(0, 1000), { rowId });
     const [waiting] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1`, [rowId]); return { row: waiting!, result: null };
   }
   let memberId: string | null = null;

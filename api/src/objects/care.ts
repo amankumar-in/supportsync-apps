@@ -486,7 +486,7 @@ defineObject({
     pick('direction', 'Direction', 'referral_direction', { default: 'in', required: true }), pick('status', 'Status', 'referral_status', { default: 'new', required: true }),
     date('status_date', 'Status since', { readOnly: true }), datetime('status_reminded_at', 'Status reminder sent', { readOnly: true }),
     pick('urgency', 'Urgency', 'referral_urgency', { quickAdd: true, default: 'routine', help: 'The plan decides a routine request within 5 working days and an expedited one within 72 hours.' }), ref('program_id', 'Program', 'program', { quickAdd: true, required: true }), ref('payer_id', 'Payer', 'payer'),
-    datetime('received_at', 'Date received', { quickAdd: true, required: true, default: '$now' }), date('referral_date', 'Referral date'),
+    datetime('received_at', 'Date received', { quickAdd: true, required: true, default: '$now', dates: 'not_future' }), date('referral_date', 'Referral date', { dates: 'not_future' }),
     pick('origin', 'Origin', 'referral_origin', { quickAdd: true }), ref('source_organization_id', 'Referring organization', 'organization', { quickAdd: true }), ref('source_contact_id', 'Referring contact', 'contact'),
     text('referrer_name', 'Referrer name'), text('referrer_title', 'Referrer title'), text('referrer_npi', 'Organization NPI', { format: 'npi' }), phone('referrer_phone', 'Referrer phone'), email('referrer_email', 'Referrer email'), text('referrer_relationship', 'Referrer relationship'),
     /** The conversation it was made from. Not on a form: a sensitive tag of the conversation comes along (engine, inheritedTags). */ ref('conversation_id', 'From conversation', 'conversation'), ref('member_id', 'Member', 'member'), text('person_first_name', 'First name', { quickAdd: true, searchable: true }), text('person_last_name', 'Last name', { quickAdd: true, searchable: true }),
@@ -730,7 +730,7 @@ defineObject({
   nameTemplate: '{method} {outcome}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'),
-    datetime('attempted_at', 'Date and time', { required: true, default: '$now' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
+    datetime('attempted_at', 'Date and time', { required: true, default: '$now', dates: 'not_future' }), pick('method', 'Contact method', 'outreach_method', { required: true }), pick('outcome', 'Outcome', 'outreach_outcome', { required: true }),
     // The agency's own name for what happened, where it added one; `outcome` then holds what it counts as, which every rule reads (COMM-224).
     pick('outcome_own', 'Agency outcome', 'outreach_outcome', { readOnly: true }),
     pick('took_place', 'Contact method', 'contact_took_place', { visibleWhen: { field: 'method', in: ['collateral'] } }),

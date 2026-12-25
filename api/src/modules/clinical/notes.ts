@@ -15,7 +15,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
@@ -313,7 +313,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   const saved = await sysUpdate(ctx, 'note', id, {
     status: decision.required ? 'pending_cosign' : 'signed', signed_at: at, signed_by: signer.id, signer_name: signer.name, signature_credentials: signer.credentials,
     content_hash: noteContentHash(note), words_hash: await wordsHash(ctx, note), cosign_required: decision.required, cosign_reason: decision.reason, cosigner_id: cosigner?.id ?? null,
-    returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: input.lateEntryReason.slice(0, 250) } : {}),
+    returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: fits(input.lateEntryReason, 250, 'late_entry_reason') } : {}),
   });
   await snapshot(ctx, saved, 'signed'); const steps = await stepsToWork(ctx, saved);
   await riskTask(ctx, saved);
