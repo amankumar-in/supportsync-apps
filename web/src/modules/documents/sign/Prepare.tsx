@@ -12,6 +12,7 @@ import { DateInput } from '../../../platform/FieldInput';
 import { Choose } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Columns, Fold, Head, MoreActions, Nothing, Notice, Page, Side, Status } from '../../../ui/Page';
+import { AiButton } from '../../ai/AiButton';
 import { useAiButtons } from '../../ai/WriteWithAi';
 import { contentPath, errorText, fetchBytes } from '../api';
 import { PdfPages, type PageInfo } from '../PdfPages';
@@ -323,7 +324,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
             {FIRST.map((t) => <Button key={t} draggable onDragStart={(e) => e.dataTransfer.setData('text/field', t)} aria-pressed={tool === t} className={tool === t ? 'is-on' : undefined} onClick={() => setTool(tool === t ? null : t)}>{FIELD_LABEL[t]}</Button>)}
             <Dropdown menu={{ items: paletteMore }} trigger={['click']}><Button className={tool && !FIRST.includes(tool) ? 'is-on' : undefined}>{tool && !FIRST.includes(tool) ? FIELD_LABEL[tool] : 'More fields'} <Icon name="down" size={12} /></Button></Dropdown>
             <Button onClick={signatureAtEnd}>Signature and date at the end</Button>
-            {!correcting && ai && <Button icon={<Icon name="ai" />} loading={suggesting} onClick={() => void suggest()}>Suggest fields</Button>}
+            {!correcting && ai && <AiButton loading={suggesting} onClick={() => void suggest()}>Suggest fields</AiButton>}
           </div>
         )}
         {tool && <p className="sg-quiet" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}

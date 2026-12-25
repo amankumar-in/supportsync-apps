@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Drawer, Radio, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
-import { Spark } from '../../assistant/Panel';
+import { AiButton } from '../../ai/AiButton';
 import { useAiButtons } from '../../ai/WriteWithAi';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
@@ -48,7 +48,7 @@ export function GoalSteps({ episodeId, goal, objectives, interventions, madeFor,
       {library.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : <div className="ss-gap-bottom">
         {library.error && <Alert className="ss-gap-bottom" type="error" showIcon title={errorText(library.error)} action={<Button size="small" onClick={() => void library.refetch()}>Retry</Button>} />}
         <Radio.Group className="cl-stack-radio" value={pick} onChange={(e) => { const v = e.target.value as number | 'ai'; const f = v === 'ai' ? written : library.data?.[v]; if (f) choose(v, f); }} options={[...(library.data ?? []).map((f, i) => ({ value: i, label: `Goal library: ${f.title}` })), ...(written ? [{ value: 'ai' as const, label: 'AI, based on this goal' }] : [])]} />
-        {ai && !written && <Button className="ss-gap-top" icon={<Spark />} loading={busy === 'ai'} onClick={() => void write()}>Suggest with AI</Button>}
+        {ai && !written && <AiButton className="ss-gap-top" loading={busy === 'ai'} onClick={() => void write()}>Suggest with AI</AiButton>}
       </div>}
       {shown && lines(shown, add, setAdd)}
     </Drawer>

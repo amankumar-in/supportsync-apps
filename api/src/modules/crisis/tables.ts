@@ -6,5 +6,7 @@ registerDdl(
   `create table if not exists crisis_check (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid, words jsonb, tries integer not null default 0,
      created_at timestamptz not null, next_at timestamptz not null)`,
+  // When a person was asked to read it, so that a task they closed does not come back while the AI is away.
+  `alter table crisis_check add column if not exists asked_at timestamptz`,
   `create index if not exists crisis_check_next_idx on crisis_check (agency_id, next_at)`,
 );

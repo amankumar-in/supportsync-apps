@@ -1,6 +1,7 @@
 // The reply box. The channel picker says why a channel cannot be used; the preview shows the exact
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
 import { restrictedHeader } from '../../lib/restricted';
+import { AiButton } from '../ai/AiButton';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { AiWords, type Ask } from './AiWords';
 import { useQuery } from '@tanstack/react-query';
@@ -244,7 +245,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         : channel === 'note'
           ? <Mentions {...textProps} onChange={(t) => write(t)} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active' && (!colleagues || colleagues.includes(p.id))).map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
           : <>{aiOn && !lockedToTemplate && !detail.thread.sensitive && (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim() !== '' && (
-            <Button type="link" size="small" className="msg-translate" onClick={() => setAiAsk({ title: `Translation to ${otherLanguage === 'spanish' ? 'Spanish' : 'English'}`, name: 'translate_in_conversation', input: { thread_id: threadId, text: (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim(), language: otherLanguage } })}>Translate to {otherLanguage === 'spanish' ? 'Spanish' : 'English'}</Button>)}
+            <AiButton plain type="link" size="small" className="msg-translate" onClick={() => setAiAsk({ title: `Translation to ${otherLanguage === 'spanish' ? 'Spanish' : 'English'}`, name: 'translate_in_conversation', input: { thread_id: threadId, text: (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim(), language: otherLanguage } })}>Translate to {otherLanguage === 'spanish' ? 'Spanish' : 'English'}</AiButton>)}
           <AiWords ask={aiAsk} onClose={() => setAiAsk(null)} onUse={(t) => write(t)} />
           {!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
             <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>

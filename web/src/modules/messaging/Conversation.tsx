@@ -1,6 +1,7 @@
 // One conversation: who it is with, every message in order (texts, email, secure messages, notes and
 // what staff did), and the reply box.
 import { useStickToEnd } from '../../lib/stick-to-end';
+import { awayItem, useAiAway } from '../ai/AiButton';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { AiWords, type Ask } from './AiWords';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
@@ -140,7 +141,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const { data: detail, isLoading, error, refetch } = useThread(id);
   const composer = useRef<ComposerHandle>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const aiOn = useAiButtons(); const [aiAsk, setAiAsk] = useState<Ask | null>(null);
+  const aiOn = useAiButtons(); const aiAway = useAiAway(); const [aiAsk, setAiAsk] = useState<Ask | null>(null);
   const [dialog, setDialog] = useState<null | 'snooze' | 'merge' | 'link' | 'task' | 'calltask' | 'todo' | 'details' | 'tags' | 'simulate' | 'time' | 'spam' | 'log'>(null); const [blockToo, setBlockToo] = useState(true); const [adding, setAdding] = useState<'contact' | 'lead' | 'referral' | 'episode' | null>(null);
   const [passOn, setPassOn] = useState<Message | null>(null); const [moving, setMoving] = useState<Message | null>(null); const [whole, setWhole] = useState(false);
   const [taskMessage, setTaskMessage] = useState<string | null>(null);
@@ -228,7 +229,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
   const ofMember = Boolean(t.member_id ?? detail.person?.memberId); const unknown = detail.participants.find((p) => p.kind === 'unknown'); const sender = unknown ?? detail.participants.find((p) => p.kind !== 'staff');
   const linkNew = async (object: 'contact' | 'lead' | 'referral' | 'episode', recordId: string) => { try { await api(`/api/messaging/threads/${id}/links`, { json: { object, id: recordId } }); await changed(); } catch (e) { message.error(errorText(e)); } };
   const more = [
-    ...(onAside ? [{ key: 'aside', label: aside ? 'Hide details' : 'Show details beside messages', icon: <Icon name="sidebar" /> }] : []), ...(aside ? [] : [{ key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }]), ...(can('feature.print') ? [{ key: 'print', label: 'Print', icon: <Icon name="print" /> }] : []), { key: 'window', label: 'Open in a new window' }, ...(aiOn && !t.sensitive ? [{ key: 'summary', label: 'Summarize with AI' }, ...(lastIn ? [{ key: 'translate', label: 'Translate their last message' }] : [])] : []),
+    ...(onAside ? [{ key: 'aside', label: aside ? 'Hide details' : 'Show details beside messages', icon: <Icon name="sidebar" /> }] : []), ...(aside ? [] : [{ key: 'details', label: 'Details and permissions', icon: <InfoCircleOutlined /> }]), ...(can('feature.print') ? [{ key: 'print', label: 'Print', icon: <Icon name="print" /> }] : []), { key: 'window', label: 'Open in a new window' }, ...(aiOn && !t.sensitive ? [awayItem(aiAway, { key: 'summary', label: 'Summarize with AI' }), ...(lastIn ? [awayItem(aiAway, { key: 'translate', label: 'Translate their last message' })] : [])] : []),
     ...(canEdit ? [
       { key: 'pending', label: t.status === 'pending' ? 'Mark as open' : 'Mark as waiting for reply' },
       { key: 'priority', label: 'Priority', children: (meta.picklists.find((p) => p.key === 'priority')?.options ?? []).map((o) => ({ key: `priority:${o.value}`, label: o.label + (o.value === t.priority ? ' ✓' : '') })) },

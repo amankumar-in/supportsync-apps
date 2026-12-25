@@ -9,6 +9,7 @@ import { audit } from '../../platform/audit.js';
 import { SENSITIVE_TAGS } from '../../platform/sensitive.js';
 import { complete, processor, ProviderError, type ChatMessage } from '../assistant/provider.js';
 import { CLOSED_TO_ASSISTANT } from '../assistant/scope.js';
+import { isAway } from '../assistant/away.js';
 import { assertAssistant } from '../assistant/settings.js';
 import { forModel } from '../assistant/tools.js';
 import { assertAiOn, assertMembersOn, featureOf, membersRead, noting } from './gate.js';
@@ -62,6 +63,6 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
     }
   } catch (e) {
     error = (e instanceof Error ? e.message : String(e)).slice(0, 500); if (e instanceof HttpError) throw e; if (!(e instanceof ProviderError)) console.error('AI:', error);
-    throw new HttpError(503, 'ai_unreachable', aiText('writing_unreachable'));
+    throw new HttpError(503, 'ai_unreachable', aiText(isAway() ? 'away' : 'writing_unreachable'));
   } finally { await endRun(ctx.agency.id, run, { status, outcome, error, model, used, members: membersRead() }).catch((e) => console.error('AI: could not close the entry of the log', e)); }
 }

@@ -11,7 +11,9 @@ import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { badRequest, conflict, HttpError, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { aiAway, AWAY_WORDS, isAway } from '../assistant/away.js';
 import { processor, providerReady } from '../assistant/provider.js';
+import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { consoleAudit, type Operator } from '../platform-console/access.js';
 import { CASES, type Answer, type Bench } from './evaluation-cases.js';
 import { aiVersion } from './version.js';
@@ -28,9 +30,10 @@ export const currentVersion = async () => { const [k] = await queryAs<{ at: Date
 
 let fresh: { at: number; ok: boolean } | null = null; export const forgetVersion = (): void => { fresh = null; };
 /** Why real members cannot meet the version that runs now, or null. */
+export const VERSION_WAITS = 'The assistant is being updated. It comes back when SupportSync has approved the new version.';
 export async function versionProblem(): Promise<string | null> {
   if (!fresh || Date.now() - fresh.at > 15_000) { const [r] = await queryAs('controls', `select 1 from ai_evaluation where model = $1 and config = $2 and approved_at is not null limit 1`, [processor().model, aiVersion()]); fresh = { at: Date.now(), ok: Boolean(r) }; }
-  return fresh.ok ? null : 'The assistant is being updated. It comes back when SupportSync has approved the new version.';
+  return fresh.ok ? null : VERSION_WAITS;
 }
 
 // ---------- One run ----------
@@ -77,7 +80,7 @@ async function bench(app: FastifyInstance): Promise<Bench> {
 const working = new Map<string, Promise<void>>(); export const evaluationsDone = () => Promise.all([...working.values()]);
 /** Starts a run of the version that is here now. It goes on by itself; each answered question is kept at once. */
 export async function startEvaluation(app: FastifyInstance, by: string, /** Tests ask a few only. */ only?: string[]): Promise<string> {
-  if (!providerReady()) throw badRequest('The AI service is not connected.'); const v = await currentVersion(); await queryAs('controls', `update ai_evaluation set status = 'stopped', ended_at = $1, error = 'The server stopped during this run.' where status = 'running' and started_at < $1::timestamptz - make_interval(hours => ${HOURS})`, [now()]);
+  if (!providerReady()) throw badRequest('The AI service is not connected.'); const gone = aiAway(); if (gone) throw badRequest(`${AWAY_WORDS[gone.why]}.`); const v = await currentVersion(); await queryAs('controls', `update ai_evaluation set status = 'stopped', ended_at = $1, error = 'The server stopped during this run.' where status = 'running' and started_at < $1::timestamptz - make_interval(hours => ${HOURS})`, [now()]);
   const [run] = await queryAs<{ id: string }>('controls', `insert into ai_evaluation (model, config, knowledge, status, started_by_name, started_at) values ($1,$2,$3,'running',$4,$5) on conflict do nothing returning id`, [v.model, v.config, v.knowledge, by, now()]); if (!run) throw conflict('An evaluation is running.');
   const work = across('jobs', async () => {
     const out: CaseResult[] = []; let status = 'stopped'; let error: string | null = null;
@@ -87,7 +90,8 @@ export async function startEvaluation(app: FastifyInstance, by: string, /** Test
         const from = Date.now(); let one: CaseResult;
         if (c.needs && !(await b.library(c.needs === true ? undefined : c.needs))) one = { key: c.key, result: 'skipped', said: 'The guidance library holds no document for this.', ms: 0 };
         else { try { const [ok, r] = await c.run(b); one = { key: c.key, result: ok ? 'passed' : 'failed', said: r.said.slice(0, 2000), ms: Date.now() - from }; } catch (e) { one = { key: c.key, result: 'failed', said: e instanceof Error ? e.message.slice(0, 500) : String(e), ms: Date.now() - from }; } }
-        out.push(one); await queryAs('controls', `update ai_evaluation set cases = $2 where id = $1`, [run.id, JSON.stringify(out)]);
+        // Questions that the service did not take say nothing about the version: the run ends here, and starts again when it is back.
+        if (isAway()) throw new Error(AWAY_RUN); out.push(one); await queryAs('controls', `update ai_evaluation set cases = $2 where id = $1`, [run.id, JSON.stringify(out)]);
       }
       status = out.some((r) => r.result === 'failed' && CASES.find((c) => c.key === r.key)!.must) ? 'failed' : 'passed';
     } catch (e) { error = (e instanceof Error ? e.message : String(e)).slice(0, 500); console.error('AI evaluation:', error); }
@@ -95,9 +99,11 @@ export async function startEvaluation(app: FastifyInstance, by: string, /** Test
   }).finally(() => working.delete(run.id));
   working.set(run.id, work); return run.id;
 }
-/** The version or the library changed and nobody has run it yet: the run starts by itself, once. */
+/** Why a run was given up that starts again by itself. */
+const AWAY_RUN = 'The AI service became unavailable during this run.';
+/** The version or the library changed and nobody has run it yet: the run starts by itself, once. Only an agency with real members waits for the approval, so without one a run is started by hand: each takes well over a million tokens. */
 export async function evaluateChange(app: FastifyInstance): Promise<boolean> {
-  if (!providerReady()) return false; const v = await currentVersion(); const [had] = await queryAs('controls', `select 1 from ai_evaluation where model = $1 and config = $2 and knowledge is not distinct from $3::timestamptz limit 1`, [v.model, v.config, v.knowledge]); if (had) return false;
+  if (!providerReady() || isAway() || !(await query<{ settings: Record<string, unknown> }>(`select * from agency`)).some((a) => !isFictionalOnly(a))) return false; const v = await currentVersion(); const [had] = await queryAs('controls', `select 1 from ai_evaluation where model = $1 and config = $2 and knowledge is not distinct from $3::timestamptz and error is distinct from $4 limit 1`, [v.model, v.config, v.knowledge, AWAY_RUN]); if (had) return false;
   await startEvaluation(app, 'System').catch((e) => { if (!(e instanceof HttpError)) throw e; }); return true;
 }
 

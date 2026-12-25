@@ -28,6 +28,8 @@ import { taskSeenSql } from '../tasks/sensitive.js';
 import { ownLine, tellHelp } from './help.js';
 import { CRISIS, crisisThreadsSql, OPEN_TASK, ruleOfAnswers } from './rule.js';
 import './tables.js';
+import { aiAway } from '../assistant/away.js';
+import { askWhetherBack } from '../assistant/provider.js';
 import { startMeasureJob } from './measure.js';
 import { DANGERS, dangerIn, type Danger } from './words.js';
 
@@ -193,13 +195,13 @@ async function hear(agencyId: string, h: Heard, texts: Array<string | null | und
 const done = (id: string) => query(`delete from crisis_check where id = $1`, [id]);
 async function check(agencyId: string, id: string, h: Kept): Promise<void> {
   // Whoever takes the line has it for two minutes; after that somebody else may try, later each time and at least every ten minutes.
-  const [mine] = await query(`update crisis_check set tries = tries + 1, next_at = $2::timestamptz + make_interval(mins => least(2 * tries, 8)) where id = $1 and next_at <= $3 returning 1`, [id, new Date(now().getTime() + 120_000), now()]); if (!mine) return;
+  const [mine] = await query<{ asked_at: Date | null }>(`update crisis_check set tries = tries + 1, next_at = $2::timestamptz + make_interval(mins => least(2 * tries, 8)) where id = $1 and next_at <= $3 returning asked_at`, [id, new Date(now().getTime() + 120_000), now()]); if (!mine) return;
   const said = h.maybe ? null : dangerIn(h.text); if (said && !said.unsure) { await openTags('messages', () => raise(agencyId, h, said.kind, 'words')); await done(id); return; }
   const { meaningOf } = await import('./meaning.js'); const read = await meaningOf(agencyId, h);
   // Without the assistant, or when it is late, a person reads the unclear words. The rest is read later.
   if ((read === 'off' || read === 'later' || read === 'unsure') && h.maybe) await openTags('messages', () => raise(agencyId, h, h.maybe!, 'unclear'));
   // Nobody has read it yet, or the assistant could not tell: the care team is asked to read it. It stays in line, so that a late answer still counts.
-  else if (read === 'later') { await openTags('messages', () => askToRead(agencyId, id, h, 'late')); return; }
+  else if (read === 'later') { if (!mine.asked_at) { await openTags('messages', () => askToRead(agencyId, id, h, 'late')); await query(`update crisis_check set asked_at = $2 where id = $1`, [id, now()]); } return; }
   else if (read === 'unsure') await openTags('messages', () => askToRead(agencyId, id, h, 'unsure'));
   else if (read && read !== 'off') await openTags('messages', () => raise(agencyId, h, read, 'assistant'));
   await done(id); if (read !== 'unsure' && read !== 'off') await readAfterAll(agencyId, id, h, Boolean(read));
@@ -224,11 +226,11 @@ async function readAfterAll(agencyId: string, id: string, h: Kept, danger: boole
   }
   const ctx = await systemCtx(agencyId); for (const t of open) await updateRecord(ctx, 'task', t.id, { status: 'done', outcome: danger ? 'The assistant read it later. An urgent task was made.' : 'The assistant read it later and found no danger.' }, { system: true });
 }
-/** What failed is checked again: each minute at first, for a day. */
+/** What nobody read is checked again: each minute at first, for 30 days. While the AI service is away, only what no person was asked to read yet; the rest is read as soon as it is back. */
 export async function checkAgain(agencyId?: string): Promise<number> {
-  const rows = await query<{ id: string; agency_id: string }>(`select id, agency_id from crisis_check where next_at <= $1 and ($2::uuid is null or agency_id = $2) order by created_at limit 200`, [now(), agencyId ?? null]);
+  const rows = await query<{ id: string; agency_id: string }>(`select id, agency_id from crisis_check where next_at <= $1 and ($2::uuid is null or agency_id = $2) and (asked_at is null or not $3) order by created_at limit 200`, [now(), agencyId ?? null, aiAway() !== null]);
   for (const r of rows) await inAgency(r.agency_id, async () => { const [line] = await query<{ words: Kept }>(`select words from crisis_check where id = $1`, [r.id]); if (line) await check(r.agency_id, r.id, line.words); }).catch(logFailure('Safety check'));
-  await query(`delete from crisis_check where created_at < $1 and tries > 5`, [new Date(now().getTime() - 86_400_000)]); return rows.length;
+  await query(`delete from crisis_check where created_at < $1 and tries > 5`, [new Date(now().getTime() - 30 * 86_400_000)]); return rows.length;
 }
 
 /** The answers of a form that a member filled in: a safety question answered with yes raises the mark by itself, and what they wrote is read like a message. */
@@ -327,5 +329,6 @@ defineAction({
 });
 
 export function startCrisisJobs(): void {
-  once(() => checkAgain(), 20_000); every(() => checkAgain(), 60_000); every(() => remindCrisis(), 5 * 60_000); startMeasureJob();
+  // First whether the AI service answers, then what waits for it.
+  const look = async () => { await askWhetherBack().catch(logFailure('State of the AI service')); await checkAgain(); }; once(look, 20_000); every(look, 60_000); every(() => remindCrisis(), 5 * 60_000); startMeasureJob();
 }
