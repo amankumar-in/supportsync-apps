@@ -2,6 +2,7 @@
 // across staff and sites the person may see, with booking from the record.
 import { SessionList } from '../visits/HistoryPage';
 import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
+import { Icon } from '../../ui/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty, Segmented, Skeleton, Space, Typography } from 'antd';
 import { StatLine } from '../clinical/shared';
@@ -25,7 +26,8 @@ export function NextAppointmentBanner({ member }: { member: RecordRow }) {
   const { tz, format } = useCalContext();
   const { data } = useAppointments(can('calendar_event.view') ? String(member.id) : undefined);
   if (!data?.next) return null;
-  return <Alert type="info" showIcon icon={<CalendarOutlined />} className="cal-next-banner" title={<span>Next appointment: <strong>{whenText(data.next, tz, format)}</strong>{data.next._labels?.staff_id ? ` with ${data.next._labels.staff_id}` : ''}</span>} />;
+  // A plain line, like the other notices of a record: the box it once had weighed more than the lead of the page.
+  return <p className="cal-next-line"><Icon name="calendar" size={16} /><span>Next appointment</span><Link to={`/appointments/${data.next.id}`}>{whenText(data.next, tz, format)}</Link>{data.next._labels?.staff_id ? <span>with {data.next._labels.staff_id}</span> : null}</p>;
 }
 
 export function MemberAppointmentsTab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {

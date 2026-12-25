@@ -2,6 +2,8 @@
 // (Check-in, Intake, Exam, Sign-off, Checkout), and Stripe's detail page (what it is, where it stands, one action). The page says the step that comes now and
 // carries its one button; what the app already knows (the member, the type, the time, the coverage, what would hold the charge) is shown, never asked.
 // The steps are the appointment's own status, its note and its charge: nothing is kept here.
+import { dueWords } from '../../lib/format';
+import { VisitPrepared } from '../ai/Drafts';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -92,7 +94,7 @@ export function VisitPage() {
   type Agreed = { id: string; text: string; kind?: string; done?: boolean; due_date?: string | null };
   const agreed = ((before?.next_steps as Agreed[] | null | undefined) ?? []).filter((x) => x.text && !x.done); const theirs = agreed.filter((x) => x.kind === 'member');
   const todo: Array<{ key: string; what: string; from: string; to?: string; due?: string | null }> = [
-    ...(d?.lead ? [{ key: 'lead', what: d.lead.title, from: d.lead.detail ? d.lead.detail.replace(/\d{4}-\d{2}-\d{2}/g, (x) => formatDate(x).replace(/, \d{4}$/, '')).replace(/\.$/, '') : 'Next step of the case', to: d.lead.link && !d.lead.link.startsWith('#') ? d.lead.link : undefined, due: null }] : []),
+    ...(d?.lead ? [{ key: 'lead', what: d.lead.title, from: d.lead.detail ? d.lead.detail.replace(/^Due (\d{4}-\d{2}-\d{2})/, (all, at: string) => (at < d.today ? dueWords(at, d.today).words : all)).replace(/\d{4}-\d{2}-\d{2}/g, (x) => formatDate(x).replace(/, \d{4}$/, '')).replace(/\.$/, '') : 'Next step of the case', to: d.lead.link && !d.lead.link.startsWith('#') ? d.lead.link : undefined, due: null }] : []),
     ...agreed.filter((x) => x.kind !== 'member').map((x) => ({ key: `a-${x.id}`, what: x.text, from: `From the note of ${formatDate(before!.service_date).replace(/, \d{4}$/, '')}`, to: `/notes/${String(before!.id)}`, due: x.due_date ?? null })),
     ...needs.map((n) => ({ key: `n-${n.key}`, what: n.label, from: 'To sign or fill in', to: n.to ?? undefined })),
     ...tasks.map((t) => ({ key: t.id, what: t.subject, from: 'Task', to: `/tasks?task=${t.id}`, due: t.due_date })),
@@ -162,6 +164,7 @@ export function VisitPage() {
         )}
         {memberId && !over && (now === 'prepare' || now === 'visit') && (
           <>
+            <VisitPrepared visitId={id} />
             <Panel title="At this visit" count={todo.length || undefined} flush>
               {todo.length === 0 ? <p className="vs-none">Nothing is open for this visit</p> : (
                 <ul className="vs-rows">{todo.map((t) => <li key={t.key}><span className="vs-what">{t.to ? <Link to={t.to}>{t.what}</Link> : <span>{t.what}</span>}<small>{t.from}</small></span>{t.due && <span className={t.due < today ? 'vs-date is-late' : 'vs-date'}>{t.due === today ? 'Today' : formatDate(t.due).replace(/, \d{4}$/, '')}</span>}</li>)}</ul>

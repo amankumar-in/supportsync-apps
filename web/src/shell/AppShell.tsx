@@ -223,7 +223,9 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
-          {assistantOn && <Button type="text" icon={<Spark />} aria-label="Ask the assistant" aria-expanded={assistant} className={`fr-named${assistant ? ' is-active' : ''}`} onClick={() => showAssistant(!assistant)}><span className="fr-tool-word">Ask</span></Button>}
+          {/* The assistant is on every page: a named button in the bar, and on a phone a small round one above the menu, clear of the page's last line. */}
+          {assistantOn && !phone && <Button type="text" icon={<Spark />} aria-label="Ask the assistant" aria-expanded={assistant} className={`fr-named fr-ask-bar${assistant ? ' is-active' : ''}`} onClick={() => showAssistant(!assistant)}><span className="fr-ask-word">Ask</span></Button>}
+          {assistantOn && phone && !assistant && <Button shape="circle" icon={<Spark />} aria-label="Ask the assistant" className="fr-ask" onClick={() => showAssistant(true)} />}
           <OfflineMark />
           <Bell />
         </>
