@@ -12,6 +12,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
+import { meetTyped } from '../../platform/typed-over.js';
 import { createRecord, deleteRecord, listWords, mayPutMembers, updateRecord, visibleIds, visitStatus } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
@@ -44,6 +45,8 @@ export interface WriteOptions {
   occurrence?: string | null;
   /** The event's `version` when it was loaded; a mismatch means someone else changed it meanwhile. */
   version?: string | null;
+  /** What the changed fields held when it was loaded. With it, a change that came meanwhile (a reminder went out, the note was started) stays beside this one, and only the same field asks. */
+  was?: Record<string, unknown> | null;
   /** Reason for saving despite warnings. Without it, warnings stop the save. */
   override_reason?: string | null;
   /** For a new repeating entry: occurrences to leave out instead of overriding their warnings. */
@@ -611,10 +614,16 @@ async function updateSeries(ctx: Ctx, master: EventRow, key: string | null, patc
 
 export async function updateEvent(ctx: Ctx, id: string, input: Record<string, unknown>, options: WriteOptions = {}): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
-  const patch = clean(input);
+  let patch = clean(input);
   delete patch.cap_to_authorization;
   const t = await target(ctx, id, options.occurrence);
   await assertCanEdit(ctx, t.row);
+  if (options.version && options.was && new Date(options.version).getTime() !== t.row.updated_at.getTime()) {
+    // One date of a series has its own time, which the row of the series does not hold.
+    const own = t.key && t.row.rrule ? { start_at: options.was.start_at, end_at: options.was.end_at } : {};
+    const stand = { ...t.row, ...own }; const met = meetTyped({ ...stand, ...options.was }, stand, patch); if (met.clash.length) { const f = fieldDefs().find((x) => x.key === met.clash[0]!.split('.')[0]); throw conflict(`Someone else changed ${f ? f.label.toLowerCase() : 'this entry'} while you were editing. Refresh, then make your changes again.`); }
+    patch = met.values; options = { ...options, version: null };
+  }
   if (['self_pay', 'copay', 'payer_id', 'payer_2_id', 'payer_3_id', 'member_id', 'start_at', 'program_id'].some((k) => k in patch)) await assertVisitBilling(ctx, merged(ctx, t.row, patch).row);
   // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
   if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment has the status “${visitStatus(await listWords(ctx.agency.id), t.row)}”. Change its status before moving or reassigning it.`);
@@ -785,7 +794,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   if (row.kind !== 'appointment') throw badRequest('Only appointments have a status.');
   if (!step) {
     await undo.touch(row.id);
-    await save(ctx, row.id, { agency_status: input.agency_status ?? null }, undefined, input.version && row.id === id ? input.version : null);
+    await save(ctx, row.id, { agency_status: input.agency_status ?? null });
     return finish(ctx, undo, `Changed the status of "${row.title}"`, [row.id]);
   }
   if (!(input.from_note ? step.from : stepsFrom(ctx, action)).includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${visitStatus(await listWords(ctx.agency.id), row)}" cannot be ${step.label.toLowerCase()}.`);
@@ -801,7 +810,8 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
   if (action === 'no_show') patch.no_show_reason = input.reason ?? null;
   if (action === 'reopen') Object.assign(patch, { placed_location_id: null, placed_at: null, placed_by: null, board_cleared_at: null, checked_in_at: null, checked_in_by: null, started_at: null, completed_at: null, cancel_reason: null, cancel_note: null, cancelled_at: null, cancelled_by: null, cancelled_by_party: null, late_cancel: false, no_show_reason: null });
   await undo.touch(row.id);
-  await save(ctx, row.id, patch, input.note ?? undefined, input.version && row.id === id ? input.version : null);
+  // Whether the step is still possible was asked of the status as it stands now: a reminder that went out meanwhile, or a note that was started, is no reason to refuse it.
+  await save(ctx, row.id, patch, input.note ?? undefined);
   // The front desk confirmed the details for the member: the same two steps of their check-in, marked as done by staff (PORT-243).
   if (action === 'check_in' && input.contact_confirmed && row.member_id) for (const part of ['details', 'coverage']) {
     await (await import('../portal/service.js')).logEvent({ agencyId: ctx.agency.id, memberId: row.member_id, actorKind: 'staff', actorName: ctx.user.name, action: 'visit_checkin', detail: { visit: id, step: part, ok: true } });
@@ -880,7 +890,7 @@ export async function cancelEvent(ctx: Ctx, id: string, input: { reason?: string
 
 // ---------- Reschedule (keeps the old appointment as history) ----------
 
-export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: string; end_at?: string; staff_id?: string; room_id?: string | null; calendar_id?: string; reason?: string | null; rescheduled_by?: string | null; occurrence?: string | null; notify?: boolean; override_reason?: string | null; version?: string | null }): Promise<ActionResult> {
+export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: string; end_at?: string; staff_id?: string; room_id?: string | null; calendar_id?: string; reason?: string | null; rescheduled_by?: string | null; occurrence?: string | null; notify?: boolean; override_reason?: string | null; version?: string | null; /** The time and person it had when it was loaded. */ was?: Record<string, unknown> | null }): Promise<ActionResult> {
   if (!ctx.can('calendar_event.edit')) throw forbidden('Your role does not allow you to change calendar entries.');
   const undo = new UndoLog(ctx);
   const old = await single(ctx, id, input.occurrence, undo);
@@ -888,6 +898,8 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   if (!ctx.can('scheduling.reschedule')) throw forbidden('Your role does not allow you to move appointments.');
   if (['checked_in', 'in_session', 'completed'].includes(old.status)) throw conflict('An appointment that has been checked in cannot be rescheduled. Book a new one instead.');
   if (['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(old.status)) throw conflict('This appointment is already closed.');
+  // Somebody else moved or reassigned it meanwhile: the new time was chosen from an old one. Any other change stays as it is.
+  if (input.version && input.was && old.id === id && new Date(input.version).getTime() !== old.updated_at.getTime()) { const still = meetTyped(input.was, old, input.was).values; if (Object.keys(input.was).some((k) => !(k in still))) throw conflict('Someone else moved this appointment while you were choosing a time. Refresh, then choose again.'); input = { ...input, version: null }; }
   const start = new Date(input.start_at);
   if (Number.isNaN(start.getTime())) throw badRequest('Choose the new time.');
   const end = input.end_at ? new Date(input.end_at) : new Date(start.getTime() + (old.end_at.getTime() - old.start_at.getTime()));

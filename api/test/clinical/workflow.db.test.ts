@@ -131,6 +131,15 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(print.signatures[0]!.name).toBe('Casey Caremanager'); expect(print.amendments).toHaveLength(1);
     });
 
+    it('an open form goes on saving after the app or a colleague added answers, and asks only when both changed the same one', async () => {
+      const created = await forms.createForm(admin, { key: 'zz_open', name: 'ZZ open', category: 'intake', definition: { schema: 1, key: 'zz_open', title: 'ZZ open', languages: ['en'], pages: [{ key: 'p', sections: [{ key: 's', fields: ['a', 'b', 'c'].map((key) => ({ key, type: 'short_text' as const, label: `Question ${key}` })) }] }] } }); await forms.publishForm(admin, created.form.id, 'First version');
+      const opened = (await forms.startResponse(manager, { formId: created.form.id, memberId: member.id })).response; const version = new Date(opened.updated_at as string).toISOString(); const was = { a: 'one' };
+      await forms.saveResponse(manager, opened.id, { a: 'one', b: 'from the session' }, {});
+      const saved = await forms.saveResponse(manager, opened.id, { a: 'one and more', c: 'typed' }, { version, was }); expect(saved.response.answers).toEqual({ a: 'one and more', b: 'from the session', c: 'typed' });
+      const twice = await error(() => forms.saveResponse(manager, opened.id, { b: 'mine' }, { version, was: { b: 'earlier' } })); expect(twice).toMatchObject({ statusCode: 409 }); expect((await forms.getResponse(manager, opened.id)).response.answers).toMatchObject({ b: 'from the session' });
+      await db.query(`delete from o_form_response where id = $1`, [opened.id]);
+    });
+
     it('responses keep the version they were answered on when the form changes', async () => {
       const created = await forms.createForm(admin, { key: 'zz_intake', name: 'ZZ intake', category: 'intake', definition: { schema: 1, key: 'zz_intake', title: 'ZZ intake', languages: ['en'], pages: [{ key: 'p', sections: [{ key: 's', fields: [{ key: 'phone', type: 'phone', label: 'Best phone number' }] }] }], settings: { whoMayFill: ['staff', 'member'] }, prefill: [{ field: 'phone', source: 'member.phone' }], writeback: [{ field: 'phone', target: 'member.phone', mode: 'overwrite' }] } });
       const formId = created.form.id;
@@ -414,6 +423,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/Take attendance first: 3 people have no attendance/); expect((await act('get_group_notes', { id })).time).toEqual({ start: '14:00', end: '15:00' }); expect((await error(() => act('save_group_notes', { id, end: '13:00' }))).message).toMatch(/before the start/);
       await act('save_group_notes', { id, template_form_id: null, core_services: ['health_promotion'], narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
       const stamp = (v: unknown) => new Date(v as string).toISOString(); let version = stamp((await act('get_group_notes', { id })).version); for (const minutes of [31, 30]) version = stamp((await act('save_group_notes', { id, version, people: [{ member_id: second.id, minutes }] })).version);
+      // Two windows write about two people: both stay, and the first window hears that something is new.
+      const known = { people: { [member.id]: { narrative: 'Shared an example from home.' } } }; const old = version; await act('save_group_notes', { id, version, people: [{ member_id: second.id, narrative: 'Left early.' }] });
+      expect(await act('save_group_notes', { id, version: old, was: known, people: [{ member_id: member.id, narrative: 'Shared an example from home.' }] })).toMatchObject({ newer: true }); await act('save_group_notes', { id, people: [{ member_id: second.id, narrative: 'Left at the break.' }] });
       expect((await error(() => act('save_group_notes', { id, people: [{ member_id: late.id, narrative: 'x' }] }))).message).toMatch(/not on the roster/);
       await act('confirm_group_roll_call', { event_id: instance_id, topic: 'Routines', marks: [{ member_id: member.id, attendance: 'attended' }, { member_id: second.id, attendance: 'left_early' }, { member_id: absent.id, attendance: 'absent' }] });
       expect((await groups.createGroupNotes(manager, id)).created).toBe(2); expect((await groups.createGroupNotes(manager, id)).created).toBe(0); // running again makes no duplicates

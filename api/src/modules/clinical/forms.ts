@@ -16,6 +16,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, needs, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
+import { meetValue } from '../../platform/typed-over.js';
 import { createRecord, getRecord, inOwnWords, listRecords, openSql, registerPresenter, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
@@ -462,13 +463,27 @@ export async function readableAnswers(ctx: Ctx, def: FormDefinition, answers: An
   return hideLookups(ctx, def, open);
 }
 
+/** What was typed on an open page, on top of the answers as they stand now. Only an answer that both sides changed asks, by its question. */
+function answersOnTop(def: FormDefinition, was: Answers, current: Answers, typed: Answers, some: boolean): Answers {
+  const out: Answers = some ? {} : { ...current }; const clash: string[] = [];
+  for (const key of new Set([...Object.keys(typed), ...(some ? [] : Object.keys(was))])) {
+    // The page never had the real value of a hidden answer: keepHidden puts it back.
+    if (isHidden(typed[key]) || isHidden(was[key])) { if (key in typed) out[key] = typed[key]; continue; }
+    const one = meetValue(was[key], current[key], typed[key], key); if (one.clash.length) clash.push(key); else if (one.value === undefined) delete out[key]; else out[key] = one.value;
+  }
+  if (clash.length) { const labels = new Map(allFields(def).map((f) => [f.key, tr(f.label, 'en')])); throw Object.assign(new HttpError(409, 'record_changed', clash.length === 1 ? 'Someone else changed the same answer while you were writing.' : 'Someone else changed the same answers while you were writing.'), { fields: clash.map((k) => ({ path: k, message: labels.get(k.split('__')[0]!) ?? 'Answer' })) }); }
+  return out;
+}
+
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
 /** Saves answers on a draft (autosave). A copy is kept in the version history every few minutes. */
-export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; answerSource?: string | null; confirmed?: string[] } = {}) {
+export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; /** The answers as the open page last had them from here: what came meanwhile stays, and what was typed goes on top. */ was?: Answers; answerSource?: string | null; confirmed?: string[] } = {}) {
   assertCan(ctx, 'form_response.edit');
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
-  const current = (response.answers ?? {}) as Answers;
+  const current = (response.answers ?? {}) as Answers; const read = new Date(response.updated_at).toISOString();
+  // The app itself writes in a form that is open (the member sent a part, the follow-up of a stay is noted): that is no reason to refuse what was typed.
+  if (options.was) answers = answersOnTop(def, options.was, current, answers, options.merge === true);
   const next = await checkLookups(ctx, def, current, keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers)));
   if (def.key === toc.TOOL_KEY) toc.checkAnswers(current, next, ((facts.member as Record<string, unknown>).cin as string | null) ?? null);
   if (assistantScope()) await refuseSummaries(ctx.agency.id, response.member_id, allFields(def).filter((f) => ownWords(f.key, tr(f.label, 'en')) && JSON.stringify(next[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => ({ label: tr(f.label, 'en'), text: next[f.key] })));
@@ -485,7 +500,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   // Who typed each sensitive answer: that person goes on seeing it until the form is completed.
   const typed = allFields(def).filter((f) => f.sensitive && !isEmpty(next[f.key]) && JSON.stringify(next[f.key]) !== JSON.stringify(current[f.key] ?? null));
   const restrictedBy = typed.length ? { restricted_by: { ...(response.restricted_by as Record<string, string> | null), ...Object.fromEntries(typed.map((f) => [f.key, ctx.user.id])) } } : {};
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...restrictedBy, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...restrictedBy, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.was ? read : options.version });
   await raiseFollowUps(ctx, saved, evaluation, ctx.user.id, true);
   return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluation);
 }
