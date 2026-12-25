@@ -19,6 +19,7 @@ import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { Stopped } from '../../platform/Stopped';
 import { extrasFor } from '../registry';
 import { phoneNotes } from '../../lib/phone-note';
+import { later } from '../../lib/ahead';
 import { useSize } from '../../ui/size';
 import { Face } from '../../ui/Face';
 import { Icon, type IconName } from '../../ui/Icon';
@@ -30,6 +31,9 @@ import { useCase } from '../members/case';
 import { cal, errorText, useEvent } from './api';
 import { StatusTag } from './shared';
 import '../../styles/visit.css';
+
+// The note is large, so it arrives after the page. It is the same part the note's own page shows: one note, not two.
+const NotePart = later(() => import('../clinical/notes/NotePart'), 'NotePart');
 
 const OVER = ['no_show', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
 const STATE: Record<string, [Tone, string]> = { requested: ['warn', 'Requested'], scheduled: ['none', 'Scheduled'], confirmed: ['none', 'Confirmed'], checked_in: ['info', 'Checked in'], in_session: ['info', 'In progress'], completed: ['good', 'Completed'], no_show: ['warn', 'No-show'], cancelled_by_member: ['none', 'Canceled by member'], cancelled_by_agency: ['none', 'Canceled'], rescheduled: ['none', 'Rescheduled'] };
@@ -91,7 +95,7 @@ export function VisitPage() {
   };
   const write = async () => {
     setBusy(true);
-    try { const r = await cal<{ note: { id: string } }>(`/api/calendar/events/${encodeURIComponent(id)}/note`, { json: { occurrence: event.occurrence ?? undefined } }); void refresh(); navigate(`/notes/${r.note.id}`); }
+    try { const r = await cal<{ note: { id: string } }>(`/api/calendar/events/${encodeURIComponent(id)}/note`, { json: { occurrence: event.occurrence ?? undefined } }); await refresh(); if (phone) navigate(`/notes/${r.note.id}`); else await q.refetch(); }
     catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };
   // The server makes a visit's note once the visit is completed (its times come from the visit), so ending the visit opens the note in one step.
@@ -104,7 +108,7 @@ export function VisitPage() {
     : now === 'prepare' ? (remote ? <Button type="primary" loading={busy} onClick={() => void set('start')}>{event.location_type === 'phone' ? 'Start call' : 'Start visit'}</Button> : <Button type="primary" loading={busy} onClick={() => void set('check_in')}>Check in</Button>)
       : event.status === 'checked_in' ? <Button type="primary" loading={busy} onClick={() => void set('start')}>Start visit</Button>
         : event.status === 'in_session' ? <Button type="primary" loading={busy} onClick={() => void end()}>Finish visit</Button>
-          : now === 'note' && can('note.create') && memberId ? <Button type="primary" loading={busy} onClick={() => void write()}>{note ? 'Continue note' : 'Write note'}</Button>
+          : now === 'note' && can('note.create') && memberId && (phone || !note) ? <Button type="primary" loading={busy} onClick={() => void write()}>{note ? 'Continue note' : 'Write note'}</Button>
             : now === 'next' && memberId ? <Link to={`/calendar?new=1&member=${memberId}`}><Button type="primary">Book next visit</Button></Link> : null;
   const lead: Record<Step, [string, string]> = {
     prepare: ['Before the visit', ''],
@@ -175,7 +179,7 @@ export function VisitPage() {
   // The note stands on the visit's page, under its topics. It can be written once the visit has started.
   const noteBlock = !phone && memberId && !over && can('note.view') && (
           <Panel title="Note" className="vs-note">
-            {note ? <><p className="vs-words"><Link to={`/notes/${String(note.id)}`}>{String(note.number ?? 'Note')}</Link>{`, ${label('note_status', String(note.status)).toLowerCase() || 'draft'}`}</p>{!signed && writes && <Button icon={<Icon name="note" />} loading={busy} onClick={() => void write()}>Continue note</Button>}</> : writes && (
+            {note ? <NotePart key={String(note.id)} id={String(note.id)} inside={{ sign: now !== 'visit' && now !== 'prepare' }} /> : writes && (
               <><Button icon={<Icon name="note" />} loading={busy} disabled={!['in_session', 'completed'].includes(event.status) || !mine} onClick={() => void write()}>Write note</Button>
                 {!['in_session', 'completed'].includes(event.status) && <p className="vs-from">The note opens once the visit has started.</p>}</>
             )}
