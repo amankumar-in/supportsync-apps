@@ -100,7 +100,11 @@ export function SpokenConsent({ v, member, set, onClose, after, why }: Pick<Tool
 }
 function Script({ formKey, lang, onLang }: { formKey: string; lang: 'english' | 'spanish'; onLang: (l: 'english' | 'spanish') => void }) {
   const q = useForm1(formKey); const f = q.data?.form; const words = useMemo(() => { if (!f) return []; const text = (key: string, en: string) => (lang === 'spanish' ? f.wording.spanish.texts[key] : f.wording.english.texts[key]) || (lang === 'spanish' ? null : en); const pick = f.entries.filter((e) => e.key === 'verbal_script'); return (pick.length ? pick : f.entries.filter((e) => e.key === 'summary' || e.key.startsWith('question_'))).map((e) => text(e.key, e.text)); }, [f, lang]);
+  const { can } = useMeta();
   if (!f) return null;
+  // A script with an open blank is never shown: it would be read out as it stands.
+  const open = q.data!.blanks[lang];
+  if (open.length) return <div className="vv-script"><header><b>Consent script</b></header><p>{f.name} isn’t finished, so it can’t be used yet. Still to fill in: {open.map((b) => b.label).join(', ')}.</p><p>{can('setup.customize') ? <Link to={`/admin/consent-forms/${formKey}?fill=${lang}`}>Fill in blanks</Link> : 'An administrator fills them in under Admin, Consent forms.'}</p></div>;
   return <div className="vv-script"><header><b>Consent script</b><Radio.Group size="small" optionType="button" value={lang} onChange={(e) => onLang(e.target.value as 'english')} options={[{ value: 'english', label: 'English' }, { value: 'spanish', label: 'Spanish' }]} /></header>{words.some(Boolean) ? words.filter(Boolean).map((w) => <p key={w} lang={lang === 'spanish' ? 'es' : 'en'}>{w}</p>) : <p>{lang === 'spanish' ? 'This form has no Spanish version. Use an interpreter.' : 'This form has no consent script.'}</p>}</div>;
 }
 
