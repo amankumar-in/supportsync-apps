@@ -8,6 +8,7 @@ import { Icon } from '../../../ui/Icon';
 import { useRefreshDocuments } from './data';
 import type { UploadTarget } from './uploads';
 import { findPaper, flatten, type Corner } from './edges';
+import { WhoseFiles } from './WhoseFiles';
 
 interface Shot { id: number; photo: HTMLCanvasElement; url: string; corners: Corner[] }
 let next = 0;
@@ -71,13 +72,17 @@ export function ScanDialog({ target, unfiled, onClose }: { target: UploadTarget;
       setShots((s) => { setAt(s.length); return [...s, ...made]; });
     } catch { setProblem('A photo could not be read. Take it again.'); }
   };
-  const save = async () => {
+  const [asking, setAsking] = useState(false);
+  // Without a record and outside the queue of unfiled ones, the scan would be the agency's own: asked first.
+  const save = async (member?: string | null) => {
+    if (member === undefined && !target.record && !unfiled) { setAsking(true); return; }
     setBusy(true); setProblem(null);
     try {
       const form = new FormData();
       form.append('name', name.trim() || 'Scan');
       if (target.folderId) form.append('folder_id', target.folderId);
       if (target.record) { form.append('object', target.record.object); form.append('record_id', target.record.id); }
+      if (member) { form.append('object', 'member'); form.append('record_id', member); }
       if (target.category) form.append('category', target.category);
       if (unfiled) form.append('unfiled', 'true');
       for (const [i, shot] of shots.entries()) { form.append(`original${i + 1}`, await jpeg(shot.photo), `original${i + 1}.jpg`); form.append(`page${i + 1}`, await jpeg(flatten(shot.photo, shot.corners)), `page${i + 1}.jpg`); }
@@ -96,6 +101,7 @@ export function ScanDialog({ target, unfiled, onClose }: { target: UploadTarget;
     <Modal open title="Scan" width={640} onCancel={cancel} destroyOnHidden
       footer={[<Button key="c" onClick={cancel}>Cancel</Button>, <Button key="s" type="primary" disabled={!shots.length} loading={busy} onClick={() => void save()}>Save scan</Button>]}>
       {problem && <p className="dx-problem" role="alert">{problem}</p>}
+      {asking && <WhoseFiles files={[new File([], `${name.trim() || 'Scan'}.pdf`, { type: 'application/pdf' })]} folderId={target.folderId ?? null} onCancel={() => setAsking(false)} onDone={([member]) => { setAsking(false); void save(member ?? null); }} />}
       <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ''; }} />
       {shots.length > 0 && <label className="dx-field">Name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={150} /></label>}
       {shot && <Crop key={shot.id} shot={shot} onChange={(corners) => setShots((s) => s.map((x) => (x.id === shot.id ? { ...x, corners } : x)))} />}

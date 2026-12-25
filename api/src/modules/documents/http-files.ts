@@ -33,6 +33,7 @@ import { openTarget } from './sharing.js';
 import { refuseLeaving } from '../../platform/holds.js';
 import { watermarked } from './public-files.js';
 import { assertAllowedType, storeUpload, uploadHome } from './uploads.js';
+import { agencyAudience, proposeOwners } from './owner.js';
 import { buildZip, uniqueNames } from './zip.js';
 
 const flag = z.enum(['1', 'true', '0', 'false']).optional().transform((v) => v === '1' || v === 'true');
@@ -42,7 +43,7 @@ const listSchema = z.object({ within: z.string().uuid().optional(),
   sensitive: flag, sort: z.string().optional(), dir: z.enum(['asc', 'desc']).optional(), page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).max(500).optional(),
 });
 
-const patchSchema = z.object({
+const patchSchema = z.strictObject({
   name: z.string().min(1, 'Give the file a name.').max(200).optional(), folder_id: z.string().uuid().nullable().optional(), category: z.string().max(60).nullable().optional(), description: z.string().max(4000).nullable().optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).optional(), sensitive: z.boolean().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), document_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   starred: z.boolean().optional(), member_id: z.string().uuid().nullable().optional(), owner_id: z.string().nullable().optional(), custom: z.record(z.string(), z.unknown()).optional(),
@@ -142,6 +143,19 @@ export async function fileRoutes(app: FastifyInstance) {
     } catch (error) {
       for (const file of files) await discard(file.received);
       throw error;
+    }
+  });
+
+  /** Asked before files are added: the member each one points to, and who can open it as the agency's own. Nothing is kept. */
+  app.post('/api/documents/owner', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'document.create');
+    const { fields, files } = await readUpload(request);
+    try {
+      const folderId = z.string().uuid().safeParse(fields.folder_id).data ?? null;
+      return { agency: await agencyAudience(ctx, folderId), files: await proposeOwners(ctx, files) };
+    } finally {
+      for (const file of files) await discard(file.received);
     }
   });
 
