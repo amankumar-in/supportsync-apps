@@ -42,7 +42,7 @@ export interface DetailRow { id: string; key?: string; values: Array<string | nu
 export interface ReportResult {
   object: string; objectLabel: string; objectPlural: string; asOf: string; rowGroups: GroupMeta[]; colGroups: GroupMeta[]; measures: MeasureMeta[]; columns: GridColumn[]; rows: GridRow[];
   groupCount: number; recordCount: number | null; details: { columns: DetailColumn[]; rows: DetailRow[]; total: number; page: number; pageSize: number } | null;
-  suppressed: boolean; hidden?: { cells: number; of: number }; totalsOnly?: true; threshold: number | null; fiscalStart: number; notApplied: string[]; warnings: string[]; missing?: { object: string; module: string; message: string };
+  suppressed: boolean; hidden?: { cells: number; of: number }; totalsOnly?: true; /** The reader opens only part of the records behind it. */ partial?: true; threshold: number | null; fiscalStart: number; notApplied: string[]; warnings: string[]; missing?: { object: string; module: string; message: string };
   /** Its records name members. */ phi?: true;
   previous?: { value: number | null; values: Array<number | null>; from: string; to: string; rows?: Record<string, Array<number | null>> };
 }

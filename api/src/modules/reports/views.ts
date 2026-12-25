@@ -6,6 +6,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
+import { forLeadership } from './audience.js';
 import { mayRead } from './sources.js';
 import { canChange, createReport, getReport, visibleSql, type ReportRow } from './store.js';
 import type { DashboardFilters } from './types.js';
@@ -15,10 +16,10 @@ export interface ReportView { id: string; name: string; label: string; own: bool
 /** The report a view belongs to and the views this person can open, the report itself first. Empty when there is nothing to choose. */
 export async function viewsOf(ctx: Ctx, row: ReportRow): Promise<ReportView[]> {
   const params: unknown[] = [ctx.agency.id]; const visible = visibleSql(ctx, params); params.push(row.view_of ?? row.id); const lead = `$${params.length}`;
-  const rows = await query<{ id: string; name: string; view_name: string | null; view_of: string | null; owner_id: string | null; visibility: string; audience: string; object: string; filters_only: boolean }>(
-    `select r.id, r.name, r.view_name, r.view_of, r.owner_id, r.visibility, r.audience, r.definition->>'object' as object, r.preset is not null as filters_only from report r
+  const rows = await query<{ id: string; name: string; view_name: string | null; view_of: string | null; owner_id: string | null; visibility: string; audience: string; object: string; filters_only: boolean; library_key: string | null }>(
+    `select r.id, r.name, r.view_name, r.view_of, r.owner_id, r.visibility, r.audience, r.library_key, r.definition->>'object' as object, r.preset is not null as filters_only from report r
       where r.agency_id = $1 and r.deleted_at is null and r.archived_at is null and ${visible} and (r.id = ${lead} or r.view_of = ${lead}) order by r.view_of nulls first, r.view_pos, lower(r.name)`, params);
-  const open = rows.filter((r) => r.audience !== 'internal' || mayRead(ctx, r.object));
+  const open = rows.filter((r) => r.audience !== 'internal' || mayRead(ctx, r.object) || forLeadership(ctx, r, r.object));
   return open.length < 2 ? [] : open.map((r) => ({ id: r.id, name: r.name, label: r.view_name ?? (r.view_of ? r.name : 'Standard'), own: r.owner_id === ctx.user.id, shared: r.visibility === 'shared', filtersOnly: r.filters_only }));
 }
 
