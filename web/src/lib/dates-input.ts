@@ -23,7 +23,18 @@ export function dayShortcut(text: string, now: () => Dayjs): Dayjs | null {
 /** A box that shows the weekday ("Mon, Dec 28, 2026") reads its own writing. The weekday is dropped, not checked: whoever changes the day leaves the old one standing, and the box then shows the right one. */
 const WEEKDAY = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+(?=\S)/i;
 
-/** The date in a field that is being left, read from its finished text and only when the whole text is a date with its full year. */
+/** The date in a field that is being left, read from its finished text and only when the whole text is a date: with its full year, or a day without one, which is the nearest such day. */
 export function typedDate(target: EventTarget | null, formats: string[], now?: () => Dayjs): Dayjs | null {
-  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text.replace(WEEKDAY, ''), formats.map((f) => f.replace(/^d{3,4},? /, '')), true); return date.isValid() ? date : now ? dayShortcut(text, now) : null;
+  const text = target instanceof HTMLInputElement ? target.value.trim() : ''; if (!text) return null; const date = dayjs(text.replace(WEEKDAY, ''), formats.map((f) => f.replace(/^d{3,4},? /, '')), true); if (date.isValid()) return date; return now ? dayShortcut(text, now) ?? nearestDay(text, now) : null;
+}
+
+/** A day typed without its year ("Dec 30", "12/30") is the nearest such day, before or after today: that is how people type a day close by. The box then shows it with its year, so nobody saves a year they did not see. */
+const NO_YEAR = ['M/D', 'MM/DD', 'M-D', 'MMM D', 'MMMM D'];
+function nearestDay(text: string, now: () => Dayjs): Dayjs | null {
+  const today = now().startOf('day'); let best: Dayjs | null = null;
+  for (const year of [today.year() - 1, today.year(), today.year() + 1]) {
+    const day = dayjs(`${text.replace(WEEKDAY, '')} ${year}`, NO_YEAR.map((f) => `${f} YYYY`), true);
+    if (day.isValid() && (!best || Math.abs(day.diff(today, 'day')) < Math.abs(best.diff(today, 'day')))) best = day;
+  }
+  return best;
 }

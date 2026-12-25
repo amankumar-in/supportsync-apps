@@ -65,7 +65,7 @@ export async function callInstead(agencyId: string, person: Person | null, use: 
 /** An urgent message that could not go: somebody calls today, whatever it was about (COMM-170). The words stay in the conversation. */
 export async function urgentCall(agencyId: string, person: Person | null, by: string | null, reasons: string[], key: string): Promise<void> {
   if (!person?.memberId) return; const ctx = await systemCtx(agencyId);
-  await createTask(ctx, { subject: 'Call the member: an urgent message was not sent', short: 'Call the member', description: `${reasons[0] ?? ''}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: by ?? person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `urgent_call:${key}` });
+  await createTask(ctx, { subject: 'Call the member: an urgent message was not sent', short: 'Call: urgent message not sent', description: `${reasons[0] ?? ''}\n\n${await callFacts(agencyId, person.memberId)}`, member_id: person.memberId, assignee_id: by ?? person.careManagerId, due_date: agencyToday(ctx), type: 'call', source: 'messaging', source_key: `urgent_call:${key}` });
 }
 
 /** The member is marked "No app: staff-assisted": whatever would have notified them is a task to tell them. The same thing is asked for once, also after the task was done. */

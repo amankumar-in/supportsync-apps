@@ -32,8 +32,16 @@ function parts(): void {
 function arrows(): void {
   for (const e of document.querySelectorAll<HTMLElement>('.ant-collapse-collapsible-header > .ant-collapse-expand-icon[role=button]:not([aria-hidden])')) { e.setAttribute('aria-hidden', 'true'); e.tabIndex = -1; }
 }
+/** A button or link that shows only an icon says what it does when the mouse rests on it: its accessible name becomes its hint. One place for the whole app; a screen adds no `title` for this. */
+function hint(e: PointerEvent): void {
+  if (e.pointerType !== 'mouse' || !(e.target instanceof Element)) return;
+  const b = e.target.closest<HTMLElement>('button[aria-label], a[aria-label], [role=button][aria-label]');
+  if (!b || b.title || b.hasAttribute('aria-describedby') || b.innerText.trim()) return;
+  b.title = b.getAttribute('aria-label') ?? '';
+}
 /** Started once, where the app starts. */
 export function keepNames(): void {
   let waiting = 0; const look = () => { waiting = 0; nameFields(document); orderHeadings(); parts(); arrows(); };
+  document.addEventListener('pointerover', hint, { passive: true });
   new MutationObserver(() => { waiting ||= window.setTimeout(look, 120); }).observe(document.body, { childList: true, subtree: true });
 }

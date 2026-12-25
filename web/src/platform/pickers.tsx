@@ -86,11 +86,11 @@ function useShut() {
 const chooseAll = (e: FocusEvent<HTMLElement>) => { const box = e.target; if (box instanceof HTMLInputElement && !box.readOnly) window.setTimeout(() => { if (document.activeElement === box) box.select(); }, 0); };
 /** On a phone the calendar covers the field, and the tap that opened it could land on a day. So a tap on the field is for typing, and the calendar opens from its
  *  own button. Precedent: the date field of Material Design on phones. */
-function usePhoneCalendar(first = false) {
-  const phone = useSize() === 'phone'; const [shown, setShown] = useState(first);
+function usePhoneCalendar(first = false, away: () => void = () => {}) {
+  const phone = useSize() === 'phone'; const [shown, setShown] = useState(first); const leaving = useRef(away); useEffect(() => { leaving.current = away; });
   useEffect(() => {
-    if (!shown) return undefined; const away = (e: PointerEvent) => { const at = e.target as Element; if (!at.closest('.ant-picker-panel-container')) { e.preventDefault(); setShown(false); } };
-    const later = window.setTimeout(() => document.addEventListener('pointerdown', away, true), 0); return () => { window.clearTimeout(later); document.removeEventListener('pointerdown', away, true); };
+    if (!shown) return undefined; const out = (e: PointerEvent) => { const at = e.target as Element; if (!at.closest('.ant-picker-panel-container')) { e.preventDefault(); setShown(false); leaving.current(); } };
+    const later = window.setTimeout(() => document.addEventListener('pointerdown', out, true), 0); return () => { window.clearTimeout(later); document.removeEventListener('pointerdown', out, true); };
   }, [shown]);
   const button = <button type="button" className="ss-date-open" aria-label="Open calendar" onPointerDown={(e) => e.stopPropagation()} onMouseDown={(e) => { e.preventDefault(); e.stopPropagation(); }} onClick={(e) => { e.stopPropagation(); (document.activeElement as HTMLElement | null)?.blur(); setShown(true); }}><Icon name="calendar" size={20} /></button>;
   return { phone, close: () => setShown(false), props: phone ? { open: shown, suffix: button, allowClear: false as const, classNames: { popup: { root: 'ss-date-sheet' } } } : {} };
@@ -100,7 +100,8 @@ const wallNow = (showTime?: unknown) => () => { const at = dayjs(zoned().format(
 
 type OneDateProps = Omit<DatePickerProps, 'onChange' | 'value' | 'defaultValue' | 'multiple'> & { value?: Dayjs | null; onChange?: (date: Dayjs | null, text: string) => void; /** Why this day cannot be chosen, in words for the person who typed it. */ refusal?: (date: Dayjs) => string | null; /** Why this moment has not happened yet, where only what happened is taken. */ tooLate?: (moment: Dayjs) => string | null };
 function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, disabledDate, minDate, maxDate, status, refusal, tooLate, ...rest }: OneDateProps) {
-  const value = useSame(given, keyOf(given)); const shut = useShut(); const calendar = usePhoneCalendar(Boolean(rest.defaultOpen)); const not = useNotTaken(value?.valueOf()); const emptied = useEmptied(); const entered = useEntered();
+  const value = useSame(given, keyOf(given)); const shut = useShut(); const picked = useRef<Dayjs | null>(null); const aside = useRef(() => {});
+  const calendar = usePhoneCalendar(Boolean(rest.defaultOpen), () => aside.current()); const not = useNotTaken(value?.valueOf()); const emptied = useEmptied(); const entered = useEntered();
   const unit = showTime ? 'minute' : 'day'; const formats = ways(format, showTime ? DATETIME_FORMATS : DATE_FORMATS); const once = useOnce<Dayjs | null>((a, b) => same(a, b, unit));
   const plain = !rest.picker || rest.picker === 'date';
   // A time alone, in a field for a date and a time, is a time of today.
@@ -118,7 +119,28 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
     if (!text && value && rest.allowClear !== false && !rest.disabled && !rest.inputReadOnly) { emptied.clear(); not.set(null); take(null); return; }
     const said = typed ? refused(typed) : null; if (!said) return; e.stopPropagation(); if (e.key === 'Enter') e.preventDefault(); calendar.close(); shut.shut(); not.set(said, e.target);
   };
-  return (<span className="ss-contents" onKeyDownCapture={keys} onInputCapture={(e) => { shut.open(); emptied.note(e); }} onPointerDownCapture={shut.open}>
+  // A day tapped in an empty date-and-time box, and no time: the calendar holds midnight, which nobody chose. It is not saved. Typing, a time, OK and Now are choices.
+  const dayOnly = useRef(false); const around = useRef<HTMLSpanElement | null>(null);
+  const chose = (e: { target: EventTarget | null }) => { const at = e.target as Element;
+    if (at.closest('.ant-picker-time-panel, .ant-picker-footer-extra')) dayOnly.current = false; else if (showTime && !value && at.closest('.ant-picker-cell')) dayOnly.current = !timed.current;
+    if (at.closest('.ant-picker-time-panel')) timed.current = true; };
+  const timed = useRef(false);
+  const unfinished = (day: Dayjs) => {
+    const box = around.current?.querySelector('input'); if (!box) return; const text = day.format('MMM D, YYYY'); calendar.close();
+    // Typed into the box as a person would, so that the library keeps it as it stands and it does not read 12:00 AM.
+    window.setTimeout(() => { Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text); box.dispatchEvent(new Event('input', { bubbles: true })); shut.shut(); not.set(halfDate(text, true), box); });
+  };
+  // A value put there from outside (Now) replaces what was tapped in the calendar.
+  useEffect(() => { picked.current = null; dayOnly.current = false; timed.current = false; }, [value]);
+  // Tapping beside the sheet of a date with a time keeps what was chosen, as a click beside the calendar does on a computer. The library throws it away without OK.
+  useEffect(() => { aside.current = () => {
+    const next = picked.current; picked.current = null; if (!showTime || !next) return;
+    const said = refused(next);
+    if (!value && dayOnly.current) unfinished(next);
+    else if (said) not.set(said, around.current?.querySelector('input'));
+    else if (!same(next, value, unit)) { not.set(null); take(next); }
+  }; });
+  return (<span className="ss-contents" ref={around} onKeyDownCapture={keys} onInputCapture={(e) => { dayOnly.current = false; shut.open(); emptied.note(e); }} onPointerDownCapture={(e) => { shut.open(); chose(e); }}>
     <AntDate
       {...rest} status={not.wrong ? 'error' : status} {...(rest.disabled ? {} : calendar.props)} {...shut.props}
       // With a time, the library throws away unconfirmed typing when its calendar closes. A refused moment has to stay as typed.
@@ -127,12 +149,18 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
       onBlur={(e, i) => { const box = leftBox(e, entered.box.current);
         if (plain && !rest.disabled && !rest.inputReadOnly && box) { const gone = emptied.is(box); emptied.clear(); const text = gone ? '' : textOf({ target: box }); const typed = gone ? null : typedDate(box, formats, wallNow(showTime)) ?? timeToday(text);
           if (text && !typed) not.set(halfDate(text, Boolean(showTime)), box);
+          else if (typed && showTime && !value && dayOnly.current) unfinished(typed);
           else if (typed && refused(typed)) not.set(refused(typed), box);
           else if (!text && value && rest.allowClear === false) not.set('Enter a date.', box);
           else { not.set(null); if (!same(typed, value, unit)) take(typed); } } onBlur?.(e, i); }}
-      onKeyDown={(e, stop) => { if (plain && e.key === 'Enter' && e.target instanceof HTMLInputElement) { const typed = dayShortcut(e.target.value, wallNow(showTime)) ?? timeToday(e.target.value.trim()); if (typed && !refused(typed)) { stop(); e.preventDefault(); not.set(null); onChange?.(typed, typed.format(formats[0])); }
+      onKeyDown={(e, stop) => { if (plain && e.key === 'Enter' && e.target instanceof HTMLInputElement) { const short = dayShortcut(e.target.value, wallNow(showTime)) ?? timeToday(e.target.value.trim()); const typed = short ?? typedDate(e.target, formats, wallNow(showTime));
+        // Enter takes a whole typed date at once, as Tab does: a page that follows the field (a day sheet) must not wait until the field is left.
+        if (short && !refused(short)) { stop(); e.preventDefault(); not.set(null); onChange?.(short, short.format(formats[0])); }
+        else if (typed && !refused(typed) && !same(typed, value, unit)) { not.set(null); take(typed); }
         const text = e.target.value.trim(); if (!typed && text && !typedDate(e.target, formats)) not.set(halfDate(text, Boolean(showTime)), e.target); } rest.onKeyDown?.(e, stop); }}
-      onChange={(d, s) => { const next = (d as Dayjs | null) ?? null; if (next && tooLate?.(next)) return; if (next) { not.set(null); emptied.clear(); } calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
+      onCalendarChange={(d) => { picked.current = (d as Dayjs | null) ?? null; }}
+      onChange={(d, s) => { picked.current = null; const next = (d as Dayjs | null) ?? null; if (next && tooLate?.(next)) return;
+        if (next && showTime && !value && dayOnly.current) { unfinished(next); return; } if (next) { not.set(null); emptied.clear(); } calendar.close(); if (!once.repeated(next)) onChange?.(next, String(s ?? '')); }}
     />
     {not.say}
   </span>);

@@ -104,7 +104,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         <span className="tk-subject" title={task.subject}>{task.short || task.subject}{task.short && which && <span className="tk-about">{which}</span>}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
-          {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}
+          {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id ? <span className="tk-whose">{labels.member_id ?? 'Member'}</span> : task.short && task.about && <span className="tk-whose">{task.about}</span>)}
           {phone && waiting && <span className="tk-waiting">Waiting</span>}
           {!phone && <>
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
