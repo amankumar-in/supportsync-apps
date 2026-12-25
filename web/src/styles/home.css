@@ -103,7 +103,7 @@
 .hm-facts dt small { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .hm-more { margin: var(--ss-12) 0 0; }
 /* On a phone the kinds of work stay in one row that scrolls, and the switch stands beside the day's sentence: the first late items are on the first screen. */
-@media (max-width: 767px) { .hm-page .pg-panel > header .ant-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-mask-image: linear-gradient(90deg, black 85%, transparent); mask-image: linear-gradient(90deg, black 85%, transparent); } }
+@media (max-width: 767px) { .hm-page .pg-panel > header .ant-segmented { max-width: 100%; } }
 :root .hm-page .mw-item.hm-figure > button { grid-template-columns: minmax(0, 1fr) auto 12px; }
 
 /* Figures beside the list stand one under another. */
@@ -119,3 +119,7 @@
 .hm-kinds { margin: 0; padding: 0 var(--ss-sheet); color: var(--ant-color-text-secondary); }
 .hm-phone { display: none; }
 @media (max-width: 600px) { .hm-phone { display: inline; } }
+/* Home leaves no part of the width empty: without anything for the right column the work takes it all. */
+.hm-page .pg-columns:has(> .pg-side:empty) { grid-template-columns: minmax(0, 1fr); }
+.hm-empty { align-items: center; min-height: var(--ss-32); }
+.mw-rest { display: inline-block; margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); font-weight: 500; }

@@ -288,6 +288,7 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 /* Home's figures: the widgets keep their widths and their order, and each is as high as what it shows. */
 .rp-flow { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ss-24) var(--ss-32); align-items: start; }
 .rp-flow .ss-widget { height: auto; }
+.rp-flow > :only-child { grid-column: 1 / -1; }
 .rp-flow .ss-widget-metric .ss-widget-visual { overflow: visible; }
 .rp-span-2 { grid-column: span 2; }
 .rp-span-3 { grid-column: span 3; }
