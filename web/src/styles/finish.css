@@ -97,6 +97,20 @@
 :root[data-finish='soft'] .at-open { border-radius: var(--ss-radius-pill); }
 :root[data-finish='soft'] :is(.ant-input-search .ant-input-affix-wrapper, .ant-input-affix-wrapper:has(> .ant-input-prefix)) { border-radius: var(--ss-radius-pill); }
 
+/* A status says its state with the mark alone: an icon of its own beside the mark would say it twice. */
+:root[data-finish='soft'] .ant-tag:not(.ant-tag-checkable, .ant-tag-has-color, :has(.ant-tag-close-icon)) > .anticon { display: none; }
+/* Chosen has one look: ink words in an ink frame on the gray of a chosen pill. Never the blue of a link. */
+:root[data-finish='soft'] .ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled):hover { color: var(--ss-ink); }
+:root[data-finish='soft'] .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) { border-color: var(--ss-ink) !important; background: var(--ss-selected); color: var(--ss-ink); }
+:root[data-finish='soft'] .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled)::before { background-color: var(--ss-ink); }
+/* A switch that is off is a light track with a line around it and a gray knob; on, it is filled. */
+:root[data-finish='soft'] .ant-switch:not(.ant-switch-checked) { background: var(--ss-surface-sunken); box-shadow: inset 0 0 0 1px var(--ss-none); }
+:root[data-finish='soft'] .ant-switch:not(.ant-switch-checked) .ant-switch-handle::before { background: var(--ss-none); box-shadow: none; }
+:root[data-finish='soft'] .ant-switch.ant-switch-checked:not(.ant-switch-disabled) { background: var(--ss-ink); }
+:root[data-finish='soft'] .ant-switch.ant-switch-checked .ant-switch-handle::before { background: var(--ss-surface); }
+:root[data-finish='soft'] .ant-switch:not(.ant-switch-checked) .ant-switch-inner { color: var(--ant-color-text-secondary); }
+/* The sign that closes a panel ends on the edge of what stands under it. */
+:root[data-finish='soft'] .ant-drawer-header .ant-drawer-close { margin-inline-end: calc(var(--ss-8) * -1); }
 /* A form in a side panel (after Midday's panel; on a phone after Jobber's new client): the name of a part stands above its fields, short fields stand in pairs,
    a part that is seldom used is one line until it is opened, and Cancel and Save stay at the foot. No lines between the parts. */
 :root[data-finish='soft'] .ss-form-drawer .ant-drawer-header, :root[data-finish='soft'] .ss-form-drawer .ant-drawer-footer { border-color: transparent; }

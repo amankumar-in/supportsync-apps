@@ -491,6 +491,13 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 }
 
 /* One dialog at a time: a question that comes up over a dialog (discard changes, confirm it is you) stands alone, and the dialog is back when it is answered. */
+/* A dialog is never taller than the window: its title and its buttons stay in sight and what lies between them scrolls (R-396). */
+@media (min-width: 601px) {
+  .ant-modal-wrap:not(.ant-modal-centered) > .ant-modal:not(.ant-modal-confirm) { top: var(--ss-dialog-top); padding-bottom: 0; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container { display: flex; flex-direction: column; max-height: calc(100dvh - var(--ss-dialog-top) * 2); }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container > :is(.ant-modal-header, .ant-modal-footer) { flex: none; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container > .ant-modal-body { flex: 1 1 auto; min-height: 0; margin-inline: calc(var(--ss-24) * -1); padding-inline: var(--ss-24); overflow-y: auto; overscroll-behavior: contain; }
+}
 .ant-modal-root:has(~ .ant-modal-root > .ant-modal-wrap:not([style*='display: none'])) { visibility: hidden; }
 
 /* Result pages (not found, no access, could not load): original contour drawings instead of the library's stock art. */
