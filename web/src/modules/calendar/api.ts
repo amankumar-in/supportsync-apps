@@ -1,4 +1,5 @@
 // Calls to /api/calendar/*. The contract is docs/api/calendar.md.
+import { announceChange, fillsPanel } from '../../lib/refresh';
 import { restrictedHeader } from '../../lib/restricted';
 import { keepTyped } from '../../lib/typed';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,11 +17,11 @@ export class ConflictError extends ApiError {
 }
 
 export async function cal<T>(path: string, init: { method?: string; json?: unknown; signal?: AbortSignal } = {}): Promise<T> {
-  const agency = activeAgency.get();
+  const agency = activeAgency.get(); const asks = fillsPanel(); const method = (init.method ?? (init.json !== undefined ? 'POST' : 'GET')).toUpperCase();
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
-      credentials: 'include', method: init.method ?? (init.json !== undefined ? 'POST' : 'GET'), signal: init.signal,
+      credentials: 'include', method, signal: init.signal,
       headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(agency ? { 'x-agency-id': agency } : {}), ...activityHeader(), ...restrictedHeader() },
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
     });
@@ -28,6 +29,8 @@ export async function cal<T>(path: string, init: { method?: string; json?: unkno
     if ((error as Error).name === 'AbortError') throw error;
     throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
+  // Like `api`: what was changed here is read again everywhere on the page, such as the counts on tabs.
+  if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, method);
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
