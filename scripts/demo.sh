@@ -3,14 +3,15 @@
 #   scripts/demo.sh            start it with the saved, filled agency (fills one only when there is no saved copy)
 #   scripts/demo.sh --fresh    fill it again around today, then start
 #   scripts/demo.sh --fill     get the data ready only, start nothing
+#   scripts/demo.sh --tidy     move the agency to an ordinary working day: plans approved, late work and claims moved on
 #   scripts/demo.sh --save     also put this computer's data in the saved copy, keeping the one it replaces
 # Without --save nothing is ever written to the saved copy.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${DEMO_DIR:-/var/tmp/supportsync-demo-$(id -u)}
 api_port=${API_PORT:-4310}; web_port=${WEB_PORT:-5183}; pg_port=${PG_PORT:-5439}
-fresh=; only_fill=; save=
-for a in "$@"; do case $a in --fresh) fresh=1 ;; --fill) only_fill=1 ;; --save) save=1 ;; *) echo "Unknown option $a" >&2; exit 1 ;; esac; done
+fresh=; only_fill=; save=; tidy=
+for a in "$@"; do case $a in --fresh) fresh=1 ;; --fill) only_fill=1 ;; --save) save=1 ;; --tidy) tidy=1 ;; *) echo "Unknown option $a" >&2; exit 1 ;; esac; done
 mkdir -p "$dir"; chmod 711 "$dir"
 
 [ -d "$root/api/node_modules" ] || (cd "$root/api" && npm ci --no-audit --no-fund)
@@ -72,6 +73,7 @@ if [ -n "$fresh${need:-}" ]; then
   fi
   echo "$stamp" > "$dir/filled-on"
 fi
+if [ -n "$tidy" ]; then (cd "$root/api" && DEMO_TIDY=1 npx tsx src/scripts/demo-agency.ts); fi
 if [ -n "$save" ]; then
   now=$(date -u +%FT%H%M%SZ)
   # A new stamp, so that other computers load this copy although the filling code and day may be the same.
