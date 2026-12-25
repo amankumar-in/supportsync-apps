@@ -43,6 +43,7 @@ import { refuseHeld } from './holds.js';
 import { allObjects, allPicklists, getObject, getPicklist } from './registry.js';
 import type { FieldDef, Filter, FilterSet, HookContext, ObjectDef, PicklistOption, RecordRow, SectionDef } from './types.js';
 import { isRequired } from '../lib/words.js';
+import { calledNameSql, listedNameSql, NAMES_MEMBER } from './member-name.js';
 
 // ---------- An agency's version of each record type ----------
 
@@ -695,10 +696,11 @@ export { RESTRICTED };
  * Names of linked records, by ID. Setup records (a payer, a program) are named for everyone. A record of a type the role may not view, or that this person may not open, is "Restricted".
  * One exception: work somebody was given names the member it is about, also outside their caseload, as long as their role may view members.
  */
-async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = false): Promise<Map<string, string>> {
+async function linkedNames(ctx: Ctx, refKey: string, ids: string[], system = false, /** For a member beside a task or an appointment: the name they go by, and here the family name first. */ listed?: Map<string, string>): Promise<Map<string, string>> {
   const ref = getObject(refKey); if (!ref || !ids.length) return new Map(); const sql = new Sql(); const agency = sql.p(ctx.agency.id); const list = sql.p(ids); let open = 'true';
   if (!system && !AGENCY_WIDE.has(refKey)) open = !ctx.can(`${refKey}.view`) ? 'false' : [refKey === 'member' ? null : accessSql(ctx, sql, ref), restrictedSql(ctx, ref, sql)].filter(Boolean).join(' and ') || 'true';
-  const rows = await query<{ id: string; name: string | null; open: boolean }>(`select t.id, (${open}) is true as open, case when (${open}) is true then ${nameExpr(ref)} end as name from ${tableOf(ref)} t where t.agency_id = ${agency} and t.id = any(${list}::uuid[])`, sql.params);
+  const rows = await query<{ id: string; name: string | null; listed?: string | null; open: boolean }>(`select t.id, (${open}) is true as open, case when (${open}) is true then ${listed ? calledNameSql('t') : nameExpr(ref)} end as name${listed ? `, case when (${open}) is true then ${listedNameSql('t')} end as listed` : ''} from ${tableOf(ref)} t where t.agency_id = ${agency} and t.id = any(${list}::uuid[])`, sql.params);
+  if (listed) for (const r of rows) if (r.open && r.listed) listed.set(r.id, r.listed);
   const names = new Map(rows.map((r) => [r.id, r.open ? r.name ?? 'Untitled' : RESTRICTED]));
   // A tagged record is not in the answer at all. Its link reads like any other this person may not open.
   if (ref.fields.some((f) => f.key === 'sensitive_tags')) for (const id of ids) if (!names.has(id)) names.set(id, RESTRICTED);
@@ -756,8 +758,8 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     record._masked = masked; conceal(record, object.concealed);
     out.push(record as RecordRow);
   }
-  const names = new Map<string, string>();
-  for (const found of await Promise.all([...lookupIds.entries()].map(([refKey, ids]) => linkedNames(ctx, refKey, [...ids], system)))) for (const [id, name] of found) names.set(id, name);
+  const names = new Map<string, string>(); const listed = NAMES_MEMBER.has(object.key) ? new Map<string, string>() : undefined;
+  for (const found of await Promise.all([...lookupIds.entries()].map(([refKey, ids]) => linkedNames(ctx, refKey, [...ids], system, refKey === 'member' ? listed : undefined)))) for (const [id, name] of found) names.set(id, name);
   if (userIds.size) {
     const users = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...userIds]]);
     for (const u of users) names.set(u.id, u.name);
@@ -778,7 +780,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
       const value = record[key];
       if (typeof value === 'string' && names.has(value)) labels[key] = names.get(value)!;
     }
-    record._labels = labels;
+    record._labels = labels; if (listed && typeof record.member_id === 'string' && listed.has(record.member_id)) record._listed = { member_id: listed.get(record.member_id)! };
   }
   if (!system) await presenters.get(object.key)?.(ctx, out);
   return out;
