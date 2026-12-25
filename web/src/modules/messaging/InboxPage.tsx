@@ -3,10 +3,10 @@
 import { Stopped } from '../../platform/Stopped';
 import { DateInput } from '../../platform/FieldInput';
 import {
-  CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PlusOutlined, QuestionCircleOutlined, ReloadOutlined, SearchOutlined, UserSwitchOutlined,
+  CheckOutlined, ClockCircleOutlined, InboxOutlined, LockOutlined, PlusOutlined, SearchOutlined, UserSwitchOutlined,
 } from '@ant-design/icons';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Tooltip, Typography } from 'antd';
+import { App, Button, Checkbox, Dropdown, Empty, Input, type InputRef, Pagination, Popover, Select, Skeleton, Tag, Typography } from 'antd';
 import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -64,7 +64,7 @@ function DraftList({ rows, error, onOpen }: { rows?: DraftRow[]; error: unknown;
 }
 /** How long somebody waits, in the largest whole unit. */
 
-const PANEL_KEY = 'ss-inbox-panel'; const ROOMY = window.matchMedia('(min-width: 1680px)');
+const PANEL_KEY = 'ss-inbox-panel'; const ROOMY = window.matchMedia('(min-width: 1600px)');
 
 export function InboxPage() {
   const { message } = App.useApp();
@@ -174,7 +174,7 @@ export function InboxPage() {
   /** One conversation in a window of its own, to write beside other work (COMM-047). */
   const solo = params.get('solo') === '1' && Boolean(openId);
   const showList = !solo && (!phone || !openId);
-  const showConversation = Boolean(openId); const aside = wide && !solo && panel && showConversation; const rail = wide && !solo && (roomy || !panel);
+  const showConversation = Boolean(openId); const aside = wide && !solo && panel && showConversation; const rail = wide && !solo && roomy;
 
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
@@ -194,13 +194,25 @@ export function InboxPage() {
           ))}</ul>
         </>
       )}
-      <div className="msg-views-foot">
-        <Link to="/messages/templates">Templates</Link><Link to="/messages/broadcasts">Broadcasts</Link><Link to="/chat">Staff chat{boot?.chatUnread ? ` (${boot.chatUnread})` : ''}</Link>
-        {manages && <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link>}
-        <Button type="link" size="small" icon={<QuestionCircleOutlined />} onClick={() => setDialog('help')} className="msg-help-link">Keyboard shortcuts</Button>
-      </div>
     </nav>
   );
+
+  const teams = (boot?.queues.length ?? 0) > 1 ? boot!.queues.filter((x) => x.active !== false) : [];
+  const viewName = (
+    <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [queueId ? `team:${queueId}` : view], className: 'msg-menu-scroll', onClick: ({ key }) => { if (key.startsWith('team:')) { setQueueId(key.slice(5)); setPage(1); setView('all'); } else { setQueueId(undefined); setView(key as Shown); } }, items: [
+      ...[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ key: v, label: <span className="ls-view-line"><span>{LABELS[v]}</span>{countOf(v) ? <small>{countOf(v)}</small> : null}</span> })),
+      ...(teams.length ? [{ type: 'group' as const, label: 'Team inboxes', children: teams.map((x) => ({ key: `team:${x.id}`, label: <span className="ls-view-line"><span>{x.name}</span>{counts?.queues[x.id] ? <small>{counts.queues[x.id]}</small> : null}</span> })) }] : []),
+    ] }}>
+      <button type="button" className="ls-view msg-list-view" aria-label={`View: ${LABELS[view]}`}><span>{LABELS[view]}</span>{countOf(view) ? <small>{countOf(view)}</small> : null}<Icon name="down" size={12} /></button>
+    </Dropdown>
+  );
+  /** What is set up or looked at now and then stands in the three dots of the page's head. */
+  const pageMenu = [
+    { key: 'refresh', label: 'Refresh', onClick: () => void refresh() },
+    { key: 'templates', label: <Link to="/messages/templates">Templates</Link> }, { key: 'broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> },
+    ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : []),
+    { key: 'help', label: 'Keyboard shortcuts', onClick: () => setDialog('help') },
+  ];
 
   // The advanced form writes the same words a person can type, and each shows as a chip (COMM-088).
   const word = (key: string) => new RegExp(`(^|\\s)${key}:(\\S+)`).exec(q)?.[2] ?? '';
@@ -223,7 +235,7 @@ export function InboxPage() {
 
   return (
     <div className={`msg-inbox ${wide && !solo ? 'msg-inbox-wide ls-led' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? `msg-inbox-stacked${openId ? ' is-open' : ''}` : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
-      {wide && !solo && <Head title="Messages" about={counts?.unread ? `${counts.unread} of your ${counts.mine} unread` : undefined} actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
+      {wide && !solo && <Head title="Messages" about={counts?.unread ? `${counts.unread} of your ${counts.mine} unread` : undefined} actions={<><MoreActions items={pageMenu} />{can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>}</>} />}
       {!(wide && !solo) && <h1 className="ss-sr-only">Messages</h1>}
       {rail && views}
       {showList && (
@@ -250,26 +262,20 @@ export function InboxPage() {
                 ]} />
               </div>
             ) : <>
-            {!rail && (
+            {!wide && (
               <div className="msg-list-top">
                 <Select<Shown> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
                 {!wide && can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New message'}</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }, ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : [])] }}><Button aria-label="More">More</Button></Dropdown>
               </div>
             )}
-            {rail && (
-              <div className="msg-list-title">
-                <h2>{LABELS[view]}</h2>
-                <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
-                <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
-              </div>
-            )}
+            <div className="msg-list-title">
+              {rail ? <h2>{LABELS[view]}</h2> : wide || solo ? <h2>{viewName}</h2> : <h2 className="ss-sr-only">{LABELS[view]}</h2>}
+              <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
+            </div>
+            {view !== 'unassigned' && (counts?.unassigned ?? 0) > 0 && !rail && <button type="button" className="msg-waiting-line" onClick={() => setView('unassigned')}>{counts!.unassigned} unassigned</button>}
             <div className="msg-list-search">
               <Input ref={searchRef} allowClear prefix={<SearchOutlined />} placeholder="Search conversations" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search conversations" />
-              {!rail && <>
-                <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
-                <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
-              </>}
             </div>
             </>}
             {chips.length > 0 && <div className="msg-chips">{chips.map((c) => <Tag key={c} closable onClose={() => { setQ(q.split(/\s+/).filter((w) => w !== c).join(' ')); setPage(1); }}>{c.replace(':', ': ')}</Tag>)}</div>}
@@ -294,7 +300,7 @@ export function InboxPage() {
               : list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} className="msg-pad" />
               : list.error ? <Stopped error={list.error} onRetry={() => void list.refetch()} />
               : threads.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description={q || activeFilters ? 'No conversations' : EMPTY_TEXT[view as View]} />
-              : <ul className="msg-rows">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={phone ? selecting && canEdit : canEdit} owner={view !== 'mine'} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
+              : <ul className={selected.length ? 'msg-rows is-choosing' : 'msg-rows'}>{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={phone ? selecting && canEdit : canEdit} owner={view !== 'mine'} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
           </div>
           {view !== 'drafts' && (list.data?.total ?? 0) > 30 && <footer className="msg-list-foot"><Pagination simple size="small" current={page} pageSize={30} total={list.data?.total ?? 0} onChange={setPage} /></footer>}
         </section>
