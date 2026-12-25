@@ -7,11 +7,12 @@
 // 4. What was filled in is checked when the field is left. A field left empty is only named when the form is saved.
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
-// 13. A number that a field does not allow stays as typed and is not saved (ui/number.tsx).
+// 13. A number, date or time that a field does not take stays as typed and is not saved (ui/number.tsx, platform/pickers.tsx).
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
 import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
-import { CheckedNumber, NumberField } from './number';
+import { CheckedNumber } from './number';
+import { FieldProblem } from './field-problem';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
 import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
@@ -83,7 +84,7 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
   );
 }
 /** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left.
- *  13. A field with a number box in it also refuses what the box says is not allowed, when it is left and when the form is saved. */
+ *  13. A field with a number box or a picker in it also refuses what the box says it did not take, when it is left and when the form is saved. */
 function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
   const boxes = useRef(new Map<string, string | null>()); const counted = useRef(false); const [counts, setCounts] = useState(false);
   const report = useCallback((id: string, problem: string | null | undefined) => { if (problem === undefined) boxes.current.delete(id); else { boxes.current.set(id, problem); if (!counted.current) { counted.current = true; setCounts(true); } } }, []);
@@ -91,7 +92,7 @@ function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
   const named = rest.name !== undefined;
   const allowed = { validateTrigger: 'onBlur', validator: () => { const wrong = [...boxes.current.values()].find(Boolean); return wrong ? Promise.reject(new Error(wrong)) : Promise.resolve(); } };
   const item = <Library.Item<Values> {...rest} rules={named && counts ? [...(own ?? []), allowed] : own} />;
-  return named ? <NumberField.Provider value={report}>{item}</NumberField.Provider> : item;
+  return named ? <FieldProblem.Provider value={report}>{item}</FieldProblem.Provider> : item;
 }
 const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
 export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;

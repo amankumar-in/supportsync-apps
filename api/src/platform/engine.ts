@@ -979,6 +979,7 @@ export function validNpi(npi: string): boolean {
 }
 
 export function normalizePhone(value: string): string | null {
+  if (/[a-z]/i.test(value)) return null; // Letters are not left out to make a number of the rest.
   const digits = value.replace(/\D/g, '');
   const ten = digits.length === 11 && digits.startsWith('1') ? digits.slice(1) : digits;
   if (ten.length !== 10 || !/^[2-9]\d{2}[2-9]\d{6}$/.test(ten)) return null;
@@ -1005,9 +1006,9 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       if (field.display === 'address') { const address = readAddress(value); if (!address || !patterns.state.test(address.state)) return fail('enter street, city, state and ZIP code.'); value = writeAddress(address); }
       if (field.type === 'url') { if (!/^https?:\/\//i.test(value)) value = `https://${value}`; if (!patterns.url.test(value)) return fail('enter a valid web address.'); }
       switch (field.format) {
-        case 'ssn': value = value.replace(/\D/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
-        case 'npi': value = value.replace(/\D/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
-        case 'ein': value = value.replace(/\D/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
+        case 'ssn': value = value.replace(/[\s-]/g, ''); if (!/^(?!000|666|9)\d{3}(?!00)\d{2}(?!0000)\d{4}$/.test(value)) return fail('enter a valid 9-digit Social Security number.'); break;
+        case 'npi': value = value.replace(/[\s-]/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
+        case 'ein': value = value.replace(/[\s-]/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
         case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('use letters and digits only, for example 91234567A.'); break;
         case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter the 11 characters on the Medicare card. A number built on a Social Security number is not used.'); break;
         case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;

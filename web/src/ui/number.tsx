@@ -4,11 +4,9 @@
 // never told the limits: this file checks them.
 // The library's box is handed in by ui/antd.tsx: an import of 'antd' here would give our own box back (vite.config.ts, `oneForm`).
 import type { InputNumber as LibraryBox, InputNumberProps } from 'antd';
-import { createContext, useContext, useEffect, useId, useLayoutEffect, useState, type KeyboardEvent, type FocusEvent, type Ref } from 'react';
+import { useEffect, useLayoutEffect, useState, type KeyboardEvent, type FocusEvent, type Ref } from 'react';
+import { useFieldProblem } from './field-problem';
 import { holdNumber } from '../lib/wrong-numbers';
-
-/** The field of a form around a number box: it refuses the save with what the box says (ui/antd.tsx). */
-export const NumberField = createContext<((id: string, problem: string | null | undefined) => void) | null>(null);
 
 type Bound = string | number | null | undefined;
 interface Limits { min?: Bound; max?: Bound; precision?: number; unit?: string; money?: boolean }
@@ -49,7 +47,6 @@ type Props<T extends string | number> = InputNumberProps<T> & { ref?: Ref<HTMLIn
 
 export function CheckedNumber<T extends string | number = string | number>({ box: Numbers, ...props }: Props<T> & { box: typeof LibraryBox }) {
   const { min, max, precision, value, defaultValue, onChange, onBlur, onKeyDown, onPressEnter, onStep, onInput, onPaste, formatter, parser, 'data-unit': unit, ...rest } = props;
-  const id = useId(); const field = useContext(NumberField);
   const money = props.prefix === '$';
   const [own, setOwn] = useState<T | null>(defaultValue ?? null);
   const at = ('value' in props ? value : own) ?? null;
@@ -63,11 +60,10 @@ export function CheckedNumber<T extends string | number = string | number>({ box
   // Outside a form the box says it itself, once the person has left it or pressed Enter; while they type, a half typed number is not wrong yet.
   const [left, setLeft] = useState(false);
 
-  // Told only when it changes: telling on every drawing would draw the field again, without end.
+  const { id, inForm: field } = useFieldProblem(problem);
   const said = problem ? `${props['aria-label'] ? `${props['aria-label']}: ` : ''}${problem}.` : null;
-  useLayoutEffect(() => { field?.(id, problem); }, [field, id, problem]);
   useLayoutEffect(() => { holdNumber(id, said ? { value: number, said } : null); }, [id, number, said]);
-  useEffect(() => () => { field?.(id, undefined); holdNumber(id, null); }, [field, id]);
+  useEffect(() => () => holdNumber(id, null), [id]);
 
   const change = (next: T | null) => { setOwn(() => next); onChange?.(next); };
   const thousands = (v: T | undefined, info?: { userTyping: boolean }) => {
