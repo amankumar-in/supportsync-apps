@@ -552,10 +552,22 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
   .fr-name-slot > .msg-view > b { flex: 0 1 auto; }
 }
 .msg-tools.ant-space { flex-wrap: wrap; }
-@media (max-width: 600px) { .msg-tools.ant-space { flex-wrap: nowrap; } :root[data-typing] .msg-conversation:has(.msg-composer :focus) .msg-strip { display: none; } }
+@media (max-width: 600px) { .msg-tools.ant-space { flex-wrap: nowrap; } :root:has(.msg-composer-foot) .msg-strip > p:not(.msg-rules) { display: none; } }
 @media (max-width: 600px) { :root .fr-top .fr-name-slot > .msg-view { justify-content: flex-start; gap: var(--ss-8); } }
 .msg-tools > .ant-space-item { flex: none; }
 @media (max-width: 600px) { .msg-tools.ant-space { overflow-x: auto; scrollbar-width: none; } }
 .msg-composer-foot > .msg-tools { flex: 1 1 0; min-width: 0; }
 @media (max-width: 600px) { .msg-way-word { display: none; } .msg-composer-foot .msg-template-select { flex: 0 0 7rem; } }
 .msg-strip > p > .msg-strip-more { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* One's own: the time and how it went stand together at the right. */
+.ss-inside .msg-item-out .msg-bubble-wrap { grid-template-columns: 1fr auto; }
+.ss-inside .msg-item-in .msg-bubble-wrap { grid-template-columns: auto 1fr; }
+.ss-inside .msg-item-out .msg-bubble-wrap > .msg-meta:first-child::after { content: '·'; }
+.ss-inside .msg-item-out .msg-bubble-wrap > .msg-foot:empty, .ss-inside .msg-item-out .msg-bubble-wrap > .msg-foot:not(:has(.ant-tag, a, .msg-read, .msg-quiet)) { display: none; }
+/* Write with AI is the spark inside the field, as in the closed one. */
+.msg-composer .ai-write { position: relative; }
+.msg-composer .ai-write-head { position: absolute; z-index: 1; inset: auto var(--ss-8) var(--ss-8) auto; margin: 0; }
+.msg-composer .ai-write-head .ant-btn { width: var(--ss-32); height: var(--ss-32); padding: 0; border: 0; background: none; box-shadow: none; overflow: hidden; }
+.msg-composer .ai-write-head .ant-btn > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.msg-composer .ai-write .msg-textarea { padding-inline-end: var(--ss-48); }
+.msg-composer-foot .msg-template-select { flex: 0 0 auto; min-width: 6.5rem; }

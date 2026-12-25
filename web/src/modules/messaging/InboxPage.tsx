@@ -265,9 +265,10 @@ export function InboxPage() {
             </>}
             {chips.length > 0 && <div className="msg-chips">{chips.map((c) => <Tag key={c} closable onClose={() => { setQ(q.split(/\s+/).filter((w) => w !== c).join(' ')); setPage(1); }}>{c.replace(':', ': ')}</Tag>)}</div>}
             {(selected.length > 0 || (phone && selecting)) && canEdit && (
-              <div className="msg-bulk" role="toolbar" aria-label="Actions for selected conversations">
-                <Checkbox checked={selected.length === threads.length} indeterminate={selected.length < threads.length} onChange={(e) => { setEverything(false); setSelected(e.target.checked ? threads.map((t) => t.id) : []); }} aria-label="Select all" />
-                <span className="msg-bulk-count">{everything ? list.data?.total : selected.length} selected</span>
+              <div className={phone ? 'ss-bulk-bar' : 'msg-bulk'} role="toolbar" aria-label="Actions for selected conversations">
+                {phone ? <><b aria-live="polite">{everything ? list.data?.total : selected.length} selected</b><Button size="small" type="text" onClick={() => { setSelecting(false); setSelected([]); setEverything(false); }}>Clear</Button></>
+                  : <><Checkbox checked={selected.length === threads.length} indeterminate={selected.length < threads.length} onChange={(e) => { setEverything(false); setSelected(e.target.checked ? threads.map((t) => t.id) : []); }} aria-label="Select all" />
+                <span className="msg-bulk-count">{everything ? list.data?.total : selected.length} selected</span></>}
                 {!everything && selected.length === threads.length && (list.data?.total ?? 0) > threads.length && <Button size="small" type="link" onClick={() => setEverything(true)}>Select all {list.data!.total}</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [{ key: 'me', label: 'Me' }, { key: 'none', label: 'Unassigned' }, ...meta.people.filter((p) => p.status === 'active' && p.id !== meta.user.id).map((p) => ({ key: p.id, label: p.name }))], className: 'msg-menu-scroll', onClick: ({ key }) => void bulk({ assigneeId: key === 'me' ? meta.user.id : key === 'none' ? null : key }, 'Assigned') }}><Button size="small" icon={<UserSwitchOutlined />}>Assign</Button></Dropdown>
                 <Button size="small" icon={<CheckOutlined />} onClick={() => void bulk({ status: 'closed' }, 'Closed')}>Close</Button>

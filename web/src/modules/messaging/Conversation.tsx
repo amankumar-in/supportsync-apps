@@ -282,12 +282,12 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         </span>, nameSlot)}
         {(actsSlot ?? nameSlot) && createPortal(<MoreActions label="Conversation actions" items={[
           ...(canEdit ? [
-            { key: 'assign', label: t.assignee_name ? `Assigned to ${t.assignee_name}` : 'Assign', icon: <UserSwitchOutlined />, onClick: () => setAssignOpen(true) },
-            t.snoozed ? { key: 'unsnooze', label: 'End snooze', icon: <ClockCircleOutlined />, onClick: () => void patch({ snoozedUntil: null }, 'Snooze cleared') } : { key: 'snooze', label: 'Snooze', icon: <ClockCircleOutlined />, onClick: () => setDialog('snooze') },
-            { key: 'close', label: t.status === 'closed' ? 'Reopen' : 'Close', icon: <CheckOutlined />, onClick: () => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed') },
+            { key: 'assign', label: t.assignee_name ? `Assigned to ${t.assignee_name}` : 'Assign', onClick: () => setAssignOpen(true) },
+            t.snoozed ? { key: 'unsnooze', label: 'End snooze', onClick: () => void patch({ snoozedUntil: null }, 'Snooze cleared') } : { key: 'snooze', label: 'Snooze', onClick: () => setDialog('snooze') },
+            { key: 'close', label: t.status === 'closed' ? 'Reopen' : 'Close', onClick: () => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed') },
             { key: 'rename', label: 'Rename', onClick: () => setNaming(t.subject) }, { type: 'divider' as const },
           ] : []),
-          ...more.map((m) => ('key' in m && !('children' in m) ? { ...m, onClick: () => onMore(String(m.key)) } : 'children' in m && m.children ? { ...m, children: m.children.map((c) => ({ ...c, onClick: () => onMore(String(c.key)) })) } : m)),
+          ...more.map(({ icon: _icon, ...m }: (typeof more)[number] & { icon?: unknown }) => m as (typeof more)[number]).map((m) => ('key' in m && !('children' in m) ? { ...m, onClick: () => onMore(String(m.key)) } : 'children' in m && m.children ? { ...m, children: m.children.map((c) => ({ ...c, onClick: () => onMore(String(c.key)) })) } : m)),
         ]} />, (actsSlot ?? nameSlot)!)}
         {canEdit && <AssignMenu sheet detail={detail} boot={boot} onPatch={patch} open={assignOpen} onOpenChange={setAssignOpen} />}
         <Modal title="Rename" open={naming !== null} okText="Save" onCancel={() => setNaming(null)} onOk={() => { const v = (naming ?? '').trim(); if (v && v !== t.subject) void patch({ subject: v }); setNaming(null); }} destroyOnHidden>

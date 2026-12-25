@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
 import { Spark } from '../assistant/Panel';
-import { ClockCircleOutlined, DownOutlined, EyeOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, EyeOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, type MenuProps, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
@@ -162,15 +162,27 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   if (detail.thread.merged_into_id) return <Alert type="info" showIcon className="msg-composer-off" title="Merged into another conversation. Reply there." />;
 
   // The messages have the screen (after Front): the field stands closed in one quiet line and opens when it is asked for, the text first and one row of tools under it.
+  const bySms = Boolean(detail.channels.find((o) => o.channel === 'sms')?.available); const byEmail = Boolean(detail.channels.find((o) => o.channel === 'email')?.available);
+  const notifyKey = !bySms && !byEmail ? 'never' : promptBy === null ? 'none' : promptBy === 'auto' && !(bySms && byEmail) ? (bySms ? 'sms' : 'email') : promptBy;
+  const disabledSend = channel !== 'note' && option?.available === false;
+  const extra: NonNullable<MenuProps['items']> = [
+    { key: 'then:closed', disabled: disabledSend, label: channel === 'note' ? 'Add note and close' : 'Send and close' }, { key: 'then:open', disabled: disabledSend, label: channel === 'note' ? 'Add note and keep open' : 'Send and keep open' }, { key: 'then:snooze', disabled: disabledSend, label: channel === 'note' ? 'Add note and snooze' : 'Send and remind me if no reply' },
+    ...(outside ? [{ key: 'then:later', disabled: disabledSend, label: 'Send later' }] : []), { key: 'then:hide', label: 'Hide the field' }, { key: 'then:share', label: draft.draft?.shared ? 'Stop sharing draft' : 'Share draft with team', disabled: empty || (draft.draft !== null && shared.some((d) => d.id === draft.draft!.id)) },
+  ];
+  const WAY_WORD: Record<Channel, string> = { secure: 'Secure', sms: 'Text', email: 'Email', note: 'Note', call: 'Call', event: '' } as Record<Channel, string>;
   const ways: NonNullable<MenuProps['items']> = [
     ...detail.channels.map((o) => ({ key: `way:${o.channel}`, disabled: !o.available, icon: channelIcon(o.channel), label: <span className="msg-way">{o.label}<small>{o.available ? o.address ?? '' : firstReason(o.reasons)}</small></span> })),
     ...(channel === 'secure' && detail.person?.object === 'member' ? [{ type: 'divider' as const }, { key: 'privacy:operational', label: 'Private message', disabled: Boolean(detail.thread.sensitive) }, { key: 'privacy:sensitive', disabled: Boolean(detail.thread.sensitive), label: <span className="msg-way">Sensitive message<small>The notice only says “Please call us”. No preview in lists.</small></span> }] : []),
-    ...(channel === 'secure' ? [{ type: 'divider' as const }, { key: 'notify:auto', label: 'Notify by text or email' }, { key: 'notify:sms', label: 'Notify by text' }, { key: 'notify:email', label: 'Notify by email' }, { key: 'notify:none', label: 'Don’t notify' }] : []),
+    // Only a notice that can really go is offered: a way that is closed for this person is no choice.
+    ...(channel === 'secure' ? [{ type: 'divider' as const }, ...(!bySms && !byEmail ? [{ key: 'notify:never', disabled: true, label: <span className="msg-way">No notice will go out<small>{[detail.channels.find((o) => o.channel === 'sms'), detail.channels.find((o) => o.channel === 'email')].filter((o) => o && !o.available).map((o) => firstReason(o!.reasons)).join(' ')}</small></span> }]
+      : [...(bySms && byEmail ? [{ key: 'notify:auto', label: 'Notify by text or email' }] : []), ...(bySms ? [{ key: 'notify:sms', label: 'Notify by text' }] : []), ...(byEmail ? [{ key: 'notify:email', label: 'Notify by email' }] : []), { key: 'notify:none', label: 'Don’t notify' }])] : []),
+    ...(extra.length ? [{ type: 'divider' as const }, ...extra] : []),
     ...(outside && !secure ? [{ type: 'divider' as const }, ...(Object.keys(PURPOSE_LABELS) as Purpose[]).map((k) => ({ key: `purpose:${k}`, disabled: Boolean(detail.thread.sensitive), label: <span className="msg-way">{PURPOSE_LABELS[k]}<small>{PURPOSE_HELP[k]}</small></span> }))] : []),
   ];
   const onWay = (key: string) => {
     const [kind, value] = key.split(':') as [string, string];
     if (kind === 'way') pick(value as Channel); else if (kind === 'privacy') setPurpose(value as Purpose); else if (kind === 'notify') setPromptBy(value === 'none' ? null : (value as 'auto' | 'sms' | 'email')); else if (kind === 'purpose') { setPurpose(value as Purpose); setPreview(null); }
+    else if (kind === 'then') { if (value === 'later' || value === 'snooze') setAsk(value); else if (value === 'share') void draft.share(!draft.draft?.shared); else if (value === 'hide') { void draft.flush(); setOpen(false); } else void send({ thenStatus: value as 'open' | 'closed' }); }
   };
   if (!open && !noWay) return <div className="msg-composer"><button type="button" className="at-open" onClick={() => { setOpen(true); typeHere(60); }}>{!empty ? `Draft: ${body.trim().slice(0, 60) || files.files[0]?.name}` : channel === 'note' ? 'Write an internal note' : `Reply by ${channel === 'sms' ? 'text' : channel === 'email' ? 'email' : 'secure message'}`}{aiOn && !detail.thread.sensitive && <Spark on />}</button></div>;
 
@@ -191,6 +203,25 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
           </div>
         </div>
       )}
+      {outside && !noWay && !template && option?.ownWords && !(channel === 'email' && secure) && (
+        <div className="msg-composer-hints">
+          <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {detail.person?.object === 'member' && <Link to={`/o/member/${detail.person.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
+        </div>
+      )}
+      {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
+        <div className="msg-composer-hints">
+          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one. {can('setup.integrations') && <Link to="/setup/messaging">Set up</Link>}</span></div>}
+          {option?.note && option.holdUntil && (
+            <div className="msg-hint msg-hint-info">
+              <ClockCircleOutlined />
+              <span>{option.note} <Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="msg-urgent-check">Urgent: send now</Checkbox></span>
+            </div>
+          )}
+          {urgent && <Input size="small" value={urgentReason} onChange={(e) => setUrgentReason(e.target.value)} maxLength={300} placeholder="Reason for urgent send" aria-label="Reason for sending during quiet hours" />}
+        </div>
+      )}
+      {shared.map((d) => (d.id === draft.draft?.id ? null : <div key={d.id} className="msg-hint msg-hint-info"><Icon name="edit" /> <span>{d.user_name} shared a draft. {empty && <Button type="link" size="small" onClick={() => load(d)}>Open draft</Button>}</span></div>))}
+      {answered && <div className="msg-hint msg-hint-warn" role="alert"><WarningOutlined /> <span>{answered.author_name} replied at {zoned(answered.created_at).format('h:mm A')}, after you began writing.</span></div>}
       {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
         <div className="msg-template-notes">
           {template.usedFallback && <Tag color="warning">No version in the recipient’s language ({detail.person?.language?.replace(/_/g, ' ') ?? 'not set'}) · Using {template.language ?? 'English'}</Tag>}
@@ -218,48 +249,21 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
                   placeholder={lockedToTemplate ? 'Select a template' : channel === 'secure' ? 'Write a secure message' : 'Write a text'} />}</WriteWithAi></>}
       {channel !== 'sms' && <FileChips files={files} inWords={channel === 'email' ? picturesIn(doc) : []} ask={channel === 'email' && Boolean(detail.thread.member_id ?? detail.person?.memberId)} />}
       {channel === 'sms' && files.files.length > 0 && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>Texts can’t include files. The files stay in the draft and go by email or secure message.</span></div>}
-      {outside && !noWay && !template && option?.ownWords && !(channel === 'email' && secure) && (
-        <div className="msg-composer-hints">
-          <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {detail.person?.object === 'member' && <Link to={`/o/member/${detail.person.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
-        </div>
-      )}
-      {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
-        <div className="msg-composer-hints">
-          {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one. {can('setup.integrations') && <Link to="/setup/messaging">Set up</Link>}</span></div>}
-          {option?.note && option.holdUntil && (
-            <div className="msg-hint msg-hint-info">
-              <ClockCircleOutlined />
-              <span>{option.note} <Checkbox checked={urgent} onChange={(e) => setUrgent(e.target.checked)} className="msg-urgent-check">Urgent: send now</Checkbox></span>
-            </div>
-          )}
-          {urgent && <Input size="small" value={urgentReason} onChange={(e) => setUrgentReason(e.target.value)} maxLength={300} placeholder="Reason for urgent send" aria-label="Reason for sending during quiet hours" />}
-        </div>
-      )}
-      {shared.map((d) => (d.id === draft.draft?.id ? null : <div key={d.id} className="msg-hint msg-hint-info"><Icon name="edit" /> <span>{d.user_name} shared a draft. {empty && <Button type="link" size="small" onClick={() => load(d)}>Open draft</Button>}</span></div>))}
-      {answered && <div className="msg-hint msg-hint-warn" role="alert"><WarningOutlined /> <span>{answered.author_name} replied at {zoned(answered.created_at).format('h:mm A')}, after you began writing.</span></div>}
       <div className="msg-composer-foot">
         <Space size={4} className="msg-tools">
-          <Dropdown trigger={['click']} menu={{ items: ways, selectable: true, multiple: true, selectedKeys: [`way:${channel}`, `privacy:${purpose === 'sensitive' ? 'sensitive' : 'operational'}`, `notify:${promptBy ?? 'none'}`, `purpose:${purpose}`], onClick: ({ key }) => onWay(key) }}>
-            <Button size="small" type="text" className="msg-way-button" icon={channelIcon(channel)} aria-label={`Way of sending: ${option?.label ?? 'Internal note'}`}><span className="msg-way-word">{option?.label ?? 'Internal note'}{channel === 'secure' && purpose === 'sensitive' ? ', sensitive' : ''}</span><Icon name="down" size={12} /></Button>
+          <Dropdown trigger={['click']} menu={{ items: ways, selectable: true, multiple: true, selectedKeys: [`way:${channel}`, `privacy:${purpose === 'sensitive' ? 'sensitive' : 'operational'}`, `notify:${notifyKey}`, `purpose:${purpose}`], onClick: ({ key }) => onWay(key) }}>
+            <Button size="small" type="text" className="msg-way-button" icon={channelIcon(channel)} aria-label={`Way of sending: ${option?.label ?? 'Internal note'}`}><span>{WAY_WORD[channel]}{channel === 'secure' && purpose === 'sensitive' ? ', sensitive' : ''}</span><Icon name="down" size={12} /></Button>
           </Dropdown>
-          <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
+          <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Template'} variant="borderless" className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
             onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
           {channel !== 'sms' && <AttachButton files={files} word />}
           {outside && <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Preview" onClick={() => void runPreview()} loading={busy && !preview}><span className="pg-word">Preview</span></Button>}
           {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
           {!empty && draft.draft && <Tooltip title="Discard draft"><Button size="small" type="text" icon={<Icon name="trash" />} aria-label="Discard draft" onClick={() => void discard()} /></Tooltip>}
           {!empty && <DraftState state={draft.state} shared={draft.draft?.shared} onNewest={() => void newest()} />}
-          {<Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { void draft.flush(); setOpen(false); }} />}
+          
         </Space>
-        <Space.Compact>
-          <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={channel !== 'note' && option?.available === false}>{channel === 'note' ? 'Add note' : option?.holdUntil && !urgent && outside ? 'Send when allowed' : 'Send'}</Button>
-          <Dropdown trigger={['click']} menu={{ items: [
-            { key: 'closed', label: channel === 'note' ? 'Add note and close' : 'Send and close' }, { key: 'open', label: channel === 'note' ? 'Add note and keep open' : 'Send and keep open' }, { key: 'snooze', label: channel === 'note' ? 'Add note and snooze' : 'Send and remind me if no reply' },
-            ...(outside ? [{ key: 'later', label: 'Send later' }] : []), { type: 'divider' }, { key: 'share', label: draft.draft?.shared ? 'Stop sharing draft' : 'Share draft with team', disabled: empty || (draft.draft !== null && shared.some((d) => d.id === draft.draft!.id)) },
-          ], onClick: ({ key }) => { if (key === 'later' || key === 'snooze') setAsk(key); else if (key === 'share') void draft.share(!draft.draft?.shared); else void send({ thenStatus: key as 'open' | 'closed' }); } }}>
-            <Button type="primary" icon={<DownOutlined />} aria-label="More ways to send" disabled={channel !== 'note' && option?.available === false} />
-          </Dropdown>
-        </Space.Compact>
+        <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={channel !== 'note' && option?.available === false}>{channel === 'note' ? 'Add note' : option?.holdUntil && !urgent && outside ? 'Send when allowed' : 'Send'}</Button>
       </div>
       <SnoozeDialog open={ask !== null} title={ask === 'later' ? 'Send later' : channel === 'note' ? 'Add note and snooze until' : 'Remind me if no reply by'} ok={ask === 'later' ? 'Schedule' : 'Send'} onClose={() => setAsk(null)} onPick={(iso) => send(ask === 'later' ? { at: iso } : { snooze: iso })} />
       <Modal open={Boolean(preview)} onCancel={() => setPreview(null)} title={channel !== 'email' ? 'Preview' : secure ? 'Preview: secure email' : 'Preview: ordinary email, not encrypted'} width={560} footer={<Space><Button onClick={() => setPreview(null)}>Back</Button><Button type="primary" disabled={!preview || previewBlocked} onClick={() => { setPreview(null); void send(); }}>{preview?.checks.some((c) => !c.passed && c.effect === 'hold') ? 'Send when allowed' : 'Send'}</Button></Space>}>
