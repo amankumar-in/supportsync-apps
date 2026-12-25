@@ -1,5 +1,6 @@
 // One automation rule: when it starts, only if, what it does, limits and access, then a trial on a record, its runs and its versions.
 // Precedent: the flow builder of the leading CRM (trigger, entry conditions, actions, debug run, versions) on one page that is read from top to bottom.
+import { recordPath } from '../../../platform/FieldValue';
 import { App, Button, Drawer, Form, Input, InputNumber, Select, Skeleton, Tabs } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -67,7 +68,7 @@ function Trial({ draft, ruleId, problem }: { draft: Draft; ruleId?: string; prob
       </Drawer>}
       {entries && <Drawer open size={640} title="Matching records" onClose={() => setEntries(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setEntries(null)}>Close</Button></div>}>
         <p className="wfb-say"><b>{count(entries.total, type?.label.toLowerCase() ?? 'record', type?.plural.toLowerCase())}</b>{entries.more ? ' among the first 1,000' : ''} {entries.total === 1 ? 'meets' : 'meet'} the conditions. {started ? 'The rule runs on them at its next check.' : 'The rule runs on one of them when it starts, not now.'}</p>
-        <DataTable<{ id: string; name: string }> opens={{ to: (r) => `/o/${draft.object}/${r.id}` }} rowKey="id" pagination={false} dataSource={entries.records} locale={{ emptyText: <Nothing title={`No ${type?.plural.toLowerCase() ?? 'records'}`} /> }} columns={[{ title: type?.label ?? 'Record', key: 'name', render: (_, r) => <b>{r.name}</b> }]} />
+        <DataTable<{ id: string; name: string }> opens={{ to: (r) => recordPath(draft.object, r.id) }} rowKey="id" pagination={false} dataSource={entries.records} locale={{ emptyText: <Nothing title={`No ${type?.plural.toLowerCase() ?? 'records'}`} /> }} columns={[{ title: type?.label ?? 'Record', key: 'name', render: (_, r) => <b>{r.name}</b> }]} />
         {entries.hidden > 0 && <p className="au-note au-gap-s">{count(entries.hidden, 'record')} you cannot open {entries.hidden === 1 ? 'is' : 'are'} counted but not listed.</p>}
       </Drawer>}
     </>

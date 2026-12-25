@@ -1,4 +1,5 @@
 // What was deleted, by whom and when, and the way back.
+import { recordPath } from './FieldValue';
 import { Stopped } from './Stopped';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Select } from 'antd';
@@ -24,7 +25,7 @@ export function DeletedRecordsPage() {
   if (!may) return <Stopped kind="refused" title="You do not have access to deleted records" />;
   const restore = async (r: Row) => {
     setBusy(r.id);
-    try { await api(`/api/o/${r.object}/${r.id}/restore`, { method: 'POST', json: {} }); message.success({ content: <>{r.name} restored <Button type="link" size="small" onClick={() => navigate(`/o/${r.object}/${r.id}`)}>Open</Button></>, duration: 6 }); await refetch(); }
+    try { await api(`/api/o/${r.object}/${r.id}/restore`, { method: 'POST', json: {} }); message.success({ content: <>{r.name} restored <Button type="link" size="small" onClick={() => navigate(recordPath(r.object, r.id))}>Open</Button></>, duration: 6 }); await refetch(); }
     catch (e) { message.error(e instanceof Error ? e.message : 'Could not restore.'); } finally { setBusy(null); }
   };
   const period = async (days: number) => { try { await act('set_restore_period', { days: days || null }); message.success('Saved'); await refetch(); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not save.'); } };

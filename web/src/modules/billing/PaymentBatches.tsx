@@ -1,5 +1,6 @@
 // Payment batches: add up the checks, enter each one, and post when the entries equal the total. Precedent: payment batches in
 // athenaCollector and Kareo, with a deposit slip to print.
+import { historyItem } from '../../platform/FieldValue';
 import { App, Button, Form, Input, InputNumber, Progress, Select, Skeleton, Tabs, Upload } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -86,7 +87,7 @@ function Detail({ d }: { d: Opened }) {
   );
   return (
     <Page>
-      <Head tab="Payment batch" back={BACK} title={batch.name} status={<BatchTag b={batch} ok={check.ok} />} about={`${batch.number}, deposit of ${formatDate(batch.deposit_date)}`} actions={<><MoreActions items={[{ key: 'p', label: 'Print deposit slip', onClick: () => window.print() }, ...(open ? [{ key: 'e', label: 'Edit batch', onClick: () => setAsk('edit') }] : [])]} />{open && (check.ok ? <Button type="primary" loading={busy} onClick={post}>Post batch</Button> : <Button type="primary" onClick={() => setAsk('add')}>Add payment</Button>)}</>} />
+      <Head tab="Payment batch" back={BACK} title={batch.name} status={<BatchTag b={batch} ok={check.ok} />} about={`${batch.number}, deposit of ${formatDate(batch.deposit_date)}`} actions={<><MoreActions items={[{ key: 'p', label: 'Print deposit slip', onClick: () => window.print() }, historyItem('payment_batch', batch.id), ...(open ? [{ key: 'e', label: 'Edit batch', onClick: () => setAsk('edit') }] : [])]} />{open && (check.ok ? <Button type="primary" loading={busy} onClick={post}>Post batch</Button> : <Button type="primary" onClick={() => setAsk('add')}>Add payment</Button>)}</>} />
       <Notice of={[batch.status === 'open' && items.length > 0 && check.problems.length > 0 && { tone: 'warn', title: check.problems.length === 1 ? check.problems[0]! : `${count(check.problems.length, 'thing')} to finish before posting`, details: check.problems.length > 1 && <ul className="bl-plain">{check.problems.map((p) => <li key={p}>{p}</li>)}</ul> }]} />
       <Columns side={<Side title="Control"><Progress percent={total ? Math.min(100, Math.round((check.entered / total) * 100)) : 0} showInfo={false} status={check.entered > total + 0.005 ? 'exception' : 'normal'} aria-label="Entered against the control total" /><Facts items={[['Entered', <Money key="e" value={check.entered} strong />], ['Control total', money(total)], Math.abs(total - check.entered) > 0.004 && [check.entered < total ? 'Remaining to enter' : 'Over by', money(Math.abs(total - check.entered))], ['Payments', batch.control_count ? `${check.checks} of ${batch.control_count}` : String(check.checks)], batch.status === 'posted' && ['Posted', `${money(batch.posted_total ?? 0)}${batch.posted_at ? `, ${formatDateTime(batch.posted_at)}` : ''}`], batch.note && ['Notes', batch.note]]} /></Side>}>
         <Section title="Payments" count={items.length || undefined} extra={open && check.ok && <Button size="small" onClick={() => setAsk('add')}>Add payment</Button>}>

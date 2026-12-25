@@ -1,4 +1,5 @@
 // Words and small pieces shared by the plan file screens.
+import { recordPath } from '../../platform/FieldValue';
 import { Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -34,7 +35,7 @@ export const bytes = (n: number | null | undefined) => (n === null || n === unde
 export const SourceWords = ({ source }: { source: PublicSource | null | undefined }) => (source ? <>{source.url ? <a href={source.url} target="_blank" rel="noreferrer noopener">{source.title}</a> : source.title}{source.date ? `, ${formatDate(source.date)}` : ''}</> : null);
 
 export function fixLink(fix: Fix | null | undefined): ReactNode {
-  const to = fix ? fix.path ?? (fix.object && fix.id ? `/o/${fix.object}/${fix.id}` : null) : null;
+  const to = fix ? fix.path ?? (fix.object && fix.id ? recordPath(fix.object, fix.id) : null) : null;
   return to ? <Link to={to} target="_blank" rel="noreferrer">{fix!.label}</Link> : null;
 }
 /** What is wrong with a row, each with the place where it is fixed. */

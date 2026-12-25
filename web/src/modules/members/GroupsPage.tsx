@@ -1,5 +1,6 @@
 // Groups: named lists of members, contacts, leads or organizations, picked or by rules, and what to do with a whole group.
 // Precedent: Salesforce list views and campaigns; the reporting workbench of Epic.
+import { historyItem } from '../../platform/FieldValue';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Select, Skeleton, Switch } from 'antd';
 import { useState } from 'react';
@@ -100,7 +101,7 @@ export function GroupPage() {
     ...(people && can('task.create') ? [{ key: 'tasks', label: 'Create tasks', onClick: () => setOpen('tasks') }] : []), ...(people && can('document.create') ? [{ key: 'letters', label: 'Create letters', onClick: () => setOpen('letters') }] : []),
     ...(people && can('broadcast.create') ? [{ key: 'message', label: 'Send a message', onClick: () => go(`/messages/broadcasts?group=${id}`) }] : []),
     ...(can(`data.export&${of}.export`) ? [{ key: 'export', label: 'Export CSV', onClick: () => void download(`/api/o/${of}/export`, { filters: filter, sort }).catch((e: unknown) => message.error(errorText(e))) }] : []),
-    { key: 'copy', label: 'Copy', onClick: () => setOpen('copy') },
+    { key: 'copy', label: 'Copy', onClick: () => setOpen('copy') }, historyItem('member_group', id),
     ...(mine ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete', danger: true, onClick: () => modal.confirm({ title: `Delete ${String(g.name)}?`, content: `The ${words(of)} stay.`, okText: 'Delete group', okButtonProps: { danger: true }, onOk: async () => { await act('delete_member_group', { group_id: id }); void client.invalidateQueries({ queryKey: ['member-groups'] }); go('/member-groups'); } }) }] : []),
   ];
   const shown = def.listColumns.filter((k) => k !== def.nameField && !(def.nameTemplate ?? '').includes(`{${k}}`)).map((k) => def.fields.find((f) => f.key === k) ?? SYSTEM_FIELDS[k]).filter((f): f is FieldDef => Boolean(f)).slice(0, 5);

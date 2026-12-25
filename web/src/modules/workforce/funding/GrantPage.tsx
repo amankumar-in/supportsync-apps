@@ -1,4 +1,5 @@
 // One grant after the award: what is used and what is due, its deliverables, budget, services, measures and documents. Follows the award record of the leading grants products.
+import { historyItem } from '../../../platform/FieldValue';
 import { App, Button, Skeleton, Tabs } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -43,7 +44,7 @@ function Body({ summary }: { summary: GrantSummary }) {
   return (
     <Page>
       <Head tab="Grant" back={BACK} title={String(g.name)} status={<PickTag list="grant_status" value={status} />} about={[g.number, g._labels?.funder_id, `${formatDate(g.period_start)} to ${formatDate(g.period_end)}`].filter(Boolean).join(', ')}
-        actions={<><MoreActions items={[...next.filter((s) => s !== main).map((s) => ({ key: s, label: MOVE[s]?.ok ?? s, danger: MOVE[s]?.danger, onClick: () => setMove(s) }))]}>{can('grant.edit') && !closed && <Button onClick={() => setEditing(true)}>Edit</Button>}</MoreActions>{main && <Button type="primary" disabled={main === 'closed' && summary.close_out_problems.length > 0} onClick={() => setMove(main)}>{MOVE[main]!.ok}</Button>}</>} />
+        actions={<><MoreActions items={[...next.filter((s) => s !== main).map((s) => ({ key: s, label: MOVE[s]?.ok ?? s, danger: MOVE[s]?.danger, onClick: () => setMove(s) })), historyItem('grant', String(g.id))]}>{can('grant.edit') && !closed && <Button onClick={() => setEditing(true)}>Edit</Button>}</MoreActions>{main && <Button type="primary" disabled={main === 'closed' && summary.close_out_problems.length > 0} onClick={() => setMove(main)}>{MOVE[main]!.ok}</Button>}</>} />
       <Notice of={[
         ...summary.close_out_problems.map((p) => ({ tone: 'warn' as const, title: p.replace(/\.$/, ''), why: 'Needed before the grant can be closed.' })),
         !summary.close_out_problems.length && summary.deliverables.to_correct > 0 && { tone: 'bad', title: `${count(summary.deliverables.to_correct, 'report')} to correct`, why: 'A service changed after the report went to the funder.', action: tab.key !== 'deliverables' && <Button size="small" onClick={() => setParams({ tab: 'deliverables' })}>Show deliverables</Button> },

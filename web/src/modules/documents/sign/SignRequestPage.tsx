@@ -1,5 +1,6 @@
 // One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
 // and what can still be done about it. Precedent: the DocuSign envelope page.
+import { historyItem } from '../../../platform/FieldValue';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select, Skeleton, Upload, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
@@ -124,6 +125,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
     ...(detail.document ? [{ key: 'doc', label: 'Open source document', onClick: () => void navigate(`/documents?doc=${request.document_id}`) }, ...(open ? [...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => void run('print', () => printDocument(detail.document!.id)) }] : [])] : [])] : []),
     { key: 'verify', label: 'Check for changes', onClick: () => void run('verify', async () => setChecks(await api(`/api/esign/requests/${request.id}/verify`))) },
     ...(open && manage ? [{ key: 'fields', label: 'Correct fields', onClick: onCorrectFields }, ...(!request.template_id && !signers.some((s) => s.status === 'signed') ? [{ key: 'replace', label: 'Replace the file', onClick: () => ask({ kind: 'replace' }) }] : []), { key: 'transfer', label: 'Transfer to another sender', onClick: () => ask({ kind: 'transfer' }) }] : []),
+    historyItem('signature_request', request.id),
     ...(!['completed', 'voided'].includes(request.status) && manage ? [{ type: 'divider' as const }, { key: 'void', label: 'Void request', danger: true, onClick: () => ask({ kind: 'void' }) }] : []),
   ];
   const signer = asking && 'signer' in asking ? asking.signer : null;

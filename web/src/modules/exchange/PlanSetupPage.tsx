@@ -1,5 +1,6 @@
 // How one plan packages the state's files: format, names, timing, columns and values. Changes are collected on the page and saved as one version
 // with its reason and date. Precedent: the companion guide setup of the leading EDI tools: the standard stays, the partner's differences stand beside it.
+import { historyItem } from '../../platform/FieldValue';
 import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Tabs, Upload } from 'antd';
 import { useEffect, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router';
@@ -55,7 +56,7 @@ function Opened({ detail, options, schemas }: { detail: ProfileDetail; options: 
   return (
     <Page>
       <Head back={{ to: paths.setup, label: 'File setup' }} title={p.name} tab="Plan setup" status={<ProfileTag status={p.status} />} about={detail.payerName ?? 'For all plans'}
-        actions={<><MoreActions items={items}>{dirty && <Button onClick={() => { setFiles(p.files ?? {}); setDirty(false); }}>Discard</Button>}</MoreActions>{dirty ? <Button type="primary" onClick={() => setAsk('save')}>Save changes</Button> : edit && p.status === 'not_confirmed' && p.payer_id ? <Button type="primary" onClick={() => setAsk('confirm')}>Record confirmation</Button> : null}</>} />
+        actions={<><MoreActions items={[...items, historyItem('exchange_profile', p.id)]}>{dirty && <Button onClick={() => { setFiles(p.files ?? {}); setDirty(false); }}>Discard</Button>}</MoreActions>{dirty ? <Button type="primary" onClick={() => setAsk('save')}>Save changes</Button> : edit && p.status === 'not_confirmed' && p.payer_id ? <Button type="primary" onClick={() => setAsk('confirm')}>Record confirmation</Button> : null}</>} />
       <Notice of={[
         error && { tone: 'bad', title: error }, detail.problems.length > 0 && { tone: 'bad', title: `${count(detail.problems.length, 'setup error')}`, details: <ul>{detail.problems.map((x) => <li key={x}>{x}</li>)}</ul> },
         planned && { tone: 'info', title: `A change takes effect on ${formatDate(planned.effective_on)}`, why: planned.reason },

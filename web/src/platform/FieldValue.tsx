@@ -21,7 +21,19 @@ const plainOf = (html: string): string => new DOMParser().parseFromString(html.r
 /** The name of a linked record that the answer did not name: asked for, never a word for its type. */
 function RecordName({ object, id }: { object: string; id: string }) { return <>{useChosen(object, [id]).get(id) ?? '…'}</>; }
 
-export const recordPath = (object: string, id: string) => (object === 'referral' ? `/referrals/${id}` : object === 'referral_out' ? `/referrals-out/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : object === 'resource' ? `/directory/${id}` : object === 'resource_share' ? `/directory/shared/${id}` : `/o/${object}/${id}`);
+/** The one page where a record is read and worked on. A type that is not named here has the general record page (RecordPage). Every link, list and search leads
+ * through `recordPath`, so that nobody lands on a second page for the same thing. */
+const PAGES: Record<string, string> = {
+  referral: '/referrals', referral_out: '/referrals-out', plan_form: '/plan-forms', resource: '/directory', resource_share: '/directory/shared',
+  note: '/notes', group_session: '/notes/groups', care_plan: '/care-plans', care_plan_set: '/care-plans/templates', form_response: '/forms/responses', form_definition: '/setup/forms',
+  document_template: '/documents/templates', signature_request: '/documents/signing', legacy_record: '/documents/prior-system', outside_record: '/clinical/outside-records',
+  message_template: '/messages/templates', broadcast: '/messages/broadcasts', member_group: '/member-groups', prescription: '/prescriptions',
+  exchange_file: '/exchange/files', exchange_profile: '/exchange/setup', exchange_connection: '/exchange/connections',
+  grant: '/funding/grants', payment_batch: '/billing/payment-batches', report_release: '/reports/releases',
+};
+export const recordPath = (object: string, id: string) => `${PAGES[object] ?? `/o/${object}`}/${id}`;
+/** In the "More actions" of such a page: its history, files and all fields, on the general record page. */
+export const historyItem = (object: string, id: string) => ({ key: 'record', label: <Link to={`/o/${object}/${id}`}>Audit trail</Link> });
 
 const STANDS = /status|stage|state$|outcome|decision|result/;
 

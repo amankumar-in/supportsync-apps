@@ -62,6 +62,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 ## Records, forms and panels
 - A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
   Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
+  A type with its own page is named in `PAGES` (`platform/FieldValue.tsx`): `recordPath` then leads every list, link and search there, and `historyItem` in the page's "More actions" opens the general page with its history and files.
 - Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
 - A date or time picker does the same with what it cannot read or may not take (`platform/pickers.tsx`): it stays, is marked with the reason and stops the save until corrected or emptied. A box of your own that can refuse what was typed reports it with `useFieldProblem` (`ui/field-problem.ts`); nothing may empty, cut or put back typed words without saying so.

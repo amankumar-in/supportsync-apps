@@ -1,4 +1,5 @@
 // What rules did: each run with its record, version, outcome, times and, opened, each action. A failed run can be run again from where it failed.
+import { recordPath } from '../../../platform/FieldValue';
 import { App, Button, Drawer, Input, Select } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -27,7 +28,7 @@ function RunPanel({ run, onClose }: { run: RuleRun; onClose: () => void }) {
   return (
     <Drawer open size={640} title={run.rule_name} onClose={onClose} footer={<div className="ss-drawer-footer"><Button onClick={onClose}>Close</Button>{failed && can('automation.activate') && <Button type="primary" onClick={again}>Run again</Button>}</div>}>
       <Notice of={[run.error && { tone: 'bad', title: 'What went wrong', why: run.error }, run.status === 'waiting' && run.resume_at && { tone: 'info', title: `Goes on ${formatDateTime(run.resume_at)}` }, run.status === 'paused' && { tone: 'info', title: 'Goes on when the rule is on again' }, run.ran_again && { tone: 'info', title: 'This run was run again' }]} />
-      <Facts items={[['Outcome', <Outcome key="o" status={run.status} />], run.record_id && ['Record', <Link key="r" to={`/o/${run.object}/${run.record_id}`}>{run.record_name ?? `This ${type}`}</Link>], ['Started by', [RUN_START[run.trigger_type] ?? 'An older version', run.triggered_by_name].filter(Boolean).join(', ')], ['Version', run.rule_version], ['Started', formatDateTime(run.started_at)], run.finished_at && ['Finished', formatDateTime(run.finished_at)]]} />
+      <Facts items={[['Outcome', <Outcome key="o" status={run.status} />], run.record_id && ['Record', <Link key="r" to={recordPath(run.object, run.record_id)}>{run.record_name ?? `This ${type}`}</Link>], ['Started by', [RUN_START[run.trigger_type] ?? 'An older version', run.triggered_by_name].filter(Boolean).join(', ')], ['Version', run.rule_version], ['Started', formatDateTime(run.started_at)], run.finished_at && ['Finished', formatDateTime(run.finished_at)]]} />
       {run.steps.length > 0 && <Section title="Actions" className="au-gap"><ActionResults steps={run.steps} /></Section>}
     </Drawer>
   );

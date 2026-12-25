@@ -1,5 +1,6 @@
 // The fields of one record type. Precedent: Salesforce Object Manager, “Fields & Relationships”: one list with the product's fields and the agency's own, and from
 // each row where it is used, another type, off, delete and restore.
+import { recordPath } from '../../platform/FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Dropdown, Input, Modal, Select, type MenuProps } from 'antd';
 import { useState } from 'react';
@@ -67,6 +68,6 @@ function ChangeType({ object, field, onClose, run }: { object: string; field: Se
   return <Modal open title={`Change the type of “${field.label}”`} okText="Change type" okButtonProps={{ disabled: !type || no || query.isFetching }} confirmLoading={busy} onCancel={onClose} onOk={async () => { setBusy(true); await run('change_field_type', { key: field.key, type }, 'Type changed'); setBusy(false); onClose(); }}>
     <p>Now: {TYPE_LABEL[field.type]}</p><Select aria-label="New type" className="ss-full ss-gap-bottom" placeholder="New type" value={type} onChange={setType} options={(d?.types ?? []).map((t) => ({ value: t, label: TYPE_LABEL[t] }))} />
     {type && d && !query.isFetching && (no ? <Notice of={[{ tone: 'bad', title: d.too_many ? 'More than 200 different values' : `${formatNumber(d.failed)} of ${formatNumber(d.values)} values cannot become ${TYPE_LABEL[type]!.toLowerCase()}`, why: d.too_many ? 'A picklist is for values that repeat.' : 'Correct them on these records first:' }]} /> : <p>{d.values ? `${formatNumber(d.values)} ${d.values === 1 ? 'value is' : 'values are'} converted. Details such as the time of a date may not come back.` : 'No record has a value yet.'}</p>)}
-    {no && d && <ul>{d.records.map((r) => <li key={r.id}><Link to={`/o/${object}/${r.id}`}>{r.name}</Link></li>)}</ul>}
+    {no && d && <ul>{d.records.map((r) => <li key={r.id}><Link to={recordPath(object, r.id)}>{r.name}</Link></li>)}</ul>}
   </Modal>;
 }

@@ -1,5 +1,6 @@
 // The notes of one group session (/notes/groups/:id), written on one page: the part about the group once, each person's own part below it. Who came is read
 // from the roll call on the calendar. Then one note for each person who came, read one after the other and signed together.
+import { historyItem } from '../../../platform/FieldValue';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, ConfigProvider, Dropdown, InputNumber, Modal, Radio, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -80,7 +81,7 @@ function ReadAndSign({ people, id, onClose, onDone }: { people: Person[]; id: st
 }
 
 function Session({ view, reload }: { view: View; reload: () => Promise<unknown> }) {
-  const { option, picklist, personName, can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const today = useToday(); const templates = useNoteTemplates('group_session'); const all = useNoteTemplates(); const draft = useGroupDraft(view, () => void reload()); const { local } = draft; const [rolling, setRolling] = useState(false); const [signing, setSigning] = useState<Person[] | null>(null); const [busy, setBusy] = useState(false);
+  const { option, picklist, personName } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const today = useToday(); const templates = useNoteTemplates('group_session'); const all = useNoteTemplates(); const draft = useGroupDraft(view, () => void reload()); const { local } = draft; const [rolling, setRolling] = useState(false); const [signing, setSigning] = useState<Person[] | null>(null); const [busy, setBusy] = useState(false);
   const { event, people } = view; const made = people.some((p) => p.note); const writes = view.can.write && !view.canceled; const shares = writes && !made; const parts = useMemo(() => splitTemplate(view.template?.definition ?? null), [view.template]);
   const came = people.filter((p) => p.came); const held = came.filter((p) => p.held && !p.note); const missing = came.filter((p) => !p.note && !p.held); const mine = people.filter((p) => p.note?.mine && p.note.status === 'draft'); /** Core services can be chosen until the notes are signed. */ const choosing = writes && (!made || mine.length > 0); const { over } = view; const narrative = local.narrative !== undefined ? local.narrative : view.shared.narrative; const content = local.content ?? view.shared.content;
   const start = local.start !== undefined ? local.start : view.time.start; const end = local.end !== undefined ? local.end : view.time.end; const length = minutesBetween(start, end);
@@ -98,7 +99,7 @@ function Session({ view, reload }: { view: View; reload: () => Promise<unknown> 
     <div className="pl nt">
       <Head title={event.title || 'Group session'} back={{ to: '/notes/groups', label: 'Group sessions' }} status={<Status tone={view.canceled ? 'warn' : made ? (missing.length || people.some((p) => p.note?.status === 'draft') ? 'info' : 'good') : 'none'}>{view.canceled ? 'Canceled' : !made ? 'Notes to write' : people.some((p) => p.note?.status === 'draft') || missing.length ? 'Notes to sign' : 'Notes signed'}</Status>}
         about={<><span>{formatDate(event.start_at)}, {formatClock(event.start_at)} to {formatClock(event.end_at)}</span>{event.staff_id && <span>{personName(event.staff_id)}</span>}<span>{view.number}</span></>}
-        actions={<><MoreActions items={[...(view.can.roll && view.roll_call.done ? [{ key: 'roll', label: 'Change roll call', onClick: () => setRolling(true) }] : []), { key: 'cal', label: <Link to={`/o/calendar_event/${event.instance_id.slice(0, 36)}`}>Open calendar entry</Link> }, ...(can('audit.view') ? [{ key: 'audit', label: <Link to={`/o/group_session/${view.id}`}>Audit trail</Link> }] : [])]} />{main}</>} />
+        actions={<><MoreActions items={[...(view.can.roll && view.roll_call.done ? [{ key: 'roll', label: 'Change roll call', onClick: () => setRolling(true) }] : []), { key: 'cal', label: <Link to={`/o/calendar_event/${event.instance_id.slice(0, 36)}`}>Open calendar entry</Link> }, historyItem('group_session', view.id)]} />{main}</>} />
       <Notice of={[draft.state === 'error' && { tone: 'warn', title: 'Your last changes are not saved', why: draft.error, action: <span className="dc-do"><Button size="small" onClick={() => void draft.save()}>Try again</Button><Button size="small" type="text" onClick={draft.discard}>Show saved version</Button></span> }, view.off_roster > 0 && { tone: 'warn', title: `Notes exist for ${many(view.off_roster, 'person', 'people')} no longer on the roster`, why: 'The text is saved but not included in any note. Add them back to the roster to use it.' }]} />
       <div className="dc has-margin nt-group"><div className="dc-cols">
         <article className="dc-paper pl-foot">
