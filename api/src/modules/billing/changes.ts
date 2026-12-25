@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden, needs } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
 import { PROTECTED, protectedChanges } from '../../objects/setup-guard.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -91,6 +91,7 @@ async function apply(ctx: Ctx, changeId: string, note?: string | null): Promise<
   const effective = isoDate(change.effective_date) ?? today(ctx);
   let applied: RecordRow | null = null;
   if (change.action === 'create') {
+    if (object === 'rate') await endComesFirst(ctx, values);
     applied = await createRecord(ctx, object, values, { system: true });
   } else if (change.action === 'delete') {
     const record = await getRecord(ctx, object, String(change.record_id), { system: true });
@@ -117,6 +118,18 @@ async function apply(ctx: Ctx, changeId: string, note?: string | null): Promise<
   await (await import('./retro-changes.js')).listSentCharges(ctx, saved);
   await logBilling(ctx, `Applied billing setup change ${change.number}: ${change.summary}`, 'billing_change', changeId);
   return saved;
+}
+
+/** A new rate that starts where an old one is to end: while the end of the old rate still waits, approving the new one says so and leads to that change. */
+async function endComesFirst(ctx: Ctx, values: Row): Promise<void> {
+  const from = String(values.effective_from ?? '').slice(0, 10); if (!from || !values.contract_id) return;
+  const same = ['service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'staff_classification', 'payment_basis', 'service_group'];
+  for (const end of await rows(ctx, 'billing_change', `t.status = 'pending' and t.object_key = 'rate' and t.action = 'update' and t.record_id is not null`)) {
+    const after = (end.after ?? {}) as Row; if (String(after.effective_to ?? '').slice(0, 10) !== addDays(from, -1)) continue;
+    const old = await getRecord(ctx, 'rate', String(end.record_id), { system: true });
+    if (old.contract_id !== values.contract_id || same.some((k) => String(old[k] ?? '') !== String(values[k] ?? '')) || (old.telehealth === true) !== (values.telehealth === true) || (old.outreach === true) !== (values.outreach === true)) continue;
+    throw needs(`This rate starts on ${usDay(from)}, and the rate before it has no end yet. Approve ${end.number} first: it ends the old rate on ${usDay(addDays(from, -1))}.`, { to: `/billing/setup/changes/${end.id}`, label: `Open ${end.number}`, may: 'billing.approve_setup' });
+  }
 }
 
 export async function rejectChange(ctx: Ctx, changeId: string, note: string): Promise<RecordRow> {
@@ -166,6 +179,10 @@ defineAction({
   run: async (ctx, i) => {
     assertCan(ctx, 'rate.edit'); await getRecord(ctx, 'payer_contract', i.contract_id, { audit: false }); const last = addDays(i.day, -1);
     const current = await rows(ctx, 'rate', `t.contract_id = $2 and t.effective_from <= $3::date and (t.effective_to is null or t.effective_to >= $3::date)`, [i.contract_id, last], 'order by t.service_code, t.modifier_1'); if (!current.length) throw fieldError('day', 'No rate is in effect before that day.');
+    // A second copy to the same day would start every rate twice: refused while the first one waits and after it was approved.
+    const there = await rows(ctx, 'rate', `t.contract_id = $2 and t.effective_from = $3::date`, [i.contract_id, i.day]); if (there.length) throw fieldError('day', `Rates of this contract already start on ${usDay(i.day)}. Choose another day, or change those rates.`);
+    const waits = (await rows(ctx, 'billing_change', `t.status = 'pending' and t.object_key = 'rate' and t.action = 'create'`)).filter((c) => { const after = (c.after ?? {}) as Row; return after.contract_id === i.contract_id && String(after.effective_from ?? '').slice(0, 10) === i.day; });
+    if (waits.length) throw fieldError('day', `${waits.length === 1 ? 'A rate' : `${waits.length} rates`} of this contract for the period from ${usDay(i.day)} already ${waits.length === 1 ? 'waits' : 'wait'} for approval. Approve or withdraw ${waits.length === 1 ? 'it' : 'them'} first.`);
     const same = ['contract_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'description', 'service_group', 'staff_classification', 'payment_basis', 'amount', 'charge_amount', 'max_units_per_day', 'max_units_per_month', 'telehealth', 'outreach'];
     await atOnce(async () => {
       for (const r of current) {
