@@ -10,8 +10,10 @@ export const AI_FILES = [
   'ai/write', 'ai/messages', 'ai/listings', 'ai/tasks', 'ai/report', 'ai/kinds-care', 'ai/kinds-work', 'ai/since', 'ai/kinds-visit', 'crisis/meaning', 'clinical/plan-start', 'clinical/goal-steps', 'intake/read-text', 'visits/scribe-write', 'visits/scribe-more', 'visits/translate',
 ];
 const HERE = import.meta.dirname; let known: string | null = null;
-export function aiVersion(): string {
-  if (known) return known; const sum = createHash('sha256');
-  for (const f of AI_FILES) { const path = ['ts', 'js'].map((x) => join(HERE, '..', `${f}.${x}`)).find(existsSync); if (!path) throw new Error(`The AI file ${f} is missing`); sum.update(`${f}\n${readFileSync(path, 'utf8').replace(/^\s*(\/\/.*|\/\*[\s\S]*?\*\/)\s*$/gm, '').replace(/\s+/g, ' ')}`); }
-  return (known = `ai-${sum.digest('hex').slice(0, 8)}`);
+/** A short sum over the code of these files, without comments and layout. */
+export function sumOf(files: string[], more = ''): string {
+  const sum = createHash('sha256');
+  for (const f of files) { const path = ['ts', 'js'].map((x) => join(HERE, '..', `${f}.${x}`)).find(existsSync); if (!path) throw new Error(`The AI file ${f} is missing`); sum.update(`${f}\n${readFileSync(path, 'utf8').replace(/^\s*(\/\/.*|\/\*[\s\S]*?\*\/)\s*$/gm, '').replace(/\s+/g, ' ')}`); }
+  return sum.update(more).digest('hex').slice(0, 8);
 }
+export const aiVersion = (): string => (known ??= `ai-${sumOf(AI_FILES)}`);
