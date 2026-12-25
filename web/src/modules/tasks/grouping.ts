@@ -20,7 +20,7 @@ function own(t: TaskRow, f: FieldDef, label: Label): { key: string; name: string
   const v = t[f.key];
   if (v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length)) return { key: 'none', name: `No ${f.label.toLowerCase()}`, rank: 1, values: {} };
   const named = (t._labels as Record<string, string | null> | undefined)?.[f.key];
-  const name = f.type === 'boolean' ? (v ? 'Yes' : 'No') : f.type === 'date' ? formatDate(String(v)) : Array.isArray(v) ? v.map((x) => (f.picklist ? label(f.picklist, String(x)) : String(x))).join(', ') : f.picklist ? label(f.picklist, String(v)) : named ?? String(v);
+  const name = v === '•••••' ? 'Restricted' : f.type === 'boolean' ? (v ? 'Yes' : 'No') : f.type === 'date' ? formatDate(String(v)) : Array.isArray(v) ? v.map((x) => (f.picklist ? label(f.picklist, String(x)) : String(x))).join(', ') : f.picklist ? label(f.picklist, String(v)) : named ?? String(v);
   return { key: String(v), name, rank: 0, values: { [f.key]: v } };
 }
 

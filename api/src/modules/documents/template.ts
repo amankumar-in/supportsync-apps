@@ -238,7 +238,7 @@ export const FILTERS: Record<string, (value: unknown, arg: string | undefined, t
   phone: (v) => { const d = digits(v).replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : text(v); },
   last4: (v) => digits(v).slice(-4),
   default: (v, arg) => (isEmpty(v) ? arg ?? '' : v),
-  yesno: (v) => (isEmpty(v) ? 'No' : 'Yes'),
+  yesno: (v) => (v === 'Restricted' || v === '•••••' ? 'Restricted' : isEmpty(v) ? 'No' : 'Yes'),
   money: (v) => (isEmpty(v) || Number.isNaN(Number(v)) ? '' : Number(v).toLocaleString('en-US', { style: 'currency', currency: 'USD' })),
   number: (v) => (isEmpty(v) || Number.isNaN(Number(v)) ? '' : Number(v).toLocaleString('en-US')),
   join: (v, arg) => (Array.isArray(v) ? v.map(text).join(arg ?? ', ') : text(v)),
