@@ -379,7 +379,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         const state = miss ? 'is-miss' : count === u.fields.length ? 'is-done' : '';
         return <li key={u.key}><button type="button" className={state} onClick={() => toUnit(u)}><Icon name={miss ? 'warning' : state ? 'check' : 'clock'} /><span>{u.title}</span><em>{unitWords(u)}</em></button></li>;
       })}</ul></Side>}
-      {scores.length > 0 && !evaluation?.stop && <Side title={practice ? 'Practice result' : scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} words={formWords(def, lang)} large={scores.length === 1} />{practice && <span className="rs-quiet">For practice only</span>}</div>)}</Side>}
+      {scores.length > 0 && !evaluation?.stop && <Side title={practice ? 'Practice result' : scores.length === 1 ? 'Score' : 'Scores'}>{scores.map((s) => <div key={s.key} className="rs-score"><span>{s.label}</span><ScoreDisplay evaluation={evaluation} scoreKey={s.key} words={formWords(def, 'en')} large={scores.length === 1} />{practice && <span className="rs-quiet">For practice only</span>}</div>)}</Side>}
       <Trend memberId={r.member_id} formKey={r.form_key} name={title} />
       {mild.length > 0 && <Side title="Alerts"><ul className="rs-alerts">{mild.map((a, i) => <li key={i}><SeverityTag severity={a.severity} /><span>{a.message}</span>{follow(a) && <small>{follow(a)}</small>}</li>)}</ul></Side>}
       {sud && <SudOffer responseId={r.id} offer={(r as { sud_offer?: SudState | null }).sud_offer ?? null} onDone={patched} />}

@@ -1,8 +1,8 @@
 // How to get help now, for a member or visitor who wrote something that may mean danger: call or text 988, call 911, the agency's own line. It opens over the page the moment the answer arrives, whatever became of the form or message.
 // Precedent: the support panel that Instagram and Pinterest open over a page when somebody writes about hurting themselves: one plain sentence, then buttons that call or text.
 import { Button, Modal } from 'antd';
-import { useEffect, useState } from 'react';
-import { onSupport, type Support } from '../lib/support';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { cardOnPage, onSupport, onWindow, setWindowOpen, standingCard, windowOpen, type Support } from '../lib/support';
 import '../styles/support-now.css';
 
 const WORDS = {
@@ -11,9 +11,10 @@ const WORDS = {
 };
 
 export function SupportCard({ lang, support, inPage }: { lang: 'en' | 'es'; support: Support; inPage?: boolean }) {
-  const t = WORDS[lang];
+  const t = WORDS[lang]; const card = useRef<HTMLElement>(null); const over = useSyncExternalStore(onWindow, windowOpen); const wait = Boolean(inPage) && over;
+  useEffect(() => (inPage && card.current ? cardOnPage(card.current) : undefined), [inPage]);
   return (
-    <section className="sn-card" lang={lang} role={inPage ? 'status' : undefined}>
+    <section ref={card} hidden={wait} className="sn-card" lang={lang} role={inPage ? 'status' : undefined}>
       {inPage && <h2>{t.title}</h2>}
       <p>{t.lead}</p>
       <div className="sn-do">
@@ -30,6 +31,8 @@ export function SupportCard({ lang, support, inPage }: { lang: 'en' | 'es'; supp
 /** Stands once in the frame of every page for members and visitors. */
 export function SupportNow({ lang }: { lang: 'en' | 'es' }) {
   const [support, setSupport] = useState<Support | null>(null);
-  useEffect(() => onSupport(setSupport), []);
-  return <Modal open={support !== null} title={WORDS[lang].title} width={440} zIndex={1200} onCancel={() => setSupport(null)} footer={<Button size="large" onClick={() => setSupport(null)}>{WORDS[lang].close}</Button>}>{support && <SupportCard lang={lang} support={support} />}</Modal>;
+  useEffect(() => onSupport((s) => { const card = standingCard(); if (card) card.scrollIntoView({ block: 'center', behavior: 'smooth' }); else { setWindowOpen(true); setSupport(s); } }), []);
+  const close = () => { setSupport(null); setWindowOpen(false); };
+  useEffect(() => () => setWindowOpen(false), []);
+  return <Modal open={support !== null} title={WORDS[lang].title} width={440} zIndex={1200} onCancel={close} footer={<Button size="large" onClick={close}>{WORDS[lang].close}</Button>}>{support && <SupportCard lang={lang} support={support} />}</Modal>;
 }

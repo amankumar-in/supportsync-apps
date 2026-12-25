@@ -943,7 +943,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const listen = async (evaluation: FormEvaluation) => {
     const { heardForm } = await import('../crisis/crisis.js'); const said = (a: Answers) => evaluateForm(def, a, { lang });
     const had = new Set(Object.keys(before).length ? said(before).alerts.map((a) => a.key) : []); const words = writtenIn(def, clean).filter((t) => submit || !writtenIn(def, before).includes(t));
-    await heardForm(row.agency_id, { memberId: row.member_id, name: options.helper ?? null, where: `${options.helper ? 'Form a helper filled in' : 'Form'}: ${row.form_name}`, link: { open: 'Open form', to: `/forms/responses/${row.id}` }, closed: row.sensitive === true }, { alerts: evaluation.alerts.filter((a) => submit || !had.has(a.key)), stop: evaluation.stop }, words).catch(logFailure('Safety check of a form'));
+    await heardForm(row.agency_id, { memberId: row.member_id, name: options.helper ?? null, where: `${options.helper ? 'Form a helper filled in' : 'Form'}: ${row.form_name}`, link: { open: 'Open form', to: `/forms/responses/${row.id}` }, closed: row.sensitive === true }, { alerts: evaluation.alerts.filter((a) => submit || !had.has(a.key)), stop: evaluation.stop }, words, submit).catch(logFailure('Safety check of a form'));
   };
   if (!submit) {
     await listen(evaluateForm(def, clean, { lang }));

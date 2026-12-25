@@ -4,7 +4,7 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { inAgency, scopeNow, type Scope } from '../../db/scope.js';
 import { logFailure } from '../../lib/errors.js';
-import { foundIn, heard, wasHeard, type Heard } from './crisis.js';
+import { foundIn, heard, heardTyping, wasHeard, type Heard } from './crisis.js';
 import { loadAgency } from '../workflow/store.js';
 import { ownLine } from './help.js';
 import { dangerIn, type Danger } from './words.js';
@@ -30,12 +30,13 @@ export function wroteHere(h: Heard): void { const trace = scopeNow()?.trace; if 
 export function registerDoor(app: FastifyInstance, scopeOf: (request: FastifyRequest) => Scope | undefined): void {
   app.addHook('onSend', async (request, reply) => {
     if (!['POST', 'PUT', 'PATCH'].includes(request.method) || !DOOR.test(request.url) || !request.body) return;
-    const scope = scopeOf(request); const agencyId = scope?.agency ?? null; const texts = textsIn(request.body); let kind: Danger | null = foundIn(scope) ?? texts.map((t) => dangerIn(t)?.kind).find(Boolean) ?? null;
+    const scope = scopeOf(request); const agencyId = scope?.agency ?? null; const texts = textsIn(request.body); let kind: Danger | null = foundIn(scope) ?? texts.map((t) => dangerIn(t)).find((f) => f && !f.unsure)?.kind ?? null;
     if (agencyId && texts.length && !wasHeard(scope)) {
       const b = request.body; const known = scope?.trace ? writers.get(scope.trace) : undefined; const portal = request.url.startsWith('/api/portal/');
       const h: Heard = known ?? (portal ? await writerOf(request) : null) ?? { name: [field(b, 'first_name'), field(b, 'last_name')].filter(Boolean).join(' ') || field(b, 'name', 'full_name'), phone: field(b, 'phone'), email: field(b, 'email'), where: 'A page of your website' };
-      // The words count also in a request that was refused.
-      await inAgency(agencyId, async () => { kind = (await heard(agencyId, h, ...texts)) ?? kind; }).catch(logFailure('Safety check of a page'));
+      // Reading for meaning needs a sentence that was really sent. The words count also in a request that was refused.
+      const sentences = reply.statusCode < 400 ? texts.filter((t) => t.trim().split(/\s+/).length > 3 || dangerIn(t)) : [];
+      await inAgency(agencyId, async () => { kind = (await heardTyping(agencyId, h, ...texts)) ?? kind; if (!kind && sentences.length && !h.closed) await heard(agencyId, h, ...sentences); }).catch(logFailure('Safety check of a page'));
     }
     if (!kind) return;
     reply.header('x-support-now', agencyId ? 'told' : 'yes'); const agency = agencyId ? await loadAgency(agencyId).catch(() => null) : null; const line = agency ? ownLine(agency) : null; if (line) reply.header('x-support-line', line);
