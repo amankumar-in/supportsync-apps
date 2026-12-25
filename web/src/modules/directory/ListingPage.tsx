@@ -6,7 +6,8 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords, useSaveRecord } from '../../lib/records';
 import { FieldValue } from '../../platform/FieldValue';
-import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side } from '../../ui/Page';
+import { RecordHistory } from '../../platform/RecordPage';
+import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Section, Side } from '../../ui/Page';
 import { fromRecord } from '../clinical/referrals/data';
 import { ReferralTable } from '../clinical/referrals/ReferralViews';
 import { errorText } from '../clinical/api';
@@ -45,6 +46,7 @@ export function ListingPage() {
         <Section title="Eligibility"><Facts items={[(r.accepting === 'yes' || r.accepting === 'unknown') && ['New clients', show('accepting')], row('Population served', 'groups'), row('Eligibility requirements', 'eligibility'), row('Languages', 'languages'), has('cost') && r.cost !== 'unknown' && ['Cost', <>{show('cost')}{has('cost_note') && `. ${String(r.cost_note)}`}</>]]} /></Section>
         {words('Documents to bring', 'documents_needed')}{words('How to apply', 'how_to_apply')}
         {(referred.data?.total ?? 0) > 0 && <Section title="Referrals to this program" count={referred.data!.total}><ReferralTable rows={referred.data!.records.map((x) => fromRecord(x))} empty="No referrals" /></Section>}
+        <Folds><Fold title="Change history" summary="Who changed what, and when"><RecordHistory object="resource" id={id} /></Fold></Folds>
       </Columns>
       {(ask === 'edit' || ask === 'suggest') && <ListingForm listing={r} mode={ask === 'edit' ? 'manage' : 'suggest'} onClose={close} />}{ask === 'report' && <ReportDialog listing={{ id: r.id, name: String(r.name) }} onClose={close} />}{ask === 'verify' && <VerifyDialog listing={{ id: r.id, name: String(r.name) }} onClose={close} />}
       {ask === 'share' && <ShareDialog ids={[r.id]} member={who} onClose={close} />}{ask === 'list' && <AddToListDialog ids={[r.id]} onClose={close} />}{ask && typeof ask === 'object' && <ReviewDialog listing={r} suggestion={ask.review} onClose={close} />}
