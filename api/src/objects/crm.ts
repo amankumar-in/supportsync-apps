@@ -38,7 +38,7 @@ defineObject({
     bool('mou_on_file', 'MOU on file'), date('mou_expires', 'MOU expiration'),
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     num('visit_every_days', 'Visit every (days)', { min: 1, max: 730 }),
-    pick('referral_volume', 'Referrals, last 12 months', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral, month', { readOnly: true }),
+    pick('referral_volume', 'Referrals, 12 months', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral, month', { readOnly: true }),
     area('notes', 'Notes'), tags('tags', 'Tags'),
     ref('queue_id', 'Queue', 'task_queue'), datetime('queued_at', 'In queue since', { readOnly: true }),
   ],
@@ -91,7 +91,7 @@ defineObject({
   ],
   listColumns: ['first_name', 'last_name', 'job_title', 'organization_id', 'phone', 'email', 'next_follow_up', 'owner_id'],
   // The people a partner referred are care records: a partner record carries their number only, never a list (SCRM-075).
-  related: [{ object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'calendar_event', field: 'contact_id', label: 'Meetings' }, { object: 'referral_out', field: 'contact_id', label: 'Outbound referrals' }],
+  related: [{ object: 'opportunity', field: 'contact_id' }, { object: 'crm_request', field: 'contact_id', label: 'Requests' }, { object: 'task', field: 'contact_id' }, { object: 'calendar_event', field: 'contact_id', label: 'Meetings' }, { object: 'referral_out', field: 'contact_id', label: 'Referrals sent' }],
   defaultSort: { field: 'last_name', dir: 'asc' },
   hooks: { beforeSave: async (ctx, next, existing) => { waitInQueue(next, existing); await stampConsent(ctx, next, existing); if (next.organization_id && existing && next.organization_id !== existing.organization_id && next.organization_since === undefined) next.organization_since = await dayOf(ctx); } },
 });

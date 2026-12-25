@@ -132,7 +132,7 @@ export function ActivityTimeline({ object, id, canAdd, frame, only }: { object: 
         <section className="at-planned" aria-label="Planned">
           {only !== 'planned' && <h3>Planned</h3>}
           <ul>{data!.upcoming!.map((p) => (
-            <li key={p.id}><Icon name={p.kind === 'task' ? 'tasks' : 'calendar'} size={20} /><div>
+            <li key={p.id}><Icon name={p.kind === 'task' ? 'todo' : 'calendar'} size={20} /><div>
               <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
               <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue && p.at ? dueWords(dayIn(p.at), agencyToday()).words : p.overdue ? 'Late' : p.at ? nearDays(p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
             </div></li>

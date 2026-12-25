@@ -294,14 +294,15 @@ function Around({ def, id, of, counts, tabs, onTab }: { def: ObjectDef; id: stri
   const n = (rel: { object: string; field: string }) => counts?.[`${rel.object}.${rel.field}`] ?? 0;
   // People and what was sent there are named also while there are none, for whoever may add one: an empty page then says what to do next.
   const offered = (rel: { object: string }) => first.indexOf(rel.object) > -1 && first.indexOf(rel.object) < 2 && can(`${rel.object}.create`);
+  const add = (rel: { object: string; field: string }) => (can(`${rel.object}.create`) ? <Button size="small" onClick={() => setAdding(rel)}>Add {getObject(rel.object)!.label.toLowerCase().split(' ').pop()}</Button> : undefined);
   const kinds = [...(def.related ?? [])].sort((a, b) => (first.indexOf(a.object) + 1 || 9) - (first.indexOf(b.object) + 1 || 9)).filter((rel) => rel.object !== 'document' && rel.object !== 'task' && rel.object !== 'calendar_event' && can(`${rel.object}.view`) && getObject(rel.object) && (n(rel) > 0 || (counts && offered(rel))));
   if (!kinds.length) return null;
   return (
     <div className="rc-around">
       {kinds.map((rel) => { const other = getObject(rel.object)!; const title = rel.label ?? other.plural; const key = [`rel-${rel.object}-${rel.field}`, OWN_TAB[rel.object] ?? ''].find((k) => tabs.includes(k));
         return n(rel) > 0
-          ? <AroundList key={`${rel.object}.${rel.field}`} rel={rel} id={id} of={of} n={n(rel)} onAll={key ? () => onTab(key) : undefined} />
-          : <Panel key={`${rel.object}.${rel.field}`} title={title} extra={<Button size="small" onClick={() => setAdding(rel)}>Add {other.label.toLowerCase().split(' ').pop()}</Button>}><p className="rc-none">No {title.toLowerCase()} yet</p></Panel>; })}
+          ? <AroundList key={`${rel.object}.${rel.field}`} rel={rel} id={id} of={of} n={n(rel)} add={add(rel)} onAll={key ? () => onTab(key) : undefined} />
+          : <Panel key={`${rel.object}.${rel.field}`} title={title} extra={add(rel)}><p className="rc-none">No {title.toLowerCase()} yet</p></Panel>; })}
       {adding && <RecordForm object={adding.object} open defaults={{ [adding.field]: id }} defaultLabels={{ [adding.field]: of }} onClose={() => setAdding(null)} />}
     </div>
   );
@@ -309,14 +310,14 @@ function Around({ def, id, of, counts, tabs, onTab }: { def: ObjectDef; id: stri
 /** The page's own tab that lists a kind of record, where it has one. */
 const OWN_TAB: Record<string, string> = { contact: 'people', referral_out: 'referrals', partner_agreement: 'agreements' };
 const SHORT = 3;
-function AroundList({ rel, id, of, n, onAll }: { rel: { object: string; field: string; label?: string }; id: string; /** The name of the record itself, which a line does not repeat. */ of: string; n: number; onAll?: () => void }) {
+function AroundList({ rel, id, of, n, onAll, add }: { add?: ReactNode; rel: { object: string; field: string; label?: string }; id: string; /** The name of the record itself, which a line does not repeat. */ of: string; n: number; onAll?: () => void }) {
   const { object: getObject } = useMeta(); const other = getObject(rel.object)!;
   const { data } = useRecords(rel.object, { filters: [{ field: rel.field, op: 'eq', value: id }], pageSize: SHORT });
   const rows = data?.records ?? []; const tells = (r: RecordRow, f: FieldDef) => isFilled(r, f) && String(r[f.key]) !== of;
   // The facts beside the name stand in the same places in every line: the first columns of its list that say something here.
   const facts = other.listColumns.map((k) => other.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && f!.key !== other.nameField && f!.key !== rel.field && f!.type !== 'user' && !['first_name', 'last_name', 'number'].includes(f!.key) && !(other.nameTemplate ?? '').includes(`{${f!.key}}`)).filter((f) => rows.filter((r) => tells(r, f)).length * 2 > rows.length).slice(0, 3);
   return (
-    <Panel title={rel.label ?? other.plural} count={n} extra={onAll && n > SHORT ? <Button type="link" onClick={onAll}>All {n}</Button> : undefined}>
+    <Panel title={rel.label ?? other.plural} count={n} extra={<>{onAll && n > SHORT ? <Button type="link" onClick={onAll}>All {n}</Button> : null}{add}</>}>
       <ul className={`rc-short is-${facts.length + 1}${facts.some((f) => f.type === 'email') ? ' has-long' : ''}`}>{rows.map((r) => (
         <li key={r.id}><Link to={`/o/${rel.object}/${r.id}`}>{String(r._name ?? other.label).replace(/^[A-Z]{1,5}-\d+:? (?=\S)/, '').split(of).join('').trim() || other.label}</Link>{facts.map((f) => <span key={f.key}>{tells(r, f) ? f.type === 'date' ? nearDays(formatDate(String(r[f.key]))) : <FieldValue field={f} record={r} compact /> : null}</span>)}</li>
       ))}</ul>
