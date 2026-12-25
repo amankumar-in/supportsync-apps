@@ -4,7 +4,7 @@
 import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
-import { OF_THE_CASE } from '../tasks/limit.js';
+import { movedCloser, OF_THE_CASE } from '../tasks/limit.js';
 import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
 import { namedSubject, unnamedSubject } from '../tasks/subject.js';
 import { targetDate, UNVERIFIED } from '../tasks/defaults.js';
@@ -624,9 +624,9 @@ export class Run {
     }
   }
 
-  private async syncTask(row: StepRow, patch: Record<string, unknown>): Promise<void> {
+  private async syncTask(row: StepRow, patch: Record<string, unknown>, reason?: string): Promise<void> {
     if (!row.task_id) return;
-    await updateRecord(this.ctx, 'task', row.task_id, patch, { system: true }).catch(async (error: unknown) => this.log('task_failed', row.step_key, { message: error instanceof Error ? error.message : String(error) }));
+    await updateRecord(this.ctx, 'task', row.task_id, patch, { system: true, reason }).catch(async (error: unknown) => this.log('task_failed', row.step_key, { message: error instanceof Error ? error.message : String(error) }));
   }
 
   private async runActions(actions: Action[], def: StepDef, when: 'enter' | 'complete'): Promise<void> {
@@ -715,9 +715,9 @@ export class Run {
   private async keepWithin(row: StepRow, def: StepDef): Promise<void> {
     if (!def.task?.noLaterThan || !row.task_id || !isOpen(row)) return; const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); if (!last) return;
     const [task] = await query<{ due: string | null; basis: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due, due_date_basis as basis from o_task where id = $1 and status not in ('done', 'cancelled')`, [row.task_id]);
-    // A date that a person set has no basis and stays, unless it was held back at this same limit (tasks/limit.ts).
+    // A date that a person set has no basis and stays, unless the day of the case took it along (tasks/limit-keeping.ts).
     if (row.due_date && task?.basis !== OF_THE_CASE) return;
-    if (task && task.due !== last && ((task.basis === OF_THE_CASE) || (task.basis?.startsWith('Agency target') && (!task.due || task.due > last)))) { if (row.due_date) { row.due_date = last; await this.save(row); } await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE }); }
+    if (task && task.due !== last && ((task.basis === OF_THE_CASE) || (task.basis?.startsWith('Agency target') && (!task.due || task.due > last)))) { if (row.due_date) { row.due_date = last; await this.save(row); } await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE }, movedCloser(last)); }
   }
   private async renameAs(row: StepRow, def: StepDef, work: 'was_sent' | 'not_sent'): Promise<void> {
     const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
