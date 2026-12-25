@@ -8,10 +8,10 @@ dayjs.extend(customParseFormat);
 export const DATE_FORMATS = ['MM/DD/YYYY', 'M/D/YYYY', 'MM-DD-YYYY', 'M-D-YYYY', 'MMDDYYYY', 'YYYY-MM-DD', 'MMM D, YYYY', 'MMMM D, YYYY'];
 /** The same list for a picker that shows its date another way. */
 export const dateFormats = (shown: string): string[] => [shown, ...DATE_FORMATS.filter((f) => f !== shown)];
-export const DATETIME_FORMATS = ['MMM D, YYYY h:mm A', ...DATE_FORMATS.flatMap((d) => [`${d} h:mm A`, `${d} h:mm a`])];
+export const DATETIME_FORMATS = ['MMM D, YYYY h:mm A', ...DATE_FORMATS.flatMap((d) => [`${d} h:mm A`, `${d} h:mm a`, `${d} hh:mm A`, `${d} hh:mm a`])];
 
 /** The ways a person may type a time, always with AM or PM: the picker reads "9:15" on the way to "9:15 PM", and would finish it as AM. */
-export const TIME_FORMATS = ['h:mm A', 'h:mm a', 'h:mmA', 'h:mma', 'h A', 'h a', 'hA', 'ha'];
+export const TIME_FORMATS = ['h:mm A', 'h:mm a', 'h:mmA', 'h:mma', 'h A', 'h a', 'hA', 'ha', 'hh:mm A', 'hh:mm a', 'hh:mmA', 'hh:mma'];
 
 /** A few keys for a day counted from today: "t" is today, "+7" a week ahead, "-3" three days ago; w, m and y count weeks, months and years ("+2w", "t+1m"). Null when the text is none of these.
  *  `now` is the agency's clock. Precedent: the date fields of Epic and Quicken. */
