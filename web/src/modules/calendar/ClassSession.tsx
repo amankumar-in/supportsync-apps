@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Dropdown, Form, Input, Modal, Skeleton, Space, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
+import { fillAround, savedNow } from '../../lib/fill-around';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { cal, errorText } from './api';
 import { RecordSelect } from './shared';
@@ -43,14 +44,14 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
   const base = `/api/calendar/events/${event.instance_id}/class`;
   const q = useQuery({ queryKey: ['cal', 'class', event.instance_id], queryFn: () => cal<ClassView>(base) });
   const v = q.data;
-  useEffect(() => { if (v) form.setFieldsValue({ topic: v.plan.topic ?? '', objectives: v.plan.objectives ?? '', followups: v.plan.followups ?? '' }); }, [v, form]);
+  useEffect(() => { if (v) fillAround(form, { topic: v.plan.topic ?? '', objectives: v.plan.objectives ?? '', followups: v.plan.followups ?? '' }, event.instance_id); }, [v, form, event.instance_id]);
   const done = async (view?: ClassView) => { if (view) client.setQueryData(['cal', 'class', event.instance_id], view); else await q.refetch(); await client.invalidateQueries({ queryKey: ['cal', 'events'] }); onRosterChanged?.(); };
   const run = async (key: string, work: () => Promise<void>) => { setBusy(key); try { await work(); } catch (e) { void message.error(errorText(e)); } finally { setBusy(null); } };
 
   if (q.isPending) return <Skeleton active paragraph={{ rows: 4 }} />;
   if (q.error || !v) return <Alert type="error" showIcon title="Could not load the class plan" description={errorText(q.error)} />;
   const enrolled = v.roster.filter((r) => r.status === 'enrolled');
-  const savePlan = () => run('plan', async () => { const values = await form.validateFields(); await done(await cal<ClassView>(`${base}/plan`, { method: 'PUT', json: values })); void message.success('Plan saved'); });
+  const savePlan = () => run('plan', async () => { const values = await form.validateFields(); const saved = await cal<ClassView>(`${base}/plan`, { method: 'PUT', json: values }); savedNow(form); await done(saved); void message.success('Plan saved'); });
   const register = () => run('register', async () => {
     if (!adding) return;
     const r = await cal<{ taken: string[]; added: string[]; refused: string[]; capacity: number; task_id: string | null; view: ClassView }>(`${base}/register`, { json: { member_ids: [adding] } });

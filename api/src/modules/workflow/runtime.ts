@@ -25,7 +25,7 @@ import { getObject } from '../../platform/registry.js';
 import type { Filter, RecordRow } from '../../platform/types.js';
 import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } from './actions.js';
 import { getTemplate } from './templates/index.js';
-import { askingLine, caseNames, nobodyYet, oldSubjects, planInWords, renamedNobody, taskSubject } from './task-names.js';
+import { askingLine, asksForTeam, backupLeft, caseNames, NAME_BACKUP, nobodyYet, oldSubjects, planInWords, renamedNobody, taskSubject } from './task-names.js';
 import { fieldName, valueName } from './words.js';
 import { rulesOn } from '../programs/rules.js';
 import { addCalendarDays, calendarDaysBetween, dateInZone, WEEKENDS_ONLY } from './calendar.js';
@@ -555,7 +555,7 @@ export class Run {
   async planWords(): Promise<(text: string) => string> { if (!this.def.writtenFor) return (text) => text; const { subject } = await this.context(); const { plan } = await caseNames(subject); return (text) => planInWords(text, this.def.writtenFor!, plan); }
 
   /** What a person reads: the subject of the step's task, with the plan and the program of this case. */
-  async taskName(def: StepDef, row?: StepRow): Promise<string> { const { scope, options } = await this.context(); return (await this.planWords())(render((row?.work === 'to_send' && def.task?.unsent) || (row?.work === 'was_sent' && def.task?.wasSent) || taskSubject(def), scope, options)).replace(/\s+/g, ' ').trim().slice(0, 255); }
+  async taskName(def: StepDef, row?: StepRow, asSet = false): Promise<string> { const { scope, options, subject } = await this.context(); if (!asSet && backupLeft(def, subject)) return NAME_BACKUP; return (await this.planWords())(render((row?.work === 'to_send' && def.task?.unsent) || (row?.work === 'was_sent' && def.task?.wasSent) || taskSubject(def), scope, options)).replace(/\s+/g, ' ').trim().slice(0, 255); }
 
   /** The name is kept beside the title, for lists and notices that are asked without opening the workflow. */
   private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def, row); await query(`update wf_step set task_name = $2 where id = $1 and task_name is distinct from $2`, [row.id, named === def.title ? null : named]); return named; }
@@ -587,6 +587,7 @@ export class Run {
     const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
     const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = await this.taskName(def, row); const say = await this.planWords();
+    if (!row.owner_id && backupLeft(def, subject)) { row.owner_id = await this.staffsCase(subject); if (row.owner_id) row.owner_note = null; }
     const lines = [quiet ? named : null, def.description ? say(def.description) : null];
     if (row.work !== 'to_send') { const ask = askingLine(def); lines.push(ask && say(ask)); }
     if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
@@ -726,6 +727,18 @@ export class Run {
     const [task] = await query<{ due: string | null; basis: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due, due_date_basis as basis from o_task where id = $1 and status not in ('done', 'cancelled')`, [row.task_id]);
     // A date that a person set has no basis and stays.
     if (task && task.due !== last && ((task.basis === OF_THE_CASE) || task.basis?.startsWith('Agency target'))) await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE });
+  }
+  /** The case has a lead now and only the backup is missing: the task says so, and goes from the new lead back to whoever staffs the case. */
+  private async askForBackup(row: StepRow, def: StepDef): Promise<void> {
+    if (!row.task_id || !isOpen(row) || !asksForTeam(def)) return; const { subject } = await this.context(); if (!backupLeft(def, subject)) return;
+    const before = await this.taskName(def, row, true); const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task) return;
+    const patch: Record<string, unknown> = {}; if (task.subject === before) patch.subject = await this.keepName(row, def); const about = String(task.description ?? ''); if (about.startsWith(before)) patch.description = `${NAME_BACKUP}${about.slice(before.length)}`;
+    if (Object.keys(patch).length) await this.syncTask(row, patch);
+  }
+  /** Who staffs a case that has no supervisor on file: the person who handled its referral. Never the lead, who was just given the case. */
+  private async staffsCase(subject: Record<string, unknown>): Promise<string | null> {
+    const [r] = subject.referral_id ? await query<{ id: string | null }>(`select r.owner_id as id from o_referral r join membership m on m.agency_id = r.agency_id and m.user_id = r.owner_id and m.status = 'active' where r.agency_id = $1 and r.id = $2`, [this.inst.agency_id, subject.referral_id]) : [];
+    return r?.id && r.id !== subject.care_manager_id && (await this.opensSubject(r.id)) ? r.id : null;
   }
   private async renameAs(row: StepRow, def: StepDef, work: 'was_sent' | 'not_sent'): Promise<void> {
     const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
@@ -1059,7 +1072,7 @@ export class Run {
     await this.followRecords(event);
     // A closed case has no open steps, wherever its workflow stood.
     if (this.inst.subject_object === 'episode' && subject.stage === 'closed') { await this.finish('completed', null); return; }
-    for (const row of this.rows.values()) { const def = this.def.steps.get(row.step_key); if (!def) continue; await this.askIfSent(row, def); await this.keepWithin(row, def); }
+    for (const row of this.rows.values()) { const def = this.def.steps.get(row.step_key); if (!def) continue; await this.askIfSent(row, def); await this.keepWithin(row, def); await this.askForBackup(row, def); }
   }
 
   private async checkPhaseTriggers(event: WorkflowEvent): Promise<void> {

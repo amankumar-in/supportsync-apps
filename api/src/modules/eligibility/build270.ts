@@ -80,15 +80,21 @@ const isDate = (value: unknown): value is string => {
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
 };
 
+/** What the payer's or the agency's setup lacks before anybody can be asked about, whoever the member is, and where it is entered. */
+export function setupGaps(input: Pick<Build270Input, 'sender' | 'receiver' | 'payer' | 'provider'>): Array<{ message: string; on: 'payer' | 'agency'; field?: string }> {
+  const gaps: Array<{ message: string; on: 'payer' | 'agency'; field?: string }> = [];
+  if (!input.sender.id.trim()) gaps.push({ on: 'agency', message: 'The agency’s submitter ID is missing.' });
+  if (!input.receiver.id.trim()) gaps.push({ on: 'payer', field: 'edi_receiver_id', message: 'The payer’s receiver ID is missing.' });
+  if (!input.payer.id.trim()) gaps.push({ on: 'payer', field: 'eligibility_payer_id', message: 'The payer ID for eligibility is missing on the payer record.' });
+  if (!input.payer.name.trim()) gaps.push({ on: 'payer', field: 'name', message: 'The payer name is missing.' });
+  if (!input.provider.name.trim()) gaps.push({ on: 'agency', message: 'The billing provider name is missing.' });
+  if (!validNpi(input.provider.npi)) gaps.push({ on: 'agency', message: 'The billing provider NPI is missing or not a valid 10-digit NPI.' });
+  return gaps;
+}
+
 /** Everything that would make a payer reject the question before it looks anyone up. */
 export function validate270(input: Build270Input): string[] {
-  const problems: string[] = [];
-  if (!input.sender.id.trim()) problems.push('The agency’s submitter ID is missing.');
-  if (!input.receiver.id.trim()) problems.push('The payer’s receiver ID is missing.');
-  if (!input.payer.id.trim()) problems.push('The payer ID for eligibility is missing on the payer record.');
-  if (!input.payer.name.trim()) problems.push('The payer name is missing.');
-  if (!input.provider.name.trim()) problems.push('The billing provider name is missing.');
-  if (!validNpi(input.provider.npi)) problems.push('The billing provider NPI is missing or not a valid 10-digit NPI.');
+  const problems = setupGaps(input).map((g) => g.message);
   const s = input.subscriber;
   if (!s.lastName?.trim() && !s.memberId?.trim()) problems.push('The member’s last name or member ID is needed.');
   if (!s.memberId?.trim() && !(s.dateOfBirth && s.firstName?.trim() && s.lastName?.trim())) problems.push('Enter the member’s ID with this payer (or their full name and date of birth).');

@@ -18,7 +18,7 @@ export interface FieldDef {
   people?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string; drugName?: 'drug' | 'allergy';
   sensitive?: boolean; /** Known only once the record exists: left out of the form for a new one. */ later?: boolean; /** Stored encrypted: found by the whole number only (true), or only by whether it is there. */ sealed?: true | 'whole' | 'file'; offByDefault?: boolean; readOnly?: boolean; /** Read-only on the agency's page. */ locked?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
-  visibleWhen?: { field: string; in: unknown[] }; underAge?: { field: string; years: number }; requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
+  visibleWhen?: { field: string; in: unknown[] }; underAge?: { field: string; years: number }; requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean; /** Once another value than the one on file is typed there. */ changed?: 'edit' | 'new' }>; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
   /** Settings of the agency's own fields (api/src/platform/types.ts says what each means). */
   decimals?: number; pattern?: string; dates?: 'not_future' | 'not_past'; after?: string; dependsOn?: { field: string; map: Record<string, string[]> }; offers?: { key: string; from: string }; display?: 'rating' | 'duration' | 'masked' | 'address' | 'file'; patternMessage?: string; kind?: string; formula?: string; rollup?: object; problem?: string;
 }

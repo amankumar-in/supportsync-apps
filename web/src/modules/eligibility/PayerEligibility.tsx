@@ -51,7 +51,7 @@ export function SendTestCheckButton({ payer }: { payer: RecordRow }) {
       setResult(next);
       refresh();
     } catch (error) {
-      setProblem(error instanceof ApiError && error.code === 'manual_check' ? 'Manual-check payer. No connection to test.' : errorText(error, 'Could not send test check.'));
+      setProblem(error instanceof ApiError && error.code === 'manual_check' && !error.details.setup ? 'Manual-check payer. No connection to test.' : errorText(error, 'Could not send test check.'));
     } finally { setBusy(false); }
   };
   const close = () => { setOpen(false); setResult(null); setProblem(null); };

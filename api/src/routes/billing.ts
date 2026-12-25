@@ -21,7 +21,7 @@ import * as papers from '../modules/billing/member-papers.js';
 import { costEstimate } from '../modules/billing/estimate.js';
 import type { RecordRow } from '../platform/types.js';
 import { z } from 'zod';
-import { query } from '../db/client.js';
+import { atOnce, query } from '../db/client.js';
 import { openTags } from '../db/scope.js';
 import { payerFigures } from '../modules/billing/open-balance.js';
 import type { Ctx } from '../lib/context.js';
@@ -638,12 +638,15 @@ export async function billingRoutes(app: FastifyInstance) {
     const list = PROTECTED[object]!;
     const protectedValues: Row = {}; const otherValues: Row = {};
     for (const [k, v] of Object.entries(body)) { if (k.startsWith('_') || k === 'change_source') continue; if (list === 'all' || list.includes(k)) protectedValues[k] = v; else otherValues[k] = v; }
-    let saved: Row | null = null;
-    if (action === 'update' && id && Object.keys(otherValues).length) saved = await updateRecord(ctx, object, id, otherValues);
-    const current = id ? await getRecord(ctx, object, id, { system: true }) : null;
-    const changed = action !== 'update' || (current && Object.keys(protectedValues).some((k) => JSON.stringify(protectedValues[k] ?? null) !== JSON.stringify(current[k] ?? null)));
-    if (!changed) return saved ?? current;
-    const change = await requestChange(ctx, { object, recordId: id, action, values: action === 'delete' ? {} : protectedValues, ...sourceOf(body) });
+    const from = sourceOf(body);
+    // One save is kept as a whole: when the request is refused, the other fields of the form are not written either.
+    const { saved, current, change } = await atOnce(async () => {
+      const saved = action === 'update' && id && Object.keys(otherValues).length ? await updateRecord(ctx, object, id, otherValues) : null;
+      const current = id ? await getRecord(ctx, object, id, { system: true }) : null;
+      const changed = action !== 'update' || (current && Object.keys(protectedValues).some((k) => JSON.stringify(protectedValues[k] ?? null) !== JSON.stringify(current[k] ?? null)));
+      return { saved, current, change: changed ? await requestChange(ctx, { object, recordId: id, action, values: action === 'delete' ? {} : protectedValues, ...from }) : null };
+    });
+    if (!change) return saved ?? current;
     reply.code(202);
     return { ...(current ?? protectedValues), id: current?.id ?? null, _pending: pendingReply(change), _change: change.number };
   };
@@ -656,7 +659,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const ctx = await member(request, 'billing_provider.create');
     const body = { ...((request.body ?? {}) as Row) };
     const source = typeof body.change_source === 'string' ? body.change_source.trim() : '';
-    if (!source) throw badRequest('In “Source for this change”, name the document and page for the billing provider’s name, NPI, tax ID, and address (for example, “IRS CP-575 letter, page 1”).');
+    if (!source) throw fieldError('change_source', 'Name the document and page for the billing provider’s name, NPI, tax ID, and address (for example, “IRS CP-575 letter, page 1”).');
     delete body.change_source;
     for (const k of Object.keys(body)) if (k.startsWith('_')) delete body[k];
     reply.code(201);

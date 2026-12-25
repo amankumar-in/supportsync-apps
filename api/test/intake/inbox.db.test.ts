@@ -114,6 +114,10 @@ describe.skipIf(!url)('referral inbox', () => {
     expect(episode).toMatchObject({ duplicative_program: true, duplicative_program_name: 'Example Waiver', care_manager_id: other.user.id, backup_care_manager_id: supervisorId });
     expect(episode.exclusion_screened_on).toBeTruthy();
     expect(await engine.getRecord(intakeUser, 'member', String(accepted.member_id), { system: true })).toMatchObject({ care_manager_id: other.user.id, backup_care_manager_id: supervisorId });
+    // Whoever was chosen here is told as on the case page, once, and nobody is asked to fill the seats again.
+    const handed = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where episode_id = $1 and source_key like '%:acknowledge:%'`, [episode.id]);
+    expect(handed).toHaveLength(1); expect(handed[0]).toMatchObject({ assignee_id: other.user.id }); expect(handed[0]!.subject).toMatch(/^Read the handoff/);
+    expect(await db.query(`select subject from o_task where episode_id = $1 and status = 'open' and subject ilike '%assign a%care manager%'`, [episode.id])).toEqual([]);
     // What the referral held reached the member and opened the coverage the eligibility check needs.
     const made = await engine.getRecord(intakeUser, 'member', String(accepted.member_id));
     expect(made).toMatchObject({ cin: '91234567Z', spoken_language: 'spanish' });

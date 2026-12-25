@@ -15,6 +15,7 @@
 //   approved, the episode is Enrolled (enrolled on the authorization start) and the member becomes Active.
 // - An active eligibility answer updates the coverage dates and county, and the member's county when blank.
 // - A closed episode records its closing date; a member with no other open episode becomes Inactive.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import './one-story.js';
 import { fillFromAnswer } from '../eligibility/apply.js';
 import { awaitingOutreach, hasAgreed } from './engagement.js';
@@ -134,6 +135,18 @@ async function closeTasks(ctx: Ctx, where: string, params: unknown[], why: strin
 const lastClosedEpisode = async (ctx: Ctx, memberId: string): Promise<string | null> =>
   (await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and stage = 'closed' order by created_at desc limit 1`, [ctx.agency.id, memberId]))[0]?.id ?? null;
 
+/** The care team chosen while a referral is accepted: the case opens with it, so nobody is asked to assign somebody who is already chosen. */
+const chosen = new AsyncLocalStorage<{ lead?: string | null; backup?: string | null }>();
+export const withCareTeam = <T>(team: { lead?: string | null; backup?: string | null }, run: () => Promise<T>): Promise<T> => chosen.run(team, run);
+
+/** Whoever is given a case is told so with one task, whichever way it came to them: chosen while accepting, on the case page, in the form or with a transfer. Nobody hands a case to themselves. */
+export async function handCase(ctx: Ctx, episode: RecordRow, to: string, note?: string | null): Promise<void> {
+  if (to === ctx.user.id || episode.stage === 'closed') return; const key = `episode:${episode.id}:acknowledge:${to}`;
+  const [there] = note ? await query<{ id: string; description: string | null }>(`select id, description from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, key]) : [];
+  if (there) { await updateRecord(ctx, 'task', there.id, { description: [there.description, note].filter(Boolean).join('\n\n') }, { ...SYS, reason: 'Handoff note' }); return; }
+  await createTask(ctx, { subject: 'Read the handoff and take on this case', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: String(episode.id), description: note || undefined, source: 'assignment', source_key: key });
+}
+
 export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
   const decided = changes.status && ['converted', 'declined', 'closed', 'withdrawn'].includes(String(changes.status.to));
   if (decided) await closeTasks(ctx, `referral_id = $2 and source = 'Plan data files'`, [referral.id], `Done: the referral was ${String(changes.status!.to) === 'converted' ? 'accepted' : String(changes.status!.to)}`);
@@ -146,7 +159,7 @@ export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<
       prior_episode_id: await lastClosedEpisode(ctx, referral.member_id), // a new referral after a closed episode links the two (MEMB-140)
       // The care manager is whoever already leads the member's care; otherwise a supervisor assigns one (the workflow's assignment step).
       // The referral's owner is the person handling intake, not necessarily the care manager.
-      care_manager_id: await memberCareManager(ctx, referral.member_id), populations: Array.isArray(referral.populations) ? referral.populations : null,
+      care_manager_id: chosen.getStore()?.lead ?? await memberCareManager(ctx, referral.member_id), ...(chosen.getStore()?.backup ? { backup_care_manager_id: chosen.getStore()!.backup } : {}), populations: Array.isArray(referral.populations) ? referral.populations : null,
     }, { ...SYS, reason: 'Opened when the referral was accepted' })).id;
     patch.episode_id = episodeId;
   }
@@ -216,6 +229,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   if (changes.backup_care_manager_id?.to) await closeTask(ctx, `episode:${episode.id}:backup`);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
   if (Object.keys(patch).length) await patchEpisode(ctx, episode, patch, 'Case milestones');
+  if ((created ? Boolean(episode.referral_id) : changes.care_manager_id) && typeof episode.care_manager_id === 'string') await handCase(ctx, episode, episode.care_manager_id);
   if (changes.stage?.to === 'closed' && typeof episode.member_id === 'string') await closeTasks(ctx, `member_id = $2 and source_key like 'MIF-termed:%'`, [episode.member_id], 'Done: the episode was closed');
 }
 

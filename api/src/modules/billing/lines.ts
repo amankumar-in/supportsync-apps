@@ -565,18 +565,16 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   }
   if (coverageNumber) extra.findings.push({ code: 'member_id_form', level: 'warning', reason: 'other', message: `The claim will carry the member ID ${coverageNumber} from the coverage, which is not a Medi-Cal ID (8 digits and a letter), and the member has no Medi-Cal ID (CIN) on file. Check it against the member’s card.`, owner: 'Intake coordinator' });
   if (cinDiffers) extra.findings.push({ code: 'member_id_differs', level: cinDiffers, reason: 'other', message: cinDiffers === 'hold' ? 'The member ID on the coverage is not the Medi-Cal ID (CIN) on the member. Correct the one that is wrong; the claim takes the number on the coverage.' : 'The member ID on the coverage is not the Medi-Cal ID (CIN) on the member. The claim takes the number on the coverage: confirm that it is the plan’s own ID.', owner: 'Billing specialist' });
-  { const amount = patch.charge !== undefined ? patch.charge : line.charge;
-    if (!encounterOnly && !line.self_pay && (amount === null || amount === undefined)) extra.findings.push({ code: 'amount_not_set', level: 'hold', reason: 'rate_not_set', message: 'The charge has no amount. Enter the price on the charge, or set the rate on the contract.', owner: 'Billing specialist' });
-    // Until this was repaired, a charge typed by hand with no provider chosen took the person typing. Such a charge is said, for billing to check, and nothing on it is changed.
-    if (line.rendering_user_id && line.rendering_user_id === line.created_by && !line.note_id && !line.calendar_event_id) {
-      const [who] = await query<{ name: string; writes: boolean }>(`select u.name, 'note.create' = any(held_permissions($1::uuid, u.id)) as writes from "user" u where u.id = $2`, [ctx.agency.id, line.rendering_user_id]);
-      if (who && !who.writes) extra.findings.push({ code: 'provider_entered_charge', level: 'warning', reason: 'other', message: `${who.name} entered this charge and stands as its rendering provider, and their role writes no notes. Check who gave the service.`, owner: 'Billing specialist' });
-    }
+  const amount = patch.charge !== undefined ? patch.charge : line.charge; const noAmount = !encounterOnly && !line.self_pay && (amount === null || amount === undefined);
+  // Until this was repaired, a charge typed by hand with no provider chosen took the person typing. Such a charge is said, for billing to check, and nothing on it is changed.
+  if (line.rendering_user_id && line.rendering_user_id === line.created_by && !line.note_id && !line.calendar_event_id) {
+    const [who] = await query<{ name: string; writes: boolean }>(`select u.name, 'note.create' = any(held_permissions($1::uuid, u.id)) as writes from "user" u where u.id = $2`, [ctx.agency.id, line.rendering_user_id]);
+    if (who && !who.writes) extra.findings.push({ code: 'provider_entered_charge', level: 'warning', reason: 'other', message: `${who.name} entered this charge and stands as its rendering provider, and their role writes no notes. Check who gave the service.`, owner: 'Billing specialist' });
   }
   const others = await paidElsewhere(ctx, line);
   const noTelehealthRule = telehealthRuleMissing({ telehealth: Boolean(line.telehealth), payerType: payer ? String(payer.type ?? '') : null, medicare: Boolean(medicare), ecm: isEcmType(program?.type), byHand: overrides.includes('manual_coding'),
     method: String(line.contact_method ?? ''), ruleKinds: payerRules.map((r) => String(r.kind)), telehealthRate: Boolean(rate?.telehealth || codeRow?.telehealth) });
-  const facts: LineFacts = { noTelehealthRule, cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
+  const facts: LineFacts = { noAmount, noTelehealthRule, cinProblem, extra: extra.findings, edition: editionGap(codes, (line.service_code as string) ?? null, modifiers, date), fundedElsewhere: others.length ? others.join(' and ') : null, coding: edits, benefit: await programLimits(ctx, line, (program?.type as string) ?? null),
     badDiagnoses,
     manualHold: (line.manual_hold as LineFacts['manualHold']) ?? null, hasDrug: Boolean(line.ndc),
     custody: CUSTODY_TYPES.includes(String(program?.type ?? '')), notEnrolled: isEcmType(program?.type) && !line.is_outreach && ['referral', 'outreach'].includes(String(onCase?.stage ?? '')),
