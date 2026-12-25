@@ -22,9 +22,17 @@ const pages = new Map();
 for (const p of places) { const at = p.where_now.split(/[?\s]/)[0]; if (only && !only.test(at)) continue; const had = pages.get(at) ?? { ids: [], role: ROLES.find(([re]) => re.test(p.who.toLowerCase()))?.[1] ?? 'admin', name: p.name, outside: /^\/(my|shared|secure|sign|upload|book|appointment|visit|check-in|referral-status|rsvp|feedback|offer|class|referral|partner|pay|onboarding|questionnaire|f|form|web-form|invite|connect)(\/|$)/.test(at) }; had.ids.push(p.id); pages.set(at, had); }
 
 const browser = await chromium.launch(); const states = {};
-async function state(role) {
-  return (states[role] ??= (async () => { const c = await browser.newContext({ timezoneId: ZONE }); const p = await c.newPage(); await p.goto(`${base}/sign-in`); await p.getByLabel('Email', { exact: true }).fill(`${role}@harbor.example.test`); await p.getByLabel('Password', { exact: true }).fill(password); await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 30000 }); await p.waitForTimeout(1500); const s = await c.storageState(); await c.close(); return s; })());
+let signing = Promise.resolve();
+async function signIn(role) {
+  // One at a time, and again after a pause when the app says too many sign-ins came from one place.
+  for (let tries = 0; ; tries++) {
+    const c = await browser.newContext({ timezoneId: ZONE }); const p = await c.newPage();
+    try { await p.goto(`${base}/sign-in`); await p.getByLabel('Email', { exact: true }).fill(`${role}@harbor.example.test`); await p.getByLabel('Password', { exact: true }).fill(password); await p.getByRole('button', { name: 'Sign in' }).click(); await p.waitForURL((u) => !u.pathname.startsWith('/sign-in'), { timeout: 15000 }); await p.waitForTimeout(1500); return await c.storageState(); }
+    catch (e) { if (tries >= 8) throw e; await new Promise((r) => setTimeout(r, 20000)); }
+    finally { await c.close(); }
+  }
 }
+const state = (role) => (states[role] ??= (signing = signing.catch(() => {}).then(() => signIn(role))));
 const rows = []; const faults = []; const links = new Set(); const skipped = [];
 const ready = async (p) => { await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await p.waitForFunction(() => !document.querySelector('.ant-spin-spinning,.ant-skeleton-active'), null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(350); };
 const read = (p) => p.evaluate(() => {
@@ -83,7 +91,9 @@ function write() {
 const fixed = [...pages].filter(([at, x]) => !at.includes(':') && !(x.outside && /^\/my\//.test(at)));
 // Home, tasks and calendar are each person's own day, so every role has its picture of them.
 const own = ['care_manager', 'supervisor', 'intake', 'clinician', 'nurse', 'prescriber', 'billing', 'privacy', 'safety', 'director', 'grants', 'outreach', 'trainee', 'auditor'].flatMap((role) => ['/', '/tasks', '/calendar'].map((at) => ({ ...pages.get(at), ids: pages.get(at)?.ids ?? [''], role, template: at, path: at })));
-await run([...fixed.map(([at, x]) => ({ ...x, template: at, path: at })), ...(only ? [] : own)]);
+// Money and time first: they are looked at before the rest.
+const early = (job) => (/^\/(billing|calendar)(\/|$)/.test(job.template) ? 0 : 1);
+await run([...fixed.map(([at, x]) => ({ ...x, template: at, path: at })), ...(only ? [] : own)].sort((a, b) => early(a) - early(b)));
 const opened = {};
 /** A tab signed in as the role, to ask which record it can open. */
 const tabOf = (role) => (opened[role] ??= (async () => { const c = await browser.newContext({ storageState: await state(role), timezoneId: ZONE }); const t = await c.newPage(); await t.goto(`${base}/`); await ready(t); return t; })());
@@ -98,6 +108,6 @@ for (const [at, x] of pages) {
   if (!path && at.startsWith('/settings/')) path = '/settings/profile';
   if (path) ids.push({ ...x, template: at, path }); else skipped.push([x.ids.join(' '), at, x.outside ? 'opened by a private link sent to someone' : 'no record of this kind, or nothing links to one']);
 }
-await run(ids);
+await run(ids.sort((a, b) => early(a) - early(b)));
 write(); await browser.close();
 console.log(`${rows.length} pictures, ${faults.length} things found, ${skipped.length} addresses not taken`);
