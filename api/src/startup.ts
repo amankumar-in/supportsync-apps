@@ -4,6 +4,7 @@
 import { moveSignInSecrets } from './auth/secret-change.js';
 import { rewrapAgencyKeys } from './modules/migration/agency-key.js';
 import { keysWithoutIds } from './modules/exchange/keys.js';
+import { moveFilesOut } from './platform/files-moved.js';
 import { sealStoredValues } from './platform/sealed-values.js';
 import { freeTextOn } from './modules/messaging/settings.js';
 import { countSignedSessions } from './modules/workforce/supervision.js';
@@ -51,6 +52,8 @@ export interface StartStep { key: string; /** What is not done when it fails, fo
 export const START_STEPS: StartStep[] = [
   { key: 'sign_in_secrets', failed: 'Authenticator apps could not be moved to the new sign-in secret', run: moveSignInSecrets },
   { key: 'agency_keys', failed: 'Older keys of agencies could not be wrapped again', run: rewrapAgencyKeys },
+  // Before anything else reads a row whose file now lies in the file store.
+  { key: 'files_moved', failed: 'Files could not be moved out of the database', run: moveFilesOut },
   { key: 'sealed_values', failed: 'Stored numbers of members could not be encrypted', run: sealStoredValues },
   { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },

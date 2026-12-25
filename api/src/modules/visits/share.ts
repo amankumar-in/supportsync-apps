@@ -1,6 +1,7 @@
 // What people hand to each other inside a visit: files in the chat, a picture of the member's video that they agreed to, a document to sign or a payment
 // on the member's own screen, an interpreter, and the closing screen. Precedent: Doxy.me (file transfer, photo capture with consent) and Epic's telehealth visit.
 // Requirements: docs/requirements, TELE-017, 029, 033, 040, 041, 044, 045.
+import { keepFile } from '../../platform/kept-files.js';
 import { phoneText } from '../../lib/words.js';
 import { button, mailIn } from '../messaging/mail.js';
 import { Readable } from 'node:stream';
@@ -47,7 +48,7 @@ export async function shareFile(ticket: string, input: { name: string; data: Buf
   const { got, type } = await bytesOf(input.data, name);
   try {
     await assertClean(got);
-    const [row] = await query<{ id: string }>(`insert into visit_file (visit_id, agency_id, kind, seat_id, by_name, name, mime, size, sealed, scanned, at) values ($1,$2,'chat',$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [visit.id, visit.agency_id, seat.id, seat.name, name, type.mime, input.data.length, await sealBytes(visit.agency_id, input.data), virusScanner().connected ? 'clean' : 'not_scanned', now()]);
+    const [row] = await query<{ id: string }>(`insert into visit_file (visit_id, agency_id, kind, seat_id, by_name, name, mime, size, sealed, scanned, at) values ($1,$2,'chat',$3,$4,$5,$6,$7,$8,$9,$10) returning id`, [visit.id, visit.agency_id, seat.id, seat.name, name, type.mime, input.data.length, await keepFile(visit.agency_id, input.data), virusScanner().connected ? 'clean' : 'not_scanned', now()]);
     await writeLog(visit, { kind: 'file_sent', seat, detail: { name } });
     return { id: row!.id, name, mime: type.mime, size: input.data.length, from: seat, visitId: visit.id };
   } finally { await discard(got).catch(() => undefined); }
@@ -56,7 +57,7 @@ export async function openShared(ticket: string, id: string): Promise<{ name: st
   const { visit, seat } = await inside(ticket);
   const [row] = await query<{ name: string; mime: string; sealed: Buffer | null }>(`select name, mime, sealed from visit_file where id = $1 and visit_id = $2 and kind = 'chat'`, [id, visit.id]); if (!row?.sealed) throw notFound('File');
   await writeLog(visit, { kind: 'file_opened', seat, detail: { name: row.name } });
-  return { name: row.name, mime: row.mime, data: await openBytes(visit.agency_id, row.sealed) };
+  return { name: row.name, mime: row.mime, data: row.sealed };
 }
 export async function keepChat(visitId: string, agencyId: string, byName: string, text: string): Promise<void> {
   await query(`insert into visit_chat (visit_id, agency_id, at, by_name, sealed) values ($1,$2,$3,$4,$5)`, [visitId, agencyId, now(), byName, await sealBytes(agencyId, Buffer.from(text))]);
@@ -80,7 +81,7 @@ export async function fileVisit(visitId: string): Promise<void> {
       await query(`update video_visit set chat_document_id = $2 where id = $1`, [visit.id, doc.id]);
     }
     for (const f of files) {
-      const { got, type } = await bytesOf(await openBytes(agency.id, f.sealed), f.name); const kept = await keepBlob(agency.id, got, type.mime);
+      const { got, type } = await bytesOf(f.sealed, f.name); const kept = await keepBlob(agency.id, got, type.mime);
       const doc = await createDocument(ctx, { name: f.name, mime: type.mime, sha256: kept.sha256, size: kept.size, memberId: visit.member_id, links, documentDate: day, sensitive, note: `Sent in the visit chat by ${f.by_name}` });
       await query(`update visit_file set document_id = $2 where id = $1`, [f.id, doc.id]);
     }
@@ -192,7 +193,7 @@ export async function addWaitingMedia(ctx: Ctx, input: { name: string; data: Buf
   const name = cleanName(input.name); const { got, type } = await bytesOf(input.data, name); await discard(got); const video = type.mime === 'video/mp4';
   if (!video && !['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(type.mime)) throw badRequest('Use a PNG, JPG, WebP or GIF picture, or an MP4 video.');
   if (input.data.length > (video ? 25 : 3) * MB) throw badRequest(video ? 'The video is larger than 25 MB.' : 'The picture is larger than 3 MB.');
-  const [row] = await query<{ id: string }>(`insert into visit_media (agency_id, name, mime, bytes, size, made_by, made_at) values ($1,$2,$3,$4,$5,$6,$7) returning id`, [ctx.agency.id, name, type.mime, input.data, input.data.length, ctx.user.id, now()]);
+  const [row] = await query<{ id: string }>(`insert into visit_media (agency_id, name, mime, bytes, size, made_by, made_at) values ($1,$2,$3,$4,$5,$6,$7) returning id`, [ctx.agency.id, name, type.mime, await keepFile(ctx.agency.id, input.data), input.data.length, ctx.user.id, now()]);
   return { id: row!.id, name, kind: video ? 'video' : 'image' };
 }
 export const waitingMedia = (id: string) => queryAs<{ mime: string; bytes: Buffer }>('public', `select mime, bytes from visit_media where id = $1`, [id]).then((r) => r[0] ?? null);

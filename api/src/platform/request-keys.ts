@@ -5,6 +5,8 @@
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { queryAs } from '../db/client.js';
+import { looksLikeFile, textFile } from '../db/files.js';
+import { NOBODY } from '../db/keyring.js';
 import { now } from '../lib/clock.js';
 import { HttpError, logFailure } from '../lib/errors.js';
 import { openText, sealText } from '../lib/seal.js';
@@ -54,8 +56,10 @@ export function registerRequestKeys(app: FastifyInstance, mayRead: (request: Fas
     const id = mine.get(request); if (!id) return payload; mine.delete(request);
     if (reply.statusCode >= 400) { await queryAs('controls', `delete from request_key where key = $1`, [id]).catch(logFailure('A request key could not be freed')); return payload; }
     const text = payload === undefined || payload === null ? '' : typeof payload === 'string' ? payload : null; const kind = reply.getHeader('content-type');
-    // A file or a stream is not kept: only that the work was done.
-    await queryAs('controls', `update request_key set state = $2, status = $3, answer = $4, kind = $5 where key = $1`, [id, text === null || text.length > 2_000_000 ? 'unkept' : 'done', reply.statusCode, text ? sealText('request-answer', id, text) : null, kind ? String(kind) : null]).catch(logFailure('The answer to a request could not be kept'));
+    // A stream is not kept: only that the work was done. An answer that is a file, or holds one, waits in the file store (platform/file-columns.ts).
+    const keep = (answer: string) => (looksLikeFile(answer) || !/json/.test(String(kind ?? '')) ? textFile(NOBODY, sealText('request-answer', id, answer)) : sealText('request-answer', id, answer));
+    let answer: string | null = null; let done = text !== null && text.length <= 2_000_000; try { if (done && text) answer = keep(text); } catch (error) { done = false; console.error('The answer to a request could not be kept', error); }
+    await queryAs('controls', `update request_key set state = $2, status = $3, answer = $4, kind = $5 where key = $1`, [id, done ? 'done' : 'unkept', reply.statusCode, answer, kind ? String(kind) : null]).catch(logFailure('The answer to a request could not be kept'));
     return payload;
   });
 }

@@ -1,6 +1,7 @@
 // What happens around a request once it exists (FORM-199, 204, 214, 217, 220, 224, 230): correcting and handing over, the signer's
 // questions and attachments, staff's own saved signature, offering answers back to the record, sending one template to many people,
 // a link that makes a new request for each person, and reports. Precedent: DocuSign "Correct", PowerForms, bulk send and reports.
+import { keepFile } from '../../platform/kept-files.js';
 import { count } from '../../lib/words.js';
 import { settingWords } from '../../lib/words.js';
 import { messagingSettings } from '../messaging/settings.js';
@@ -216,7 +217,7 @@ export async function mySignature(ctx: Ctx): Promise<{ image: string | null }> {
 }
 export async function saveMySignature(ctx: Ctx, image: string | null) {
   if (image === null) await queryAs('sign-in', `delete from sig_staff_signature where user_id = $1`, [ctx.user.id]);
-  else await queryAs('sign-in', `insert into sig_staff_signature (user_id, image, saved_at) values ($1,$2,$3) on conflict (user_id) do update set image = excluded.image, saved_at = excluded.saved_at`, [ctx.user.id, await pngFrom(image, 'Draw your signature in the box.'), now()]);
+  else await queryAs('sign-in', `insert into sig_staff_signature (user_id, image, saved_at) values ($1,$2,$3) on conflict (user_id) do update set image = excluded.image, saved_at = excluded.saved_at`, [ctx.user.id, await keepFile(null, await pngFrom(image, 'Draw your signature in the box.')), now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'security', recordId: ctx.user.id, summary: image ? 'Saved their own signature' : 'Removed their saved signature', ip: ctx.ip, userAgent: ctx.userAgent });
   return { saved: Boolean(image) };
 }

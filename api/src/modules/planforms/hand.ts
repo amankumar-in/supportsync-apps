@@ -3,6 +3,7 @@
 // signs or sends. It is a plan form like any other (form_set by_hand), so workflows, closings and authorizations read it the same way.
 // The order of the steps and what each needs are the rules of readiness/manual.ts. Precedents: CoverMyMeds' key and status for each
 // request, Asana's task with a due date; research FM-102, PK-R07. CONS-098 to CONS-106.
+import { keepFile } from '../../platform/kept-files.js';
 import { isEcmSql } from '../casework/program-rules.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { z } from 'zod';
@@ -59,7 +60,7 @@ export async function addOwnBlank(ctx: Ctx, input: NewBlank, file: { bytes: Buff
   const old = input.replaces ? await blankOf(ctx.agency.id, input.replaces) : null; if (old && (old.payer_id !== input.payerId || old.retired_at)) throw conflict('The edition this replaces is not a current form of this plan.');
   const id = randomUUID(); const at = now();
   await query(`insert into plan_form_blank (form_set, form_id, sha256, bytes, fetched_at, source, agency_id, payer_id, title, kind, number, edition, language, file_name, mime, added_by_name, checked_on, checked_by_name, replaces) values ('${BY_HAND}',$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$15,$17)`,
-    [id, sha, file.bytes, at, input.source.trim(), ctx.agency.id, input.payerId, input.title.trim(), input.kind, input.number?.trim() || null, input.edition.trim(), input.language?.trim() || null, file.name.slice(0, 200), mime, ctx.user.name, agencyToday(ctx), old?.id ?? null]);
+    [id, sha, await keepFile(ctx.agency.id, file.bytes), at, input.source.trim(), ctx.agency.id, input.payerId, input.title.trim(), input.kind, input.number?.trim() || null, input.edition.trim(), input.language?.trim() || null, file.name.slice(0, 200), mime, ctx.user.name, agencyToday(ctx), old?.id ?? null]);
   if (old) await query(`update plan_form_blank set retired_at = $2 where form_set = '${BY_HAND}' and form_id = $1`, [old.id, at]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'payer', recordId: input.payerId, summary: old ? `Added edition ${input.edition.trim()} of the blank form “${input.title.trim()}”; edition ${old.edition} is no longer used for new forms` : `Added the blank form “${input.title.trim()}”, edition ${input.edition.trim()}`, ip: ctx.ip, userAgent: ctx.userAgent });
   const { bytes: _bytes, ...b } = await blankOf(ctx.agency.id, id); return b;

@@ -1,6 +1,7 @@
 // The shared intake mailbox (MEMB-076, 077; research CM-S03). Precedent: Front's shared inbox. A message is kept as it arrived and is not a referral until a
 // person has read it and keyed the referral. Connecting a mail server needs a mail provider, so the connection shows "Not connected"; an email saved as a
 // file can be added by hand, and goes the same way a connected message will.
+import { keepFile } from '../../platform/kept-files.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { assertClean } from '../documents/storage.js';
 import { randomUUID } from 'node:crypto';
@@ -30,8 +31,8 @@ const view = (r: Row) => ({ id: r.id, receivedAt: r.received_at.toISOString(), f
 const mine = (ctx: Ctx) => (ctx.can('intake.mailbox') ? null : ctx.user.id);
 const MINE = (p: string) => `(${p}::text is null or (status = 'new' and backup_owner_id::text = ${p}))`;
 
-async function one(ctx: Ctx, id: string): Promise<Row & { raw: string }> {
-  const [r] = await query<Row & { raw: string }>(`select * from intake_message where agency_id = $1 and id = $2 and ${MINE('$3')}`, [ctx.agency.id, id, mine(ctx)]);
+async function one(ctx: Ctx, id: string): Promise<Row & { raw: Buffer }> {
+  const [r] = await query<Row & { raw: Buffer }>(`select * from intake_message where agency_id = $1 and id = $2 and ${MINE('$3')}`, [ctx.agency.id, id, mine(ctx)]);
   if (!r) throw notFound('Email not found.');
   return r;
 }
@@ -47,7 +48,7 @@ export async function receiveEmail(ctx: Ctx, raw: Buffer): Promise<{ id: string;
   const id = randomUUID();
   const text = mail.text || (mail.html ?? '').replace(/<style[\s\S]*?<\/style>|<[^>]+>/gi, ' ').replace(/\s+/g, ' ').trim();
   await query(`insert into intake_message (id, agency_id, message_key, received_at, from_name, from_address, subject, body, attachments, raw, backup_owner_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`,
-    [id, ctx.agency.id, key, now(), mail.from?.name ?? null, mail.from?.address ?? null, mail.subject ?? null, text.slice(0, 100_000), JSON.stringify(mail.attachments.map((a) => a.filename ?? 'attachment')), raw.toString('base64'), backup?.user_id ?? null]);
+    [id, ctx.agency.id, key, now(), mail.from?.name ?? null, mail.from?.address ?? null, mail.subject ?? null, text.slice(0, 100_000), JSON.stringify(mail.attachments.map((a) => a.filename ?? 'attachment')), await keepFile(ctx.agency.id, raw), backup?.user_id ?? null]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'create', object: 'intake_message', recordId: id });
   return { id, added: true };
 }
@@ -68,7 +69,7 @@ defineAction({
   name: 'get_intake_email', title: 'Read an email in the intake mailbox', effect: 'read', permission: ['referral.edit'],
   description: 'The words of one email and the names of its attachments, with the original file as it arrived.',
   input: z.object({ message_id: messageId }),
-  run: async (ctx, i) => { const r = await one(ctx, i.message_id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'intake_message', recordId: r.id }); return { ...view(r), body: r.body, original: r.raw }; },
+  run: async (ctx, i) => { const r = await one(ctx, i.message_id); await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'intake_message', recordId: r.id }); return { ...view(r), body: r.body, original: r.raw.toString('base64') }; },
 });
 
 defineAction({

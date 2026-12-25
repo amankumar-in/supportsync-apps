@@ -1,14 +1,14 @@
 // The keys at work: read at start, read again every few minutes, given to a new agency, renewed once a year and replaced after a leak. What a key is and how it is kept: db/keyring.ts.
 import { query, queryAs } from '../db/client.js';
 import { across, openTags } from '../db/scope.js';
-import { giveKey, keyAges, KEYS_DDL, loadKeys, NoKey, renewKeys } from '../db/keyring.js';
+import { giveKey, keyAges, KEYS_DDL, loadKeys, NOBODY, SHARED_KEY_DDL, NoKey, renewKeys } from '../db/keyring.js';
 import { onOneServer } from '../db/locks.js';
 import { tokensIn } from '../db/tags.js';
 import { every, once } from '../lib/jobs.js';
 import { registerDdl } from './ddl.js';
 import { sealOldFiles } from './kept-files.js';
 
-registerDdl(KEYS_DDL);
+registerDdl(KEYS_DDL, SHARED_KEY_DDL);
 const ask = <T>(text: string, params: unknown[] = []) => queryAs<T>('keys', text, params);
 /** Before the server answers anybody. A missing or wrong key stops the start with its reason; nothing is changed or lost. */
 export async function prepareKeys(): Promise<{ agencies: number; rewrapped: number }> {
@@ -22,7 +22,7 @@ async function tryFirstKeys(agencies: string[]): Promise<void> {
       const name = (n: string) => `"${n.replace(/"/g, '""')}"`;
       const rows = await query<{ agency_id: string; raw: Buffer }>(`select distinct on (agency_id) agency_id, convert_to(concat_ws(' ', ${names.map(name).join(', ')}), 'UTF8') as raw from ${name(table)} where agency_id = any($1) and (${names.map((n) => `${name(n)} like '{{sealed1:%'`).join(' or ')})`, [agencies]);
       for (const r of rows) try { tokensIn(r.raw.toString('utf8'), () => null); } catch {
-        await ask(`delete from data_key where agency_id = any($1) and version = 0 and reason = 'first'`, [agencies]); throw new NoKey('SENSITIVE_RECORDS_KEY is not the one that sealed the records of this database until now, so the server does not start. Nothing is lost or changed. Put the former key back, or, to change it, set the new key as SENSITIVE_RECORDS_KEY and the former one as SENSITIVE_RECORDS_KEY_OLD.');
+        await ask(`delete from data_key where agency_id = any($1) and version = 0 and reason = 'first'`, [agencies]); if (agencies.includes(NOBODY)) await ask(`delete from shared_key`); throw new NoKey('SENSITIVE_RECORDS_KEY is not the one that sealed the records of this database until now, so the server does not start. Nothing is lost or changed. Put the former key back, or, to change it, set the new key as SENSITIVE_RECORDS_KEY and the former one as SENSITIVE_RECORDS_KEY_OLD.');
       }
     }
   }));

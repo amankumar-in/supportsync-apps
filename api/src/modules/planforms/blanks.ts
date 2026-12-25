@@ -1,6 +1,7 @@
 // The plan's blank PDFs. They are the plan's documents, so they are not shipped with the product: each is fetched from
 // the plan's own link the first time it is needed, checked against the fingerprint its field map was made for, and kept.
 // A different fingerprint means the plan has posted a new edition: the form is held until its map is rebuilt.
+import { keepFile } from '../../platform/kept-files.js';
 import { createHash } from 'node:crypto';
 import { readdir, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -75,7 +76,7 @@ export async function blank(set: FormSet, form: FormDef): Promise<Buffer> {
   await queryAs('controls', // A blank of the publisher is kept once for all agencies: a row without an agency is written only this way.
     `insert into plan_form_blank (form_set, form_id, sha256, bytes, source) values ($1,$2,$3,$4,$5)
      on conflict (form_set, form_id) do update set sha256 = excluded.sha256, bytes = excluded.bytes, source = excluded.source, fetched_at = now()`,
-    [set.key, form.id, found, bytes, source]);
+    [set.key, form.id, found, await keepFile(null, bytes), source]);
   await query(
     `insert into plan_form_edition_check (form_set, form_id, matches, found_sha256) values ($1,$2,true,$3)
      on conflict (form_set, form_id) do update set checked_at = now(), matches = true, found_sha256 = excluded.found_sha256, message = null`, [set.key, form.id, found]);
@@ -95,7 +96,7 @@ export async function storeBlank(set: FormSet, form: FormDef, bytes: Buffer, by:
   if (found !== form.sha256) throw badRequest(`That file is not the edition this form was mapped from (${form.number || form.title}). Download the current blank from the publisher’s page without filling anything in. If the publisher has posted a new edition, the form stays on hold until its field map is updated.`);
   await queryAs('controls', // A blank of the publisher is kept once for all agencies: a row without an agency is written only this way.
     `insert into plan_form_blank (form_set, form_id, sha256, bytes, source) values ($1,$2,$3,$4,$5)
-     on conflict (form_set, form_id) do update set sha256 = excluded.sha256, bytes = excluded.bytes, source = excluded.source, fetched_at = now()`, [set.key, form.id, found, bytes, `added by ${by}`]);
+     on conflict (form_set, form_id) do update set sha256 = excluded.sha256, bytes = excluded.bytes, source = excluded.source, fetched_at = now()`, [set.key, form.id, found, await keepFile(null, bytes), `added by ${by}`]);
   await query(
     `insert into plan_form_edition_check (form_set, form_id, matches, found_sha256) values ($1,$2,true,$3)
      on conflict (form_set, form_id) do update set checked_at = now(), matches = true, found_sha256 = excluded.found_sha256, message = null`, [set.key, form.id, found]);

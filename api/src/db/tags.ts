@@ -8,6 +8,7 @@
 // Precedents: Epic break-the-glass with segmented records; column sealing as in SQL Server Always Encrypted.
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import pg from 'pg';
+import { fileIn, filesOut, hasFile, withFiles } from './files.js';
 import { keyOfVersion, keyReady, matchingKeyOf, sealingKeyOf } from './keyring.js';
 
 /** The database's answer to "is this row open?". Without a setting nothing is open. A row written about a record looks at that record's real tags (`ss_tags_of`), also when it is closed to the writer: its words are then refused, or sealed in the audit trail, never kept in plain text. `*` is work that a named way opened (scope.ts, TAG_WAYS). */
@@ -112,7 +113,9 @@ const opening = (agencyId: string, version: number): Buffer => { const k = keyOf
 
 // ----- One value of a record that is not tagged (FieldDef.sealed) -----
 /** The value as it is stored, in the form that `openAnswers` opens. The same value looks different on every record. */
-export function sealValue(agencyId: string, value: string, kind = 't'): string {
+export const sealValue = (agencyId: string, value: string, kind = 't'): string => sealWords(agencyId, filesOut(agencyId, value), kind);
+/** The same for what is already stored: a file in it is not taken out again. For work on the store itself. */
+export function sealWords(agencyId: string, value: string, kind = 't'): string {
   const at = sealingKeyOf(agencyId); if (!at) throw new Error('The key for protected values is not at hand, so this value is not saved'); const { key, version } = at;
   const iv = randomBytes(16); const c = createCipheriv('aes-256-cbc', key.subarray(0, 32), iv); const body = Buffer.concat([iv, c.update(`${kind}${value}`, 'utf8'), c.final()]);
   return `{{sealed1:${agencyId.toLowerCase()}:${version ? `${version}:` : ''}${Buffer.concat([createHmac('sha256', key.subarray(32)).update(body).digest(), body]).toString('hex')}}}`;
@@ -156,18 +159,26 @@ export const tokensIn = (stored: string, again: (words: string, of: { agency: st
 export function unsealText(value: string): string {
   if (!MARK.test(value)) return value;
   // JSON that the question turned into text: the wrapping goes with it.
-  const out = value.replace(/(?:\{"sealed": ?|\[)"(\{\{sealed1:[0-9a-f-]{36}:(?:\d{1,9}:)?[0-9a-f]+\}\})"[\]}]/gi, (_all, token: string) => `${token}`).replace(TOKEN, (_all, agency: string, version: string | undefined, hex: string) => openToken(agency, version, hex)?.slice(1) ?? CLOSED);
+  const out = withFiles(value.replace(/(?:\{"sealed": ?|\[)"(\{\{sealed1:[0-9a-f-]{36}:(?:\d{1,9}:)?[0-9a-f]+\}\})"[\]}]/gi, (_all, token: string) => `${token}`).replace(TOKEN, (_all, agency: string, version: string | undefined, hex: string) => openToken(agency, version, hex)?.slice(1) ?? CLOSED));
   return MARK.test(out) ? (/^\{\{sealed1:[0-9a-f-]{36}:(?:\d{1,9}:)?[0-9a-f]+\}\}/i.test(out) ? unsealText(out) : out.replace(/\{\{sealed1:[0-9a-f:-]*\}{0,2}/gi, CLOSED)) : out;
 }
+/** A column of its own: a file (db/files.ts), as text or as bytes, or words. */
+const openText = (value: string): string | Buffer => (MARK.test(value) ? fileIn(value) ?? unsealText(value) : value);
 function unsealValue(v: unknown): unknown {
-  if (typeof v === 'string') { const one = /^\{\{sealed1:([0-9a-f-]{36}):(?:(\d{1,9}):)?([0-9a-f]+)\}\}$/i.exec(v); const open = one && openToken(one[1]!, one[2], one[3]!); return open?.startsWith('j') ? JSON.parse(open.slice(1)) : unsealText(v); }
+  if (typeof v === 'string') {
+    const file = fileIn(v); if (file !== null) return file;
+    const one = /^\{\{sealed1:([0-9a-f-]{36}):(?:(\d{1,9}):)?([0-9a-f]+)\}\}$/i.exec(v); const open = one && openToken(one[1]!, one[2], one[3]!); if (!open?.startsWith('j')) return unsealText(v);
+    const inside = JSON.parse(open.slice(1)) as unknown; return hasFile(open) ? unsealValue(inside) : inside;
+  }
   if (Array.isArray(v)) { const all = v.map(unsealValue); return v.length === 1 && typeof v[0] === 'string' && Array.isArray(all[0]) ? all[0] : all; }
   if (v && typeof v === 'object') { const keysOf = Object.keys(v); if (keysOf.length === 1 && keysOf[0] === 'sealed') return unsealValue((v as { sealed: unknown }).sealed); return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, unsealValue(x)])); }
   return v;
 }
+/** The words of a text that was sealed in one piece (the texts of a change), with the files in it. */
+export const openWords = (json: string): unknown => { const v = JSON.parse(json) as unknown; return hasFile(json) ? unsealValue(v) : v; };
 /** Every text and JSON value of an answer passes here. A value without a sealed part costs one search in it. */
 export function openAnswers(): void {
-  for (const type of [25, 1043]) pg.types.setTypeParser(type, unsealText);
+  for (const type of [25, 1043]) pg.types.setTypeParser(type, openText as never);
   for (const type of [114, 3802]) pg.types.setTypeParser(type, (v) => (MARK.test(v) ? unsealValue(JSON.parse(v)) : JSON.parse(v)) as never);
   const list = pg.types.getTypeParser(1009 as never) as (v: string) => unknown; pg.types.setTypeParser(1009 as never, ((v: string) => (MARK.test(v) ? unsealValue(list(v)) : list(v))) as never);
 }

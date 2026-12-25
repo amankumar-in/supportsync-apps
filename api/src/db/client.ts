@@ -7,6 +7,7 @@ import { SYSTEM_ROLE, appUrl } from './accounts.js';
 import { ownerPool } from './owner.js';
 import * as schema from './schema/index.js';
 import { across, operatorOf, scopeNow, tagsOf, type Scope, type Way } from './scope.js';
+import { filesOutOf } from './files.js';
 import { openAnswers, sealingKey } from './tags.js';
 
 // Dates stay as "YYYY-MM-DD" text (no time zone shifts), numbers come back as numbers.
@@ -108,7 +109,8 @@ function scoped(): Scope {
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown; alone?: boolean } = {}): Promise<pg.QueryResult> {
   const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more; if (text.length > LONG_TEXT) nameLong(text);
   return new Promise((resolve, reject) => {
-    client.query(new ScopedQuery({ text, values: params, ...form }, [scope.agency || scope.way === 'shared-data' ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? '', limitOf(scope)], alone, (error, result) => {
+    // A picture or another file inside a value goes to the file store, whoever writes it (db/files.ts).
+    client.query(new ScopedQuery({ text, values: params.map((v) => filesOutOf(scope.agency, v)), ...form }, [scope.agency || scope.way === 'shared-data' ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? '', limitOf(scope)], alone, (error, result) => {
       if (!error) return resolve(result);
       if (tookTooLong(error)) console.error('A question to the database was stopped at its time limit', { characters: text.length, starts: text.slice(0, 120).replace(/\s+/g, ' ') });
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
@@ -164,7 +166,7 @@ function askIn(at: Work, scope: Scope, text: string, params: unknown[]): Promise
 /** Plain SQL with parameters, for the record engine. */
 export async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   if (/^\s*(begin|commit|rollback|savepoint|release)\b/i.test(text)) throw new Error('A step that may be taken back is `transaction`, also inside another one; `query` takes no words of a transaction.');
-  const scope = scoped(); if (scope.owner) return (await ownerPool.query(text, params)).rows as T[];
+  const scope = scoped(); if (scope.owner) return (await ownerPool.query(text, params.map((v) => filesOutOf(scope.agency, v)))).rows as T[];
   const at = await present(); return (await (at ? askIn(at, scope, text, params) : connected((client) => ask(client, scope, text, params)))).rows as T[];
 }
 

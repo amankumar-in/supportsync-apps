@@ -1,4 +1,5 @@
 // Tables the scheduling module owns besides its record types. Created at start-up, additive only.
+import { attachedFiles } from '../../db/files.js';
 import { type Mail, mailText } from '../messaging/mail.js';
 import { optOutIn } from '../messaging/rules.js';
 import { now } from '../../lib/clock.js';
@@ -219,7 +220,7 @@ export async function queueOutbox(input: OutboxInput, q: typeof query = query): 
     `insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_event_id, related_object, related_id, member_id, user_id, kind, attachments, meta, send_after, created_at)
      values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$6,$8,$9,$10,$11,$12,$13,$14) returning id`,
     [input.agencyId, input.channel, input.to, input.subject ?? null, input.channel === 'sms' && input.meta?.recheck !== true && input.kind !== 'optout_confirmation' ? withStop(body, input.language ?? 'en') : body, input.eventId ?? null, input.eventId ? 'calendar_event' : null, input.memberId ?? null, input.userId ?? null, input.kind,
-      JSON.stringify(input.attachments ?? []), JSON.stringify({ ...input.meta, ...(mail ? { mail } : {}) }), input.sendAfter ?? null, input.at],
+      JSON.stringify(attachedFiles(input.agencyId, input.attachments)), JSON.stringify({ ...input.meta, ...(mail ? { mail } : {}) }), input.sendAfter ?? null, input.at],
   );
   return rows[0]!.id;
 }

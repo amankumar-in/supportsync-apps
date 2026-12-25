@@ -14,7 +14,6 @@ export const SEALED_TABLES: Record<string, SealedTable> = {
   import_row: { json: ['raw', 'fixes', 'candidates', 'before', 'saved'] },
   mig_file: { json: ['profile'] },
   merge_log: { json: ['master_before'] },
-  eligibility_message: { text: ['content'] },
 };
 /** JSON in the form it is stored in, inside a larger value. What holds nothing stays readable, so that a question can ask for it. */
 export function sealedObject(agencyId: string, value: unknown): unknown {

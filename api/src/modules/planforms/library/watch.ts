@@ -1,5 +1,6 @@
 // Notices that a plan or the state published a new edition. A check is one plain request for the file, started by a person: no cookies, no sign-in, no second try, no way around a site that
 // does not serve software. Whatever is not the plain file goes to a person. A changed file waits as a new edition and is used by nobody until its boxes are confirmed.
+import { keepFile } from '../../../platform/kept-files.js';
 import { query } from '../../../db/client.js';
 import { dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
@@ -34,7 +35,7 @@ export async function check(o: Operator, id: string): Promise<{ found: Found; id
 /** The file a person saved in an ordinary browser. */
 export const compareFile = async (o: Operator, id: string, bytes: Buffer) => { const t = await template(id); if (t.status !== 'active') throw conflict('Only a form in use is checked.'); if (!isPdf(bytes)) throw badRequest('That file is not a PDF.'); return take(o, t, bytes, 'person', { size: bytes.length }); };
 async function take(o: Operator, t: Template, bytes: Buffer, how: 'automatic' | 'person', facts: Record<string, unknown>): Promise<{ found: Found; id: string | null; why: string | null }> {
-  const hash = sha256(bytes); const day = dayIn(null, now()); await query(`update pf_template set visited_on = $2, visited_by_name = $3, linked = true where id = $1`, [t.id, day, o.user.name]); if (hash === t.sha256) { await query(`update pf_template set bytes = coalesce(bytes, $2), size = $3 where id = $1`, [t.id, bytes, bytes.length]); await log(t.id, o.user.name, 'unchanged', 'No change: this edition is current', { ...facts, sha256: hash }); return { found: 'unchanged', id: null, why: null }; }
+  const hash = sha256(bytes); const day = dayIn(null, now()); await query(`update pf_template set visited_on = $2, visited_by_name = $3, linked = true where id = $1`, [t.id, day, o.user.name]); if (hash === t.sha256) { await query(`update pf_template set bytes = coalesce(bytes, $2), size = $3 where id = $1`, [t.id, await keepFile(null, bytes), bytes.length]); await log(t.id, o.user.name, 'unchanged', 'No change: this edition is current', { ...facts, sha256: hash }); return { found: 'unchanged', id: null, why: null }; }
   const [there] = await query<{ id: string }>(`select id from pf_template where set_key = $1 and form_key = $2 and sha256 = $3`, [t.set_key, t.form_key, hash]); if (there) return { found: 'already_here', id: there.id, why: null };
   const made = await addTemplate(o, Details.parse({ ...t, number: null, edition: null, provenance: null }), bytes, { replaces: t.id, how }); await log(t.id, o.user.name, 'found', 'File changed: saved as a new edition for review', { ...facts, sha256: hash, before: t.sha256, waiting: made.id }); return { found: 'found', id: made.id, why: null };
 }

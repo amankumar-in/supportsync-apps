@@ -45,7 +45,7 @@ registerDdl(
      agency_id uuid not null references agency(id) on delete cascade, category text not null, required_fields text[] not null default '{}', folders jsonb not null default '{}', label text, primary key (agency_id, category))`,
   `create table if not exists doc_tag_color (agency_id uuid not null references agency(id) on delete cascade, tag text not null, color text not null, primary key (agency_id, tag))`,
   // A small picture of one file content, made once. The bytes are those of the file it was made from, so it is read only through a document the person may open.
-  `create table if not exists doc_thumb (agency_id uuid not null references agency(id) on delete cascade, sha256 text not null, image bytea, primary key (agency_id, sha256))`,
+  `create table if not exists doc_thumb (agency_id uuid not null references agency(id) on delete cascade, sha256 text not null, image text, primary key (agency_id, sha256))`,
   // Scans waiting to be read for search text, one at a time.
   `create table if not exists doc_ocr (document_id uuid primary key, agency_id uuid not null references agency(id) on delete cascade, sha256 text not null, status text not null default 'waiting', queued_at timestamptz not null, done_at timestamptz)`,
   // A link is for anyone who has it, or for the people it names ('invited'), who prove their address with a code.

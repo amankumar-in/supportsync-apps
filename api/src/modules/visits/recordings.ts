@@ -2,6 +2,7 @@
 // Sound and words are sealed with the agency's own key (capture.ts) and follow the access rules of the member, the case and the note.
 // A person who cannot open those is not told that a recording exists. Precedents: Abridge and Nuance DAX (words beside the sound),
 // Zoom (transcript with speakers, permissions for download and sharing). Requirements: docs/requirements, TELE-084 to 102.
+import { keepFile } from '../../platform/kept-files.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { logSpeech } from './speech-log.js';
 import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
@@ -72,7 +73,7 @@ export async function saveRecording(ctx: Ctx, id: string, input: { audio: Buffer
   if (run.withdrawn?.choice === 'delete') { await writeLog(visit, { kind: 'recording_discarded', label: ctx.user.name, userId: ctx.user.id, detail: { reason: 'consent withdrawn' } }); return { id: null, discarded: true }; }
   const [row] = await query<{ id: string }>(
     `insert into visit_recording (visit_id, agency_id, mime, bytes, size, seconds, started_at, recorded_by, recorded_by_name, consents, created_at, capture_id, sealed) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,true) returning id`,
-    [visit.id, ctx.agency.id, input.mime.slice(0, 60), await sealBytes(ctx.agency.id, input.audio), input.audio.length, input.seconds, run.started_at, ctx.user.id, ctx.user.name, JSON.stringify(run.consents), now(), run.id]);
+    [visit.id, ctx.agency.id, input.mime.slice(0, 60), await keepFile(ctx.agency.id, input.audio), input.audio.length, input.seconds, run.started_at, ctx.user.id, ctx.user.name, JSON.stringify(run.consents), now(), run.id]);
   await writeLog(visit, { kind: 'recording_saved', label: ctx.user.name, userId: ctx.user.id, detail: { seconds: input.seconds } });
   // Where the gate allows it, the words are made at once, so the draft of the note is ready when the visit is over.
   const gate = await sessionGate(ctx.agency, visit, await askerOf(ctx.agency.id, ctx.user.id));
@@ -140,7 +141,7 @@ export async function transcribe(ctx: Ctx, id: string, recordingId: string) {
   // A long recording takes minutes on a small GPU, so the work goes on after this answer; the screen asks again.
   const work = (async () => {
     try {
-      const audio = rec.sealed ? await openBytes(rec.agency_id, claimed.bytes) : claimed.bytes;
+      const audio = claimed.bytes;
       const made = await adapter.transcribe(audio, rec.mime, rec.seconds, { vocabulary: settings.capture.vocabulary, language: settings.speechLanguage });
       if (!made.length) throw new Error('No speech was detected in this recording. Listen to it, or write the note yourself.');
       const run = await runOf(rec);
@@ -216,7 +217,7 @@ export async function recordingAudio(ctx: Ctx, id: string, recordingId: string, 
   if (rec.audio_deleted_at) throw badRequest('The audio of this recording was deleted.');
   const [r] = await query<{ bytes: Buffer }>(`select bytes from visit_recording where id = $1`, [rec.id]);
   await trail(ctx, visit, download ? 'recording_downloaded' : 'recording_played', download ? 'Downloaded the session recording' : 'Played the session recording');
-  return { mime: rec.mime, bytes: rec.sealed ? await openBytes(rec.agency_id, r!.bytes) : r!.bytes };
+  return { mime: rec.mime, bytes: r!.bytes };
 }
 
 /** Lets one more colleague listen. They must be able to open the member already: sharing never widens who sees a chart. */
@@ -322,7 +323,7 @@ export type Part = 'audio' | 'transcript' | 'all';
 /** Takes the sound, the words or both away for good. That they existed, and who deleted them, stays in the log. */
 async function wipe(recordingId: string, part: Part, by: string | null, reason: string): Promise<void> {
   await transaction(async (q) => {
-    if (part !== 'transcript') await q(`update visit_recording set bytes = ''::bytea, audio_deleted_at = coalesce(audio_deleted_at, $2) where id = $1`, [recordingId, now()]);
+    if (part !== 'transcript') await q(`update visit_recording set bytes = null, audio_deleted_at = coalesce(audio_deleted_at, $2) where id = $1`, [recordingId, now()]);
     if (part !== 'audio') {
       const [r] = await q<{ visit_id: string; capture_id: string | null }>(`update visit_recording set transcript = null, transcript_status = null where id = $1 returning visit_id, capture_id`, [recordingId]);
       await q(`delete from visit_transcript where recording_id = $1`, [recordingId]);
@@ -365,13 +366,13 @@ export async function deleteDue(agency: AgencyRow, at: Date = now()): Promise<{ 
   }
   return out;
 }
-/** Rows from before sound and words were kept sealed. */
+/** Rows from before words were kept sealed. */
 export async function sealOld(agencyId: string): Promise<number> {
   let n = 0;
   for (const r of await query<{ id: string }>(`select id from visit_recording where agency_id = $1 and sealed = false limit 200`, [agencyId])) await transaction(async (q) => {
-    const [row] = await q<{ bytes: Buffer; transcript: Segment[] | null; transcript_source: string | null; transcribed_at: Date | null; deleted_at: Date | null }>(`select bytes, transcript, transcript_source, transcribed_at, deleted_at from visit_recording where id = $1 and sealed = false for update`, [r.id]); if (!row) return;
+    const [row] = await q<{ transcript: Segment[] | null; transcript_source: string | null; transcribed_at: Date | null; deleted_at: Date | null }>(`select transcript, transcript_source, transcribed_at, deleted_at from visit_recording where id = $1 and sealed = false for update`, [r.id]); if (!row) return;
     if (row.transcript?.length && !row.deleted_at) await q(`insert into visit_transcript (recording_id, agency_id, version, source, sealed, made_at) values ($1,$2,1,$3,$4,$5) on conflict do nothing`, [r.id, agencyId, row.transcript_source ?? 'self_hosted', await sealJson(agencyId, row.transcript), row.transcribed_at ?? now()]);
-    await q(`update visit_recording set bytes = $2, transcript = null, sealed = true where id = $1`, [r.id, row.bytes.length ? await sealBytes(agencyId, row.bytes) : row.bytes]); n++;
+    await q(`update visit_recording set transcript = null, sealed = true where id = $1`, [r.id]); n++;
   });
   for (const c of await query<{ id: string; text: string }>(`select id, text from visit_caption where agency_id = $1 and sealed is null limit 5000`, [agencyId])) { await query(`update visit_caption set sealed = $2, text = '' where id = $1`, [c.id, await sealBytes(agencyId, Buffer.from(c.text))]); n++; }
   return n;

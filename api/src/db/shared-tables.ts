@@ -18,6 +18,7 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   signing_ok: ['ways', 'Signing check of a sign-in'],
   signing_pin: ['ways', 'Signing PIN of a person'],
   signing_try: ['ways', 'Failed signing checks of a person'],
+  shared_key: ['ways', 'Keys that protect the files of no agency, wrapped like those of an agency'],
   sig_staff_signature: ['ways', 'Drawn signature of a person'],
 
   coding_edit_pair: ['read', 'National coding edits'],

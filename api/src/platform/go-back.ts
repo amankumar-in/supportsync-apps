@@ -18,11 +18,11 @@ import { SEALED_TABLES } from './sealed-tables.js';
 import { idsBehindKeys, isKey, turnKeys } from '../modules/exchange/keys.js';
 
 /** Columns outside the record types that hold encrypted text since then. Outside calendars and mailboxes sealed their sign-in in another way before: their owners sign in there again. */
-const OPENED = ['wf_agency_settings.settings', ...Object.entries(SEALED_TABLES).flatMap(([table, c]) => [...c.json ?? [], ...c.text ?? []].map((k) => `${table}.${k}`))];
+const OPENED = ['wf_agency_settings.settings', 'eligibility_message.content', ...Object.entries(SEALED_TABLES).flatMap(([table, c]) => [...c.json ?? [], ...c.text ?? []].map((k) => `${table}.${k}`))];
 const PLAN_FILE = Buffer.from('SSPLANFILE1\n');
 
 export interface WentBack { values: number; files: number }
-/** Reads with the keys there are, writes as before. The keys of the agency are removed at the end, so that the next start of the new version makes the first one again. */
+/** Reads with the keys there are, after `moveFilesBack` (files-moved.ts) put every file into the database again. Then it writes as before. The keys of the agency are removed at the end, so that the next start of the new version makes the first one again. */
 export async function goBack(agencyId: string): Promise<WentBack> {
   const older = await agencyKey(agencyId); const master = Buffer.from(hkdfSync('sha256', env.BETTER_AUTH_SECRET, 'supportsync', 'agency data keys', 32)); sealLikeBefore();
   const opened = new Set(OPENED); for (const def of allObjects()) for (const f of def.fields) if (f.sealed || (f.apart && isText(f))) opened.add(`${tableOf(def)}.${f.key}`);

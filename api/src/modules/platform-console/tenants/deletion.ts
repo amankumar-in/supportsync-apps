@@ -3,13 +3,14 @@
 // SupportSync get a line each until somebody confirmed that their copy is gone. The certificate is signed by a person of SupportSync, never by the software.
 // Precedents: Microsoft 365 end of a subscription (dated stages, deletion is final) and Iron Mountain's certificate of destruction (what, when, who signed).
 // Research: COMP-190, 191, 195 to 199; 45 CFR 164.504(e)(2)(ii)(J).
+import { agencyFolders, keepFile } from '../../../platform/kept-files.js';
 import { operatorWork } from '../../../db/scope.js';
 import { readdir, rm, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import type pg from 'pg';
 import { query, queryAs } from '../../../db/client.js';
 import { ownerPool } from '../../../db/owner.js';
-import { env } from '../../../env.js';
+import { sweepFiles } from '../../../platform/file-sweep.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
 import { badRequest, conflict, forbidden, notFound } from '../../../lib/errors.js';
@@ -28,7 +29,7 @@ registerDdl(`create table if not exists pc_deletion (
   id uuid primary key default gen_random_uuid(), agency_id uuid not null, agency_name text not null, state text not null default 'asked', instruction jsonb not null, orders jsonb not null default '[]',
   reason text not null, asked_at timestamptz not null, asked_by text not null, asked_by_name text not null, approved_at timestamptz, approved_by_name text, declined_reason text, problem text,
   counts jsonb not null default '{}', files integer not null default 0, kept jsonb not null default '[]', deleted_at timestamptz, providers jsonb not null default '[]',
-  backup_days integer, backup_months integer, backups_until date, signed_at timestamptz, signed_by_name text, signed_title text, certificate bytea, sent_to text, sent_on date, sent_by_name text)`,
+  backup_days integer, backup_months integer, backups_until date, signed_at timestamptz, signed_by_name text, signed_title text, certificate text, sent_to text, sent_on date, sent_by_name text)`,
 `create unique index if not exists pc_deletion_one on pc_deletion (agency_id) where state <> 'declined'`);
 
 export type DeletionState = 'asked' | 'declined' | 'approved' | 'held' | 'stopped' | 'deleted' | 'signed';
@@ -138,14 +139,14 @@ async function deleteAll(db: Db, agencyId: string, all: Columns[], counts: Recor
   // The proof: a table that still names the agency stops the work, and everything is as it was.
   for (const t of keyed) if ((await db.query(`select 1 from ${quoted(t.table)} where agency_id = $1 limit 1`, [agencyId])).rowCount) throw new Error(`${t.table} still holds records of the agency`);
 }
-const folders = (agencyId: string) => ['', 'exchange', 'reports', 'messaging'].map((f) => path.join(path.resolve(env.UPLOAD_DIR), f, agencyId));
 async function filesIn(dir: string): Promise<string[]> { if (!(await stat(dir).catch((e: NodeJS.ErrnoException) => { if (e.code === 'ENOENT') return null; throw e; }))) return []; return (await readdir(dir, { recursive: true, withFileTypes: true })).filter((f) => f.isFile()).map((f) => path.join(f.parentPath, f.name)); }
 /** Files of deleted records go; a file that any remaining row names stays. */
 async function dropUnnamed(agencyId: string, all: Columns[]): Promise<number> {
   const named = new Set<string>(); for (const t of all) if (t.columns.includes('agency_id') && t.table !== 'doc_blob') for (const c of t.columns.filter((x) => /sha256/.test(x))) for (const r of (await ownerPool.query<{ s: string }>(`select distinct ${quoted(c)}::text as s from ${quoted(t.table)} where agency_id = $1 and ${quoted(c)} is not null`, [agencyId])).rows) for (const s of r.s.match(/[0-9a-f]{64}/g) ?? []) named.add(s);
-  const attached = new Set((await ownerPool.query<{ k: string }>(`select storage_key as k from attachment where agency_id = $1`, [agencyId])).rows.map((r) => path.basename(r.k))); let n = 0; const [own, , , messaging] = folders(agencyId);
+  const attached = new Set((await ownerPool.query<{ k: string }>(`select storage_key as k from attachment where agency_id = $1`, [agencyId])).rows.map((r) => path.basename(r.k))); let n = 0; const [own, , , messaging] = agencyFolders(agencyId);
   for (const f of await filesIn(own!)) if (/^[0-9a-f]{64}$/.test(path.basename(f)) && !named.has(path.basename(f))) { await unlink(f); n++; }
   for (const f of await filesIn(messaging!)) if (!attached.has(path.basename(f))) { await unlink(f); n++; }
+  n += await sweepFiles({ agency: agencyId });
   await ownerPool.query(`delete from doc_blob where agency_id = $1 and not (sha256 = any($2))`, [agencyId, [...named]]); return n;
 }
 
@@ -167,7 +168,7 @@ async function runDeletionNow(id: string): Promise<void> {
           await db.query('commit');
         } catch (e) { await db.query('rollback'); throw e; }
       }
-      let files = 0; if (kept.length) files = await dropUnnamed(d.agency_id, all); else for (const dir of folders(d.agency_id)) { files += (await filesIn(dir)).length; await rm(dir, { recursive: true, force: true }); }
+      let files = 0; if (kept.length) files = await dropUnnamed(d.agency_id, all); else for (const dir of agencyFolders(d.agency_id)) { files += (await filesIn(dir)).length; await rm(dir, { recursive: true, force: true }); }
       if (kept.length) { await query(`update pc_deletion set state = 'held', counts = $2, files = files + $3, kept = $4 where id = $1`, [id, JSON.stringify(counts), files, JSON.stringify(kept)]); await consoleAudit(null, { action: 'deletion.held', area: 'tenants', agencyId: d.agency_id, target: id, summary: `Deleted the data of ${d.agency_name} that no legal hold keeps. ${count(kept.length, 'legal hold')} still keep records: ${kept.map((k) => k.number).join(', ')}.` }); return; }
       const providers = (await query<{ id: string; name: string; service: Service }>(`select id, name, service from pc_processor where approved_at is not null order by service, name`)).map((p): ProviderLine => ({ id: p.id, name: p.name, service: SERVICES[p.service] ?? p.service, outcome: null, on: null, reference: null, by_name: null }));
       await query(`update pc_deletion set state = 'deleted', counts = $2, files = files + $3, kept = '[]', deleted_at = $4, providers = $5 where id = $1`, [id, JSON.stringify(counts), files, now(), JSON.stringify(providers)]);
@@ -206,7 +207,7 @@ export function certificateText(d: Deletion, signer: { name: string; title: stri
 export async function signCertificate(o: Operator, id: string, i: { name: string; title: string }): Promise<void> {
   const d = await getDeletion(id); const left = certificateBlocks(d); if (left.length) throw badRequest(left.join(' ')); if (i.name.trim().toLowerCase() !== o.user.name.trim().toLowerCase()) throw badRequest(`Type your own name as it is on your account: ${o.user.name}.`);
   const at = now(); const signer = { name: o.user.name, title: i.title.trim(), at }; const pdf = Buffer.from(await textToPdf({ title: 'Certificate of data deletion', agencyName: 'SupportSync', body: certificateText(d, signer) }));
-  await query(`update pc_deletion set state = 'signed', signed_at = $2, signed_by_name = $3, signed_title = $4, certificate = $5 where id = $1 and state = 'deleted'`, [id, at, signer.name, signer.title, pdf]); await consoleAudit(o, { action: 'deletion.certificate', area: 'tenants', agencyId: d.agency_id, target: id, summary: `Signed the certificate of data deletion for ${d.agency_name}.` });
+  await query(`update pc_deletion set state = 'signed', signed_at = $2, signed_by_name = $3, signed_title = $4, certificate = $5 where id = $1 and state = 'deleted'`, [id, at, signer.name, signer.title, await keepFile(null, pdf)]); await consoleAudit(o, { action: 'deletion.certificate', area: 'tenants', agencyId: d.agency_id, target: id, summary: `Signed the certificate of data deletion for ${d.agency_name}.` });
 }
 export async function certificatePdf(id: string): Promise<{ name: string; data: Buffer }> { const [r] = await queryAs<{ certificate: Buffer | null; agency_name: string }>('console', `select certificate, agency_name from pc_deletion where id = $1`, [id]); if (!r?.certificate) throw notFound('Certificate'); return { name: `Certificate of data deletion, ${r.agency_name}.pdf`, data: r.certificate }; }
 export async function recordSent(o: Operator, id: string, i: { to: string; on: string }): Promise<void> { const d = await getDeletion(id); inState(d, 'signed'); if (i.on > today()) throw badRequest('Date sent: choose a day that has passed.'); await query(`update pc_deletion set sent_to = $2, sent_on = $3, sent_by_name = $4 where id = $1`, [id, i.to.trim(), i.on, o.user.name]); await consoleAudit(o, { action: 'deletion.sent', area: 'tenants', agencyId: d.agency_id, target: id, summary: `Sent the certificate of ${d.agency_name} to its contact.` }); }

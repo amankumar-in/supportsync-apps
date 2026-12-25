@@ -18,9 +18,9 @@ import { exportReport } from './service.js';
 import { canChange, ctxForUser, fullName, getDashboard, getReport, notify, updateDashboard, type DashboardRow } from './store.js';
 import type { DashboardFilters } from './types.js';
 import { oneReaderProblem } from './widgets.js';
-import { keepSealed } from '../../platform/kept-files.js';
+import { keepFile, keepSealed } from '../../platform/kept-files.js';
 
-registerDdl(`create table if not exists dashboard_image (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, mime text not null, bytes bytea not null, width int not null, height int not null, created_by text, created_at timestamptz not null)`);
+registerDdl(`create table if not exists dashboard_image (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, mime text not null, bytes text not null, width int not null, height int not null, created_by text, created_at timestamptz not null)`);
 
 const id = z.string().uuid().describe('The dashboard.');
 const told = (ctx: Ctx, row: { id: string; name: string }, summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'dashboard', recordId: row.id, recordLabel: row.name, summary, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -79,7 +79,7 @@ defineAction({
 export async function keepImage(ctx: Ctx, file: Buffer): Promise<{ id: string }> {
   await assertClean(file); const picture = sharp(file, { limitInputPixels: 40_000_000 }); const info = await picture.metadata().catch(() => null); if (!info || !['png', 'jpeg', 'webp'].includes(info.format ?? '')) throw badRequest('Choose a PNG, JPG or WebP picture.');
   const { data, info: out } = await picture.rotate().resize(1600, 1600, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 86 }).toBuffer({ resolveWithObject: true }).catch(() => { throw badRequest('This picture could not be read. Save it again as a PNG file.'); });
-  return (await query<{ id: string }>(`insert into dashboard_image (agency_id, mime, bytes, width, height, created_by, created_at) values ($1, 'image/webp', $2, $3, $4, $5, $6) returning id`, [ctx.agency.id, data, out.width, out.height, ctx.user.id, now()]))[0]!;
+  return (await query<{ id: string }>(`insert into dashboard_image (agency_id, mime, bytes, width, height, created_by, created_at) values ($1, 'image/webp', $2, $3, $4, $5, $6) returning id`, [ctx.agency.id, await keepFile(ctx.agency.id, data), out.width, out.height, ctx.user.id, now()]))[0]!;
 }
 export const imageFile = async (ctx: Ctx, key: string): Promise<Buffer | null> => (await query<{ bytes: Buffer }>(`select bytes from dashboard_image where agency_id = $1 and id = $2`, [ctx.agency.id, key]))[0]?.bytes ?? null;
 

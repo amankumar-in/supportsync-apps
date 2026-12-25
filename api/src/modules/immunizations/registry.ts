@@ -1,6 +1,7 @@
 // Reporting vaccines to the state immunization registry: which doses, what is missing, sending, and the answer kept on the dose.
 // Off until the agency records its enrollment. Law and message rules: Health and Safety Code 120440, AB 1797, and the
 // CAIR implementation guide named in vxu.ts. Transport: the CDC web service (submitSingleMessage), which CAIR uses.
+import { textFile } from '../../db/files.js';
 import { count } from '../../lib/words.js';
 import { writeDisclosure } from '../compliance/disclosures.js';
 import { beforeLeaving } from '../platform-console/outside.js';
@@ -121,7 +122,7 @@ export async function sendReady(ctx: Ctx, only: { memberId?: string } = {}, via:
         if (problem || !ack) throw new NotTaken();
       });
     } catch (e) { if (!(e instanceof NotTaken)) problem = logged ? `The registry could not be reached (${(e as Error).message}).` : 'Nothing was sent, because the disclosure log could not be written.'; }
-    const [saved] = await query<{ id: string }>(`insert into immunization_message (agency_id, member_id, control_id, body, answer, code, problem, sent_by, sent_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, memberId, controlId, body, answer, ack?.code ?? null, problem, ctx.user.id.startsWith('system') ? null : ctx.user.id, now()]);
+    const [saved] = await query<{ id: string }>(`insert into immunization_message (agency_id, member_id, control_id, body, answer, code, problem, sent_by, sent_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, memberId, controlId, textFile(ctx.agency.id, body), textFile(ctx.agency.id, answer), ack?.code ?? null, problem, ctx.user.id.startsWith('system') ? null : ctx.user.id, now()]);
     if (problem || !ack) { await query(`update immunization_report set state = 'ready', messages = $2, message_id = $3 where immunization_id = any($1::uuid[]) and state = 'sending'`, [ids, JSON.stringify([{ level: 'warning', about: 'settings', message: problem }]), saved!.id]); out.failed += ids.length; continue; }
     for (const [i, r] of reports.entries()) {
       const o = outcomeOf(ack, i + 1); const list: Problem[] = o.messages.map((message) => ({ level: o.outcome === 'rejected' ? 'needed' : 'warning', about: 'dose', message })); if (o.outcome === 'rejected') out.rejected += 1; else out.sent += 1;

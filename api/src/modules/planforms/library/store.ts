@@ -16,7 +16,7 @@ registerDdl(
   `create table if not exists pf_template (
      id uuid primary key default gen_random_uuid(), set_key text not null, form_key text not null, plan_id text, program text not null, kind text not null, title text not null, number text, edition text, language text not null default 'English',
      url text, landing_page text, channel text, needs_auth boolean not null default false, age_min int, age_max int, signed boolean not null default false, requirement text, requirement_source text, flatten boolean not null default false,
-     sha256 text not null, bytes bytea, size int, pages int not null, boxes jsonb not null default '[]', page_text jsonb, status text not null default 'staged', built_in boolean not null default false, provenance text, retrieved_on date, added_by text, added_by_name text, added_at timestamptz not null,
+     sha256 text not null, bytes text, size int, pages int not null, boxes jsonb not null default '[]', page_text jsonb, status text not null default 'staged', built_in boolean not null default false, provenance text, retrieved_on date, added_by text, added_by_name text, added_at timestamptz not null,
      active_at timestamptz, active_by_name text, retired_at timestamptz, retired_reason text, replaces uuid, watch text not null default 'person', visit_days int not null default 90, visited_on date, visited_by_name text, linked boolean)`,
   `alter table pf_template add column if not exists for_referrer text, add column if not exists for_counties jsonb, add column if not exists for_service text, add column if not exists for_product text`,
   `create unique index if not exists pf_template_one_active on pf_template (set_key, form_key) where status = 'active'`,

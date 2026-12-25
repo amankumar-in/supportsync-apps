@@ -1,4 +1,5 @@
 // How a field that is kept encrypted (FieldDef.sealed) is written and asked for. The same for lists, reports, search and imports.
+import { textFile } from '../db/files.js';
 import { matchKey, sealValue } from '../db/tags.js';
 import { badRequest } from '../lib/errors.js';
 import type { FieldDef } from './types.js';
@@ -6,9 +7,9 @@ import type { FieldDef } from './types.js';
 const TEXT = new Set(['text', 'textarea', 'richtext', 'email', 'phone', 'url']);
 export const isText = (f: Pick<FieldDef, 'type'>): boolean => TEXT.has(f.type);
 /** A value in the form it is stored in. */
-export function sealedAs(agencyId: string, field: Pick<FieldDef, 'type'>, value: unknown): unknown {
+export function sealedAs(agencyId: string, field: Pick<FieldDef, 'type' | 'sealed'>, value: unknown): unknown {
   if (value === null || value === undefined || value === '') return value; if (field.type === 'json') return JSON.stringify({ sealed: sealValue(agencyId, JSON.stringify(value), 'j') });
-  return sealValue(agencyId, String(value));
+  return field.sealed === 'file' ? textFile(agencyId, String(value)) : sealValue(agencyId, String(value));
 }
 /** For a write that does not go through the engine: the same values with those of encrypted fields as they are stored, each number with its key. */
 export function storedValues(agencyId: string, fields: Array<Pick<FieldDef, 'key' | 'type' | 'sealed' | 'custom'>>, values: Record<string, unknown>): Record<string, unknown> {

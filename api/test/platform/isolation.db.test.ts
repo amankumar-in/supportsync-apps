@@ -13,8 +13,8 @@ const sources = files(src).map((path) => ({ path: relative(src, path).replace(/\
 
 describe('the ways around the agency rule, in the code', () => {
   const uses = (pattern: RegExp) => sources.filter((f) => pattern.test(f.text)).map((f) => f.path).sort();
-  it('works with the account that owns the tables only at start-up, to delete a closed agency, and to seal everything again after a leak', () => {
-    expect(uses(/\b(asOwner|ownerPool)\b/)).toEqual(['db/client.ts', 'db/isolation.ts', 'db/migrate-cli.ts', 'db/migrate.ts', 'db/owner.ts', 'db/scope.ts', 'index.ts', 'modules/platform-console/tenants/deletion.ts', 'platform/ddl.ts', 'platform/go-back.ts', 'platform/replace-keys.ts']);
+  it('works with the account that owns the tables only at start-up, to move files out of the database, to delete a closed agency, and to seal everything again after a leak', () => {
+    expect(uses(/\b(asOwner|ownerPool)\b/)).toEqual(['db/client.ts', 'db/isolation.ts', 'db/migrate-cli.ts', 'db/migrate.ts', 'db/owner.ts', 'db/scope.ts', 'index.ts', 'modules/platform-console/tenants/deletion.ts', 'platform/ddl.ts', 'platform/files-moved.ts', 'platform/go-back.ts', 'platform/replace-keys.ts']);
   });
   it('takes a connection of its own only for a lock', () => {
     // A question on a bare connection names no agency, so it would find nothing and say nothing.

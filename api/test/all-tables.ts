@@ -10,5 +10,7 @@ export default async function allTables(): Promise<void> {
   // A step of the start can have a table of its own as well.
   await import('../src/modules/platform-console/catalog-sync.js');
   await (await import('../src/platform/ddl.js')).syncObjectTables();
+  // A test database from before files left the database.
+  await (await import('../src/platform/keys.js')).prepareKeys(); const { across } = await import('../src/db/scope.js'); await across('start-up', (await import('../src/platform/files-moved.js')).moveFilesOut);
   await app.close(); await (await import('../src/db/client.js')).pool.end();
 }

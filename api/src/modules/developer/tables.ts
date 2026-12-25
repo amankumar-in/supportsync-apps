@@ -17,7 +17,7 @@ registerDdl(
   `create index if not exists api_call_key on api_call (key_id, at desc)`,
   `create table if not exists api_once (${agency}, key_id uuid not null references api_key(id) on delete cascade, token text not null, digest text not null, object text, record_id uuid, at timestamptz not null, primary key (key_id, token))`,
   `create table if not exists api_job (id uuid primary key default gen_random_uuid(), ${agency}, key_id uuid not null references api_key(id) on delete cascade, object text not null, mode text not null, match_field text, state text not null default 'queued', total integer not null, done integer not null default 0, failed integer not null default 0,
-     body bytea, results jsonb not null default '[]', imports uuid[] not null default '{}', problem text, created_at timestamptz not null, started_at timestamptz, lease_until timestamptz, finished_at timestamptz)`,
+     body text, results jsonb not null default '[]', imports uuid[] not null default '{}', problem text, created_at timestamptz not null, started_at timestamptz, lease_until timestamptz, finished_at timestamptz)`,
   `create index if not exists api_job_state on api_job (state, created_at)`,
   `create table if not exists api_event (id uuid primary key default gen_random_uuid(), ${agency}, n bigint generated always as identity, event text not null, object text not null, record_id uuid not null, at timestamptz not null)`,
   `create index if not exists api_event_agency on api_event (agency_id, n)`,

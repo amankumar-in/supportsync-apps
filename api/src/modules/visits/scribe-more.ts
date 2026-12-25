@@ -1,6 +1,7 @@
 // Beside the draft of a session: notes that staff dictate, a summary the member can read, the brief before a session, and the figures about both.
 // Precedents: Dragon Medical One (dictation into the chart), Abridge (patient summary beside the note), Epic's "since last visit" view.
 // Requirements: docs/requirements, TELE-105, 118, 120, 121, 125, 254.
+import { keepFile } from '../../platform/kept-files.js';
 import { active, covers, heldAbout, sayHeld } from '../../platform/holds.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -14,7 +15,7 @@ import { getRecord } from '../../platform/engine.js';
 import { closedToAi, generate, readerOf } from '../ai/generate.js';
 import { memberFor, newNumbers, notesOf, planOf } from '../ai/write.js';
 import { processor } from '../assistant/provider.js';
-import { askerOf, byHand, dictationStops, openBytes, openJson, sealBytes, sealJson, sessionOf, tagsOf, type Stop } from './capture.js';
+import { askerOf, byHand, dictationStops, openJson, sealJson, sessionOf, tagsOf, type Stop } from './capture.js';
 import { contentOf, draftFromDictation, draftTemplates, factsFor, openFor, passagesOf, shownDraft, thin, trail, wishesOf, type DraftRow } from './scribe.js';
 import { passagesFrom, SCRIBE_VERSION, writeDraft, type Content, type Look } from './scribe-write.js';
 import { hostVisit, writeLog, type VisitRow } from './service.js';
@@ -41,14 +42,14 @@ export async function addDictation(ctx: Ctx, i: { name: string; mime: string; au
   let member = i.memberId; if (i.visitId) { const { visit } = await hostVisit(ctx, i.visitId); if ((await sessionOf(visit)).members.length > 1) throw badRequest('Dictate a group session as one file for each member.'); member = visit.member_id; } if (member) await getRecord(ctx, 'member', member, { audit: false });
   const stop = (await stopsFor(ctx, member))[0]; if (stop) throw conflict(byHand(stop.text));
   const [d] = await query<Dictation>(`insert into visit_dictation (agency_id, owner_id, owner_name, member_id, visit_id, name, mime, size, seconds, sealed, status, made_at, matched_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'listening',$11,$12) returning ${COLUMNS}`,
-    [ctx.agency.id, ctx.user.id, ctx.user.name, member, i.visitId, i.name.trim().slice(0, 160) || 'Dictation', i.mime.slice(0, 80), i.audio.length, i.seconds, await sealBytes(ctx.agency.id, i.audio), now(), member ? now() : null]);
+    [ctx.agency.id, ctx.user.id, ctx.user.name, member, i.visitId, i.name.trim().slice(0, 160) || 'Dictation', i.mime.slice(0, 80), i.audio.length, i.seconds, await keepFile(ctx.agency.id, i.audio), now(), member ? now() : null]);
   await listen(ctx, d!, i.template); return oneDictation(ctx, d!.id);
 }
 async function listen(ctx: Ctx, d: Dictation, template?: string | null): Promise<void> {
   const work = (async () => {
     try {
       const settings = visitSettings(ctx.agency); const adapter = speechAdapter(ctx.agency, settings); if (!adapter) throw new HttpError(409, 'speech', 'No speech-to-text service is connected.');
-      const [r] = await query<{ sealed: Buffer }>(`select sealed from visit_dictation where id = $1`, [d.id]); const made = await adapter.transcribe(await openBytes(d.agency_id, r!.sealed), d.mime, d.seconds, { vocabulary: settings.capture.vocabulary, language: settings.speechLanguage });
+      const [r] = await query<{ sealed: Buffer }>(`select sealed from visit_dictation where id = $1`, [d.id]); const made = await adapter.transcribe(r!.sealed, d.mime, d.seconds, { vocabulary: settings.capture.vocabulary, language: settings.speechLanguage });
       const words: Segment[] = made.map((s) => ({ ...s, speaker: s.speaker === 'Simulator' ? s.speaker : d.owner_name, role: s.speaker === 'Simulator' ? null : 'host' })); if (!passagesFrom([{ recording: null, segments: words }]).length) throw new HttpError(409, 'no_speech', thin([], 0)!);
       const [ok] = await query<Dictation>(`update visit_dictation set words = $2, status = 'waiting', problem = null, simulated = $3 where id = $1 and deleted_at is null returning ${COLUMNS}`, [d.id, await sealJson(d.agency_id, words), adapter.test]); if (ok?.member_id) await write(ctx, ok, template);
     } catch (e) { if (!(e instanceof HttpError)) console.error('Dictation:', e); await query(`update visit_dictation set status = 'failed', problem = $2 where id = $1`, [d.id, e instanceof HttpError ? e.message : 'The audio couldn’t be transcribed. It’s saved. Try again, or write the note by hand.']); }
@@ -64,7 +65,7 @@ export async function matchDictation(ctx: Ctx, id: string, i: { member_id: strin
   const [m] = await query<Dictation>(`update visit_dictation set member_id = $2, matched_at = $3 where id = $1 returning ${COLUMNS}`, [d.id, i.member_id, now()]); await write(ctx, m!, i.template_form_id, i); return oneDictation(ctx, d.id);
 }
 export async function retryDictation(ctx: Ctx, id: string) { const d = await mine(ctx, id); const stop = (await stopsFor(ctx, d.member_id))[0]; if (stop) throw conflict(stop.text); const [ok] = await query<Dictation>(`update visit_dictation set status = 'listening', problem = null where id = $1 and status = 'failed' returning ${COLUMNS}`, [d.id]); if (!ok) throw conflict('This dictation has already been transcribed.'); await listen(ctx, ok); return oneDictation(ctx, d.id); }
-export async function dictationSound(ctx: Ctx, id: string): Promise<{ mime: string; bytes: Buffer }> { const d = await mine(ctx, id); const [r] = await query<{ sealed: Buffer | null }>(`select sealed from visit_dictation where id = $1`, [d.id]); if (!r?.sealed) throw notFound('Sound'); return { mime: d.mime, bytes: await openBytes(d.agency_id, r.sealed) }; }
+export async function dictationSound(ctx: Ctx, id: string): Promise<{ mime: string; bytes: Buffer }> { const d = await mine(ctx, id); const [r] = await query<{ sealed: Buffer | null }>(`select sealed from visit_dictation where id = $1`, [d.id]); if (!r?.sealed) throw notFound('Sound'); return { mime: d.mime, bytes: r.sealed }; }
 export async function dropDictation(ctx: Ctx, id: string) {
   const d = await mine(ctx, id); const holds = await heldAbout(ctx.agency.id, { memberId: d.member_id, day: d.made_at }); if (holds.length) throw conflict(sayHeld(ctx, holds));
   await query(`update visit_dictation set sealed = null, words = null, deleted_at = $2 where id = $1`, [d.id, now()]); await query(`update visit_scribe set status = 'rejected', sealed = null, decided_at = $2 where dictation_id = $1 and status in ('ready', 'making', 'failed')`, [d.id, now()]);

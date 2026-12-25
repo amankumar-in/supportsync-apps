@@ -39,7 +39,7 @@ registerDdl(
      token_hash text, token_expires_at timestamptz, in_person_host text, identity_check text not null default 'none', identity_verified_at timestamptz,
      identity_attempts integer not null default 0, check_tries integer not null default 0, explained_at timestamptz, staff_explain_needed boolean not null default false,
      staff_explained_by text, staff_explained_note text, consent_at timestamptz, viewed_at timestamptz, signed_at timestamptz, method text,
-     signature_sha256 text, signature_image bytea, signature_text text, ip text, user_agent text, decline_reason text, verbal jsonb,
+     signature_sha256 text, signature_image text, signature_text text, ip text, user_agent text, decline_reason text, verbal jsonb,
      last_notified_at timestamptz, created_at timestamptz not null)`,
   `create index if not exists sig_signer_request_idx on sig_signer (agency_id, request_id, position)`,
   `create unique index if not exists sig_signer_token_idx on sig_signer (token_hash) where token_hash is not null`,

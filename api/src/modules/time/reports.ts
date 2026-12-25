@@ -1,5 +1,6 @@
 // The attendance report, the comparison of clocked hours with staff time, and the files for payroll and expenses. The product runs
 // no payroll: the payroll file lists approved hours under the agency's own payroll codes (WORK-174).
+import { textFile } from '../../db/files.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
@@ -87,7 +88,7 @@ export async function makePayrollFile(ctx: Ctx, day: string) {
     lines.push(['Payroll ID', 'Employee', 'Period start', 'Period end', 'Code', 'Hours']);
     for (const c of ready) { const m = minutesByKind(c); for (const k of kinds) if (m.get(k.key)) lines.push([setup.get(c.user_id)!.payroll_id, c.name, period.start, period.end, code(k), hoursText(m.get(k.key)!)]); }
   }
-  const [file] = await query<{ id: string }>(`insert into time_export (agency_id, kind, period_start, period_end, rows, people, csv, by_id, by_name, at) values ($1,'payroll',$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, period.start, period.end, lines.length - 1, ready.length, toCsv(lines), ctx.user.id, ctx.user.name, now()]);
+  const [file] = await query<{ id: string }>(`insert into time_export (agency_id, kind, period_start, period_end, rows, people, csv, by_id, by_name, at) values ($1,'payroll',$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, period.start, period.end, lines.length - 1, ready.length, textFile(ctx.agency.id, toCsv(lines)), ctx.user.id, ctx.user.name, now()]);
   for (const c of ready) await sysUpdate(ctx, 'time_card', c.id!, { exported_at: now().toISOString(), reopened: false });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'time_card', recordId: null, recordLabel: `${period.start} to ${period.end}`, summary: `Made a payroll file for ${ready.length} staff` });
   return { id: file!.id };
@@ -101,7 +102,7 @@ export async function makeExpenseFile(ctx: Ctx, from: string, to: string) {
   const labels = new Map((await picklistOptions(ctx.agency.id, 'staff_expense_type')).map((o) => [o.value, o.label]));
   const codes = new Map((await picklistOptions(ctx.agency.id, 'wf_cost_code')).map((o) => [o.value, o.label]));
   const csv = toCsv([['Expense', 'Payroll ID', 'Employee', 'Date', 'Type', 'Purpose', 'Miles', 'Rate', 'Amount', 'Funding source', 'Cost code', 'Program', 'Approved by'], ...rows.map((r) => [r.number, r.payroll_id, r.person, r.date, labels.get(r.type ?? '') ?? r.type, r.description, r.miles, r.rate, Number(r.amount).toFixed(2), r.source, r.cost_code ? codes.get(r.cost_code) ?? r.cost_code : r.cost_code, r.program, r.approver] as Array<string | null>)]);
-  const [file] = await query<{ id: string }>(`insert into time_export (agency_id, kind, period_start, period_end, rows, people, csv, by_id, by_name, at) values ($1,'expenses',$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, period.start, period.end, rows.length, new Set(rows.map((r) => r.user_id)).size, csv, ctx.user.id, ctx.user.name, now()]);
+  const [file] = await query<{ id: string }>(`insert into time_export (agency_id, kind, period_start, period_end, rows, people, csv, by_id, by_name, at) values ($1,'expenses',$2,$3,$4,$5,$6,$7,$8,$9) returning id`, [ctx.agency.id, period.start, period.end, rows.length, new Set(rows.map((r) => r.user_id)).size, textFile(ctx.agency.id, csv), ctx.user.id, ctx.user.name, now()]);
   for (const r of rows) await sysUpdate(ctx, 'staff_expense', r.id, { exported_at: now().toISOString() });
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'export', object: 'staff_expense', recordId: null, recordLabel: `${from} to ${to}`, summary: `Exported ${rows.length} approved expenses` });
   return { id: file!.id };

@@ -1,5 +1,6 @@
 // A photo or paper sent in pieces. A phone that loses its connection asks how much arrived and sends the rest (PORT-091). The same
 // file sent twice continues the first try, so nothing is filed twice. The finished file is checked and filed like any other upload.
+import { keepFile } from '../../platform/kept-files.js';
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
 import { query } from '../../db/client.js';
@@ -40,7 +41,7 @@ export async function addPiece(view: View, id: string, at: number, body: unknown
   const row = await mine(view, id);
   if (!Buffer.isBuffer(body) || !body.length || body.length > UPLOAD_PIECE || at + body.length > row.size) throw badRequest('Part of this file couldn’t be read. Send it again.');
   if (at !== row.received) return { received: row.received };
-  await query(`insert into portal_upload_part (upload_id, at, bytes) values ($1, $2, $3) on conflict do nothing`, [row.id, at, body]);
+  await query(`insert into portal_upload_part (upload_id, at, bytes) values ($1, $2, $3) on conflict do nothing`, [row.id, at, await keepFile(view.agency.id, body)]);
   await query(`update portal_upload set received = $2 where id = $1 and received = $3`, [row.id, at + body.length, at]);
   return { received: at + body.length };
 }

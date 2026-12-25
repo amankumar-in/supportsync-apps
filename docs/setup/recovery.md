@@ -7,7 +7,7 @@ What each agency's staff do meanwhile is in their own downtime kit (Compliance p
 | Part | Where it is |
 | --- | --- |
 | Database backup | Made by the host. Each run reports to `POST /api/public/ops/backup`; the console shows the last one and the last restore test. |
-| Uploaded files | The folder in `UPLOAD_DIR`. It is not in the database backup and has to be backed up at the same time. |
+| Uploaded files | The folder in `UPLOAD_DIR`. It is not in the database backup and has to be backed up at the same time: the database holds only references to files, and a record whose file is missing says so. |
 | `SENSITIVE_RECORDS_KEY` | Kept apart from the backups. Without it the words and files of restricted records cannot be read again. |
 | `BETTER_AUTH_SECRET` and the other settings of the server | Kept with the host's settings, and a copy apart from it. |
 | The version that was running | The commit shown in the console under Health, Server. An earlier version may not start on a database of a newer one. |

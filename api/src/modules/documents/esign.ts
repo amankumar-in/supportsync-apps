@@ -6,6 +6,7 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { keepFile } from '../../platform/kept-files.js';
 import { button, type Mail, mailIn, small } from '../messaging/mail.js';
 import { completedListeners, declinedListeners } from './sign-events.js';
 import { messagingSettings } from '../messaging/settings.js';
@@ -1196,12 +1197,13 @@ export async function publicSign(token: string, input: SignInput & { language?: 
   const method = `${signer.visit_id ? 'visit_' : signer.in_person_host ? 'in_person_' : ''}${input.method}`;
   const captured = sha256Of(image ?? Buffer.from(typed ?? `${input.method}:${signer.id}:${request.source_sha256}`, 'utf8'));
   const basis = await basisFor(agency, request.member_id, signer, todayIn(agency.timezone), await loadSigners(agency.id, request.id));
+  const picture = image && await keepFile(agency.id, image); const drawings = new Map<string, string>(); for (const [id, data] of drawn) drawings.set(id, await keepFile(agency.id, data));
   await transaction(async (q) => {
     // Only one signature is ever accepted for a signer, even if the page is submitted twice.
     const updated = await q(`update sig_signer set status = 'signed', signed_at = $2, method = $3, signature_image = $4, signature_text = $5, signature_sha256 = $6, ip = $7, user_agent = $8, meaning = $9, basis = $10, signature_style = $11 where id = $1 and status <> 'signed' returning id`,
-      [signer.id, at, method, image, typed, captured, ip, userAgent.slice(0, 300), signer.kind === 'staff' ? input.meaning ?? null : null, basis && JSON.stringify(basis), typed ? input.style ?? 1 : null]);
+      [signer.id, at, method, picture, typed, captured, ip, userAgent.slice(0, 300), signer.kind === 'staff' ? input.meaning ?? null : null, basis && JSON.stringify(basis), typed ? input.style ?? 1 : null]);
     if (!updated.length) throw badRequest('You already signed this document.');
-    for (const [fieldId, value] of values) await q(`update sig_field set value = $2, filled_at = $3, image = $4 where id = $1`, [fieldId, value, at, value ? drawn.get(fieldId) ?? null : null]);
+    for (const [fieldId, value] of values) await q(`update sig_field set value = $2, filled_at = $3, image = $4 where id = $1`, [fieldId, value, at, value ? drawings.get(fieldId) ?? null : null]);
     await appendEvent(q, agency.id, { requestId: request.id, signerId: signer.id, kind: 'signed', body: { method, role: signer.role, ...(basis ? { consent_basis: basis.words } : {}), ...(input.meaning ? { meaning: input.meaning } : {}), language: input.language ?? signer.language, document_language: request.explanation?.language ?? null, captured_sha256: captured, ...(drawn.size ? { drawings_sha256: [...drawn.values()].map(sha256Of) } : {}), document_sha256: request.source_sha256, ip, host: signer.in_person_host, host_name: host, identity: signer.visit_id ? 'video_visit' : signer.in_person_host ? 'in_person' : signer.identity_check, ...(signer.visit_id ? { visit: signer.visit_id } : {}) }, at });
   });
   // A link used on a staff device stops working the moment the signer is done, so the device can be handed back safely.

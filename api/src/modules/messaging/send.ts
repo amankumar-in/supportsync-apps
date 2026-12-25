@@ -1,6 +1,7 @@
 // The one way to text or email a member, helper, lead or partner contact from any part of the product. The caller says who, what for and the words; every sending rule is checked here (permission, opt-out,
 // safety hold, a member who died, a closed case, confirmed number, wording, private details, length, limits, quiet hours) and once more at the moment the message leaves (sender.ts).
 // Either it is queued, or the answer says in words why not. Nothing else queues a message to a member: queueOutbox is for staff and for people outside.
+import { attachedFiles } from '../../db/files.js';
 import { inOwnWords } from '../../platform/engine.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -91,7 +92,7 @@ export async function sendToPerson(input: SendToPerson): Promise<SendAnswer> {
     if (reasons.length) { if (!ask) { await logBlocked({ ...log, outcome: 'blocked', reasons }); if (!d.connectionReason && input.channel !== 'either') await callInstead(agency!.id, person, input.use, d.decision.checks, reasons, input.about ?? null, input.channel).catch(logFailure('Task to call the member')); } return { sent: false, reasons, checks: d.decision.checks }; }
     const later = leaves > at ? leaves : null; const waits = d.decision.outcome === 'hold' ? d.decision.reasons.join(' ') : null; if (ask) return { sent: true, channel, messageId: null, at: later, waits };
     const [row] = await query<{ id: string }>(`insert into outbox_message (agency_id, channel, "to", to_address, subject, body, status, related_object, related_id, member_id, user_id, kind, attachments, meta, scheduled_at, next_attempt_at, created_by, created_at) values ($1,$2,$3,$3,$4,$5,'queued',$6,$7,$8,$9,$10,$11,$12,$13,$13,$9,$14) returning id`,
-      [agency!.id, channel, d.address, d.outside!.subject, d.outside!.body, input.about?.object ?? null, input.about?.id ?? null, person!.memberId, input.userId, input.use, JSON.stringify(input.attachments ?? []),
+      [agency!.id, channel, d.address, d.outside!.subject, d.outside!.body, input.about?.object ?? null, input.about?.id ?? null, person!.memberId, input.userId, input.use, JSON.stringify(attachedFiles(agency!.id, input.attachments)),
         JSON.stringify({ checks: d.decision.checks.map((c) => ({ code: c.code, passed: c.passed, effect: c.effect })), recheck: !input.beforeItChanges, use: input.use, ...(mail && d.outside!.body.startsWith(body) ? { mail } : {}), ...(rule.secret ? { secret: true } : {}), ...(input.event ? { notice: input.event } : {}), ...(input.bulk ? { recipients: 2 } : {}), ...(rule.answers ? { answer: true } : {}), episode_id: input.episodeId ?? null, person_object: person!.object, person_id: person!.id, purpose: use.purpose, staff_body: rule.secret ? HIDDEN : body, staff_subject: subject, from_template: approved, ...(!input.templateId && input.approved === false ? { typed: true } : {}), template_id: templateId, ...(input.urgent ? { urgent_reason: input.urgent } : {}), ...(input.key ? { key: input.key } : {}) }), later, at]);
     if (waits) await logBlocked({ ...log, outcome: 'held', reasons: [waits], messageId: null }); if (templateId) await query(`update o_message_template set use_count = coalesce(use_count, 0) + 1 where id = $1`, [templateId]);
     return { sent: true, channel, messageId: row!.id, at: later, waits };

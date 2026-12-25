@@ -13,7 +13,7 @@ registerDdl(
   // Who is asked only when an answer says so, who waits some days before they are asked, and the code the sender tells somebody.
   `alter table sig_signer add column if not exists only_when jsonb, add column if not exists wait_days int, add column if not exists not_before timestamptz, add column if not exists access_hash text, add column if not exists proof jsonb`,
   // What a signer drew in a drawing box, and the payment a payment box started.
-  `alter table sig_field add column if not exists image bytea, add column if not exists payment_id uuid, add column if not exists pay_url text`,
+  `alter table sig_field add column if not exists image text, add column if not exists payment_id uuid, add column if not exists pay_url text`,
   `alter table sig_field add column if not exists name text, add column if not exists props jsonb`,
   // A question a signer asked inside the request, with the answer staff gave.
   `create table if not exists sig_question (
@@ -21,7 +21,7 @@ registerDdl(
      question text not null, asked_at timestamptz not null, answer text, answered_by text, answered_name text, answered_at timestamptz)`,
   `create index if not exists sig_question_idx on sig_question (agency_id, request_id, asked_at)`,
   // A staff member's own signature picture, kept to place by their own click after they enter their password.
-  `create table if not exists sig_staff_signature (user_id text primary key, image bytea not null, saved_at timestamptz not null)`,
+  `create table if not exists sig_staff_signature (user_id text primary key, image text not null, saved_at timestamptz not null)`,
   // A link that makes a new request for each person who opens it.
   `create table if not exists sig_self_link (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, template_id uuid not null, token_hash text not null,

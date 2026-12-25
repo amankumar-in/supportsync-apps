@@ -9,10 +9,11 @@ import type { AgencyRow } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { phoneText } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
+import { keepFile } from '../../platform/kept-files.js';
 import type { Letterhead } from '../documents/letterhead.js';
 
 // Earlier logos stay, so that an earlier state of the profile can be put back.
-registerDdl(`create table if not exists agency_image (agency_id uuid not null references agency(id) on delete cascade, sha256 text not null, mime text not null, bytes bytea not null, width int not null, height int not null, created_at timestamptz not null, primary key (agency_id, sha256))`,
+registerDdl(`create table if not exists agency_image (agency_id uuid not null references agency(id) on delete cascade, sha256 text not null, mime text not null, bytes text not null, width int not null, height int not null, created_at timestamptz not null, primary key (agency_id, sha256))`,
   `create index if not exists agency_image_sha on agency_image (sha256)`,
   `create table if not exists place_letterhead (agency_id uuid not null references agency(id) on delete cascade, place text not null check (place in ('site', 'program')), place_id uuid not null, name text, logo_url text, line text, footer text, site_id uuid, updated_at timestamptz not null, primary key (agency_id, place, place_id))`);
 
@@ -51,7 +52,7 @@ export async function keepLogo(agencyId: string, file: Buffer, use: PictureUse =
   const sized = use === 'logo' ? turned.trim({ threshold: 2 }).resize(1200, 480, { fit: 'inside', withoutEnlargement: true }).png({ compressionLevel: 9 }) : use === 'icon' ? turned.resize(180, 180, { fit: 'cover' }).png({ compressionLevel: 9 }) : turned.resize(1600, 1800, { fit: 'inside', withoutEnlargement: true }).webp({ quality: 80 });
   const { data, info: out } = await sized.toBuffer({ resolveWithObject: true }).catch(() => { throw badRequest('This picture could not be read. Save it again as a PNG file.'); });
   const sha = createHash('sha256').update(data).digest('hex');
-  await query(`insert into agency_image (agency_id, sha256, mime, bytes, width, height, created_at) values ($1, $2, $7, $3, $4, $5, $6) on conflict do nothing`, [agencyId, sha, data, out.width, out.height, now(), `image/${type}`]);
+  await query(`insert into agency_image (agency_id, sha256, mime, bytes, width, height, created_at) values ($1, $2, $7, $3, $4, $5, $6) on conflict do nothing`, [agencyId, sha, await keepFile(agencyId, data), out.width, out.height, now(), `image/${type}`]);
   return { url: `/api/public/brand/${sha}.${type}`, width: out.width, height: out.height };
 }
 export const brandPicture = async (sha: string): Promise<{ bytes: Buffer; mime: string } | null> => (await queryAs<{ bytes: Buffer; mime: string }>('public', `select bytes, mime from agency_image where sha256 = $1 limit 1`, [sha]))[0] ?? null;

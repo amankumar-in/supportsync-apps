@@ -24,6 +24,7 @@ export const LOCKS = {
   'bulk changes': 81523,
   viewers: 81613,
   keys: 81617,
+  'kept files': 81618,
   'own domains': 81614,
   'email logging': 81615,
   'single sign-on': 81616,

@@ -5,13 +5,15 @@ import { createReadStream } from 'node:fs';
 import { mkdir, open, readdir, readFile, rename, stat, unlink } from 'node:fs/promises';
 import path from 'node:path';
 import { query } from '../db/client.js';
+import { keptFolder, keptPath, newFileId, referenceTo } from '../db/files.js';
+import { NOBODY } from '../db/keyring.js';
 import { inAgency } from '../db/scope.js';
 import { fileSealer, isSealedFile, openFile, tagKeyReady } from '../db/tags.js';
 import { env } from '../env.js';
 
 const nameOf = (file: string) => path.basename(file);
-/** The folders with an agency's files. Its own holds documents by their fingerprint, and the sealed staging area of a migration. */
-export const agencyFolders = (agencyId: string) => ['', 'exchange', 'reports', 'messaging'].map((f) => path.join(path.resolve(env.UPLOAD_DIR), f, agencyId));
+/** The folders with an agency's files. Its own holds documents by their fingerprint, and the sealed staging area of a migration; `kept` those that a column names (`keepFile`). */
+export const agencyFolders = (agencyId: string) => [...['', 'exchange', 'reports', 'messaging'].map((f) => path.join(path.resolve(env.UPLOAD_DIR), f, agencyId)), keptFolder(agencyId)];
 
 /** Writes a sealed file beside its place and moves it there, so that a stop in the middle leaves the old one. A large source is read in pieces. */
 export async function keepSealed(agencyId: string, file: string, source: Buffer | { from: string }, mode = 0o600): Promise<void> {
@@ -22,6 +24,8 @@ export async function keepSealed(agencyId: string, file: string, source: Buffer 
     await put(cipher.final()); await out.write(cipher.getAuthTag(), 0, 16, head.length); await out.sync(); await out.close(); await rename(tmp, file);
   } catch (error) { await out.close().catch(() => undefined); await unlink(tmp).catch(() => undefined); throw error; }
 }
+/** Puts a file into the store and answers the reference that stands in its column (platform/file-columns.ts). Reading the column gives the file back as a Buffer. The file goes when its row does. Without an agency it belongs to everybody, such as a health plan's blank form. */
+export async function keepFile(agencyId: string | null, data: Buffer): Promise<string> { const of = agencyId ?? NOBODY; const id = newFileId(); await keepSealed(of, keptPath(of, id), data); return referenceTo(of, '1', id); }
 export const readSealed = async (agencyId: string, file: string): Promise<Buffer> => openFile(agencyId, nameOf(file), await readFile(file));
 
 async function headOf(file: string): Promise<Buffer> { const f = await open(file, 'r'); try { const b = Buffer.alloc(64); const { bytesRead } = await f.read(b, 0, 64, 0); return b.subarray(0, bytesRead); } finally { await f.close(); } }

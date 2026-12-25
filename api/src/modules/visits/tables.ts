@@ -36,7 +36,7 @@ registerDdl(
   `create table if not exists visit_staff_invite (visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, user_id text not null, invited_by text not null, invited_at timestamptz not null, primary key (visit_id, user_id))`,
   // A sound recording made for the visit note, with every participant's consent, and its transcript.
   `create table if not exists visit_recording (
-     id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, mime text not null, bytes bytea not null, size int not null,
+     id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null, mime text not null, bytes text, size int not null,
      seconds int, started_at timestamptz, recorded_by text not null, recorded_by_name text, consents jsonb, created_at timestamptz not null,
      transcript jsonb, transcript_source text, transcribed_at timestamptz, transcribed_by text, deleted_at timestamptz, deleted_by text, delete_reason text)`,
   `create index if not exists visit_recording_visit_idx on visit_recording (visit_id)`,
@@ -62,7 +62,7 @@ registerDdl(
      started_by text, started_by_name text, consents jsonb not null default '[]', pauses jsonb not null default '[]', withdrawn jsonb)`,
   `create index if not exists visit_capture_visit_idx on visit_capture (visit_id, started_at)`,
   `alter table visit_recording add column if not exists capture_id uuid`,
-  // Sound and words are kept sealed with the agency's own key. A row from before that is sealed by the hourly job.
+  // Words are kept sealed with the agency's own key, and the sound lies in the file store (platform/file-columns.ts). The words of a row from before that are sealed by the hourly job.
   `alter table visit_recording add column if not exists sealed boolean not null default false`,
   `alter table visit_recording add column if not exists audio_deleted_at timestamptz`,
   `alter table video_visit add column if not exists people jsonb`,
@@ -78,11 +78,11 @@ registerDdl(
   `alter table visit_caption add column if not exists sealed bytea`,
   `create table if not exists visit_personal_room (agency_id uuid not null references agency(id) on delete cascade, user_id text not null, token text not null unique, made_at timestamptz not null, primary key (agency_id, user_id))`,
   // Pictures and videos of the waiting room. They are shown to anybody who has a visit link, so they hold no personal information.
-  `create table if not exists visit_media (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, mime text not null, bytes bytea not null, size int not null, made_by text not null, made_at timestamptz not null)`,
-  // Files sent in the chat and pictures taken in a visit. The bytes are sealed, and go away when the visit ends unless they were filed on the member.
+  `create table if not exists visit_media (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, name text not null, mime text not null, bytes text not null, size int not null, made_by text not null, made_at timestamptz not null)`,
+  // Files sent in the chat and pictures taken in a visit. They lie in the file store, and go away when the visit ends unless they were filed on the member.
   `create table if not exists visit_file (
      id uuid primary key default gen_random_uuid(), visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, kind text not null default 'chat', seat_id uuid, by_name text not null, name text not null, mime text not null, size int not null,
-     sealed bytea, scanned text, at timestamptz not null, agreed jsonb, document_id uuid)`,
+     sealed text, scanned text, at timestamptz not null, agreed jsonb, document_id uuid)`,
   `create index if not exists visit_file_visit_idx on visit_file (visit_id)`,
   `create table if not exists visit_chat (id bigserial primary key, visit_id uuid not null references video_visit(id) on delete cascade, agency_id uuid not null references agency(id) on delete cascade, at timestamptz not null, by_name text not null, sealed bytea not null)`,
   `alter table video_visit add column if not exists chat_document_id uuid`,
@@ -92,7 +92,7 @@ registerDdl(
   // What staff dictated after a session, or as a file, waiting to become a draft.
   `create table if not exists visit_dictation (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, owner_id text not null, owner_name text not null, member_id uuid, visit_id uuid references video_visit(id) on delete set null, name text not null, mime text not null, size int not null, seconds int,
-     sealed bytea, words bytea, status text not null, problem text, simulated boolean not null default false, made_at timestamptz not null, matched_at timestamptz, deleted_at timestamptz)`,
+     sealed text, words bytea, status text not null, problem text, simulated boolean not null default false, made_at timestamptz not null, matched_at timestamptz, deleted_at timestamptz)`,
   `create index if not exists visit_dictation_owner_idx on visit_dictation (agency_id, owner_id, made_at)`,
   // Drafts of notes and of summaries for the member. The text is sealed, belongs to its writer alone until approved, and is deleted when it expires.
   `create table if not exists visit_scribe (
