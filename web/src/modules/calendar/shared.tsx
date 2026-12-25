@@ -48,7 +48,7 @@ export function StatusTag({ status, own }: { status: string | null | undefined; 
   const mine = own ? data?.agency_settings.agency_statuses?.find((s) => s.key === own) : undefined;
   if (mine) return <Tag color={mine.color && mine.color !== 'default' ? mine.color : undefined} className="cal-status-tag">{mine.label}</Tag>;
   const found = option('appointment_status', status);
-  return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} className="cal-status-tag">{found?.label ?? status}</Tag>;
+  return <Tag color={found?.color && found.color !== 'default' ? found.color : undefined} className={`cal-status-tag is-${status}`}>{found?.label ?? status}</Tag>;
 }
 
 /** Pick people from the agency. */

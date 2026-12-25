@@ -888,6 +888,9 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-short tbody > tr > td[data-place='first'] .ls-name > small { display: none; }
 .ss-short tbody > tr > td[data-place='under'] :is(span, a, div):not(.ant-tag, .pg-tag) { overflow: hidden; white-space: nowrap !important; text-overflow: ellipsis !important; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > small { flex: none; }
+/* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
+.ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
+.ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
 .ss-short tbody > tr > td[data-place='first'] .ss-row-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ss-short:not(.ss-choosing) tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 0; }
 .ss-short:not(.ss-choosing) tbody > tr > .ant-table-selection-column { display: none; }
