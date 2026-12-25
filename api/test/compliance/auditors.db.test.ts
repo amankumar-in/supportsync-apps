@@ -50,6 +50,15 @@ describe.skipIf(!url)('outside auditors', () => {
     const feed = (await call('auditor', 'GET', `/api/o/member/${id.member_in}/activity?all=true`)).text;
     expect(feed).toContain('file_in.txt'); expect(feed).not.toContain('file_late.txt');
   });
+  it('shows what a member has when it was added by the last approved day, also before the first', async () => {
+    const engine = await import('../../src/platform/engine.js'); const sys = await (await import('../../src/modules/workflow/store.js')).systemCtx(agencyId);
+    for (const [key, day] of [['diagnosis_before', '2025-10-01'], ['diagnosis_after', '2026-09-01']] as const) {
+      id[key] = (await engine.createRecord(sys, 'diagnosis', { member_id: id.member_in, code: 'E11.9', description: 'ZZTEST', status: 'active' })).id as string;
+      await db.query(`update o_diagnosis set created_at = $2 where id = $1`, [id[key], `${day}T18:00:00Z`]);
+    }
+    expect(await list('diagnosis')).toEqual([id.diagnosis_before]);
+    expect((await call('auditor', 'GET', `/api/o/diagnosis/${id.diagnosis_after}`)).s).toBe(404);
+  });
   it('closes by itself a record type that has no day', async () => {
     const { auditorClause } = await import('../../src/platform/auditor-scope.js'); const { allObjects } = await import('../../src/platform/registry.js');
     const scope = { id: 'x', programs: [], from: '2026-01-01', to: '2026-06-30', ends: '2026-12-31', part2: false, members: [], episodes: [] }; const clause = (def: Parameters<typeof auditorClause>[0]) => auditorClause(def, scope, () => '$1');
