@@ -31,7 +31,7 @@
 .hm-visit:first-child { border-top: 0; }
 .hm-visit:hover { background: var(--ss-hover); }
 .hm-visit time { color: var(--ss-ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.hm-visit-none { width: var(--ss-face); }
+.hm-visit-none { display: grid; place-items: center; width: var(--ss-face); height: var(--ss-face); border-radius: 50%; background: var(--ss-hover); color: var(--ant-color-text-secondary); }
 .hm-visit-who { display: grid; min-width: 0; line-height: 20px; }
 .hm-visit-who > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .hm-visit-who a { color: var(--ss-ink); font-weight: 600; }
@@ -92,8 +92,41 @@
 .hm-hello .hm-switch { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 0; border: 0; font-size: var(--ss-text-small); }
 /* On a phone an empty part is its heading and one line, and the next part follows. */
 @media (max-width: 600px) { .hm-page .pg-panel .dy-none { padding-block: var(--ss-4) 0; } .hm-page .pg-columns, .hm-page .pg-main, .hm-page .pg-side { row-gap: var(--ss-8); } }
-@media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; margin-top: var(--ss-12); } }
+@media (max-width: 600px) { .hm-hello { grid-template-columns: minmax(0, 1fr) auto; align-items: center; } .hm-hello p { grid-column: 1 / -1; } .hm-hello .hm-switch, .hm-wide { display: none; } .hm-hello .hm-menu { display: inline-flex; grid-column: 2; grid-row: 1; } .hm-narrow { display: inline; } }
 .mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }
 /* What is late is said in the color of late work. */
 .hm-hello p b { color: var(--ss-bad); font-weight: 500; }
 .hm-total { color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 650; }
+/* Home never cuts words: a long line wraps. */
+.hm-page :is(.dy-what > *, .hm-visit-who > *, .mw-day > span) { overflow: visible; white-space: normal; }
+.hm-page .hm-bad { color: var(--ss-bad); }
+.hm-facts dt small { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.hm-more { margin: var(--ss-12) 0 0; }
+/* On a phone the kinds of work stay in one row that scrolls, and the switch stands beside the day's sentence: the first late items are on the first screen. */
+@media (max-width: 767px) { .hm-page .pg-panel > header .ant-segmented { max-width: 100%; } }
+:root .hm-page .mw-item.hm-figure > button { grid-template-columns: minmax(0, 1fr) auto 12px; }
+
+/* Figures beside the list stand one under another. */
+.pg-side .hm-counts { grid-template-columns: minmax(0, 1fr); }
+.pg-side .hm-figures { margin-top: 0; }
+.hm-hello p a.hm-late { color: var(--ss-bad); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.mw-place { min-width: 0; scroll-margin-top: var(--ss-48); }
+/* The phone's short form of the head. */
+.hm-hello .hm-menu, .hm-narrow { display: none; }
+@media (max-width: 600px) { .hm-hello .hm-menu { display: inline-flex; } .hm-narrow { display: inline; } }
+/* Nothing booked is one quiet line, not a part of the page. */
+.hm-hello p a.hm-empty, .hm-page a.hm-empty { display: inline-flex; align-items: center; gap: var(--ss-4); color: var(--ant-color-text-secondary); text-decoration: none; }
+.hm-quiet-day { margin: 0; padding-inline: var(--ss-sheet); }
+.hm-kinds { margin: 0; padding: 0 var(--ss-sheet); color: var(--ant-color-text-secondary); }
+.hm-phone { display: none; }
+@media (max-width: 600px) { .hm-phone { display: inline; } }
+/* Home leaves no part of the width empty: without anything for the right column the work takes it all. */
+.hm-page .pg-columns:has(> .pg-side:empty) { grid-template-columns: minmax(0, 1fr); }
+.hm-quiet-day { display: flex; align-items: center; min-height: var(--ss-32); }
+@media (max-width: 600px) { .hm-page a.hm-empty { font-size: var(--ss-text-small); } }
+.mw-rest { display: inline-block; margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-face) + var(--ss-12)); font-weight: 500; }
+:root .hm-page a.hm-empty { font-size: var(--ant-font-size); line-height: var(--ant-line-height); text-decoration: none; }
+/* On a phone the figures stand as close as the lines of the other lists, and the charts come into view. */
+@media (max-width: 600px) { :root .hm-page .mw-item.hm-figure > button { min-height: var(--ss-touch); padding-block: 0; } .hm-page .hm-figures { margin-top: var(--ss-8); } }
+/* A visit with something to press, on a phone: the name and what it is keep the line, the tag and the button stand under them. */
+@media (max-width: 600px) { .hm-visit .hm-visit-end { grid-column: 3 / -1; justify-content: flex-start; } .hm-visit .hm-visit-end:empty { display: none; } }

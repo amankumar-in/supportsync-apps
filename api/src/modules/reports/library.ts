@@ -16,7 +16,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 19;
+export const LIBRARY_VERSION = 21;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -357,7 +357,7 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
     metric('Referrals received in period', 'referral', [RECEIVED], { dashboardFields: { date: 'received_at' } }, true),
     metric('Open A/R', 'service_line', OPEN_WITH_PAYER, { measures: [{ id: 'balance', fn: 'sum', field: 'balance', label: 'Open balance', format: 'currency' }], ...noDate }),
     // Care first (CM-S19), then money (research revenue dashboard BL-S09: unbilled and held, aging, days to payment).
-    lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
+    lib('enrollment_trend'), lib('caseload_by_manager_stage'), lib('referrals_by_source', 'Referrals received by source'), lib('referrals_by_program'), lib('referrals_by_organization'), lib('ecm_populations_mix'), lib('unbilled_charges'), lib('ar_aging'), lib('days_to_payment'), lib('closure_reasons'), tasks(),
   ], 'this_quarter'),
   dashboard('home_community_relations', 'Community relations home', 'Leads, partners and pipeline.', ['outreach_marketing'], [
     metric('Open leads', 'lead', [f('result', 'in', ['open'])], noDate),

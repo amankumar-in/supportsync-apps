@@ -1394,8 +1394,9 @@ export async function createTodo(ctx: Ctx, memberId: string, input: { /** The st
   await logEvent({ agencyId: ctx.agency.id, memberId, actorKind: 'staff', actorName: ctx.user.name, action: 'todo_created', detail: { id: row!.id, kind: input.kind } });
   // A member who does not use the website is asked in person: that is work for someone, and no message goes out (PORT-097).
   if (!(await hasAccount(ctx.agency.id, memberId))) await createTask(ctx, {
+    // A to-do to confirm has a heading of the member website, in the member's language: staff read what is to be asked.
     // The heading of a care plan to-do says nothing (and is in the member's language): the task names the step itself.
-    subject: input.source_key?.startsWith('care_plan_action:') && question ? `Ask the member about the care plan step “${question.trim().replace(/\.$/, '')}”` : `Ask the member: “${title}”`, short: input.source_key?.startsWith('care_plan_action:') && question ? 'Ask about a care plan step' : 'Ask the member a question', assignee_id: member.care_manager_id ?? ctx.user.id, due_date: dateOrNull(input.due_on) ?? todayIn(ctx.agency.timezone), member_id: memberId, episode_id: input.episode_id ?? null, source: 'Member website', source_key: todoKey(row!.id, 'ask'),
+    subject: input.source_key?.startsWith('care_plan_action:') && question ? `Ask the member about the care plan step “${question.trim().replace(/\.$/, '')}”` : `Ask the member: “${input.kind === 'confirm' && question ? clip(question, 160) : title}”`, short: input.source_key?.startsWith('care_plan_action:') && question ? 'Ask about a care plan step' : 'Ask the member a question', assignee_id: member.care_manager_id ?? ctx.user.id, due_date: dateOrNull(input.due_on) ?? todayIn(ctx.agency.timezone), member_id: memberId, episode_id: input.episode_id ?? null, source: 'Member website', source_key: todoKey(row!.id, 'ask'),
     description: 'The member does not use the member website. Ask by phone or in person, then record the answer on the to-do.',
   });
   return { ok: true, id: row!.id, notice: await tellAboutTodo(ctx, memberId, row!.id, 'new') };
