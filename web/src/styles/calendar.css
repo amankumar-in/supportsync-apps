@@ -471,13 +471,13 @@
 /* A phone's one day is already named by the week above it. */
 .cal-page.is-phone .cal-tg-days .cal-tg-colheads > .cal-tg-colhead:only-child { display: none; }
 .cal-page .cal-empty-hint { border: 0; box-shadow: none; background: none; padding: var(--ss-4) var(--ss-12); }
-/* Entries: a soft tint of their own color, dark words, the person first. Past ones are pale; a missed visit says so in red. */
+/* Entries: a soft tint of their own color, dark words, the person first. Done ones are pale; a past one with something left stands out; a missed visit says so in red. */
 .cal-tg .cal-ev-title b { font-weight: 600; }
 .cal-tg .cal-ev-what { font-weight: 400; }
 .cal-tg .cal-ev:is(.cal-k-appointment, .cal-k-event):not(.is-unanswered, .is-declined, .is-maybe, .is-pending, .is-busy, .is-free, .cal-ghost-move) { background: color-mix(in srgb, var(--ev) 22%, var(--ss-surface)); color: var(--ss-ink); }
-.cal-tg .cal-ev.is-past:is(.cal-k-appointment, .cal-k-event):not(.is-busy) { background: color-mix(in srgb, var(--ev) 9%, var(--ss-surface)); color: var(--ant-color-text-secondary); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ev) 24%, var(--ss-surface)); opacity: 1; }
 .cal-tg .cal-ev.is-done:is(.cal-k-appointment, .cal-k-event) { background: var(--ss-selected); color: var(--ant-color-text-secondary); box-shadow: none; opacity: 1; }
 .cal-tg .cal-ev.is-noshow:is(.cal-k-appointment) { background: var(--ss-bad-bg); color: var(--ss-bad); box-shadow: none; opacity: 1; }
+.cal-tg .cal-ev.is-open:is(.cal-k-appointment) { background: var(--ss-warn-bg); color: var(--ss-ink); box-shadow: inset 0 0 0 1.5px var(--ss-warn); opacity: 1; }
 
 /* ===================== Phones and tablets ===================== */
 @media (max-width: 991px) {
@@ -736,3 +736,19 @@
 .ds-said { margin: var(--ss-12) 0 var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ds-none { margin: var(--ss-24) 0; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) { .cal-subpage.ds-phone.ss-page { padding-inline: var(--ss-pad); } }
+
+/* List view: the person first, under the name the state, the time and the place. Month: the person first, then the time. */
+.cal-sv-row.cal-sv-two { grid-template-columns: 12px 1fr; row-gap: 0; }
+.cal-sv-two .cal-sv-title { grid-column: 2; grid-row: 1; }
+.cal-sv-two .cal-sv-title b { font-weight: 600; }
+.cal-sv-two .cal-sv-time { grid-column: 2; grid-row: 2; }
+.cal-sv-two.is-open:is(.cal-k-appointment) { background: var(--ss-warn-bg); }
+.cal-sv-two.is-noshow .cal-sv-time, .cal-sv-two.is-noshow .cal-sv-title { color: var(--ss-bad); }
+.cal-sv-tasks { justify-self: start; margin-inline-start: var(--ss-24); min-height: var(--ss-32); }
+.cal-mv-chip.cal-mv-tasks { border: 0; background: none; text-align: start; font: inherit; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); cursor: pointer; }
+.cal-mv-title b { font-weight: 600; }
+.cal-mv-more { white-space: nowrap; }
+.cal-page.is-phone :is(.cal-mv-time, .cal-mv-last, .cal-mv-dotted .cal-mv-dot) { display: none; }
+.cal-page.is-phone .cal-mv-chip { padding-inline: 1px; gap: 0; margin-inline: 0; }
+.cal-page.is-phone .cal-mv-chip .cal-mv-title { font-size: var(--ss-text-small); }
+.cal-page.is-phone .cal-mv-title { text-overflow: clip; }
