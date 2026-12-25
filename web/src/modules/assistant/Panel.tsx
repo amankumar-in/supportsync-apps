@@ -24,7 +24,8 @@ const ReportAnswer = lazy(() => import('../reports/ReportAnswer').then((m) => ({
 
 export interface Overview { problem: string | null; dictation: boolean; /** Support access: questions about rules only. */ library_only?: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
 export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000 });
-export const Spark = () => <Icon name="ai" size={20} className="ss-icon-ai" />;
+/** `on`: drawn filled, for the button that opens the assistant. */
+export const Spark = ({ on }: { on?: boolean } = {}) => <Icon name="ai" size={20} on={on} className="ss-icon-ai" />;
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
 const listed = (parts: string[]) => (parts.length < 2 ? parts.join('') : `${parts.slice(0, -1).join(', ')} and ${parts.at(-1)}`);
