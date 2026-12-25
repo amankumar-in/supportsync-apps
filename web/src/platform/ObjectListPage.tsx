@@ -274,7 +274,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       width: index === 0 && wide ? 220 : undefined,
       fixed: (index === 0 || pinned.includes(key)) && wide ? 'left' : undefined,
       // The column name rides on each cell so phones can show every row as a labelled card.
-      onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index > 0 && (field.type === 'lookup' || field.type === 'text') ? 'ls-text' : index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-keep ss-card-repeat' : key === 'member_id' ? 'ss-keep' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
+      onCell: (record: RecordRow) => ({ 'data-label': field.label, className: index === 0 ? (cardTitled && cardTitle(record) ? 'ss-cell-primary ss-has-card-title' : 'ss-cell-primary') : cardTitled && key === 'member_id' && cardTitle(record) === record._labels?.member_id ? 'ss-keep ss-card-repeat' : field.type === 'lookup' || field.type === 'text' ? 'ls-text' : key === 'member_id' ? 'ss-keep' : undefined }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
       render: (_: unknown, record: RecordRow) =>
         index === 0 && field.type !== 'lookup'
           ? <>
@@ -450,6 +450,8 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           loading={isLoading || (isFetching && !data)}
           dataSource={viewId === 'viewed' && !sort.length && !byGroup ? [...rows].sort((a, b) => seenIds.indexOf(a.id) - seenIds.indexOf(b.id)) : rows}
           columns={tableColumns}
+          // A card shows only its first values, so the date the list is narrowed by (or, for a list opened from a count, the record's own date) comes first.
+          cards={[...completeFilters.map((f) => f.field), ...(viewId === 'linked' && def.dateField ? [def.dateField] : [])].flatMap((key) => { const field = fieldOf(def, key); return field && (field.type === 'date' || field.type === 'datetime') ? [field.label] : []; })}
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}

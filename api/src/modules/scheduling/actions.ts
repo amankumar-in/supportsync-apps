@@ -1022,7 +1022,7 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   const access = eventAccess(ctx, level, row);
   if (access.see !== 'details') throw notFound('Calendar entry');
   if (row.kind !== 'appointment') throw badRequest('A note can be started only from an appointment.');
-  if (row.status !== 'completed') throw badRequest('Mark the appointment as completed first, then start the note.');
+  if (row.status !== 'completed' && row.status !== 'in_session') throw badRequest('Start the session or complete the appointment first, then write the note.');
   const roster = row.roster ?? [];
   const memberId = input.member_id ?? row.member_id;
   if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so no note can be written.');
