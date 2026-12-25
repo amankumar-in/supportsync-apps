@@ -11,7 +11,11 @@ export function deviceName(agent = navigator.userAgent): string {
   const browser = /Edg\//.test(agent) ? 'Edge' : /OPR\//.test(agent) ? 'Opera' : /Firefox|FxiOS/.test(agent) ? 'Firefox' : /Chrome|CriOS/.test(agent) ? 'Chrome' : /Safari/.test(agent) ? 'Safari' : 'Browser';
   const on = /iPhone/.test(agent) ? 'iPhone' : /iPad/.test(agent) ? 'iPad' : /Android/.test(agent) ? 'Android' : /Windows/.test(agent) ? 'Windows' : /Mac/.test(agent) ? 'Mac' : /CrOS/.test(agent) ? 'Chromebook' : /Linux/.test(agent) ? 'Linux' : null; return on ? `${browser} on ${on}` : browser;
 }
-export const NewPassword = () => <Form.Item name="password" label="Offline password" extra="Opens your visits on this device when there is no connection. It cannot be reset while you are offline." rules={[{ required: true, message: 'Offline password is required.' }]}><Input.Password autoComplete="new-password" maxLength={200} /></Form.Item>;
+// Typed twice: a mistyped one would only show at the visit, where it cannot be reset.
+export const NewPassword = () => <>
+  <Form.Item name="password" label="Offline password" extra="Opens your visits on this device when there is no connection. It cannot be reset while you are offline." rules={[{ required: true, message: 'Offline password is required.' }]}><Input.Password autoComplete="new-password" maxLength={200} /></Form.Item>
+  <Form.Item name="password_again" label="Type it again" dependencies={['password']} rules={[({ getFieldValue }) => ({ validator: (_, v) => (v && v === getFieldValue('password') ? Promise.resolve() : Promise.reject(new Error(v ? 'The two passwords don’t match.' : 'Type the password again.'))) })]}><Input.Password autoComplete="new-password" maxLength={200} /></Form.Item>
+</>;
 
 export function KeepVisit({ eventId, occurrence, onClose }: { eventId: string; occurrence: string | null; onClose: () => void }) {
   const { can } = useMeta(); const state = useOffline(); const fresh = state.store === 'off'; const mayFill = can('form_response.create'); const forms = useClinical<{ forms: FormRow[] }>(['forms', 'startable'], mayFill ? '/forms?status=published' : null);
