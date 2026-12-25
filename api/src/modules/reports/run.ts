@@ -687,10 +687,16 @@ function drillCondition(builder: Builder, group: BuiltGroup, key: string | null)
   return key === null ? `(${val.sql}) is null` : `(${val.sql})::text = ${builder.p(key)}`;
 }
 
-function measureLabel(measure: MeasureSpec, val: Val | null, root: ResolvedObject): string {
+/** What the report counts, in words that can be counted: "Calendar" and "Coverage" are names of places, and a report of appointments says so. */
+function countedAs(def: ReportDefinition, root: ResolvedObject): { label: string; plural: string } {
+  const appointments = root.key === 'calendar_event' && def.match !== 'or' && !def.logic?.trim() && def.filters.some((f) => f.field === 'kind' && f.op === 'eq' && f.value === 'appointment');
+  return appointments ? { label: 'Appointment', plural: 'Appointments' } : { label: root.label, plural: root.items ?? root.plural };
+}
+
+function measureLabel(measure: MeasureSpec, val: Val | null, root: ResolvedObject, def: ReportDefinition): string {
   if (measure.label?.trim()) return measure.label.trim();
   const names: Record<string, string> = { count: 'Number of', count_distinct: 'Different', sum: 'Total', avg: 'Average', min: 'Lowest', max: 'Highest', median: 'Median', p90: '90th percentile of', formula: 'Formula' };
-  if (measure.fn === 'count' && !val) return `Number of ${root.plural.toLowerCase()}`;
+  if (measure.fn === 'count' && !val) return `Number of ${countedAs(def, root).plural.toLowerCase()}`;
   return `${names[measure.fn]} ${val?.label.toLowerCase() ?? ''}`.trim();
 }
 
@@ -760,7 +766,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
   const threshold = options.suppress && options.suppress > 0 ? options.suppress : null;
   const rowSpecs = (def.rows ?? []).slice(0, 3);
   const colSpecs = (def.cols ?? []).slice(0, 2);
-  const result: ReportResult = { ...emptyResult(def, fiscalStart), objectLabel: root.label, objectPlural: root.plural, threshold, suppressed: Boolean(threshold) };
+  const result: ReportResult = { ...emptyResult(def, fiscalStart), objectLabel: countedAs(def, root).label, objectPlural: countedAs(def, root).plural, threshold, suppressed: Boolean(threshold) };
   if (open.left.length) result.warnings.push(`Your role does not show amounts. Left out: ${open.left.join(', ')}.`);
 
   try {
@@ -839,7 +845,7 @@ export async function runReport(ctx: Ctx, def: ReportDefinition, given: RunOptio
           decimals = measure.decimals ?? val.decimals ?? (format === 'currency' ? 2 : ['avg', 'median', 'p90'].includes(measure.fn) ? 1 : 0);
         }
       }
-      result.measures.push({ id: measure.id, label: measureLabel(measure, val, root), format, decimals });
+      result.measures.push({ id: measure.id, label: measureLabel(measure, val, root, def), format, decimals });
       aggregates.push(`${sql} as m${i}`);
       // A value rests on the records that have one: three of fourteen people with an enrollment date make an average of three.
       const counted = measure.fn === 'count' || measure.fn === 'count_distinct'; const has = [filterSql ? `f${i}` : null, val ? `v${i} is not null` : null].filter(Boolean).join(' and ');

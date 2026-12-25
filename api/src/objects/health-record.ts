@@ -5,7 +5,7 @@ import { badRequest } from '../lib/errors.js';
 import { bool, date, pick, ref, tags, text, url, user } from './helpers.js';
 
 defineObject({
-  key: 'education_material', label: 'Education material', plural: 'Education material', group: 'clinical', icon: 'read', hidden: true, noClone: true,
+  key: 'education_material', label: 'Education material', plural: 'Education material', items: 'Education materials', group: 'clinical', icon: 'read', hidden: true, noClone: true,
   description: 'Handouts for members, by diagnosis code and medication',
   nameField: 'title',
   fields: [

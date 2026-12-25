@@ -147,7 +147,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'grant_expense', label: 'Spending entry', plural: 'Spending', group: 'workforce', icon: 'dollar', hidden: true, dateField: 'spent_on',
+  key: 'grant_expense', label: 'Spending entry', plural: 'Spending', items: 'Spending entries', group: 'workforce', icon: 'dollar', hidden: true, dateField: 'spent_on',
   description: 'Grant spending',
   nameTemplate: '{description}',
   rowFilter: notForTrainees,
@@ -261,7 +261,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'funding_flag', label: 'Possible duplicate funding', plural: 'Possible duplicate funding', group: 'workforce', icon: 'warning', hidden: true, numberPrefix: 'FF', phi: true, stageField: 'status',
+  key: 'funding_flag', label: 'Possible duplicate funding', plural: 'Possible duplicate funding', items: 'Possible duplicate funding flags', group: 'workforce', icon: 'warning', hidden: true, numberPrefix: 'FF', phi: true, stageField: 'status',
   description: `A service billed to a payer and also linked to a grant. The flag reads “${DUPLICATE_FUNDING_MESSAGE}” It doesn’t change anything by itself; a person reviews it.`,
   nameTemplate: '{number}',
   rowFilter: notForTrainees,

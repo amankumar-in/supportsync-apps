@@ -144,7 +144,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'foster_training', label: 'Resource parent training', plural: 'Resource parent training', group: 'foster', icon: 'read', hidden: true, dateField: 'completed_on',
+  key: 'foster_training', label: 'Resource parent training', plural: 'Resource parent training', items: 'Resource parent trainings', group: 'foster', icon: 'read', hidden: true, dateField: 'completed_on',
   description: 'Training hours of resource parents', nameField: 'topic',
   fields: [
     ref('home_id', 'Home', 'foster_home', { required: true }), ref('person_id', 'Resource parent', 'foster_person', { required: true }), text('topic', 'Topic', { required: true, searchable: true }), pick('kind', 'Training type', 'foster_training_kind', { required: true, default: 'annual' }),

@@ -391,7 +391,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'coverage', label: 'Coverage', plural: 'Coverage', group: 'care', icon: 'insurance', hidden: true, phi: true,
+  key: 'coverage', label: 'Coverage', plural: 'Coverage', items: 'Coverages', group: 'care', icon: 'insurance', hidden: true, phi: true,
   description: 'Member insurance coverage',
   nameTemplate: '{member_number_text} {plan_name}',
   fields: [

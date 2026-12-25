@@ -245,7 +245,7 @@ defineObject({
 defineObject({
   // Who is busy when, which link or outside entry belongs to it and how it repeats are asked by the calendar itself, so they stay readable. Titles, notes, places and answers do not.
   key: 'calendar_event', taggable: true, noTagsFrom: ['note_id'], unsealed: ['rrule', 'exdates', 'attendees', 'member_ids', 'roster', 'resource_ids', 'reminders', 'guest_permissions', 'telehealth_room', 'confirm_token', 'ics_uid', 'external_source', 'external_etag', 'time_zone', 'end_time_zone', 'color', 'agency_status', 'confirmed_via'],
-  label: 'Calendar entry', plural: 'Calendar', group: 'scheduling', icon: 'schedule', phi: true, route: '/calendar', stageField: 'status', dateField: 'start_at',
+  label: 'Calendar entry', plural: 'Calendar', items: 'Calendar entries', group: 'scheduling', icon: 'schedule', phi: true, route: '/calendar', stageField: 'status', dateField: 'start_at',
   description: 'Appointments, meetings, time off and blocked time',
   nameField: 'title',
   fields: [
@@ -353,7 +353,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'availability_override', label: 'Changed hours for a day', plural: 'Changed hours for a day', group: 'scheduling', icon: 'carry-out', hidden: true,
+  key: 'availability_override', label: 'Changed hours for a day', plural: 'Changed hours for a day', items: 'Changed days', group: 'scheduling', icon: 'carry-out', hidden: true,
   description: 'Daily hours override',
   nameTemplate: '{date}',
   fields: [user('staff_id', 'Staff', { required: true }), date('date', 'Date', { required: true }), json('blocks', 'Hours'), text('reason', 'Reason')],
@@ -467,7 +467,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'visit_feedback', taggable: true, label: 'Visit feedback', plural: 'Visit feedback', group: 'scheduling', icon: 'smile', phi: true, dateField: 'given_at',
+  key: 'visit_feedback', taggable: true, label: 'Visit feedback', plural: 'Visit feedback', items: 'Visit feedback entries', group: 'scheduling', icon: 'smile', phi: true, dateField: 'given_at',
   description: 'Ratings and comments after a visit',
   nameTemplate: '{rating}',
   fields: [
