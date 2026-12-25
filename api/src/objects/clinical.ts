@@ -609,14 +609,19 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('name', 'Medication', { required: true, searchable: true, drugName: 'drug' }), text('dose', 'Dose'), pick('route', 'Route', 'med_route'), text('frequency', 'Frequency'),
     bool('as_needed', 'As needed'), text('indication', 'Indication'), pick('obtained', 'Prescribed or bought', 'med_obtained'), text('prescriber', 'Prescriber'), text('pharmacy', 'Pharmacy'),
-    date('start_date', 'Start date'), date('stop_date', 'Stop date'), text('stop_reason', 'Stop reason'), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
+    date('start_date', 'Start date'), date('stop_date', 'Stop date', { visibleWhen: { field: 'status', in: ['stopped'] } }), text('stop_reason', 'Stop reason', { visibleWhen: { field: 'status', in: ['stopped'] } }), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
     pick('adherence', 'Adherence', 'med_adherence'), pick('source', 'Source', 'med_source', { required: true, default: 'member' }), date('last_verified_on', 'Last verified date'),
     text('rxnorm_code', 'RxNorm code', { maxLength: 20 }), bool('controlled', 'Controlled substance'), bool('sensitive', 'Restricted'), text('erx_reference', 'E-prescribing reference', { readOnly: true }), area('notes', 'Notes'),
-    bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400 }), date('injection_last_on', 'Last injection date'), date('injection_next_on', 'Next injection due'),
+    bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400, visibleWhen: { field: 'long_acting', in: [true] } }), date('injection_last_on', 'Last injection date', { visibleWhen: { field: 'long_acting', in: [true] } }), date('injection_next_on', 'Next injection due', { visibleWhen: { field: 'long_acting', in: [true] } }),
     // What the chart said against this medication when somebody entered it, and why they entered it all the same (modules/meds/safety.ts).
     json('warnings', 'Warnings when entered', { readOnly: true }), text('override_reason', 'Reason for entering it despite a warning', { readOnly: true, maxLength: 500 }), text('override_by', 'Reason given by', { readOnly: true }), datetime('override_at', 'Reason given on', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'obtained', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes', 'override_reason', 'override_by'] }],
+  // Somebody writes down what a member says they take: the medication, the dose, how often, what for and who prescribed it. The rest is one line until it is wanted;
+  // what belongs to a stopped medication or to an injection shows only for one (precedent: the medication entry of Epic and athenaOne, name and sig first, details behind them).
+  sections: [
+    { key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'frequency', 'indication', 'prescriber'] },
+    { key: 'details', label: 'More details', columns: 2, collapsed: true, fields: ['route', 'as_needed', 'obtained', 'pharmacy', 'start_date', 'status', 'stop_date', 'stop_reason', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes', 'override_reason', 'override_by'] },
+  ],
   listColumns: ['name', 'dose', 'frequency', 'prescriber', 'status', 'adherence', 'start_date', 'source'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {
