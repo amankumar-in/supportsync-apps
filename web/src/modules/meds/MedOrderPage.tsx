@@ -1,5 +1,6 @@
 // One medication order as a document: what is to be given and how, for whom, why and by whose order, where it stands, what is
 // stored for it and every dose recorded from it. Precedents: PointClickCare order view, Epic MAR order report.
+import { Reasons } from './Reasons';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
@@ -33,7 +34,7 @@ export function MedOrderPage() {
 function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; label: string } }) {
   const r = d.record; const { personName, option } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const file = useFile();
   const [changing, setChanging] = useState(false); const [seen, setSeen] = useState<Dose | null>(null); const [dialog, setDialog] = useState<Dialog | null>(null);
-  const status = String(r.status); const prn = r.schedule === 'prn'; const warnings = (r.warnings as Array<{ text: string }> | null) ?? [];
+  const status = String(r.status); const prn = r.schedule === 'prn';
   const holds = ((r.holds as Array<{ from: string; until: string | null; reason: string }> | null) ?? []).filter((h) => status === 'held' || (h.until ? new Date(h.until).getTime() : Infinity) > new Date(h.from).getTime());
   const hold = holds.at(-1); const day = (v: unknown) => String(v ?? '').slice(0, 10); const today = agencyToday();
   const paperLate = Boolean(r.signed_copy_due) && !r.signed_copy_on && day(r.signed_copy_due) < today && status !== 'cancelled';
@@ -96,7 +97,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
           ]} />
         </Section>
         {d.continued.length > 0 && <Notice of={d.continued.map((m) => ({ tone: 'info' as const, title: m.text, why: `Reason for continuing: ${m.reason}` }))} />}
-        {warnings.length > 0 && <Section title="Warnings when ordered"><ul className="md-plain">{warnings.map((w) => <li key={w.text}>{w.text}</li>)}</ul><Facts items={[['Reason for continuing', String(r.override_reason ?? '')]]} /></Section>}
+        {d.reasons.length > 0 && <Section title="Warnings continued past"><Reasons of={d.reasons} /></Section>}
         <Section title="Order and signature">
           <Facts items={[
             ['Prescriber', String(r.prescriber_name ?? '')], Boolean(r.prescriber_phone) && ['Prescriber phone', String(r.prescriber_phone)], ['Order received', words('med_origin', r.origin)], ['Order date', formatDate(r.ordered_on)],

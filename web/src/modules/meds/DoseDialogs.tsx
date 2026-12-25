@@ -1,5 +1,6 @@
 // Recording one dose. "Given" and "Not given" are the two answers of a medication pass; each asks only what this order needs.
 // Precedent: PointClickCare eMAR (Yes, or No with a reason).
+import { Reasons, type Reason } from './Reasons';
 import { useQuery } from '@tanstack/react-query';
 import { App, Form, Input, InputNumber, Modal, Select, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -23,7 +24,7 @@ const required = (label: string) => [{ required: true, message: `${label} is req
 export function DoseDialog({ target, communityCare, canInject, onClose }: { target: DoseTarget; communityCare: boolean; canInject: boolean; onClose: () => void }) {
   const { picklist, option } = useMeta(); const { message } = App.useApp(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | null>(null);
   const phone = useSize() === 'phone'; const { order: o, mode } = target; const prn = o.schedule === 'prn'; const paper = mode === 'paper'; const outcome = Form.useWatch('outcome', form) as string | undefined; const wasted = Form.useWatch('wasted', form) as number | null; const injection = INJECTED.includes(String(o.route));
-  const q = useQuery({ queryKey: ['meds', 'containers', o.id], queryFn: () => api<{ containers: Container[]; staff: Person[]; allergies: Allergies; allergy_warnings: string[] }>(`/api/meds/orders/${o.id}/containers`) });
+  const q = useQuery({ queryKey: ['meds', 'containers', o.id], queryFn: () => api<{ containers: Container[]; staff: Person[]; allergies: Allergies; allergy_warnings: string[]; reasons: Reason[] }>(`/api/meds/orders/${o.id}/containers`) });
   const taken = mode === 'given' || (paper && outcome === 'caregiver'); const controlled = Boolean(o.controlled_schedule); const labels = new Map((picklist('dose_outcome')?.options ?? []).map((x) => [x.value, x.label]));
   const choices = mode === 'given' ? [...(o.method === 'family' ? [] : injection && !canInject ? ['assisted'] : ['given', 'assisted']), 'away_taken'] : paper ? ['caregiver', 'refused', 'missed', 'held', 'other'] : ['refused', 'held', 'away', 'unavailable', 'missed', 'other'];
   const first = mode === 'given' ? (o.method === 'assisted' && choices.includes('assisted') ? 'assisted' : choices[0]) : paper ? 'caregiver' : undefined;
@@ -36,6 +37,7 @@ export function DoseDialog({ target, communityCare, canInject, onClose }: { targ
     <Modal open title={title} okText={mode === 'not_given' ? 'Save' : 'Save dose'} okButtonProps={{ loading: busy, disabled: !q.data }} onOk={() => form.submit()} onCancel={onClose} width={640}>
       <div className="md-about"><b>{nameOf(o)}</b><div>{String(o.directions ?? '')}</div><small>{target.member}{target.due_at ? ` · Due ${formatDateTime(target.due_at)}` : ''}</small>{Boolean(o.instructions) && <div>{String(o.instructions)}</div>}{q.data && <AllergyLine a={q.data.allergies} memberId={String(o.member_id)} away />}</div>
       <Notice of={[failed && { tone: 'bad', title: failed }, mode === 'given' && ['mg', 'mcg'].includes(String(o.dose_unit)) && !o.stock_unit && { tone: 'warn' as const, title: 'Nothing is taken off the count: this order does not say how many tablets, capsules or milliliters one dose is.', why: 'Change the order to count it.' }, ...(mode === 'not_given' ? [] : (q.data?.allergy_warnings ?? []).map((text) => ({ tone: 'warn' as const, title: text }))), Boolean(o.hold_when) && mode === 'given' && { tone: 'warn', title: `Hold the dose when: ${String(o.hold_when)}` }]} />
+      {q.data && q.data.reasons.length > 0 && <div className="ss-gap-bottom"><Reasons of={q.data.reasons} /></div>}
       {!q.data ? <Skeleton active /> : (
         <Form form={form} layout="vertical" requiredMark="optional" onFinish={(v) => void save(v as Record<string, unknown>)} initialValues={{ outcome: first, at: paper ? target.due_at ?? undefined : undefined, supply_id: mode === 'given' ? q.data.containers[0]?.id : undefined }}>
           <Form.Item name="outcome" label="Outcome" rules={required('Outcome')}>{phone ? <Select aria-label="Outcome" options={choices.map((value) => ({ value, label: labels.get(value) ?? value }))} /> : <Choose label="Outcome" options={choices.map((value) => ({ value, label: labels.get(value) ?? value }))} />}</Form.Item>

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { ingredients, knownDrug, meetsAllergy, sameMedication } from '../../src/modules/meds/drug-families.js';
+import { readFileSync } from 'node:fs';
+import { didYouMean, ingredients, knownDrug, meetsAllergy, sameMedication } from '../../src/modules/meds/drug-families.js';
 import { byHand } from '../../src/modules/meds/safety.js';
 import { planProblem } from '../../src/modules/meds/rules.js';
 import { supplyProblem } from '../../src/modules/rx/rules.js';
@@ -41,4 +42,24 @@ describe('what cannot be compared, and amounts', () => {
     expect(supplyProblem({ ...rx, quantity: 60 }, words)).toBeNull();
     expect(supplyProblem({ ...rx, as_needed: true }, words)).toBeNull();
   });
+});
+
+describe('spelling, brands and general words', () => {
+  it('reads a misspelled or short name, and says so', () => {
+    for (const said of ['Penicilin', 'Pennicillin', 'Penicilina']) expect(meetsAllergy('Amoxicillin', said)?.why).toContain('is read as penicillin');
+    expect(meetsAllergy('Ibuprofen', 'Aspirina')).toBeTruthy();
+    for (const [med, allergy] of [['Amoxicillin', 'PCNs'], ['Amoxicillin', 'Pen VK'], ['Bactrim', 'SMZ-TMP'], ['Tylenol #3', 'Codeine'], ['Haldol', 'haloperidol'], ['Lantus', 'Insulin'], ['Fish oil', 'Fish']]) expect(meetsAllergy(med!, allergy!), `${med} ${allergy}`).toBeTruthy();
+    expect(didYouMean('Penicilin')).toBe('Penicillin');
+  });
+  it('does not take words like "acid" or "gel" for the medication', () => {
+    for (const [a, b] of [['Vitamin B12', 'Vitamin D3'], ['Insulin lispro', 'Insulin glargine'], ['Folic acid', 'Valproic acid'], ['Calcium carbonate', 'Lithium carbonate'], ['Fish oil', 'Castor oil'], ['Low dose aspirin', 'Low dose naltrexone'], ['Diclofenac gel', 'Testosterone gel'], ['Albuterol nebulizer', 'Budesonide nebulizer']]) expect(sameMedication(a!, b!), `${a} ${b}`).toBe(false);
+    for (const [a, b] of [['Lasix', 'Furosemide'], ['HCTZ', 'hydrochlorothiazide'], ['Lithium', 'Lithium carbonate'], ['Cleocin', 'clindamycin']]) expect(sameMedication(a!, b!), `${a} ${b}`).toBe(true);
+    expect(meetsAllergy('Amoxicillin', 'Not penicillin, tolerated')).toBeNull();
+    expect(meetsAllergy('Milk of magnesia', 'Milk')).toBeNull();
+    expect(byHand([{ allergen: 'Not penicillin, tolerated' }])).toContain('compare by hand');
+  });
+});
+
+it('the screen compares names with the same list as the server', () => {
+  expect(readFileSync(new URL('../../../web/src/lib/drug-families.ts', import.meta.url), 'utf8')).toBe(readFileSync(new URL('../../src/modules/meds/drug-families.ts', import.meta.url), 'utf8'));
 });

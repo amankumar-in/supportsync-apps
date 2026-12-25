@@ -1161,7 +1161,7 @@ async function emit(event: RecordEvent) {
  * A question put to a person's own save before anything is written, such as a medication against the member's allergies. It throws to stop the save.
  * What it returns is stored with the record; `after` runs once the record is saved. Imports and the product's own writes are not asked.
  */
-export type SaveCheck = (ctx: Ctx, input: Record<string, unknown>, id: string | null) => Promise<{ values?: Record<string, unknown>; after?: (saved: RecordRow) => Promise<void> } | void>;
+export type SaveCheck = (ctx: Ctx, input: Record<string, unknown>, id: string | null) => Promise<{ values?: Record<string, unknown>; after?: (saved: RecordRow) => Promise<string | void> } | void>;
 const saveChecks = new Map<string, SaveCheck>();
 export const registerSaveCheck = (object: string, check: SaveCheck): void => { saveChecks.set(object, check); };
 
@@ -1492,7 +1492,9 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const event: RecordEvent = { type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes };
     if (options.hold) options.hold.push({ ...event, settled: true }); else await emit(event);
   }
-  if (checked?.after && result.changed) await checked.after(result.saved);
+  // What the person who saved is told at once, shown by the form beside "saved".
+  const note = checked?.after && result.changed ? await checked.after(result.saved) : null;
+  if (typeof note === 'string') fresh._note = note;
   if (!options.system) for (const k of hiddenFields(ctx, whole)) { if (whole.fieldMap.get(k)?.custom) delete fresh[k]; else conceal(fresh, [k]); delete (fresh._labels as Record<string, string>)[k]; }
   if ('newer' in result && result.newer) fresh._merged = true;
   return fresh;

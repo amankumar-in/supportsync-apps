@@ -1,5 +1,6 @@
 // Writing a medication order, or a change to one. The directions are built from the parts of the order and shown before saving,
 // as in PointClickCare order entry, so nobody types a schedule as free text.
+import { DrugName } from '../../platform/DrugName';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Skeleton, Space } from 'antd';
 import { useDeferredValue, useState } from 'react';
@@ -57,7 +58,7 @@ export function MedOrderDrawer({ member, replaces, from, onClose, onSaved }: { m
           <h3 className="md-part">Medication</h3>
           {!replaces && q.data.medications.length > 0 && <Form.Item name="medication_id" label="From the medication list"><Select allowClear showSearch={searchBox(q.data.medications.length)} onChange={fill} options={q.data.medications.map((m) => ({ value: m.id, label: [m.name, m.dose, m.frequency].filter(Boolean).join(', ') }))} /></Form.Item>}
           <div className="md-two">
-            <Form.Item name="name" label="Medication" rules={need('Medication')}><Input maxLength={200} disabled={Boolean(replaces)} /></Form.Item><Form.Item name="strength" label="Strength"><Input maxLength={60} placeholder="10 mg" /></Form.Item>
+            <Form.Item name="name" label="Medication" rules={need('Medication')}><DrugName kind="drug" disabled={Boolean(replaces)} /></Form.Item><Form.Item name="strength" label="Strength"><Input maxLength={60} placeholder="10 mg" /></Form.Item>
             <Form.Item label="Dose" required><Space.Compact className="ss-full"><Form.Item name="dose_amount" noStyle rules={need('Dose')}><InputNumber min={0} aria-label="Dose" /></Form.Item><Form.Item name="dose_unit" noStyle rules={need('Dose unit')}><PicklistInput picklist="med_unit" /></Form.Item></Space.Compact></Form.Item><Form.Item name="route" label="Route" rules={need('Route')}><PicklistInput picklist="med_route" /></Form.Item>
             {MEASURED.includes(String(v.dose_unit)) && <Form.Item label="One dose from the container" required extra="How many tablets, capsules or milliliters. It is taken off the count."><Space.Compact className="ss-full"><Form.Item name="units_per_dose" noStyle rules={need('One dose from the container')}><InputNumber min={0} aria-label="One dose from the container" /></Form.Item><Form.Item name="stock_unit" noStyle rules={need('Counted in')}><PicklistInput picklist="med_unit" /></Form.Item></Space.Compact></Form.Item>}
             <Form.Item name="indication" label="Reason for the medication" rules={need('Reason for the medication')}><Input maxLength={300} /></Form.Item><Form.Item name="med_class" label="Medication class"><PicklistInput picklist="med_class" /></Form.Item>

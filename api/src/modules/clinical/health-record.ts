@@ -1,6 +1,7 @@
 // What people do on a member's health record besides adding a line: stop a medication with its reason, record that there are no medications or no known
 // allergies, read how a line changed, hand out material, and choose which parts a program uses. Precedents: athenahealth's chart sections, Epic's medication
 // list ("Discontinue" with a reason, "Mark as reviewed").
+import { continuedOnLine } from '../meds/safety.js';
 import { withWords } from '../../platform/audit-words.js';
 import { growthReady } from './growth.js';
 import { z } from 'zod';
@@ -152,7 +153,8 @@ defineAction({
     const changes = await withWords(ctx.agency.id, (await query<{ at: string; by: string | null; action: string; summary: string | null; reason: string | null; changes: unknown }>(`select at, user_name as by, action, summary, reason, changes from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action in ('create', 'update') order by at desc, id desc limit 200`, [ctx.agency.id, i.object, i.id])));
     const rx = i.object === 'medication' && ctx.can('prescription.view') ? visibleTo(ctx, (await listRecords(ctx, 'prescription', { filters: [{ field: 'medication_id', op: 'eq', value: i.id }], sort: [{ field: 'written_on', dir: 'desc' }], pageSize: 50 })).records) : [];
     const orders = i.object === 'medication' && ctx.can('med_order.view') ? visibleTo(ctx, (await listRecords(ctx, 'med_order', { filters: [{ field: 'medication_id', op: 'eq', value: i.id }], sort: [{ field: 'start_at', dir: 'desc' }], pageSize: 50 })).records) : [];
-    return { record, changes, prescriptions: rx.map((p) => ({ id: p.id, number: p.number, status: p.status, on: p.written_on })), orders: orders.map((o) => ({ id: o.id, number: o.number, status: o.status, on: o.start_at })) };
+    const continued = i.object === 'medication' ? await continuedOnLine(ctx.agency.id, record, orders.map((o) => o.id), rx.map((p) => p.id)) : [];
+    return { record, changes, continued, prescriptions: rx.map((p) => ({ id: p.id, number: p.number, status: p.status, on: p.written_on })), orders: orders.map((o) => ({ id: o.id, number: o.number, status: o.status, on: o.start_at })) };
   },
 });
 

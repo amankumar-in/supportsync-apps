@@ -24,6 +24,8 @@ export interface FieldDef {
   roles?: string[];
   help?: string;
   placeholder?: string;
+  /** The name of a medication or an allergy: known names are offered, and a name the drug families do not know is said so. */
+  drugName?: 'drug' | 'allergy';
   /** Also asked on the short form of a new record. */
   quickAdd?: boolean;
   /** Not offered when somebody filters or searches the list. The agency's own choice; saved views that use it keep working. */

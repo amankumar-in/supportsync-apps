@@ -1,9 +1,11 @@
 // Writing a prescription, in the order a prescriber thinks: medication, directions, quantity, pharmacy. Directions are built
 // from parts or typed, and can start from a favorite or the member's list. Precedent: DoseSpot and Epic prescription writing.
+import { Notice } from '../../ui/Page';
+import { DrugName } from '../../platform/DrugName';
 import { AllergyLine } from '../meds/AllergyLine';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Skeleton, Space, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useDeferredValue, useEffect, useState } from 'react';
 import { count, formatDate, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
@@ -25,7 +27,8 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
   const { meta } = useMeta(); const { modal, message } = App.useApp(); const [form] = Form.useForm(); const [dirty, setDirty] = useState(false); const [busy, setBusy] = useState<string | null>(null); const [failed, setFailed] = useState<string | null>(null);
   const [only, setOnly] = useState<string[]>([]); const [mode, setMode] = useState(way(record));
   const v = (Form.useWatch([], form) ?? {}) as Record<string, unknown>; const memberId = (member?.id ?? record?.member_id ?? v.member_id) as string | undefined;
-  const q = useQuery({ queryKey: ['rx', 'form', memberId], queryFn: () => act<FormData>('get_prescription_form', { member_id: memberId ?? null }), placeholderData: (old) => old });
+  const written = useDeferredValue(String(Form.useWatch('name', form) ?? '').trim());
+  const q = useQuery({ queryKey: ['rx', 'form', memberId, written], queryFn: () => act<FormData>('get_prescription_form', { member_id: memberId ?? null, name: written || null }), placeholderData: (old) => old });
   const d = q.data;
   const taken = (m: RecordRow) => ({ medication_id: m.id, name: m.name, indication: m.indication ?? undefined, route: m.route ?? undefined, sensitive: m.sensitive === true });
   const primary = d?.preferred.find((p) => p.is_primary)?.pharmacy_id;
@@ -82,9 +85,10 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
           <Typography.Title level={5}>Medication</Typography.Title>
           <Form.Item name="kind" label="Type"><Choose options={[{ value: 'medication', label: 'Medication' }, { value: 'supply', label: 'Supply' }, { value: 'compound', label: 'Compound' }]} /></Form.Item>
           <div className="rxd-two">
-            <Form.Item name="name" label="Medication" rules={need('Medication')}><Input maxLength={200} /></Form.Item><Form.Item name="strength" label="Strength"><Input maxLength={80} placeholder="10 mg" /></Form.Item>
+            <Form.Item name="name" label="Medication" rules={need('Medication')}><DrugName kind="drug" /></Form.Item><Form.Item name="strength" label="Strength"><Input maxLength={80} placeholder="10 mg" /></Form.Item>
             <Form.Item name="controlled_schedule" label="Controlled substance"><PicklistInput picklist="med_schedule_class" /></Form.Item><Form.Item name="indication" label="Reason for the medication"><Input maxLength={300} /></Form.Item>
           </div>
+          {written && d.warnings.length > 0 && <Notice of={d.warnings.map((w) => ({ tone: 'warn' as const, title: w.text }))} />}
           {v.kind === 'compound' && <Form.Item name="ingredients" label="Ingredients" rules={need('Ingredients')}><Input.TextArea maxLength={2000} autoSize={{ minRows: 2 }} /></Form.Item>}
           <Typography.Title level={5}>Directions</Typography.Title>
           <Form.Item><Choose label="How to write the directions" value={mode} onChange={(m) => { setMode(m); setDirty(true); }} options={[{ value: 'parts', label: 'Build' }, { value: 'typed', label: 'Type' }, { value: 'taper', label: 'Taper or titration' }]} /></Form.Item>
