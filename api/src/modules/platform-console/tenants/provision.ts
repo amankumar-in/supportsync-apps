@@ -14,7 +14,7 @@ import { now } from '../../../lib/clock.js';
 import type { Ctx } from '../../../lib/context.js';
 import { badRequest, notFound, fieldError } from '../../../lib/errors.js';
 import { registerDdl } from '../../../platform/ddl.js';
-import { invalidateAgencySetup } from '../../../platform/engine.js';
+import { invalidateAgencySetup, validNpi } from '../../../platform/engine.js';
 import { publicBaseUrl } from '../../scheduling/access.js';
 import { ensureStarterAppointmentTypes } from '../../scheduling/starter.js';
 import { inAgency, operatorWork } from '../../../db/scope.js';
@@ -28,7 +28,7 @@ import { operatorCtx } from '../packs/sections.js';
 import { openCell } from '../readiness/cells.js';
 import { clauseMissing } from '../../security/part2-mode.js';
 import { createLink } from '../readiness/questionnaire.js';
-import { loadAgency, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreements, type TenantKind } from '../tenant-info.js';
+import { loadAgency, NO_AGREEMENTS, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreements, type TenantKind } from '../tenant-info.js';
 import { addDemoStaff, loadDemoRecords, loadDemoVisits } from './demo-data.js';
 import { assignPackage } from './packages.js';
 import { closeRequest, getRequest } from './requests.js';
@@ -58,7 +58,7 @@ registerDdl(
 
 export interface ProvisionInput {
   name: string; slug: string; kind: TenantKind; legalName?: string | null; npi?: string | null; timezone?: string | null; packageKey: string; packageFrom?: string | null; packageTo?: string | null;
-  orderReference?: string | null; baaReference?: string | null; admin?: { name: string; email: string } | null; cells?: Array<{ planId: string; program: string }>;
+  orderReference?: string | null; baaReference?: string | null; baaSignedOn?: string | null; admin?: { name: string; email: string } | null; cells?: Array<{ planId: string; program: string }>;
   endsOn?: string | null; demoRecords?: boolean; onboarding?: boolean; targetOn?: string | null; requestId?: string | null;
   /** A pack of configuration put in before anybody signs in: a template, or the setup of another agency. */
   setupPackId?: string | null; copyOf?: string | null;
@@ -70,7 +70,9 @@ export function provisionProblems(input: ProvisionInput, today: string): string[
   const out: string[] = [];
   if (input.name.trim().length < 2) out.push('Name is required.');
   if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name must be 4 to 60 lowercase letters, numbers, or dashes.');
-  if (input.npi && !/^\d{10}$/.test(input.npi)) out.push('Enter a 10-digit NPI.');
+  // The same check as on the agency profile, so that what is accepted here is accepted there.
+  if (input.npi && !validNpi(input.npi)) out.push('This is not a valid NPI. Check the 10 digits.');
+  if (input.baaSignedOn && input.baaSignedOn > today) out.push('The date the BAA was signed cannot be in the future.');
   const temporary = input.kind === 'demo' || input.kind === 'trial';
   if (temporary && !input.endsOn) out.push('End date is required for a demo or trial.');
   if (input.endsOn && input.endsOn <= today) out.push('The end date must be in the future.');
@@ -93,7 +95,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
   try {
     // Its own data key before anyone can sign in; files folder and audit chain are its own by their names (CONS-016).
     await inAgency(id, () => agencyKey(id));
-    await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString() } : {}) });
+    await patchPlatformInfo(id, { kind: input.kind, orderReference: input.orderReference?.trim() || null, trialEndsOn: input.endsOn || null, prospectId: request?.opportunity_id ?? null, copyOf: input.copyOf ?? null, ...(input.baaReference?.trim() ? { baaReference: input.baaReference.trim(), baaRecordedBy: operator.user.name, baaRecordedAt: now().toISOString(), agreements: { ...NO_AGREEMENTS, baaSignedOn: input.baaSignedOn || null } } : {}) });
     await assignPackage(id, { packageKey: input.packageKey, from: input.packageFrom ?? null, to: input.packageTo ?? null, orderRef: input.orderReference ?? null, reason: 'First package' }, operator);
     await ensureStarterAppointmentTypes();
     await (await import('../../clinical/plan-start.js')).ensurePlanLibrary(id);
