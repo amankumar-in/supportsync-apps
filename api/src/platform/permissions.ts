@@ -30,6 +30,7 @@ export const specialPermissions = [
   { key: 'task.assign', group: 'Data', label: 'Assign tasks to other people' },
   { key: 'task.complete', group: 'Data', label: 'Complete tasks' },
   { key: 'task.cancel', group: 'Data', label: 'Cancel tasks' },
+  { key: 'task.edit_others', group: 'Data', label: 'Change tasks of people outside their own team' },
   { key: 'task.extend', group: 'Data', label: 'Extend any overdue task' },
   { key: 'data.restore', group: 'Data', label: 'See and restore deleted records' },
   { key: 'scheduling.override_conflicts', group: 'Scheduling', label: 'Book over a conflict (double booking, time off, outside working hours) after giving a reason' },

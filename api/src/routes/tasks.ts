@@ -1,4 +1,5 @@
 // Task routes beyond the generic record routes: comments with mentions, undo delete, deleted tasks, the workload view.
+import '../modules/tasks/plain-view.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { now } from '../lib/clock.js';

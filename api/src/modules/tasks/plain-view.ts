@@ -1,0 +1,19 @@
+// What a role without clinical records reads of work about a member: that it is there, never what it says about their care.
+// The words stay with whoever does the task or made it.
+import { registerPresenter } from '../../platform/engine.js';
+
+/** Where the words of a task are about money, dates or calling, or were typed by a person. Every other source writes what the care is. */
+const PLAIN_SOURCES = new Set(['', 'person', 'automation', 'Billing', 'Authorization', 'authorization', 'Referrals', 'Calendar']);
+const NEUTRAL = 'Clinical task';
+
+registerPresenter('task', async (ctx, records) => {
+  if (ctx.can('note.view')) return;
+  for (const r of records) {
+    if (!r.member_id || r.assignee_id === ctx.user.id || r.created_by === ctx.user.id || PLAIN_SOURCES.has(String(r.source ?? ''))) continue;
+    for (const key of ['subject', '_name'] as const) if (r[key]) r[key] = NEUTRAL;
+    for (const key of ['description', 'description_rich'] as const) if (r[key]) r[key] = null;
+  }
+});
+registerPresenter('outreach_attempt', async (ctx, records) => {
+  if (!ctx.can('note.view')) for (const r of records) if (r.comment) r.comment = null;
+});
