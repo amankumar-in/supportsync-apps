@@ -2,7 +2,7 @@
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
 import { w } from '../lib/own-words';
 import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, Children, cloneElement, Fragment, isValidElement, type ReactElement } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { setPageTitle } from '../lib/title';
@@ -35,15 +35,16 @@ export const TitleMark = createContext<((title: string) => ReactNode) | null>(nu
 export function Head({ title: given, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const mark = useContext(TitleMark);
-  const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(false);
+  const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
   useLayoutEffect(() => { setOwn(Boolean(self.current?.closest('.ant-drawer, .ant-modal'))); }, []);
-  useEffect(() => { setTight(false); }, [bar.width]);
-  const up = Boolean(actions && bar.el && !own && !tight);
-  // Long labels that do not fit beside the search go back to the page, until the bar changes its width.
+  useEffect(() => { setTight(0); }, [bar.width]);
+  const up = Boolean(actions && bar.el && !own && tight < 2);
+  // What does not fit beside the search: first the buttons that are not the main one go into the dots, and only if that is not enough
+  // do the actions go back to the page, until the bar changes its width.
   useLayoutEffect(() => {
     const el = bar.el; if (!up || !el) return undefined;
-    const see = () => { if (el.scrollWidth > el.clientWidth + 1) setTight(true); }; see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect();
-  }, [up, bar.el]);
+    const see = () => { if (el.scrollWidth > el.clientWidth + 1) setTight(tight + 1); }; see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect();
+  }, [up, bar.el, tight]);
   const { pathname } = useLocation(); useEffect(() => { if (typeof title === 'string' && title) named(pathname, title); }, [pathname, title]);
   return (
     <header ref={self} className="ss-page-head pg-head">
@@ -55,9 +56,21 @@ export function Head({ title: given, status, about, actions, back, photo, tab }:
           {about && <div className="pg-about">{about}</div>}
         </div>
       </div>
-      {actions && (up ? createPortal(<div className="pg-actions is-bar">{actions}</div>, bar.el!) : <div className="pg-actions">{actions}</div>)}
+      {actions && (up ? createPortal(<div className="pg-actions is-bar">{tight ? fold(actions) : actions}</div>, bar.el!) : <div className="pg-actions">{actions}</div>)}
     </header>
   );
+}
+
+const flat = (node: ReactNode): ReactNode[] => Children.toArray(node).flatMap((c) => (isValidElement(c) && c.type === Fragment ? flat((c.props as { children?: ReactNode }).children) : [c]));
+/** A button that is not the main one, or a part that says it may be folded away (`folds`). */
+const lesser = (c: ReactNode) => isValidElement(c) && ((c.type === Button && (c.props as { type?: string }).type !== 'primary') || (c.type as { folds?: boolean }).folds === true);
+/** The actions with the lesser ones in the dots. */
+function fold(actions: ReactNode): ReactNode {
+  const all = flat(actions); const away = all.filter(lesser); if (!away.length) return actions;
+  const rest = all.filter((c) => !lesser(c)); const at = rest.findIndex((c) => isValidElement(c) && c.type === MoreActions);
+  if (at < 0) return [<MoreActions key="fold" items={[]} folded={away} />, ...rest];
+  const dots = rest[at] as ReactElement<{ folded?: ReactNode }>;
+  return rest.map((c, i) => (i === at ? cloneElement(dots, { folded: <>{dots.props.folded}{away}</> }) : c));
 }
 
 /** What a page can do besides its main button. The menu holds `items`; `children` are buttons that stand beside it, except on a phone,

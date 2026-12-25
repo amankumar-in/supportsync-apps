@@ -33,3 +33,5 @@ export function TaskSummaryButton({ purpose, userId, name, size, asked }: { purp
     </>
   );
 }
+/** Beside a page's main button it may move into the dots when the bar is full (ui/Page.tsx). */
+TaskSummaryButton.folds = true;
