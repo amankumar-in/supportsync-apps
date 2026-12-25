@@ -76,6 +76,8 @@ const work = async () => {
         // A menu of values that are set at once: three of them say enough.
         if (t.kind === 'menu item' && straight >= 3 && straight === list.indexOf(t)) break;
         if (rec.pressed >= LIMIT) { rec.more = true; return; } if (/^(cancel|close|done|sign out|take over|undo|redo|bold|italic)$/i.test(t.label) || (path.length && t.kind === 'tab')) continue;
+        // Set SKIP_LABELS to leave out what opens nothing: paging, column moves, number arrows, and tabs that are pictured as pages.
+        if (process.env.SKIP_LABELS && (t.kind === 'tab' || new RegExp(process.env.SKIP_LABELS, 'i').test(t.label))) continue;
         if (!(await back(path))) continue; const was = here(); const before = await p.evaluate(look, OVER); stopped = 0; rec.pressed++; if (!(await press(t.sig, t.kind))) continue; const now = await p.evaluate(look, OVER); const name = [...path, t].map((x) => x.label).join(' > ');
         if (here() !== was) { rec.goes.push(`${name} -> ${here()}`); clean = false; continue; } if (stopped) { rec.saves.push(name); if (t.kind === 'menu item') straight++; if (now.kind !== 'confirmation' && now.sum === before.sum) continue; }
         if (!now.n || now.sum === before.sum) { if (!stopped) rec.dead.push(name); continue; } if (seen.has(now.sum)) continue; seen.add(now.sum);

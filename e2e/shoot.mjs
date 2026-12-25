@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 const { chromium } = createRequire(import.meta.url)('playwright');
 const [screens, out] = process.argv.slice(2);
 const base = process.env.BASE ?? 'http://localhost:5183'; const password = process.env.PASSWORD ?? 'Harbor-demo-lamp-2026';
-const N = Number(process.env.N ?? 3); const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null;
+const N = Number(process.env.N ?? 3); const only = process.env.ONLY ? new RegExp(process.env.ONLY) : null; const skip = process.env.SKIP ? new RegExp(process.env.SKIP) : null;
 // The agency's own zone: a browser elsewhere gets a time zone bar that nobody working there would see.
 const ZONE = 'America/Los_Angeles';
 const SIZES = { desktop: [1440, 900], phone: [390, 844] };
@@ -19,7 +19,7 @@ const slug = (s) => s.replace(/[^a-z0-9]+/gi, '-').replace(/^-|-$/g, '').toLower
 const places = csv(fs.readFileSync(screens, 'utf8')).filter((r) => ['page', 'page of one record or step', 'tab', 'record type: list', 'record type: record'].includes(r.kind) && r.where_now.startsWith('/'));
 const ROLES = [[/^admin|^operator|^hr|^everybody|^staff/, 'admin'], [/^biller/, 'billing'], [/^care manager/, 'care_manager'], [/^nurse/, 'nurse'], [/^clinician/, 'clinician'], [/^prescriber/, 'prescriber'], [/^grants/, 'grants'], [/^supervisor/, 'supervisor'], [/^privacy|^compliance/, 'privacy'], [/^community/, 'outreach'], [/^intake|^front desk/, 'intake'], [/^director/, 'director']];
 const pages = new Map();
-for (const p of places) { const at = p.where_now.split(/[?\s]/)[0]; if (only && !only.test(at)) continue; const had = pages.get(at) ?? { ids: [], role: ROLES.find(([re]) => re.test(p.who.toLowerCase()))?.[1] ?? 'admin', name: p.name, outside: /^\/(my|shared|secure|sign|upload|book|appointment|visit|check-in|referral-status|rsvp|feedback|offer|class|referral|partner|pay|onboarding|questionnaire|f|form|web-form|invite|connect)(\/|$)/.test(at) }; had.ids.push(p.id); pages.set(at, had); }
+for (const p of places) { const at = p.where_now.split(/[?\s]/)[0]; if ((only && !only.test(at)) || skip?.test(at)) continue; const had = pages.get(at) ?? { ids: [], role: ROLES.find(([re]) => re.test(p.who.toLowerCase()))?.[1] ?? 'admin', name: p.name, outside: /^\/(my|shared|secure|sign|upload|book|appointment|visit|check-in|referral-status|rsvp|feedback|offer|class|referral|partner|pay|onboarding|questionnaire|f|form|web-form|invite|connect)(\/|$)/.test(at) }; had.ids.push(p.id); pages.set(at, had); }
 
 const browser = await chromium.launch(); const states = {};
 let signing = Promise.resolve();
@@ -34,7 +34,7 @@ async function signIn(role) {
 }
 const state = (role) => (states[role] ??= (signing = signing.catch(() => {}).then(() => signIn(role))));
 const rows = []; const faults = []; const links = new Set(); const skipped = [];
-const ready = async (p) => { await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await p.waitForFunction(() => !document.querySelector('.ant-spin-spinning,.ant-skeleton-active'), null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(350); };
+const ready = async (p) => { await p.waitForLoadState('networkidle', { timeout: 8000 }).catch(() => {}); await p.waitForFunction(() => !document.querySelector('.ant-spin-spinning,.ant-skeleton-active'), null, { timeout: 8000 }).catch(() => {}); await p.waitForFunction(() => document.querySelector('#ss-main, main')?.innerText.trim(), null, { timeout: 8000 }).catch(() => {}); await p.waitForTimeout(350); };
 const read = (p) => p.evaluate(() => {
   const main = document.querySelector('#ss-main, main') ?? document.body; const text = main.innerText.trim();
   const none = [...main.querySelectorAll('.ant-empty-description, .ant-table-placeholder, .ss-empty')].find((e) => e.offsetParent && /^No /.test(e.innerText.trim()));
@@ -93,7 +93,7 @@ const fixed = [...pages].filter(([at, x]) => !at.includes(':') && !(x.outside &&
 const own = ['care_manager', 'supervisor', 'intake', 'clinician', 'nurse', 'prescriber', 'billing', 'privacy', 'safety', 'director', 'grants', 'outreach', 'trainee', 'auditor'].flatMap((role) => ['/', '/tasks', '/calendar'].map((at) => ({ ...pages.get(at), ids: pages.get(at)?.ids ?? [''], role, template: at, path: at })));
 // Money and time first: they are looked at before the rest.
 const early = (job) => (/^\/(billing|calendar)(\/|$)/.test(job.template) ? 0 : 1);
-await run([...fixed.map(([at, x]) => ({ ...x, template: at, path: at })), ...(only ? [] : own)].sort((a, b) => early(a) - early(b)));
+await run([...fixed.map(([at, x]) => ({ ...x, template: at, path: at })), ...own.filter((j) => !only || only.test(j.template))].sort((a, b) => early(a) - early(b)));
 const opened = {};
 /** A tab signed in as the role, to ask which record it can open. */
 const tabOf = (role) => (opened[role] ??= (async () => { const c = await browser.newContext({ storageState: await state(role), timezoneId: ZONE }); const t = await c.newPage(); await t.goto(`${base}/`); await ready(t); return t; })());
