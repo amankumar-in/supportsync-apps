@@ -25,6 +25,7 @@
   /* Spaces */
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
   /* A dialog stands this far under the top of the window and never reaches further down than the same distance from its foot. */
+  --ss-record-side: 368px; --ss-fact-label: 96px; --ss-read: 720px; --ss-record-wide: 1180px;
   --ss-dialog-top: min(100px, 8dvh);
   /* The page frame, the same on every screen: the title never moves */
   --ss-menu: 244px; --ss-bar: 60px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 32px; --ss-pad-top: 24px; --ss-side: 336px; --ss-col: 24px; --ss-page: 1520px; --ss-page-read: 1200px; --ss-sheet: 28px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;

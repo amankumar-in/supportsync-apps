@@ -449,3 +449,38 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 
 /* A next step that is late says so in the late color, like the rows under it. */
 .pg-lead-words .is-late { color: var(--ss-bad); font-weight: 600; }
+
+/* A general record (Folk, Attio): the facts in a narrow column that stays, with the label beside the value; the work around the record in the wide part. */
+.ss-record.pg-open.rc-whole > .pg-columns { grid-template-columns: var(--ss-record-side) minmax(0, 1fr); }
+.rd-beside .ant-descriptions-item-container { display: flex; align-items: baseline; gap: var(--ss-12); }
+.rd-beside .ant-descriptions-item-label { flex: none; width: var(--ss-fact-label); color: var(--ant-color-text-secondary); }
+.rd-beside .ant-descriptions-item-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rd-beside .ant-descriptions-item { padding-bottom: var(--ss-8); }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-inline: 0; }
+.rc-around { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 0 var(--ss-32); }
+.rc-short { display: grid; margin: 0; padding: 0; list-style: none; }
+.rc-short li { padding-block: var(--ss-4); }
+.rc-short li > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-12); min-height: var(--ss-24); }
+.rc-short li > div:first-child > a { min-width: 0; font-weight: 500; color: var(--ss-ink); overflow-wrap: anywhere; }
+.rc-short li a { overflow-wrap: anywhere; }
+.rc-short li span { min-width: 0; color: var(--ant-color-text-secondary); }
+.ss-record.pg-open.rc-whole.is-bare > .pg-columns { grid-template-columns: minmax(0, var(--ss-read)); }
+.rc-whole.is-bare > .pg-columns > .pg-side { border-inline-end: 0; }
+@media (min-width: 1001px) { .rc-whole:not(.is-bare) > .pg-columns > .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-16)); min-height: 0; overflow-y: auto; } }
+@media (max-width: 1000px) { .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { order: -1; border-top: 0; } }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { min-height: var(--ss-32); padding-block: var(--ss-4); color: var(--ant-color-text-secondary); }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-typography { font-size: var(--ss-text-small); font-weight: 600; color: inherit; }
+.rd-beside.ant-collapse > .ant-collapse-item:first-child > .ant-collapse-header { display: none; }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-block: var(--ss-4) var(--ss-8); }
+.rd-beside .ant-descriptions-item { padding-bottom: var(--ss-4); }
+.ss-record.pg-open.rc-whole.is-bare > .pg-columns > .pg-side { position: static; }
+.ss-record.pg-open.rc-whole > .pg-columns { max-width: var(--ss-record-wide); }
+.rd-beside.ant-collapse > .ant-collapse-item.rd-untitled > .ant-collapse-header { display: none; }
+.rc-whole .pg-side > .rd-empty { padding-inline: 0; }
+.rc-whole .pg-panel > header:has(> .at-start) h2 { margin-inline-end: var(--ss-12); }
+.rc-whole .pg-panel > header > .at-start { margin-inline-end: auto; }
+.rd-beside .ant-descriptions-row > * { padding-bottom: var(--ss-4); }
+.rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
+.rc-whole .pg-side > .rd-empty { width: auto; justify-content: flex-start; }
+.at-by > .ss-icon { margin-inline-end: var(--ss-4); }
