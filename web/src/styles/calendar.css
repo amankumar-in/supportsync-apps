@@ -692,12 +692,15 @@
 .ds-rows { margin: 0; padding: 0; list-style: none; }
 .ds-rows > li { border-bottom: 1px solid var(--ss-line); }
 .ds-rows > li.is-quiet { opacity: 0.6; }
-.ds-row { display: grid; grid-template-columns: 5.25rem auto minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); width: 100%; min-height: 56px; padding: var(--ss-8) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.ds-row { display: grid; grid-template-columns: 4.25rem var(--ss-32) minmax(0, 1fr); align-items: center; gap: var(--ss-12); width: 100%; min-height: 56px; padding: var(--ss-8) 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .ds-time { white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
-.ds-who { display: grid; min-width: 0; }
+.ds-time .calf-time { display: grid; }
+.ds-time strong { color: var(--ss-ink); font-size: var(--ss-text-body); font-weight: 600; }
+.ds-kind { display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); border-radius: 50%; background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
+.ds-who { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; column-gap: var(--ss-8); min-width: 0; }
 .ds-who > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; color: var(--ss-ink); }
-.ds-who > small, .ds-state > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.ds-state { display: grid; justify-items: end; gap: 2px; }
-.ds-next.ant-btn { margin: 0 0 var(--ss-12) calc(5.25rem + var(--ss-12)); }
+.ds-who > small { grid-column: 1 / -1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.ds-state .ant-tag { margin: 0; }
+.ds-next.ant-btn { margin: 0 0 var(--ss-12) calc(4.25rem + var(--ss-32) + var(--ss-24)); }
+.ds-said { margin: var(--ss-12) 0 var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ds-none { margin: var(--ss-24) 0; color: var(--ant-color-text-secondary); }
-.ds-phone .cl-statline { margin: 0 0 var(--ss-8); }

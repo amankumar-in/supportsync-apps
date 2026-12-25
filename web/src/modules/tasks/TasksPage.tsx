@@ -68,6 +68,8 @@ export function TasksPage() {
   const go = (patch: Record<string, string | null>) => set({ view: null, queue: null, person: null, member: null, task: null, ...patch });
   // A phone keeps the search box and one Filter button; a wider screen keeps status and sort in the row too.
   const phone = useSize() === 'phone';
+  // On a phone the signs that move a task or a section stand on the rows only while the person arranges.
+  const [arranging, setArranging] = useState(false);
   const filtered = ['type', 'priority', 'due', ...(phone ? ['show', 'sort', 'group'] : [])].filter((k) => params.get(k)).length;
 
   const showSelect = (
@@ -107,6 +109,7 @@ export function TasksPage() {
             { key: 'layout', label: layout === 'board' ? 'Show as a list' : 'Show as a board', onClick: () => set({ layout: layout === 'board' ? null : 'board' }) },
             dueNow.length > 0 && !run ? { key: 'run', label: `Start queue (${formatNumber(dueNow.length)})`, onClick: () => start(dueNow) } : null,
             dueNow.length > 0 ? { key: 'first', label: 'What needs me first', onClick: () => setFirst(first + 1) } : null,
+            layout === 'list' && view === 'my' ? { key: 'arrange', label: arranging ? 'Stop arranging' : 'Arrange sections and tasks', onClick: () => setArranging(!arranging) } : null,
             layout === 'list' ? { key: 'select', label: selecting ? 'Stop selecting' : 'Select tasks', onClick: () => setSelecting(!selecting) } : null,
             { key: 'all', label: 'Search all tasks', onClick: () => navigate('/o/task') },
           ]} />}
@@ -118,7 +121,7 @@ export function TasksPage() {
     </>
   );
   return (
-    <Page className={phone ? 'tk-page ss-list ls-led tk-phone' : 'tk-page'}>
+    <Page className={phone ? `tk-page ss-list ls-led tk-phone${arranging ? ' is-arranging' : ''}` : 'tk-page'}>
       {phone ? phoneHead : <>
       <Head
         title={title}

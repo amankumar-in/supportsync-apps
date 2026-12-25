@@ -49,7 +49,9 @@ const VIEWS: Array<{ key: View; label: string; hint: string }> = [
 ];
 
 /** The second line of a row on a phone: what the referral lacks, from the checks on file; else where it came from. */
-const needs = (r: InboxRow) => { const lacks = [r.not_opened && 'Not opened', r.duplicates.length > 0 && 'Possible duplicate', r.missing > 0 && `${r.missing} missing`, !r.owner_id && 'No owner'].filter(Boolean) as string[]; return { words: lacks.join(' · ') || r.source_name || r.number, late: r.not_opened }; };
+const needs = (r: InboxRow) => { const lacks = [r.ack_late && 'Acknowledgment late', r.not_opened && r.status === 'new' && 'Not opened', r.duplicates.length > 0 && 'Possible duplicate', r.missing > 0 && `${r.missing} missing`, !r.owner_id && 'No owner'].filter(Boolean) as string[]; return { words: lacks.join(' · ') || r.source_name || r.number, late: r.ack_late || (r.not_opened && r.status === 'new') }; };
+/** In the bar a view says what it lists: "Open" alone could be anything. */
+const NAMED: Partial<Record<View, string>> = { open: 'Open referrals', new: 'Unassigned referrals', mine: 'My referrals', backup: 'My backup referrals', late: 'Late referrals', decided: 'Decided referrals', all: 'All referrals', restricted: 'Restricted referrals' };
 export const ageText = (hours: number) => (hours < 1 ? 'Just now' : hours < 48 ? `${hours} h` : `${Math.floor(hours / 24)} d`);
 
 export function InboxPage() {
@@ -108,7 +110,7 @@ export function InboxPage() {
   return (
     <div className="ss-page ss-list ls-led ri-page">
       <ListHead title="Referral inbox" actions={can('referral.create') && <NewButton words="New referral" onClick={() => setCreating(true)} />}
-        view={<ViewSwitch views={views.map((v) => ({ key: v.key, name: v.label, count: counts?.[v.key], late: v.key === 'late' }))} value={view} onChange={(key) => { setSelected([]); setParams(key === 'open' ? {} : { view: key }); }} />}>
+        view={<ViewSwitch views={views.map((v) => ({ key: v.key, name: NAMED[v.key] ?? v.label, count: counts?.[v.key], late: v.key === 'late' }))} value={view} onChange={(key) => { setSelected([]); setParams(key === 'open' ? {} : { view: key }); }} />}>
         {!['email', 'restricted', 'status'].includes(view) && <><ListSearch what="referrals" value={typed} onChange={setTyped} /><InboxFilters rows={inbox.data?.rows ?? []} programs={programs.data?.records ?? []} filters={filters} set={setFilters} end={timingButton} /></>}
       </ListHead>
       <div className="ri-layout">
