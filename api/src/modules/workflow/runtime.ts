@@ -4,6 +4,7 @@
 import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
+import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -480,14 +481,20 @@ export class Run {
     // The case's backup is the task's backup too (TASK-075).
     const [backup] = this.inst.subject_object === 'episode' ? await query<{ id: string | null }>(`select backup_care_manager_id as id from o_episode where id = $1 and agency_id = $2`, [this.inst.subject_id, this.inst.agency_id]) : [];
     try {
-      const task = await createRecord(this.ctx, 'task', {
+      const values: Record<string, unknown> = {
         subject: quiet ? `Complete a task on ${quiet}` : named, description: lines.filter(Boolean).join('\n\n'), type, priority: def.task?.priority ?? 'normal',
         status: 'open', assignee_id: row.owner_id, owner_id: row.owner_id, ...(backup?.id && backup.id !== row.owner_id ? { backup_assignee_id: backup.id } : {}),
         // Task views list, filter and group by what a deadline rests on (TASK-054).
         ...(deadline ? { deadline_label: clockLabelWords(deadline.label, deadline.confirmed), deadline_source: `${deadline.text ?? ''}${deadline.edition ? ` (${deadline.edition})` : ''}`.trim().slice(0, 500) || null } : {}), due_date: row.due_date, ...(deadline && !deadline.confirmed ? { due_date_basis: UNVERIFIED } : deadline?.weekendsOnly ? { due_date_basis: WEEKENDS_ONLY } : {}), remind_at: remindAt, source: 'workflow', source_key: `wf:${this.inst.id}:${def.key}`, rule_version: deadline?.version ?? this.versionName(), ...taskLinks(this.inst.subject_object, subject),
-      }, { system: true });
+      };
+      // A rule may have asked for the same work already. Its task becomes the step's own, with its person and the earlier date.
+      const work = workOfStep(def); if (work) await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const there = this.inst.subject_object === 'episode' ? await taskToAdopt(this.inst.agency_id, work, this.inst.subject_id) : null;
+      if (there) { const waits = /: \d[\d,]* charges? on hold$/.exec(there.subject)?.[0] ?? ''; const due = earlier(row.due_date, there.due); delete values.status; Object.assign(values, { due_date: due, subject: `${String(values.subject)}${waits}`.slice(0, 255), assignee_id: there.assignee_id ?? values.assignee_id, description: [values.description, there.about].filter(Boolean).join('\n\n') }); row.due_date = due; }
+      const task = there ? await updateRecord(this.ctx, 'task', there.id, values, { system: true, reason: 'The workflow asks for the same work' }) : await createRecord(this.ctx, 'task', values, { system: true });
       row.task_id = task.id;
       await this.save(row);
+      // Charges that wait for an authorization are told on this task from now on, not on one of their own.
+      if (work?.startsWith('authorization') && subject.payer_id) await (await import('../billing/blockers.js')).syncBlockers(this.ctx, [`authorization:${this.inst.subject_id}:${String(subject.payer_id)}`]);
     } catch (error) {
       await this.log('task_failed', def.key, { message: error instanceof Error ? error.message : String(error) });
     }

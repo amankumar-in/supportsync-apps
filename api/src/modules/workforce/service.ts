@@ -233,6 +233,13 @@ export async function enrollmentDashboard(ctx: Ctx) {
   const today = todayIn(settings.timezone);
   const rows = await query<Record<string, unknown>>(
     `select e.*, u.name as person, p.name as payer from o_payer_enrollment e left join "user" u on u.id = e.user_id left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null order by e.follow_up_date asc nulls last`, [ctx.agency.id]);
+  // What waits for an enrollment: the charges and, for who may see rates, the money.
+  const { blockers } = await import('../billing/blockers.js'); const { openTags } = await import('../../db/scope.js');
+  const waits = (await openTags('billing', () => blockers(ctx, { kind: 'enrollment' }))).map((b) => {
+    // Several enrollments of one person with one payer: the charges wait for the one that is open.
+    const mine = rows.filter((r) => r.kind === 'individual' && r.user_id === b.user_id && r.payer_id === b.payer_id); const at = mine.find((r) => !['approved', 'denied', 'ended'].includes(String(r.status))) ?? mine.find((r) => !['denied', 'ended'].includes(String(r.status))) ?? mine[0];
+    return { enrollment_id: at ? String(at.id) : null, user_id: b.user_id, person: b.person, payer_id: b.payer_id, payer: b.payer, owner: b.owner, charges: b.charges, amount: ctx.can('rate.view') ? b.amount : null, oldest: b.oldest };
+  });
   const list = rows.map((r) => {
     const submitted = dayOf(r.submitted_date); const decided = dayOf(r.decision_date); const effective = dayOf(r.effective_date); const end = dayOf(r.end_date);
     const recred = dayOf(r.recredentialing_due) ?? dayOf(r.revalidation_due);
@@ -242,7 +249,7 @@ export async function enrollmentDashboard(ctx: Ctx) {
       active_today: r.status === 'approved' && Boolean(effective) && effective! <= today && (!end || end >= today),
       days_pending: submitted && !decided && ['submitted', 'in_process', 'waitlisted'].includes(String(r.status)) ? daysBetween(submitted, today) : null,
       turnaround: submitted && decided ? daysBetween(submitted, decided) : null, follow_up_overdue: Boolean(r.follow_up_date) && dayOf(r.follow_up_date)! < today && !['approved', 'denied', 'ended'].includes(String(r.status)),
-      renewal: expiryStatus(recred, today, settings.reminderDays),
+      renewal: expiryStatus(recred, today, settings.reminderDays), waiting: waits.find((w) => w.enrollment_id === String(r.id)) ?? null,
     };
   });
   const turnarounds = list.map((l) => l.turnaround).filter((n): n is number => n !== null).sort((a, b) => a - b);
@@ -255,7 +262,7 @@ export async function enrollmentDashboard(ctx: Ctx) {
     byPayer.set(key, entry);
   }
   return {
-    today, list, byPayer: [...byPayer.values()],
+    today, list, byPayer: [...byPayer.values()], /** Charges that wait for an enrollment nobody has entered yet. */ missing: waits.filter((w) => !w.enrollment_id),
     counts: { pending: list.filter((l) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(String(l.status))).length, active: list.filter((l) => l.active_today).length, follow_up_overdue: list.filter((l) => l.follow_up_overdue).length, renewals_due: list.filter((l) => l.renewal.status !== 'current' && l.renewal.status !== 'no_expiry').length },
     medianTurnaroundDays: turnarounds.length ? turnarounds[Math.floor((turnarounds.length - 1) / 2)]! : null,
   };

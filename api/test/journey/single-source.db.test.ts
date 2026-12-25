@@ -26,6 +26,16 @@ describe.skipIf(!url)('one source', () => {
     expect(OWNED.flatMap((o) => o.columns).filter((c) => c.startsWith('o_') && !columns.has(c))).toEqual([]);
   });
 
+  it('says in one place when a task is late and what holds a charge (tasks/standing.ts, billing/blockers.ts)', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs'); const files = (readdirSync(new URL('../../src', import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')); const wrong: string[] = [];
+    for (const f of files) for (const [sql] of readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8').matchAll(/`[^`]*`/g)) {
+      // A period (from, to) is no question about late tasks, and a step of a workflow is no task.
+      if (f !== 'modules/tasks/standing.ts' && /\bo_task\b/.test(sql) && /(^|[^\w.])due_date <=? |\bt\.due_date <=? /.test(sql) && !/due_date (>=|between) /.test(sql)) wrong.push(`${f}: late tasks`);
+      if (/insert into billing_fix/.test(sql) && f !== 'modules/billing/lines.ts') wrong.push(`${f}: fixes`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('lets one area write each owned fact', () => {
     const others = new Set<string>();
     for (const o of OWNED) for (const column of o.columns) {

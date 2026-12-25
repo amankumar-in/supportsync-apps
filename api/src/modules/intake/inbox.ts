@@ -28,7 +28,7 @@ import { openCoverage, resolveCoverage } from '../billing/lines.js';
 import { notify } from '../messaging/notify.js';
 import { supervisorsOn } from '../workforce/supervision.js';
 import { memberCandidates } from '../../routes/crm.js';
-import { finishedSql, newestSql } from '../eligibility/latest.js';
+import { answersForSql, mainPayerSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { assertAssignable } from '../workforce/checks.js';
 import { isMinor, missingElements } from './elements.js';
 import { approvedStaff } from '../../platform/sensitive.js';
@@ -240,11 +240,11 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   });
 });
 
-/** The member's most recent eligibility answer. */
-async function latestCheck(ctx: Ctx, memberId: string) {
+/** The member's most recent eligibility answer, of the referral's plan where there is one. */
+async function latestCheck(ctx: Ctx, memberId: string, payerId: unknown) {
   const [c] = await query<{ id: string; active: boolean | null; checked_on: string; payer: string | null }>(
     `select c.id, c.active, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as checked_on, p.name as payer from o_eligibility_check c left join o_payer p on p.id = c.payer_id
-      where c.agency_id = $1 and c.member_id = $2 and c.active is not null and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [ctx.agency.id, memberId]);
+      where c.agency_id = $1 and c.member_id = $2 and c.active is not null and ${finishedSql('c')} order by ${answersForSql('c', `coalesce($3::uuid, ${mainPayerSql('$1', '$2::uuid')})`)} desc, ${newestSql('c')} limit 1`, [ctx.agency.id, memberId, payerId ?? null]);
   return c ?? null;
 }
 
@@ -263,7 +263,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   if (!r.service_key && r.program_id && (await query(`select 1 from o_program where id = $1 and agency_id = $2 and type = 'cs'`, [r.program_id, ctx.agency.id])).length) throw badRequest('Service is required. Choose the Community Supports service on the referral first.');
   if (input.otherProgram === 'yes' && !input.otherProgramName?.trim()) throw badRequest('Name the other program.');
   if (input.careManagerId && input.careManagerId === input.backupCareManagerId) throw badRequest('The backup care manager must be a different person from the lead.');
-  const eligibility = r.member_id ? await latestCheck(ctx, String(r.member_id)) : null;
+  const eligibility = r.member_id ? await latestCheck(ctx, String(r.member_id), r.payer_id) : null;
   if (eligibility && eligibility.active === false && !input.eligibilityReason?.trim()) throw badRequest('The last eligibility check found no active coverage. Check again, or enter a reason for accepting.');
   if (input.careManagerId) await assertAssignable(ctx.agency.id, input.careManagerId);
   if (r.program_id && r.member_id) { const [p] = await query<{ type: string }>(`select type from o_program where id = $1 and agency_id = $2`, [r.program_id, ctx.agency.id]); if (p?.type === 'chw') { const a = await serviceOfCase(query, ctx.agency.id, { program_id: r.program_id, payer_id: r.payer_id, member_id: r.member_id, site_id: r.site_id ?? null }, agencyToday(ctx)); if (!a.ok) throw conflict(`This case can’t start: ${a.why}. Refer the member out instead.`); } }
@@ -421,7 +421,7 @@ export async function detail(ctx: Ctx, id: string) {
     referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
     planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: { ...intakeSettings(ctx), notEligibleReport: ((ctx.agency.settings as { eligibility?: { notEligibleReport?: string } } | null)?.eligibility?.notEligibleReport || null) },
-    eligibility: member && ctx.can('eligibility_check.view') ? await latestCheck(ctx, String(member.id)) : null, minor: isMinor(r.person_dob), dual: member && isOpen(r.status) ? await dualPlan(query, ctx.agency.id, String(member.id), r.program_id) : null,
+    eligibility: member && ctx.can('eligibility_check.view') ? await latestCheck(ctx, String(member.id), r.payer_id) : null, minor: isMinor(r.person_dob), dual: member && isOpen(r.status) ? await dualPlan(query, ctx.agency.id, String(member.id), r.program_id) : null,
     careTeam: member ? { care_manager_id: member.care_manager_id ?? null, backup_care_manager_id: member.backup_care_manager_id ?? null } : null,
   };
 }

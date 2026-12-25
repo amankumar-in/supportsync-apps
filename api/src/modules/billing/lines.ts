@@ -7,6 +7,8 @@ import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { taskLines } from '../../platform/task-lines.js';
 import { hasAgreed, notTakingPart } from '../casework/engagement.js';
+import { problemOf, syncBlockers } from './blockers.js';
+import { closeTask } from '../clinical/common.js';
 import { syncUnitEntries } from '../casework/auth-history.js';
 import { priorClaims } from '../migration/project.js';
 import { openFor } from '../platform-console/holdings.js';
@@ -436,8 +438,8 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
     if (check) {
       verified = true; verifiedActive = Boolean(check.active) && (!check.coverage_end || check.coverage_end >= date) && (!check.coverage_start || check.coverage_start <= date);
       if (!verifiedActive) coverageDetail = `Eligibility check ${check.number ?? ''} says coverage was not active on ${date}.`.replace('  ', ' ');
-    } else if (coverage && inWindow(isoDate(coverage.last_verified_on))) {
-      verified = true; verifiedActive = !/inactive|not active|not eligible|terminated|no coverage/i.test(String(coverage.last_verified_result ?? ''));
+    } else if (coverage && [coverage.last_verified_on, coverage.verified_before_on].some((d) => inWindow(isoDate(d)))) {
+      const result = inWindow(isoDate(coverage.last_verified_on)) ? coverage.last_verified_result : coverage.verified_before_result; verified = true; verifiedActive = !/inactive|not active|not eligible|terminated|no coverage/i.test(String(result ?? ''));
     } else coverageDetail = `Coverage has not been verified for ${window === 'same_month' ? `the month of ${usMonth(date)}` : date}. Run an eligibility check.`;
   }
 
@@ -617,7 +619,9 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 }
 
 /** The person who owns a hold's fix, from the owner named on the finding (BILL-089). */
-async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined): Promise<string | null> {
+async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined, problem = ''): Promise<string | null> {
+  // Whoever keeps the enrollment with this payer has the problem that it is not active.
+  if (problem.startsWith('enrollment:')) { const [e] = await query<{ owner_id: string | null }>(`select owner_id from o_payer_enrollment where agency_id = $1 and user_id = $2 and payer_id = $3 and deleted_at is null and owner_id is not null and status not in ('ended', 'denied') order by created_at desc limit 1`, [ctx.agency.id, line.rendering_user_id, line.payer_id]); if (e) return e.owner_id; }
   const episode = line.episode_id ? await find(ctx, 'episode', line.episode_id) : null;
   const byRole = async (role: string) => (await holdersOf(ctx.agency.id, role))[0]?.user_id ?? null;
   const o = String(owner ?? '').toLowerCase();
@@ -632,44 +636,33 @@ async function holdOwner(ctx: Ctx, line: Row, owner: string | null | undefined):
   return (contract?.billing_owner_id as string | null) ?? (billingSettings(ctx).followUpOwnerId as string | null) ?? await byRole('billing_specialist');
 }
 
-registerDdl(
-  `create table if not exists billing_fix (
-     agency_id uuid not null, line_id uuid not null, code text not null, owner_id text, message text not null, line_number text, member_id uuid,
-     created_at timestamptz not null default now(), primary key (line_id, code))`,
-  `create index if not exists billing_fix_owner on billing_fix (agency_id, owner_id)`,
-);
-
 /**
- * The hold owner's billing fixes (research BL-S03, flow steps j_hold and j_fix): every open hold is a row in that
- * person's list, and each person has one to-do that counts them and links to the list, not one to-do per hold. Holds
- * that come from setup (contract terms, rates) get one to-do per contract. Rates and amounts never appear (BILL-089).
+ * The fixes a charge waits for (research BL-S03, flow steps j_hold and j_fix). Each is a line that says which problem it belongs to (blockers.ts): a problem that several charges share has one owner and one task, and
+ * what belongs to one charge stands in its owner's list, with one to-do that counts them, not one per hold. Rates and amounts never appear (BILL-089).
  */
-async function syncHoldTasks(ctx: Ctx, line: RecordRow, holds: Array<{ code: string; message: string; owner?: string | null }>): Promise<void> {
-  const SETUP = ['terms_not_confirmed', 'rate_not_set', 'no_contract', 'unit_rule_missing', 'no_filing_rule', 'no_npi_rule', 'billing_provider_not_in_effect'];
-  for (const h of holds.filter((x) => SETUP.includes(x.code))) {
-    const key = `payer_contract:${String(line.contract_id ?? 'none')}:setup`;
-    if ((await rows(ctx, 'task', `t.source_key = $2 and t.status not in ('done', 'cancelled')`, [key], 'limit 1')).length) continue;
-    const [c] = line.contract_id ? await rows(ctx, 'payer_contract', 't.id = $2', [line.contract_id], 'limit 1') : [];
-    await create(ctx, 'task', { subject: `Finish the payer contract setup${c ? ` for ${String(c.name)}` : ''}: ${h.message}`.slice(0, 250), source_key: key, type: 'to_do', status: 'open', priority: 'high', due_date: today(ctx), assignee_id: await holdOwner(ctx, line, h.owner), description: `${h.message} Charges under this contract are on hold until it’s fixed in Billing setup > Payer contracts.`, source: 'Billing' });
-  }
-  const mine = holds.filter((x) => !SETUP.includes(x.code));
+async function keepFixes(ctx: Ctx, line: RecordRow, holds: Array<{ code: string; message: string; owner?: string | null }>): Promise<{ problems: string[]; owners: Array<string | null> }> {
   // A fix that is still open keeps the day it was first found.
-  const before = await query<{ owner_id: string | null }>(`select owner_id from billing_fix where line_id = $1`, [line.id]);
-  await query(`delete from billing_fix where line_id = $1 and code <> all($2::text[])`, [line.id, mine.map((h) => h.code)]);
-  const owners = new Set(before.map((r) => r.owner_id));
-  for (const h of mine) {
-    const owner = await holdOwner(ctx, line, h.owner);
-    owners.add(owner);
-    await query(`insert into billing_fix (agency_id, line_id, code, owner_id, message, line_number, member_id) values ($1,$2,$3,$4,$5,$6,$7) on conflict (line_id, code) do update set owner_id = excluded.owner_id, message = excluded.message`,
-      [ctx.agency.id, line.id, h.code, owner, withoutAmounts(h.message), String(line.number ?? ''), line.member_id ?? null]);
+  const before = await query<{ owner_id: string | null; problem: string | null }>(`select owner_id, problem from billing_fix where line_id = $1`, [line.id]);
+  await query(`delete from billing_fix where line_id = $1 and code <> all($2::text[])`, [line.id, holds.map((h) => h.code)]);
+  const owners = new Set(before.map((r) => r.owner_id)); const problems = new Set(before.flatMap((r) => (r.problem ? [r.problem] : [])));
+  for (const h of holds) {
+    const problem = problemOf(line, h.code); const owner = await holdOwner(ctx, line, h.owner, problem);
+    owners.add(owner); problems.add(problem);
+    await query(`insert into billing_fix (agency_id, line_id, code, owner_id, message, line_number, member_id, problem) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (line_id, code) do update set owner_id = excluded.owner_id, message = excluded.message, problem = excluded.problem`,
+      [ctx.agency.id, line.id, h.code, owner, withoutAmounts(h.message), String(line.number ?? ''), line.member_id ?? null, problem]);
+    // One problem has one owner, also for the charges that were found before.
+    if (!problem.startsWith('charge:')) await query(`update billing_fix set owner_id = $3 where agency_id = $1 and problem = $2 and owner_id is distinct from $3`, [ctx.agency.id, problem, owner]);
   }
-  for (const owner of owners) await syncFixList(ctx, owner);
+  return { problems: [...problems], owners: [...owners] };
+}
+async function syncHoldTasks(ctx: Ctx, line: RecordRow, holds: Array<{ code: string; message: string; owner?: string | null }>): Promise<void> {
+  const { problems, owners } = await keepFixes(ctx, line, holds); await syncBlockers(ctx, problems); for (const owner of owners) await syncFixList(ctx, owner);
 }
 
-/** One open to-do per person while they have billing fixes; it closes when the list is empty. */
+/** One open to-do per person while they have fixes on single charges; it closes when the list is empty. */
 async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const fixes = await query<{ line_number: string; message: string }>(
-    `select line_number, message from billing_fix where agency_id = $1 and owner_id is not distinct from $2 order by created_at`, [ctx.agency.id, owner]);
+    `select f.line_number, f.message from billing_fix f join o_service_line l on l.id = f.line_id and l.deleted_at is null and l.status = 'held' where f.agency_id = $1 and f.owner_id is not distinct from $2 and f.problem like 'charge:%' order by f.created_at`, [ctx.agency.id, owner]);
   const charges = new Set(fixes.map((f) => f.line_number)).size;
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
   if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
@@ -677,6 +670,25 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const details = taskLines([...fixes.slice(0, 25).map((f): [string, string] => [String(f.line_number), f.message]), fixes.length > 25 ? `…and ${fixes.length - 25} more.` : null, 'Each charge is checked again when you save the fix.', { open: 'Open billing fixes', to: '/billing/fixes' }]);
   if (open[0]) await update(ctx, 'task', open[0].id, { subject, description_rich: details }, 'Billing fixes changed');
   else await create(ctx, 'task', { subject, description_rich: details, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
+}
+
+/** At the start: every held charge says which problem holds it, lines of charges that are no longer held go, and a problem that had several tasks keeps one. Finds nothing afterwards. */
+export async function sortBlockers(): Promise<void> {
+  const { systemCtx } = await import('../workflow/store.js'); const failed: unknown[] = [];
+  for (const a of await query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`)) await inAgency(a.id, () => openTags('billing', async () => {
+    const gone = await query<{ owner_id: string | null; problem: string | null }>(`delete from billing_fix f where f.agency_id = $1 and not exists (select 1 from o_service_line l where l.id = f.line_id and l.deleted_at is null and l.status = 'held') returning owner_id, problem`, [a.id]);
+    const old = await query<RecordRow>(`select l.* from o_service_line l where l.agency_id = $1 and l.deleted_at is null and l.status = 'held' and (exists (select 1 from billing_fix f where f.line_id = l.id and f.problem is null) or not exists (select 1 from billing_fix f where f.line_id = l.id))`, [a.id]);
+    const flags = await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and deleted_at is null and status not in ('done', 'cancelled') and (source_key like 'authflag:%:open' or source_key = 'payer_contract:none:setup')`, [a.id]);
+    if (!gone.length && !old.length && !flags.length) return;
+    const ctx = await systemCtx(a.id); const problems = new Set(gone.flatMap((g) => (g.problem ? [g.problem] : []))); const owners = new Set(gone.map((g) => g.owner_id));
+    for (const line of old) {
+      const found = (line.check_results as { findings?: Array<{ code: string; message: string; level: string; owner?: string | null }> } | null)?.findings ?? [];
+      const kept = await keepFixes(ctx, line, found.filter((f) => f.level === 'hold' || f.level === 'refuse')); kept.problems.forEach((p) => problems.add(p)); kept.owners.forEach((o) => owners.add(o));
+    }
+    for (const f of flags) await closeTask(ctx, f.source_key);
+    await syncBlockers(ctx, problems); for (const owner of owners) await syncFixList(ctx, owner);
+  })).catch((error: unknown) => { failed.push(error); });
+  if (failed.length) throw failed[0];
 }
 
 /** Once: per-hold to-dos from before the fixes list are closed (the list replaces them). */
@@ -1131,6 +1143,8 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
         }
         if (changes.stage) await recheckWhere(ctx, `t.episode_id = $2 and not coalesce(t.is_outreach, false)`, [record.id]);
       }
+      // The fixes go with the case to whoever leads it now.
+      if (type !== 'created' && (changes.care_manager_id || changes.supervisor_id)) await recheckWhere(ctx, `t.episode_id = $2 and t.status = 'held'`, [record.id]);
       break;
     case 'consent': case 'diagnosis':
       if (record.member_id) await recheckWhere(ctx, object === 'consent' ? "t.member_id = $2 and t.hold_reasons @> array['sensitive_disclosure']" : 't.member_id = $2', [record.member_id]);
@@ -1160,7 +1174,7 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
       break;
     case 'payer_enrollment':
       // A provider's enrollment with a payer holds or frees that provider's charges to it (WORK-056). A group enrollment covers everybody.
-      if (record.payer_id && (type === 'created' || ['status', 'effective_date', 'end_date', 'payer_id', 'user_id', 'kind', 'counties'].some((k) => changes[k]))) {
+      if (record.payer_id && (type === 'created' || ['status', 'effective_date', 'end_date', 'payer_id', 'user_id', 'kind', 'counties', 'owner_id'].some((k) => changes[k]))) {
         const payers = [...new Set([record.payer_id, changes.payer_id?.from].filter(Boolean))]; const everyone = record.kind !== 'individual' || changes.kind || changes.user_id;
         await recheckWhere(ctx, `t.payer_id = any($2::uuid[])${everyone ? '' : ' and t.rendering_user_id = $3'}`, everyone ? [payers] : [payers, record.user_id]);
       }

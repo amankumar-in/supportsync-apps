@@ -97,7 +97,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   // A fact stands once: the task that leads the page is not listed again.
   const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
   const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
-  const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject === s.title));
+  const steps = d.steps;
   const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
   const authTone = (status: string): Tone => (['approved', 'partial'].includes(status) ? 'good' : status === 'denied' ? 'bad' : 'warn');
   const team: Array<[ReactNode, string]> = [

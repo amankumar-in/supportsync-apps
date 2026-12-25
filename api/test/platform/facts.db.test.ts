@@ -6,8 +6,10 @@ const url = process.env.TEST_DATABASE_URL;
 /* eslint-disable @typescript-eslint/no-explicit-any */
 describe.skipIf(!url)('copies of facts', () => {
   let db: typeof import('../../src/db/client.js'); let engine: typeof import('../../src/platform/engine.js'); let facts: typeof import('../../src/platform/facts.js'); let ctx: Ctx; let ecm: any; let plan: any; let n = 0;
-  const make = async (object: string, data: Record<string, unknown>, more: Record<string, unknown> = {}): Promise<any> => engine.createRecord(ctx, object, data, { system: true, skipHooks: true, incomplete: true, ...more } as any);
-  const change = (object: string, id: string, data: Record<string, unknown>, more: Record<string, unknown> = {}) => engine.updateRecord(ctx, object, id, data, { system: true, skipHooks: true, ...more } as any);
+  const make = async (object: string, data: Record<string, unknown>, more: Record<string, unknown> = {}): Promise<any> => (tick(), engine.createRecord(ctx, object, data, { system: true, skipHooks: true, incomplete: true, ...more } as any));
+  // Each step takes a second, or what came first can't be told.
+  const tick = () => { if (vi.isFakeTimers()) vi.setSystemTime(Date.now() + 1000); };
+  const change = (object: string, id: string, data: Record<string, unknown>, more: Record<string, unknown> = {}) => (tick(), engine.updateRecord(ctx, object, id, data, { system: true, skipHooks: true, ...more } as any));
   const kase = async (e: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => { n += 1; const m = await make('member', { first_name: 'ZZTEST', last_name: `Fact${n}`, status: 'active' }); return make('episode', { member_id: m.id, program_id: ecm.id, payer_id: plan.id, stage: 'enrolled', care_manager_id: ctx.user.id, ...e }, { skipHooks: false, ...more }); };
   const note = (e: any, on: string, more: Record<string, unknown> = {}, how: Record<string, unknown> = {}) => make('note', { member_id: e.member_id, episode_id: e.id, program_id: e.program_id, type: 'care_coordination', service_date: on, status: 'signed', contact_method: 'phone', author_id: ctx.user.id, ...more }, how);
   const attempt = (e: any, on: string, more: Record<string, unknown> = {}) => make('outreach_attempt', { member_id: e.member_id, episode_id: e.id, attempted_at: `${on}T18:00:00Z`, method: 'phone', outcome: 'no_answer', ...more });
@@ -21,7 +23,7 @@ describe.skipIf(!url)('copies of facts', () => {
     const { createAgency, addUserToAgency } = await import('../../src/lib/agencies.js'); const store = await import('../../src/modules/reports/store.js'); const slug = `zztest-facts-${Date.now()}`; const agency = await createAgency({ name: 'ZZTEST Facts', slug, timezone: 'America/Los_Angeles' });
     ctx = (await store.ctxForUser(agency.id, await addUserToAgency({ agencyId: agency.id, roleId: agency.roles.agency_admin!, name: 'Fay Facts', email: `fay@${slug}.test`, password: 'violet-Harbor-lamp-1!' })))!;
     vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-06-20T19:00:00Z') });
-    ecm = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active', contact_days_high: 7 }); plan = await make('payer', { name: 'ZZTEST Plan' });
+    ecm = await make('program', { name: 'ZZTEST ECM', type: 'ecm', status: 'active', contact_days_high: 7 }); plan = await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' });
   }, 180_000);
   afterAll(async () => { vi.useRealTimers(); await db?.pool.end(); });
 
@@ -79,6 +81,19 @@ describe.skipIf(!url)('copies of facts', () => {
     expect(await kept(e.id, 'engagement_status', 'engagement_status_date')).toEqual(['accepted', '2026-06-10']); expect((await read(m.id, 'member')).status).toBe('active');
     await change('episode', e.id, { stage: 'closed', closed_on: '2026-06-18', closure_reason: 'moved' }); const gone = await read(m.id, 'member'); expect([gone.status, gone.inactive_on]).toEqual(['inactive', '2026-06-18']);
     await make('episode', { member_id: m.id, program_id: ecm.id, payer_id: plan.id, stage: 'referral' }); expect((await read(m.id, 'member')).status).toBe('prospect');
+  });
+  it('a status that a person set stands: inactive since a day before the case was entered, and active again after the last case closed', async () => {
+    const e = await kase(); await change('episode', e.id, { stage: 'enrolled', enrolled_on: '2026-06-01' }); await change('member', e.member_id, { status: 'inactive', inactive_on: '2020-01-15', inactive_reason: 'moved' });
+    await facts.settleAgency(ctx); const m = await read(e.member_id, 'member'); expect([m.status, m.inactive_on, m.inactive_reason]).toEqual(['inactive', '2020-01-15', 'moved']);
+    const b = await kase(); await change('episode', b.id, { stage: 'closed', closed_on: '2026-06-18', closure_reason: 'moved' }); expect((await read(b.member_id, 'member')).status).toBe('inactive');
+    await change('member', b.member_id, { status: 'active' }); await facts.settleAgency(ctx); expect((await read(b.member_id, 'member')).status).toBe('active');
+  });
+  it('a check of another payer does not touch the coverage of the case', async () => {
+    const e = await kase(); const partB = await make('payer', { name: 'ZZTEST Medicare Part B', type: 'medicare_b' }); const medical = await make('payer', { name: 'ZZTEST Medi-Cal', type: 'medi_cal_ffs' });
+    const check = (payer: string, active: boolean, at: string) => make('eligibility_check', { member_id: e.member_id, payer_id: payer, active, status: active ? 'active' : 'inactive', run_at: at });
+    await check(plan.id, true, '2026-06-04T18:00:00Z'); await check(partB.id, false, '2026-06-08T18:00:00Z'); expect(await kept(e.id, 'eligibility_verified_on')).toEqual(['2026-06-04']);
+    // Medi-Cal itself speaks about the same coverage as the Medi-Cal plan.
+    await check(medical.id, false, '2026-06-09T18:00:00Z'); expect(await kept(e.id, 'eligibility_verified_on')).toEqual([null]);
   });
   it('a member whom a person marked inactive stays so while no new case is opened, and a death stands', async () => {
     const e = await kase(); await change('member', e.member_id, { status: 'inactive', inactive_on: '2026-06-20', inactive_reason: 'moved' }); await facts.settleAgency(ctx); expect((await read(e.member_id, 'member')).status).toBe('inactive');

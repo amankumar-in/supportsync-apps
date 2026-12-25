@@ -1102,15 +1102,20 @@ async function nextOf(q: typeof query, agencyId: string, counter: string, prefix
   return `${prefix}${String(rows[0]!.value).padStart(digits, '0')}`;
 }
 
-type Listener = (event: { type: 'created' | 'updated' | 'deleted' | 'restored'; ctx: Ctx; object: string; record: RecordRow; previous: RecordRow | null; changes: Record<string, { from: unknown; to: unknown }> }) => Promise<void> | void;
+type Listener = (event: { type: 'created' | 'updated' | 'deleted' | 'restored'; ctx: Ctx; object: string; record: RecordRow; previous: RecordRow | null; changes: Record<string, { from: unknown; to: unknown }>; /** Values that followed by themselves, and what follows from them was worked out with them. */ settled?: boolean }) => Promise<unknown> | unknown;
+export type RecordEvent = Parameters<Listener>[0];
 const listeners: Listener[] = [];
-/** Automation, notifications and workflows subscribe here. Listeners run after the save is committed. */
+/** Told in this order: first what somebody did, then what followed from it by itself. */
+export const tellListeners = async (events: RecordEvent[]) => { for (const e of events) await emit(e); };
+/** Automation, notifications and workflows subscribe here. Listeners run after the save is committed. One that answers with a function has it called when all the others are done. */
 export const onRecordEvent = (listener: Listener) => { listeners.push(listener); };
-async function emit(event: Parameters<Listener>[0]) {
+async function emit(event: RecordEvent) {
+  const after: Array<() => unknown> = [];
   for (const listener of listeners) {
     // What follows by itself counts every record; what the person sees of it goes through the lists, which stay closed.
-    try { await openTags('follow-up', async () => listener(event)); } catch (error) { console.error('Record event listener failed', event.object, error); }
+    try { await openTags('follow-up', async () => { const then = await listener(event); if (typeof then === 'function') after.push(then as () => unknown); }); } catch (error) { console.error('Record event listener failed', event.object, error); }
   }
+  for (const then of after) try { await openTags('follow-up', async () => then()); } catch (error) { console.error('Record event listener failed', event.object, error); }
 }
 
 /** Fields that follow other records and that a person may still set: what somebody puts there is kept in the field named beside it, as one of the sources (platform/facts.ts). */
@@ -1126,6 +1131,8 @@ export interface WriteOptions {
   quiet?: boolean;
   /** Only platform/facts.ts: the values follow from other records, nobody put them there. */
   settled?: boolean;
+  /** With `settled`: the event of this save is put here, and whoever saves tells the listeners later. */
+  hold?: RecordEvent[];
   /** A record of an older system may lack something that is required today. It is kept as it was; the caller lists what is missing. */
   incomplete?: boolean;
 }
@@ -1432,7 +1439,10 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
   if (result.existing && result.changed && tags.length) await (await import('../modules/security/sensitive-records.js')).tagsFollow(ctx, key, result.saved, tags);
   const [record] = await present(ctx, object, [{ ...result.saved, _name: null }], options.system, true);
   const fresh = await getRecord(ctx, key, record!.id, { system: true });
-  if (result.changed && !options.quiet) await emit({ type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes });
+  if (result.changed && !options.quiet) {
+    const event: RecordEvent = { type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes };
+    if (options.hold) options.hold.push({ ...event, settled: true }); else await emit(event);
+  }
   if (!options.system) for (const k of hiddenFields(ctx, whole)) { if (whole.fieldMap.get(k)?.custom) delete fresh[k]; else conceal(fresh, [k]); delete (fresh._labels as Record<string, string>)[k]; }
   if ('newer' in result && result.newer) fresh._merged = true;
   return fresh;

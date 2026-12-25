@@ -298,7 +298,7 @@ async function askAboutSharing(ctx: Ctx, episode: RecordRow) {
   if (typeof episode.member_id !== 'string' || !(await rulesFor(query, ctx.agency.id, episode.program_id)).ascmi) return;
   const [on] = await openTags('consent check', () => query(`select 1 from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active', 'expiring', 'declined') limit 1`, [ctx.agency.id, episode.member_id]));
   if (on) return;
-  await createTask(ctx, { subject: 'Ask about the ASCMI sharing form and record yes or no', type: 'signature_needed', assignee_id: (episode.care_manager_id as string | null) ?? null, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case', source_key: `episode:${episode.id}:ascmi` });
+  await createTask(ctx, { subject: 'Ask about the ASCMI sharing form and record yes or no', type: 'signature_needed', assignee_id: (episode.care_manager_id as string | null) ?? null, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case', source_key: `consent_offer:${episode.member_id}` });
 }
 
 export async function onConsent(ctx: Ctx, consent: RecordRow) {

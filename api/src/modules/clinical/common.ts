@@ -57,7 +57,9 @@ export async function quietCase(agencyId: string, episodeId: string): Promise<st
 export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow> {
   if (input.source_key) {
     const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [ctx.agency.id, input.source_key]);
-    if (open[0]) return getRecord(ctx, 'task', open[0].id, { system: true });
+    // The same thing may already be asked for in other words, by the workflow of the case or another rule.
+    const id = open[0]?.id ?? await (await import('../tasks/same-work.js')).joinedTask(ctx, input);
+    if (id) return getRecord(ctx, 'task', id, { system: true });
   }
   // A plan form's title can tell what the case is about. The task of a restricted form names its number, and the words stand on the form.
   const form = input.source_key && /(?:plan_form|form_hold|form_hold_billing):([0-9a-f-]{36})/.exec(input.source_key)?.[1];

@@ -2,7 +2,7 @@
 // One place that says what the request needs before it is sent, records how and when it went, keeps the plan's
 // decision clock (5 business days, or 72 hours for an urgent request), records a request for more information and the
 // reply, and records the decision. The plan's published figures are the defaults; nothing here contacts the plan.
-import { finishedSql, newestSql } from '../eligibility/latest.js';
+import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { taskLines } from '../../platform/task-lines.js';
 import { publish } from '../developer/events.js';
@@ -50,7 +50,7 @@ async function checklist(ctx: Ctx, memberId: string, episode: RecordRow, kind: '
   const today = todayOf(ctx);
   const [referral] = episode.referral_id ? await query<{ origin: string | null }>(`select origin from o_referral where id = $1 and agency_id = $2`, [episode.referral_id, A]) : [];
   const forms = await query<{ form_kind: string; status: string; form_id: string }>(`select form_kind, status, form_id from o_plan_form where agency_id = $1 and deleted_at is null and (episode_id = $2 or member_id = $3) and status not in ('cancelled', 'superseded', 'rejected')`, [A, episode.id, memberId]);
-  const [check] = await query<{ active: boolean | null; run_at: Date }>(`select active, run_at from o_eligibility_check c where agency_id = $1 and member_id = $2 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [A, memberId]);
+  const [check] = await query<{ active: boolean | null; run_at: Date }>(`select active, run_at from o_eligibility_check c where agency_id = $1 and member_id = $2 and ${finishedSql('c')} and ${answersForSql('c', '$3::uuid')} order by ${newestSql('c')} limit 1`, [A, memberId, episode.payer_id ?? null]);
   const sentForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['sent', 'acknowledged'].includes(f.status));
   const finalForm = (kind: string) => forms.some((f) => f.form_kind === kind && ['finalized', 'sent', 'acknowledged'].includes(f.status));
   const formsPath = (kind: string) => `/plan-forms/for?episode=${String(episode.id)}&kind=${kind}`;
@@ -330,12 +330,27 @@ async function openRequest(ctx: Ctx, authorizationId: string, statuses: string[]
 
 /** The case behind an authorization, and who works on it. */
 async function ownerOf(ctx: Ctx, a: RecordRow): Promise<{ assignee_id: string; member_id: string; episode_id: string | null }> { const [e] = a.episode_id ? await query<{ cm: string | null }>(`select care_manager_id as cm from o_episode where id = $1 and agency_id = $2`, [a.episode_id, ctx.agency.id]) : []; return { assignee_id: e?.cm ?? (a.owner_id as string | null) ?? ctx.user.id, member_id: String(a.member_id), episode_id: (a.episode_id as string | null) ?? null }; }
+const WITH_PLAN = ['submitted', 'pended', 'approved', 'partial', 'denied'];
+/** Open tasks that ask to send this request: its own, the renewal of the one it follows, and the one after the first service, a streamlined period or a new plan of the same case. */
+const askingFor = (agencyId: string, authorizationId: string | null) => query<{ agency_id: string; source_key: string }>(
+  `select distinct t.agency_id, t.source_key from o_authorization a join o_task t on t.agency_id = a.agency_id and t.member_id = a.member_id and t.deleted_at is null and t.status not in ('done', 'cancelled')
+    where a.agency_id = $1 and a.deleted_at is null and a.status = any($3::text[]) and ($2::uuid is null or a.id = $2::uuid)
+      and (t.source_key in ('authorization:' || a.id || ':request', 'authorization:' || a.renews_id || ':renew') or (a.status in ('submitted', 'pended') and t.source_key = 'authorization:' || a.id || ':renew')
+        or (coalesce(a.type, 'initial') <> all($4::text[]) and a.created_at >= t.created_at - interval '1 day' and (t.source_key = 'authorization:episode:' || a.episode_id || ':request' or (t.episode_id = a.episode_id and (t.source_key like 'coverage_change:%:authorization'
+          or exists (select 1 from o_authorization p where p.id::text = split_part(t.source_key, ':', 2) and t.source_key = 'authorization:' || p.id || ':request' and p.type = 'presumptive'))))))`, [agencyId, authorizationId, WITH_PLAN, OUTSIDE]);
+/** At the start: tasks that still ask for a request the plan already has or decided. Finds nothing afterwards. */
+export async function endAskedTasks(): Promise<void> {
+  const { closeTask } = await import('../clinical/common.js'); const { systemCtx } = await import('../workflow/store.js');
+  for (const g of await query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`)) await inAgency(g.id, async () => { const open = await askingFor(g.id, null); if (!open.length) return; const ctx = await systemCtx(g.id); for (const t of open) await closeTask(ctx, t.source_key); });
+}
 /** What always goes with a status, whoever set it and wherever (a person, the plan's electronic answer, its file, a form that was sent). A request that went out ends the tasks that asked for it; a decision ends the wait:
  *  the streamlined period, the clock and the tasks about it (ELIG-237), and an approval has its renewal date. */
 export async function followStatus(ctx: Ctx, a: RecordRow, to: unknown): Promise<void> {
   const { closeTask } = await import('../clinical/common.js'); const end = async (...steps: string[]) => { for (const s of steps) await closeTask(ctx, `authorization:${String(a.id)}:${s}`); };
-  if (to === 'submitted' || to === 'pended') { await end('renew', 'request'); if (a.renews_id) await closeTask(ctx, `authorization:${String(a.renews_id)}:renew`); if (a.episode_id && !OUTSIDE.includes(String(a.type ?? 'initial'))) await closeTask(ctx, `authorization:episode:${String(a.episode_id)}:request`); return; }
-  if (!['approved', 'partial', 'denied'].includes(String(to)) || OUTSIDE.includes(String(a.type ?? 'initial'))) return;
+  if (!WITH_PLAN.includes(String(to))) return;
+  // The request is out, or was decided before anybody recorded that it went: nothing asks for it any more.
+  for (const t of await askingFor(ctx.agency.id, String(a.id))) await closeTask(ctx, t.source_key);
+  if (to === 'submitted' || to === 'pended' || OUTSIDE.includes(String(a.type ?? 'initial'))) return;
   await end('late', 'reply'); const on = day(a.decision_on) ?? todayOf(ctx); const patch: Record<string, unknown> = {};
   if (a.decision_due) patch.decision_due = null; if (to !== 'denied' && a.end_date && !a.renewal_due) patch.renewal_due = addCalendarDays(day(a.end_date)!, -(await leadDays(ctx, String(a.payer_id))));
   if (Object.keys(patch).length) await updateRecord(ctx, 'authorization', String(a.id), patch, { system: true, reason: 'The plan decided' });
@@ -400,6 +415,17 @@ export async function askAfterFirstService(ctx: Ctx, line: RecordRow): Promise<v
   const served = day(line.service_date) ?? todayOf(ctx);
   const { createTask } = await import('../clinical/common.js');
   await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: addCalendarDays(served, 30), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: 'A billable service is on file and no authorization has been asked for.' });
+  // Charges that wait for it say so on this task, not on a second one.
+  await (await import('../billing/blockers.js')).syncBlockers(ctx, [`authorization:${String(episode.id)}:${String(payer.id)}`]);
+}
+/** A request was withdrawn and nothing else is with the plan: the work is there again, with the date it had. */
+export async function askAgain(ctx: Ctx, gone: RecordRow): Promise<void> {
+  if (OUTSIDE.includes(String(gone.type ?? 'initial')) || !gone.member_id) return; const { episode, payer, auths } = await caseOf(ctx, String(gone.member_id));
+  if (!episode || !payer || payer.requires_auth_ecm === false || (gone.episode_id && gone.episode_id !== episode.id) || auths.some((a) => a.id !== gone.id && !['outreach', 'presumptive'].includes(String(a.type ?? 'initial')) && ['draft', 'proposed', ...WITH_PLAN].includes(String(a.status)))) return;
+  const [before] = await query<{ due: string | null }>(`select to_char(t.due_date, 'YYYY-MM-DD') as due from o_task t left join wf_step s on s.task_id = t.id and s.work = 'authorization_request' where t.agency_id = $1 and t.episode_id = $2 and t.deleted_at is null and (s.id is not null or t.source_key = 'authorization:episode:' || $2 || ':request') order by t.created_at desc limit 1`, [ctx.agency.id, episode.id]);
+  const { createTask } = await import('../clinical/common.js');
+  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: String(gone.member_id), episode_id: String(episode.id), due_date: before?.due ?? todayOf(ctx), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: `Request ${String(gone.number)} was withdrawn, and no other one is with the plan.` });
+  await (await import('../billing/blockers.js')).syncBlockers(ctx, [`authorization:${String(episode.id)}:${String(payer.id)}`]);
 }
 /** Streamlined periods that ended with no decision: the care manager and the supervisor are told once (ELIG-243). */
 export async function flagStreamlinedEnds(): Promise<number> {

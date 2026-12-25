@@ -8,13 +8,19 @@ export const MEMBER_STATUS = 'member_status'; export const ENGAGED = 'case_engag
 const newOr = (...fields: string[]) => (c: Change) => (c.type === 'created' || c.type === 'restored' || fields.some((f) => c.changes[f]) ? [c.record.id] : []);
 
 const cases = (m: string, which: string) => `exists (select 1 from o_episode e where e.agency_id = ${m}.agency_id and e.member_id = ${m}.id and e.deleted_at is null and ${which})`;
-// Somebody marked inactive comes back with a case that was opened afterwards. A reason that a person gave stands against the case that was already there.
-const back = (m: string) => `(${m}.inactive_on is null or agency_day(e.agency_id, e.created_at) > ${m}.inactive_on or (${m}.inactive_reason is null and agency_day(e.agency_id, e.created_at) = ${m}.inactive_on))`;
+/** When the member's status last became this one, from the history. A day that a person typed says when it was so, not when they decided it. */
+const became = (m: string, status: string) => `(select max(l.at) from audit_log l where l.agency_id = ${m}.agency_id and l.object = 'member' and l.record_id = ${m}.id::text and l.changes #>> '{status,to}' = '${status}')`;
+const moved = (to?: string) => `(select max(s.at) from stage_move s where s.agency_id = e.agency_id and s.object = 'episode' and s.record_id = e.id${to ? ` and s.to_stage = '${to}'` : ''})`;
+// Somebody marked inactive comes back with a case that was opened, or taken up again, afterwards. What a person decided stands against the case that was already there, whichever day they gave.
+// Without a history (an import) the case has to be younger than the member's record.
+const back = (m: string) => `coalesce(greatest(e.created_at, ${moved()}) > ${became(m, 'inactive')}, agency_day(e.agency_id, e.created_at) > greatest(${m}.inactive_on, agency_day(${m}.agency_id, ${m}.created_at)) or (${m}.inactive_reason is null and (${m}.inactive_on is null or agency_day(e.agency_id, e.created_at) = ${m}.inactive_on)))`;
+// The closing of the last case makes the member inactive, once. Whoever is set back to active by hand afterwards stays so.
+const left = (m: string) => `${moved('closed')} > coalesce(${became(m, 'active')}, ${m}.created_at)`;
 const memberStatus = (m: string) => `case
   when coalesce(${m}.status, 'prospect') = 'prospect' and ${cases(m, `e.stage in ('enrolled', 'closing') and (e.stage = 'enrolled' or e.enrolled_on is not null)`)} then 'active'
   when ${m}.status = 'inactive' and ${cases(m, `e.stage = 'enrolled' and ${back(m)}`)} then 'active'
   when ${m}.status = 'inactive' and ${cases(m, `coalesce(e.stage, 'referral') in ('referral', 'outreach') and ${back(m)}`)} then 'prospect'
-  when ${m}.status = 'active' and ${cases(m, `e.stage = 'closed'`)} and not ${cases(m, `coalesce(e.stage, 'referral') <> 'closed'`)} then 'inactive'
+  when ${m}.status = 'active' and ${cases(m, `e.stage = 'closed' and ${left(m)}`)} and not ${cases(m, `coalesce(e.stage, 'referral') <> 'closed'`)} then 'inactive'
   else ${m}.status end`;
 defineCopy({
   key: MEMBER_STATUS, rule: true, reason: 'The member’s cases', object: 'member', when: (m) => `${m}.status is distinct from 'deceased' and ${memberStatus(m)} is distinct from ${m}.status`,

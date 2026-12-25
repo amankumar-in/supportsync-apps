@@ -280,6 +280,9 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   opens the screen where the work is done. What the app writes into a task is `lines` (`platform/task-lines.ts`): one fact to a line as `[label, value]`, and a link as `{ open: 'Open conversation', to }`, never a path written as words. The subject names the member (a notice about the task gives only its number) unless the record is restricted. The call task of `callAboutMessage` is the example to follow.
   People are assigned from the case (`careManagerOf`, `supervisorOf`,
   `taskAssignee`), and the task goes to someone's list, not to nobody.
+- **One piece of work is one task** (`tasks/same-work.ts`): where the workflow of a case and a rule may ask for the same thing, it is a line in `SAME_WORK`: what finishes the step, and the keys of the rules' tasks. Whoever comes second joins the task that is there, and the earlier date counts.
+  When a task is late, due or open is `tasks/standing.ts`, for every list and count.
+- **What holds a charge** is one problem with one owner and one task (`billing/blockers.ts`: a missing authorization, an enrollment, a contract). Every page reads `blockers(ctx, …)`; a new kind of hold that several charges share gets its key in `problemOf`.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
   (a signed note, a decided authorization), read through record events, not from a tick, unless the step allows one.
   Deadlines belong to the workflow step. A module adds the events; it does not keep a second list of steps.
@@ -319,7 +322,7 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   every other one waits in the outside record review, which is also the Unmatched results tab of Orders and results. A restricted result is never shared with the member by itself.
 - **Coverage**: an eligibility answer goes through `applyAnswer` (`modules/eligibility/apply.ts`). It stamps the verification and fills empty details;
   anything else opens one coverage change per member and payer (`openChange` in `reviews.ts`), which a person decides. Do not write coverage from an answer or a file.
-  Open changes that put a date in doubt hold its charges.
+  Open changes that put a date in doubt hold its charges. A check speaks only for its own payer (`answersForSql`, `eligibility/latest.ts`): never take the newest check of any payer.
 - **Authorizations**: where one stands is worked out (`modules/casework/auth-use.ts`, `authState`), not stored: an approved one stays approved after it ends,
   because services inside its dates stay covered. It is withdrawn with a reason, not deleted (`casework/auth-actions.ts`). An imported one covers nothing until a person confirms it. The plan's limits per day, week and month are checked when a visit is booked and on the charge. A signed service without one gets an `auth_flag`; only a person links or clears it.
 - **An outreach attempt that counts** is `attemptCountsSql` (`modules/programs/outreach.ts`); coverage to keep verified is `coverageInUseSql` (`modules/eligibility/in-use.ts`). Reports read both as worked-out fields.
@@ -475,7 +478,7 @@ designer, subject line tests and tracked documents. Their rows say so in `docs/r
 ## Facts are kept once
 A record that must keep a copy of a fact from elsewhere (last contact on the case, units used on the authorization) describes the copy once with `defineCopy` (`platform/facts.ts`): how it is worked out, and which records it follows.
 It is worked out again after every change of those records, at the start of the server and every night. No other code writes such a field: `settle(ctx, key, ids)` works it out at once where a step needs it in the same answer. What a person sets by hand
-(`byHand`) stands in a field of its own and is one of the sources. `test/journey/single-source.db.test.ts` refuses a second writer.
+(`byHand`) stands in a field of its own and is one of the sources. The listeners of a save hear of what somebody did first and of the values that followed after it. `test/journey/single-source.db.test.ts` refuses a second writer.
 A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
 languages, counties and plans in their lists. Another module reads them; it does not ask again.
 

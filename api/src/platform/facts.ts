@@ -8,7 +8,7 @@ import { inAgency, openTags } from '../db/scope.js';
 import type { Ctx } from '../lib/context.js';
 import { logFailure } from '../lib/errors.js';
 import { every } from '../lib/jobs.js';
-import { handKept, onRecordEvent, updateRecord } from './engine.js';
+import { handKept, onRecordEvent, tellListeners, updateRecord, type RecordEvent } from './engine.js';
 import type { RecordRow } from './types.js';
 
 export interface Change { ctx: Ctx; record: RecordRow; changes: Record<string, { from: unknown; to: unknown }>; type: 'created' | 'updated' | 'deleted' | 'restored' }
@@ -33,7 +33,7 @@ export const both = (c: Change, field: string): Array<string | null> => [c.recor
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 /** Works the copies out again and saves those that differ. Without IDs it goes through all rows of the agency. Answers how many rows moved. */
-export async function settle(ctx: Ctx, key: string, ids?: Array<string | null | undefined>, options: { quiet?: boolean } = {}): Promise<number> {
+export async function settle(ctx: Ctx, key: string, ids?: Array<string | null | undefined>, options: { quiet?: boolean; hold?: RecordEvent[] } = {}): Promise<number> {
   const copy = copies.get(key); if (!copy) throw new Error(`No copy is called "${key}"`);
   const list = ids ? [...new Set(ids.filter((x): x is string => Boolean(x)))] : null; if (list && !list.length) return 0;
   await copy.first?.(ctx.agency.id);
@@ -56,14 +56,21 @@ export async function settle(ctx: Ctx, key: string, ids?: Array<string | null | 
 }
 
 let listening = false;
-/** Begins with the first copy, before the listeners of the modules, so that they already read the new values. */
+/** Begins with the first copy, before the listeners of the modules, so that they already read the new values. They hear of what somebody did first (an outreach attempt), and only then of the values that followed
+ *  (the attempts counted on the case): a workflow that heard it the other way round would take the step for passed. */
 function followFacts(): void {
   if (listening) return; listening = true;
   onRecordEvent(async (event) => {
-    for (const copy of copies.values()) {
-      const ids = copy.follows[event.object]; if (!ids) continue;
-      await Promise.resolve(ids(event)).then((found) => settle(event.ctx, copy.key, found)).catch(logFailure(`Working out ${copy.key} after a change`));
+    if (event.settled) return undefined; const hold: RecordEvent[] = []; const heard = [event];
+    // A value that followed may itself be followed by others. A chain that does not end is a fault in the copies.
+    for (let i = 0; i < heard.length && i < 50; i++) {
+      for (const copy of copies.values()) {
+        const ids = copy.follows[heard[i]!.object]; if (!ids) continue;
+        await Promise.resolve(ids(heard[i]!)).then((found) => settle(event.ctx, copy.key, found, { hold })).catch(logFailure(`Working out ${copy.key} after a change`));
+      }
+      heard.push(...hold.slice(heard.length - 1));
     }
+    return hold.length ? () => tellListeners(hold) : undefined;
   });
 }
 

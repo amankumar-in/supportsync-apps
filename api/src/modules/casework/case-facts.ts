@@ -3,7 +3,7 @@
 import { atOnce, query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { both, defineCopy, settle, type Change } from '../../platform/facts.js';
-import { finishedSql, newestSql } from '../eligibility/latest.js';
+import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { attemptCountsSql, IN_PERSON_METHODS, outreachMade, outreachMet, outreachRule } from '../programs/outreach.js';
 import { provenContactSql } from './standing.js';
 
@@ -28,8 +28,8 @@ const plannedSql = (e: string): string => `coalesce(${e}.care_plan_set, least(
   (select min(agency_day(f.agency_id, f.finalized_at)) from o_plan_form f where f.agency_id = ${e}.agency_id and f.episode_id = ${e}.id and f.deleted_at is null and f.form_kind = 'care_plan' and f.form_id !~ 'DII' and f.finalized_at is not null and f.status not in ('cancelled', 'rejected'))))`;
 const attempts = (e: string, what: string): string => `(select ${what} from o_outreach_attempt o where o.agency_id = ${e}.agency_id and o.episode_id = ${e}.id and ${attemptCountsSql('o')})`;
 
-/** The newest answer about coverage says active: the day it was given. A newer answer that says otherwise takes the day away. */
-const verifiedSql = (e: string): string => `(select case when v.active then agency_day(v.agency_id, v.run_at) end from o_eligibility_check v where v.agency_id = ${e}.agency_id and v.member_id = ${e}.member_id and v.active is not null and ${finishedSql('v')} order by ${newestSql('v')} limit 1)`;
+/** The newest answer about the coverage that pays for the case says active: the day it was given. A newer answer of the same payer that says otherwise takes the day away. */
+const verifiedSql = (e: string): string => `(select case when v.active then agency_day(v.agency_id, v.run_at) end from o_eligibility_check v where v.agency_id = ${e}.agency_id and v.member_id = ${e}.member_id and v.active is not null and ${finishedSql('v')} and ${answersForSql('v', `${e}.payer_id`)} order by ${newestSql('v')} limit 1)`;
 /** The newest ASCMI consent decides. One that was withdrawn or has run out leaves the question open again. */
 const consentSql = (e: string, what: string): string => `(select case when k.status in ('active', 'expiring', 'declined') then ${what} end from o_consent k where k.agency_id = ${e}.agency_id and k.member_id = ${e}.member_id and k.deleted_at is null and k.type like 'ascmi%'
   and k.status in ('active', 'expiring', 'declined', 'expired', 'revoked') order by coalesce(k.signed_on, k.declined_on, agency_day(k.agency_id, k.created_at)) desc, k.created_at desc limit 1)`;
@@ -58,7 +58,7 @@ defineCopy({
 defineCopy({
   key: ANSWERS, reason: 'Coverage checks and consents on file', object: 'episode', first: keepByHand, when: open,
   sets: { eligibility_verified_on: verifiedSql, consent_status: (e) => consentSql(e, `case when k.status = 'declined' then 'declined' else 'signed' end`), consent_recorded_on: (e) => consentSql(e, 'coalesce(k.signed_on, k.declined_on, agency_day(k.agency_id, k.created_at))') },
-  follows: { episode: own('member_id'), eligibility_check: (c) => casesOf(c, c.record.member_id), consent: (c) => (String(c.record.type ?? '').startsWith('ascmi') ? casesOf(c, c.record.member_id) : []) },
+  follows: { episode: own('member_id', 'payer_id'), eligibility_check: (c) => casesOf(c, c.record.member_id), consent: (c) => (String(c.record.type ?? '').startsWith('ascmi') ? casesOf(c, c.record.member_id) : []) },
 });
 defineCopy({
   key: DONE, reason: 'Finished assessment and care plan on file', object: 'episode', first: keepByHand, sets: { assessment_done: assessedSql, care_plan_done: plannedSql }, byHand: { assessment_done: 'assessment_set', care_plan_done: 'care_plan_set' },
