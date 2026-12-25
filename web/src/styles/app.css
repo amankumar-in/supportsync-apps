@@ -417,7 +417,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .dt-empty > .ant-empty { margin-block: 0; margin-inline: 0; text-align: start; }
 .dt-empty:has(> .pg-nothing) { padding-block: 0; }
 /* A list that never had a row has nothing to search or filter. Its search and unused filters stand aside until something is typed or chosen. */
-:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), :focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
+:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), :focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter']), .ant-btn[aria-label^='Search']) { display: none; }
 
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
@@ -855,4 +855,16 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   th.ls-wide { min-width: 16rem; }
 }
 @media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } }
+/* The work queues follow the same row: 49 px high, a second fact beside the first in gray, a long text cut with dots. */
+@media (min-width: 768px) {
+  .ss-list .ant-table-wrapper:not(.ss-stack) .ant-table-tbody > tr > td { height: 49px; }
+  .ss-list .ant-table-wrapper:not(.ss-stack) td .bl-under { display: inline; margin-inline-start: var(--ss-8); }
+  .ss-list .ant-table-wrapper:not(.ss-stack) td .bl-needs { display: inline-block; max-width: 20rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .ss-list .ant-table-wrapper:not(.ss-stack) td .bl-under.bl-two { display: inline-block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  td.ls-wide { overflow: hidden; text-overflow: ellipsis; }
+  td.ls-wide .ls-cut { display: block; overflow: hidden; text-overflow: ellipsis; }
+  td .ls-cut { display: inline-block; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  td.ls-wide .ls-cut { max-width: none; }
+}
+.ls-view > small.is-late, .ls-view-line > small.is-late { color: var(--ss-bad); font-weight: 600; }
 @media (max-width: 600px) { .ss-list-toolbar { flex-wrap: nowrap; } .ls-view.ant-btn { flex: 0 1 auto; min-width: 0; } .ls-view > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ls-view > small { display: none; } }

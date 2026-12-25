@@ -109,10 +109,10 @@ const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { cons
 /** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
 const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total/i;
 /** Put away last: what is due, by when, and figures. */
-const LATE = /approv|date of birth|due|deadline/i;
+const LATE = /approv|date of birth|due|deadline|end date/i;
 /** 0 stays, 1 goes last, 2 goes first. */
 const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
-  if (index === 0 || column.fixed || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions' || STAYS.test(column.title)) return 0;
+  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions' || STAYS.test(column.title)) return 0;
   return column.align === 'right' || LATE.test(column.title) ? 1 : 2;
 };
 
@@ -193,7 +193,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
     <>
       {sorts.length > 0 && <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
-        {...props} ref={table} className={[props.className, stack && 'ss-stack', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        showSorterTooltip={false} {...props} ref={table} className={[props.className, stack && 'ss-stack', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}

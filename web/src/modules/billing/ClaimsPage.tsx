@@ -1,7 +1,7 @@
 // Claims: every claim, one list split by where it stands. Follows the claim worklists of the leading clearinghouses and practice systems: the
 // finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
 // Older links with ?show= or ?status= still open the right tab.
-import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
+import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -13,8 +13,9 @@ import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
+import { Cut, ListBar, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
@@ -95,20 +96,24 @@ function ClaimList() {
   const { groupOf, makeBatches, batchAll } = useMakeBatches(work, () => setChosen([]));
 
   const before = ['draft', 'approved', 'rejected'].includes(tab); const sent = ['submitted', 'no_response', 'rejected'].includes(tab);
+  // The member is the name of a claim; what its checks or the payer said takes the wide column.
+  const finding = (r: Claim) => r.scrub_results?.errors?.[0]?.message ?? r.scrub_results?.warnings?.[0]?.message ?? '';
+  const checksFirst = tab === 'draft' || tab === 'approved';
   const columns: NonNullable<TableProps<Claim>['columns']> = [
-    { title: 'Claim', key: 'number', render: (_, r) => <><b className="ss-keep">{r.number}</b>{kindOf(r) && <span className="bl-under">{kindOf(r)}</span>}</> },
-    { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
-    { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id') },
-    { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
+    { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} number={[r.number, kindOf(r)].filter(Boolean).join(', ')} /> },
+    checksFirst
+      ? { title: 'Checks', key: 'checks', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut title={finding(r)}><ScrubTag claim={r} /> {finding(r)}</Cut> }
+      : { title: 'Last answer', key: 'answer', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut>{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) ?? '' : '')}</Cut> },
     ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <PickTag list="claim_status" value={r.status} /> }] : []),
-    ...(before && tab !== 'rejected' ? [{ title: 'Checks', key: 'checks', render: (_: unknown, r: Claim) => <ScrubTag claim={r} /> }] : []),
-    ...(sent ? [{ title: 'Last answer', key: 'answer', render: (_: unknown, r: Claim) => <span className="bl-needs">{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) : 'None')}</span> }, { title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),
     ...(tab === 'submitted' || tab === 'no_response' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => <AgeTag since={r.submitted_at} /> }] : []),
     ...(before ? [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Claim) => <DeadlineTag date={r.filing_deadline} warnDays={warnDays} /> }] : []),
-    ...(tab === 'approved' ? [{ title: 'Batch', key: 'batch', render: (_: unknown, r: Claim) => r.batch_id ?? 'None' }] : []),
-    ...(rows.some((r) => r.tags?.length || r.worked) ? [{ title: 'Tags', key: 'tags', render: (_: unknown, r: Claim) => <ClaimTagList claim={r} /> }] : []),
     { title: 'Charged', key: 'charge', align: 'right', render: (_, r) => <Money value={r.total_charge} /> },
     ...(tab === 'balance' || tab === 'all' ? [{ title: 'Paid', key: 'paid', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} /> }] : []),
+    { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') },
+    { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
+    ...(sent ? [{ title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),
+    ...(tab === 'approved' ? [{ title: 'Batch', key: 'batch', render: (_: unknown, r: Claim) => r.batch_id ?? '' }] : []),
+    ...(rows.some((r) => r.tags?.length || r.worked) ? [{ title: 'Tags', key: 'tags', render: (_: unknown, r: Claim) => <ClaimTagList claim={r} /> }] : []),
   ];
 
   const nameOf = (o: { data?: RecordRow[] }) => (o.data ?? []).map((x) => ({ value: x.id, label: String(x._name ?? x.name) })); const people = meta.people.filter((x) => x.status === 'active').map((x) => ({ value: x.id, label: x.name })); const listed = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
@@ -129,19 +134,19 @@ function ClaimList() {
     ...(canEdit ? [{ key: 'tags', label: 'Change tags', onClick: () => setTagging(true) }, { key: 'worked', label: chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked', onClick: () => void markWorked(chosen, !chosen.every((c) => c.worked)) }] : []),
     { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
   ];
-  const tabOf = (t: Tab, words: string, n?: number, late?: boolean) => ({ key: t, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
+  const view = (t: Tab, name: string, n?: number, late?: boolean) => ({ key: t, name, count: n, late });
   const lead = tab === 'approved' && canSubmit ? <Button type="primary" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Check all statuses</Button> : null;
   return (
     <Page className="ss-list">
       <Head title="Claims" actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
         ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[tabOf('draft', 'Drafts', countOf('draft')), tabOf('approved', 'Approved', countOf('approved')), tabOf('submitted', 'With the payer', countOf(...WITH_PAYER)), tabOf('rejected', 'Rejected', countOf('rejected'), true), tabOf('no_response', 'No answer', silent.data?.total, true), tabOf('balance', 'Open balance', owing.data?.total), tabOf('all', 'All')]} />
-      <div className="ss-list-toolbar">
-        <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search claims" aria-label="Search claims" value={text} onChange={(e) => setText(e.target.value)} />
-        {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}
+      <ListBar>
+        <ViewSwitch value={tab} onChange={go} views={[view('draft', 'Drafts', countOf('draft')), view('approved', 'Approved', countOf('approved')), view('submitted', 'With the payer', countOf(...WITH_PAYER)), view('rejected', 'Rejected', countOf('rejected'), true), view('no_response', 'No answer', silent.data?.total, true), view('balance', 'Open balance', owing.data?.total), view('all', 'All claims')]} />
+        <ListSearch what="claims" value={text} onChange={setText} />
+        {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <><MoreFilters active={restOn}>{rest}</MoreFilters>{main}</>}
         {about && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => narrow({ member: null, batch: null })}>{about}</Button>}
         {filtered && <Button type="text" onClick={() => { setText(''); narrow({ q: null, ...Object.fromEntries(KEYS.map((k) => [k, null])) }); }}>Clear</Button>}
-      </div>
+      </ListBar>
       {chosen.length > 0 && (
         <div className="ss-bulk-bar" role="region" aria-label="Actions for selected claims">
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
@@ -155,7 +160,7 @@ function ClaimList() {
       )}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load claims" /> : (
         <DataTable<Claim> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.claim(r.id) }}
-          cards={before && tab !== 'rejected' ? ['Member', 'Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Member', 'Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Member', 'Balance', 'Paid', 'Payer'] : ['Member', 'Last answer', 'Sent', 'Charged', 'Payer']}
+          cards={checksFirst ? ['Checks', 'Service dates', 'Charged', 'Payer'] : tab === 'all' ? ['Status', 'Service dates', 'Balance', 'Payer'] : tab === 'balance' ? ['Balance', 'Paid', 'Payer'] : ['Last answer', 'Sent', 'Charged', 'Payer']}
           rowSelection={{ selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select claim ${r.number}` }) as unknown as Record<string, unknown> }}
           locale={{ emptyText: <Nothing title={filtered ? 'No claims found' : EMPTY[tab]}>{tab === 'draft' && !filtered && can('claim.create') && <Link className="ant-btn ant-btn-default" to={`${paths.charges}?tab=ready`}>Charges ready to bill</Link>}</Nothing> }}
           pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'claim') }} />

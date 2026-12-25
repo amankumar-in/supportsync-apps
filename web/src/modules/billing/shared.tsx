@@ -5,7 +5,7 @@ import dayjs from 'dayjs';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { ApiError, download } from '../../lib/api';
-import { agencyToday, formatDate, formatMoney, agencyDay, formatNumber } from '../../lib/format';
+import { agencyToday, dueWords, formatDate, formatMoney, agencyDay, formatNumber } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { Filter, RecordRow, Sort } from '../../lib/types';
 import type { Adjustment } from './types';
@@ -73,18 +73,17 @@ export function deadlineInfo(date: string | null | undefined, warnDays = 30): { 
   if (!date) return { text: 'No deadline', tone: 'none', days: null };
   const days = dayjs(String(date).slice(0, 10)).startOf('day').diff(dayjs(agencyToday()).startOf('day'), 'day');
   if (days < 0) return { text: `${count(-days, 'day')} overdue`, tone: 'late', days };
-  if (days === 0) return { text: 'Due today', tone: 'late', days };
+  if (days === 0) return { text: 'Due today', tone: 'warn', days };
   return { text: `${count(days, 'day')} left`, tone: days <= warnDays ? 'warn' : 'ok', days };
 }
+/** A due day in the words every list uses (dueWords): late in red, today and the days close before it in amber. */
 export function DeadlineTag({ date, warnDays, showDate = true }: { date: string | null | undefined; warnDays?: number; showDate?: boolean }) {
   const info = deadlineInfo(date, warnDays);
   if (info.tone === 'none') return <span className="ss-quiet">{info.text}</span>;
-  return (
-    <span className="bl-deadline">
-      {showDate && <span className="ss-keep">{formatDate(date)}</span>}
-      {info.tone === 'ok' ? (!showDate && <span className="ss-quiet">{info.text}</span>) : <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status>}
-    </span>
-  );
+  const { words, look } = dueWords(String(date).slice(0, 10), agencyToday());
+  if (look) return <Status tone={look === 'is-late' ? 'bad' : 'warn'}>{words}</Status>;
+  if (info.tone === 'warn') return <Status tone="warn">{showDate ? words : info.text}</Status>;
+  return <span className="ss-keep">{showDate ? words : info.text}</span>;
 }
 /** Beside the title: only when the day is near or past. The day itself stands among the facts. */
 export function DueSoon({ date }: { date: string | null | undefined }) { const info = deadlineInfo(date, 14); return info.tone === 'late' || info.tone === 'warn' ? <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status> : null; }
