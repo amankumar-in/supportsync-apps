@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { stillToCome } from '../../lib/agency-date.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
@@ -294,7 +295,11 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   if ((await planCheck(ctx, note)) === 'block' && (await lacksPlan(ctx, note))) problems.push('The case has no active care plan, and your agency does not allow signing without one.');
   if (openSuggestions(await noteWords(ctx, note))) problems.push('Accept or reject every suggestion first.');
   // The note type's required elements, the ECM core service, copied text and the code (note-rules.ts), each with its field.
-  const ruled = [...await visitProblems(ctx, note), ...await ruleProblems(ctx, note)];
+  const visit = await visitProblems(ctx, note);
+  // Refused here, where notes are signed, whatever the visit's own rules answer. Said once: not again where they already say it lies ahead.
+  const visitDay = note.service_date instanceof Date ? note.service_date.toISOString().slice(0, 10) : note.service_date ? String(note.service_date).slice(0, 10) : null;
+  if (visitDay && !visit.some((p) => p.message.includes('still ahead')) && stillToCome(ctx.agency.timezone, visitDay, (note.end_time ?? note.start_time) as string | null)) problems.push('This visit has not taken place yet. The note stays a draft until it has.');
+  const ruled = [...visit, ...await ruleProblems(ctx, note)];
   const all = [...problems.map((message) => ({ path: message === 'Contact method is required.' ? 'contact_method' : 'note', message })), ...ruled];
   if (all.length) {
     const error = new HttpError(400, 'invalid_input', all.length === 1 ? all[0]!.message : `Before signing: ${all.map((p) => p.message).join(' ')}`);
