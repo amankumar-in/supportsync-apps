@@ -11,7 +11,7 @@ export interface Overview {
   stages: Array<{ key: string; label: string; state: 'done' | 'current' | 'todo' }>;
   next: { stage: string; needs: string[] } | null;
   /** The one next step, worked out by the server from the records (casework/next-step.ts). */
-  lead: { key: string; tone: 'bad' | 'warn' | 'good' | 'here'; title: string; short: string | null; detail: string | null; link: string | null; action: string | null; rule?: string } | null;
+  lead: { key: string; tone: 'bad' | 'warn' | 'good' | 'here'; title: string; short: string | null; detail: string | null; link: string | null; action: string | null; rule?: string; /** The one last day of this work, the same as on its task. */ due?: string | null; /** Whose work it is, when it is not the reader's own. */ who?: string | null; /** The open task that is this work. */ task_id?: string | null; /** How many other tasks of the member are late. */ late?: number } | null;
   steps: Array<{ title: string; owner_id: string | null; due_date: string | null }>;
   tasks: { rows: Array<{ id: string; subject: string; short: string | null; due_date: string | null; assignee_id: string | null; priority: string | null }>; total: number };
   consent: { ascmi: { id: string; status: string; signed_on: string | null; expires_on: string | null; type: string } | null; releases: number };
