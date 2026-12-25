@@ -14,3 +14,11 @@ it('every screen uses the shared pickers, where a typed date counts as soon as t
 it('a time is never finished before AM or PM is typed', () => {
   const shared = readFileSync(path.join(src, 'lib/dates-input.ts'), 'utf8'); const times = /TIME_FORMATS = \[([^\]]*)\]/g; const lists = [...shared.matchAll(times)].map((m) => m[1]!); expect(lists.length).toBe(2); expect(lists.join(',')).not.toMatch(/H:mm|HH/);
 });
+it('a date field saves only what a person did, never what its box shows', () => {
+  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8');
+  // The box is read in one place, at the key a person presses in it.
+  expect(pickers.match(/\.value\.trim\(\)/g)).toHaveLength(1);
+  const drawn = [...pickers.matchAll(/<Ant(Date|Time)(\.RangePicker)?\s+previewValue=\{false\}/g)].length; expect(drawn).toBe(3);
+  // What the library reads out of the text is not taken: only a press that chooses.
+  expect(pickers.match(/!draft\.chose\(\)/g)).toHaveLength(3);
+});

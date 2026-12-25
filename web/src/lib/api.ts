@@ -10,7 +10,7 @@ import { askApproval } from './template-approval';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
 import { lost, nobody, reached } from './connection';
-import { announceChange, fillsPanel } from './refresh';
+import { announceChange, changeSent, fillsPanel, REFUSED } from './refresh';
 import { showAtOnce } from './at-once';
 import { once, onlyAsks } from './once';
 import { noteClosed } from './closed';
@@ -61,7 +61,7 @@ export function api<T>(path: string, init: Init = {}): Promise<T> {
 
 async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   const { json, headers: extra, ...rest } = init; const asks = fillsPanel(); const takeBack = showAtOnce(path, (rest.method ?? '').toUpperCase(), json);
-  let response: Response;
+  let response: Response; const change = !asks && (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase() !== 'GET' && !onlyAsks(path); if (change) changeSent(1);
   try {
     response = await fetch(`${API_URL}${path}`, {
       credentials: 'include',
@@ -70,8 +70,9 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
       ...(json !== undefined ? { body: JSON.stringify(json), method: rest.method ?? 'POST' } : {}),
     });
   } catch (e) {
-    takeBack(); lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
-  }
+    takeBack(); lost(e); if (change) window.dispatchEvent(new Event(REFUSED)); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
+  } finally { if (change) changeSent(-1); }
+  if (change && !response.ok) window.dispatchEvent(new Event(REFUSED));
   if (!nobody(response)) reached(); hearSpanish(response); hearSupport(response);
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
