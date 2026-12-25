@@ -1,4 +1,5 @@
-// Finds pages that scroll sideways and tables wider than their frame, at the widths people use.
+// Finds pages that scroll sideways and tables wider than their frame, at the widths people use, and a pill (the tab or the choice you are on)
+// that stands closer to the edge of its sheet, dialog or panel than its rule allows: 8 px at least, and near a top corner as much room above as to the side.
 // Local: node --env-file=api/.env e2e/overflow.mjs   Live: node --env-file=.env e2e/overflow.mjs --live   One page: PAGES=/billing
 import { chromium } from 'playwright';
 const live = process.argv.includes('--live'); const base = live ? process.env.LIVE_WEB_URL : 'http://localhost:5183';
@@ -30,11 +31,19 @@ await share(seen, async (p, path) => {
       const main = document.querySelector('main') ?? document.body; const pageOver = Math.max(document.documentElement.scrollWidth - innerWidth, main.scrollWidth - main.clientWidth);
       const tables = [...document.querySelectorAll('.ant-table-content, .ant-table-body, .ant-table-container')].map((t) => Math.round(t.scrollWidth - t.clientWidth)).filter((x) => x > 2);
       const cut = [...document.querySelectorAll('.ant-table table')].map((t) => { const f = t.closest('.ant-table-wrapper').parentElement.getBoundingClientRect(); return Math.round(t.getBoundingClientRect().right - f.right); }).filter((x) => x > 2);
-      return { pageOver, inside: Math.max(0, ...tables), cut: Math.max(0, ...cut), missing: /Page not found/.test(document.body.innerText) };
+      const pills = []; const FRAME = '.ss-content, .ant-modal-content, .ant-drawer-content, .ant-popover-inner, .ant-card';
+      for (const pill of document.querySelectorAll('.fr-tabs a[aria-current="page"], .rc-tabs > .ant-tabs-nav .ant-tabs-tab-active, .ant-segmented-item-selected')) {
+        const r = pill.getBoundingClientRect(); const frame = pill.closest(FRAME); if (!r.width || !frame || getComputedStyle(pill).visibility === 'hidden') continue; const f = frame.getBoundingClientRect();
+        const top = Math.round(r.top - f.top); const left = Math.round(r.left - f.left); const bottom = Math.round(f.bottom - r.bottom);
+        // A row of pills may scroll to the side, so the right edge is not asked.
+        if (Math.min(top, left, bottom) < 8 || (top < 48 && left < 48 && top < left)) pills.push(`${pill.textContent.trim().slice(0, 16)} ${top} above, ${left} left`);
+      }
+      return { pageOver, inside: Math.max(0, ...tables), cut: Math.max(0, ...cut), pills, missing: /Page not found/.test(document.body.innerText) };
     });
     if (r.missing) { out.length = 0; out.push('not a page'); break; }
     if (r.pageOver > 2) out.push(`${w}: page +${r.pageOver}`); else if (r.inside || r.cut) out.push(`${w}: table +${Math.max(r.inside, r.cut)}`);
+    for (const pill of r.pills) out.push(`${w}: pill too close (${pill})`);
   }
   if (out.length && out[0] !== 'not a page') { bad += 1; console.log(path, '|', out.join(' · ')); } else if (out[0]) console.log(path, '| not a page');
 });
-console.log(`${seen.size} pages, ${bad} with overflow`); await b.close(); process.exitCode = bad ? 1 : 0;
+console.log(`${seen.size} pages, ${bad} with overflow or a pill too close to an edge`); await b.close(); process.exitCode = bad ? 1 : 0;
