@@ -65,7 +65,9 @@ function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; gr
   for (const p of parts) {
     if (room === null) { if (p.own.length || p.ready.length || p.grouped.length) sections.push({ ...p, few: shownOf(p) }); continue; }
     // In Late the dated lines come first and have the room first; a line that stands for a list has no day and follows.
-    if (p.g.key === 'late' && cutOwn) { const few = shownOf(p).slice(0, left); left -= few.length; const own = Math.min(left, p.own.length); left -= own; most[p.g.key] = { own, ready: 0 }; if (own || few.length) sections.push({ ...p, few }); continue; }
+    if (p.g.key === 'late' && cutOwn) {
+      // Late never takes a phone's last line while something else waits too.
+      const keep = parts.some((x) => x !== p && (x.own.length || x.ready.length || x.grouped.length)) ? 1 : 0; const few = shownOf(p).slice(0, left - keep); left -= few.length; const own = Math.min(left - keep, p.own.length); left -= own; most[p.g.key] = { own, ready: 0 }; if (own || few.length) sections.push({ ...p, few }); continue; }
     /* at a desk a line that stands for a list is never left out */ const own = cutOwn ? Math.min(left, p.own.length) : p.own.length; left = Math.max(0, left - own); const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length;
     most[p.g.key] = { own, ready }; if (own || ready || few.length) sections.push({ ...p, few });
   }
