@@ -47,7 +47,7 @@ export function GroupSessionsPage() {
   const state = (s: Session) => (!s.over ? <Status tone="none">Not held yet</Status> : !s.marked ? <Status tone="warn">Roll call missing</Status> : !s.came ? <Status tone="none">No one came</Status> : s.notes < s.came ? <Status tone="warn">{s.notes ? `${s.came - s.notes} without a note` : 'Notes to write'}</Status> : s.unsigned ? <Status tone="warn">{`${s.unsigned} to sign`}</Status> : <Status tone="good">Signed</Status>);
   return (
     <Page>
-      <Head title="Group sessions" back={{ to: '/notes', label: 'Notes' }} actions={can('calendar_event.create') && can('note.create') && <Button onClick={() => setRecording(true)}>Record a past session</Button>} />
+      <Head title="Group sessions" back={{ to: '/notes', label: 'Notes' }} actions={can('calendar_event.create') && can('note.create') && <Button data-saves onClick={() => setRecording(true)}>Record a past session</Button>} />
       <Tabs activeKey={tab} onChange={(k) => setParams(k === 'open' ? {} : { tab: k }, { replace: true })} items={[{ key: 'open', label: <>To finish <Count n={todo.length} /></> }, { key: 'all', label: 'All sessions' }]} />
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : (
         <DataTable<Session> rowKey="instance_id" loading={q.isLoading} opens={{ run: (s) => { if (s.notes_id) void navigate(`/notes/groups/${s.notes_id}`); else if (!s.over) void navigate(`/o/calendar_event/${s.instance_id.slice(0, 36)}`); else void start(s.instance_id); } }} dataSource={tab === 'all' ? all : todo} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: tab === 'all' ? 'No group sessions in the last 60 days' : 'No group sessions to finish' }} cards={['Status', 'Date', 'Attendance']}

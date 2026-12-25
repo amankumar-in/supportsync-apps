@@ -58,7 +58,7 @@ export function SendTestCheckButton({ payer }: { payer: RecordRow }) {
 
   return (
     <>
-      <Button onClick={() => setOpen(true)}>Send test check</Button>
+      <Button data-saves onClick={() => setOpen(true)}>Send test check</Button>
       <Modal title="Send test check" open={open} onCancel={close} width={result ? 960 : 480} destroyOnHidden footer={result ? <Button onClick={close}>Close</Button> : [<Button key="c" onClick={close}>Cancel</Button>, <Button key="s" type="primary" loading={busy} disabled={manual} onClick={() => void send()}>Send test check</Button>]}>
         {result ? <ResultCard named data={result} onRecheck={() => void send(true)} rechecking={busy} /> : <>
           <Notice of={[problem && { tone: 'bad', title: problem }, manual ? { tone: 'info', title: 'This payer is checked manually', why: 'There is no connection to test.' } : option?.simulated ? { tone: 'info', title: 'Nothing is sent to the payer', why: 'Answers are simulated for this agency.' } : payer.eligibility_test_mode ? { tone: 'info', title: 'Sent as a test message', why: 'It doesn’t verify coverage.' } : { tone: 'warn', title: 'This asks the payer about a real member', why: 'The check is kept in the member’s history.' }]} />

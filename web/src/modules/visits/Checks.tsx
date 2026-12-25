@@ -40,14 +40,14 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
           {!c.consent.onFile && !c.consent.missing.length && <span>{v.member ? 'Consented online' : 'No member on this appointment'}</span>}
           {c.consent.missing.map((m) => (
             <div key={m.id} className="vv-check-more"><span>{c.consent.missing.length > 1 || m.name !== v.member?.name ? `${m.name}: ` : ''}{m.waiting ? 'Pending signature' : 'Not on file'}</span>
-              {mayAsk && <div className="vv-row">{!m.waiting && <SendConsentButton memberId={m.id} preset={c.consent.type} size="small" label="Send consent" />}{spokenAllowed && <Button size="small" onClick={() => onSpoken(m)}>Record verbal consent</Button>}</div>}</div>
+              {mayAsk && <div className="vv-row">{!m.waiting && <SendConsentButton memberId={m.id} preset={c.consent.type} size="small" label="Send consent" />}{spokenAllowed && <Button data-saves size="small" onClick={() => onSpoken(m)}>Record verbal consent</Button>}</div>}</div>
           ))}
         </Check>
       )}
       <Check done={Boolean(c.identity.done)} optional={c.identity.required === 0} title="Identity">
         {c.identity.done ? <><span>{c.identity.done.identifiers.join(', ')}</span>{by(c.identity.done)}</> : may ? (
           <div className="vv-check-more"><Checkbox.Group className="vv-column" options={c.identity.options} value={picked} onChange={(x) => setPicked(x as string[])} aria-label="Identity confirmed by" />
-            <Button size="small" disabled={busy || picked.length < Math.max(1, c.identity.required)} onClick={() => void save({ identity: { identifiers: picked } })}>Confirm identity</Button>{c.identity.required > 1 && picked.length < c.identity.required && <small>{c.identity.required} are needed</small>}</div>
+            <Button data-saves size="small" disabled={busy || picked.length < Math.max(1, c.identity.required)} onClick={() => void save({ identity: { identifiers: picked } })}>Confirm identity</Button>{c.identity.required > 1 && picked.length < c.identity.required && <small>{c.identity.required} are needed</small>}</div>
         ) : <span>Not confirmed</span>}
       </Check>
       {away && (
@@ -106,7 +106,7 @@ export function ConsentFirst({ v, onClose, onSpoken, again, askLater }: Pick<Too
   return (
     <Ask title={`Consent to ${kindWord(v)} visits is missing`} ok={askLater} wide onClose={onClose} onOk={again}>
       <p>{missing.map((m) => m.name).join(', ') || 'The member'} {missing.length > 1 ? 'have' : 'has'} not agreed to {kindWord(v)} visits. Ask before care begins: without consent, the visit can’t be completed.</p>
-      <ul className="vv-plain">{missing.map((m) => <li key={m.id} className="vv-choice"><span><b>{m.name}</b> {m.waiting ? 'Pending signature' : 'Not on file'}</span><span className="vv-row">{!m.waiting && <SendConsentButton memberId={m.id} preset={v.checks.consent.type} size="small" label="Send consent" />}{spoken && <Button size="small" onClick={() => { onClose(); onSpoken(m); }}>Record verbal consent</Button>}</span></li>)}</ul>
+      <ul className="vv-plain">{missing.map((m) => <li key={m.id} className="vv-choice"><span><b>{m.name}</b> {m.waiting ? 'Pending signature' : 'Not on file'}</span><span className="vv-row">{!m.waiting && <SendConsentButton memberId={m.id} preset={v.checks.consent.type} size="small" label="Send consent" />}{spoken && <Button data-saves size="small" onClick={() => { onClose(); onSpoken(m); }}>Record verbal consent</Button>}</span></li>)}</ul>
     </Ask>
   );
 }

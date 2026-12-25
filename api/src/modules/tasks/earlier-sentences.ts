@@ -361,4 +361,6 @@ export const EARLIER: Earlier[] = [
   ['{1} are no longer in the plan’s member file', null, 'Check who left the plan’s file'],
   ['{1} is no longer in the plan’s member file', null, 'Check who left the plan’s file'],
   ['Plan lists {1} as ended (Termed): review for closure', 'Decide whether the case of {1} closes: the plan’s file lists it as ended (Termed)', 'Decide whether the case closes'],
+  ['Ask the member about the care plan step “{1}”', null, 'Ask about a care plan step'],
+  ['Ask the member: “{1}”', null, 'Ask the member a question'],
 ];

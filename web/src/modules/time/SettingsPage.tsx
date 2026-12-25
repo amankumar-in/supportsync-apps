@@ -65,7 +65,7 @@ function Confirmation({ s, name, label }: { s: Settings; name: string; label: st
   const c = s.confirmed[name]; const [ask, setAsk] = useState(false); const [form] = Form.useForm(); const { busy, problem, save } = useSave();
   return (
     <div className="tm-confirm">
-      {c ? <><Status tone="good">Confirmed</Status><span>{c.source} · {c.by_name}, {formatDate(c.at)}</span></> : <><Status tone="warn">Not confirmed</Status><Button size="small" onClick={() => setAsk(true)}>Confirm</Button></>}
+      {c ? <><Status tone="good">Confirmed</Status><span>{c.source} · {c.by_name}, {formatDate(c.at)}</span></> : <><Status tone="warn">Not confirmed</Status><Button data-saves size="small" onClick={() => setAsk(true)}>Confirm</Button></>}
       {ask && <Modal open title={`Confirm: ${label}`} okText="Confirm" confirmLoading={busy} onCancel={() => setAsk(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v: { source: string }) => void save({ confirm: { key: name, source: v.source } }, 'Confirmed').then((ok) => ok && setAsk(false))}><Notice of={[problem && { tone: 'bad', title: problem }]} /><Form.Item name="source" label="Who or what confirms it" rules={[{ required: true, min: 3, message: 'Confirmed by' }]}><Input maxLength={300} placeholder="Employment counsel, December 2026" /></Form.Item></Form></Modal>}
     </div>
   );

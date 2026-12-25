@@ -89,7 +89,7 @@ function SoundInput({ value, onChange }: { value?: Taken | null; onChange?: (v: 
           <div className="vv-row">{state === 'on' ? <Button icon={<Icon name="pause" />} onClick={pause}>Pause</Button> : <Button icon={<Icon name="mic" />} onClick={resume}>Resume</Button>}<Button icon={<Icon name="stop" />} onClick={() => live.current?.rec.stop()}>Done</Button></div></>
       ) : value ? (
         <><p><b>{value.name ?? 'Recording'}</b>{value.seconds ? `, ${clock(value.seconds)}` : ''}</p>{address && <audio controls src={address} aria-label="Playback" />}<div className="vv-row"><Button onClick={() => onChange?.(null)}>Start over</Button></div></>
-      ) : <div className="vv-row"><Button icon={<Icon name="mic" />} onClick={() => void start()}>Record</Button><Button icon={<Icon name="upload" />} onClick={() => file.current?.click()}>Upload a file</Button></div>}
+      ) : <div className="vv-row"><Button data-saves icon={<Icon name="mic" />} onClick={() => void start()}>Record</Button><Button icon={<Icon name="upload" />} onClick={() => file.current?.click()}>Upload a file</Button></div>}
       {problem && <p className="vv-late" role="alert">{problem}</p>}<input ref={file} type="file" accept="audio/*,video/mp4,video/webm" hidden aria-label="Audio file" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ''; }} />
     </div>
   );

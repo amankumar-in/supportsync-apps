@@ -11,9 +11,9 @@ import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, fits } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord as engineCreate, getRecord, picklistOptions, recordHistory, updateRecord as engineUpdate, type WriteOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -304,7 +304,7 @@ export async function start(ctx: Ctx, input: { formId: string; /** Why this one,
   const several = set.planId ? choicesOf(subject, [form.kind]).find((c) => c.state === 'several' && c.forms.includes(form.id)) : undefined; if (several && !input.reason?.trim()) throw new HttpError(409, 'choose_form', `${several.why} Say why it is this one.`);
   await blank(set, form);
   const record = await createRecord(ctx, 'plan_form', internal({
-    choice_reason: several ? input.reason!.trim().slice(0, 500) : null,
+    choice_reason: several ? fits(input.reason!.trim(), 500, 'reason') : null,
     form_set: set.key, form_id: form.id, form_title: form.title, form_number: form.number || null, form_kind: form.kind,
     member_id: subject.member?.id ?? null, referral_id: subject.referral?.id ?? null, episode_id: subject.episode?.id ?? null, payer_id: subject.payer!.id, authorization_id: form.needsAuth ? subject.authorization?.id ?? null : null,
     version: 1, status: 'draft', entries: emptyEntries(), blank_sha256: form.sha256, form_map_id: form.mapId ?? null, form_map_version: form.mapVersion ?? 1,
@@ -917,7 +917,7 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
     if (differ.length) throw conflict(`The records changed after this form was finalized: ${differ.slice(0, 6).join(', ')}. Make a correction and send the new version.`);
   }
   let at = input.sentAt ? new Date(input.sentAt) : now();
-  if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The time sent cannot be in the future.');
+  if (Number.isNaN(at.getTime()) || isAhead(at)) throw badRequest('The time sent cannot be in the future.');
   if (record.finalized_at) {
     const finalized = new Date(String(record.finalized_at instanceof Date ? record.finalized_at.toISOString() : record.finalized_at));
     if (at.getTime() < finalized.getTime() - 60_000) {

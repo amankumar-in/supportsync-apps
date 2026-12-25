@@ -36,7 +36,7 @@ export function Breakouts({ room }: { room: Room }) {
           {r.seats.map((p) => <label key={p.id} className="vv-breakout-row"><span>{p.name}{p.id === me.id ? ' (you)' : ''}</span><Select value={r.id} options={rooms.map((x) => ({ value: x.id, label: x.name }))} aria-label={`Move ${p.name}`} onChange={(to) => actions.breakoutMove(p.id, to)} /></label>)}
         </section>
       ))}
-      <div className="vv-breakout-say"><Input value={say} maxLength={300} placeholder="Message to all rooms" aria-label="Message to all rooms" onChange={(e) => setSay(e.target.value)} onPressEnter={send} /><Button disabled={!say.trim()} onClick={send}>Send</Button></div>
+      <div className="vv-breakout-say"><Input value={say} maxLength={300} placeholder="Message to all rooms" aria-label="Message to all rooms" onChange={(e) => setSay(e.target.value)} onPressEnter={send} /><Button data-saves disabled={!say.trim()} onClick={send}>Send</Button></div>
       <Button block onClick={() => setEnd(true)}>End breakout rooms</Button>
       {end && <Ask title="End breakout rooms" ok="End breakout rooms" onClose={() => setEnd(false)} onOk={async () => { actions.breakoutEnd(); }}><p>All rooms close now and everyone returns to the main room.</p></Ask>}
     </div>

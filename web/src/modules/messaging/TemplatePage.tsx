@@ -54,7 +54,7 @@ function Preview({ id, channel, draft, stamp, mayTest, onlySample }: { id: strin
       {who === 'person' && !onlySample ? <ForPerson id={id} channel={channel} /> : sample.error ? <p className="msg-late" role="alert">{errorText(sample.error)}</p> : !s ? <Skeleton active /> : <>
         {s.shown.html ? <><p className="msg-quiet">{s.shown.subject}</p><EmailSheet html={s.shown.html} /></> : <Letter channel={channel === 'any' ? 'sms' : channel} subject={s.shown.subject}>{s.shown.body}</Letter>}
         {s.shown.characters !== null && <p className="msg-quiet">{s.shown.characters} characters, {s.shown.segments === 1 ? '1 text' : `${s.shown.segments} texts`}</p>}
-        {mayTest && !['secure', 'todo'].includes(channel) && <div className="ss-gap-top"><Button onClick={() => void test()} loading={busy}>Send me a test</Button>{s.test_to && <p className="msg-quiet">To {s.test_to}</p>}</div>}
+        {mayTest && !['secure', 'todo'].includes(channel) && <div className="ss-gap-top"><Button data-saves onClick={() => void test()} loading={busy}>Send me a test</Button>{s.test_to && <p className="msg-quiet">To {s.test_to}</p>}</div>}
       </>}
     </Side>
   );

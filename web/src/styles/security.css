@@ -4,7 +4,7 @@
 .sec-secret { font-family: var(--ant-font-family-code); font-size: 13px; word-break: break-all; }
 .sec-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 140px)); gap: 6px 24px; font-family: var(--ant-font-family-code); font-size: 14px; margin: 8px 0 12px; }
 .sec-policy .ant-form-item { max-width: 520px; }
-.sec-number.ant-input-number { width: 120px; }
+.sec-number.ss-number { width: 120px; }
 .sec-stack { display: grid; gap: 16px; }
 .sec-hours { display: grid; gap: 8px; margin-bottom: 8px; }
 .sec-hours-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; min-height: 32px; }

@@ -25,7 +25,7 @@ export function LocationNotice() {
             <header><h3>{NAME[l]}</h3>{d.can_edit && <Button size="small" onClick={() => setWriting(l)}>{own.length ? 'Change wording' : 'Write notice'}</Button>}</header>
             {own.length === 0 && <p className="pr-quiet">None</p>}
             {own.map((w) => <div key={w.id}><p className="pr-words">{w.words}</p><p className="pr-quiet">{w.approved_at ? <Status tone="good">In use</Status> : <Status tone="warn">Waiting for approval</Status>} Written by {w.written_by} on {formatDate(w.written_at)}{w.approved_by ? `, approved by ${w.approved_by} on ${formatDate(w.approved_at)}` : ''}</p>
-              {!w.approved_at && d.can_approve && !w.mine && <Button size="small" loading={busy === w.id} onClick={() => void approve(w)}>Approve wording</Button>}</div>)}
+              {!w.approved_at && d.can_approve && !w.mine && <Button data-saves size="small" loading={busy === w.id} onClick={() => void approve(w)}>Approve wording</Button>}</div>)}
           </article>
         );
       })}

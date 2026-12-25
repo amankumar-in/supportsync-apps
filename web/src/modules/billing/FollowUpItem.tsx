@@ -1,5 +1,6 @@
 // One follow-up item on its own page: what the payer said and where that is put right, the next step, every way forward with its last day,
 // what was sent and decided, the notes, and the facts beside it. Follows the denial detail of the leading claim products.
+import { OwnHead } from '../../platform/RecordOffers';
 import { App, Button, Skeleton, type MenuProps } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -100,7 +101,7 @@ function Item({ item }: { item: WorkItem }) {
     { tone: rejection || item.type === 'denial' ? 'bad' : 'warn', title: item.payer_reason_text || `${pick('work_item_type', item.type)} without a reason from the payer`, why: item.suggestion ? `${item.suggestion}${work?.playbook.length ? ' Source: agency playbook.' : ''}` : undefined, action: fixRecord, details: codes.length ? <>{codes.map((c) => <CodeMeaning key={`${c.list}-${c.code}`} code={c} />)}</> : item.payer_reason_codes || undefined },
     settled && { tone: 'info', title: 'Nothing is owed on this anymore', why: 'Close the item with its outcome.' },
     !waiting && !settled && allLate && { tone: 'bad', title: 'Every last day on the contract has passed', why: 'Ask the payer for an exception, or request a write-off.' },
-    decisionLate ? { tone: 'bad' as const, title: `The payer’s decision was due ${formatDate(waiting!.decision_due)}`, why: 'Ask the payer and add a note with its answer.' } : ackLate ? { tone: 'warn' as const, title: `The payer’s acknowledgment was due ${formatDate(waiting!.ack_due)}`, why: 'Ask the payer whether it received what was sent.', action: canEdit && <Button size="small" onClick={() => setAck(waiting!)}>Record acknowledgment</Button> } : null,
+    decisionLate ? { tone: 'bad' as const, title: `The payer’s decision was due ${formatDate(waiting!.decision_due)}`, why: 'Ask the payer and add a note with its answer.' } : ackLate ? { tone: 'warn' as const, title: `The payer’s acknowledgment was due ${formatDate(waiting!.ack_due)}`, why: 'Ask the payer whether it received what was sent.', action: canEdit && <Button data-saves size="small" onClick={() => setAck(waiting!)}>Record acknowledgment</Button> } : null,
     !waiting && !rejection && work?.contract && !work.contract.confirmed && work.ways.some((w) => w.deadline) && { tone: 'warn', title: 'The last days are not confirmed against the signed contract', action: can('payer_contract.view') && <Link className={small} to={placeOf('payer_contract', work.contract.id)}>Contract</Link> },
   ] : [];
 
@@ -110,15 +111,15 @@ function Item({ item }: { item: WorkItem }) {
     ['Assigned to', inPlace ? <UserInput value={item.assignee_id ?? undefined} onChange={(v) => void save({ assignee_id: v ?? null })} placeholder="Unassigned" /> : label(item, 'assignee_id', 'Unassigned')],
     open && !waiting && ['Status', inPlace ? <PicklistInput picklist="work_item_status" among={statuses} value={item.status} onChange={(v) => v && void save({ status: v })} /> : <PickTag list="work_item_status" value={item.status} />],
     ['Priority', inPlace ? <PicklistInput picklist="priority" value={item.priority ?? undefined} onChange={(v) => void save({ priority: v ?? 'normal' })} /> : pick('priority', item.priority) || 'None'],
-    ['Next follow-up', inPlace ? <DateInput aria-label="Next follow-up" value={item.follow_up_on ?? undefined} onChange={(v) => void save({ follow_up_on: v ?? null })} /> : formatDate(item.follow_up_on) || 'None'],
+    ['Next follow-up', inPlace ? <span className="ss-contents" data-saves-itself><DateInput aria-label="Next follow-up" value={item.follow_up_on ?? undefined} onChange={(v) => void save({ follow_up_on: v ?? null })} /></span> : formatDate(item.follow_up_on) || 'None'],
     ['Follow-up reason', inPlace ? <PicklistInput picklist="follow_up_reason" value={(item.follow_up_reason as string | null) ?? undefined} onChange={(v) => void save({ follow_up_reason: v ?? null })} /> : pick('follow_up_reason', item.follow_up_reason as string | null) || 'None'],
-    ['Deadline', inPlace ? <DateInput aria-label="Deadline" value={item.deadline ?? undefined} onChange={(v) => void save({ deadline: v ?? null })} /> : formatDate(item.deadline) || 'None'],
+    ['Deadline', inPlace ? <span className="ss-contents" data-saves-itself><DateInput aria-label="Deadline" value={item.deadline ?? undefined} onChange={(v) => void save({ deadline: v ?? null })} /></span> : formatDate(item.deadline) || 'None'],
     ['Root cause', item.close_cause ? pick('denial_close_cause', item.close_cause) : inPlace ? <PicklistInput picklist="denial_root_cause" value={item.root_cause ?? undefined} onChange={(v) => void save({ root_cause: v ?? null })} /> : pick('denial_root_cause', item.root_cause) || 'None'],
     ['eligibility', 'coordination_of_benefits'].includes(item.root_cause ?? '') && !!item.member_id && can('eligibility_check.view') && ['Eligibility', <Link key="el" to={`${paths.record('member', item.member_id)}?tab=eligibility`}>History for this member</Link>],
   ];
   return (
     <Page>
-      <Head tab="Follow-up item" back={BACK} title={`${words1} ${item.number}`} status={<><PickTag list="work_item_status" value={item.status} />{open && !waiting && <DueSoon date={item.deadline} />}</>}
+      <OwnHead of="work_item" id={item.id} tab="Follow-up item" back={BACK} title={`${words1} ${item.number}`} status={<><PickTag list="work_item_status" value={item.status} />{open && !waiting && <DueSoon date={item.deadline} />}</>}
         about={<span>{item.member_id ? <Link to={paths.record('member', item.member_id)}>{label(item, 'member_id', 'Member')}</Link> : 'No member'}, {label(item, 'payer_id', 'no payer')}, {can('claim.view') ? <Link to={paths.claim(item.claim_id)}>{label(item, 'claim_id', 'claim')}</Link> : label(item, 'claim_id', 'claim')}, <Money value={item.amount} /></span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={situations} />

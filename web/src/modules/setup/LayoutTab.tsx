@@ -76,7 +76,7 @@ export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeD
         { key: 'undo', label: 'Undo changes', disabled: !dirty, onClick: () => setSections(start) },
         ...(data.draft ? [{ key: 'discard', label: 'Discard draft', onClick: () => modal.confirm({ title: 'Discard this draft?', content: 'The page in use stays as it is.', okText: 'Discard', okButtonProps: { danger: true }, onOk: () => run('discard', () => act('discard_layout_draft', { object }), 'Draft discarded') }) }] : []),
         { key: 'standard', label: 'Start from the standard page', disabled: same(sections, data.standard.sections), onClick: () => setSections(data.standard.sections) },
-      ]}><Button loading={busy === 'draft'} disabled={!dirty} onClick={() => void run('draft', keep, 'Draft saved')}>Save draft</Button></MoreActions>
+      ]}><Button data-saves loading={busy === 'draft'} disabled={!dirty} onClick={() => void run('draft', keep, 'Draft saved')}>Save draft</Button></MoreActions>
       <Button type="primary" loading={busy === 'publish'} disabled={!dirty && !data.draft} onClick={() => void publish()}>Publish</Button></>}
     </div>
     <DndContext sensors={sensors} collisionDetection={near} onDragStart={(e) => setDragged(String(e.active.id))} onDragOver={over} onDragEnd={drop} onDragCancel={() => setDragged(null)} accessibility={{ announcements: { onDragStart: ({ active }) => `${label(String(active.id))} picked up.`, onDragOver: ({ active, over: at }) => (at ? `${label(String(active.id))} is over ${label(String(at.id))}.` : ''), onDragEnd: ({ active }) => `${label(String(active.id))} dropped.`, onDragCancel: ({ active }) => `${label(String(active.id))} put back.` } }}>

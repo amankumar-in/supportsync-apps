@@ -48,7 +48,7 @@ export function Adjustments({ list, onChange, open }: { list: AdjustmentDraft[];
         <div className="bl-rem-adjust-row" key={a.key}>
           <Select className="bl-rem-group" aria-label="Group code" value={a.group} onChange={(v) => put(a.key, { group: v })} popupMatchSelectWidth={300} optionLabelProp="value" options={GROUPS.map((g) => ({ value: g, label: `${g}  ${groupWords(g)}` }))} />
           <ReasonInput label="Reason code" value={a.reason} onChange={(v) => put(a.key, { reason: v })} />
-          <InputNumber className="bl-rem-amount" aria-label="Adjustment amount" precision={2} prefix="$" value={a.amount} onChange={(v) => put(a.key, { amount: v })} />
+          <InputNumber data-wrong="empty" className="bl-rem-amount" aria-label="Adjustment amount" precision={2} prefix="$" value={a.amount} onChange={(v) => put(a.key, { amount: v })} />
           <Button type="text" icon={<Icon name="close" />} aria-label="Remove adjustment" onClick={() => onChange(list.filter((x) => x.key !== a.key))} />
         </div>
       ))}
@@ -128,7 +128,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
               <div><b>{c.member || c.number}</b>{c.member && <span className="bl-under">{c.number}</span>}</div>
               <label className="bl-rem-field"><span>Payer claim number</span><Input maxLength={50} value={c.payerClaimNumber} onChange={(e) => setClaim(c.claimId, (x) => ({ ...x, payerClaimNumber: e.target.value }))} /></label>
               <label className="bl-rem-field"><span>Remark codes of the claim</span><Input maxLength={60} value={c.remarks} onChange={(e) => setClaim(c.claimId, (x) => ({ ...x, remarks: e.target.value }))} /></label>
-              <label className="bl-rem-field"><span>{c.reversal ? 'Recouped on the claim' : 'Paid on the claim'}</span><InputNumber precision={2} prefix="$" min={c.reversal ? undefined : 0} max={c.reversal ? 0 : undefined} placeholder={c.reversal ? '-0.00' : undefined} value={c.received} onChange={(v) => setClaim(c.claimId, (x) => ({ ...x, received: v }))} onPressEnter={() => spread(c)} /></label>
+              <label className="bl-rem-field"><span>{c.reversal ? 'Recouped on the claim' : 'Paid on the claim'}</span><InputNumber data-wrong="empty" precision={2} prefix="$" min={c.reversal ? undefined : 0} max={c.reversal ? 0 : undefined} placeholder={c.reversal ? '-0.00' : undefined} value={c.received} onChange={(v) => setClaim(c.claimId, (x) => ({ ...x, received: v }))} onPressEnter={() => spread(c)} /></label>
               <Button disabled={c.received === null} onClick={() => spread(c)}>Spread</Button>
               <MoreActions label={`Steps for ${c.number}`} items={[{ key: 'r', label: c.reversal ? 'This is a payment' : 'The payer takes money back', onClick: () => setClaim(c.claimId, (x) => ({ ...x, reversal: !x.reversal, received: null, lines: x.lines.map((l) => ({ ...l, paid: null, denied: false, kind: null })) })) }, { key: 'd', label: 'Deny every charge', disabled: c.reversal, onClick: () => setClaim(c.claimId, (x) => ({ ...x, lines: x.lines.map((l) => ({ ...l, denied: true, paid: 0 })) })) }, { key: 'x', label: 'Remove claim', danger: true, onClick: () => setClaims((all) => all.filter((x) => x.claimId !== c.claimId)) }]} />
             </header>
@@ -138,8 +138,8 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
               return (
                 <div className="bl-rem-entry" key={l.id}>
                   <div><b>{formatDate(l.date)}</b><span className="bl-under"><Service row={l.row} short inline /></span><span className="bl-under">{l.number}, {money(l.billed)}{l.open !== null && l.open !== l.billed ? `, ${money(l.open)} still open` : ''}</span></div>
-                  <label className="bl-rem-field" data-paid><span>Paid</span><InputNumber precision={2} prefix="$" min={c.reversal ? undefined : 0} max={c.reversal ? 0 : undefined} value={l.paid} onChange={(v) => put({ paid: v })} onKeyDown={(e) => press(e, c, l)} /></label>
-                  <label className="bl-rem-field"><span>Allowed</span><InputNumber precision={2} prefix="$" min={0} value={l.allowed} onChange={(v) => put({ allowed: v })} /></label>
+                  <label className="bl-rem-field" data-paid><span>Paid</span><InputNumber data-wrong="empty" precision={2} prefix="$" min={c.reversal ? undefined : 0} max={c.reversal ? 0 : undefined} value={l.paid} onChange={(v) => put({ paid: v })} onKeyDown={(e) => press(e, c, l)} /></label>
+                  <label className="bl-rem-field"><span>Allowed</span><InputNumber data-wrong="empty" precision={2} prefix="$" min={0} value={l.allowed} onChange={(v) => put({ allowed: v })} /></label>
                   <div className="bl-rem-field"><span>Adjustments</span><Adjustments list={l.adjustments} open={left} onChange={(adjustments) => put({ adjustments })} /></div>
                   <div className="bl-rem-field"><span>Result</span>
                     <div className="bl-rem-end">{l.denied ? <Status tone="bad">Denied</Status> : !touched(l) ? <span className="bl-under">Not entered</span> : left === 0 ? <Status tone="good">Balanced</Status> : <Status tone="warn">{left > 0 ? `${money(left)} open` : `${money(-left)} too much`}</Status>}
@@ -161,7 +161,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
       <footer className="bl-rem-foot">
         <span role="status">{used.length > 0 && <><b>{money(entered)}</b> of <Money value={total ?? 0} /> on {count(used.length, 'charge')}. {total === null || total === undefined ? '' : left === 0 ? 'Balanced.' : left > 0 ? `${money(left)} is not on a charge.` : `${money(-left)} more than was paid.`}</>}</span>
         <Button onClick={onCancel}>Cancel</Button>
-        {batchItem ? <Button type="primary" loading={busy !== null} disabled={!claims.length} onClick={() => void save(false)}>Save claims</Button> : <><Button loading={busy === 'save'} disabled={!claims.length || busy !== null} onClick={() => void save(false)}>Save for review</Button><Button type="primary" loading={busy === 'post'} disabled={!claims.length || busy !== null} onClick={() => void save(true)}>Save and post</Button></>}
+        {batchItem ? <Button type="primary" loading={busy !== null} disabled={!claims.length} onClick={() => void save(false)}>Save claims</Button> : <><Button data-saves loading={busy === 'save'} disabled={!claims.length || busy !== null} onClick={() => void save(false)}>Save for review</Button><Button type="primary" loading={busy === 'post'} disabled={!claims.length || busy !== null} onClick={() => void save(true)}>Save and post</Button></>}
       </footer>
     </div>
   );

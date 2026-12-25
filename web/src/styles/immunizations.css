@@ -10,5 +10,5 @@
 .ir-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
 .ir-foot { display: flex; justify-content: space-between; }
 .ir-amount { display: grid; grid-template-columns: 1fr 90px; gap: 8px; }
-.ir-amount .ant-input-number { width: 100%; }
+.ir-amount .ss-number { width: 100%; }
 @media (max-width: 767px) { .ir-two { grid-template-columns: 1fr; } }

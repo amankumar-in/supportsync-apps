@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { dayIn } from '../../lib/agency-date.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, HttpError } from '../../lib/errors.js';
 import { usDay } from '../../lib/words.js';
@@ -54,7 +54,7 @@ async function usualRoute(ctx: Ctx, file: RecordRow): Promise<string> { return p
 /** When something was sent outside the product: not later than now, not before the file existed. */
 function momentOf(at: string | null | undefined, notBefore?: unknown): Date {
   const when = at ? new Date(at) : now(); if (Number.isNaN(when.getTime())) throw fieldError('at', 'Date and time are required.');
-  if (when.getTime() > now().getTime() + 60_000) throw fieldError('at', 'Date and time can’t be in the future.');
+  if (isAhead(when)) throw fieldError('at', 'Date and time can’t be in the future.');
   if (notBefore && when.getTime() < new Date(String(notBefore)).getTime() - 60_000) throw fieldError('at', 'This is before the file was made.'); return when;
 }
 const WHAT = ['receipt', 'screenshot', 'completed_template', 'plan_answer', 'received_file'] as const;

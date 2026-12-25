@@ -1,6 +1,6 @@
 // Every compliance register works the same way: the server says which steps are open on a record, what each step asks
 // for and who may take it; a step writes the record, its own line in the step history, and the next person's task.
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
@@ -61,7 +61,7 @@ export async function readAnswers(ctx: Ctx, asks: Ask[], raw: Record<string, unk
     }
     if (f.type === 'boolean') { if (f.required && v !== true) throw badRequest(`${f.label} is required.`); v = v === true; }
     if (f.type === 'date') { if (typeof v !== 'string' || !day.test(v) || Number.isNaN(Date.parse(v))) throw badRequest(`${f.label}: enter a valid date.`); if (f.max === 0 && v > agencyToday(ctx)) throw badRequest(`${f.label} cannot be in the future.`); }
-    if (f.type === 'datetime') { const d = new Date(String(v)); if (Number.isNaN(d.getTime())) throw badRequest(`${f.label}: enter a valid date and time.`); if (f.max === 0 && d > now()) throw badRequest(`${f.label} cannot be in the future.`); v = d.toISOString(); }
+    if (f.type === 'datetime') { const d = new Date(String(v)); if (Number.isNaN(d.getTime())) throw badRequest(`${f.label}: enter a valid date and time.`); if (f.max === 0 && isAhead(d)) throw badRequest(`${f.label} cannot be in the future.`); v = d.toISOString(); }
     if (f.type === 'number' || f.type === 'currency') { v = Number(v); if (!Number.isFinite(v as number) || (v as number) < (f.min ?? 0)) throw badRequest(`${f.label}: enter a number of ${f.min ?? 0} or more.`); }
     if (f.type === 'picklist' && !f.options && !(await picklistOptions(ctx.agency.id, f.picklist!)).some((o) => o.value === v)) throw badRequest(`${f.label}: choose one of the options.`);
     if (f.options && (Array.isArray(v) ? v : [v]).some((x) => !f.options!.some((o) => o.value === String(x)))) throw badRequest(`${f.label}: choose one of the options.`);
