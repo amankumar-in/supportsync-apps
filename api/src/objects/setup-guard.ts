@@ -15,6 +15,9 @@ export const PROTECTED: Record<string, string[] | 'all'> = {
   payer: ['claim_route', 'edi_test_mode', 'correction_method', 'payer_id', 'edi_receiver_id', 'timely_filing_days'],
 };
 
+/** The source of a change is asked for once a protected value differs from the one on file. `new` asks on a new record as well. */
+export const askSourceFor = (object: string, when: 'edit' | 'new') => ({ requiredWhen: (PROTECTED[object] as string[]).map((field) => ({ field, changed: when })) });
+
 export const protectedChanges = (object: string, next: Record<string, unknown>, existing: Record<string, unknown> | null): string[] => {
   const list = PROTECTED[object];
   if (!list) return [];

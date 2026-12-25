@@ -6,7 +6,7 @@ import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist, getObject } from '../platform/registry.js';
 import { dayOfValue, stillToCome } from '../lib/agency-date.js';
 import { openFor } from '../modules/platform-console/holdings.js';
-import { guardSetup } from './setup-guard.js';
+import { askSourceFor, guardSetup } from './setup-guard.js';
 import { rewritten } from '../platform/signed.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
@@ -74,7 +74,7 @@ defineObject({
     ...address(), phone('phone', 'Phone'), ...address('pay_to'), text('contact_name', 'Billing contact'), text('submitter_id', 'Submitter ID (ISA06)'),
     date('effective_from', 'Effective from'), date('effective_to', 'Effective to'), bool('is_default', 'Default'), bool('is_person', 'Individual provider'),
     text('evidence_reference', 'Evidence reference', { readOnly: true }),
-    text('change_source', 'Change source', { help: 'Required for new billing providers and changes to billing fields. Name the document and page.' }),
+    text('change_source', 'Change source', { ...askSourceFor('billing_provider', 'new'), help: 'Required for new billing providers and changes to billing fields. Name the document and page.' }),
   ],
   sections: [
     { key: 'main', label: 'Billing provider', columns: 2, fields: ['legal_name', 'display_name', 'npi', 'tax_id', 'taxonomy', 'medi_cal_provider_id', 'ptan', 'clia_number', 'submitter_id', 'contact_name', 'phone', 'is_default', 'is_person', 'effective_from', 'effective_to', 'evidence_reference', 'change_source'] },

@@ -38,6 +38,8 @@ export function EditableValue({ def, field, record, onOwner }: { def: ObjectDef;
 /** The input for one value, with Save and Cancel. A save that fails keeps what was typed, with the reason under it. */
 export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; field: FieldDef; record: RecordRow; onClose: () => void }) {
   const { message } = App.useApp(); const { picklist } = useMeta(); const save = useSaveRecord(def.key); const [value, setValue] = useState<unknown>(record[field.key] ?? undefined); const [error, setError] = useState<string | null>(null);
+  // What a change of this value has to name, such as its source, is asked right here.
+  const along = def.fields.filter((f) => f.requiredWhen?.some((w) => w.changed && w.field === field.key)); const [said, setSaid] = useState<Record<string, unknown>>({});
   const parent = field.dependsOn && def.fields.find((f) => f.key === field.dependsOn!.field); const at = parent ? record[parent.key] : undefined;
   const stages = field.picklist && !parent ? inStage(picklist(field.picklist)?.options, record.stage) : null;
   const among = !parent ? (stages ? { among: stages } : {}) : at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
@@ -47,8 +49,9 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
     const next = value === undefined || value === '' ? null : value;
     if (isNeeded(field, record) && (next === null || (Array.isArray(next) && !next.length))) { setError(`${field.label} is required.`); return; }
     if (JSON.stringify(record[field.key] ?? null) === JSON.stringify(next)) { onClose(); return; }
+    const lacks = along.find((f) => !String(said[f.key] ?? '').trim()); if (lacks) { setError(`${lacks.label} is required.`); return; }
     // A choice that goes with this one and no longer fits is taken out with it.
-    const values: Record<string, unknown> = { [field.key]: next, _version: record.updated_at };
+    const values: Record<string, unknown> = { [field.key]: next, ...said, _version: record.updated_at };
     for (const child of def.fields) if (child.dependsOn?.field === field.key && isFilled(record, child)) { const fits = next === null ? [] : child.dependsOn.map[String(next)]; const had = record[child.key]; if (!fits) continue; const left = Array.isArray(had) ? had.filter((v) => fits.includes(String(v))) : fits.includes(String(had)) ? had : null; if (JSON.stringify(left) !== JSON.stringify(had)) values[child.key] = left; }
     values._was = Object.fromEntries(Object.keys(values).filter((k) => k !== '_version').map((k) => [k, record[k] ?? null]));
     try {
@@ -68,6 +71,7 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
   return (
     <div ref={box} className="rd-edit" data-own-action onKeyDown={keys} role="group" aria-label={field.label}>
       <FieldInput id={`rd-${field.key}`} field={field} {...among} value={value as never} initialLabel={record._labels?.[field.key]} onChange={(v: unknown) => { setValue(v); setError(null); }} />
+      {along.map((f) => <div key={f.key} className="rd-along"><label htmlFor={`rd-${f.key}`}>{f.label}</label><FieldInput id={`rd-${f.key}`} field={f} value={said[f.key] as never} onChange={(v: unknown) => { setSaid({ ...said, [f.key]: v }); setError(null); }} /></div>)}
       {error && <p className="rd-error" role="alert">{error}</p>}
       <div><Button size="small" type="primary" loading={save.isPending} onClick={() => void apply()}>Save</Button><Button size="small" disabled={save.isPending} onClick={onClose}>Cancel</Button></div>
     </div>

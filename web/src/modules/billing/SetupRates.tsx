@@ -9,12 +9,12 @@ import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput, DateSince } from '../../platform/FieldInput';
+import { act } from '../cards/data';
 import { Choose } from '../../ui/Choose';
 import { MoreActions, Nothing, Notice, Section, Status } from '../../ui/Page';
 import { useAll, useBillingRefresh } from './data';
-import { useDone } from './memberShared';
 import { count, errorText, FormDialog, LoadError, Money, paths, required, usePickLabel, useListExport } from './shared';
-import { createRecord, hasAmount, patchRecord, pendingOf, periodOf, type Contract, type Period, type Rate, type ServiceCode } from './setupData';
+import { hasAmount, pendingOf, periodOf, type Contract, type Period, type Rate, type ServiceCode } from './setupData';
 import { CODE_RULE, endAfterStart, modifierFields, mods, MODIFIERS_RULE } from './SetupFeeSchedule';
 import { SetupRatesImport } from './SetupRatesImport';
 import { None, PanelForm, useSetupSave } from './setupShared';
@@ -26,24 +26,13 @@ export const dayBefore = (day: string) => dayjs(day).subtract(1, 'day').format('
 const NOT_PAID = ['encounter_only']; const unpaid = (r: { payment_basis?: string | null }) => NOT_PAID.includes(String(r.payment_basis));
 
 function CopyRates({ rates, contract, onClose }: { rates: Rate[]; contract: Contract; onClose: () => void }) {
-  const done = useDone(); const { message } = App.useApp(); const refresh = useBillingRefresh();
+  const { message } = App.useApp(); const refresh = useBillingRefresh();
   // The rows in effect on the day before the new period.
   const from = (day?: string | null) => (day ? rates.filter((r) => r.effective_from < day && (!r.effective_to || r.effective_to >= day)) : []);
-  const copy = async (day: string, source: string) => {
-    let waits = 0; let made = 0;
-    try {
-      for (const r of from(day)) {
-        const next = await createRecord('rate', { contract_id: contract.id, service_code: r.service_code, revenue_code: r.revenue_code ?? null, modifier_1: r.modifier_1, modifier_2: r.modifier_2, modifier_3: r.modifier_3, modifier_4: r.modifier_4, description: r.description, service_group: r.service_group ?? null, staff_classification: r.staff_classification, payment_basis: r.payment_basis,
-          amount: r.amount ?? 0, charge_amount: r.charge_amount, max_units_per_day: r.max_units_per_day, max_units_per_month: r.max_units_per_month, effective_from: day, effective_to: r.effective_to, telehealth: Boolean(r.telehealth), outreach: Boolean(r.outreach), contract_clause: source, _effective_date: day });
-        const ended = await patchRecord('rate', r.id, { effective_to: dayBefore(day), _source: source, _effective_date: day }); if (pendingOf(next) || pendingOf(ended)) waits += 1; made += 1;
-      }
-    } catch (e) { refresh(); throw new Error(`${errorText(e)} ${made ? `${count(made, 'rate')} before this one ${made === 1 ? 'is' : 'are'} copied.` : ''}`.trim()); }
-    if (waits) message.info(`${count(waits, 'rate')} sent for approval`, 8);
-    return made;
-  };
+  const copy = async (day: string, source: string) => { const { copied } = await act<{ copied: number }>('copy_contract_rates', { contract_id: contract.id, day, source }); refresh(); message.info(`${count(copied, 'rate')} sent for approval`, 8); };
   return (
     <FormDialog<{ day: string; source: string }> title="Copy rates to a new period" ok="Copy rates" about="Each rate ends the day before and restarts with the same amounts. Then edit the new amounts." onClose={onClose}
-      onSave={async (v) => { if (!from(v.day).length) throw new Error('No rate is in effect before that day.'); await done(copy(v.day, v.source.trim()), (n) => `${count(n, 'rate')} copied`); }}>
+      onSave={async (v) => { if (!from(v.day).length) throw new Error('No rate is in effect before that day.'); await copy(v.day, v.source.trim()); }}>
       {(form) => <>
         <Form.Item name="day" label="First day of the new period" rules={[required('First day')]}><DateInput /></Form.Item>
         <Form.Item name="source" label="Source document and page" rules={[required('Source')]}><Input maxLength={200} placeholder="Amendment 3, exhibit B" /></Form.Item>

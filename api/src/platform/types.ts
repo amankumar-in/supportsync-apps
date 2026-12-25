@@ -79,7 +79,7 @@ export interface FieldDef {
   /** Shown only while the date in that field makes the person younger than this (facts about minors). */
   underAge?: { field: string; years: number };
   /** When the server refuses it empty: any one of these. `set`: the other field has a value. The form marks it as needed; the object's own rule still checks. */
-  requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>;
+  requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean; /** Once another value than the one on file is typed there. With `new` also on a new record. */ changed?: 'edit' | 'new' }>;
   /** Agency-added field (stored in the record's custom column). */
   custom?: boolean;
   /** How many decimals a number may have. */

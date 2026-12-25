@@ -7,6 +7,7 @@
 .rd-pencil:hover { color: var(--ant-color-primary); background: var(--ant-color-fill-tertiary); }
 .rd-edit { display: grid; gap: var(--ss-8); width: 100%; max-width: 40em; font-weight: 400; }
 .rd-edit > div:last-child { display: flex; gap: var(--ss-8); }
+.rd-along { display: grid; gap: var(--ss-4); }
 .rd-error { margin: 0; color: var(--ant-color-error); }
 .rd-work { display: grid; gap: var(--ss-8); }
 .rd-sub { margin-bottom: var(--ss-16); }

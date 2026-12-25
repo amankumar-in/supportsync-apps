@@ -158,6 +158,17 @@ describe.skipIf(!url)('billing setup rules', () => {
       expect(await t.sql(`select subject, due_date::text from o_task where agency_id = $1 and source_key = 'icd10_release:2027'`, [t.ctx.agency.id])).toEqual([{ subject: 'Prepare for the diagnosis code changes on Oct 1, 2027', due_date: '2027-09-15' }]);
     } finally { clock.setClockOffset(before); }
   });
+  it('copies the rates of a contract to a new period, all of them or none', async () => {
+    const { approveChange } = await import('../../src/modules/billing/changes.js'); const own = await t.make('payer_contract', { payer_id: t.payer.id, name: 'ZZTEST Copied contract', effective_from: '2026-01-01' }); const rate = (service_code: string, effective_from: string) => t.make('rate', { contract_id: own.id, service_code, amount: 10, charge_amount: 20, effective_from });
+    await rate('G9008', '2026-01-01'); await rate('G9012', '2026-01-01'); const asked = async () => Number((await t.sql(`select count(*)::int as n from o_billing_change where agency_id = $1 and source_reference = 'ZZTEST amendment 3, page 1'`, [t.ctx.agency.id]))[0]!.n);
+    const input = { contract_id: own.id, day: '2027-01-01', source: 'ZZTEST amendment 3, page 1' };
+    await expect(t.act(t.ctx, 'copy_contract_rates', { ...input, day: '2025-01-01' })).rejects.toThrow('No rate is in effect'); expect(await asked()).toBe(0);
+    expect(await t.act(t.ctx, 'copy_contract_rates', input)).toEqual({ copied: 2 }); expect(await asked()).toBe(4);
+    const ends = await t.sql(`select id from o_billing_change where agency_id = $1 and source_reference = $2 and action = 'update' order by created_at limit 1`, [t.ctx.agency.id, input.source]);
+    await approveChange(t.approver as any, String(ends[0]!.id));
+    expect((await t.sql(`select effective_to::text from o_rate where contract_id = $1 and effective_to is not null`, [own.id])).map((r: any) => r.effective_to)).toEqual(['2026-12-31']);
+  });
+
   it('carries an outside laboratory test on the claim and in the file', async () => {
     const { build837P, isLabCode } = await import('../../src/modules/billing/edi837.js'); expect([isLabCode('80305'), isLabCode('G9008')]).toEqual([true, false]);
     const m = await t.member(); const { line } = await t.signedNote(m.member.id); const claim = (await t.claims.buildClaims(t.ctx, { lineIds: [String(line!.id)] })).claims[0]!;

@@ -51,7 +51,12 @@ const FORMATS: Array<[(f: FieldDef) => boolean, RegExp, string]> = [
 ];
 const formatRules = (field: FieldDef) => FORMATS.filter(([is]) => is(field)).map(([, pattern, message]) => ({ pattern, message }));
 
-export const isNeeded = (field: FieldDef, values: Record<string, unknown> | undefined): boolean => Boolean(field.required || field.requiredWhen?.some((w) => { const v = values?.[w.field]; return w.set ? v !== undefined && v !== null && v !== '' : w.in!.includes(v ?? null); }));
+/** `on` is the record on file, for a field that is asked for once another one differs from it. */
+export const isNeeded = (field: FieldDef, values: Record<string, unknown> | undefined, on?: RecordRow | null): boolean => Boolean(field.required || field.requiredWhen?.some((w) => {
+  const v = values?.[w.field]; const empty = v === undefined || v === null || v === '';
+  if (w.changed) return !on ? w.changed === 'new' && !empty : w.field in (values ?? {}) && !(empty && on._masked?.includes(w.field)) && JSON.stringify(empty ? null : v) !== JSON.stringify(on[w.field] ?? null);
+  return w.set === undefined ? w.in!.includes(v ?? null) : w.set ? !empty : empty;
+}));
 
 export function editableFields(def: ObjectDef, creating: boolean): Map<string, FieldDef> {
   const map = new Map<string, FieldDef>();
@@ -96,6 +101,17 @@ export function RecordForm(props: Props) {
       </InPlace.Provider>
       {inner && <InPlace.Provider value={null}><Fields object={inner.object} open defaults={inner.defaults} foot={foot} closingRef={close} back={def.label.toLowerCase()} onClose={() => setInner(null)} onSaved={(r) => inner.done?.({ id: r.id, name: String(r._name ?? at.label) })} /></InPlace.Provider>}
     </Drawer>
+  );
+}
+
+/** For a form that stands on a page of its own: a record that a field needs and that is not there yet is added in a drawer beside it, and the page keeps everything typed. Stands around the form, not in it. */
+export function AddInPlace({ children }: { children: ReactNode }) {
+  const { object: getObject } = useMeta(); const [level, setLevel] = useState<Level | null>(null);
+  return (
+    <>
+      <InPlace.Provider value={(object, words, done) => setLevel({ object, done, defaults: nameAs(getObject(object)!, words) })}>{children}</InPlace.Provider>
+      {level && <RecordForm object={level.object} open defaults={level.defaults} onClose={() => setLevel(null)} onSaved={(r) => level.done?.({ id: r.id, name: String(r._name ?? getObject(level.object)!.label) })} />}
+    </>
   );
 }
 
@@ -275,7 +291,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       const left = Array.isArray(had) ? had.filter((v) => fits.includes(v)) : fits.includes(had) ? had : undefined; if (JSON.stringify(left) !== JSON.stringify(had)) form.setFieldValue(field.key, left);
     }
   };
-  const needed = (field: FieldDef) => isNeeded(field, values);
+  const needed = (field: FieldDef) => isNeeded(field, values, base);
   const quick = creating && (object === 'member' || object === 'referral' || object === 'task') && !allFields;
   const partsOf = (short: boolean) => def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!short || Boolean(f!.quickAdd || (f!.required && !(object !== 'member' && f!.default !== undefined))))) }))
