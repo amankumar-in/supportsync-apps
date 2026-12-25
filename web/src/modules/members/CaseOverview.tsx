@@ -1,3 +1,4 @@
+import dayjs from 'dayjs';
 // The Overview of a person answers one question: what do I need to know and do for this person now? (Research CM-S06; Salesforce's record home and
 // athenahealth's chart briefing: the next step, then the few facts of the day.) The next step with its one button, the next visit, the last contact and what is
 // due as one strip, what is coming, the team. Each fact stands once: where the case stands is in the head, what is in the way stands under the head (InTheWay),
@@ -40,7 +41,7 @@ function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; bu
   const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Link to={`/o/member/${d.member.id}?tab=${PART[s.link] ?? 'case-details'}`}><Button type="primary">{s.action}</Button></Link> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
-  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/^Due (\d{4}-\d{2}-\d{2})/, (_, at: string) => { const w = dueWords(at, d.today); return w.look === 'is-late' ? w.words : `Due ${w.words === 'Today' ? 'today' : w.words}`; }).replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}{s.rule && <Why rule={s.rule} />}</Lead>;
+  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{(() => { const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.detail ?? ''); if (!m) return s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const w = dueWords(dayjs(m[1]).format('YYYY-MM-DD'), d.today); const rest = s.detail!.slice(m[0].length).replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); return w.look === 'is-late' ? <><span className="is-late">{w.words}</span>{rest}</> : `Due ${w.words === 'Today' ? 'today' : w.words}${rest}`; })()}{s.rule && <Why rule={s.rule} />}</Lead>;
 }
 
 /** The seven core services of an ECM case this month: what a note carries, and what is still missing. */
