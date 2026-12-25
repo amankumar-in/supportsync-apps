@@ -263,3 +263,37 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 @media print { .ss-printed-by { display: block; position: fixed; inset: auto 0 0 0; font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); } body:has(.cl-print-foot) .ss-printed-by { display: none; } }
 /* The mark, the star and a three-dot button are drawn small; a finger may land around them. */
 @media (pointer: coarse) { .fr-top-mark, .fr-star, .ant-btn-icon-only:not(.ant-btn-compact-item) { position: relative; } .fr-top-mark::after, .ant-btn-icon-only:not(.ant-btn-compact-item)::after { content: ''; position: absolute; inset: -10px -7px; } .ant-table-wrapper .ant-btn-icon-only { min-width: 44px; } .ant-drawer-close { position: relative; } .ant-drawer-close::after { content: ''; position: absolute; inset: -6px; } .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab { min-width: 44px; min-height: 44px; justify-content: center; } }
+
+/* The page in the top bar (Linear's and Attio's headers): its actions before the app's own tools, a thin line between the two, and its name once the head has scrolled away.
+   The search gives way first; when it is not enough, the page takes its actions back (ui/Page.tsx, Head). */
+.fr-acts { display: flex; flex: 0 1 auto; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
+.fr-acts:empty { display: none; }
+.fr-acts > .pg-actions { flex: none; flex-wrap: nowrap; align-items: center; }
+.fr-acts:not(:empty) + .fr-tools { margin-inline-start: var(--ss-4); padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-line); }
+.fr-top:has(.fr-acts:not(:empty)) .fr-search { flex-shrink: 1000; }
+@media (min-width: 601px) {
+  .fr-kept-place { position: static; display: flex; flex: 0 1000 auto; min-width: 0; height: auto; }
+  .fr-kept-place:empty { display: none; }
+  .fr-kept { position: static; height: auto; padding: 0; border: 0; background: none; min-width: 0; }
+
+  .fr-kept-line { gap: var(--ss-12); }
+  .fr-body:has(.fr-kept) .ss-content { --ss-top: calc(var(--ss-bar) + var(--ss-notices, 0px)); }
+  /* With the page's name in the bar, the search is its button; its shortcut opens it as before. */
+  .fr-top:has(.fr-kept):not(.is-looking) .fr-search { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .fr-top:has(.fr-kept) .fr-look { display: inline-flex; order: 0; }
+  .fr-top.is-looking:has(.fr-kept) .fr-kept-place { display: none; }
+  .fr-top.is-looking:has(.fr-kept) .fr-search { flex: 1 1 320px; }
+}
+@media (max-width: 600px) { .fr-kept-place { position: absolute; inset: 100% 0 auto 0; top: 100%; } .fr-kept { inset: 0 0 auto 0; } }
+.fr-kept-place:has(.fr-kept:not(.is-auto)) .fr-kept.is-auto { display: none; }
+/* With a page's actions in the bar, the app's own tools are their icons. */
+.fr-top:has(.fr-acts:not(:empty)) .fr-tool-word, .fr-acts .pg-word { display: none; }
+.fr-top:has(.fr-acts:not(:empty)) .fr-tools .ant-btn-text.fr-named { padding: 0 6px; }
+/* What does not fit in the line about the page is left out whole, from the end: never half a word. */
+.fr-kept-line { flex-wrap: wrap; align-content: flex-start; height: 20px; line-height: 20px; gap: 0 var(--ss-12); }
+.fr-kept-line > :is(span, .is-last) { flex: none; }
+.fr-kept-line > strong { flex: 0 1 auto; max-width: 100%; }
+.fr-kept { display: flex; align-items: center; }
+.fr-kept-line { flex: 1 1 auto; min-width: 0; }
+/* While the bar names the page, the way back is its arrow, and the crumbs wait. */
+@media (min-width: 601px) { .fr-top:has(.fr-kept) :is(.fr-back > span, .fr-crumbs) { display: none; } }
