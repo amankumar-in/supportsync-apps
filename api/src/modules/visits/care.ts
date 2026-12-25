@@ -1,6 +1,7 @@
 // The care side of a video visit: what staff type during the call, the visit note prefilled from the visit and linked
 // both ways, the visit in the member's history, a follow-up task when the visit did not happen, and the list of all
 // sessions. Follows Epic's telehealth visit (documentation beside the video) and Doxy.me's visit history.
+import { noteTypeFacts, noteTypeFor } from '../scheduling/note-type.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -90,12 +91,12 @@ export async function startVisitNote(ctx: Ctx, id: string) {
   const facts = await visitFacts(ctx, visit);
   const [episode] = visit.episode_id ? await query<{ program_id: string | null }>(`select program_id from o_episode where id = $1 and agency_id = $2`, [visit.episode_id, ctx.agency.id]) : [];
   const audio = visit.modality === 'audio_only'; const here = visit.place === 'in_person';
-  const [event] = here ? await query<{ location_type: string | null; appointment_type_id: string | null }>(`select location_type, appointment_type_id from o_calendar_event where id = $1 and agency_id = $2`, [visit.event_id, ctx.agency.id]) : [];
+  const booked = await noteTypeFacts(ctx.agency.id, visit.event_id);
   const settings = (ctx.agency.settings?.billing ?? {}) as { posByContactMethod?: Record<string, string> };
   // Place of service: 10 when the member is at home, otherwise the agency's code for the contact method (02 by default). Without a confirmed location it stays empty for the author to fill in.
-  const pos = here ? (event?.location_type === 'member_home' ? '12' : null) : !facts.checks.location ? null : facts.checks.location.at_home ? '10' : settings.posByContactMethod?.[audio ? 'phone' : 'video'] ?? '02';
+  const pos = here ? (booked.location_type === 'member_home' ? '12' : null) : !facts.checks.location ? null : facts.checks.location.at_home ? '10' : settings.posByContactMethod?.[audio ? 'phone' : 'video'] ?? '02';
   const { note } = await createNote(ctx, {
-    member_id: visit.member_id, episode_id: visit.episode_id ?? null, program_id: episode?.program_id ?? null, type: audio ? 'phone_contact' : 'care_coordination',
+    member_id: visit.member_id, episode_id: visit.episode_id ?? null, program_id: episode?.program_id ?? null, type: noteTypeFor({ ...booked, ...(audio ? { location_type: 'phone' } : {}) }),
     // The connection times stay in the visit details; start, end and duration are typed by staff (CLIN-020). For a phone visit entered by hand they already were.
     service_date: facts.service_date, ...(visit.by_hand ? { start_time: facts.start_time, end_time: facts.end_time, duration_minutes: facts.minutes || null } : {}), contact_method: here ? 'in_person' : audio ? 'phone' : 'video', place_of_service: pos,
     member_present: facts.attendees.some((a) => a.role === 'Member'), participants: facts.attendees.map((a) => `${a.name} (${a.role}${a.how === 'Audio only' ? ', audio only' : ''})`).join('; ').slice(0, 250) || null,

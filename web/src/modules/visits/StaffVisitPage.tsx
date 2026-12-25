@@ -28,7 +28,7 @@ import { NoteDraft } from './NoteDraft';
 import { Outcome } from './Outcome';
 import { LiveWords, RecordingRows, useLiveLines, useRecordings } from './Recordings';
 import { EnterByHand, lengthOf, RunningSession, StartSession } from './Session';
-import { getDraft, getVisit, isConsentStop, kindOf, logFallback, noteStatusLabel, setModality, startVisitNote, takeSeat, type DraftPassage, type NoteDraft as Draft, type Seat, type VisitView } from './api';
+import { getDraft, getVisit, isConsentStop, kindOf, logFallback, noteStatusLabel, setModality, setOutcome, startVisitNote, takeSeat, type DraftPassage, type NoteDraft as Draft, type Seat, type VisitView } from './api';
 import { useLocalMedia } from './devices';
 import { Precall } from './parts';
 import { LineCall } from './LineCall';
@@ -41,7 +41,7 @@ export function StaffVisitPage() { const { id = '' } = useParams(); return <Visi
 
 function Visit({ id }: { id: string }) {
   const navigate = useNavigate(); const { message } = App.useApp(); const { can } = useMeta(); const client = useQueryClient(); const [params] = useSearchParams(); const media = useLocalMedia();
-  const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState<Dialog>(null); const [spoken, setSpoken] = useState<{ id: string; name: string } | null>(null); const [first, setFirst] = useState<{ again: () => Promise<void> } | null>(null); const [now, setNow] = useState(() => Date.now());
+  const [seat, setSeat] = useState<Seat | null>(null); const [busy, setBusy] = useState(false); const [ask, setAsk] = useState<Dialog>(null); const [spoken, setSpoken] = useState<{ id: string; name: string; why?: string; after?: () => void } | null>(null); const [first, setFirst] = useState<{ again: () => Promise<void> } | null>(null); const [now, setNow] = useState(() => Date.now());
   const q = useQuery({ queryKey: ['visit', id], queryFn: () => getVisit(id), refetchInterval: (x) => (x.state.data?.status === 'ended' ? 30_000 : seat ? 15_000 : 5_000), retry: (n, e) => !(e instanceof ApiError && e.status < 500) && n < 2 }); const v = q.data;
   const set = useCallback((next: VisitView) => { client.setQueryData(['visit', id], next); void client.invalidateQueries({ queryKey: ['visit-recordings', id] }); }, [id, client]); const refresh = useCallback(() => { void client.invalidateQueries({ queryKey: ['visit', id] }); void client.invalidateQueries({ queryKey: ['visit-recordings', id] }); }, [id, client]);
   useEffect(() => { const timer = window.setInterval(() => setNow(Date.now()), 15_000); return () => window.clearInterval(timer); }, []);
@@ -58,7 +58,7 @@ function Visit({ id }: { id: string }) {
   const closed = useQuery({ queryKey: ['visit-restricted', id], queryFn: () => act<{ record_id: string | null }>('find_restricted_visit', { visit_id: id }), enabled: q.error instanceof ApiError && q.error.status === 404, retry: false });
 
   if (q.isPending || closed.isLoading) return <Page><Skeleton active /></Page>;
-  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Visits' }} other={page} /> : page; }
+  if (!v) { const gone = q.error instanceof ApiError && q.error.status < 500; const page = <Page><Head title="Visit" tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} /><Nothing title={gone ? errorText(q.error) : 'The visit could not be loaded'} action={!gone && <Button onClick={() => void q.refetch()}>Try again</Button>} /></Page>; return closed.data?.record_id ? <RestrictedRecord whole object="calendar_event" id={closed.data.record_id} title="Restricted visit" back={{ to: '/visits', label: 'Video and phone visits' }} other={page} /> : page; }
 
   const tools: Tools = { v, set, refresh, run, busy }; const video = v.place === 'video';
   const enter = async (later: boolean) => { setSeat(await takeSeat(id, later)); refresh(); };
@@ -71,9 +71,9 @@ function Visit({ id }: { id: string }) {
     <>
       {ask === 'attendance' && <GroupAttendance v={v} refresh={refresh} onClose={() => setAsk(null)} />}
       {ask === 'dictate' && v.member && <NewDictation visit={{ id: v.id, name: v.member.name }} templates={voice.data?.templates ?? []} onClose={() => setAsk(null)} />}
-      {ask === 'outcome' && <Outcome v={v} set={(next) => { set(next); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); }} onClose={() => setAsk(null)} onConsent={() => { const m = v.checks.consent.missing[0]; if (m) setSpoken(m); }} />}
+      {ask === 'outcome' && <Outcome v={v} set={(next) => { set(next); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); }} onClose={() => setAsk(null)} onConsent={(o) => { const m = v.checks.consent.missing.find((x) => !x.waiting && (!v.group || v.group.members.some((g) => g.id === x.id && g.came))) ?? v.checks.consent.missing[0]; if (m) setSpoken({ id: m.id, name: m.name, why: `The outcome “${o.label}” needs the consent of ${m.name}. It is set as soon as the consent is recorded.`, after: () => void run(() => setOutcome(v.id, o.value, o.note)).then((n) => { if (n) { set(n); void client.invalidateQueries({ queryKey: ['visit-draft', id] }); } }) }); }} />}
       {ask === 'start' && <StartSession v={v} set={set} onClose={() => setAsk(null)} onConsent={(again) => setFirst({ again })} />}{ask === 'byHand' && <EnterByHand v={v} set={set} onClose={() => setAsk(null)} onConsent={(again) => setFirst({ again })} />}
-      {first && <ConsentFirst v={v} askLater={v.place === 'phone' && v.byHand ? 'Save without consent' : 'Start and record consent'} again={first.again} onClose={() => setFirst(null)} onSpoken={setSpoken} />}{spoken && <SpokenConsent v={v} set={set} member={spoken} onClose={() => setSpoken(null)} />}
+      {first && <ConsentFirst v={v} askLater={v.place === 'phone' && v.byHand ? 'Save without consent' : 'Start and record consent'} again={first.again} onClose={() => setFirst(null)} onSpoken={setSpoken} />}{spoken && <SpokenConsent v={v} set={set} member={spoken} why={spoken.why} after={spoken.after} onClose={() => setSpoken(null)} />}
     </>
   );
   if (seat && !ended) return <div className="vv-staff-live"><LiveVisit {...tools} seat={seat} media={media} now={now} onSpoken={setSpoken} onBack={() => { setSeat(null); media.stop(); refresh(); }} onDone={() => { setSeat(null); media.stop(); refresh(); if (v.can.host) setAsk('outcome'); }} />{dialogs}</div>;
@@ -84,7 +84,7 @@ function Visit({ id }: { id: string }) {
     ...(v.can.host && v.place === 'phone' && v.status === 'not_started' ? [{ key: 'hand', label: 'Log phone visit', icon: <Icon name="edit" />, onClick: () => setAsk('byHand') }] : []), ...(v.can.host && (v.outcome || !ended) ? [{ key: 'outcome', label: v.outcome ? 'Change outcome' : 'Set outcome', icon: <Icon name="flag" />, onClick: () => setAsk('outcome') }] : []),
   ];
   const noteReady = status === 'ready' || status === 'making' || status === 'failed';
-  const head = <Head title={v.group ? v.appointment.title : kindOf(v)} tab="Visit" back={{ to: '/visits', label: 'Visits' }} status={state} about={<>{v.group && <span>{kindOf(v)}, {v.group.members.length + v.group.hidden} members</span>}{v.member && <><b>{v.member.name}</b> <MemberFacts id={v.member.id} /> </>}<span>{[formatDateTime(v.appointment.start), v.appointment.staffName && `with ${v.appointment.staffName}`, ended && lengthOf(v), v.byHand && 'entered manually'].filter(Boolean).join(', ')}</span></>} actions={menu.length > 0 && <MoreActions items={menu} />} />;
+  const head = <Head title={v.group ? v.appointment.title : kindOf(v)} tab="Visit" back={{ to: '/visits', label: 'Video and phone visits' }} status={state} about={<>{v.group && <span>{kindOf(v)}, {v.group.members.length + v.group.hidden} members</span>}{v.member && <><b>{v.member.name}</b> <MemberFacts id={v.member.id} /> </>}<span>{[formatDateTime(v.appointment.start), v.appointment.staffName && `with ${v.appointment.staffName}`, ended && lengthOf(v), v.byHand && 'entered manually'].filter(Boolean).join(', ')}</span></>} actions={menu.length > 0 && <MoreActions items={menu} />} />;
 
   // The one next step of a visit that is over. A draft that waits brings its own.
   const next = !ended ? null : !v.outcome ? (v.can.host ? <Lead icon="flag" tone="warn" title="Set outcome" actions={<Button type="primary" onClick={() => setAsk('outcome')}>Set outcome</Button>}>The visit ended without an outcome.</Lead> : null)
@@ -98,7 +98,7 @@ function Visit({ id }: { id: string }) {
   const checksFirst = !video && !ended && v.status === 'open';
   const side = (
     <>
-      {!checksFirst && <Side title={v.group ? 'Members' : 'Visit checks'} extra={open > 0 && !ended ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>}
+      {!checksFirst && <Side title={v.group ? 'Members' : 'Visit checks'} extra={open > 0 && (!ended || v.group) ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} readOnly={ended} onSpoken={setSpoken} /></Side>}
       {ended ? v.outcome && <Side title="Outcome"><Facts items={[['Outcome', v.outcome.label], ['Set by', `${v.outcome.by ?? 'Staff'}, ${formatDateTime(v.outcome.at)}`], v.outcome.note && ['Comments', v.outcome.note]]} /></Side> : <>{video && <Side title="Link and guests"><Invite {...tools} /></Side>}<Side title="Member and safety"><MemberSafety v={v} onPage /></Side></>}
     </>
   );

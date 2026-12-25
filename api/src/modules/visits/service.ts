@@ -7,6 +7,7 @@
 //  - people waiting are let in by staff, one at a time or all together; they never see each other
 //  - every visit ends with an outcome chosen by a person; no outcome creates a charge
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
+import { homeOnFile } from './on-file.js';
 import { assertNotOff } from '../platform-console/switches.js';
 import { button, mailIn } from '../messaging/mail.js';
 import { helperMay, WHY } from '../portal/visibility.js';
@@ -212,7 +213,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const at = now(); const today = at.toLocaleDateString('en-CA', { timeZone: ctx.agency.timezone });
   const [member] = visit.member_id ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, preferred_name, ${CALL_FIELDS}, confidential_address, spoken_language, interpreter_needed, city, state from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [visit.member_id, ctx.agency.id]) : [];
   // The member's own record is opened through the engine, so a person who may not see this member gets nothing of theirs.
-  const mayMember = member ? await getRecord(ctx, 'member', String(member.id)).then(() => true, () => false) : false;
+  const chart = member ? await getRecord(ctx, 'member', String(member.id)).catch(() => null) : null; const mayMember = Boolean(chart);
   const contacts = member && mayMember ? await query<Record<string, unknown>>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and is_emergency = true order by created_at limit 3`, [ctx.agency.id, member.id]) : [];
   const consentType = consentTypeOf(visit);
   const consent = member && consentType ? await consentInForce(ctx.agency.id, String(member.id), consentType, today) : null;
@@ -228,8 +229,8 @@ export async function visitView(ctx: Ctx, id: string) {
     member: member && mayMember ? {
       id: member.id, number: member.number, name: `${String(member.preferred_name || member.first_name)} ${String(member.last_name)}`, language: member.spoken_language ?? null, interpreterNeeded: member.interpreter_needed === true, safetyHold: member.safety_hold === true,
       call: await numberToCall(ctx, member),
-      // A confidential address stays hidden here exactly as on the chart: only the city and state on file are offered as a starting point.
-      lastKnownPlace: member.confidential_address === true ? null : [member.city, member.state].filter(Boolean).join(', ') || null,
+      // A confidential address stays hidden here exactly as on the chart. Without a street on file the city and state are the starting point.
+      lastKnownPlace: member.confidential_address === true ? null : [member.city, member.state].filter(Boolean).join(', ') || null, homeOnFile: homeOnFile(chart),
       emergencyContacts: contacts.map((c) => ({ name: `${String(c.first_name ?? '')} ${String(c.last_name ?? '')}`.trim(), relationship: c.relationship ?? null, phone: c.phone ?? null })),
     } : null,
     join: { url: joinUrl(visit.room), window, joinFrom: new Date(slot.start.getTime() - settings.joinButtonMinutes * 60_000) },
@@ -623,7 +624,9 @@ export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
     await writeLog(visit, { kind: 'identity_confirmed', label: ctx.user.name, userId: ctx.user.id, detail: { identifiers: ticked } });
   }
   if (input.location) {
-    const description = fits(input.location.description.trim(), 300, 'description'); const state = input.location.state.trim().toUpperCase().slice(0, 2);
+    // “At home” without an address means the one on file, as this person may read it.
+    const home = input.location.atHome && !input.location.description.trim() && visit.member_id ? homeOnFile(await getRecord(ctx, 'member', visit.member_id).catch(() => null)) : null;
+    const description = fits((home?.place ?? input.location.description).trim(), 300, 'description'); const state = (home?.state ?? input.location.state).trim().toUpperCase().slice(0, 2);
     if (!description || !/^[A-Z]{2}$/.test(state)) throw badRequest('Enter where the member is right now, and the state.');
     await query(`update video_visit set location_check = $2 where id = $1`, [visit.id, JSON.stringify({ description, state, atHome: input.location.atHome === true, ...stamp })]);
     await writeLog(visit, { kind: 'location_confirmed', label: ctx.user.name, userId: ctx.user.id, detail: { state, outsideCalifornia: state !== 'CA' } });
@@ -732,13 +735,16 @@ export async function setOutcome(ctx: Ctx, id: string, input: { outcome: Outcome
   if (visit.outcome === input.outcome && (visit.outcome_note ?? '') === (input.note ?? '').trim()) return visitView(ctx, id);
   const note = fits((input.note ?? '').trim(), 1000, 'note') || null;
   if (visit.outcome && !note) throw badRequest('This visit already has an outcome. Enter why you’re changing it.');
+  let without: Array<{ id: string }> = [];
   if (['completed', 'interrupted'].includes(input.outcome)) {
     const came = (await isGroupVisit(visit)) ? await (await import('./group.js')).groupPresent(visit) : null;
     const missing = (await consentMissing(ctx.agency, visit)).filter((m) => !m.waiting && (!came || came.has(m.id)));
-    if (missing.length) throw new HttpError(409, 'telehealth_consent', `${missing.map((m) => m.name).join(', ')} ${missing.length === 1 ? 'has' : 'have'} not agreed to ${consentTypeOf(visit) === 'telehealth_audio' ? 'phone' : 'video'} visits. Record the spoken consent or send the form before you complete the visit.`);
+    // A group is completed for whoever agreed. The others stay open on their own line, and have no note until their consent is on file (group.ts groupWithoutConsent).
+    if (missing.length && came && missing.length < came.size) without = missing;
+    else if (missing.length) throw new HttpError(409, 'telehealth_consent', `${missing.map((m) => m.name).join(', ')} ${missing.length === 1 ? 'has' : 'have'} not agreed to ${consentTypeOf(visit) === 'telehealth_audio' ? 'phone' : 'video'} visits. Record the spoken consent or send the form before you complete the visit.`);
   }
   await query(`update video_visit set outcome = $2, outcome_by = $3, outcome_at = $4, outcome_note = $5, status = 'ended', ended_at = coalesce(ended_at, $4), ended_by = coalesce(ended_by, $3) where id = $1`, [visit.id, input.outcome, ctx.user.id, now(), note]);
-  await writeLog(visit, { kind: visit.outcome ? 'outcome_changed' : 'outcome_set', label: ctx.user.name, userId: ctx.user.id, detail: { outcome: input.outcome, ...(visit.outcome ? { was: visit.outcome } : {}), note } });
+  await writeLog(visit, { kind: visit.outcome ? 'outcome_changed' : 'outcome_set', label: ctx.user.name, userId: ctx.user.id, detail: { outcome: input.outcome, ...(visit.outcome ? { was: visit.outcome } : {}), ...(without.length ? { withoutConsent: without.length } : {}), note } });
   await auditAction(ctx, visit, 'outcome', `Outcome: ${OUTCOMES[input.outcome]}`);
   const appointment = await moveAppointment(ctx, visit, { completed: 'completed', interrupted: 'completed', no_show: 'no_show', cancelled: 'cancelled', technical_failure: 'cancelled', abandoned: 'cancelled' }[input.outcome] as 'completed' | 'no_show' | 'cancelled', `Video visit: ${OUTCOMES[input.outcome].toLowerCase()}`);
   // A missed appointment already makes the calendar's own follow-up task; one task is enough.

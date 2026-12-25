@@ -61,10 +61,10 @@ export const formatDateTime = (value: unknown) => {
 /** A moment in the zone of the times on screen (the agency's, or the person's own), for a pattern of its own ("ddd h:mm A") or a comparison of days. Never format a moment with `dayjs(value)` alone: that is the computer's clock. */
 export const zoned = (value?: unknown) => { const d = value === undefined ? dayjs() : dayjs(value as string); return clockZone && d.isValid() ? d.tz(clockZone) : d; };
 /** The time of day alone, in the same zone as every other time on the screen. */
-export const formatClock = (value: unknown) => {
+export const formatClock = (value: unknown, lang: 'en' | 'es' = 'en') => {
   if (!value) return '';
   const d = new Date(String(value));
-  return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat('en-US', { timeZone: clockZone, hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) }).format(d);
+  return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: clockZone, hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) }).format(d);
 };
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 export const fromNow = (value: unknown) => (value ? dayjs(String(value)).fromNow() : '');

@@ -23,6 +23,10 @@ import { fromLocal, localDate, parseDate, parseTime } from '../scheduling/tz.js'
 import { cameToSession } from '../scheduling/visit-rules.js';
 import { settingsOf, sysUpdate } from './common.js';
 import { publishedForm } from './forms.js';
+import { sessionStarted } from '../scheduling/group-roll.js';
+import { visitFacts } from '../visits/care.js';
+import { groupWithoutConsent } from '../visits/group.js';
+import type { VisitRow } from '../visits/service.js';
 import type { Answers } from './forms-eval.js';
 import { saveDraft, signNote } from './notes.js';
 
@@ -46,21 +50,21 @@ const mayWrite = (ctx: Ctx, row: EventRow, doc: RecordRow): boolean => ctx.can('
 const METHODS = ['in_person', 'video', 'phone'] as const;
 const methodOf = (doc: RecordRow, row: EventRow): string | null => (doc.contact_method as string | null) ?? NOTE_CONTACT[row.location_type ?? ''] ?? null;
 export async function groupNotesView(ctx: Ctx, id: string) {
-  const { doc, row } = await load(ctx, id); const [event] = await presentAll(ctx, [asInstance(row)]); if (!event) throw notFound('Group session');
+  const { doc, row } = await load(ctx, id); const [event] = await presentAll(ctx, [asInstance(row)]); if (!event) throw notFound('Group session'); const held = await groupWithoutConsent(ctx.agency, row.id); const [visit] = await query<VisitRow>(`select * from video_visit where agency_id = $1 and event_id = $2 and occurrence = '' and started_at is not null and ended_at is not null`, [ctx.agency.id, row.id]); const met = visit ? await visitFacts(ctx, visit) : null;
   const roster = enrolled(row); const ids = roster.map((e) => e.member_id); const names = ((event._labels as Row | undefined)?.members ?? {}) as Record<string, string>;
   const notes = ids.length && ctx.can('note.view') ? await query<{ id: string; number: string; status: string; member_id: string; author_id: string; sensitive: boolean | null }>(`select id::text, number, status, member_id::text, author_id, sensitive from o_note where agency_id = $1 and group_session_id = $2 and deleted_at is null and status not in ('superseded', 'entered_in_error')`, [ctx.agency.id, id]) : [];
   const own = (doc.attendees ?? []) as OwnPart[]; const template = doc.template_form_id ? await publishedForm(ctx, String(doc.template_form_id)).catch(ifMissing(null)) : null;
   const people = roster.map((e) => {
     const note = notes.find((n) => n.member_id === e.member_id) ?? null; const part = own.find((o) => o.member_id === e.member_id);
-    return { member_id: e.member_id, name: names[e.member_id] ?? 'Member', attendance: e.attendance, came: cameToSession(e), evidence: e.evidence ?? null, narrative: part?.individual_narrative ?? null, content: part?.individual_content ?? {}, minutes: part?.minutes ?? null, note: note && (note.sensitive !== true || ctx.can('phi.sensitive') || note.author_id === ctx.user.id) ? { id: note.id, number: note.number, status: note.status, mine: note.author_id === ctx.user.id } : null };
+    return { member_id: e.member_id, name: names[e.member_id] ?? 'Member', attendance: e.attendance, came: cameToSession(e), /** Took part without having agreed to telehealth: no note before the consent is on file. */ held: cameToSession(e) && held.has(e.member_id), evidence: e.evidence ?? null, narrative: part?.individual_narrative ?? null, content: part?.individual_content ?? {}, minutes: part?.minutes ?? null, note: note && (note.sensitive !== true || ctx.can('phi.sensitive') || note.author_id === ctx.user.id) ? { id: note.id, number: note.number, status: note.status, mine: note.author_id === ctx.user.id } : null };
   });
-  const started = row.start_at <= now(); const marked = roster.length > 0 && roster.every((e) => e.attendance);
+  const started = await sessionStarted(ctx.agency.id, row); const marked = roster.length > 0 && roster.every((e) => e.attendance);
   return {
     id, version: doc.updated_at, number: doc.number, event, shared: { narrative: (doc.shared_narrative as string | null) ?? null, content: (doc.shared_content ?? {}) as Answers }, template_form_id: doc.template_form_id ?? null, template: template ? { definition: template.definition, version: template.version } : null,
-    core_services: (doc.core_services ?? []) as string[], /** Someone on the roster has an open ECM case, whose notes need a core service. */ ecm: ids.length > 0 && (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = any($2::uuid[]) and e.deleted_at is null and e.closed_on is null and ${isEcmSql('p')} limit 1`, [ctx.agency.id, ids])).length > 0,
-    time: { start: doc.start_time ? String(doc.start_time).slice(0, 5) : null, end: doc.end_time ? String(doc.end_time).slice(0, 5) : null }, contact_method: methodOf(doc, row),
+    core_services: (doc.core_services ?? []) as string[], /** Someone on the roster has an open ECM case, whose notes need a core service. */ ecm: await inEcm(ctx, ids),
+    time: { start: doc.start_time ? String(doc.start_time).slice(0, 5) : null, end: doc.end_time ? String(doc.end_time).slice(0, 5) : null }, contact_method: methodOf(doc, row), /** What the visit measured. Staff take it over or write their own. */ measured: met?.start_time && met.end_time && met.start_time < met.end_time ? { start: met.start_time, end: met.end_time } : null, visit_id: visit?.id ?? null,
     people, /** Written about someone who is not on the roster any more: kept, and said. */ off_roster: own.filter((o) => (o.individual_narrative || Object.keys(o.individual_content ?? {}).length) && !ids.includes(o.member_id)).length,
-    over: row.end_at <= now(), roll_call: { open: started && !CLOSED.includes(row.status), done: marked, at: (row as unknown as Row).roll_call_at ?? null }, canceled: CLOSED.includes(row.status), can: { write: mayWrite(ctx, row, doc), roll: ctx.can('calendar_event.edit') && event.can_edit === true },
+    over: row.end_at <= now() || row.status === 'completed', roll_call: { open: started && !CLOSED.includes(row.status), done: marked, at: (row as unknown as Row).roll_call_at ?? null }, canceled: CLOSED.includes(row.status), can: { write: mayWrite(ctx, row, doc), roll: ctx.can('calendar_event.edit') && event.can_edit === true },
   };
 }
 
@@ -92,11 +96,11 @@ defineAction({
     const { doc, row } = await load(ctx, i.id); if (!mayWrite(ctx, row, doc)) throw forbidden('Only the people who led the session, or a supervisor, write its notes.');
     if (i.version && new Date(i.version).getTime() !== new Date(doc.updated_at as string).getTime()) throw conflict('Someone else changed these notes. Open them again.');
     const patch: Row = {}; const parts = [...((doc.attendees ?? []) as OwnPart[])]; const ids = enrolled(row).map((e) => e.member_id); const [made] = await query(`select 1 from o_note where agency_id = $1 and group_session_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, i.id]);
-    if (made && (i.narrative !== undefined || i.content !== undefined || i.template_form_id !== undefined || i.core_services !== undefined || i.start !== undefined || i.end !== undefined || i.contact_method !== undefined)) throw conflict('The shared part has already been added to the notes. Edit each person’s note instead.');
+    if (made && (i.narrative !== undefined || i.content !== undefined || i.template_form_id !== undefined || i.start !== undefined || i.end !== undefined || i.contact_method !== undefined)) throw conflict('The shared part has already been added to the notes. Edit each person’s note instead.');
     if (i.narrative !== undefined) patch.shared_narrative = i.narrative?.trim() ? i.narrative : null; if (i.content !== undefined) patch.shared_content = i.content; if (i.template_form_id !== undefined) patch.template_form_id = i.template_form_id ?? null;
     if (i.start !== undefined) patch.start_time = i.start; if (i.end !== undefined) patch.end_time = i.end; const long = minutesOf(patch.start_time ?? doc.start_time, patch.end_time ?? doc.end_time); if (long !== null && long <= 0) throw fieldError('end', 'The end time is before the start time.');
     if (i.contact_method !== undefined) patch.contact_method = i.contact_method ?? null;
-    if (i.core_services !== undefined) patch.core_services = i.core_services;
+    if (i.core_services !== undefined) { patch.core_services = i.core_services; if (made) await passOnServices(ctx, i.id, (doc.core_services ?? []) as string[], i.core_services); }
     for (const [n, p] of (i.people ?? []).entries()) {
       if (!ids.includes(p.member_id)) throw fieldError(`people.${n}.member_id`, 'This person is not on the roster of the session.'); const at = parts.findIndex((x) => x.member_id === p.member_id); const was = at < 0 ? { member_id: p.member_id } : parts[at]!;
       const next: OwnPart = { ...was, ...(p.narrative !== undefined ? { individual_narrative: p.narrative } : {}), ...(p.content !== undefined ? { individual_content: p.content as Answers } : {}), ...(p.minutes !== undefined ? { minutes: p.minutes } : {}) }; if (at < 0) parts.push(next); else parts[at] = next;
@@ -105,11 +109,21 @@ defineAction({
   },
 });
 
+const inEcm = async (ctx: Ctx, members: string[]): Promise<boolean> => members.length > 0 && (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = any($2::uuid[]) and e.deleted_at is null and e.closed_on is null and ${isEcmSql('p')} limit 1`, [ctx.agency.id, members])).length > 0;
+/** The core services can still be chosen while the notes are drafts: the person's own drafts of ECM cases that have none, or still have the earlier choice, get them. */
+async function passOnServices(ctx: Ctx, id: string, was: string[], next: string[]): Promise<void> {
+  const same = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
+  const drafts = await query<{ id: string; core_services: string[] | null }>(`select n.id::text, n.core_services from o_note n join o_episode x on x.id = n.episode_id join o_program p on p.id = x.program_id where n.agency_id = $1 and n.group_session_id = $2 and n.deleted_at is null and n.status = 'draft' and n.author_id = $3 and ${isEcmSql('p')}`, [ctx.agency.id, id, ctx.user.id]);
+  for (const n of drafts) if (!n.core_services?.length || same(n.core_services, was)) await saveDraft(ctx, n.id, { core_services: next }, { keepVersion: true });
+}
 /** One note for each person who came and has none yet. The facts of the visit come from the calendar entry, as for any other visit. */
 export async function createGroupNotes(ctx: Ctx, id: string) {
   const { doc, row } = await load(ctx, id); if (!mayWrite(ctx, row, doc)) throw forbidden('Only the people who led the session, or a supervisor, write its notes.');
   const roster = enrolled(row); if (!roster.length) throw badRequest('No one is on the roster of this session.'); const unmarked = roster.filter((e) => !e.attendance); if (unmarked.length) throw badRequest(`Take attendance first: ${count(unmarked.length, 'person', 'people')} ${unmarked.length === 1 ? 'has' : 'have'} no attendance.`);
-  const came = roster.filter(cameToSession); if (!came.length) throw badRequest('No one came to this session, so there are no notes to make.');
+  const present = roster.filter(cameToSession); if (!present.length) throw badRequest('No one came to this session, so there are no notes to make.');
+  const held = await groupWithoutConsent(ctx.agency, row.id); const came = present.filter((e) => !held.has(e.member_id)); if (!came.length) throw badRequest('No one who came has agreed to telehealth visits yet. Record their consent on the visit first.');
+  // An ECM note is not signed without its core service, so it is asked for now and not after each note was read.
+  if (!(doc.core_services as string[] | null)?.length && (await inEcm(ctx, came.map((e) => e.member_id)))) throw badRequest('Select the ECM core services first. The notes of members in an ECM case can’t be signed without one.');
   const length = minutesOf(doc.start_time, doc.end_time); if (settingsOf(ctx).logNoteTimes && !length) throw badRequest('Add when the session started and ended first.');
   const method = methodOf(doc, row); if (!method) throw badRequest('Choose the contact method first.');
   if (row.status !== 'completed') { if (row.end_at > now()) throw badRequest('Notes are made after the session has ended.'); await changeStatus(ctx, row.id, 'complete'); }

@@ -6,11 +6,12 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { fieldError, runAction } from '../../platform/actions.js';
-import { visibleIds } from '../../platform/engine.js';
+import { getRecord, visibleIds } from '../../platform/engine.js';
 import type { RosterEntry } from '../scheduling/event-rules.js';
 import { CALL_FIELDS, numberToCall } from './call.js';
 import { visitSettings } from './settings.js';
-import { hostVisit, identifiersOn, needsIdentifiers, staffVisit, timesOf, visitView, writeLog, type SeatRow, type Slot, type VisitRow } from './service.js';
+import { homeOnFile } from './on-file.js';
+import { consentMissing, hostVisit, identifiersOn, needsIdentifiers, staffVisit, timesOf, visitView, writeLog, type SeatRow, type Slot, type VisitRow } from './service.js';
 import { membersOn } from './who.js';
 
 interface Stamp { by: string; byName: string; at: string }
@@ -21,6 +22,13 @@ const checksOf = (visitId: string) => query<CheckRow>(`select member_id::text, s
 export async function groupPresent(visit: VisitRow): Promise<Set<string>> {
   const signedIn = await query<{ member_id: string }>(`select member_id::text from visit_seat where visit_id = $1 and member_id is not null and admitted_at is not null`, [visit.id]);
   return new Set([...(await checksOf(visit.id)).map((c) => c.member_id), ...signedIn.map((s) => s.member_id)]);
+}
+
+/** Members who took part by video or phone without having agreed to it. Their note waits until the consent is on file. */
+export async function groupWithoutConsent(agency: Ctx['agency'], eventId: string): Promise<Set<string>> {
+  const visits = await query<VisitRow>(`select * from video_visit where agency_id = $1 and event_id = $2 and occurrence = '' and started_at is not null`, [agency.id, eventId]); const out = new Set<string>();
+  for (const visit of visits) { const came = await groupPresent(visit); for (const m of await consentMissing(agency, visit)) if (!m.waiting && came.has(m.id)) out.add(m.id); }
+  return out;
 }
 
 /** How the calendar names this session: one date of a series carries its date. */
@@ -39,7 +47,7 @@ export async function groupView(ctx: Ctx, visit: VisitRow, slot: Slot, seats: Se
     members.push({
       id, name: String(m.name), as: mine[0]?.name ?? c?.seat_name ?? null, inside: visit.status !== 'ended' && mine.some((s) => s.state === 'admitted'), came: Boolean(c) || mine.some((s) => s.admitted_at), minutes: time ? Math.round(time.seconds / 60) : 0,
       consent: !consent ? 'on_file' as const : consent.waiting ? 'waiting' as const : 'missing' as const, identity: c?.identity ?? null, location: c?.location ?? null, safetyHold: m.safety_hold === true, call: await numberToCall(ctx, m),
-      lastKnownPlace: m.confidential_address === true ? null : [m.city, m.state].filter(Boolean).join(', ') || null, attendance: roster.find((r) => r.member_id === id)?.attendance ?? null,
+      lastKnownPlace: m.confidential_address === true ? null : [m.city, m.state].filter(Boolean).join(', ') || null, homeOnFile: homeOnFile(await getRecord(ctx, 'member', id).catch(() => null)), attendance: roster.find((r) => r.member_id === id)?.attendance ?? null,
     });
   }
   // People in the visit whom nobody has matched with a member yet.
@@ -60,7 +68,9 @@ export async function confirmGroupMember(ctx: Ctx, id: string, i: { member_id: s
   if (ticked.length < needed) throw fieldError('identifiers', needed === 1 ? 'Select how identity was confirmed.' : `${needed} identifiers are required.`);
   const [seat] = i.seat_id ? await query<SeatRow>(`select * from visit_seat where id = $1 and visit_id = $2 and role = 'member'`, [i.seat_id, visit.id]) : []; if (i.seat_id && !seat) throw fieldError('seat_id', 'Select a person in the visit.');
   if (seat) { const [taken] = await query(`select 1 from visit_member_check where visit_id = $1 and seat_name = $2 and member_id <> $3`, [visit.id, seat.name, i.member_id]); if (taken) throw fieldError('seat_id', `${seat.name} is already confirmed as another member.`); }
-  const place = i.place?.trim().slice(0, 300) || null; const state = i.state?.trim().toUpperCase().slice(0, 2) || null; if (place && !/^[A-Z]{2}$/.test(state ?? '')) throw fieldError('state', 'State is required.');
+  // “At home” without an address means the one on file, as this person may read it. It is never dropped without a word.
+  const home = i.at_home && !i.place?.trim() ? homeOnFile(await getRecord(ctx, 'member', i.member_id).catch(() => null)) : null; if (i.at_home && !i.place?.trim() && !home) throw fieldError('place', 'Address is required: there is none on file to use.');
+  const place = (home?.place ?? i.place)?.trim().slice(0, 300) || null; const state = (home?.state ?? i.state)?.trim().toUpperCase().slice(0, 2) || null; if (place && !/^[A-Z]{2}$/.test(state ?? '')) throw fieldError('state', 'State is required.');
   const stamp: Stamp = { by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() };
   await query(`insert into visit_member_check (visit_id, agency_id, member_id, seat_name, identity, location) values ($1,$2,$3,$4,$5,$6) on conflict (visit_id, member_id) do update set seat_name = coalesce(excluded.seat_name, visit_member_check.seat_name), identity = excluded.identity, location = coalesce(excluded.location, visit_member_check.location)`,
     [visit.id, ctx.agency.id, i.member_id, seat?.name ?? null, JSON.stringify({ identifiers: ticked, ...stamp }), place ? JSON.stringify({ description: place, state, atHome: i.at_home === true, ...stamp }) : null]);

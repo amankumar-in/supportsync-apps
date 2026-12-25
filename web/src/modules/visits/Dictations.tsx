@@ -40,7 +40,7 @@ export function DictationsPage() {
   const all = q.data?.dictations ?? []; const open = all.filter((d) => !isDone(d)); const done = all.filter(isDone); const stop = q.data?.stops[0];
   return (
     <Page>
-      <Head title="Dictations" back={{ to: '/visits', label: 'Visits' }} actions={q.data && !stop && <Button type="primary" icon={<Icon name="mic" />} onClick={() => setAdding(true)}>New dictation</Button>} />
+      <Head title="Dictations" back={{ to: '/visits', label: 'Video and phone visits' }} actions={q.data && !stop && <Button type="primary" icon={<Icon name="mic" />} onClick={() => setAdding(true)}>New dictation</Button>} />
       <Notice of={[stop && { tone: 'info', title: 'Dictation is off', why: stop.text }]} />
       {q.error ? <Nothing title="The dictations could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing> : q.isPending ? <Skeleton active /> : (
         <>
