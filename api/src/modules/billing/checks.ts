@@ -351,8 +351,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
       else if (!f.authorization.found) add('no_authorization', 'hold', 'no_authorization', 'No approved authorization covers this service.', 'Lead care manager');
       else if (!f.authorization.inDates) add('outside_authorization_dates', 'hold', 'outside_authorization_dates', `The date of service is outside the authorization’s dates${f.authorization.window ? ` (${f.authorization.window})` : ''}.`, 'Lead care manager');
       else if (f.authorization.authorized !== null && f.authorization.usedByOthers + L.units > f.authorization.authorized) {
-        const left = Math.max(0, f.authorization.authorized - f.authorization.usedByOthers);
-        add('authorization_units_used_up', 'hold', 'authorization_units_used_up', `Authorization ${f.authorization.number ?? ''} has ${left} of ${count(f.authorization.authorized, 'unit')} left and this charge needs ${L.units}.`.replace('  ', ' '), 'Lead care manager');
+        add('authorization_units_used_up', 'hold', 'authorization_units_used_up', `Authorization ${f.authorization.number ?? ''} covers ${count(f.authorization.authorized, 'unit')}. Other charges use ${f.authorization.usedByOthers} and this one needs ${L.units}.`.replace('  ', ' '), 'Lead care manager');
       } else if (f.authorization.limits?.length) {
         const name = `Authorization ${f.authorization.number ?? ''}`.trim();
         for (const x of f.authorization.limits) add(`authorization_limit_${x.per}`, 'hold', 'authorization_units_used_up', x.per === 'amount' ? `${name} is approved for $${x.max.toFixed(2)}. Other charges use $${x.used.toFixed(2)} and this one needs $${x.needs.toFixed(2)}.` : `${name} allows ${count(x.max, 'unit')} per ${x.per}. Other charges in that ${x.per} use ${x.used} and this one needs ${x.needs}.`, 'Lead care manager');

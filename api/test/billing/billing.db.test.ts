@@ -375,7 +375,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(first).toMatchObject({ status: 'ready', units: 3 });
     const second = (await signedNote(m.member.id, { service_date: '2026-11-05' })).line!;
     expect(second).toMatchObject({ status: 'held', hold_reason: 'authorization_units_used_up', auth_counted: false });
-    expect(String(second.hold_detail)).toContain('has 1 of 4 units left and this charge needs 3');
+    expect(String(second.hold_detail)).toContain('covers 4 units. Other charges use 3 and this one needs 3');
     expect((await read('authorization', m.authorization!.id)).units_used).toBe(3);
     // Units used in the prior system count against the approval, for the check as well as for the total.
     await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { units_authorized: 10, units_used_prior: 5 }, { system: true }); await lines.recheckLine(ctx, second.id); expect(await read('service_line', second.id)).toMatchObject({ status: 'held', hold_reason: 'authorization_units_used_up' }); await engine.updateRecord(ctx, 'authorization', m.authorization!.id, { units_used_prior: 0 }, { system: true }); await lines.recheckLine(ctx, second.id);

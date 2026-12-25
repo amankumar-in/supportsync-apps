@@ -42,4 +42,4 @@ export const authEndingSql = (a: string, from: string, to: string): string =>
 /** An approved authorization whose dates include the day. */
 export const authInEffectSql = (a: string, on: string): string => `${a}.status in ('approved', 'partial') and (${a}.start_date is null or ${a}.start_date <= ${on}) and (${a}.end_date is null or ${a}.end_date >= ${on})`;
 /** Units still to use, before booked visits. Nothing when the plan stated no units. */
-export const unitsLeftSql = (a: string): string => `case when ${a}.units_authorized is not null then greatest(0, ${a}.units_authorized - coalesce(${a}.units_used, 0)) end`;
+export const unitsLeftSql = (a: string): string => `case when ${a}.units_authorized is not null then greatest(0, ${a}.units_authorized - coalesce(${a}.units_used, 0) - coalesce(${a}.units_booked, 0)) end`;

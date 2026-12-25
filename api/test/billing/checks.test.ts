@@ -113,7 +113,7 @@ describe('charge checks and holds', () => {
   it('releases authorization units when the charge cannot use them', () => {
     expect(run((f) => { f.authorization.usedByOthers = 142; }).authCounted).toBe(false);
     expect(run((f) => { f.authorization.usedByOthers = 141; })).toMatchObject({ status: 'ready', authCounted: true });
-    expect(run((f) => { f.authorization.usedByOthers = 142; }).holdDetail).toContain('has 2 of 144 units left and this charge needs 3');
+    expect(run((f) => { f.authorization.usedByOthers = 142; }).holdDetail).toContain('covers 144 units. Other charges use 142 and this one needs 3');
   });
 
   it('refuses a code that is not in the library or a combination that is not listed', () => {
