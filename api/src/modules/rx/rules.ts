@@ -50,12 +50,12 @@ export interface Chart {
   weight?: { on: string; today: string; limit: number } | null;
 }
 /**
- * What the member's own chart can tell: an allergy with the same name, the same medication twice, an old weight. Names are
- * compared, nothing else. Interaction, condition and dose range checks need the vendor's drug database and are not made here.
+ * What the member's own chart can tell: an allergy to it or its family, the same medication twice, an old weight.
+ * Families are those of meds/drug-families.ts. Interaction, condition and dose range checks need the vendor's drug database and are not made here.
  */
 export function chartChecks(name: string, chart: Chart): Warning[] {
   const out: Warning[] = [];
-  for (const a of chart.allergies) if (chartWarnings(name, [a], []).length) out.push({ kind: 'allergy', severity: a.severityLabel ?? a.severity, text: `Allergy on the chart: ${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}` });
+  for (const a of chart.allergies) for (const w of chartWarnings(name, [a], [])) out.push({ kind: 'allergy', severity: a.severityLabel ?? a.severity, text: w.text });
   for (const t of chart.taking) if (chartWarnings(name, [], [t]).length) out.push({ kind: 'duplicate', severity: null, text: `Already on the chart: ${t.name}${t.number ? `, ${t.number}` : ''}`, ...(t.sensitive ? { restricted: true as const } : {}) });
   if (chart.weight && daysBetween(chart.weight.on, chart.weight.today) > chart.weight.limit) out.push({ kind: 'weight', severity: null, text: `The weight used was taken more than ${chart.weight.limit} days ago` });
   return out;

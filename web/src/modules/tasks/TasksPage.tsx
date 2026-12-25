@@ -12,7 +12,7 @@ import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { agencyToday, formatNumber } from '../../lib/format';
-import { listEvery, listRecords, useRecord } from '../../lib/records';
+import { listEvery, useRecord } from '../../lib/records';
 import { Icon } from '../../ui/Icon';
 import { Head, Nothing, Page } from '../../ui/Page';
 import { MyTasks, type MyFilter, type MyLayout, type MyShow, type MySort } from './MyTasks';
@@ -30,10 +30,10 @@ import { compareTasks, type TaskRow, useOff } from './taskUtils';
 import '../../styles/tasks.css';
 
 interface Queue { id: string; name: string; description: string | null; color: string | null; open: number; member: boolean; memberCount: number }
-interface Queues { queues: Queue[]; unassigned: number | null; canRoute: boolean }
+interface Queues { queues: Queue[]; unassigned: number | null; canRoute: boolean; /** This person's own tasks, counted on the server (api modules/tasks/standing.ts). */ mine: { open: number; due_today: number; late: number; snoozed: number; now: string[] } }
 
 export function TasksPage() {
-  const { meta, can, personName, picklist, object } = useMeta();
+  const { can, personName, picklist, object } = useMeta();
   const [params, setParams] = useSearchParams();
   // Addresses from before (a member's "all tasks", an older notification) still open something.
   const asked = params.get('view') ?? 'my';
@@ -57,11 +57,8 @@ export function TasksPage() {
   const actions = useTaskActions((id) => open(id));
   usePrintTasks(openId);
   const queues = useQuery({ queryKey: ['tasks', 'queues'], queryFn: () => api<Queues>('/api/tasks/queues'), refetchInterval: 60_000 });
-  const myCount = useQuery({ queryKey: ['records', 'task', 'my-count'], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: meta.user.id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], pageSize: 1 }) });
   // What is due today or late, in the order a person would take it.
-  const { run, start } = useRun(); const today = agencyToday();
-  const due = useQuery({ queryKey: ['records', 'task', 'due-now', today], queryFn: () => listRecords('task', { filters: [{ field: 'assignee_id', op: 'eq', value: meta.user.id }, { field: 'status', op: 'in', value: ['open', 'in_progress'] }, { field: 'due_date', op: 'lte', value: today }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 200 }), enabled: view === 'my' && can('task.edit') });
-  const dueNow = ((due.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks).map((t) => t.id);
+  const { run, start } = useRun(); const dueNow = can('task.edit') ? queues.data?.mine.now ?? [] : [];
   const supervisor = Boolean(queues.data?.canRoute);
   const queue = queues.data?.queues.find((q) => q.id === queueId);
 
@@ -93,7 +90,7 @@ export function TasksPage() {
             {view === 'my' && <Segmented value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="View"
               options={[{ value: 'list', icon: <UnorderedListOutlined />, label: 'List' }, { value: 'board', icon: <AppstoreOutlined />, label: 'Board' }, { value: 'calendar', icon: <CalendarOutlined />, label: 'Calendar', className: 'tk-cal-option' }, { value: 'timeline', icon: <BarChartOutlined />, label: 'Timeline', className: 'tk-cal-option' }]} />}
             {view === 'my' && dueNow.length > 0 && <TaskSummaryButton purpose="first" />}
-            {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({formatNumber(Math.max(dueNow.length, due.data?.total ?? 0))})</Button>}
+            {view === 'my' && dueNow.length > 0 && !run && <Button onClick={() => start(dueNow)}>Start queue ({formatNumber(dueNow.length)})</Button>}
             {can('feature.print') && !['workload', 'deleted'].includes(view) && <Button icon={<PrinterOutlined />} aria-label="Print" onClick={() => window.print()} />}
             {can('task.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New task</Button>}
           </>
@@ -127,7 +124,7 @@ export function TasksPage() {
         <nav className="tk-views" aria-label="Task lists">
           <div className="tk-view-group">
             <button type="button" className={`tk-view${view === 'my' ? ' is-on' : ''}`} onClick={() => go({})} aria-current={view === 'my' ? 'page' : undefined}>
-              <span>My tasks</span>{myCount.data ? <span className="tk-count">{myCount.data.total}</span> : null}
+              <span>My tasks</span>{queues.data ? <span className="tk-count">{queues.data.mine.open}</span> : null}
             </button>
           </div>
           {(queues.data?.queues.length || supervisor) ? (

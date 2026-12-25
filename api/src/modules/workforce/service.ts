@@ -4,7 +4,7 @@
 import { holdersOf } from '../../platform/by-role.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { dayIn, dayOfValue } from '../../lib/agency-date.js';
-import { count, settingWords, usDay } from '../../lib/words.js';
+import { count, settingWords, usDay, usDays } from '../../lib/words.js';
 import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -20,6 +20,7 @@ import { readableDay,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
 import { HEALTH_TYPES, INTERNAL, missingOnProfile } from './objects-people.js';
+import './staff-facts.js';
 import { assertTakeover, equipmentWords, leavingRun, setLastDay, stepKey, tickSteps, type StepKind } from './offboarding.js';
 import { caseCounts } from './caseloads.js';
 import { planScopes } from './training-scope.js';
@@ -233,6 +234,13 @@ export async function enrollmentDashboard(ctx: Ctx) {
   const today = todayIn(settings.timezone);
   const rows = await query<Record<string, unknown>>(
     `select e.*, u.name as person, p.name as payer from o_payer_enrollment e left join "user" u on u.id = e.user_id left join o_payer p on p.id = e.payer_id where e.agency_id = $1 and e.deleted_at is null order by e.follow_up_date asc nulls last`, [ctx.agency.id]);
+  // What waits for an enrollment: the charges and, for who may see rates, the money.
+  const { blockers } = await import('../billing/blockers.js'); const { openTags } = await import('../../db/scope.js');
+  const waits = (await openTags('billing', () => blockers(ctx, { kind: 'enrollment' }))).map((b) => {
+    // Several enrollments of one person with one payer: the charges wait for the one that is open.
+    const mine = rows.filter((r) => r.kind === 'individual' && r.user_id === b.user_id && r.payer_id === b.payer_id); const at = mine.find((r) => !['approved', 'denied', 'ended'].includes(String(r.status))) ?? mine.find((r) => !['denied', 'ended'].includes(String(r.status))) ?? mine[0];
+    return { enrollment_id: at ? String(at.id) : null, user_id: b.user_id, person: b.person, payer_id: b.payer_id, payer: b.payer, owner: b.owner, charges: b.charges, amount: ctx.can('rate.view') ? b.amount : null, oldest: b.oldest };
+  });
   const list = rows.map((r) => {
     const submitted = dayOf(r.submitted_date); const decided = dayOf(r.decision_date); const effective = dayOf(r.effective_date); const end = dayOf(r.end_date);
     const recred = dayOf(r.recredentialing_due) ?? dayOf(r.revalidation_due);
@@ -242,7 +250,7 @@ export async function enrollmentDashboard(ctx: Ctx) {
       active_today: r.status === 'approved' && Boolean(effective) && effective! <= today && (!end || end >= today),
       days_pending: submitted && !decided && ['submitted', 'in_process', 'waitlisted'].includes(String(r.status)) ? daysBetween(submitted, today) : null,
       turnaround: submitted && decided ? daysBetween(submitted, decided) : null, follow_up_overdue: Boolean(r.follow_up_date) && dayOf(r.follow_up_date)! < today && !['approved', 'denied', 'ended'].includes(String(r.status)),
-      renewal: expiryStatus(recred, today, settings.reminderDays),
+      renewal: expiryStatus(recred, today, settings.reminderDays), waiting: waits.find((w) => w.enrollment_id === String(r.id)) ?? null,
     };
   });
   const turnarounds = list.map((l) => l.turnaround).filter((n): n is number => n !== null).sort((a, b) => a - b);
@@ -255,7 +263,7 @@ export async function enrollmentDashboard(ctx: Ctx) {
     byPayer.set(key, entry);
   }
   return {
-    today, list, byPayer: [...byPayer.values()],
+    today, list, byPayer: [...byPayer.values()], /** Charges that wait for an enrollment nobody has entered yet. */ missing: waits.filter((w) => !w.enrollment_id),
     counts: { pending: list.filter((l) => ['not_started', 'submitted', 'in_process', 'waitlisted'].includes(String(l.status))).length, active: list.filter((l) => l.active_today).length, follow_up_overdue: list.filter((l) => l.follow_up_overdue).length, renewals_due: list.filter((l) => l.renewal.status !== 'current' && l.renewal.status !== 'no_expiry').length },
     medianTurnaroundDays: turnarounds.length ? turnarounds[Math.floor((turnarounds.length - 1) / 2)]! : null,
   };
@@ -438,7 +446,7 @@ export async function recordCompletion(ctx: Ctx, input: CompletionInput) {
       // An attestation is the person's own act in their own signed-in session. Nobody can attest for someone else.
       if (!self) throw badRequest('Only the staff member can attest to their own training.');
       if (!input.attest) throw badRequest('Confirm the statement to continue.');
-      values.attestation_text = String(course?.attestation_text || `I confirm that I completed "${String(course!.title)}"${course?.version ? `, version ${String(course.version)}` : ''}, on ${completedOn}.`);
+      values.attestation_text = String(course?.attestation_text || `I confirm that I completed "${String(course!.title)}"${course?.version ? `, version ${String(course.version)}` : ''}, on ${usDays(String(completedOn))}.`);
       break;
     }
     case 'certificate':
@@ -881,8 +889,6 @@ export async function checklistRuns(ctx: Ctx) {
   for (const r of runs) {
     const mine = tasks.filter((t) => (r.task_ids as string[] | null)?.includes(t.id));
     const done = mine.filter((t) => t.status === 'done').length;
-    const finished = mine.length > 0 && mine.every((t) => t.status === 'done' || t.status === 'cancelled');
-    if (finished && r.status === 'in_progress') { await updateRecord(ctx, 'staff_checklist_run', String(r.id), own({ status: 'completed', completed_on: todayIn(ctx.agency.timezone) }), SYS); r.status = 'completed'; }
     out.push({ id: String(r.id), number: r.number, user_id: r.user_id, name: r.subject_name, kind: r.kind, template: r.template, anchor_date: dayOf(r.anchor_date), status: r.status, total: mine.length, done,
       tasks: mine.map((t) => ({ id: t.id, subject: t.subject.replace(/^(Onboarding|Offboarding): /, '').replace(/ \([^)]*\)$/, ''), status: t.status, due_date: dayOf(t.due_date), assignee: t.assignee, access_removal: (t.labels ?? []).includes('Access removal') })) });
   }
@@ -990,7 +996,7 @@ export async function workforceHome(ctx: Ctx) {
   const manage = ctx.can('workforce.manage') || ctx.can('credentialing.manage') || ctx.can('training.manage');
   const [creds, screening, matrix, timeOff] = await Promise.all([credentialDashboard(ctx), manage ? screeningOverview(ctx) : Promise.resolve(null), trainingMatrix(ctx), timeOffOverview(ctx)]);
   return {
-    today, canManage: manage, staff: { active: active.length, onboarding: active.filter((s) => s.status === 'onboarding').length, leaving: active.filter((s) => s.status === 'offboarding').length, no_supervisor: active.filter((s) => !s.supervisor_id).length },
+    today, canManage: manage, staff: { active: active.filter((s) => s.account_status === 'active').length, invited: active.filter((s) => s.account_status === 'invited').length, onboarding: active.filter((s) => s.status === 'onboarding').length, leaving: active.filter((s) => s.status === 'offboarding').length, no_supervisor: active.filter((s) => !s.supervisor_id).length },
     credentials: manage ? creds.counts : null, screeningDue: screening?.dueCount ?? null, openMatches: screening?.openMatches.length ?? null,
     training: matrix.totals, timeOff: { toDecide: timeOff.toDecide.length, upcoming: timeOff.upcoming.slice(0, 6) },
     notConfirmed: Object.entries({ reminderDays: 'Credential reminder lead times', trainingReminderDays: 'Training reminder lead times', pendingCertificateGraceDays: 'Certificate grace days' }).filter(([k]) => !settings.confirmations[k]).map(([, v]) => v),

@@ -1,5 +1,6 @@
 // What medications and orders do by themselves: follow what changes elsewhere in the chart, start and end holds on time, and
 // ask for the work that comes due, once per item.
+import { installMedicationSafety } from './safety.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
@@ -24,6 +25,7 @@ registerDdl(`create table if not exists meds_run (agency_id uuid primary key ref
 let installed = false;
 export function installMeds(): void {
   if (installed) return; installed = true;
+  installMedicationSafety();
   onRecordEvent(async ({ type, object, record, ctx, changes }) => {
     // The injection was recorded, moved or the medication stopped: the reminder for the old date is done.
     if (object === 'medication' && type === 'updated' && (changes.injection_next_on || (changes.status && record.status !== 'active'))) await closeTask(ctx, `injection:${record.id}`);

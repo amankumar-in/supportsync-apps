@@ -17,6 +17,9 @@ const text = (v: unknown): string => (v instanceof Date ? v.toISOString().slice(
 /** Facts in which the file differs from the record. A value the file leaves out is no difference. */
 export const differs = (a: RecordRow, p: Proposal): Array<(typeof FACTS)[number]> => FACTS.filter((k) => p[k] !== null && !(k === 'status' && a.status === 'partial' && p.status === 'approved') && text(a[k]) !== text(p[k]));
 
+/** What a newer file says takes the place of what an older one said. Only one that nobody confirmed yet shows it as its own dates. */
+export const keepProposal = (ctx: Ctx, a: RecordRow, p: Proposal, reason: string) => updateRecord(ctx, 'authorization', a.id, { proposal: p, ...(a.status === 'proposed' ? { plan_reference: p.plan_reference, start_date: p.start_date, end_date: p.end_date, decision_on: p.decision_on } : {}) }, { system: true, reason });
+
 export async function openProposals(ctx: Ctx) {
   const rows = await query<{ id: string }>(`select id from o_authorization where agency_id = $1 and deleted_at is null and proposal is not null order by created_at`, [ctx.agency.id]); const seen = await visibleIds(ctx, 'authorization', rows.map((r) => r.id)); const out = [];
   for (const { id } of rows) {

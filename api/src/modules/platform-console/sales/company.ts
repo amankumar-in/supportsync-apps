@@ -259,6 +259,42 @@ export async function signedPapers(agencyId: string, opportunityId: string, run:
     and exists (select 1 from sig_signer s where s.request_id = r.id and s.kind = 'staff' and s.status = 'signed') and exists (select 1 from sig_signer s where s.request_id = r.id and s.kind <> 'staff' and s.status = 'signed')`, [agencyId, opportunityId]);
   return new Set(rows.map((r) => r.category));
 }
+/** A sale's paper counts only with a signature from each side, so it does not go out without somebody of each to sign it. */
+export function bothSidesProblem(agency: { settings?: Record<string, unknown> | null }, category: string | null, signers: Array<{ kind: string; role: string }>): string | null {
+  if (!isCompany(agency) || !SIGNED_PAPERS.some(([c]) => c === category)) return null;
+  const signing = signers.filter((s) => s.role === 'signer' || s.role === 'in_person');
+  return signing.some((s) => s.kind === 'staff') && signing.some((s) => s.kind !== 'staff') ? null : 'Both sides sign this paper. Add one of your own staff and the customer’s signer.';
+}
+
+export type PaperState = 'none' | 'not_sent' | 'draft' | 'waiting' | 'one_side' | 'declined' | 'expired' | 'signed';
+export interface SalePaper {
+  category: string; signed: boolean; state: PaperState; request_id: string | null; file: { document_id: string; name: string } | null;
+  /** While waiting, who has not signed; after one side only, who has. */ who: string[];
+}
+/** Where the order form and BAA of a sale stand. A paper signed by both sides shows its signed copy; otherwise the newest file counts, with its latest request. */
+export async function salePapers(agencyId: string, opportunityId: string): Promise<SalePaper[]> {
+  const signed = await signedPapers(agencyId, opportunityId);
+  return Promise.all(SIGNED_PAPERS.map(async ([category]): Promise<SalePaper> => {
+    if (signed.has(category)) {
+      const [done] = await query<{ request_id: string; document_id: string; name: string }>(
+        `select r.id as request_id, d.id as document_id, d.name from o_signature_request r join o_document d on d.id = r.signed_document_id and d.agency_id = r.agency_id and d.deleted_at is null
+          where r.agency_id = $1 and r.related_object = 'opportunity' and r.related_id = $2 and r.category = $3 and r.status = 'completed' and r.deleted_at is null
+            and exists (select 1 from sig_signer s where s.request_id = r.id and s.kind = 'staff' and s.status = 'signed') and exists (select 1 from sig_signer s where s.request_id = r.id and s.kind <> 'staff' and s.status = 'signed')
+          order by r.completed_at desc limit 1`, [agencyId, opportunityId, category]);
+      return { category, signed: true, state: 'signed', request_id: done?.request_id ?? null, file: done ? { document_id: done.document_id, name: done.name } : null, who: [] };
+    }
+    const [found] = await query<{ document_id: string; name: string; request_id: string | null; status: string | null }>(
+      `select d.id as document_id, d.name, r.id as request_id, r.status from doc_link l join o_document d on d.id = l.document_id and d.agency_id = l.agency_id and d.deleted_at is null and d.kind <> 'signed'
+         left join o_signature_request r on r.agency_id = l.agency_id and r.document_id = d.id and r.deleted_at is null and r.status <> 'voided'
+        where l.agency_id = $1 and l.object = 'opportunity' and l.record_id = $2 and d.category = $3 order by d.created_at desc, r.created_at desc nulls last limit 1`, [agencyId, opportunityId, category]);
+    if (!found) return { category, signed: false, state: 'none', request_id: null, file: null, who: [] };
+    const state: PaperState = !found.request_id ? 'not_sent' : found.status === 'draft' ? 'draft' : found.status === 'completed' ? 'one_side' : found.status === 'declined' ? 'declined' : found.status === 'expired' ? 'expired' : 'waiting';
+    const who = state === 'waiting' || state === 'one_side'
+      ? (await query<{ name: string }>(`select name from sig_signer where request_id = $1 and role in ('signer', 'in_person', 'approver', 'witness') and ${state === 'waiting' ? `status not in ('signed', 'skipped')` : `status = 'signed'`} order by position`, [found.request_id])).map((s) => s.name)
+      : [];
+    return { category, signed: false, state, request_id: found.request_id, file: { document_id: found.document_id, name: found.name }, who };
+  }));
+}
 /** What must be on file before a new agency is won. */
 export function missingToWin(get: (key: string) => unknown, signed: Set<string>): string[] {
   const need: Array<[string, string]> = [['organization_id', 'the organization'], ['contact_id', 'the main contact, who becomes the first administrator']];

@@ -34,7 +34,8 @@ import { badRequest, fieldError, forbidden, notFound, ifRefused, ifMissing, logF
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, objectFor, updateRecord } from '../../platform/engine.js';
 import { getObject } from '../../platform/registry.js';
-import { adapterFor, channelStatus } from './adapters.js';
+import { adapterFor } from './adapters.js';
+import { channelOf } from './channel.js';
 import { notify, notifyMany } from './notify.js';
 import { addressOf, addressState, kindOf, loadPerson, MERGE_FIELDS, mergeData, normalizeAddress, peopleOnAddress, type Person, PERSON_OBJECTS, recentCount } from './people.js';
 import { agreementProblem, formatClock, langOf, quietHours, restsOnNumber, validTimeZone, TOPICS, topicOf, type Topic, type MergeData,
@@ -312,7 +313,7 @@ export async function viewCounts(ctx: Ctx): Promise<Counts> {
   const visible = visibleSql(ctx, params);
   const filters = VIEWS.map((view) => `count(*) filter (where ${folderSql(view)} and ${viewSql(view, '$2', '$3', ctx.membership.team_id, params)})::int as "${view}"`).join(', ');
   const [row] = await query<Record<string, number>>(
-    `select ${filters}, count(*) filter (where ${IN_INBOX} and t.assignee_id = $2 and t.status <> 'closed' and t.last_inbound_at is not null and t.last_inbound_at > coalesce((select max(last_read_at) from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2), 'epoch'))::int as unread
+    `select ${filters}, count(*) filter (where ${IN_INBOX} and ${viewSql('mine', '$2', '$3', null, params)} and t.last_inbound_at is not null and t.last_inbound_at > coalesce((select max(last_read_at) from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2), 'epoch'))::int as unread
        from ${T} t where t.agency_id = $1 and t.deleted_at is null and t.merged_into_id is null and ${visible}`, params);
   const more: unknown[] = [ctx.agency.id, ctx.user.id]; const seen = visibleSql(ctx, more);
   const unread = await query<{ kind: 'queue' | 'tag'; key: string; n: number }>(
@@ -342,7 +343,7 @@ export async function channelOptions(agency: AgencyRow, thread: ThreadRow, parti
     const failed = built.decision.checks.filter((c) => !c.passed && !CONTENT_CHECKS.has(c.code));
     const blocking = failed.filter((c) => c.effect === 'block').map((c) => c.message!).concat(built.connectionReason ? [built.connectionReason] : []);
     const hold = failed.find((c) => c.effect === 'hold');
-    const status = channel === 'secure' ? null : channelStatus(channel);
+    const status = channel === 'secure' ? null : await channelOf(agency.id, channel);
     out.push({
       channel, label: channel === 'secure' ? 'Secure message' : channel === 'sms' ? 'Text message' : 'Email', available: blocking.length === 0, reasons: blocking,
       note: hold?.message ?? (status && status.mode === 'simulator' ? status.message : null), address: built.address, holdUntil: hold ? built.decision.sendAt : null, simulated: status?.mode === 'simulator',
@@ -895,7 +896,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const blocked = built.decision.outcome === 'block' || Boolean(built.connectionReason) || copyReasons.length > 0;
   const scheduled = input.scheduledAt ? new Date(input.scheduledAt) : null;
   if (scheduled && (Number.isNaN(scheduled.getTime()) || scheduled.getTime() < at.getTime() - 60_000)) throw badRequest('Choose a time in the future.');
-  if (input.dryRun) return { outcome: 'preview', message: null, reasons, checks: built.decision.checks, outside: built.outside, sendAt: built.decision.sendAt, simulated: input.channel !== 'secure' && channelStatus(input.channel as 'sms' | 'email').mode === 'simulator', missing, usedFallbackLanguage };
+  if (input.dryRun) return { outcome: 'preview', message: null, reasons, checks: built.decision.checks, outside: built.outside, sendAt: built.decision.sendAt, simulated: input.channel !== 'secure' && (await channelOf(ctx.agency.id, input.channel as 'sms' | 'email')).mode === 'simulator', missing, usedFallbackLanguage };
 
   const outsideChannel = input.channel === 'sms' || input.channel === 'email';
   // A chosen time counts, not the hour at which somebody writes; the writer hears when it falls in quiet hours.
@@ -956,7 +957,7 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
     if (!by.channel) noNotice = by.reasons;
     else prompt = await sendMessage(ctx, threadId, { channel: by.channel, purpose: purpose === 'sensitive' ? 'sensitive' : 'secure_prompt', body: 'You have a new secure message', participantId: participant!.id, thenStatus: input.thenStatus ?? 'pending' });
   }
-  const simulated = outsideChannel && channelStatus(input.channel as 'sms' | 'email').mode === 'simulator';
+  const simulated = outsideChannel && (await channelOf(ctx.agency.id, input.channel as 'sms' | 'email')).mode === 'simulator';
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'message', object: 'conversation', recordId: threadId, summary: `Sent a ${input.channel === 'sms' ? 'text' : input.channel === 'email' ? 'email' : 'secure message'}${sendAt ? ', scheduled to send later' : ''}` });
   if (!blocked) await eventRulesOf(ctx.agency.id, threadId, 'sent').catch(logFailure('A rule after sending'));
   return { outcome: outsideChannel ? (sendAt ? 'held' : 'queued') : 'sent', message, reasons, checks: built.decision.checks, outside: built.outside, sendAt, undoUntil, simulated, missing, usedFallbackLanguage, prompt, noNotice };

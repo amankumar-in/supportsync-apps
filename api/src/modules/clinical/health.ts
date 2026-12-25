@@ -1,5 +1,7 @@
 // Health record basics: chart summary, ICD-10 lookup and import, medication reconciliation, and
 // hospital stays and the follow-up after them. Prescribing is in modules/rx.
+import { chartWarnings } from '../meds/rules.js';
+import { assertMedicationsAccepted } from '../meds/safety.js';
 import { keptItems, type RecItem } from './reconciliation-items.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -58,7 +60,8 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
   return {
     member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, age },
     problems: { active: diagnoses.filter((d) => d.status === 'active'), resolved: diagnoses.filter((d) => d.status !== 'active'), primary: diagnoses.find((d) => d.is_primary && d.status === 'active') ?? null },
-    medications: { active: medications.filter((m) => ['active', 'on_hold'].includes(String(m.status))), stopped: medications.filter((m) => m.status === 'stopped'), none: medications.some((m) => ['active', 'on_hold'].includes(String(m.status))) ? null : none },
+    // A line that meets an allergy on the chart today is marked, also when the allergy was recorded after it.
+    medications: { active: medications.filter((m) => ['active', 'on_hold'].includes(String(m.status))).map((m) => ({ ...m, allergy_warning: chartWarnings(String(m.name), allergies.filter((a) => a.status === 'active' && !a.no_known_allergies) as never, [])[0]?.text ?? null })), stopped: medications.filter((m) => m.status === 'stopped'), none: medications.some((m) => ['active', 'on_hold'].includes(String(m.status))) ? null : none },
     allergies: { list: allergies.filter((a) => a.status === 'active' && !a.no_known_allergies), noKnownAllergies: Boolean(nka), reviewed: nka ? { by: (nka.reviewed_by ?? nka.created_by ?? null) as string | null, on: nka.reviewed_on ? toDay(nka.reviewed_on) : dayIn(ctx.agency.timezone, new Date(nka.created_at as string)) } : null, recorded: allergies.length > 0 },
     vitals: { latest: latest ? { ...latest, bmi_category: bmiCategory(latest.bmi as number | null, age) } : null, recent: vitals, ...readings }, sections,
     none: asked, immunizations, histories,
@@ -91,6 +94,7 @@ export async function completeReconciliation(ctx: Ctx, id: string, input: { item
   if (undecided.length) throw badRequest(`Choose what happens with each medication (${undecided.map((i) => i.name).slice(0, 5).join(', ')}).`);
   const today = todayOf(ctx);
   const memberId = String(rec.member_id);
+  await assertMedicationsAccepted(ctx, memberId, input.items.filter((i) => i.action === 'new').map((i) => i.name ?? ''));
   for (const item of input.items) {
     if (item.action === 'new') {
       if (!item.name?.trim()) throw badRequest('Enter the new medication’s name.');

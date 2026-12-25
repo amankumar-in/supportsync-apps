@@ -187,7 +187,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   const task = !makesTask ? <p className="au-note">{whyNoTask}</p> : <>
     <Form.Item className="wfb-tick"><Checkbox checked={taskOn} onChange={(e) => setTask({ create: e.target.checked })}>Create a task when the step is ready</Checkbox></Form.Item>
     {taskOn && <>
-      <Form.Item label="Subject" extra={step.task?.subject ? undefined : `If blank, uses “${step.kind === 'decision' ? 'Decide: ' : ''}${step.title || 'the title of the step'}”.`}><FieldText object={subject} aliases={aliases} label="Subject" value={step.task?.subject} onChange={(v) => setTask({ subject: v || undefined })} disabled={readOnly} /></Form.Item>
+      <Form.Item label="Subject" extra={step.task?.subject ? undefined : `If blank, uses “${step.kind === 'decision' ? 'Answer: ' : ''}${step.title || 'the title of the step'}”.`}><FieldText object={subject} aliases={aliases} label="Subject" value={step.task?.subject} onChange={(v) => setTask({ subject: v || undefined })} disabled={readOnly} /></Form.Item>
       <div className="au-two">
         <Form.Item label="Type"><PicklistInput picklist="task_type" value={step.task?.taskType} onChange={(v) => setTask({ taskType: (v as string | null) ?? undefined })} /></Form.Item>
         <Form.Item label="Priority"><PicklistInput picklist="priority" value={step.task?.priority} onChange={(v) => setTask({ priority: (v as string | null) ?? undefined })} /></Form.Item>

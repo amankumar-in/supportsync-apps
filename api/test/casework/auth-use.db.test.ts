@@ -47,7 +47,8 @@ describe.skipIf(!url)('authorization use', () => {
     const seen = (await use.authUse(cm, a.id)) as any; expect(seen.flags.map((f: any) => f.on)).toEqual(['2026-12-15']); const [f1, f2] = await flags(p.member);
     await expect(act(cm, 'link_services_to_authorization', { authorization_id: a.id, flag_ids: [f1!.id] })).rejects.toThrow('not covered by this authorization'); expect(await act(cm, 'link_services_to_authorization', { authorization_id: a.id, flag_ids: [f2!.id] })).toEqual({ linked: 1 });
     expect((await flags(p.member))[1]).toMatchObject({ state: 'linked', authorization_id: a.id }); expect(await read('service_line', late.id)).toMatchObject({ authorization_id: a.id, auth_counted: true }); expect((await read('authorization', a.id)).units_used).toBe(1); expect(await reasons(late.id)).not.toContain('authorization');
-    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and member_id = $2 and source_key like 'authflag:%:open'`, [admin.agency.id, p.member]))[0]!.n).toBe(2);
+    // Two services, one missing authorization: one task (billing/blockers.ts).
+    expect((await db.query<{ n: number }>(`select count(*)::int as n from o_task where agency_id = $1 and member_id = $2 and source_key like 'blocker:authorization:%'`, [admin.agency.id, p.member]))[0]!.n).toBe(1);
     // The plan's own answer clears the other one. A care manager may not decide that.
     await expect(act(cm, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' })).rejects.toThrow('Your role does not allow this'); await act(sup, 'clear_outside_authorization', { flag_id: f1!.id, basis: 'plan_answer', reference: 'Rosa at the plan, December 18' }); expect(await reasons(early.id)).not.toContain('no_authorization'); expect((await flags(p.member))[0]).toMatchObject({ state: 'cleared' });
     // A service inside the approved period from the start needs no flag.

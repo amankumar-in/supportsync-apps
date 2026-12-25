@@ -1,0 +1,1236 @@
+{
+ "context": [
+  {
+   "alias": "outgoing",
+   "object": "referral_out",
+   "linkField": "episode_id",
+   "sort": {
+    "field": "created_at",
+    "dir": "desc"
+   }
+  },
+  {
+   "alias": "transition",
+   "object": "transition_event",
+   "linkField": "episode_id",
+   "sort": {
+    "field": "created_at",
+    "dir": "desc"
+   }
+  }
+ ],
+ "steps": {
+  "a_recv": {
+   "task": {
+    "create": true,
+    "subject": "Collect {{vars.plan}}’s member file and upload it"
+   }
+  },
+  "a_conf": {
+   "task": {
+    "create": true,
+    "subject": "Record how {{vars.plan}} sends you its member assignments"
+   }
+  },
+  "a_manual": {
+   "task": {
+    "create": true,
+    "subject": "Enter each member the plan assigned to you"
+   }
+  },
+  "a_altkey": {
+   "task": {
+    "create": true,
+    "subject": "Enter the referral with its source and who referred"
+   }
+  },
+  "b_ident": {
+   "task": {
+    "create": true,
+    "subject": "Find the member’s record"
+   }
+  },
+  "b_dup": {
+   "task": {
+    "create": true,
+    "subject": "Check whether the referral is for this member"
+   },
+   "next": [
+    {
+     "to": "b_elem",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "referral.identity_confirmed_at",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "subject.referral_id",
+        "op": "is_empty"
+       }
+      ]
+     }
+    },
+    {
+     "to": "b_duprev",
+     "label": "Uncertain",
+     "kind": "flow"
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered Yes when the referral’s member was confirmed on the referral, or when the case was opened for a member without a referral. Otherwise a person checks."
+   },
+   "conversionNote": "Answered Yes when the referral’s member was confirmed on the referral, or when the case was opened for a member without a referral. Otherwise a person checks."
+  },
+  "b_duprev": {
+   "task": {
+    "create": true,
+    "subject": "Verify the member’s identity"
+   }
+  },
+  "b_elem": {
+   "task": {
+    "create": true,
+    "subject": "Complete the missing details of the referral"
+   }
+  },
+  "b_pof": {
+   "task": {
+    "create": true,
+    "subject": "Confirm the populations of focus"
+   }
+  },
+  "b_elig": {
+   "task": {
+    "create": true,
+    "subject": "Check the member’s eligibility"
+   }
+  },
+  "b_eligdec": {
+   "task": {
+    "create": true,
+    "subject": "Check the member’s coverage and date of birth"
+   },
+   "next": [
+    {
+     "to": "b_excl",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.eligibility_verified_on",
+        "op": "relative",
+        "value": "this_month"
+       },
+       {
+        "field": "member.date_of_birth",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    },
+    {
+     "to": "b_hold",
+     "label": "No or unclear",
+     "kind": "flow"
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered Yes when the member was found eligible this month and has a date of birth on record. A missing or older check asks a person."
+   },
+   "conversionNote": "Answered Yes when the member was found eligible this month and has a date of birth on record. A missing or older check asks a person."
+  },
+  "b_hold": {
+   "task": {
+    "create": true,
+    "subject": "Clear up the member’s coverage or date of birth"
+   }
+  },
+  "b_excl": {
+   "task": {
+    "create": true,
+    "subject": "Screen for other programs that overlap with {{vars.program}}"
+   }
+  },
+  "b_assign": {
+   "task": {
+    "create": true,
+    "subject": "Assign a care manager and a backup"
+   }
+  },
+  "b_src": {
+   "task": {
+    "create": true,
+    "subject": "Record whether {{vars.plan}} assigned this member to you"
+   },
+   "next": [
+    {
+     "to": "c_plan",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.origin",
+        "op": "in",
+        "value": [
+         "plan_assignment_file",
+         "plan_portal"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "b_refform",
+     "label": "No",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "referral.origin",
+        "op": "in",
+        "value": [
+         "hospital",
+         "provider",
+         "community_partner",
+         "county",
+         "self_or_family",
+         "staff_identified"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered from where the referral came from. When the referral does not say, a person answers."
+   },
+   "asks": true,
+   "conversionNote": "Answered from where the referral came from. When the referral does not say, a person answers."
+  },
+  "b_refsend": {
+   "task": {
+    "create": true,
+    "subject": "Review and send the referral to {{vars.plan}}"
+   }
+  },
+  "c_plan": {
+   "task": {
+    "create": true,
+    "subject": "Plan the first contact: safe number, language and best time"
+   }
+  },
+  "c_attempt": {
+   "task": {
+    "create": true,
+    "subject": "Contact the member and log the attempt"
+   }
+  },
+  "c_d1": {
+   "task": {
+    "create": true,
+    "subject": "Record whether you reached the member"
+   }
+  },
+  "c_d2": {
+   "task": {
+    "create": true,
+    "subject": "Record whether the member wants {{vars.program}}"
+   }
+  },
+  "c_eng": {
+   "task": {
+    "create": true,
+    "subject": "Record that the member agreed to take part"
+   }
+  },
+  "c_decl": {
+   "task": {
+    "create": true,
+    "subject": "Record why the member declined"
+   }
+  },
+  "c_d3": {
+   "task": {
+    "create": true,
+    "subject": "Decide whether to keep trying to reach the member"
+   }
+  },
+  "c_utr": {
+   "task": {
+    "create": true,
+    "subject": "Ask your supervisor to close the case as unable to reach"
+   }
+  },
+  "c_sup": {
+   "task": {
+    "create": true,
+    "subject": "Approve or return closing the case as unable to reach",
+    "unsent": "Send the proposal to close the case as unable to reach"
+   },
+   "next": [
+    {
+     "to": "n_reason",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "utr_review.status",
+        "op": "eq",
+        "value": "approved"
+       }
+      ]
+     }
+    },
+    {
+     "to": "c_attempt",
+     "label": "No: more outreach",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "utr_review.status",
+        "op": "in",
+        "value": [
+         "returned",
+         "cancelled"
+        ]
+       }
+      ]
+     },
+     "fresh": true
+    }
+   ]
+  },
+  "d_crit": {
+   "task": {
+    "create": true,
+    "subject": "Answer the three questions that decide the consent form"
+   }
+  },
+  "d_signer": {
+   "task": {
+    "create": true,
+    "subject": "Record who must sign the consent form"
+   }
+  },
+  "d_choice": {
+   "task": {
+    "create": true,
+    "subject": "Record whether the member signs the consent form"
+   }
+  },
+  "d_sign": {
+   "task": {
+    "create": true,
+    "subject": "Have the member choose their permissions and sign"
+   }
+  },
+  "d_first": {
+   "task": {
+    "create": true,
+    "subject": "Give the first {{vars.program}} service and sign the note"
+   }
+  },
+  "d_enroll": {
+   "task": {
+    "create": true,
+    "subject": "Confirm the enrollment and its start date"
+   }
+  },
+  "e_req": {
+   "task": {
+    "create": true,
+    "subject": "Request authorization from {{vars.plan}}"
+   }
+  },
+  "e_d1": {
+   "task": {
+    "create": true,
+    "subject": "Record whether {{vars.plan}} asks for more documents"
+   },
+   "next": [
+    {
+     "to": "e_d2",
+     "label": "No",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "authorization.status",
+        "op": "in",
+        "value": [
+         "approved",
+         "partial",
+         "denied"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "e_reply",
+     "label": "Yes: Form F",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "authorization.status",
+        "op": "eq",
+        "value": "pended"
+       }
+      ]
+     },
+     "fresh": true
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered from the authorization request: pended means the plan asked for more, a decision means it did not. Otherwise a person answers."
+   },
+   "asks": true,
+   "conversionNote": "Answered from the authorization request: pended means the plan asked for more, a decision means it did not. Otherwise a person answers."
+  },
+  "e_reply": {
+   "task": {
+    "create": true,
+    "subject": "Send {{vars.plan}} the documents it asked for"
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "any",
+     "conditions": [
+      {
+       "field": "authorization.info_replied_on",
+       "op": "is_not_empty"
+      },
+      {
+       "field": "authorization.status",
+       "op": "in",
+       "value": [
+        "approved",
+        "partial",
+        "denied"
+       ]
+      }
+     ]
+    },
+    "note": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
+   },
+   "conversionNote": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
+  },
+  "e_d2": {
+   "task": {
+    "create": true,
+    "subject": "Record {{vars.plan}}’s decision on the {{vars.program}} request"
+   }
+  },
+  "e_denrec": {
+   "task": {
+    "create": true,
+    "subject": "Record the denial with its date and reason"
+   }
+  },
+  "e_rec": {
+   "task": {
+    "create": true,
+    "subject": "Record the approval with its dates and number"
+   }
+  },
+  "f_form": {
+   "task": {
+    "create": true,
+    "subject": "Record the member’s date of birth"
+   }
+  },
+  "f_hold": {
+   "task": {
+    "create": true,
+    "subject": "Find out the member’s date of birth for the assessment form"
+   }
+  },
+  "f_assess": {
+   "task": {
+    "create": true,
+    "subject": "Complete the assessment and send it for review"
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "any",
+     "conditions": [
+      {
+       "field": "assessment_review.status",
+       "op": "in",
+       "value": [
+        "pending",
+        "approved"
+       ]
+      },
+      {
+       "field": "subject.assessment_done",
+       "op": "is_not_empty"
+      }
+     ]
+    },
+    "note": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review."
+   },
+   "conversionNote": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review. Where the plan has its own assessment form, that form is the assessment; otherwise it is the agency’s own form."
+  },
+  "f_scr": {
+   "task": {
+    "create": true,
+    "subject": "Decide whether the member needs the mental health screening"
+   },
+   "next": [
+    {
+     "to": "f_rev",
+     "label": "No",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "plan_rules.mh_screening_designated",
+        "op": "eq",
+        "value": "no"
+       }
+      ]
+     }
+    },
+    {
+     "to": "f_tool",
+     "label": "Yes",
+     "kind": "flow"
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered No when the plan’s rule says that your staff may not use the screening tool. Otherwise a person decides."
+   },
+   "asks": true,
+   "conversionNote": "Answered No when the plan’s rule says that your staff may not use the screening tool. Otherwise a person decides."
+  },
+  "f_tool": {
+   "task": {
+    "create": true,
+    "subject": "Complete the mental health screening with the member"
+   }
+  },
+  "f_rev": {
+   "task": {
+    "create": true,
+    "subject": "Approve or return the assessment",
+    "unsent": "Send the assessment for approval"
+   },
+   "next": [
+    {
+     "to": "f_sign",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "assessment_review.status",
+        "op": "eq",
+        "value": "approved"
+       },
+       {
+        "field": "subject.assessment_done",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    },
+    {
+     "to": "f_assess",
+     "label": "Returned",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "assessment_review.status",
+        "op": "eq",
+        "value": "returned"
+       }
+      ]
+     },
+     "fresh": true
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review."
+   },
+   "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review."
+  },
+  "f_sign": {
+   "task": {
+    "create": true,
+    "subject": "Sign the assessment"
+   }
+  },
+  "f_up": {
+   "task": {
+    "create": true,
+    "subject": "Send the assessment to {{vars.plan}}"
+   }
+  },
+  "g_draft": {
+   "task": {
+    "create": true,
+    "subject": "Write the care plan with the member and send it for review"
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "any",
+     "conditions": [
+      {
+       "field": "care_plan_review.status",
+       "op": "in",
+       "value": [
+        "pending",
+        "approved"
+       ]
+      },
+      {
+       "field": "subject.care_plan_done",
+       "op": "is_not_empty"
+      }
+     ]
+    },
+    "note": "Completes when the care plan is sent to its reviewer."
+   },
+   "conversionNote": "Completes when the care plan is sent to its reviewer."
+  },
+  "g_rev": {
+   "task": {
+    "create": true,
+    "subject": "Approve or return the care plan",
+    "unsent": "Send the care plan for approval"
+   },
+   "next": [
+    {
+     "to": "g_sign",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "care_plan_review.status",
+        "op": "eq",
+        "value": "approved"
+       },
+       {
+        "field": "subject.care_plan_done",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    },
+    {
+     "to": "g_draft",
+     "label": "Returned",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "care_plan_review.status",
+        "op": "eq",
+        "value": "returned"
+       }
+      ]
+     },
+     "fresh": true
+    }
+   ]
+  },
+  "g_sign": {
+   "task": {
+    "create": true,
+    "subject": "Sign the care plan"
+   }
+  },
+  "g_up": {
+   "task": {
+    "create": true,
+    "subject": "Send the care plan to {{vars.plan}}"
+   }
+  },
+  "h_tr": {
+   "task": {
+    "create": true,
+    "subject": "Check whether the note needs a co-signature"
+   }
+  },
+  "h_esc": {
+   "task": {
+    "create": true,
+    "subject": "Check overdue work and deadlines at risk"
+   }
+  },
+  "i_need": {
+   "task": {
+    "create": true,
+    "subject": "Record which other service the member needs"
+   }
+  },
+  "i_share": {
+   "task": {
+    "create": true,
+    "subject": "Check what the member allows you to share for this referral"
+   },
+   "next": [
+    {
+     "to": "i_create",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "outgoing.consent_basis",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "outgoing.consent_basis",
+        "op": "ne",
+        "value": "none"
+       }
+      ]
+     },
+     "fresh": true
+    },
+    {
+     "to": "i_limit",
+     "label": "No",
+     "kind": "flow"
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered Yes when the referral has its sharing basis on record. Otherwise a person checks."
+   },
+   "asks": true,
+   "conversionNote": "Answered Yes when the referral has its sharing basis on record. Otherwise a person checks."
+  },
+  "i_ask": {
+   "task": {
+    "create": true,
+    "subject": "Ask the member for permission to share"
+   },
+   "passable": true
+  },
+  "i_create": {
+   "task": {
+    "create": true,
+    "subject": "Create the referral and send it"
+   }
+  },
+  "i_status": {
+   "task": {
+    "create": true,
+    "subject": "Follow the referral until its outcome is known"
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "outgoing.closed_on",
+       "op": "is_not_empty"
+      }
+     ]
+    },
+    "note": "Completes when the referral is closed with its outcome."
+   },
+   "conversionNote": "Completes when the referral is closed with its outcome."
+  },
+  "i_done": {
+   "task": {
+    "create": true,
+    "subject": "Record whether the referral has its outcome"
+   },
+   "next": [
+    {
+     "to": "i_close",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "outgoing.closed_on",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    },
+    {
+     "to": "i_track",
+     "label": "No",
+     "kind": "loop_back"
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered Yes when the referral is closed with its outcome."
+   },
+   "conversionNote": "Answered Yes when the referral is closed with its outcome."
+  },
+  "i_close": {
+   "task": {
+    "create": true,
+    "subject": "Close the referral with its outcome"
+   }
+  },
+  "j_check": {
+   "task": {
+    "create": true,
+    "subject": "Check the charge before billing"
+   }
+  },
+  "j_route": {
+   "task": {
+    "create": true,
+    "subject": "Check how claims go to {{vars.plan}}"
+   }
+  },
+  "j_res": {
+   "task": {
+    "create": true,
+    "subject": "Check whether the charge was paid as expected"
+   }
+  },
+  "j_res2": {
+   "task": {
+    "create": true,
+    "subject": "Sort the payment problem: denied, underpaid or overpaid"
+   }
+  },
+  "k_ready": {
+   "task": {
+    "create": true,
+    "subject": "Check what each record needs for the monthly file"
+   }
+  },
+  "k_err": {
+   "task": {
+    "create": true,
+    "subject": "Check the monthly file for errors"
+   }
+  },
+  "k_pack": {
+   "task": {
+    "create": true,
+    "subject": "Check that {{vars.plan}} confirmed the file layout"
+   }
+  },
+  "l_check": {
+   "task": {
+    "create": true,
+    "subject": "Prepare the renewal and update the care plan with the member"
+   }
+  },
+  "l_grad": {
+   "task": {
+    "create": true,
+    "subject": "Decide with the member whether to renew {{vars.program}}"
+   }
+  },
+  "l_rev": {
+   "task": {
+    "create": true,
+    "subject": "Approve or return the renewal packet",
+    "unsent": "Send the renewal packet for approval"
+   },
+   "next": [
+    {
+     "to": "l_submit",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "reauth_review.status",
+        "op": "eq",
+        "value": "approved"
+       }
+      ]
+     }
+    },
+    {
+     "to": "l_check",
+     "label": "Returned",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "reauth_review.status",
+        "op": "eq",
+        "value": "returned"
+       }
+      ]
+     },
+     "fresh": true
+    }
+   ]
+  },
+  "l_submit": {
+   "task": {
+    "create": true,
+    "subject": "Send the renewal request to {{vars.plan}}"
+   }
+  },
+  "l_dec": {
+   "task": {
+    "create": true,
+    "subject": "Record {{vars.plan}}’s decision on the renewal"
+   }
+  },
+  "l_rec": {
+   "task": {
+    "create": true,
+    "subject": "Record the renewed authorization with its dates"
+   }
+  },
+  "l_norec": {
+   "task": {
+    "create": true,
+    "subject": "Record the denial of the renewal and answer it or start closing"
+   }
+  },
+  "m_rec": {
+   "task": {
+    "create": true,
+    "subject": "Record the hospital stay or transition"
+   }
+  },
+  "m_dec": {
+   "task": {
+    "create": true,
+    "subject": "Acknowledge the hospital stay or transition"
+   },
+   "next": [
+    {
+     "to": "m_care",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "transition.acknowledged_at",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    },
+    {
+     "to": "m_esc",
+     "label": "No",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "transition.acknowledged_at",
+        "op": "is_empty"
+       },
+       {
+        "field": "transition.escalated_at",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered when the owner acknowledges the transition, or when it goes to the backup and supervisor."
+   },
+   "conversionNote": "Answered when the owner acknowledges the transition, or when it goes to the backup and supervisor."
+  },
+  "m_care": {
+   "task": {
+    "create": true,
+    "subject": "Follow up after the transition and update the care plan"
+   }
+  },
+  "m_type": {
+   "task": {
+    "create": true,
+    "subject": "Decide whether the transition ends {{vars.program}}"
+   },
+   "next": [
+    {
+     "to": "n_reason",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "transition.case_decision",
+        "op": "eq",
+        "value": "ends"
+       }
+      ]
+     }
+    },
+    {
+     "to": "m_cp",
+     "label": "No",
+     "kind": "flow",
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "transition.case_decision",
+        "op": "eq",
+        "value": "continues"
+       },
+       {
+        "match": "all",
+        "conditions": [
+         {
+          "field": "transition.case_decision",
+          "op": "is_empty"
+         },
+         {
+          "field": "transition.ends_service",
+          "op": "eq",
+          "value": false
+         }
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered from the decision recorded on the transition. A hospital stay or another change that does not end services is answered No. Otherwise a person decides."
+   },
+   "asks": true,
+   "conversionNote": "Answered from the decision recorded on the transition. A hospital stay or another change that does not end services is answered No. Otherwise a person decides."
+  },
+  "n_rev": {
+   "task": {
+    "create": true,
+    "subject": "Review whether the member is ready to finish {{vars.program}}"
+   }
+  },
+  "n_dec": {
+   "task": {
+    "create": true,
+    "subject": "Decide whether {{vars.program}} continues or ends"
+   }
+  },
+  "n_reason": {
+   "task": {
+    "create": true,
+    "subject": "Record why services end"
+   }
+  },
+  "n_hand": {
+   "task": {
+    "create": true,
+    "subject": "Plan the handoff and settle the open tasks"
+   }
+  },
+  "n_sup": {
+   "task": {
+    "create": true,
+    "subject": "Approve or return the closing of the case",
+    "unsent": "Send the closing of the case for approval"
+   },
+   "next": [
+    {
+     "to": "n_forme",
+     "label": "Yes",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "closure_review.status",
+        "op": "eq",
+        "value": "approved"
+       }
+      ]
+     }
+    },
+    {
+     "to": "n_reason",
+     "label": "Returned",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "closure_review.status",
+        "op": "eq",
+        "value": "returned"
+       }
+      ]
+     },
+     "fresh": true
+    }
+   ]
+  },
+  "n_send": {
+   "task": {
+    "create": true,
+    "subject": "Send {{vars.plan}} the request to end {{vars.program}}"
+   }
+  },
+  "n_rec": {
+   "task": {
+    "create": true,
+    "subject": "Record {{vars.plan}}’s answer to the request to end services"
+   }
+  },
+  "n_close": {
+   "task": {
+    "create": true,
+    "subject": "Close the case"
+   }
+  },
+  "h_contact": {
+   "task": {
+    "create": true,
+    "subject": "Give the service and record the visit"
+   }
+  },
+  "k_manual": {
+   "task": {
+    "create": true,
+    "subject": "Fill in {{vars.plan}}’s own template by hand"
+   }
+  },
+  "h_note": {
+   "task": {
+    "create": true,
+    "subject": "Write the note for this contact"
+   }
+  },
+  "h_sign": {
+   "task": {
+    "create": true,
+    "subject": "Sign the note"
+   }
+  },
+  "h_co": {
+   "task": {
+    "create": true,
+    "subject": "Co-sign the trainee’s note"
+   }
+  },
+  "h_sup": {
+   "task": {
+    "create": true,
+    "subject": "Go through your team’s work: reassign, approve or return"
+   }
+  },
+  "j_fix": {
+   "task": {
+    "create": true,
+    "subject": "Fix what holds the charge"
+   }
+  },
+  "j_queue": {
+   "task": {
+    "create": true,
+    "subject": "Review the charges and build the claims"
+   }
+  },
+  "j_release": {
+   "task": {
+    "create": true,
+    "subject": "Confirm and release the claims"
+   }
+  },
+  "j_alt": {
+   "task": {
+    "create": true,
+    "subject": "Send the claim by portal, on paper or as an invoice"
+   }
+  },
+  "j_submit": {
+   "task": {
+    "create": true,
+    "subject": "Submit the claim and record its number"
+   }
+  },
+  "j_post": {
+   "task": {
+    "create": true,
+    "subject": "Post the payment to each charge"
+   }
+  },
+  "j_den": {
+   "task": {
+    "create": true,
+    "subject": "Resolve the denial: correct, dispute, appeal or write off"
+   }
+  },
+  "j_over": {
+   "task": {
+    "create": true,
+    "subject": "Return the overpayment"
+   }
+  },
+  "k_fix": {
+   "task": {
+    "create": true,
+    "subject": "Record the missing facts"
+   }
+  },
+  "k_send": {
+   "task": {
+    "create": true,
+    "subject": "Send the files and record how they went"
+   }
+  }
+ }
+}

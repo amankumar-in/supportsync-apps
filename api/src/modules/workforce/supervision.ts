@@ -1,5 +1,6 @@
 // Supervision as one record. A session the supervisor signs adds its own approved hours, so nobody types them twice; an approved entry is corrected by a
 // new version with a reason; and what a trainee sent for review waits for the supervisor of record, or for the substitute recorded for those days.
+import { lateTaskSql } from '../tasks/standing.js';
 import { taggedKit } from '../../lib/tagged-kit.js';
 import { z } from 'zod';
 import { atOnce, query } from '../../db/client.js';
@@ -193,7 +194,7 @@ export async function watchOf(agencyId: string, userIds: string[], today: string
   if (!userIds.length) return new Map<string, { tasks: number; training: number; emergency: number; disclosures: number; grants: number }>(); const p = [agencyId, userIds, today];
   const n = async (sql: string, params: unknown[] = p) => new Map((await query<{ u: string; n: number }>(sql, params)).map((r) => [r.u, r.n]));
   const [tasks, training, emergency, disclosures, grants] = await Promise.all([
-    n(`select assignee_id as u, count(*)::int as n from o_task where agency_id = $1 and assignee_id = any($2::text[]) and deleted_at is null and status not in ('done', 'cancelled') and due_date < $3::date group by 1`),
+    n(`select assignee_id as u, count(*)::int as n from o_task t where agency_id = $1 and assignee_id = any($2::text[]) and ${lateTaskSql('t', '$3::date')} group by 1`),
     n(`select user_id as u, count(*)::int as n from o_training_assignment where agency_id = $1 and user_id = any($2::text[]) and deleted_at is null and status in ('assigned', 'in_progress') and due_date < $3::date group by 1`),
     n(`select user_id as u, count(*)::int as n from emergency_access where agency_id = $1 and user_id = any($2::text[]) and started_at >= $3 group by 1`, [agencyId, userIds, new Date(now().getTime() - 30 * 86_400_000)]),
     n(`select assignee_id as u, count(*)::int as n from o_task where agency_id = $1 and assignee_id = any($2::text[]) and deleted_at is null and status not in ('done', 'cancelled') and source_key like 'trainee_disclosure:%' group by 1`, [agencyId, userIds]),

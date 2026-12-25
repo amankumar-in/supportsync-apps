@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 22",
+ "version": "1.0 (16 December 2026), revision 24",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -795,6 +795,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Collect {{vars.plan}}’s member file and upload it"
     }
    },
    {
@@ -883,6 +887,10 @@
     "layout": {
      "col": 3,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record how {{vars.plan}} sends you its member assignments"
     }
    },
    {
@@ -1038,6 +1046,10 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Enter each member the plan assigned to you"
     }
    },
    {
@@ -1319,6 +1331,10 @@
     "layout": {
      "col": 3,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Enter the referral with its source and who referred"
     }
    },
    {
@@ -1469,6 +1485,10 @@
     "layout": {
      "col": 1,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Find the member’s record"
     }
    },
    {
@@ -1482,7 +1502,7 @@
     "completion": {
      "mode": "manual",
      "allowManual": true,
-     "note": "Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral (Accept, or “Create or choose the member”)."
+     "note": "Answered Yes when the referral’s member was confirmed on the referral, or when the case was opened for a member without a referral. Otherwise a person checks."
     },
     "source": {
      "labels": [
@@ -1504,11 +1524,15 @@
       "label": "Yes",
       "kind": "flow",
       "when": {
-       "match": "all",
+       "match": "any",
        "conditions": [
         {
          "field": "referral.identity_confirmed_at",
          "op": "is_not_empty"
+        },
+        {
+         "field": "subject.referral_id",
+         "op": "is_empty"
         }
        ]
       }
@@ -1539,7 +1563,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered Yes when the referral’s member was confirmed: matched on the Medi-Cal ID in the plan’s file, or chosen or created by a person on the referral (Accept, or “Create or choose the member”).",
+     "conversionNote": "Answered Yes when the referral’s member was confirmed on the referral, or when the case was opened for a member without a referral. Otherwise a person checks.",
      "open": {
       "label": "Open the referral",
       "path": "/referrals/{referral}"
@@ -1548,6 +1572,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check whether the referral is for this member"
     }
    },
    {
@@ -1609,7 +1637,11 @@
      "col": 3,
      "row": 1
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Verify the member’s identity"
+    }
    },
    {
     "key": "b_elem",
@@ -1709,6 +1741,10 @@
     "layout": {
      "col": 3,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Complete the missing details of the referral"
     }
    },
    {
@@ -1812,6 +1848,10 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Confirm the populations of focus"
     }
    },
    {
@@ -1978,6 +2018,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check the member’s eligibility"
     }
    },
    {
@@ -1991,7 +2035,7 @@
     "completion": {
      "mode": "manual",
      "allowManual": true,
-     "note": "Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides."
+     "note": "Answered Yes when the member was found eligible this month and has a date of birth on record. A missing or older check asks a person."
     },
     "source": {
      "labels": [
@@ -2017,7 +2061,8 @@
        "conditions": [
         {
          "field": "subject.eligibility_verified_on",
-         "op": "is_not_empty"
+         "op": "relative",
+         "value": "this_month"
         },
         {
          "field": "member.date_of_birth",
@@ -2053,7 +2098,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered Yes when an active eligibility answer is on the episode and the member’s date of birth is recorded; otherwise a person decides.",
+     "conversionNote": "Answered Yes when the member was found eligible this month and has a date of birth on record. A missing or older check asks a person.",
      "open": {
       "label": "Check eligibility",
       "path": "/eligibility?member={member}"
@@ -2062,6 +2107,10 @@
     "layout": {
      "col": 6,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check the member’s coverage and date of birth"
     }
    },
    {
@@ -2134,7 +2183,11 @@
      "col": 7,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Clear up the member’s coverage or date of birth"
+    }
    },
    {
     "key": "b_endx",
@@ -2322,6 +2375,10 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Screen for other programs that overlap with {{vars.program}}"
     }
    },
    {
@@ -2428,6 +2485,10 @@
     "layout": {
      "col": 8,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Assign a care manager and a backup"
     }
    },
    {
@@ -2441,7 +2502,7 @@
     "completion": {
      "mode": "manual",
      "allowManual": true,
-     "note": "Answered from where the referral came from when that is clear; otherwise a person answers."
+     "note": "Answered from where the referral came from. When the referral does not say, a person answers."
     },
     "source": {
      "labels": [
@@ -2469,8 +2530,11 @@
        "conditions": [
         {
          "field": "referral.origin",
-         "op": "eq",
-         "value": "plan_assignment_file"
+         "op": "in",
+         "value": [
+          "plan_assignment_file",
+          "plan_portal"
+         ]
         }
        ]
       }
@@ -2518,12 +2582,17 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered from where the referral came from when that is clear; otherwise a person answers."
+     "conversionNote": "Answered from where the referral came from. When the referral does not say, a person answers."
     },
     "layout": {
      "col": 9,
      "row": 0
-    }
+    },
+    "task": {
+     "create": true,
+     "subject": "Record whether {{vars.plan}} assigned this member to you"
+    },
+    "asks": true
    },
    {
     "key": "b_refform",
@@ -2714,6 +2783,10 @@
     "layout": {
      "col": 11,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Review and send the referral to {{vars.plan}}"
     }
    },
    {
@@ -2874,7 +2947,11 @@
      "col": 1,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Plan the first contact: safe number, language and best time"
+    }
    },
    {
     "key": "c_attempt",
@@ -2955,7 +3032,11 @@
      "col": 2,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Contact the member and log the attempt"
+    }
    },
    {
     "key": "c_member",
@@ -3363,7 +3444,11 @@
      "col": 4,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Record whether you reached the member"
+    }
    },
    {
     "key": "c_d2",
@@ -3464,6 +3549,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record whether the member wants {{vars.program}}"
     }
    },
    {
@@ -3543,6 +3632,10 @@
     "layout": {
      "col": 6,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record that the member agreed to take part"
     }
    },
    {
@@ -3629,6 +3722,10 @@
     "layout": {
      "col": 6,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record why the member declined"
     }
    },
    {
@@ -3722,7 +3819,11 @@
      "col": 4,
      "row": 1
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Decide whether to keep trying to reach the member"
+    }
    },
    {
     "key": "c_utr",
@@ -3813,7 +3914,11 @@
      "col": 6,
      "row": 1
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Ask your supervisor to close the case as unable to reach"
+    }
    },
    {
     "key": "c_sup",
@@ -3862,7 +3967,21 @@
      {
       "to": "c_attempt",
       "label": "No: more outreach",
-      "kind": "loop_back"
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "utr_review.status",
+         "op": "in",
+         "value": [
+          "returned",
+          "cancelled"
+         ]
+        }
+       ]
+      },
+      "fresh": true
      }
     ],
     "guidance": {
@@ -3895,7 +4014,12 @@
      "col": 7,
      "row": 1
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Approve or return closing the case as unable to reach",
+     "unsent": "Send the proposal to close the case as unable to reach"
+    }
    },
    {
     "key": "d_panel",
@@ -4070,7 +4194,11 @@
      "col": 2,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Answer the three questions that decide the consent form"
+    }
    },
    {
     "key": "d_std",
@@ -4283,7 +4411,11 @@
      "col": 4,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Record who must sign the consent form"
+    }
    },
    {
     "key": "d_explain",
@@ -4439,6 +4571,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record whether the member signs the consent form"
     }
    },
    {
@@ -4547,6 +4683,10 @@
     "layout": {
      "col": 6,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Have the member choose their permissions and sign"
     }
    },
    {
@@ -4872,6 +5012,10 @@
     "layout": {
      "col": 8,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Give the first {{vars.program}} service and sign the note"
     }
    },
    {
@@ -4970,6 +5114,10 @@
     "layout": {
      "col": 9,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Confirm the enrollment and its start date"
     }
    },
    {
@@ -5163,6 +5311,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Request authorization from {{vars.plan}}"
     }
    },
    {
@@ -5305,7 +5457,8 @@
     "role": "named_user",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Answered from the authorization request: pended means the plan asked for more, a decision means it did not. Otherwise a person answers."
     },
     "source": {
      "labels": [
@@ -5331,12 +5484,37 @@
      {
       "to": "e_d2",
       "label": "No",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "authorization.status",
+         "op": "in",
+         "value": [
+          "approved",
+          "partial",
+          "denied"
+         ]
+        }
+       ]
+      }
      },
      {
       "to": "e_reply",
       "label": "Yes: Form F",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "authorization.status",
+         "op": "eq",
+         "value": "pended"
+        }
+       ]
+      },
+      "fresh": true
      }
     ],
     "guidance": {
@@ -5362,13 +5540,19 @@
      "open": {
       "label": "Open the authorization",
       "path": "/o/member/{member}#authorization"
-     }
+     },
+     "conversionNote": "Answered from the authorization request: pended means the plan asked for more, a decision means it did not. Otherwise a person answers."
     },
     "layout": {
      "col": 5,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Record whether {{vars.plan}} asks for more documents"
+    },
+    "asks": true
    },
    {
     "key": "e_reply",
@@ -5380,8 +5564,27 @@
     "role": "portal_user",
     "roleLabel": "Named portal user",
     "completion": {
-     "mode": "manual",
-     "allowManual": true
+     "mode": "field_value",
+     "allowManual": true,
+     "field": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "authorization.info_replied_on",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "authorization.status",
+        "op": "in",
+        "value": [
+         "approved",
+         "partial",
+         "denied"
+        ]
+       }
+      ]
+     },
+     "note": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
     },
     "source": {
      "labels": [
@@ -5430,13 +5633,18 @@
      "open": {
       "label": "Open the authorization",
       "path": "/o/member/{member}#authorization"
-     }
+     },
+     "conversionNote": "Completes when the reply to the plan is recorded on the authorization, or when the plan has decided."
     },
     "layout": {
      "col": 6,
      "row": 1
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Send {{vars.plan}} the documents it asked for"
+    }
    },
    {
     "key": "e_d2",
@@ -5550,7 +5758,11 @@
      "col": 6,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Record {{vars.plan}}’s decision on the {{vars.program}} request"
+    }
    },
    {
     "key": "e_den",
@@ -5704,6 +5916,10 @@
     "layout": {
      "col": 8,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Record the denial with its date and reason"
     }
    },
    {
@@ -5806,6 +6022,10 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record the approval with its dates and number"
     }
    },
    {
@@ -6143,7 +6363,11 @@
      "col": 2,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Record the member’s date of birth"
+    }
    },
    {
     "key": "f_hold",
@@ -6203,7 +6427,11 @@
      "col": 3,
      "row": 0
     },
-    "passable": true
+    "passable": true,
+    "task": {
+     "create": true,
+     "subject": "Find out the member’s date of birth for the assessment form"
+    }
    },
    {
     "key": "f_mem",
@@ -6278,31 +6506,26 @@
     ],
     "roleLabel": "Lead Care Manager and Clinician",
     "completion": {
-     "mode": "record_event",
+     "mode": "field_value",
      "allowManual": true,
-     "event": {
-      "object": "review_item",
-      "on": "any",
-      "conditions": {
-       "match": "all",
-       "conditions": [
-        {
-         "field": "type",
-         "op": "eq",
-         "value": "assessment"
-        },
-        {
-         "field": "status",
-         "op": "in",
-         "value": [
-          "pending",
-          "approved"
-         ]
-        }
-       ]
-      }
+     "field": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "assessment_review.status",
+        "op": "in",
+        "value": [
+         "pending",
+         "approved"
+        ]
+       },
+       {
+        "field": "subject.assessment_done",
+        "op": "is_not_empty"
+       }
+      ]
      },
-     "note": "Completes when the assessment is sent to its reviewer."
+     "note": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review."
     },
     "source": {
      "labels": [
@@ -6351,7 +6574,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the assessment is sent to its reviewer. Where the plan has its own assessment form, that form is the assessment; otherwise it is the agency’s own form.",
+     "conversionNote": "Completes when the assessment is sent to its reviewer, or when it is finished and needs no review. Where the plan has its own assessment form, that form is the assessment; otherwise it is the agency’s own form.",
      "open": {
       "label": "Open assessments",
       "path": "/o/member/{member}?group=care&tab=chart-assessments"
@@ -6360,6 +6583,10 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Complete the assessment and send it for review"
     }
    },
    {
@@ -6373,7 +6600,8 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Answered No when the plan’s rule says that your staff may not use the screening tool. Otherwise a person decides."
     },
     "source": {
      "labels": [
@@ -6404,7 +6632,17 @@
      {
       "to": "f_rev",
       "label": "No",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "plan_rules.mh_screening_designated",
+         "op": "eq",
+         "value": "no"
+        }
+       ]
+      }
      },
      {
       "to": "f_tool",
@@ -6431,12 +6669,18 @@
       "Screen, or continue"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered No when the plan’s rule says that your staff may not use the screening tool. Otherwise a person decides."
     },
     "layout": {
      "col": 5,
      "row": 0
-    }
+    },
+    "task": {
+     "create": true,
+     "subject": "Decide whether the member needs the mental health screening"
+    },
+    "asks": true
    },
    {
     "key": "f_tool",
@@ -6536,6 +6780,10 @@
     "layout": {
      "col": 6,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Complete the mental health screening with the member"
     }
    },
    {
@@ -6553,7 +6801,7 @@
     "completion": {
      "mode": "manual",
      "allowManual": true,
-     "note": "Answered when the reviewer approves or returns the assessment in the review queue."
+     "note": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review."
     },
     "source": {
      "labels": [
@@ -6575,12 +6823,16 @@
       "label": "Yes",
       "kind": "flow",
       "when": {
-       "match": "all",
+       "match": "any",
        "conditions": [
         {
          "field": "assessment_review.status",
          "op": "eq",
          "value": "approved"
+        },
+        {
+         "field": "subject.assessment_done",
+         "op": "is_not_empty"
         }
        ]
       }
@@ -6588,7 +6840,18 @@
      {
       "to": "f_assess",
       "label": "Returned",
-      "kind": "loop_back"
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "assessment_review.status",
+         "op": "eq",
+         "value": "returned"
+        }
+       ]
+      },
+      "fresh": true
      }
     ],
     "guidance": {
@@ -6611,7 +6874,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue.",
+     "conversionNote": "Answered when the reviewer approves or returns the assessment in the review queue, or when the assessment is finished without a review.",
      "open": {
       "label": "Open the review queue",
       "path": "/supervision"
@@ -6620,6 +6883,11 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Approve or return the assessment",
+     "unsent": "Send the assessment for approval"
     }
    },
    {
@@ -6742,6 +7010,10 @@
     "layout": {
      "col": 8,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Sign the assessment"
     }
    },
    {
@@ -6878,6 +7150,10 @@
     "layout": {
      "col": 9,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Send the assessment to {{vars.plan}}"
     }
    },
    {
@@ -7128,13 +7404,26 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "record_event",
+     "mode": "field_value",
      "allowManual": true,
-     "event": {
-      "object": "care_plan",
-      "on": "created"
+     "field": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "care_plan_review.status",
+        "op": "in",
+        "value": [
+         "pending",
+         "approved"
+        ]
+       },
+       {
+        "field": "subject.care_plan_done",
+        "op": "is_not_empty"
+       }
+      ]
      },
-     "note": "Completes when a care plan is started for the member."
+     "note": "Completes when the care plan is sent to its reviewer."
     },
     "source": {
      "labels": [
@@ -7179,7 +7468,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when a care plan is started for the member.",
+     "conversionNote": "Completes when the care plan is sent to its reviewer.",
      "open": {
       "label": "Open the care plan",
       "path": "/o/member/{member}?group=care&tab=chart-care-plan"
@@ -7188,6 +7477,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Write the care plan with the member and send it for review"
     }
    },
    {
@@ -7298,12 +7591,16 @@
       "label": "Yes",
       "kind": "flow",
       "when": {
-       "match": "all",
+       "match": "any",
        "conditions": [
         {
          "field": "care_plan_review.status",
          "op": "eq",
          "value": "approved"
+        },
+        {
+         "field": "subject.care_plan_done",
+         "op": "is_not_empty"
         }
        ]
       }
@@ -7311,7 +7608,18 @@
      {
       "to": "g_draft",
       "label": "Returned",
-      "kind": "loop_back"
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "care_plan_review.status",
+         "op": "eq",
+         "value": "returned"
+        }
+       ]
+      },
+      "fresh": true
      }
     ],
     "guidance": {
@@ -7343,6 +7651,11 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Approve or return the care plan",
+     "unsent": "Send the care plan for approval"
     }
    },
    {
@@ -7460,6 +7773,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Sign the care plan"
     }
    },
    {
@@ -7585,6 +7902,10 @@
     "layout": {
      "col": 6,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Send the care plan to {{vars.plan}}"
     }
    },
    {
@@ -7992,6 +8313,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Give the service and record the visit"
     }
    },
    {
@@ -8136,6 +8461,10 @@
     "layout": {
      "col": 3,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Write the note for this contact"
     }
    },
    {
@@ -8221,6 +8550,10 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Sign the note"
     }
    },
    {
@@ -8286,6 +8619,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check whether the note needs a co-signature"
     }
    },
    {
@@ -8366,6 +8703,10 @@
     "layout": {
      "col": 6,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Co-sign the trainee’s note"
     }
    },
    {
@@ -8608,6 +8949,10 @@
     "layout": {
      "col": 9,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check overdue work and deadlines at risk"
     }
    },
    {
@@ -8669,6 +9014,10 @@
     "layout": {
      "col": 10,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Go through your team’s work: reassign, approve or return"
     }
    },
    {
@@ -8731,6 +9080,10 @@
     "layout": {
      "col": 1,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record which other service the member needs"
     }
    },
    {
@@ -8743,7 +9096,8 @@
     "role": "lead_care_manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Answered Yes when the referral has its sharing basis on record. Otherwise a person checks."
     },
     "source": {
      "labels": [
@@ -8773,7 +9127,22 @@
      {
       "to": "i_create",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "outgoing.consent_basis",
+         "op": "is_not_empty"
+        },
+        {
+         "field": "outgoing.consent_basis",
+         "op": "ne",
+         "value": "none"
+        }
+       ]
+      },
+      "fresh": true
      },
      {
       "to": "i_limit",
@@ -8803,12 +9172,18 @@
       "Yes with basis, or no with reason"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered Yes when the referral has its sharing basis on record. Otherwise a person checks."
     },
     "layout": {
      "col": 2,
      "row": 0
-    }
+    },
+    "task": {
+     "create": true,
+     "subject": "Check what the member allows you to share for this referral"
+    },
+    "asks": true
    },
    {
     "key": "i_limit",
@@ -8936,7 +9311,12 @@
     "layout": {
      "col": 4,
      "row": 0
-    }
+    },
+    "task": {
+     "create": true,
+     "subject": "Ask the member for permission to share"
+    },
+    "passable": true
    },
    {
     "key": "i_create",
@@ -9021,6 +9401,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Create the referral and send it"
     }
    },
    {
@@ -9278,13 +9662,18 @@
     "role": "lead_care_manager",
     "roleLabel": "Lead Care Manager",
     "completion": {
-     "mode": "record_event",
+     "mode": "field_value",
      "allowManual": true,
-     "event": {
-      "object": "referral_out",
-      "on": "updated"
+     "field": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "outgoing.closed_on",
+        "op": "is_not_empty"
+       }
+      ]
      },
-     "note": "Completes when the outgoing referral’s status is updated."
+     "note": "Completes when the referral is closed with its outcome."
     },
     "source": {
      "labels": [
@@ -9341,7 +9730,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "Completes when the outgoing referral’s status is updated.",
+     "conversionNote": "Completes when the referral is closed with its outcome.",
      "open": {
       "label": "Open referrals out",
       "path": "/referrals-out"
@@ -9350,6 +9739,10 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Follow the referral until its outcome is known"
     }
    },
    {
@@ -9363,7 +9756,8 @@
     "roleLabel": "Lead Care Manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Answered Yes when the referral is closed with its outcome."
     },
     "source": {
      "labels": [
@@ -9385,7 +9779,16 @@
      {
       "to": "i_close",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "outgoing.closed_on",
+         "op": "is_not_empty"
+        }
+       ]
+      }
      },
      {
       "to": "i_track",
@@ -9412,11 +9815,16 @@
       "Close, or keep following up"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered Yes when the referral is closed with its outcome."
     },
     "layout": {
      "col": 8,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record whether the referral has its outcome"
     }
    },
    {
@@ -9512,6 +9920,10 @@
     "layout": {
      "col": 9,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Close the referral with its outcome"
     }
    },
    {
@@ -9771,6 +10183,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check the charge before billing"
     }
    },
    {
@@ -9910,6 +10326,10 @@
     "layout": {
      "col": 4,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Fix what holds the charge"
     }
    },
    {
@@ -9981,6 +10401,10 @@
     "layout": {
      "col": 3,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Review the charges and build the claims"
     }
    },
    {
@@ -10065,6 +10489,10 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Confirm and release the claims"
     }
    },
    {
@@ -10146,6 +10574,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check how claims go to {{vars.plan}}"
     }
    },
    {
@@ -10350,6 +10782,10 @@
     "layout": {
      "col": 6,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Send the claim by portal, on paper or as an invoice"
     }
    },
    {
@@ -10510,6 +10946,10 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Submit the claim and record its number"
     }
    },
    {
@@ -10907,6 +11347,10 @@
     "layout": {
      "col": 11,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Post the payment to each charge"
     }
    },
    {
@@ -11002,6 +11446,10 @@
     "layout": {
      "col": 12,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check whether the charge was paid as expected"
     }
    },
    {
@@ -11163,6 +11611,10 @@
     "layout": {
      "col": 13,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Sort the payment problem: denied, underpaid or overpaid"
     }
    },
    {
@@ -11243,6 +11695,10 @@
     "layout": {
      "col": 14,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Resolve the denial: correct, dispute, appeal or write off"
     }
    },
    {
@@ -11321,6 +11777,10 @@
     "layout": {
      "col": 14,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Return the overpayment"
     }
    },
    {
@@ -11583,6 +12043,10 @@
     "layout": {
      "col": 1,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check what each record needs for the monthly file"
     }
    },
    {
@@ -11643,6 +12107,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record the missing facts"
     }
    },
    {
@@ -11775,6 +12243,10 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check the monthly file for errors"
     }
    },
    {
@@ -11853,6 +12325,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Check that {{vars.plan}} confirmed the file layout"
     }
    },
    {
@@ -11995,6 +12471,10 @@
     "layout": {
      "col": 6,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Fill in {{vars.plan}}’s own template by hand"
     }
    },
    {
@@ -12073,6 +12553,10 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Send the files and record how they went"
     }
    },
    {
@@ -12385,6 +12869,10 @@
     "layout": {
      "col": 1,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Prepare the renewal and update the care plan with the member"
     }
    },
    {
@@ -12530,6 +13018,10 @@
     "layout": {
      "col": 3,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Decide with the member whether to renew {{vars.program}}"
     }
    },
    {
@@ -12579,7 +13071,18 @@
      {
       "to": "l_check",
       "label": "Returned",
-      "kind": "loop_back"
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "reauth_review.status",
+         "op": "eq",
+         "value": "returned"
+        }
+       ]
+      },
+      "fresh": true
      }
     ],
     "guidance": {
@@ -12607,6 +13110,11 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Approve or return the renewal packet",
+     "unsent": "Send the renewal packet for approval"
     }
    },
    {
@@ -12722,6 +13230,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Send the renewal request to {{vars.plan}}"
     }
    },
    {
@@ -12871,6 +13383,10 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record {{vars.plan}}’s decision on the renewal"
     }
    },
    {
@@ -12954,6 +13470,10 @@
     "layout": {
      "col": 8,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record the renewed authorization with its dates"
     }
    },
    {
@@ -13072,6 +13592,10 @@
     "layout": {
      "col": 9,
      "row": 1
+    },
+    "task": {
+     "create": true,
+     "subject": "Record the denial of the renewal and answer it or start closing"
     }
    },
    {
@@ -13404,6 +13928,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record the hospital stay or transition"
     }
    },
    {
@@ -13538,7 +14066,8 @@
     "role": "lead_care_manager",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Answered when the owner acknowledges the transition, or when it goes to the backup and supervisor."
     },
     "source": {
      "labels": [
@@ -13558,12 +14087,34 @@
      {
       "to": "m_care",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "transition.acknowledged_at",
+         "op": "is_not_empty"
+        }
+       ]
+      }
      },
      {
       "to": "m_esc",
       "label": "No",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "transition.acknowledged_at",
+         "op": "is_empty"
+        },
+        {
+         "field": "transition.escalated_at",
+         "op": "is_not_empty"
+        }
+       ]
+      }
      }
     ],
     "guidance": {
@@ -13586,7 +14137,7 @@
      ],
      "timing": [],
      "electronicOptions": [],
-     "conversionNote": "The Lead Care Manager answers “Yes” to acknowledge the alert. An unanswered alert is escalated like any overdue step.",
+     "conversionNote": "Answered when the owner acknowledges the transition, or when it goes to the backup and supervisor.",
      "open": {
       "label": "Open transitions",
       "path": "/clinical/hospital-follow-ups"
@@ -13595,6 +14146,10 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Acknowledge the hospital stay or transition"
     }
    },
    {
@@ -13736,6 +14291,10 @@
     "layout": {
      "col": 7,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Follow up after the transition and update the care plan"
     }
    },
    {
@@ -13805,7 +14364,8 @@
     "roleLabel": "Lead Care Manager and Supervisor",
     "completion": {
      "mode": "manual",
-     "allowManual": true
+     "allowManual": true,
+     "note": "Answered from the decision recorded on the transition. A hospital stay or another change that does not end services is answered No. Otherwise a person decides."
     },
     "source": {
      "labels": [
@@ -13838,12 +14398,46 @@
      {
       "to": "n_reason",
       "label": "Yes",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "transition.case_decision",
+         "op": "eq",
+         "value": "ends"
+        }
+       ]
+      }
      },
      {
       "to": "m_cp",
       "label": "No",
-      "kind": "flow"
+      "kind": "flow",
+      "when": {
+       "match": "any",
+       "conditions": [
+        {
+         "field": "transition.case_decision",
+         "op": "eq",
+         "value": "continues"
+        },
+        {
+         "match": "all",
+         "conditions": [
+          {
+           "field": "transition.case_decision",
+           "op": "is_empty"
+          },
+          {
+           "field": "transition.ends_service",
+           "op": "eq",
+           "value": false
+          }
+         ]
+        }
+       ]
+      }
      }
     ],
     "guidance": {
@@ -13866,12 +14460,18 @@
       "Continue, or close"
      ],
      "timing": [],
-     "electronicOptions": []
+     "electronicOptions": [],
+     "conversionNote": "Answered from the decision recorded on the transition. A hospital stay or another change that does not end services is answered No. Otherwise a person decides."
     },
     "layout": {
      "col": 8,
      "row": 0
-    }
+    },
+    "task": {
+     "create": true,
+     "subject": "Decide whether the transition ends {{vars.program}}"
+    },
+    "asks": true
    },
    {
     "key": "m_cp",
@@ -13998,6 +14598,10 @@
     "layout": {
      "col": 1,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Review whether the member is ready to finish {{vars.program}}"
     }
    },
    {
@@ -14069,6 +14673,10 @@
     "layout": {
      "col": 2,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Decide whether {{vars.program}} continues or ends"
     }
    },
    {
@@ -14188,6 +14796,10 @@
     "layout": {
      "col": 3,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record why services end"
     }
    },
    {
@@ -14256,6 +14868,10 @@
     "layout": {
      "col": 4,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Plan the handoff and settle the open tasks"
     }
    },
    {
@@ -14375,7 +14991,18 @@
      {
       "to": "n_reason",
       "label": "Returned",
-      "kind": "loop_back"
+      "kind": "loop_back",
+      "when": {
+       "match": "all",
+       "conditions": [
+        {
+         "field": "closure_review.status",
+         "op": "eq",
+         "value": "returned"
+        }
+       ]
+      },
+      "fresh": true
      }
     ],
     "guidance": {
@@ -14407,6 +15034,11 @@
     "layout": {
      "col": 5,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Approve or return the closing of the case",
+     "unsent": "Send the closing of the case for approval"
     }
    },
    {
@@ -14662,6 +15294,10 @@
     "layout": {
      "col": 8,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Send {{vars.plan}} the request to end {{vars.program}}"
     }
    },
    {
@@ -14795,6 +15431,10 @@
     "layout": {
      "col": 10,
      "row": 0
+    },
+    "task": {
+     "create": true,
+     "subject": "Record {{vars.plan}}’s answer to the request to end services"
     }
    },
    {
@@ -14850,7 +15490,7 @@
     ],
     "task": {
      "create": true,
-     "subject": "Close the episode: choose the reason services ended"
+     "subject": "Close the case"
     },
     "guidance": {
      "datasetId": "n_close",
@@ -15665,6 +16305,24 @@
       "value": "non_billable"
      }
     ],
+    "sort": {
+     "field": "created_at",
+     "dir": "desc"
+    }
+   },
+   {
+    "alias": "outgoing",
+    "object": "referral_out",
+    "linkField": "episode_id",
+    "sort": {
+     "field": "created_at",
+     "dir": "desc"
+    }
+   },
+   {
+    "alias": "transition",
+    "object": "transition_event",
+    "linkField": "episode_id",
     "sort": {
      "field": "created_at",
      "dir": "desc"

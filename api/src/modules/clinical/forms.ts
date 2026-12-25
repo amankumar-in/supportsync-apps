@@ -19,7 +19,7 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, inOwnWords, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
-  allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
+  allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, HIDDEN_ANSWER, isEmpty, isHidden, neutralAlerts, neutralStop, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered, dayWords } from './forms-eval.js';
 import { checkEmbedded } from '../forms/embedded.js';
 import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
@@ -298,21 +298,35 @@ async function loadResponse(ctx: Ctx, id: string): Promise<{ response: RecordRow
 const evaluateResponse = (ctx: Ctx, def: FormDefinition, answers: Answers, facts: Record<string, unknown>, lang: unknown) =>
   evaluateForm(def, answers, { ctx: facts, today: todayOf(ctx), lang: asLang(lang) });
 
-/** Hides answers to sensitive questions from people without access to sensitive information. */
-function maskAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Answers {
-  if (ctx.can('phi.sensitive')) return answers;
+/** The sensitive questions whose answers this person may not read. While a form is in progress, a person goes on seeing what they typed themselves. */
+function hiddenFields(ctx: Ctx, def: FormDefinition, response?: RecordRow): Set<string> {
+  if (ctx.can('phi.sensitive') && !assistantScope()) return new Set();
+  const by = response?.status === 'draft' && !assistantScope() ? (response.restricted_by as Record<string, string> | null) : null;
+  return new Set(allFields(def).filter((f) => f.sensitive && by?.[f.key] !== ctx.user.id).map((f) => f.key));
+}
+function maskAnswers(hidden: Set<string>, answers: Answers): Answers {
   const out = { ...answers };
-  for (const field of allFields(def)) if (field.sensitive && out[field.key] !== undefined && out[field.key] !== null) out[field.key] = '•••••';
+  for (const key of hidden) if (!isEmpty(out[key])) { out[key] = HIDDEN_ANSWER; delete out[otherKey(key)]; }
   return out;
 }
 function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation | null) {
-  const { link_token_hash: _hash, ...rest } = response;
-  const shown: RecordRow = { ...(rest as RecordRow), answers: maskAnswers(ctx, def, (response.answers ?? {}) as Answers) };
+  const { link_token_hash: _hash, restricted_by: _by, ...rest } = response;
+  // Only what has an answer is hidden: a question still open is asked of everybody.
+  const given = (response.answers ?? {}) as Answers;
+  const hidden = new Set([...hiddenFields(ctx, def, response)].filter((key) => !isEmpty(given[key]) || !isEmpty(evaluation?.values[key]))); const lang = asLang(response.language);
+  const shown: RecordRow = { ...(rest as RecordRow), answers: maskAnswers(hidden, (response.answers ?? {}) as Answers) };
   // The answers carried from an earlier copy are answers too, and are hidden the same way.
   const carried = response.carried as { from: string; values: Answers } | null;
-  if (carried) shown.carried = { ...carried, values: maskAnswers(ctx, def, carried.values) };
+  if (carried) shown.carried = { ...carried, values: maskAnswers(hidden, carried.values) };
+  // Scores, warnings and what stops the form come from the real answers. The answers themselves do not leave with them.
+  if (hidden.size && shown.alerts) shown.alerts = neutralAlerts(def, shown.alerts as FormEvaluation['alerts'], lang, hidden);
+  const seen = evaluation && hidden.size ? {
+    ...evaluation, values: maskAnswers(hidden, evaluation.values), errors: evaluation.errors.filter((e) => !hidden.has(e.field.split('.')[0]!)), warnings: evaluation.warnings.filter((e) => !hidden.has(e.field.split('.')[0]!)),
+    alerts: neutralAlerts(def, evaluation.alerts, lang, hidden), stop: evaluation.stop ? neutralStop(def, evaluation.stop, lang, hidden) : null,
+  } : evaluation;
+  if (seen?.stop && shown.stop_reason) shown.stop_reason = seen.stop.message;
   return {
-    response: shown, definition: def, evaluation, crisisProtocol: evaluation?.stop?.outcome === 'crisis' || evaluation?.alerts.some((a) => a.flag === 'suicide_risk' || a.severity === 'critical') ? settingsOf(ctx).crisisProtocol.trim() || null : null,
+    response: shown, definition: def, evaluation: seen, crisisProtocol: evaluation?.stop?.outcome === 'crisis' || evaluation?.alerts.some((a) => a.flag === 'suicide_risk' || a.severity === 'critical') ? settingsOf(ctx).crisisProtocol.trim() || null : null,
     watermark: response.practice_mode ? 'NOT FOR REFERRAL' : null,
   };
 }
@@ -455,7 +469,10 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   const evaluation = evaluateResponse(ctx, def, next, facts, response.language);
   const risk = evaluation.alerts.filter((a) => a.flag === 'suicide_risk' || a.severity === 'critical');
   const riskNow = { alerts: risk.map((a) => ({ key: a.key, severity: a.severity, message: a.message, flag: a.flag })), flags: [...new Set(risk.map((a) => a.flag).filter((f): f is string => Boolean(f)))] };
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
+  // Who typed each sensitive answer: that person goes on seeing it until the form is completed.
+  const typed = allFields(def).filter((f) => f.sensitive && !isEmpty(next[f.key]) && JSON.stringify(next[f.key]) !== JSON.stringify(current[f.key] ?? null));
+  const restrictedBy = typed.length ? { restricted_by: { ...(response.restricted_by as Record<string, string> | null), ...Object.fromEntries(typed.map((f) => [f.key, ctx.user.id])) } } : {};
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...restrictedBy, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
   await raiseFollowUps(ctx, saved, evaluation, ctx.user.id, true);
   return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluation);
 }
@@ -463,9 +480,8 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
 const givenOn = (ctx: Ctx, def: FormDefinition, answers: Answers): { administered_on?: string } => { const f = allFields(def).find((x) => x.key === 'assessment_date' && x.type === 'date'); const d = f ? toDay(answers[f.key]) : null; return d && d <= todayOf(ctx) ? { administered_on: d } : {}; };
 /** People who cannot see sensitive answers send back masked text; their copy must not overwrite the real answers. */
 function keepHidden(ctx: Ctx, def: FormDefinition, current: Answers, next: Answers): Answers {
-  if (ctx.can('phi.sensitive')) return next;
-  const out = { ...next };
-  for (const field of allFields(def)) if (field.sensitive && current[field.key] !== undefined && (out[field.key] === '•••••' || out[field.key] === undefined)) out[field.key] = current[field.key];
+  const out = { ...next }; const may = ctx.can('phi.sensitive');
+  for (const field of allFields(def)) if (field.sensitive && current[field.key] !== undefined && (isHidden(out[field.key]) || (!may && out[field.key] === undefined))) out[field.key] = current[field.key];
   return out;
 }
 
@@ -676,12 +692,8 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
   const saved = await sysUpdate(ctx, 'form_response', id, { review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null, ...(late ? { writeback: late } : {}),
     ...(reopen ? { status: 'draft', completed_at: null, history: [...((response.history ?? []) as Snapshot[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: response.answers, source: 'returned' }] } : {}) });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
-  if (decision === 'approved' && response.category === 'assessment' && response.episode_id) {
-    // The episode's assessment date is a fact other clocks read. It is set from the signed, approved assessment only.
-    await updateRecord(ctx, 'episode', String(response.episode_id), { assessment_done: String(response.administered_on ?? todayOf(ctx)).slice(0, 10) }, { system: true, reason: `Assessment ${response.number} approved` });
-  }
   if (decision === 'returned') {
-    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}` });
+    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}${response.category === 'assessment' ? ':assessment' : ''}` });
   }
   return { response: saved };
 }
@@ -691,7 +703,7 @@ export async function startReassessment(ctx: Ctx, priorId: string) {
   const { response: prior } = await loadResponse(ctx, priorId);
   if (prior.status === 'draft') throw badRequest('The earlier assessment is not completed yet.');
   const started = await startResponse(ctx, { formId: String(prior.form_id), memberId: String(prior.member_id), episodeId: prior.episode_id as string | null, language: String(prior.language ?? 'en'), priorResponseId: priorId, sensitive: prior.sensitive === true });
-  return { ...started, prior: { id: prior.id, number: prior.number, administered_on: prior.administered_on, answers: maskAnswers(ctx, started.definition, (prior.answers ?? {}) as Answers), scores: prior.scores } };
+  return { ...started, prior: { id: prior.id, number: prior.number, administered_on: prior.administered_on, answers: maskAnswers(hiddenFields(ctx, started.definition), (prior.answers ?? {}) as Answers), scores: prior.scores } };
 }
 
 export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; mine?: boolean } = {}) {
@@ -807,7 +819,7 @@ export async function printResponse(ctx: Ctx, id: string) {
   // Completed forms print the scores stored at completion, never a fresh calculation.
   if (response.status !== 'draft' && response.scores) evaluation.scores = response.scores as FormEvaluation['scores'];
   return buildPrintPayload(def, evaluation, {
-    lang, version: Number(response.version), watermark: response.practice_mode ? 'NOT FOR REFERRAL' : response.status === 'draft' ? 'DRAFT' : null, hideSensitive: !ctx.can('phi.sensitive'),
+    lang, version: Number(response.version), watermark: response.practice_mode ? 'NOT FOR REFERRAL' : response.status === 'draft' ? 'DRAFT' : null, hideSensitive: !ctx.can('phi.sensitive'), unanswered: (response.unanswered as Unanswered[] | null) ?? [],
     header: [
       { label: 'Member', value: String(member.full_name ?? '') }, { label: 'Date of birth', value: dayWords(member.date_of_birth, lang) }, { label: 'Medi-Cal ID (CIN)', value: String(member.cin ?? '') },
       { label: 'Date given', value: dayWords(response.administered_on, lang) }, { label: 'Form number', value: String(response.number ?? '') }, { label: 'Agency', value: ctx.agency.name },
