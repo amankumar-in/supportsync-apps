@@ -11,7 +11,7 @@ import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord, visibleNames } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, picklistOptions, registerPresenter, updateRecord, visibleNames } from '../../platform/engine.js';
 import { MIN_SUPPRESSION_THRESHOLD } from '../reports/suppress.js';
 import { createTask } from '../clinical/common.js';
 import { CRM_OBJECTS } from './contact-log.js';
@@ -163,3 +163,11 @@ export function installPartners(): void {
     }
   });
 }
+
+// Who may open the referrals sees the number itself where others see the range, the same one as on the Referrals tab (its four quarters).
+registerPresenter('organization', async (ctx, rows) => {
+  const told = ctx.can('referral.view') ? rows.filter((r) => r.referral_volume) : [];
+  if (!told.length) return;
+  const found = new Map((await query<{ id: string; n: number }>(`select source_organization_id as id, count(*)::int as n from o_referral where agency_id = $1 and source_organization_id = any($2::uuid[]) and deleted_at is null and coalesce(direction, 'in') <> 'out' and agency_day(agency_id, received_at) >= date_trunc('quarter', $3::date) - interval '9 months' group by 1`, [ctx.agency.id, told.map((r) => r.id), agencyToday(ctx)])).map((x) => [x.id, x.n]));
+  for (const row of told) row._labels = { ...(row._labels as Record<string, string> | undefined), referral_volume: String(found.get(row.id) ?? 0) };
+});

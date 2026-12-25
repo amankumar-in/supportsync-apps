@@ -41,6 +41,8 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
   switch (field.type) {
     case 'picklist': {
       const opt = option(field.picklist, value);
+      // The server may say a range more exactly to who may see it (a partner's referral count).
+      const said = record?._labels?.[field.key]; if (said) return <>{said}</>;
       // A tag marks how something stands. A plain fact (a county, a language, a normal priority) is words.
       if (value === 'normal' || ((!opt?.color || opt.color === 'default') && !STANDS.test(field.key))) return <>{opt?.label ?? String(value)}</>;
       return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
