@@ -447,11 +447,11 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ref = eventRef(request, body.occurrence);
     return withWarnings(reply, async () => { const result = await duplicateEvent(ctx, ref.id, { ...body, occurrence: ref.occurrence }, { override_reason: body.override_reason }); reply.code(201); return result; });
   });
-  app.post('/api/calendar/events/:id/status', async (request) => {
+  app.post('/api/calendar/events/:id/status', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.object({ action: z.enum(STATUS_ACTIONS as [string, ...string[]]), occurrence, reason: z.string().max(100).nullish(), note: z.string().max(1000).nullish(), version: z.string().nullish(), location_id: z.string().uuid().nullish(), contact_confirmed: z.boolean().optional(), override_reason: writeOptions.override_reason }).parse(request.body);
     const ref = eventRef(request, body.occurrence);
-    return changeStatus(ctx, ref.id, body.action, { ...body, occurrence: ref.occurrence });
+    return withWarnings(reply, () => changeStatus(ctx, ref.id, body.action, { ...body, occurrence: ref.occurrence }));
   });
   // ----- Coverage for a day's appointments (the day sheet's column; module 05 runs the checks) -----
   app.get('/api/calendar/day-coverage', async (request) => {
