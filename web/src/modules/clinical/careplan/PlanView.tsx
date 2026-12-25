@@ -45,13 +45,14 @@ export function CarePlanView({ planId, embedded, onOpenPlan }: { planId: string;
 }
 
 function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embedded?: boolean; onOpenPlan: (id: string) => void; reload: () => void }) {
-  const { plan } = view; const signature = useMemberSignature('care_plan', plan.id); const [askSign, setAskSign] = useState(false); const back = useWayBack({ to: `/o/member/${plan.member_id}?tab=chart-care-plan`, label: 'Member' }, !embedded); const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical(); const ask = useAsk(); const today = useToday(); const label = usePickLabel(); const navigate = useNavigate(); const kept = useKeptWords();
+  const { plan } = view; const signature = useMemberSignature('care_plan', plan.id); const [askSign, setAskSign] = useState(false); const back = useWayBack({ to: `/o/member/${plan.member_id}?tab=chart-care-plan`, label: 'Member' }, !embedded); const { can, meta, personName } = useMeta(); const { message, modal } = App.useApp(); const refresh = useRefreshClinical(); const ask = useAsk(); const today = useToday(); const label = usePickLabel(); const navigate = useNavigate(); const kept = useKeptWords();
   const [goalEdit, setGoalEdit] = useState<{ goal?: GoalRow; domain?: string } | null>(null); const [actionEdit, setActionEdit] = useState<{ action?: ActionRow; goalId?: string } | null>(null); const [teamEdit, setTeamEdit] = useState<{ person?: TeamRow } | null>(null);
   const [progressGoal, setProgressGoal] = useState<GoalRow | null>(null); const [referGoal, setReferGoal] = useState<GoalRow | null>(null); const [stepsGoal, setStepsGoal] = useState<GoalRow | null>(null); const [rating, setRating] = useState<{ goal: GoalRow; index: number } | null>(null); const [asking, setAsking] = useState<'funds' | 'summary' | null>(null); const [signOpen, setSignOpen] = useState(false); const [compareOpen, setCompareOpen] = useState(false); const [libraryOpen, setLibraryOpen] = useState(false); const [submitOpen, setSubmitOpen] = useState(false);
   const [reviewer, setReviewer] = useState<string | null>(plan.reviewer_id ?? null); const [busy, setBusy] = useState(false); const [suggesting, setSuggesting] = useState(false); const [added, setAdded] = useState<Array<{ after: string; id: string; kind: 'objective' | 'action'; record?: string }>>([]); const [wanted, setWanted] = useState<string | null>(null); const [core, setCore] = useState<Core | null>(null);
 
-  // One person writes at a time; the others read along.
-  const pen = usePen('care_plan', plan.id, view.can.edit); const edit = view.can.edit && pen.state === 'mine';
+  // One person writes at a time; the others read along. A returned plan is its author's: whoever sent it back reads along until they choose to edit it.
+  const [helps, setHelps] = useState(false); const othersReturn = plan.status === 'returned' && meta.user.id !== (plan.submitted_by ?? plan.author_id); const reads = othersReturn && !helps;
+  const pen = usePen('care_plan', plan.id, view.can.edit && !reads); const edit = view.can.edit && pen.state === 'mine';
   useEffect(() => { if (pen.state !== 'other') return undefined; const t = setInterval(reload, 10_000); return () => clearInterval(t); }, [pen.state, reload]);
   const words = useWords({ view, tab: pen.tab, on: edit, refresh: reload, onNew: (id, record) => setAdded((was) => was.map((a) => (a.id === id ? { ...a, record } : a))) });
   const [hadPen, setHadPen] = useState(false); if (edit && !hadPen) setHadPen(true);
@@ -109,12 +110,13 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
 
   const active = plan.status === 'active'; const mayVersion = active && can('care_plan.create'); const template = `/care-plans/start?episode=${plan.episode_id}&plan=${plan.id}`;
   // The one solid button is the real next step of this version, for this person.
-  const main = view.can.edit ? <Button type="primary" disabled={!edit} onClick={() => void openSubmit()}>Submit for approval</Button> : view.can.approve ? <Button type="primary" loading={busy} onClick={() => void approve()}>Approve</Button>
+  const main = view.can.edit && othersReturn ? null : view.can.edit ? <Button type="primary" disabled={!edit} onClick={() => void openSubmit()}>Submit for approval</Button> : view.can.approve ? <Button type="primary" loading={busy} onClick={() => void approve()}>Approve</Button>
     : proposals.accepted > 0 ? <Button type="primary" loading={proposals.starting} onClick={proposals.start}>Start version {plan.version + 1} with {proposals.accepted === 1 ? '1 change' : `${proposals.accepted} changes`}</Button>
     : active && can('care_plan.edit') ? (view.review.overdue || soon ? <Button type="primary" onClick={() => void reviewed()}>Record review</Button> : !plan.member_signed_at && !plan.member_declined_signature && !signature.waiting ? (signature.mayAsk ? <Button type="primary" onClick={() => setAskSign(true)}>Ask for signature</Button> : <Button type="primary" onClick={() => setSignOpen(true)}>Record signature</Button>) : mayVersion ? <Button type="primary" loading={busy} onClick={() => void newVersion()}>Create new version</Button> : null) : null;
   const actions = (
     <>
       <MoreActions items={[
+        ...(view.can.edit && reads ? [{ key: 'help', label: 'Edit this plan', onClick: () => setHelps(true) }] : []), ...(view.can.edit && othersReturn && helps ? [{ key: 'submit', label: 'Submit for approval', onClick: () => void openSubmit() }] : []),
         ...(edit ? [{ key: 'goal', label: 'Add goal', onClick: () => setGoalEdit({}) }, { key: 'library', label: 'Add from library', onClick: () => setLibraryOpen(true) }, { key: 'template', label: 'Add from template', onClick: () => void navigate(template) }, { key: 'dates', label: 'Plan start and review cycle', onClick: () => setDates(true) }, { type: 'divider' as const }] : []),
         ...(active && can('care_plan.edit') ? [{ key: 'review', label: 'Record review', onClick: () => void reviewed() }] : []), ...(mayVersion ? [{ key: 'version', label: 'Create new version', onClick: () => void newVersion() }] : []),
         ...(view.versions.length > 1 ? [{ key: 'compare', label: 'Compare versions', onClick: () => setCompareOpen(true) }] : []), ...(view.copy_id ? [{ key: 'pdf', label: <Link to={`/o/document/${view.copy_id}`}>Open approved PDF</Link> }] : []), ...(can('flex_fund.create') && !['superseded', 'closed'].includes(plan.status) ? [{ key: 'funds', label: 'Request flexible funds', onClick: () => setAsking('funds') }] : []), { key: 'thread', label: <Link to={`/care-plans/${plan.id}/thread`}>Needs, notes and charges</Link> }, ...(can('feature.print') ? [{ key: 'print', label: <Link to={`/care-plans/${plan.id}/print`}>Print member copy</Link> }] : []), ...(embedded ? [{ key: 'open', label: <Link to={`/care-plans/${plan.id}`}>Open full page</Link> }] : []),
@@ -133,7 +135,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       {embedded ? <div className="pl-embedded"><h2>Care plan <Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status></h2><div className="pg-actions">{actions}</div></div>
         : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{label('care_plan_status', plan.status)}</Status>} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
 
-      {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title="Returned for changes" description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
+      {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title={plan.returned_by ? `Returned for changes by ${personName(plan.returned_by)}` : 'Returned for changes'} description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
       {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Reviewer’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}
       <PenNotice pen={pen} me={meta.user.id} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
@@ -167,16 +169,15 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <TeamDrawer open={Boolean(teamEdit)} onClose={() => setTeamEdit(null)} onSaved={done} plan={plan} person={teamEdit?.person} />
       <ProgressModal goal={progressGoal} onClose={() => setProgressGoal(null)} onSaved={done} />
       {askSign && <AskSignature object="care_plan" recordId={plan.id} signers={signature.state?.signers ?? []} onClose={() => setAskSign(false)} />}
-      <SignatureModal open={signOpen} onClose={() => setSignOpen(false)} onSaved={done} planId={plan.id} member={view.head.member} />
+      <SignatureModal open={signOpen} onClose={() => setSignOpen(false)} onSaved={done} planId={plan.id} memberId={plan.member_id} member={view.head.member} />
       <CompareDrawer open={compareOpen} onClose={() => setCompareOpen(false)} planId={plan.id} versions={view.versions} />
       <TemplateDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} onApplied={done} planId={plan.id} goals={view.goals} />
-      <DatesModal open={dates} onClose={() => setDates(false)} plan={plan} run={run} />
+      <DatesModal open={dates} onClose={() => setDates(false)} plan={plan} enrolled={view.head.enrolled} dated={view.goals.some((g) => g.target_date || g.objectives?.some((o) => o.target_date) || g.interventions.some((a) => a.due_date))} run={run} />
       <Modal open={submitOpen} onCancel={() => setSubmitOpen(false)} title="Submit for approval" okText="Submit" okButtonProps={{ loading: busy }} onOk={() => void submit()} destroyOnHidden>
         <div className="cl-stack-sm">
           <label htmlFor="clp-reviewer" className="cl-ask-label">Reviewer (optional)</label>
           <UserInput reviewers={{ episode: plan.episode_id }} id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
-          <span className="pl-none">If empty, the supervisor of the case reviews it.</span>
-          
+          <span className="pl-none">{view.head.reviewer ? `If empty, ${view.head.reviewer} reviews it.` : 'This case has no supervisor. Without a reviewer, the plan waits in the review list until somebody takes it.'}</span>
         </div>
       </Modal>
     </div>

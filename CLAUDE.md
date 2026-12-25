@@ -430,7 +430,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Care plans** start in `modules/clinical/plan-start.ts` (assessment, template or AI): goals are proposed with their source and a person keeps each one. Starter content is
   `plan-library.ts`, with its source; `ensurePlanLibrary` adds a new edition once and never touches what an agency changed. A published `care_plan_set` is never edited: a change is
   its next version. The steps under a goal belong to its wording: after a rewording they are offered again (`clinical/goal-steps.ts`, `steps_to_review`). “No need” is recorded only from the
-  signed assessment or by a person. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
+  signed assessment or by a person. An answer or screening that shows a need outweighs a “No” beside it
+  (`clinical/care-needs.ts`): the area stays open, and marking it needs a reason (`mark_area_without_need`). Who recorded part of a case closing never approves it. A draft may start at any time, approval needs the signed assessment (the plan's own form where it has one, `planforms/assessment.ts`).
 - **Ready-made reports**: one question is one report. Another cut of the same records is a view of it: a line in `FAMILIES` (`modules/reports/library-views.ts`), not a second entry in the library. What a role needs every day is in `USUAL` (`usual.ts`).
   A report counts money on charges, not claims: a corrected or second-payer claim holds the same charge again (`OPEN_WITH_PAYER`, `ANSWERED` in `library-parts.ts`). A new report about money, notes or visits gets a line in `test/reports/money-notes.db.test.ts`.
   A person's own view keeps only the filter bar (`views.ts`) and always counts like its report.

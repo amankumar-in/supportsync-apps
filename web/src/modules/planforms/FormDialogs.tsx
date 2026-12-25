@@ -54,7 +54,7 @@ export function FormDialog({ v, ask, unanswered, onClose, onDone }: Props) {
           {/* What a person checks before the last step, in one place. */}
           <Facts items={[
             ['Missing items', v.todo.length ? count(v.todo.length, 'item') : 'None'], ...(v.suggestions.length ? [['Suggestions not used', String(v.suggestions.length)] as [string, string]] : []),
-            ['Form edition', v.newer ? `A newer edition is on file (${v.newer.number})` : `Current, ${v.map.hash.slice(0, 8)}`],
+            ['Form edition', v.newer ? `A newer edition is on file (${v.newer.number})` : 'Current'],
             ['Holds', v.holds.length ? count(v.holds.length, 'hold') : 'None'],
             ...(v.form.hasSignature ? [['Electronic signature', v.esign ? 'Accepted by the plan' : 'Not confirmed by the plan'] as [string, string]] : []),
             ['How it is sent', v.route ? `${v.route.label}, ${v.route.reference ? `plan confirmation ${v.route.reference}` : 'not confirmed by the plan'}` : 'Not confirmed by the plan'],

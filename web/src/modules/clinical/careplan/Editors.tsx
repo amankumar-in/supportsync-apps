@@ -1,12 +1,15 @@
 // Drawers and dialogs that add or change parts of a care plan: goals, actions, care team members, progress and the member's signature.
-import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
+import { DeleteOutlined, PlusOutlined, UploadOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Slider, Switch, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Select, Slider, Switch, Typography, Upload } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
+import dayjs from 'dayjs';
+import { formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { DateInput, ListWords, LookupInput, PicklistInput, UserInput } from '../../../platform/FieldInput';
 import { cPost, errorText } from '../api';
+import { uploadFile } from '../../documents/api';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { act } from '../../cards/data';
 import { OBJECTIVE_STATUS, queryRows, saveRow, type ActionRow, type Finding, type GoalRow, type PlanRow, type PlanView, type TeamRow } from './data';
@@ -276,14 +279,19 @@ export function ProgressModal({ goal, onClose, onSaved }: { goal: GoalRow | null
 }
 
 // ----- Member signature -----
-export function SignatureModal({ open, onClose, onSaved, planId, member }: DrawerProps & { planId: string; member: string | null }) {
-  const [form] = Form.useForm();
+export function SignatureModal({ open, onClose, onSaved, planId, member, memberId }: DrawerProps & { planId: string; member: string | null; memberId: string }) {
+  const [form] = Form.useForm(); const { can } = useMeta(); const { message } = App.useApp(); const [scan, setScan] = useState<{ id: string; name: string } | null>(null); const [uploading, setUploading] = useState(false); const method = Form.useWatch('method', form);
+  const upload = async (file: File) => {
+    setUploading(true);
+    try { const r = await uploadFile('/api/documents/upload', file, { object: 'member', record_id: memberId, on_duplicate: 'keep_both' }, () => undefined).done; const doc = r.results?.find((x) => x.document)?.document; if (!doc) throw new Error(r.results?.[0]?.message ?? 'Scan not saved.'); setScan({ id: doc.id, name: doc.name }); }
+    catch (e) { void message.error(errorText(e)); } finally { setUploading(false); }
+  };
   const declined = Form.useWatch('declined', form);
   const { saving, run } = useSaver(() => { onSaved(); onClose(); });
-  useEffect(() => { if (open) form.resetFields(); }, [open, form]);
+  useEffect(() => { if (open) { form.resetFields(); setScan(null); } }, [open, form]);
   const save = () => run(async () => {
     const values = await form.validateFields();
-    await cPost<PlanView>(`/care-plans/${planId}/member-signature`, values.declined ? { declined: true, reason: values.reason, note: values.note?.trim() || null } : { signerName: values.signerName.trim(), relationship: values.relationship ?? null, method: values.method, note: values.note?.trim() || null });
+    await cPost<PlanView>(`/care-plans/${planId}/member-signature`, values.declined ? { declined: true, reason: values.reason, note: values.note?.trim() || null } : { signerName: values.signerName.trim(), relationship: values.relationship ?? null, method: values.method, signedOn: values.signedOn, fileId: values.method === 'written' ? scan?.id ?? null : null, note: values.note?.trim() || null });
   }, 'Recorded');
   return (
     <Modal open={open} onCancel={onClose} title="Record paper or spoken signature" okText={declined ? 'Save reason' : 'Record signature'} confirmLoading={saving} onOk={() => void save()} destroyOnHidden>
@@ -295,6 +303,8 @@ export function SignatureModal({ open, onClose, onSaved, planId, member }: Drawe
             <Form.Item name="signerName" label="Signer name" rules={[{ required: true, whitespace: true, message: 'Signer name is required.' }]}><Input autoComplete="off" /></Form.Item>
             <Form.Item name="relationship" label="Relationship to member"><PicklistInput picklist="relationship" /></Form.Item>
             <Form.Item name="method" label="Signature method" rules={[{ required: true, message: 'Signature method is required.' }]}><Choose options={[{ value: 'written', label: 'On paper' }, { value: 'verbal', label: 'Spoken' }]} /></Form.Item>
+            <Form.Item name="signedOn" label="Date signed" rules={[{ required: true, message: 'Date signed is required.' }]}><DateInput what="Date signed" max="today" /></Form.Item>
+            {method === 'written' && can('document.create') && <Form.Item label="Scan of the signed paper"><Upload accept=".pdf,.jpg,.jpeg,.png" maxCount={1} showUploadList={false} beforeUpload={(f) => { void upload(f as File); return false; }}><Button icon={<UploadOutlined />} loading={uploading}>{scan ? `Uploaded: ${scan.name}` : 'Upload scan'}</Button></Upload></Form.Item>}
           </>
         )}
         <Form.Item name="note" label="Note"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
@@ -304,12 +314,19 @@ export function SignatureModal({ open, onClose, onSaved, planId, member }: Drawe
 }
 
 // ----- Plan dates -----
-export function DatesModal({ open, onClose, plan, run }: { open: boolean; onClose: () => void; plan: PlanRow; run: (work: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
-  const [form] = Form.useForm(); const save = async () => { const v = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, v), 'Saved')) onClose(); };
+/** A plan that starts long before the member was enrolled is most often a slip of the year. */
+const FAR_DAYS = 30;
+export const startsFarBefore = (start: string | null | undefined, enrolled: string | null | undefined): boolean => Boolean(start && enrolled) && dayjs(enrolled).diff(dayjs(start), 'day') > FAR_DAYS;
+export const askStart = (modal: ReturnType<typeof App.useApp>['modal'], start: string, enrolled: string): Promise<boolean> => new Promise((yes) => { modal.confirm({ title: `Start this plan on ${formatDate(start)}?`, content: `The member was enrolled on ${formatDate(enrolled)}.`, okText: 'Keep this date', cancelText: 'Change date', onOk: () => yes(true), onCancel: () => yes(false) }); });
+
+export function DatesModal({ open, onClose, plan, enrolled, dated, run }: { open: boolean; onClose: () => void; plan: PlanRow; enrolled: string | null; /** Goals, objectives or actions have dates. */ dated: boolean; run: (work: () => Promise<unknown>, done?: string) => Promise<boolean> }) {
+  const { modal } = App.useApp(); const [form] = Form.useForm(); const start = Form.useWatch('start_date', form) as string | null | undefined; const changed = Boolean(start && plan.start_date && start !== plan.start_date);
+  const save = async () => { const v = await form.validateFields(); if (enrolled && changed && startsFarBefore(v.start_date, enrolled) && !(await askStart(modal, v.start_date, enrolled))) return; if (await run(() => act('set_care_plan_dates', { care_plan_id: plan.id, start_date: v.start_date, review_cycle_months: v.review_cycle_months ?? null, move_dates: changed && dated && v.move_dates !== false }), 'Saved')) onClose(); };
   return (
     <Modal open={open} onCancel={onClose} title="Plan start and review cycle" okText="Save" onOk={() => void save()} destroyOnHidden>
-      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ start_date: plan.start_date, review_cycle_months: plan.review_cycle_months }}>
-        <Form.Item name="start_date" label="Plan start"><DateInput /></Form.Item>
+      <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ start_date: plan.start_date, review_cycle_months: plan.review_cycle_months, move_dates: true }}>
+        <Form.Item name="start_date" label="Plan start" rules={[{ required: true, message: 'Plan start is required.' }]}><DateInput /></Form.Item>
+        {changed && dated && <Form.Item name="move_dates" valuePropName="checked"><Checkbox>Move the dates of goals, objectives and actions by the same number of days</Checkbox></Form.Item>}
         <Form.Item name="review_cycle_months" label="Review every (months)" rules={[{ type: 'number', min: 1, max: 36, message: 'Enter a number from 1 to 36.' }]}><InputNumber min={1} max={36} className="ss-full" /></Form.Item>
       </Form>
     </Modal>
