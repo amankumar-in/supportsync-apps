@@ -72,7 +72,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   if (body.existingMemberId) await assertNotThereYet(ctx, body.existingMemberId, body.programId!);
   const memberId = body.existingMemberId ?? (await createRecord(ctx, 'member', {
     ...(await mappedValues(ctx, 'member', lead)), first_name: lead.first_name, last_name: lastName, date_of_birth: dob, cin: opt(lead.cin), plan_member_id: opt(lead.plan_member_id), phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), best_time: opt(lead.best_time),
-    ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), status: 'prospect',
+    ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), written_language: opt(lead.language), status: 'prospect',
   })).id;
   if (body.existingMemberId) await fillOwn(ctx, 'member', memberId, lead);
   // What keeps the person safe goes along, also to someone already on file: it is added, never put in place of what is there.
@@ -96,7 +96,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   const wanted = ORIGIN[String(lead.source)]; const origin = (await picklistOptions(ctx.agency.id, 'referral_origin')).some((o) => o.value === wanted) ? wanted : 'self_or_family';
   const referral = await createRecord(ctx, 'referral', {
     program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin, arrived_by: ARRIVED[String(lead.source)], urgency: lead.rating === 'urgent' ? 'expedited' : 'routine', person_first_name: member.first_name, person_last_name: member.last_name,
-    person_dob: member.date_of_birth, person_cin: masked.includes('cin') ? undefined : opt(member.cin), person_phone: opt(member.phone), person_address: referralAddress(member), person_language: opt(member.spoken_language),
+    person_dob: member.date_of_birth, person_cin: masked.includes('cin') ? undefined : opt(member.cin), person_phone: opt(member.phone), person_address: referralAddress(member), person_county: opt(member.county), person_language: opt(member.spoken_language),
     source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: keepsWords ? opt(lead.need) : undefined, notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
   });
   await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: agencyToday(ctx) }, { system: true });

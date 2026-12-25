@@ -179,7 +179,7 @@ export async function fillBlanks(ctx: Ctx, input: BlanksInput) {
   const form = await getForm(ctx.agency.id, input.form_key); if (form.state) throw badRequest('The state writes this form. Its text cannot be changed.');
   const given = Object.fromEntries(input.answers.map((a) => [a.blank, a.text.trim()]));
   blanksIn(form.wording[input.language].texts).forEach((blank, i) => {
-    if (!given[blank]) throw fieldError(`answers.${i}`, `${blank.slice(1, -1).charAt(0)}${blank.slice(2, -1).toLowerCase()} is required.`);
+    if (!given[blank]) throw fieldError(`answers.${i}`, `${blank.slice(1, -1).charAt(0)}${blank.slice(2, -1).toLowerCase().replace(/medi-cal/g, 'Medi-Cal')} is required.`);
     if (/[[\]{}]/.test(given[blank])) throw fieldError(`answers.${i}`, 'Leave out square and curly brackets.');
   });
   await putAnswers(ctx, form, input.language, Object.fromEntries(Object.entries(given).map(([b, t]) => [b, printed(b, input.language, t)])));

@@ -78,7 +78,10 @@ export async function duplicatePairs(ctx: Ctx, object: PairObject): Promise<Pair
 /** Pairs a person said are different, for one record: the record's own notice leaves them out. */
 export async function notSameAs(agencyId: string, object: string, id: string): Promise<Set<string>> {
   const rows = await query<{ other: string }>(`select case when a_id = $3 then b_id else a_id end as other from duplicate_decision where agency_id = $1 and object = $2 and (a_id = $3 or b_id = $3) and answer = 'different'`, [agencyId, object, id]);
-  return new Set(rows.map((r) => r.other));
+  // Intake decides it on the referral too: “not the same person” there answers for the member made from it.
+  const onReferrals = object === 'member' ? await query<{ other: string }>(`select case when r.member_id = $2::uuid then x else r.member_id::text end as other from o_referral r, jsonb_array_elements_text(case when jsonb_typeof(r.not_same_ids) = 'array' then r.not_same_ids else '[]'::jsonb end) x
+     where r.agency_id = $1 and r.deleted_at is null and r.member_id is not null and (r.member_id = $2::uuid or x = $2::text)`, [agencyId, id]) : [];
+  return new Set([...rows, ...onReferrals].map((r) => r.other));
 }
 
 defineAction({

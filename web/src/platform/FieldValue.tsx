@@ -92,6 +92,7 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
     default:
       // A value the software set from a code (for example the author's role) is shown as words.
       if (field.format === 'cin' && cinNote(value)) return <span>{String(value)} <span className="ss-field-note">{cinNote(value)}</span></span>;
+      if (record?._labels?.[field.key]) return <>{record._labels[field.key]}</>;
       if (field.readOnly && typeof value === 'string' && /^[a-z]+(_[a-z]+)*$/.test(value)) return <>{value[0]!.toUpperCase() + value.slice(1).replace(/_/g, ' ')}</>;
       return compact ? <Typography.Text ellipsis className="ss-cell-text">{String(value)}</Typography.Text> : <>{String(value)}</>;
   }
