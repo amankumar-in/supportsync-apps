@@ -1,6 +1,9 @@
 /* A visit (modules/calendar/VisitPage.tsx). */
 .vs-about { display: flex; flex-wrap: wrap; }
-.vs-about > span:not(:last-child)::after { content: '·'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
+.vs-about { margin-inline-start: calc(var(--ss-16) * -1); }
+.pg-about:has(> .vs-about) { overflow-x: clip; }
+.vs-about > span { position: relative; padding-inline-start: var(--ss-16); }
+.vs-about > span::before { content: '·'; position: absolute; inset-inline-start: 0; width: var(--ss-16); text-align: center; color: var(--ant-color-text-quaternary); }
 .vs-page > .pg-stages { margin: var(--ss-8) 0 var(--ss-16); }
 .vs-words { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); }
 .vs-know { display: grid; margin: 0; padding: 0; list-style: none; }
