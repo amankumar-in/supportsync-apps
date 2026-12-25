@@ -126,7 +126,7 @@ export async function sendOpen(token: string, body: { who: z.infer<typeof whoInp
   await audit({ agencyId: row.agency_id, userName: 'Visitor (public form)', action: 'create', object: 'form_definition', recordId: row.form_id, recordLabel: tr(definition.title), summary: 'A public form was sent in' });
   // Somebody in danger does not wait for a match: the same words that make a member's form urgent make this task urgent.
   const urgent = evaluation.alerts.some((a) => a.severity === 'critical') || evaluation.stop?.severity === 'critical';
-  await createTask(ctx, { subject: urgent ? 'Urgent: match a form from the website to its member' : 'Match a form from the website to its member', priority: urgent ? 'urgent' : 'normal', type: 'review', due_date: today, assignee_id: row.owner_id, source: 'Public form', source_key: taskOf(entry!.id) });
+  await createTask(ctx, { subject: urgent ? 'Urgent: match a form from the website to its member' : 'Match a form from the website to its member', short: 'Match the form to its member', priority: urgent ? 'urgent' : 'normal', type: 'review', due_date: today, assignee_id: row.owner_id, source: 'Public form', source_key: taskOf(entry!.id) });
   await (await import('../crisis/crisis.js')).heardForm(row.agency_id, { name: [body.who.first_name, body.who.last_name].join(' '), phone: digits ? `+1${digits}` : null, email: body.who.email || null, where: `Form on your website: ${tr(definition.title)}`, link: { open: 'Open forms from the website', to: '/forms?tab=received' }, staffId: row.owner_id }, evaluation, writtenIn(definition, answers), true).catch(logFailure('Safety check of a public form'));
   return { saved: true, submitted: true, closing: evaluation.closing, sign: null };
 }

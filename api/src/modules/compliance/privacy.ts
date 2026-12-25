@@ -57,7 +57,7 @@ export const privacySteps: Step[] = [
       if (v.subject_user_id === ctx.user.id) throw badRequest('You are the staff member involved. Assign the incident to someone else first.');
       if (v.vendor_discovered_on && !v.vendor_id) throw badRequest('Choose the vendor.');
       await endTask(ctx, PI, r.id, 'triage'); await endTask(ctx, PI, r.id, 'triage_late');
-      await giveTask(ctx, PI, r, 'contain', 'Contain privacy incident', responsible(r, ctx), agencyToday(ctx), v.severity === '1' ? 'urgent' : 'high');
+      await giveTask(ctx, PI, r, 'contain', ['Contain the privacy incident', 'Contain the privacy incident'], responsible(r, ctx), agencyToday(ctx), v.severity === '1' ? 'urgent' : 'high');
       return { patch: { ...v, california: v.california ?? 'undecided', stage: 'triage', triaged_at: now().toISOString() } };
     },
   },
@@ -65,7 +65,7 @@ export const privacySteps: Step[] = [
     key: 'contain', label: 'Record containment', primary: true, open: (r, ctx) => r.stage === 'triage' && owns(r, ctx), asks: (_r, ctx) => [{ ...area('containment', 'Containment', { required: true, help: 'What stopped the exposure.' }), rows: 4 }, date('contained_on', 'Contained date', { required: true, ...past, initial: agencyToday(ctx) } as Partial<Ask>)],
     run: async (ctx, r, v, s) => {
       await endTask(ctx, PI, r.id, 'contain');
-      if (!noPhi(r)) await giveTask(ctx, PI, r, 'decide', 'Complete risk assessment for', responsible(r, ctx), null, 'high');
+      if (!noPhi(r)) await giveTask(ctx, PI, r, 'decide', ['Complete the risk assessment of the privacy incident', 'Complete the risk assessment'], responsible(r, ctx), null, 'high');
       return { patch: { ...v, stage: 'contained', ongoing: false, review_due: r.severity === '1' ? await reviewDue(ctx, String(v.contained_on), s) : r.review_due } };
     },
   },
@@ -171,7 +171,7 @@ export const privacySteps: Step[] = [
     key: 'assign', label: 'Assign owner', open: (r, ctx) => owns(r, ctx), asks: (r) => [{ ...user('assigned_to', 'Owner', { required: true }), initial: r.assigned_to }],
     run: async (ctx, r, v) => {
       if (v.assigned_to === r.subject_user_id) throw badRequest('The owner cannot be the staff member involved.'); await tell(ctx, v.assigned_to as string, PI, r.id);
-      if (r.stage === 'reported') { await endAllTasks(ctx, PI, r.id); await giveTask(ctx, PI, r, 'triage', 'Triage privacy incident', v.assigned_to as string, agencyToday(ctx), 'urgent'); } return { patch: { assigned_to: v.assigned_to, owner_id: v.assigned_to } };
+      if (r.stage === 'reported') { await endAllTasks(ctx, PI, r.id); await giveTask(ctx, PI, r, 'triage', ['Triage the privacy incident', 'Triage the privacy incident'], v.assigned_to as string, agencyToday(ctx), 'urgent'); } return { patch: { assigned_to: v.assigned_to, owner_id: v.assigned_to } };
     },
   },
   {
@@ -185,7 +185,7 @@ export async function onPrivacyIncident(ctx: Ctx, r: RecordRow): Promise<void> {
   if (r.reported_at || r.stage === 'closed') return;
   const at = now(); const due = await triageDue(ctx, r, at); const owner = await officerFor(ctx.agency.id, [r.subject_user_id as string]);
   const saved = await sysUpdate(ctx, PI, r.id, { reported_at: at.toISOString(), triage_due: due.toISOString(), assigned_to: owner, ...(owner ? { owner_id: owner } : {}) });
-  await giveTask(ctx, PI, r, 'triage', 'Triage privacy incident', owner, dayIn(ctx.agency.timezone, due), 'urgent');
+  await giveTask(ctx, PI, r, 'triage', ['Triage the privacy incident', 'Triage the privacy incident'], owner, dayIn(ctx.agency.timezone, due), 'urgent');
   await tell(ctx, owner, PI, r.id); await preserve(ctx, saved, 'Incident opened');
 }
 afterStep.set(PI, syncNotices);

@@ -14,7 +14,7 @@ import { query } from '../../db/client.js';
 import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { createRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { canManageOthers, isScheduler, publicBaseUrl, schedulingSettings } from './access.js';
@@ -93,9 +93,9 @@ export async function saveClassPlan(ctx: Ctx, id: string, occurrence: string | n
   if (!row.is_group) throw badRequest('This is not a group session.');
   const patch: Record<string, unknown> = { is_class: true };
   const planChanged = (input.topic !== undefined && (input.topic ?? '') !== (row.class_topic ?? '')) || (input.objectives !== undefined && (input.objectives ?? '') !== (row.class_objectives ?? ''));
-  if (input.topic !== undefined) patch.class_topic = input.topic?.trim().slice(0, 200) || null;
-  if (input.objectives !== undefined) patch.class_objectives = input.objectives?.trim().slice(0, 4000) || null;
-  if (input.followups !== undefined) patch.class_followups = input.followups?.trim().slice(0, 4000) || null;
+  if (input.topic !== undefined) patch.class_topic = fits(input.topic?.trim() ?? '', 200, 'topic') || null;
+  if (input.objectives !== undefined) patch.class_objectives = fits(input.objectives?.trim() ?? '', 4000, 'objectives') || null;
+  if (input.followups !== undefined) patch.class_followups = fits(input.followups?.trim() ?? '', 4000, 'followups') || null;
   if (planChanged) Object.assign(patch, { class_plan_by: ctx.user.id, class_approved_by: null, class_approved_at: null });
   await updateRecord(ctx, 'calendar_event', row.id, patch, { system: true, reason: planChanged && row.class_approved_at ? 'Class plan changed after approval: approval removed' : 'Class plan saved' });
   return classView(ctx, row.id);
@@ -118,7 +118,7 @@ export async function reviewFullGroup(ctx: Ctx, row: EventRow, n: number, capaci
   const [open] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source_key = $2 and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, key]);
   const when = formatWhen(row.start_at, ctx.agency.timezone).text;
   return open?.id ?? (await createRecord(ctx, 'task', {
-    subject: `Class is full: review ${n === 1 ? 'a registration' : `${n} registrations`} for "${titleOutside(row)}"`.slice(0, 250), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
+    subject: `Class is full: review ${n === 1 ? 'a registration' : `${n} registrations`} for "${titleOutside(row)}"`.slice(0, 250), short: 'Review the registrations', about: titleOutside(row), type: 'to_do', priority: 'normal', assignee_id: row.staff_id ?? ctx.user.id,
     description: `"${titleOutside(row)}" on ${when} holds ${capacity} and is full. ${n === 1 ? 'One more person was' : `${n} more people were`} not registered. Decide whether to open another session, raise the limit (if the contract allows it) or offer a later date.`,
     due_date: addDays(agencyToday(ctx), 1), source: 'Calendar', source_key: key,
   }, { system: true })).id;

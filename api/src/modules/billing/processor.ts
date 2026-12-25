@@ -16,7 +16,7 @@ import { onOneServer } from '../../db/locks.js';
 import { enterAgency, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound, ifMissing, logFailure, needs } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, logFailure, needs, fits } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { fieldError } from './access.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -241,7 +241,7 @@ export async function requestRefund(ctx: Ctx, id: string, input: { amount: numbe
   if (!(input.amount > 0) || input.amount > left + 0.005) throw badRequest(`Up to $${left.toFixed(2)} of this payment can be refunded.`);
   if (!input.reason.trim()) throw badRequest('Enter a reason for the refund.');
   await needSecond(ctx, 'card_refund');
-  return update(ctx, 'processor_transaction', id, { refund_status: 'requested', refund_amount: round2(input.amount), refund_reason: input.reason.trim().slice(0, 300), refund_requested_by: ctx.user.id, refund_decided_by: null, refund_decided_at: null }, `Refund of ${input.amount.toFixed(2)} asked for: ${input.reason.trim()}`);
+  return update(ctx, 'processor_transaction', id, { refund_status: 'requested', refund_amount: round2(input.amount), refund_reason: fits(input.reason.trim(), 300, 'reason'), refund_requested_by: ctx.user.id, refund_decided_by: null, refund_decided_at: null }, `Refund of ${input.amount.toFixed(2)} asked for: ${input.reason.trim()}`);
 }
 
 export const decideRefund = async (ctx: Ctx, id: string, approve: boolean, note?: string | null): Promise<RecordRow> => { const t = await get(ctx, 'processor_transaction', id); return moneyAtOnce(ctx, [String(t.member_id)], () => decideIt(ctx, id, approve, note)); };
@@ -322,7 +322,7 @@ export async function addMethod(ctx: Ctx, input: { memberId: string; consentHow:
   if (!input.consentHow.trim()) throw badRequest('Enter how the member agreed (for example: in person at the front desk, or a signed form in Documents).');
   if (!adapter.test && !input.token) throw badRequest('The card must be entered on the processor’s own page.');
   const token = input.token ?? `tok_test_${input.decline ? 'decline_' : ''}${randomBytes(9).toString('hex')}`;
-  return create(ctx, 'payment_method', { member_id: input.memberId, label: input.label?.trim() || (adapter.test ? (input.decline ? 'Test card that declines, ending 0002' : 'Test card ending 4242') : 'Card'), processor: adapter.name, token, status: 'active', consent_at: now().toISOString(), consent_how: input.consentHow.trim().slice(0, 200), consent_text: CONSENT_CARD(ctx.agency.name), recorded_by: ctx.user.id });
+  return create(ctx, 'payment_method', { member_id: input.memberId, label: input.label?.trim() || (adapter.test ? (input.decline ? 'Test card that declines, ending 0002' : 'Test card ending 4242') : 'Card'), processor: adapter.name, token, status: 'active', consent_at: now().toISOString(), consent_how: fits(input.consentHow.trim(), 200, 'consentHow'), consent_text: CONSENT_CARD(ctx.agency.name), recorded_by: ctx.user.id });
 }
 
 export async function removeMethod(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
@@ -371,7 +371,7 @@ async function makePlan(ctx: Ctx, input: NewPlan): Promise<RecordRow> {
   withinLimits(ctx, input);
   const open = await rows(ctx, 'payment_plan', `t.member_id = $2 and t.status in ('active', 'paused')`, [input.memberId], 'limit 1');
   if (open[0]) throw badRequest(`${open[0].number} is already running for this member. Cancel it before starting another.`);
-  return create(ctx, 'payment_plan', { member_id: input.memberId, method_id: input.methodId, total: round2(input.total), installment: round2(input.installment), frequency: input.frequency, start_date: input.startDate, next_due: input.startDate, paid: 0, failed_tries: 0, status: 'active', consent_at: now().toISOString(), consent_text: CONSENT_PLAN(ctx.agency.name, input.installment, input.frequency, input.total, input.startDate), consent_how: input.consentHow?.trim().slice(0, 200) || null, recorded_by: ctx.user.id });
+  return create(ctx, 'payment_plan', { member_id: input.memberId, method_id: input.methodId, total: round2(input.total), installment: round2(input.installment), frequency: input.frequency, start_date: input.startDate, next_due: input.startDate, paid: 0, failed_tries: 0, status: 'active', consent_at: now().toISOString(), consent_text: CONSENT_PLAN(ctx.agency.name, input.installment, input.frequency, input.total, input.startDate), consent_how: fits(input.consentHow?.trim() ?? '', 200, 'consentHow') || null, recorded_by: ctx.user.id });
 }
 
 export async function endPlan(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {

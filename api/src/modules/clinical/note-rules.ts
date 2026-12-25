@@ -225,8 +225,8 @@ export async function riskTask(ctx: Ctx, note: Row): Promise<void> {
   const high = RISK_FIELDS.filter((k) => LEVELS.indexOf(String(content[k] ?? '')) >= LEVELS.indexOf(threshold));
   if (!high.length) return;
   await createTask(ctx, {
-    subject: `Urgent: risk recorded in note ${String(note.number ?? '')}`, priority: 'urgent', due_date: todayOf(ctx), assignee_id: (await supervisorOf(ctx, String(note.author_id ?? ctx.user.id), note.episode_id as string | null)) ?? ctx.user.id,
-    member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'follow_up', source: 'Risk in a note', source_key: `note:${String(note.id)}:risk`, description: 'Open the note, check the safety plan, and record what was done.',
+    subject: 'Read this note today: it records a risk', priority: 'urgent', due_date: todayOf(ctx), assignee_id: (await supervisorOf(ctx, String(note.author_id ?? ctx.user.id), note.episode_id as string | null)) ?? ctx.user.id,
+    member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'follow_up', source: 'Risk in a note', source_key: `note:${String(note.id)}:risk`, lines: [['Note', String(note.number ?? '')], 'Open the note, check the safety plan, and record what was done.'],
   });
 }
 
@@ -244,8 +244,8 @@ export async function freezeIfDue<T extends RecordRow>(ctx: Ctx, note: T): Promi
   const at = now().toISOString();
   await sysUpdate(ctx, 'note', note.id, { frozen_at: at }, 'Not signed by the agency’s deadline');
   await createTask(ctx, {
-    subject: `Unsigned note ${String(note.number)} is frozen`, priority: 'high', due_date: todayOf(ctx), assignee_id: (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null)) ?? String(note.author_id),
-    member_id: note.member_id as string, episode_id: note.episode_id as string | null, type: 'review', source: 'Notes', source_key: `note:${note.id}:frozen`, description: 'Ask the author to sign it, or reopen it so that it can be finished.',
+    subject: 'Get the unsigned note finished: it is past the deadline', short: 'Get the note finished', priority: 'high', due_date: todayOf(ctx), assignee_id: (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null)) ?? String(note.author_id),
+    member_id: note.member_id as string, episode_id: note.episode_id as string | null, type: 'review', source: 'Notes', source_key: `note:${note.id}:frozen`, lines: [['Note', String(note.number)], 'Ask the author to sign it, or reopen it so that it can be finished.'],
   });
   return { ...note, frozen_at: at };
 }

@@ -16,7 +16,7 @@ import { enterAgency, enterTagsBy, inAgency, openTags } from '../../db/scope.js'
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, fits } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, visibleIds } from '../../platform/engine.js';
@@ -623,19 +623,19 @@ export async function saveChecks(ctx: Ctx, id: string, input: ChecksInput) {
     await writeLog(visit, { kind: 'identity_confirmed', label: ctx.user.name, userId: ctx.user.id, detail: { identifiers: ticked } });
   }
   if (input.location) {
-    const description = input.location.description.trim().slice(0, 300); const state = input.location.state.trim().toUpperCase().slice(0, 2);
+    const description = fits(input.location.description.trim(), 300, 'description'); const state = input.location.state.trim().toUpperCase().slice(0, 2);
     if (!description || !/^[A-Z]{2}$/.test(state)) throw badRequest('Enter where the member is right now, and the state.');
     await query(`update video_visit set location_check = $2 where id = $1`, [visit.id, JSON.stringify({ description, state, atHome: input.location.atHome === true, ...stamp })]);
     await writeLog(visit, { kind: 'location_confirmed', label: ctx.user.name, userId: ctx.user.id, detail: { state, outsideCalifornia: state !== 'CA' } });
   }
   if (input.callback) {
-    const phone = input.callback.phone.trim().slice(0, 40);
+    const phone = fits(input.callback.phone.trim(), 40, 'phone');
     if (!phone) throw badRequest('Enter the number to call if the visit drops.');
     await query(`update video_visit set callback_check = $2 where id = $1`, [visit.id, JSON.stringify({ phone, ...stamp })]);
     await writeLog(visit, { kind: 'callback_confirmed', label: ctx.user.name, userId: ctx.user.id });
   }
   if (input.consent) {
-    const note = input.consent.note.trim().slice(0, 500);
+    const note = fits(input.consent.note.trim(), 500, 'note');
     if (!note) throw badRequest('Enter how consent was handled.');
     await query(`update video_visit set consent_check = $2 where id = $1`, [visit.id, JSON.stringify({ note, ...stamp })]);
     await writeLog(visit, { kind: 'consent_noted', label: ctx.user.name, userId: ctx.user.id, detail: { note } });
@@ -657,7 +657,7 @@ export async function setModality(ctx: Ctx, id: string, modality: 'video' | 'aud
 /** The fallback when a visit drops and does not come back: staff call the confirmed number, and that is logged. */
 export async function logFallback(ctx: Ctx, id: string, input: { what: 'called_callback_number' | 'resent_link' | 'other'; note?: string | null }) {
   const { visit } = await hostVisit(ctx, id);
-  await writeLog(visit, { kind: 'fallback', label: ctx.user.name, userId: ctx.user.id, detail: { what: input.what, note: (input.note ?? '').trim().slice(0, 500) || null } });
+  await writeLog(visit, { kind: 'fallback', label: ctx.user.name, userId: ctx.user.id, detail: { what: input.what, note: fits((input.note ?? '').trim(), 500, 'note') || null } });
   return visitView(ctx, id);
 }
 
@@ -730,7 +730,7 @@ export async function setOutcome(ctx: Ctx, id: string, input: { outcome: Outcome
   const { visit } = await hostVisit(ctx, id);
   if (!(input.outcome in OUTCOMES)) throw badRequest('Choose an outcome.');
   if (visit.outcome === input.outcome && (visit.outcome_note ?? '') === (input.note ?? '').trim()) return visitView(ctx, id);
-  const note = (input.note ?? '').trim().slice(0, 1000) || null;
+  const note = fits((input.note ?? '').trim(), 1000, 'note') || null;
   if (visit.outcome && !note) throw badRequest('This visit already has an outcome. Enter why you’re changing it.');
   if (['completed', 'interrupted'].includes(input.outcome)) {
     const came = (await isGroupVisit(visit)) ? await (await import('./group.js')).groupPresent(visit) : null;
@@ -752,7 +752,7 @@ export async function correctLog(ctx: Ctx, id: string, input: { entryId: number;
   const [entry] = await query<{ id: number }>(`select id from visit_log where id = $1 and visit_id = $2`, [input.entryId, visit.id]);
   if (!entry) throw notFound('Log entry');
   if (!input.reason.trim() || !input.correction.trim()) throw badRequest('Enter what’s wrong and why you’re correcting it.');
-  await writeLog(visit, { kind: 'correction', label: ctx.user.name, userId: ctx.user.id, correctionOf: entry.id, detail: { correction: input.correction.trim().slice(0, 1000), reason: input.reason.trim().slice(0, 500) } });
+  await writeLog(visit, { kind: 'correction', label: ctx.user.name, userId: ctx.user.id, correctionOf: entry.id, detail: { correction: fits(input.correction.trim(), 1000, 'correction'), reason: fits(input.reason.trim(), 500, 'reason') } });
   return visitView(ctx, id);
 }
 

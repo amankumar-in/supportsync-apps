@@ -673,7 +673,7 @@ export const starterRules: SeedRule[] = [
       trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'source', op: 'eq', value: 'website_form' }] },
       actions: [
         { type: 'assign_owner', rule: { type: 'round_robin', pool: { roleKey: 'intake_coordinator' } } },
-        { type: 'create_task', subject: 'Call lead {{number}}', description: 'New request from the website. Call within 1 business day.', assignTo: { type: 'record_owner' }, dueIn: { amount: 1, unit: 'business_days' }, taskType: 'call', priority: 'high' },
+        { type: 'create_task', subject: 'Call the lead', description: 'New request from the website. Call within 1 business day.', assignTo: { type: 'record_owner' }, dueIn: { amount: 1, unit: 'business_days' }, taskType: 'call', priority: 'high' },
       ],
     },
   },
@@ -693,7 +693,7 @@ export const starterRules: SeedRule[] = [
       trigger: { type: 'record_created' }, conditions: { match: 'all', conditions: [{ field: 'direction', op: 'ne', value: 'out' }] },
       actions: [
         { type: 'assign_owner', rule: { type: 'least_loaded', pool: { roleKey: 'intake_coordinator' } } },
-        { type: 'create_task', subject: 'Review new referral {{number}}', assignTo: { type: 'record_owner' }, dueIn: { amount: 1, unit: 'business_days' }, taskType: 'review' },
+        { type: 'create_task', subject: 'Review the new referral', assignTo: { type: 'record_owner' }, dueIn: { amount: 1, unit: 'business_days' }, taskType: 'review' },
       ],
     },
   },

@@ -8,7 +8,7 @@ import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, notFound, fits } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
@@ -291,8 +291,8 @@ export async function askForAmendment(ctx: Ctx, itemId: string, what: string): P
   if (!note) throw badRequest('The note behind this charge was not found.');
   if (!note.author_id) throw badRequest('The note has no author on record. Ask a supervisor who should amend it.');
   const task = await createTask(ctx, {
-    subject: `Add an amendment to note ${note.number}: billing needs a correction`, priority: 'high', assignee_id: note.author_id, member_id: (item.member_id as string | null) ?? null, type: 'follow_up',
-    description: `${what.trim()}\n\nThe signed note stays as it is. Open the note and add an amendment. Billing follow-up ${String(item.number ?? '')} is waiting for it.`, source: 'billing_follow_up', source_key: `amend:${itemId}:${note.id}`,
+    subject: 'Add an amendment to your note: billing needs a correction', short: 'Amend the note', priority: 'high', assignee_id: note.author_id, member_id: (item.member_id as string | null) ?? null, type: 'follow_up',
+    lines: [['Note', String(note.number)], `${what.trim()}\n\nThe signed note stays as it is. Open the note and add an amendment. Billing follow-up ${String(item.number ?? '')} is waiting for it.`], source: 'billing_follow_up', source_key: `amend:${itemId}:${note.id}`,
   });
   const saved = await update(ctx, 'work_item', itemId, { status: item.status === 'open' ? 'working' : item.status, action_taken: logged(ctx, item, 'Asked the care team for a fix', `Asked the author of note ${note.number} for an amendment: ${what.trim()}`) }, 'Amendment requested from the note’s author');
   await notify(ctx.agency.id, note.author_id, { title: `Billing needs an amendment to note ${note.number}`, body: 'A task with the details is on your task list.', link: `/notes/${note.id}`, kind: 'action' });
@@ -484,7 +484,7 @@ export async function recordReturn(ctx: Ctx, caseId: string, input: { method: st
   const saved = await update(ctx, 'overpayment_case', caseId, { status: 'repaid', return_method: input.method.trim(), returned_on: input.on, proof: input.proof.trim() }, `Returned ${money(amount)} to the payer`);
   if (c.service_line_id || c.claim_id) {
     await create(ctx, 'billing_transaction', { type: 'refund', status: 'posted', amount: -amount, posted_on: postedOn, claim_id: c.claim_id ?? null, service_line_id: c.service_line_id ?? null, member_id: c.member_id ?? null, payer_id: c.payer_id ?? null,
-      reason_text: `Overpayment ${String(c.number ?? '')} returned to the payer`.slice(0, 250), reference: input.proof.trim().slice(0, 120), requested_by: c.assignee_id ?? ctx.user.id, approved_by: c.approved_by, approved_at: now().toISOString() });
+      reason_text: `Overpayment ${String(c.number ?? '')} returned to the payer`.slice(0, 250), reference: fits(input.proof.trim(), 120, 'proof'), requested_by: c.assignee_id ?? ctx.user.id, approved_by: c.approved_by, approved_at: now().toISOString() });
     if (c.service_line_id) await recomputeLine(ctx, String(c.service_line_id));
     if (c.claim_id) await recomputeClaim(ctx, String(c.claim_id));
   }

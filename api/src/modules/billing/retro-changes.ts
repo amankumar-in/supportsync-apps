@@ -42,7 +42,7 @@ export async function listSentCharges(ctx: Ctx, change: Row): Promise<number> {
     const price = await priceOf(ctx, l); const same = price && n(price.charge) === n(l.charge) && n(price.expected) === n(l.expected); if (same && !terms) continue;
     await query(`insert into billing_retro_charge (agency_id, change_id, line_id, claim_id, old_charge, old_expected, new_charge, new_expected) values ($1,$2,$3,$4,$5,$6,$7,$8) on conflict (change_id, line_id) do nothing`, [ctx.agency.id, change.id, l.id, l.claim_id, l.charge ?? null, l.expected ?? null, price?.charge ?? null, price?.expected ?? null]); found += 1;
   }
-  if (found) await createTask(ctx, { subject: `Decide what to do with ${count(found, 'sent charge')} after change ${String(change.number)}`, description: `The change takes effect on ${usDays(effective)}, before these charges were sent. Follow the plan’s instruction: leave them, correct the claims, or bill them again. SupportSync doesn’t resend anything automatically.`, assignee_id: (await billingPeople(ctx, { contractId }))[0] ?? null, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: key(change.id) });
+  if (found) await createTask(ctx, { subject: `Decide what to do with ${count(found, 'charge')} sent before the change took effect here`, short: 'Decide on the sent charges', lines: [['Change', String(change.number)], `The change takes effect on ${usDays(effective)}, before these charges were sent. Follow the plan’s instruction: leave them, correct the claims, or bill them again. SupportSync doesn’t resend anything automatically.`], assignee_id: (await billingPeople(ctx, { contractId }))[0] ?? null, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: key(change.id) });
   return found;
 }
 

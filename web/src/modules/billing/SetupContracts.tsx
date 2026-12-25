@@ -1,5 +1,7 @@
 // Payer contracts: the list, and one contract on a page of its own with its rates, its terms and the payer's rules.
 // Precedent: the fee schedule and contract pages of the leading practice billing products, where terms and rates stand together with their dates.
+import { useRecordOffers } from '../../platform/RecordOffers';
+import { MoreActions } from '../../ui/Page';
 import { Button, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -29,13 +31,15 @@ function Waiting({ contract }: { contract: string }) {
 }
 
 export function ContractPage({ id }: { id: string }) {
+  const offers = useRecordOffers('payer_contract', id);
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const query = useRecord('payer_contract', id); const back = { to: paths.setupAt('contracts'), label: 'Payer contracts' };
   if (query.isLoading) return <Page><Head title="Payer contract" back={back} /><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (query.error || !query.data) return <Page><Head title="Payer contract" back={back} />{query.error instanceof ApiError && query.error.status === 404 ? <Nothing title="This contract no longer exists" /> : <LoadError error={query.error} onRetry={() => void query.refetch()} title="Could not load this contract" />}</Page>;
   const c = query.data as Contract; const tabs = [...(can('rate.view') ? [{ key: 'rates', label: 'Rates' }] : []), { key: 'terms', label: 'Terms' }, ...(can('payer_coding_rule.view') ? [{ key: 'rules', label: 'Payer rules' }] : []), ...(can('document.view') ? [{ key: 'documents', label: 'Documents' }] : [])];
   const tab = tabs.some((t) => t.key === params.get('tab')) ? params.get('tab')! : tabs[0]!.key;
   return (
-    <SetupPage title={c.name} tab="Payer contract" back={back} status={<><Confirmed c={c} /><Standing c={c} /></>} about={`${label(c, 'payer_id', 'No payer')}, ${label(c, 'program_id', 'all programs')}. ${datesOf(c)}.`}>
+    <SetupPage title={c.name} tab="Payer contract" back={back} status={<><Confirmed c={c} /><Standing c={c} /></>} actions={offers.menu ? <MoreActions items={[]} folded={offers.menu} /> : undefined} about={`${label(c, 'payer_id', 'No payer')}, ${label(c, 'program_id', 'all programs')}. ${datesOf(c)}.`}>
+      {offers.banner}
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === tabs[0]!.key ? {} : { tab: k }, { replace: true })} items={tabs} />
       {can('billing_change.view') && tab !== 'documents' && <Waiting contract={c.id} />}
       {tab === 'rates' ? <SetupRates contract={c} /> : tab === 'rules' ? <PayerRules payerId={c.payer_id} payerName={label(c, 'payer_id')} contractId={c.id} /> : tab === 'documents' ? <RecordFiles object="payer_contract" id={c.id} label={c.name} emptyText="No documents" /> : <SetupContractTerms contract={c} canEdit={can('payer_contract.edit')} />}

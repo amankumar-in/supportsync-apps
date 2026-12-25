@@ -59,7 +59,7 @@ export async function answerFromLink(ctx: Ctx, todoId: string, file: { name: str
   // Answered before, or canceled: the file is on the member's documents all the same.
   if (!todo) return;
   for (const work of [`todo:${todoId}:call`, `todo_overdue:${todoId}`, `todo:${todoId}:ask`]) await closeTask(ctx, work);
-  await createTask(ctx, { subject: `Check what the member sent for “${todo.title}”`, description: 'Verify it on the member’s record, or return it with the reason.', assignee_id: ctx.user.id, member_id: todo.member_id, episode_id: todo.episode_id, source: 'Member website', source_key: `todo:${todoId}:check` });
+  await createTask(ctx, { subject: `Check what the member sent for “${todo.title}”`, short: 'Check what was sent', description: 'Verify it on the member’s record, or return it with the reason.', assignee_id: ctx.user.id, member_id: todo.member_id, episode_id: todo.episode_id, source: 'Member website', source_key: `todo:${todoId}:check` });
 }
 
 defineAction({

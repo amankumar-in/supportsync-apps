@@ -98,7 +98,7 @@ const signedOrDeclined = async (ctx: Ctx, memberId: string) => (await openTags('
 async function offerSharingForm(ctx: Ctx, memberId: string, careManager: string | null): Promise<boolean> {
   if (await signedOrDeclined(ctx, memberId)) return false; const key = `consent_offer:${memberId}`;
   if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [ctx.agency.id, key])).length || (await query(`select 1 from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and keys->>'kind' = 'consent_form' and keys->>'form_key' like 'ascmi%' limit 1`, [ctx.agency.id, memberId])).length) return false;
-  await createTask(ctx, { subject: 'Offer the member the state’s sharing form (ASCMI)', member_id: memberId, assignee_id: careManager, type: 'signature_needed', source: 'Consent', source_key: key, description: 'None is on file. Care goes on without it; the form decides what may be shared.' });
+  await createTask(ctx, { subject: 'Offer the member the ASCMI consent, the state’s sharing form', short: 'Offer the ASCMI consent', member_id: memberId, assignee_id: careManager, type: 'signature_needed', source: 'Consent', source_key: key, description: 'None is on file. Care goes on without it; the form decides what may be shared.' });
   return true;
 }
 export async function offerSharingForms(ctx: Ctx): Promise<number> {
@@ -115,5 +115,5 @@ onRecordEvent(async ({ ctx, object, record, changes, type }) => {
   if (object !== 'episode' || !record.member_id || type === 'deleted' || record.stage === 'closed') return; const memberId = String(record.member_id);
   if (record.stage === 'enrolled' && (type === 'created' || changes.stage)) await offerSharingForm(ctx, memberId, (record.care_manager_id as string | null) ?? null);
   if ((type === 'created' || changes.program_id) && !(record.sensitive_tags as string[] | null)?.length && (await programPairs(ctx, memberId)).some((p) => !p.basis))
-    await createTask(ctx, { subject: 'Record why the member’s programs may share information', member_id: memberId, assignee_id: (record.care_manager_id as string | null) ?? null, source: 'Consent', source_key: `program_sharing:${memberId}`, description: 'The member has open cases in more than one program. Record the basis on the member’s Consents page.' });
+    await createTask(ctx, { subject: 'Record why the member’s programs may share information', short: 'Record the reason to share', member_id: memberId, assignee_id: (record.care_manager_id as string | null) ?? null, source: 'Consent', source_key: `program_sharing:${memberId}`, description: 'The member has open cases in more than one program. Record the basis on the member’s Consents page.' });
 });

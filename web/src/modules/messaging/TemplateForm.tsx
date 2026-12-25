@@ -3,7 +3,7 @@ import { Alert, App, Button, Checkbox, Drawer, Form, Input, Select } from 'antd'
 import { useMemo, useState } from 'react';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { useSaveRecord } from '../../lib/records';
+import { basedOn, useSaveRecord } from '../../lib/records';
 import { FieldInput, PicklistInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Notice } from '../../ui/Page';
@@ -34,7 +34,7 @@ export function TemplateForm({ start, fields, onClose, onSaved }: { start: FormS
     setProblem(null); const { _purpose, ...rest } = values as Record<string, unknown> & { _purpose?: unknown }; void _purpose;
     const input = Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, x === undefined ? null : x]));
     try {
-      const saved = await save.mutateAsync({ id: start.record?.id, values: root ? { ...input, name: root.name, channel: root.channel, purpose: root.purpose, todo_kind: root.todo_kind, folder: root.folder, scope: root.scope, team_id: root.team_id, variant_of_id: root.id, active: true } : start.record ? { ...input, _version: start.record.updated_at } : { ...input, active: true } });
+      const saved = await save.mutateAsync({ id: start.record?.id, values: root ? { ...input, name: root.name, channel: root.channel, purpose: root.purpose, todo_kind: root.todo_kind, folder: root.folder, scope: root.scope, team_id: root.team_id, variant_of_id: root.id, active: true } : start.record ? basedOn(start.record, input) : { ...input, active: true } });
       message.success(root ? 'Language added' : start.record ? 'Template saved' : 'Template created'); onClose(); await onSaved(saved.id);
     } catch (e) {
       const known = e instanceof ApiError ? e.fields.filter((f) => f.path in form.getFieldsValue(true)) : []; if (known.length) { form.setFields(known.map((f) => ({ name: f.path, errors: [f.message] }))); form.scrollToField(known[0]!.path); } else setProblem(errorText(e, 'The template could not be saved.'));

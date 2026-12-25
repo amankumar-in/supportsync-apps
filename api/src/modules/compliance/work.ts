@@ -94,20 +94,20 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
     for (const [n, boss] of told.entries()) {
       const key = `${x.object}:${x.id}:${x.untouched ? 'triage_late' : 'late'}${n ? '_officer' : ''}`;
       if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
-      await createTask(ctx, { subject: x.untouched ? `Triage overdue privacy incident ${x.number}` : `Follow up on overdue ${x.number}`, assignee_id: boss, due_date: x.missed, source: 'Compliance', source_key: key, priority: 'urgent' });
+      await createTask(ctx, { subject: x.untouched ? 'Triage the privacy incident: it is overdue' : 'Follow up on an overdue compliance item', short: x.untouched ? 'Triage the privacy incident' : 'Follow up on an overdue item', lines: [['Number', String(x.number)]], assignee_id: boss, due_date: x.missed, source: 'Compliance', source_key: key, priority: 'urgent' });
       await tell(ctx, boss, x.object, x.id); escalated += 1;
     }
   }
   for (const d of await query<{ id: string; name: string; next_due: string; assignee_id: string }>(`select id, name, next_due::text as next_due, assignee_id from o_compliance_duty where agency_id = $1 and deleted_at is null and active is not false and next_due - coalesce(remind_days, 14)::int <= $2::date`, [agencyId, today])) {
     const key = `compliance_duty:${d.id}:${d.next_due}`;
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
-    await createTask(ctx, { subject: `Complete compliance duty: ${d.name}`, assignee_id: d.assignee_id, due_date: d.next_due, source: 'Compliance', source_key: key }); duties += 1;
+    await createTask(ctx, { subject: `Complete compliance duty: ${d.name}`, short: 'Complete a compliance duty', about: d.name, assignee_id: d.assignee_id, due_date: d.next_due, source: 'Compliance', source_key: key }); duties += 1;
   }
   // A duty past its day goes to the Privacy Officer as well, once for each date.
   for (const d of await query<{ id: string; name: string; next_due: string; assignee_id: string }>(`select id, name, next_due::text as next_due, assignee_id from o_compliance_duty where agency_id = $1 and deleted_at is null and active is not false and next_due < $2::date`, [agencyId, today])) {
     const boss = (await officerFor(agencyId)) === d.assignee_id ? await officerFor(agencyId, [d.assignee_id]) : await officerFor(agencyId); const key = `compliance_duty:${d.id}:${d.next_due}:late`;
     if (!boss || boss === d.assignee_id || (await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [agencyId, key])).length) continue;
-    await createTask(ctx, { subject: `Follow up on overdue compliance duty: ${d.name}`, assignee_id: boss, due_date: d.next_due, source: 'Compliance', source_key: key, priority: 'high' }); await notify(ctx, boss, 'A compliance duty is overdue', 'Open the compliance program to see which one.', '/compliance/program?tab=calendar'); escalated += 1;
+    await createTask(ctx, { subject: `Follow up on overdue compliance duty: ${d.name}`, short: 'Follow up on a late duty', about: d.name, assignee_id: boss, due_date: d.next_due, source: 'Compliance', source_key: key, priority: 'high' }); await notify(ctx, boss, 'A compliance duty is overdue', 'Open the compliance program to see which one.', '/compliance/program?tab=calendar'); escalated += 1;
   }
   await startRepeatingAudits(ctx, today);
   // A safety hold is reviewed on a schedule and is never lifted by the system.
@@ -118,7 +118,7 @@ export async function complianceUpkeep(agencyId: string): Promise<{ escalated: n
   for (const h of holds) {
     const due = addDays(dayIn(ctx.agency.timezone, h.since), s.safety_review_days); if (due > today) continue;
     const boss = h.care_manager ? (await supervisorOf(ctx, h.care_manager)) ?? h.care_manager : s.privacy_officer_id; if (!boss) continue;
-    await createTask(ctx, { subject: `Review safety hold for ${h.number}`, assignee_id: boss, due_date: due, source: 'Compliance', source_key: `safety_hold:${h.id}:review` });
+    await createTask(ctx, { subject: 'Review the safety hold', short: 'Review the safety hold', lines: [['Member', String(h.number)]], assignee_id: boss, due_date: due, source: 'Compliance', source_key: `safety_hold:${h.id}:review` });
     await notify(ctx, boss, 'A compliance item needs your attention', 'Open it to see what is needed.', '/compliance?tab=safety'); reviews += 1;
   }
   await askPolicies(ctx);

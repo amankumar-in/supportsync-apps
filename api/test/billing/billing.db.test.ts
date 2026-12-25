@@ -986,7 +986,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(denials.askForAmendment(ctx, itemId, 'short')).rejects.toThrow('Describe what the note’s author needs to change');
     const asked = await denials.askForAmendment(ctx, itemId, 'ZZTEST: the place of service on the note should be the member’s home.');
     expect(asked.task).toMatchObject({ assignee_id: clinicianId, priority: 'high', source: 'billing_follow_up' });
-    expect(String(asked.task.subject)).toContain('Add an amendment to note');
+    expect(String(asked.task.subject)).toContain('Add an amendment to your note');
     // The rest is written off with a second person's approval, and the item closes itself as upheld.
     await expect(posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'denial_upheld' })).rejects.toThrow('Enter the reason for writing off');
     const [wo] = await posting.requestWriteOff(ctx, { claimId: s.claimId, reason: 'denial_upheld', notes: 'ZZTEST upheld at appeal' });

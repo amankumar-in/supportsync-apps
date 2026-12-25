@@ -3,6 +3,7 @@
 // every read and action passes the member app's own visibility check first. If a module's tables are not there,
 // the part is reported as not available and the app hides it.
 import { tr, type LText } from '../clinical/forms-eval.js';
+import type { Said } from '../clinical/common.js';
 import type { Ctx } from '../../lib/context.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { isDvService } from '../programs/services-list.js';
@@ -11,10 +12,10 @@ import { openTags } from '../../db/scope.js';
 import { tagsSql } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
-import { badRequest, conflict, HttpError } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, fits } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { createDocument } from '../documents/files.js';
-import { held } from '../documents/esign.js';
+import { held, record } from '../documents/esign.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
 import { acceptedType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
@@ -185,7 +186,7 @@ export async function requestAppointment(view: View, input: { reason: string | n
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { openRequest: ask } = await import('../scheduling/requests.js');
   await ask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id), {
-    member_id: view.member.id, reason: input.reason?.trim().slice(0, 500) || null, preferred: input.when?.trim().slice(0, 300) || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
+    member_id: view.member.id, reason: fits(input.reason?.trim() ?? '', 500, 'reason') || null, preferred: fits(input.when?.trim() ?? '', 300, 'when') || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
     tell: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_requested', detail: {} });
   return { ok: true, message: 'Your care team will contact you to set a time.' };
@@ -235,12 +236,12 @@ export async function askAboutAppointment(view: View, id: string, ask: 'cancel' 
   }
   // A ride or an interpreter for this visit (PORT-219): one task per visit and need, which opens the appointment.
   if (ask === 'ride' || ask === 'interpreter') {
-    await followUp(view, ask === 'ride' ? 'Arrange transportation for an appointment' : 'Arrange an interpreter for an appointment', `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
+    await followUp(view, ask === 'ride' ? ['Arrange transportation for an appointment', 'Arrange a ride'] : ['Arrange an interpreter for an appointment', 'Arrange an interpreter'], `Appointment: ${when}.${note?.trim() ? `\nThey wrote: ${note.trim().slice(0, 1000)}` : ''}`, 'follow_up', `visit_help:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
     return { ok: true, done: false, message: 'Your care team will contact you about it.' };
   }
-  const subject = ask === 'cancel' ? 'Member website: asked to cancel an appointment' : ask === 'change' ? 'Member website: asked to change an appointment' : 'Member website: asked for a call about an appointment';
-  await followUp(view, subject, `Appointment: ${when}${note?.trim() ? `\nTheir note: ${note.trim().slice(0, 1000)}` : ''}\nThe calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up', `visit_ask:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
+  const words: Said = ask === 'cancel' ? ['Cancel an appointment: the member asked for it', 'Cancel the appointment'] : ask === 'change' ? ['Change an appointment: the member asked for it', 'Change the appointment'] : ['Call the member about an appointment', 'Call about the appointment'];
+  await followUp(view, words, `Appointment: ${when}${note?.trim() ? `\nTheir note: ${note.trim().slice(0, 1000)}` : ''}\nThe calendar wasn’t changed.`, ask === 'call' ? 'call' : 'follow_up', `visit_ask:${row.id}:${ask}${occurrence ? `:${occurrence}` : ''}`, null, null, note);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: `appointment_${ask}_requested`, detail: { event: row.id, occurrence } });
   return { ok: true, done: false, message: ask === 'call' ? 'We will call you.' : ask === 'change' ? 'Your care team will contact you to change it.' : 'Your care team will contact you about it.' };
 }
@@ -314,6 +315,8 @@ export async function openToSign(view: View, signerId: string) {
   if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release') and s.identity_check not in ('access_code', 'phone_code', 'sso', 'id_check')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
   await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
+  // The certificate says how the person got to the document.
+  await record(view.agency.id, line.request_id, line.id, 'portal_opened', { by_name: view.actorName, ip: view.ip });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
   return { path: `/my/sign/${token}` };
 }
@@ -362,7 +365,7 @@ export async function callMeAboutForm(view: View, id: string) {
   // Staff read the task, so it names the form as they know it.
   const form = (await listForms({ ...view, lang: 'en' })).find((f) => f.id === id);
   if (!form) throw neutral();
-  await followUp(view, `Call the member about the form “${form.title}”`, 'The member asked for help with this form.', 'call', `form_help:${form.id}`);
+  await followUp(view, [`Call the member about the form “${form.title}”`, 'Call about the form'], 'The member asked for help with this form.', 'call', `form_help:${form.id}`);
   return { ok: true };
 }
 
@@ -371,7 +374,7 @@ export async function callMeAboutSign(view: View, id: string) {
   noPreview(view);
   const item = (await listToSign(view)).find((s) => s.id === id);
   if (!item) throw neutral();
-  await followUp(view, `Call the member about signing “${item.title}”`, 'The member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
+  await followUp(view, [`Call the member about signing “${item.title}”`, 'Call about signing'], 'The member asked for a call instead of signing on the website.', 'call', `portal_sign:${item.id}:call`);
   return { ok: true };
 }
 
@@ -515,7 +518,7 @@ export async function reportStepDone(view: View, id: string) {
   const step = plan.goals?.flatMap((g) => g.actions).find((a) => a.id === id && a.who === 'you');
   if (!step) throw neutral();
   if (step.told) return { ok: true };
-  const task = await followUp(view, 'Confirm a care plan step the member reports as done', `Step: ${step.what}`, 'follow_up', stepKey(id));
+  const task = await followUp(view, ['Confirm a care plan step the member reports as done', 'Confirm a finished step'], `Step: ${step.what}`, 'follow_up', stepKey(id));
   if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'plan_step_reported', detail: { step: id } });
   return { ok: true };

@@ -58,7 +58,7 @@ export function RxDrawer({ member, record, onClose, onSaved }: { member?: { id: 
 
   return (
     <Drawer open size={720} rootClassName="rxd" className="ss-form-drawer" title={record ? `Change ${String(record.number)}` : 'New prescription'} onClose={close}
-      footer={<div className="rxd-foot">{(!record || record.status === 'draft') && <Button loading={busy === 'draft'} disabled={!d} onClick={() => void save(false)}>Save draft</Button>}<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={!d} onClick={() => void save(true)}>{record && record.status !== 'draft' ? 'Save prescription' : self ? 'Save for signature' : 'Submit for approval'}</Button></Space></div>}>
+      footer={<div className="rxd-foot">{(!record || record.status === 'draft') && <Button data-saves loading={busy === 'draft'} disabled={!d} onClick={() => void save(false)}>Save draft</Button>}<Space><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={!d} onClick={() => void save(true)}>{record && record.status !== 'draft' ? 'Save prescription' : self ? 'Save for signature' : 'Submit for approval'}</Button></Space></div>}>
       {!d ? <Skeleton active /> : (
         <Form form={form} layout="vertical" requiredMark="optional" initialValues={initial} onValuesChange={() => setDirty(true)} scrollToFirstError>
           {failed && <Alert type="error" showIcon title={failed} className="ss-gap-bottom" />}

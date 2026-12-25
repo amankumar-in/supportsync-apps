@@ -189,7 +189,7 @@ defineAction({
   run: async (ctx, i) => {
     const r = await getRecord(ctx, 'referral', i.referral_id);
     if (i.user_id === ctx.user.id) throw badRequest('Choose someone other than yourself.');
-    await createTask(ctx, { subject: `Review the eligibility checklist on ${r.number}`, assignee_id: i.user_id, due_date: dayIn(ctx.agency.timezone, now()), source: 'intake', source_key: `referral:${r.id}:second-review`, links: { referral_id: r.id } });
+    await createTask(ctx, { subject: 'Review the eligibility checklist of the referral', short: 'Review the checklist', lines: [['Referral', String(r.number)]], assignee_id: i.user_id, due_date: dayIn(ctx.agency.timezone, now()), source: 'intake', source_key: `referral:${r.id}:second-review`, links: { referral_id: r.id } });
     return { asked: true };
   },
 });
@@ -206,7 +206,7 @@ defineAction({
     if (i.answer) answers[i.program] = i.answer; else delete answers[i.program];
     const saved = await save(ctx, r.id, { other_program_answers: answers }, `Other program ${program.label}: ${i.answer ?? 'cleared'}`);
     const key = `referral:${r.id}:overlap:${i.program}`;
-    if (i.answer === 'yes') await createTask(ctx, { subject: `Confirm with the plan: ${program.label.replace('Individuals for Individuals', 'Individuals')} and Enhanced Care Management`, assignee_id: (r.owner_id as string) ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), source: 'intake', source_key: key, links: { referral_id: r.id } });
+    if (i.answer === 'yes') await createTask(ctx, { subject: `Ask the plan whether ECM can go together with ${program.label.replace('Individuals for Individuals', 'Individuals')}`, short: 'Ask about both programs', assignee_id: (r.owner_id as string) ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), source: 'intake', source_key: key, links: { referral_id: r.id } });
     else await closeTask(ctx, key);
     return checklist(ctx, saved);
   },
@@ -218,5 +218,5 @@ onRecordEvent(async (e) => {
   const key = `referral:${e.record.id}:dob`;
   if (e.record.person_dob) await closeTask(e.ctx, key);
   // A linked member's birth date is on the member; a referral from the system's own work has nobody to ask yet.
-  else if (e.type === 'created' && e.record.direction !== 'out' && !e.record.member_id && e.record.owner_id && !e.ctx.user.id.startsWith('system')) await createTask(e.ctx, { subject: `Find the date of birth for referral ${e.record.number}`, assignee_id: (e.record.owner_id as string) ?? null, source: 'intake', source_key: key, links: { referral_id: e.record.id } });
+  else if (e.type === 'created' && e.record.direction !== 'out' && !e.record.member_id && e.record.owner_id && !e.ctx.user.id.startsWith('system')) await createTask(e.ctx, { subject: 'Find the date of birth for the referral', short: 'Find the date of birth', lines: [['Referral', String(e.record.number)]], assignee_id: (e.record.owner_id as string) ?? null, source: 'intake', source_key: key, links: { referral_id: e.record.id } });
 });

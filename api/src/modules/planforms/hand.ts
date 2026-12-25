@@ -18,7 +18,7 @@ import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord as engineCreate, getRecord, onRecordEvent, updateRecord as engineUpdate, type WriteOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { closeTask, createTask, openReview } from '../clinical/common.js';
+import { closeTask, createTask, openReview, said, type Said } from '../clinical/common.js';
 import { getDocument, setKind } from '../documents/files.js';
 import { Refused } from '../platform-console/readiness/golive-rules.js';
 import { attachBlank, MANUAL_LABEL, MANUAL_STEP_LABEL, newManualItem, recordStep, signedCopyUnchanged, type ManualEvent, type ManualItem, type ManualStep } from '../platform-console/readiness/manual.js';
@@ -77,7 +77,7 @@ async function load(ctx: Ctx, id: string, level: 'view' | 'edit' = 'view'): Prom
 const taskKey = (id: string) => `plan_form:${id}:step`;
 const caseOf = (r: RecordRow) => ({ member_id: r.member_id ? text(r.member_id) : null, episode_id: r.episode_id ? text(r.episode_id) : null });
 /** One open task says what comes next. It moves with the steps. */
-export async function nextTask(ctx: Ctx, r: RecordRow, subject: string | null, due: string | null): Promise<void> { await closeTask(ctx, taskKey(text(r.id))); if (subject) await createTask(ctx, { subject, due_date: due, ...caseOf(r), type: 'follow_up', source: 'Plan form', source_key: taskKey(text(r.id)) }); }
+export async function nextTask(ctx: Ctx, r: RecordRow, words: Said | null, due: string | null): Promise<void> { await closeTask(ctx, taskKey(text(r.id))); if (words) await createTask(ctx, { ...said(words), due_date: due, ...caseOf(r), type: 'follow_up', source: 'Plan form', source_key: taskKey(text(r.id)) }); }
 
 const subjectOf = (s: Subject) => ({ member_id: s.member?.id ?? null, referral_id: s.referral?.id ?? null, episode_id: s.episode?.id ?? null });
 export async function startByHand(ctx: Ctx, input: { blankId: string; memberId?: string | null; referralId?: string | null; episodeId?: string | null; correctionOf?: RecordRow | null; reason?: string | null }): Promise<{ id: string; created: boolean }> {
@@ -87,7 +87,7 @@ export async function startByHand(ctx: Ctx, input: { blankId: string; memberId?:
   if (!old) { const [open] = await query<{ id: string }>(`select id from o_plan_form where agency_id = $1 and deleted_at is null and form_set = '${BY_HAND}' and form_id = $2 and status = 'draft' and (episode_id = $3 or (episode_id is null and (referral_id = $4 or member_id = $5)))`, [ctx.agency.id, b.id, who.episode_id, who.referral_id, who.member_id]); if (open) return { id: open.id, created: false }; }
   const today = agencyToday(ctx); const item = newManualItem(text(s.payer.id), '', b.title); ruled(() => attachBlank(item, { fingerprint: b.sha256, sourcePlanId: b.payer_id === text(s.payer!.id) ? text(s.payer!.id) : `${b.title} of another plan`, sourceUrl: b.source, by: ctx.user.name, on: today }));
   const made = await createRecord(ctx, 'plan_form', internal({ form_set: BY_HAND, form_id: b.id, form_title: b.title, form_number: b.number, form_kind: b.kind, ...who, payer_id: s.payer.id, authorization_id: b.kind === 'authorization' ? s.authorization?.id ?? null : null, version: old ? Number(old.version ?? 1) + 1 : 1, status: 'draft', blank_sha256: b.sha256, by_hand_steps: item.events.map((e) => ({ ...e, at: now().toISOString() })), ...(old ? { correction_of_id: old.id, correction_reason: input.reason } : {}) }));
-  await nextTask(ctx, made, `Fill in ${b.title}`, null); return { id: text(made.id), created: true };
+  await nextTask(ctx, made, [`Fill in ${b.title}`, 'Fill in the form'], null); return { id: text(made.id), created: true };
 }
 
 export interface StepInput { step: Exclude<ManualStep, 'attached'>; on: string; document_id?: string | null; signer_name?: string | null; signer_credential?: string | null; signed_how?: string | null; via?: string | null; reference?: string | null; proof_document_id?: string | null; note?: string | null; rejection_reason?: string | null; due_on?: string | null }
@@ -125,7 +125,7 @@ export async function stepByHand(ctx: Ctx, id: string, i: StepInput): Promise<Re
     // The version it corrects stops being the current one: the same as for a form completed on the screen.
     if (r.correction_of_id) await query(`update o_plan_form set status = 'superseded', updated_at = $2 where id = $1 and status not in ('rejected', 'superseded', 'cancelled')`, [r.correction_of_id, now()]);
   }
-  const next: Partial<Record<ManualStep, [string, string | null]>> = { filled: [r.form_kind === 'assessment' ? `Send ${title} for review` : `Have ${title} signed`, null], signed: [`Send ${title} to the plan`, i.due_on ?? null], sent: [`Record the plan’s receipt of ${title}`, day(saved.acknowledge_by)], receipt: [`Record the plan’s answer to ${title}`, day(saved.answer_by)], rejected: [`Correct ${title} and send it again`, i.due_on ?? null] };
+  const next: Partial<Record<ManualStep, [Said, string | null]>> = { filled: [r.form_kind === 'assessment' ? [`Send ${title} for review`, 'Send assessment for review'] : [`Get ${title} signed`, 'Get the form signed'], null], signed: [[`Send ${title} to the plan`, 'Send the form to the plan'], i.due_on ?? null], sent: [[`Record the plan’s receipt of ${title}`, 'Record the plan’s receipt'], day(saved.acknowledge_by)], receipt: [[`Record the plan’s answer to ${title}`, 'Record the plan’s answer'], day(saved.answer_by)], rejected: [[`Correct ${title} and send it again`, 'Correct and send again'], i.due_on ?? null] };
   if (i.step === 'receipt') await closeTask(ctx, `plan_form:${id}:late_receipt`); if (i.step === 'accepted' || i.step === 'rejected') await closeTask(ctx, `plan_form:${id}:late_answer`);
   const n = next[i.step]; await nextTask(ctx, saved, n?.[0] ?? null, n?.[1] ?? null); return saved;
 }
@@ -192,7 +192,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
 export async function lateByHand(): Promise<number> {
   const { systemCtx } = await import('../workflow/store.js'); let n = 0; const rows = await query<{ id: string; agency_id: string; form_title: string; sent_by: string | null; member_id: string | null; episode_id: string | null; what: string; missed: string }>(`select id, agency_id, form_title, sent_by, member_id, episode_id, case when status = 'sent' then 'receipt' else 'answer' end as what, to_char(case when status = 'sent' then acknowledge_by else answer_by end, 'YYYY-MM-DD') as missed from o_plan_form where deleted_at is null and form_set = '${BY_HAND}' and answer is null and ((status = 'sent' and acknowledge_by < agency_day(agency_id, $1::timestamptz)) or (status = 'acknowledged' and answer is null and answer_by < agency_day(agency_id, $1::timestamptz)))`, [now()]);
   for (const f of rows) await inAgency(f.agency_id, async () => { const ctx = await systemCtx(f.agency_id); const key = `plan_form:${f.id}:late_${f.what}`; // Asked once, and again a week after the last time somebody did it, until the plan answers or a person closes the form.
-    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and (status not in ('done', 'cancelled') or updated_at > $3)`, [f.agency_id, key, new Date(now().getTime() - 7 * 86_400_000)])).length) return; await createTask(ctx, { subject: `Ask the plan about ${f.form_title}: ${f.what} is overdue`, due_date: f.missed, assignee_id: f.sent_by, member_id: f.member_id, episode_id: f.episode_id, priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key }); n++; }); return n;
+    if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and (status not in ('done', 'cancelled') or updated_at > $3)`, [f.agency_id, key, new Date(now().getTime() - 7 * 86_400_000)])).length) return; await createTask(ctx, { subject: `Ask the plan about ${f.form_title}: ${f.what} is overdue`, short: 'Ask for the late answer', due_date: f.missed, assignee_id: f.sent_by, member_id: f.member_id, episode_id: f.episode_id, priority: 'high', type: 'follow_up', source: 'Plan form', source_key: key }); n++; }); return n;
 }
 
 // ---------- Actions ----------

@@ -39,6 +39,13 @@
 :root[data-finish='soft'] .ant-segmented .ant-segmented-item-label { min-height: var(--ss-tab); padding: 0 var(--ss-pill-pad); line-height: var(--ss-tab); }
 :root[data-finish='soft'] .ant-segmented :is(.ant-segmented-item-selected, .ant-segmented-thumb) { border-radius: var(--ss-radius-pill); background: var(--ss-selected); box-shadow: none; }
 /* A switch that stands under a title lines its words up with the title, like tabs. */
+/* A switch between two ways of showing the same thing (Day or List): one joined piece on a grey ground, lower than the tabs of a place, so that it never reads as a second row of tabs (after Jobber's schedule). */
+:root[data-finish='soft'] .ant-segmented.ss-joined { padding: 2px; border-radius: var(--ss-radius-pill); background: var(--ss-surface-sunken); }
+:root[data-finish='soft'] .ant-segmented.ss-joined .ant-segmented-group { gap: 0; max-width: 100%; margin: 0; padding: 0; overflow: visible; }
+:root[data-finish='soft'] .ant-segmented.ss-joined .ant-segmented-item-label { min-height: var(--ss-32); line-height: var(--ss-32); }
+:root[data-finish='soft'] .ant-segmented.ss-joined :is(.ant-segmented-item-selected, .ant-segmented-thumb) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
+/* In dark the raised surface lies too near the ground: the chosen side takes the lighter ground that a hovered row has. */
+:root[data-finish='soft'][data-theme='dark'] .ant-segmented.ss-joined :is(.ant-segmented-item-selected, .ant-segmented-thumb) { background: var(--ant-color-fill-secondary); }
 :root[data-finish='soft'] .pg-panel > header > .ant-segmented { margin-inline-start: calc(var(--ss-pill-pad) * -1); }
 
 /* A title of a part of the page is quiet, and its count is a plain number beside it (Linear's "Backlog 4"). */
@@ -170,6 +177,10 @@
   /* The name of the place in the top bar is a title, small enough that the name of a list stands whole beside the capsule; only a really long one ends in dots. */
   :root[data-finish='soft'] { --ss-text-place: var(--ss-text-document); }
   :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { gap: var(--ss-4); letter-spacing: var(--ss-tight-title); }
+  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view > b[data-fit='small'] { font-size: var(--ss-text-lead); }
+  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view > b[data-fit='smaller'] { font-size: var(--ss-title-quiet); }
+  /* On the narrowest phones the name of a list gets the room of the mark; Home stands in the bottom bar. */
+  @media (max-width: 380px) { :root[data-finish='soft'] .fr-top:has(.fr-name-slot:not(:empty)) .fr-top-mark { display: none; } }
   :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { font-size: var(--ss-text-place); font-weight: 650; }
   /* The way back is a white circle that floats, and the place it leads to is written in ink. */
   :root[data-finish='soft'] .fr-back { gap: var(--ss-12); color: var(--ss-ink); font-weight: 600; }

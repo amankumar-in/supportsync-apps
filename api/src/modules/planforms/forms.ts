@@ -11,9 +11,9 @@ import { count } from '../../lib/words.js';
 import { createHash } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, fits } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord as engineCreate, getRecord, picklistOptions, recordHistory, updateRecord as engineUpdate, type WriteOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -304,7 +304,7 @@ export async function start(ctx: Ctx, input: { formId: string; /** Why this one,
   const several = set.planId ? choicesOf(subject, [form.kind]).find((c) => c.state === 'several' && c.forms.includes(form.id)) : undefined; if (several && !input.reason?.trim()) throw new HttpError(409, 'choose_form', `${several.why} Say why it is this one.`);
   await blank(set, form);
   const record = await createRecord(ctx, 'plan_form', internal({
-    choice_reason: several ? input.reason!.trim().slice(0, 500) : null,
+    choice_reason: several ? fits(input.reason!.trim(), 500, 'reason') : null,
     form_set: set.key, form_id: form.id, form_title: form.title, form_number: form.number || null, form_kind: form.kind,
     member_id: subject.member?.id ?? null, referral_id: subject.referral?.id ?? null, episode_id: subject.episode?.id ?? null, payer_id: subject.payer!.id, authorization_id: form.needsAuth ? subject.authorization?.id ?? null : null,
     version: 1, status: 'draft', entries: emptyEntries(), blank_sha256: form.sha256, form_map_id: form.mapId ?? null, form_map_version: form.mapVersion ?? 1,
@@ -320,7 +320,7 @@ async function askForHelper(ctx: Ctx, subject: Subject, form: FormDef, start = t
   if (!subject.helper || subject.member.is_minor_consent === true || subject.member.safety_hold === true) { await closeTask(ctx, key); return; }
   // A caregiver may stand in this form's boxes; another form may still need the authority, so its task stays.
   if (!start || !gap || gap.ok || !gap.why) return;
-  await createTask(ctx, { subject: subject.helper.name ? `Check the authority of ${subject.helper.name} to act for the member` : 'Add the member’s parent or guardian and check their authority', description: `${form.title} asks for a parent, guardian or caregiver. ${gap.why} The boxes stay blank until then.`, type: 'follow_up', due_date: agencyToday(ctx),
+  await createTask(ctx, { subject: subject.helper.name ? `Check the authority of ${subject.helper.name} to act for the member` : 'Add the member’s parent or guardian and check their authority', short: subject.helper.name ? 'Check the helper’s authority' : 'Add the parent or guardian', description: `${form.title} asks for a parent, guardian or caregiver. ${gap.why} The boxes stay blank until then.`, type: 'follow_up', due_date: agencyToday(ctx),
     // Who is missing is found by the care team; whether a person's authority holds is for the privacy officer.
     assignee_id: (subject.helper.name ? await officerFor(ctx.agency.id) : null) ?? String(subject.episode?.care_manager_id ?? subject.member.care_manager_id ?? ctx.user.id), member_id: String(subject.member.id), episode_id: subject.episode ? String(subject.episode.id) : null, source: 'Plan form', source_key: key });
 }
@@ -475,7 +475,7 @@ export async function assignBlanks(ctx: Ctx, id: string, to: Record<string, stri
   const todo = compute(form, subject, entriesOf(record)).todo; if (!todo.length) throw badRequest('Nothing is missing on this form.');
   const groupsOf = blanksByRole(form, todo); const lead = String(subject.episode?.care_manager_id ?? record.created_by ?? ctx.user.id); const made: string[] = [];
   for (const [role, lines] of groupsOf) {
-    const task = await createTask(ctx, { subject: `Complete ${lines.length === 1 ? `“${lines[0]!.label}”` : count(lines.length, 'blank')} on ${form.title}`.slice(0, 200), description: lines.map((l) => l.line).join('\n').slice(0, 4000), assignee_id: to[role] || (role === 'administrator' ? await stewardOf(ctx) : null) || lead, due_date: subject.today, type: 'follow_up',
+    const task = await createTask(ctx, { subject: `Fill in ${lines.length === 1 ? `“${lines[0]!.label}”` : count(lines.length, 'blank')} on ${form.title}`.slice(0, 200), short: lines.length === 1 ? 'Fill in one blank' : `Fill in ${count(lines.length, 'blank')}`, description: lines.map((l) => l.line).join('\n').slice(0, 4000), assignee_id: to[role] || (role === 'administrator' ? await stewardOf(ctx) : null) || lead, due_date: subject.today, type: 'follow_up',
       member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, source: 'Plan form', source_key: `plan_form:${id}:blanks:${role}` });
     made.push(String(task.id));
   }
@@ -496,9 +496,9 @@ async function followUps(ctx: Ctx, record: RecordRow, form: FormDef, subject: Su
   const id = String(record.id); const c = compute(form, subject, entries); const open = blanksByRole(form, c.todo); for (const role of Object.keys(VERIFIER)) if (!open.has(role)) await closeTask(ctx, `plan_form:${id}:blanks:${role}`);
   const task = { member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, assignee_id: String(record.created_by ?? ctx.user.id), due_date: subject.today, type: 'follow_up', source: 'Plan form' } as const;
   const waits = needsSignedCopy(form) && !c.todo.length && (!needsReview(form) || record.review_status === 'approved') && Object.keys({ ...entries.text, ...entries.checks }).length > 0;
-  if (waits) await createTask(ctx, { ...task, subject: `Get the signature on ${form.title}`.slice(0, 200), source_key: `plan_form:${id}:signature` }); else await closeTask(ctx, `plan_form:${id}:signature`);
+  if (waits) await createTask(ctx, { ...task, subject: `Get the signature on ${form.title}`.slice(0, 200), short: 'Get the form signed', source_key: `plan_form:${id}:signature` }); else await closeTask(ctx, `plan_form:${id}:signature`);
   const short = subject.episode && ruleFindings(form, c.values, subject.today).some((r) => r.level === 'notice' && /days’ notice/.test(r.message)); const key = subject.episode ? `short_notice:${String(subject.episode.id)}` : null;
-  if (short && !(await query(`select 1 from case_closing where agency_id = $1 and episode_id = $2 and coalesce(short_notice_reason, '') <> '' limit 1`, [ctx.agency.id, subject.episode!.id])).length) await createTask(ctx, { ...task, subject: `Record why the notice on ${form.title} is short`.slice(0, 200), source_key: key! }); else if (key && form.kind === 'discontinuation') await closeTask(ctx, key);
+  if (short && !(await query(`select 1 from case_closing where agency_id = $1 and episode_id = $2 and coalesce(short_notice_reason, '') <> '' limit 1`, [ctx.agency.id, subject.episode!.id])).length) await createTask(ctx, { ...task, subject: `Record why the notice on ${form.title} is short`.slice(0, 200), short: 'Explain the late notice', source_key: key! }); else if (key && form.kind === 'discontinuation') await closeTask(ctx, key);
 }
 
 /** Saves what staff entered on the form. Prefilled controls and signature lines are not taken from the screen. */
@@ -632,8 +632,8 @@ export async function decideReview(ctx: Ctx, id: string, decision: 'approved' | 
   await updateRecord(ctx, 'plan_form', id, internal({ review_status: decision, reviewed_by: ctx.user.id, reviewed_at: now().toISOString(), review_comment: comment ?? null }), { reason: decision === 'approved' ? 'Review: approved' : 'Review: returned for changes' });
   await closeReview(ctx, 'plan_form', id, 'assessment', decision, comment);
   if (decision === 'returned') {
-    await createTask(ctx, { subject: `Assessment returned for changes: ${form.title}`, description: comment ?? null, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:plan_form:${id}` });
-  } else if (hand) await createTask(ctx, { subject: `Have ${form.title} signed`, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Plan form', source_key: `plan_form:${id}:step` });
+    await createTask(ctx, { subject: `Correct ${form.title}: it was returned with comments`, short: 'Correct the assessment', description: comment ?? null, assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:plan_form:${id}` });
+  } else if (hand) await createTask(ctx, { subject: `Have ${form.title} signed`, short: 'Get the assessment signed', assignee_id: String(record.review_requested_by ?? record.created_by), member_id: subject.member ? String(subject.member.id) : null, episode_id: subject.episode ? String(subject.episode.id) : null, type: 'follow_up', source: 'Plan form', source_key: `plan_form:${id}:step` });
   if (!hand && decision === 'approved') { const f = await load(ctx, id); await followUps(ctx, f.record, f.form, f.subject, entriesOf(f.record)); }
   return hand ? viewByHand(ctx, id) : view(ctx, id);
 }
@@ -917,7 +917,7 @@ export async function send(ctx: Ctx, id: string, input: { via: string; reference
     if (differ.length) throw conflict(`The records changed after this form was finalized: ${differ.slice(0, 6).join(', ')}. Make a correction and send the new version.`);
   }
   let at = input.sentAt ? new Date(input.sentAt) : now();
-  if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 60_000) throw badRequest('The time sent cannot be in the future.');
+  if (Number.isNaN(at.getTime()) || isAhead(at)) throw badRequest('The time sent cannot be in the future.');
   if (record.finalized_at) {
     const finalized = new Date(String(record.finalized_at instanceof Date ? record.finalized_at.toISOString() : record.finalized_at));
     if (at.getTime() < finalized.getTime() - 60_000) {

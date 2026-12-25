@@ -30,7 +30,7 @@ export async function checkSecond(ctx: Ctx, id: string | null | undefined): Prom
   return id;
 }
 export async function askSecond(ctx: Ctx, object: string, id: string, who: string): Promise<void> {
-  await createTask(ctx, { subject: 'Confirm a medication entry as the second person', assignee_id: who, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${object}:${id}:witness` });
+  await createTask(ctx, { subject: 'Confirm a medication entry as the second person', short: 'Confirm a medication entry', assignee_id: who, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${object}:${id}:witness` });
   await notify(ctx, who, 'Confirm a medication entry', 'Open it to confirm what you saw.', '/medications?tab=confirm');
 }
 
@@ -89,7 +89,7 @@ export async function witness(ctx: Ctx, kind: 'dose' | 'movement', id: string, a
   if (!agree && !reason?.trim()) throw badRequest('Reason is required.');
   await sysUpdate(ctx, object, id, { witness_status: agree ? 'confirmed' : 'refused', witnessed_at: now().toISOString() }, agree ? 'Confirmed by the second person' : `Not confirmed: ${reason}`);
   await closeTask(ctx, `${object}:${id}:witness`);
-  if (!agree) { const who = await medManager(ctx.agency.id); if (who) await createTask(ctx, { subject: 'Look into a medication entry the second person did not confirm', description: reason, assignee_id: who, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${object}:${id}:refused` }); }
+  if (!agree) { const who = await medManager(ctx.agency.id); if (who) await createTask(ctx, { subject: 'Look into a medication entry the second person did not confirm', short: 'Look into a medication entry', description: reason, assignee_id: who, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${object}:${id}:refused` }); }
 }
 
 // ----- Counts -----
@@ -106,7 +106,7 @@ export async function saveCount(ctx: Ctx, input: { program_id: string; site_id?:
   const lines: CountLine[] = rows.map((r) => { const counted = got.get(r.id); if (counted === undefined || counted < 0) throw badRequest(`Enter the count of ${r.name}, ${r.number}.`); return { supply_id: r.id, number: r.number, name: r.name, strength: r.strength, unit: r.unit, member_id: r.member_id, expected: Number(r.on_hand), counted }; });
   const off = lines.filter((l) => l.expected !== l.counted); if (off.length && !input.recounted) return { recount: off.map((l) => l.supply_id) };
   const count = await sysCreate(ctx, COUNT, { program_id: input.program_id, site_id: input.site_id ?? null, at: now().toISOString(), counted_by: ctx.user.id, second_id: second, status: 'waiting', lines, differences: off.length });
-  await createTask(ctx, { subject: `Confirm count ${count.number} as the second person`, assignee_id: second, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${COUNT}:${count.id}:witness` }); await notify(ctx, second, 'Confirm a medication count', 'Open it to confirm what you counted.', '/medications?tab=confirm');
+  await createTask(ctx, { subject: 'Confirm the medication count as the second person', short: 'Confirm the count', lines: [['Count', String(count.number)]], assignee_id: second, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${COUNT}:${count.id}:witness` }); await notify(ctx, second, 'Confirm a medication count', 'Open it to confirm what you counted.', '/medications?tab=confirm');
   return { count };
 }
 export async function confirmCount(ctx: Ctx, id: string, agree: boolean, reason: string | null): Promise<void> {
@@ -116,7 +116,7 @@ export async function confirmCount(ctx: Ctx, id: string, agree: boolean, reason:
   if (!agree && !reason?.trim()) throw badRequest('Reason is required.');
   const off = Number(r.differences) > 0; await sysUpdate(ctx, COUNT, id, { status: !agree ? 'rejected' : off ? 'difference' : 'matched', confirmed_at: now().toISOString(), ...(agree ? {} : { resolution: reason }) }); await closeTask(ctx, `${COUNT}:${id}:witness`);
   if (agree) for (const l of r.lines as CountLine[]) await sysUpdate(ctx, SUPPLY, l.supply_id, { last_counted_on: day(r.at) });
-  if (agree && off) { const who = await medManager(ctx.agency.id, r.counted_by); if (who) { await createTask(ctx, { subject: `Resolve the count difference in ${r.number}`, assignee_id: who, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${COUNT}:${id}:resolve` }); await notify(ctx, who, 'A medication count did not match', 'Open it to resolve the difference.', '/medications?tab=counts'); } }
+  if (agree && off) { const who = await medManager(ctx.agency.id, r.counted_by); if (who) { await createTask(ctx, { subject: 'Resolve the difference in the medication count', short: 'Resolve the count difference', lines: [['Count', String(r.number)]], assignee_id: who, due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${COUNT}:${id}:resolve` }); await notify(ctx, who, 'A medication count did not match', 'Open it to resolve the difference.', '/medications?tab=counts'); } }
 }
 /** Closes a difference: the balance becomes what two people counted, with the reason. The person who counted cannot close it. */
 export async function resolveCount(ctx: Ctx, id: string, resolution: string): Promise<void> {

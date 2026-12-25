@@ -23,37 +23,43 @@
   "a_recv": {
    "task": {
     "create": true,
-    "subject": "Collect {{vars.plan}}’s member file and upload it"
+    "subject": "Collect {{vars.plan}}’s member file and upload it",
+    "short": "Collect the member file"
    }
   },
   "a_conf": {
    "task": {
     "create": true,
-    "subject": "Record how {{vars.plan}} sends you its member assignments"
+    "subject": "Ask {{vars.plan}} how it sends its member assignments, and record the answer",
+    "short": "Ask how assignments arrive"
    }
   },
   "a_manual": {
    "task": {
     "create": true,
-    "subject": "Enter each member the plan assigned to you"
+    "subject": "Enter each member {{vars.plan}} assigned to you",
+    "short": "Enter the assigned members"
    }
   },
   "a_altkey": {
    "task": {
     "create": true,
-    "subject": "Enter the referral with its source and who referred"
+    "subject": "Enter the referral with its source and who referred",
+    "short": "Enter the referral"
    }
   },
   "b_ident": {
    "task": {
     "create": true,
-    "subject": "Find the member’s record"
+    "subject": "Look for the member’s record, so that nobody is entered twice",
+    "short": "Look for an existing record"
    }
   },
   "b_dup": {
    "task": {
     "create": true,
-    "subject": "Check whether the referral is for this member"
+    "subject": "Check that the referral is for this member",
+    "short": "Check the referral fits"
    },
    "next": [
     {
@@ -90,31 +96,36 @@
   "b_duprev": {
    "task": {
     "create": true,
-    "subject": "Verify the member’s identity"
+    "subject": "Verify the member’s identity",
+    "short": "Verify the member’s identity"
    }
   },
   "b_elem": {
    "task": {
     "create": true,
-    "subject": "Complete the missing details of the referral"
+    "subject": "Fill in what is missing on the referral",
+    "short": "Complete the referral"
    }
   },
   "b_pof": {
    "task": {
     "create": true,
-    "subject": "Confirm the populations of focus"
+    "subject": "Confirm the populations of focus",
+    "short": "Confirm population of focus"
    }
   },
   "b_elig": {
    "task": {
     "create": true,
-    "subject": "Check the member’s eligibility"
+    "subject": "Check the member’s eligibility",
+    "short": "Check eligibility"
    }
   },
   "b_eligdec": {
    "task": {
     "create": true,
-    "subject": "Check the member’s coverage and date of birth"
+    "subject": "Check the member’s coverage and date of birth",
+    "short": "Check coverage and birth date"
    },
    "next": [
     {
@@ -152,7 +163,8 @@
   "b_hold": {
    "task": {
     "create": true,
-    "subject": "Clear up the member’s coverage or date of birth"
+    "subject": "Sort out the member’s coverage or date of birth",
+    "short": "Sort out coverage"
    },
    "next": [
     {
@@ -184,19 +196,22 @@
   "b_excl": {
    "task": {
     "create": true,
-    "subject": "Screen for other programs that overlap with {{vars.program}}"
+    "subject": "Check whether another program overlaps with {{vars.program}}",
+    "short": "Check for other programs"
    }
   },
   "b_assign": {
    "task": {
     "create": true,
-    "subject": "Assign a care manager and a backup"
+    "subject": "Assign a care manager and a backup",
+    "short": "Assign a care manager"
    }
   },
   "b_src": {
    "task": {
     "create": true,
-    "subject": "Record whether {{vars.plan}} assigned this member to you"
+    "subject": "Record whether {{vars.plan}} assigned this member to you",
+    "short": "Assigned by the plan?"
    },
    "next": [
     {
@@ -252,7 +267,9 @@
    "task": {
     "create": true,
     "subject": "Review and send the referral to {{vars.plan}}",
-    "wasSent": "Was the referral sent to {{vars.plan}}?"
+    "short": "Send the referral to the plan",
+    "wasSent": "Was the referral sent to {{vars.plan}}?",
+    "wasSentShort": "Was the referral sent?"
    },
    "completion": {
     "mode": "record_event",
@@ -303,7 +320,8 @@
   "c_plan": {
    "task": {
     "create": true,
-    "subject": "Plan the first contact: safe number, language and best time"
+    "subject": "Plan the first contact: safe number, language and best time",
+    "short": "Plan the first contact"
    },
    "completion": {
     "mode": "manual",
@@ -339,7 +357,8 @@
   "c_attempt": {
    "task": {
     "create": true,
-    "subject": "Contact the member and log the attempt"
+    "subject": "Contact the member and log the attempt",
+    "short": "Contact the member"
    },
    "completion": {
     "mode": "record_event",
@@ -371,37 +390,43 @@
   "c_d1": {
    "task": {
     "create": true,
-    "subject": "Record whether you reached the member"
+    "subject": "Record whether you reached the member",
+    "short": "Was the member reached?"
    }
   },
   "c_d2": {
    "task": {
     "create": true,
-    "subject": "Record whether the member wants {{vars.program}}"
+    "subject": "Ask whether the member wants {{vars.program}}, and record the answer",
+    "short": "Ask about taking part"
    }
   },
   "c_eng": {
    "task": {
     "create": true,
-    "subject": "Record that the member agreed to take part"
+    "subject": "Record that the member agreed to take part",
+    "short": "Record the member’s yes"
    }
   },
   "c_decl": {
    "task": {
     "create": true,
-    "subject": "Record why the member declined"
+    "subject": "Record why the member declined",
+    "short": "Record why the member declined"
    }
   },
   "c_d3": {
    "task": {
     "create": true,
-    "subject": "Decide whether to keep trying to reach the member"
+    "subject": "Decide whether to keep trying to reach the member",
+    "short": "Decide whether to keep trying"
    }
   },
   "c_utr": {
    "task": {
     "create": true,
-    "subject": "Ask your supervisor to close the case as unable to reach"
+    "subject": "Ask your supervisor to close the case as unable to reach",
+    "short": "Ask to close the case"
    },
    "completion": {
     "mode": "record_event",
@@ -460,8 +485,10 @@
   "c_sup": {
    "task": {
     "create": true,
-    "subject": "Approve or return closing the case as unable to reach",
-    "unsent": "Send the proposal to close the case as unable to reach"
+    "subject": "Decide whether the case closes as unable to reach",
+    "short": "Can the case close?",
+    "unsent": "Send the proposal to close the case as unable to reach",
+    "unsentShort": "Ask to close the case"
    },
    "next": [
     {
@@ -503,7 +530,8 @@
   "d_crit": {
    "task": {
     "create": true,
-    "subject": "Answer the three questions that decide the consent form"
+    "subject": "Answer the three questions that decide the consent form",
+    "short": "Find the right consent form"
    },
    "completion": {
     "mode": "field_value",
@@ -546,25 +574,29 @@
   "d_signer": {
    "task": {
     "create": true,
-    "subject": "Record who must sign the consent form"
+    "subject": "Find out who has to sign the consent form",
+    "short": "Find out who signs"
    }
   },
   "d_choice": {
    "task": {
     "create": true,
-    "subject": "Record whether the member signs the consent form"
+    "subject": "Ask whether the member will sign the consent form, and record the answer",
+    "short": "Ask about the consent form"
    }
   },
   "d_sign": {
    "task": {
     "create": true,
-    "subject": "Have the member choose their permissions and sign"
+    "subject": "Go through the consent form with the member and get it signed",
+    "short": "Get the consent signed"
    }
   },
   "d_first": {
    "task": {
     "create": true,
-    "subject": "Give the first {{vars.program}} service and sign the note"
+    "subject": "Give the first {{vars.program}} service and sign the note",
+    "short": "Give the first service"
    },
    "completion": {
     "mode": "record_event",
@@ -610,13 +642,15 @@
   "d_enroll": {
    "task": {
     "create": true,
-    "subject": "Confirm the enrollment and its start date"
+    "subject": "Confirm the enrollment and its start date",
+    "short": "Confirm the enrollment"
    }
   },
   "e_req": {
    "task": {
     "create": true,
-    "subject": "Request authorization from {{vars.plan}}"
+    "subject": "Request the authorization from {{vars.plan}}",
+    "short": "Request the authorization"
    },
    "completion": {
     "mode": "field_value",
@@ -658,7 +692,8 @@
   "e_d1": {
    "task": {
     "create": true,
-    "subject": "Record whether {{vars.plan}} asks for more documents"
+    "subject": "Check whether {{vars.plan}} wants more documents",
+    "short": "More documents needed?"
    },
    "next": [
     {
@@ -708,7 +743,8 @@
   "e_reply": {
    "task": {
     "create": true,
-    "subject": "Send {{vars.plan}} the documents it asked for"
+    "subject": "Send {{vars.plan}} the documents it asked for",
+    "short": "Send the missing documents"
    },
    "completion": {
     "mode": "field_value",
@@ -738,7 +774,8 @@
   "e_d2": {
    "task": {
     "create": true,
-    "subject": "Record {{vars.plan}}’s decision on the {{vars.program}} request"
+    "subject": "Record {{vars.plan}}’s decision on the {{vars.program}} request",
+    "short": "Record the plan’s decision"
    }
   },
   "e_denrec": {
@@ -749,7 +786,8 @@
    "ownArrows": true,
    "task": {
     "create": true,
-    "subject": "Authorization denied: decide the next step with the member"
+    "subject": "Talk with the member about the denied authorization and decide what comes next",
+    "short": "Denied: decide what’s next"
    },
    "next": [
     {
@@ -822,19 +860,22 @@
   "e_rec": {
    "task": {
     "create": true,
-    "subject": "Record the approval with its dates and number"
+    "subject": "Record the approval with its dates and number",
+    "short": "Record the approval"
    }
   },
   "f_form": {
    "task": {
     "create": true,
-    "subject": "Record the member’s date of birth"
+    "subject": "Record the member’s date of birth",
+    "short": "Record the date of birth"
    }
   },
   "f_hold": {
    "task": {
     "create": true,
-    "subject": "Find out the member’s date of birth for the assessment form"
+    "subject": "Find out the member’s date of birth, so that the right assessment form can be used",
+    "short": "Find the date of birth"
    },
    "completion": {
     "mode": "manual",
@@ -856,6 +897,7 @@
    "task": {
     "create": true,
     "subject": "Complete the assessment and send it for review",
+    "short": "Complete the assessment",
     "noLaterThan": "subject.assessment_due"
    },
    "completion": {
@@ -885,7 +927,8 @@
   "f_scr": {
    "task": {
     "create": true,
-    "subject": "Decide whether the member needs the mental health screening"
+    "subject": "Decide whether the member needs a mental health screening",
+    "short": "Mental health screening?"
    },
    "next": [
     {
@@ -920,14 +963,17 @@
   "f_tool": {
    "task": {
     "create": true,
-    "subject": "Complete the mental health screening with the member"
+    "subject": "Complete the mental health screening with the member",
+    "short": "Do the mental health screening"
    }
   },
   "f_rev": {
    "task": {
     "create": true,
     "subject": "Approve or return the assessment",
-    "unsent": "Send the assessment for approval"
+    "short": "Review the assessment",
+    "unsent": "Send the assessment for approval",
+    "unsentShort": "Send assessment for review"
    },
    "next": [
     {
@@ -976,20 +1022,24 @@
   "f_sign": {
    "task": {
     "create": true,
-    "subject": "Sign the assessment"
+    "subject": "Sign the assessment",
+    "short": "Sign the assessment"
    }
   },
   "f_up": {
    "task": {
     "create": true,
     "subject": "Send the assessment to {{vars.plan}}",
-    "wasSent": "Was the assessment sent to {{vars.plan}}?"
+    "short": "Send assessment to the plan",
+    "wasSent": "Was the assessment sent to {{vars.plan}}?",
+    "wasSentShort": "Was the assessment sent?"
    }
   },
   "g_draft": {
    "task": {
     "create": true,
     "subject": "Write the care plan with the member and send it for review",
+    "short": "Write the care plan",
     "noLaterThan": "subject.care_plan_due"
    },
    "completion": {
@@ -1020,7 +1070,9 @@
    "task": {
     "create": true,
     "subject": "Approve or return the care plan",
-    "unsent": "Send the care plan for approval"
+    "short": "Review the care plan",
+    "unsent": "Send the care plan for approval",
+    "unsentShort": "Send care plan for review"
    },
    "next": [
     {
@@ -1063,32 +1115,38 @@
   "g_sign": {
    "task": {
     "create": true,
-    "subject": "Sign the care plan"
+    "subject": "Sign the care plan",
+    "short": "Sign the care plan"
    }
   },
   "g_up": {
    "task": {
     "create": true,
     "subject": "Send the care plan to {{vars.plan}}",
-    "wasSent": "Was the care plan sent to {{vars.plan}}?"
+    "short": "Send care plan to health plan",
+    "wasSent": "Was the care plan sent to {{vars.plan}}?",
+    "wasSentShort": "Was the care plan sent?"
    }
   },
   "h_tr": {
    "task": {
     "create": true,
-    "subject": "Check whether the note needs a co-signature"
+    "subject": "Check whether the note needs a co-signature",
+    "short": "Is a co-signature needed?"
    }
   },
   "h_esc": {
    "task": {
     "create": true,
-    "subject": "Check overdue work and deadlines at risk"
+    "subject": "Go through late work and deadlines that are close",
+    "short": "Go through late work"
    }
   },
   "i_need": {
    "task": {
     "create": true,
-    "subject": "Record which other service the member needs"
+    "subject": "Record which other services the member needs",
+    "short": "Record other needs"
    },
    "completion": {
     "mode": "manual",
@@ -1110,7 +1168,8 @@
   "i_share": {
    "task": {
     "create": true,
-    "subject": "Check what the member allows you to share for this referral"
+    "subject": "Check what the member allows you to share for this referral",
+    "short": "Check what may be shared"
    },
    "next": [
     {
@@ -1150,14 +1209,16 @@
   "i_ask": {
    "task": {
     "create": true,
-    "subject": "Ask the member for permission to share"
+    "subject": "Ask the member whether you may share their information for this referral",
+    "short": "Ask permission to share"
    },
    "passable": true
   },
   "i_create": {
    "task": {
     "create": true,
-    "subject": "Create the referral and send it"
+    "subject": "Create the referral and send it",
+    "short": "Send the referral out"
    },
    "completion": {
     "mode": "record_event",
@@ -1182,7 +1243,8 @@
   "i_status": {
    "task": {
     "create": false,
-    "subject": "Follow the referral until its outcome is known"
+    "subject": "Follow the referral until its outcome is known",
+    "short": "Follow the referral"
    },
    "completion": {
     "mode": "field_value",
@@ -1203,7 +1265,8 @@
   "i_done": {
    "task": {
     "create": true,
-    "subject": "Record whether the referral has its outcome"
+    "subject": "Find out how the referral ended",
+    "short": "Find out how it ended"
    },
    "next": [
     {
@@ -1236,55 +1299,64 @@
   "i_close": {
    "task": {
     "create": true,
-    "subject": "Close the referral with its outcome"
+    "subject": "Close the referral with its outcome",
+    "short": "Close the referral"
    }
   },
   "j_check": {
    "task": {
     "create": true,
-    "subject": "Check the charge before billing"
+    "subject": "Check the charge before billing",
+    "short": "Check the charge"
    }
   },
   "j_route": {
    "task": {
     "create": true,
-    "subject": "Check how claims go to {{vars.plan}}"
+    "subject": "Check how claims go to {{vars.plan}}",
+    "short": "Check how claims go out"
    }
   },
   "j_res": {
    "task": {
     "create": true,
-    "subject": "Check whether the charge was paid as expected"
+    "subject": "Check whether the charge was paid as expected",
+    "short": "Was it paid as expected?"
    }
   },
   "j_res2": {
    "task": {
     "create": true,
-    "subject": "Sort the payment problem: denied, underpaid or overpaid"
+    "subject": "Find out why the payment is wrong: denied, underpaid or overpaid",
+    "short": "Sort out the wrong payment"
    }
   },
   "k_ready": {
    "task": {
     "create": true,
-    "subject": "Check what each record needs for the monthly file"
+    "subject": "Check what is missing for the monthly file",
+    "short": "Check what the file needs"
    }
   },
   "k_err": {
    "task": {
     "create": true,
-    "subject": "Check the monthly file for errors"
+    "subject": "Check the monthly file for errors",
+    "short": "Check the file for errors"
    }
   },
   "k_pack": {
    "task": {
     "create": true,
-    "subject": "Check that {{vars.plan}} confirmed the file layout"
+    "subject": "Check that {{vars.plan}} confirmed the layout of the monthly file",
+    "short": "Check the file layout"
    }
   },
   "l_check": {
    "task": {
     "create": true,
-    "subject": "Prepare the renewal and update the care plan with the member"
+    "subject": "Prepare the renewal and update the care plan with the member",
+    "short": "Prepare the renewal"
    },
    "completion": {
     "mode": "manual",
@@ -1314,7 +1386,8 @@
   "l_grad": {
    "task": {
     "create": true,
-    "subject": "Decide with the member whether to renew {{vars.program}}"
+    "subject": "Decide with the member whether {{vars.program}} should go on",
+    "short": "Decide whether to renew"
    },
    "completion": {
     "mode": "manual",
@@ -1345,7 +1418,9 @@
    "task": {
     "create": true,
     "subject": "Approve or return the renewal packet",
-    "unsent": "Send the renewal packet for approval"
+    "short": "Review the renewal",
+    "unsent": "Send the renewal packet for approval",
+    "unsentShort": "Send renewal for review"
    },
    "next": [
     {
@@ -1409,7 +1484,8 @@
   "l_submit": {
    "task": {
     "create": true,
-    "subject": "Send the renewal request to {{vars.plan}}"
+    "subject": "Send the renewal request to {{vars.plan}}",
+    "short": "Send the renewal"
    },
    "completion": {
     "mode": "field_value",
@@ -1451,13 +1527,15 @@
   "l_dec": {
    "task": {
     "create": true,
-    "subject": "Record {{vars.plan}}’s decision on the renewal"
+    "subject": "Record {{vars.plan}}’s decision on the renewal",
+    "short": "Record the renewal decision"
    }
   },
   "l_rec": {
    "task": {
     "create": true,
-    "subject": "Record the renewed authorization with its dates"
+    "subject": "Record the renewed authorization with its dates",
+    "short": "Record the new authorization"
    }
   },
   "l_norec": {
@@ -1468,7 +1546,8 @@
    "ownArrows": true,
    "task": {
     "create": true,
-    "subject": "Renewal denied: decide the next step with the member"
+    "subject": "Talk with the member about the denied renewal and decide what comes next",
+    "short": "Denied: decide what’s next"
    },
    "next": [
     {
@@ -1545,13 +1624,15 @@
   "m_rec": {
    "task": {
     "create": true,
-    "subject": "Record the hospital stay or transition"
+    "subject": "Record the hospital stay or care transition",
+    "short": "Record the hospital stay"
    }
   },
   "m_dec": {
    "task": {
     "create": true,
-    "subject": "Acknowledge the hospital stay or transition"
+    "subject": "Confirm that you saw the notice of the hospital stay or care transition",
+    "short": "Confirm the hospital notice"
    },
    "next": [
     {
@@ -1597,13 +1678,15 @@
   "m_care": {
    "task": {
     "create": true,
-    "subject": "Follow up after the transition and update the care plan"
+    "subject": "Follow up with the member after the hospital stay or care transition, and update the care plan",
+    "short": "Follow up after the stay"
    }
   },
   "m_type": {
    "task": {
     "create": true,
-    "subject": "Decide whether the transition ends {{vars.program}}"
+    "subject": "Decide whether {{vars.program}} goes on after the hospital stay or care transition",
+    "short": "Does the program go on?"
    },
    "next": [
     {
@@ -1662,7 +1745,8 @@
   "n_rev": {
    "task": {
     "create": true,
-    "subject": "Review whether the member is ready to finish {{vars.program}}"
+    "subject": "Review whether the member is ready to finish {{vars.program}}",
+    "short": "Ready to finish?"
    },
    "completion": {
     "mode": "manual",
@@ -1688,7 +1772,8 @@
   "n_dec": {
    "task": {
     "create": true,
-    "subject": "Decide whether {{vars.program}} continues or ends"
+    "subject": "Decide whether {{vars.program}} continues or ends",
+    "short": "Decide whether it goes on"
    },
    "completion": {
     "mode": "manual",
@@ -1714,13 +1799,15 @@
   "n_reason": {
    "task": {
     "create": true,
-    "subject": "Record why services end"
+    "subject": "Record why services end",
+    "short": "Record why services end"
    }
   },
   "n_hand": {
    "task": {
     "create": true,
-    "subject": "Plan the handoff and settle the open tasks"
+    "subject": "Plan the handoff and finish or reassign the open tasks",
+    "short": "Plan the handoff"
    },
    "completion": {
     "mode": "field_value",
@@ -1746,8 +1833,10 @@
   "n_sup": {
    "task": {
     "create": true,
-    "subject": "Approve or return the closing of the case",
-    "unsent": "Send the closing of the case for approval"
+    "subject": "Decide whether the case can close",
+    "short": "Review the closing",
+    "unsent": "Send the closing of the case for approval",
+    "unsentShort": "Send closing for review"
    },
    "next": [
     {
@@ -1786,8 +1875,10 @@
   "n_send": {
    "task": {
     "create": true,
-    "subject": "Send {{vars.plan}} the request to end {{vars.program}}",
-    "wasSent": "Was the request to end {{vars.program}} sent to {{vars.plan}}?"
+    "subject": "Ask {{vars.plan}} to end {{vars.program}}",
+    "short": "Ask the plan to end services",
+    "wasSent": "Was the request to end {{vars.program}} sent to {{vars.plan}}?",
+    "wasSentShort": "Did the request go out?"
    },
    "completion": {
     "mode": "record_event",
@@ -1832,109 +1923,127 @@
   "n_rec": {
    "task": {
     "create": true,
-    "subject": "Record {{vars.plan}}’s answer to the request to end services"
+    "subject": "Record {{vars.plan}}’s answer to the request to end services",
+    "short": "Record the plan’s answer"
    }
   },
   "n_close": {
    "task": {
     "create": true,
-    "subject": "Close the case"
+    "subject": "Close the case",
+    "short": "Close the case"
    }
   },
   "h_contact": {
    "task": {
     "create": true,
-    "subject": "Give the service and record the visit"
+    "subject": "Visit or call the member and record it",
+    "short": "Visit or call the member"
    }
   },
   "k_manual": {
    "task": {
     "create": true,
-    "subject": "Fill in {{vars.plan}}’s own template by hand"
+    "subject": "Fill in {{vars.plan}}’s own template by hand",
+    "short": "Fill in the plan’s template"
    }
   },
   "h_note": {
    "task": {
     "create": true,
-    "subject": "Write the note for this contact"
+    "subject": "Write the note for this contact",
+    "short": "Write the note"
    }
   },
   "h_sign": {
    "task": {
     "create": true,
-    "subject": "Sign the note"
+    "subject": "Sign the note",
+    "short": "Sign the note"
    }
   },
   "h_co": {
    "task": {
     "create": true,
-    "subject": "Co-sign the trainee’s note"
+    "subject": "Co-sign the trainee’s note",
+    "short": "Co-sign the trainee’s note"
    }
   },
   "h_sup": {
    "task": {
     "create": true,
-    "subject": "Go through your team’s work: reassign, approve or return"
+    "subject": "Go through your team’s work: reassign, approve or return it",
+    "short": "Go through the team’s work"
    }
   },
   "j_fix": {
    "task": {
     "create": true,
-    "subject": "Fix what holds the charge"
+    "subject": "Fix what keeps the charge from being billed",
+    "short": "Fix the charge"
    }
   },
   "j_queue": {
    "task": {
     "create": true,
-    "subject": "Review the charges and build the claims"
+    "subject": "Review the charges and build the claims",
+    "short": "Build the claims"
    }
   },
   "j_release": {
    "task": {
     "create": true,
-    "subject": "Confirm and release the claims"
+    "subject": "Look over the claims and release them",
+    "short": "Release the claims"
    }
   },
   "j_alt": {
    "task": {
     "create": true,
-    "subject": "Send the claim by portal, on paper or as an invoice"
+    "subject": "Send the claim by portal, on paper or as an invoice",
+    "short": "Send the claim by hand"
    }
   },
   "j_submit": {
    "task": {
     "create": true,
-    "subject": "Submit the claim and record its number"
+    "subject": "Submit the claim and record its number",
+    "short": "Submit the claim"
    }
   },
   "j_post": {
    "task": {
     "create": true,
-    "subject": "Post the payment to each charge"
+    "subject": "Post the payment to each charge",
+    "short": "Post the payment"
    }
   },
   "j_den": {
    "task": {
     "create": true,
-    "subject": "Resolve the denial: correct, dispute, appeal or write off"
+    "subject": "Work the denial: correct, dispute, appeal or write off",
+    "short": "Work the denial"
    }
   },
   "j_over": {
    "task": {
     "create": true,
-    "subject": "Return the overpayment"
+    "subject": "Return the overpayment",
+    "short": "Return the overpayment"
    }
   },
   "k_fix": {
    "task": {
     "create": true,
-    "subject": "Record the missing facts"
+    "subject": "Fill in what is missing for the monthly file",
+    "short": "Fill in what is missing"
    }
   },
   "k_send": {
    "task": {
     "create": true,
-    "subject": "Send the files and record how they went"
+    "subject": "Send the monthly files and record how they went",
+    "short": "Send the monthly files"
    }
   }
  }

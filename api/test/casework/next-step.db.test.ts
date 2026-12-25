@@ -61,7 +61,7 @@ describe.skipIf(!url)('the next step of a case', () => {
     // A contracted service first needs the contract that names it, for this plan and the member's county.
     const contract = await engine.createRecord(ctx, 'payer_contract', { name: 'ZZTEST contract', payer_id: payer.id, effective_from: '2026-01-01', status: 'active' }, SYS); await engine.createRecord(ctx, 'program_service', { service: 'housing_navigation', payer_id: payer.id, mode: 'direct', contract_id: contract.id, contract_evidence: 'Exhibit A', approval_reference: 'ZZTEST 1', effective_from: '2026-01-01' }, SYS);
     await of('cs', { payer_id: payer.id }); expect((await lead()).lead).toMatchObject({ key: 'contract', detail: expect.stringContaining('No service is chosen') });
-    await of('cs', { payer_id: payer.id, service_key: 'housing_navigation', qualification: 'ZZTEST Homeless, confirmed by the shelter' }); expect((await lead()).lead).toMatchObject({ key: 'coverage' }); await covered(); await reached(); expect((await lead()).lead).toMatchObject({ key: 'agreement', title: 'Record whether the member agrees to Community Supports' });
+    await of('cs', { payer_id: payer.id, service_key: 'housing_navigation', qualification: 'ZZTEST Homeless, confirmed by the shelter' }); expect((await lead()).lead).toMatchObject({ key: 'coverage' }); await covered(); await reached(); expect((await lead()).lead).toMatchObject({ key: 'agreement', title: 'Ask whether the member wants Community Supports, and record the answer' });
     await db.query(`update o_episode set engagement_status = 'accepted' where id = $1`, [episode.id]); expect((await lead()).lead).toMatchObject({ key: 'authorization', title: 'Get the plan’s authorization' });
     await engine.createRecord(ctx, 'authorization', { member_id: member.id, episode_id: episode.id, payer_id: payer.id, status: 'approved', type: 'initial' }, SYS); expect((await lead()).lead).toMatchObject({ key: 'enroll' });
     await db.query(`update o_episode set stage = 'enrolled' where id = $1`, [episode.id]); const on = await lead(); expect(on.lead).toBeNull(); expect(on.next).toBeNull();
@@ -71,15 +71,30 @@ describe.skipIf(!url)('the next step of a case', () => {
     await of('grant'); const g = await lead(); expect(g.lead).toMatchObject({ key: 'enroll' }); expect(g.holds).toEqual([]); await of('foster'); expect((await lead()).lead).toMatchObject({ key: 'placement' });
   });
 
-  it('names what really holds the case up, not the oldest date: urgent late work, then the step of the case, then other late work', async () => {
-    const soon = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10); const task = (subject: string, due_date: string, priority = 'normal') => engine.createRecord(ctx, 'task', { subject, member_id: member.id, status: 'open', priority, due_date, assignee_id: ctx.user.id }, SYS); const { leadOf } = await import('../../src/modules/casework/overview.js');
-    await fresh('enrolled', { assessment_done: '2026-12-01', care_plan_due: soon(2) }); await task('ZZTEST Call the clinic', '2020-01-02'); expect((await lead()).lead).toMatchObject({ key: 'plan_none', due: soon(2) }); expect(await leadOf(ctx, String(member.id))).toMatchObject({ key: 'plan_none' });
-    // The care plan is weeks away: the late work comes first.
-    await db.query(`update o_episode set care_plan_due = $2 where id = $1`, [episode.id, soon(30)]); expect((await lead()).lead).toMatchObject({ key: 'late_task', title: 'ZZTEST Call the clinic', detail: 'Due Jan 2, 2020, ZZTEST Ada Admin.', due: '2020-01-02' });
-    await db.query(`update o_episode set care_plan_due = $2 where id = $1`, [episode.id, soon(2)]); const urgent = await task('ZZTEST Refill the insulin', '2020-03-01', 'urgent'); expect((await lead()).lead).toMatchObject({ key: 'late_task', title: 'ZZTEST Refill the insulin', link: `/tasks?task=${urgent.id}` });
-    // A charge on hold waits in billing: also late it does not lead a case that has work of its own.
-    await fresh('enrolled', { assessment_done: '2026-12-01', care_plan_due: soon(30) }); await engine.createRecord(ctx, 'task', { subject: 'ZZTEST 1 charge on hold', member_id: member.id, status: 'open', priority: 'normal', due_date: '2020-01-02', assignee_id: ctx.user.id, source: 'Billing', source_key: 'blocker:zztest' }, SYS); expect((await lead()).lead).toMatchObject({ key: 'plan_none' });
-    await fresh('closing'); await task('ZZTEST Call the clinic', '2020-01-02'); expect((await lead()).lead).toMatchObject({ key: 'closing' });
+  it('names what is late, else what is due first, and says how much more is late', async () => {
+    const soon = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10); const task = (subject: string, due_date: string, priority = 'normal', more: Record<string, unknown> = {}) => engine.createRecord(ctx, 'task', { subject, member_id: member.id, status: 'open', priority, due_date, assignee_id: ctx.user.id, ...more }, SYS); const { leadOf } = await import('../../src/modules/casework/overview.js');
+    // The care plan is due in two days, but a call is late: late work never hides behind a later step.
+    await fresh('enrolled', { assessment_done: '2026-12-01', care_plan_due: soon(2) }); const later = await task('ZZTEST Order the walker', soon(9)); expect((await lead()).lead).toMatchObject({ key: 'plan_none', due: soon(2), late: 0 }); expect(await leadOf(ctx, String(member.id))).toMatchObject({ key: 'plan_none' });
+    await task('ZZTEST Call the clinic', '2020-01-02'); expect((await lead()).lead).toMatchObject({ key: 'late_task', title: 'ZZTEST Call the clinic', detail: 'Due Jan 2, 2020, ZZTEST Ada Admin.', due: '2020-01-02', who: null, late: 0 });
+    const urgent = await task('ZZTEST Refill the insulin', '2020-03-01', 'urgent'); expect((await lead()).lead).toMatchObject({ key: 'late_task', title: 'ZZTEST Refill the insulin', link: `/tasks?task=${urgent.id}`, task_id: urgent.id, late: 1 });
+    // Nothing is late: a task that is due before the step of the case comes first.
+    await fresh('enrolled', { assessment_done: '2026-12-01', care_plan_due: soon(30) }); await task('ZZTEST Send the housing application', soon(5)); expect((await lead()).lead).toMatchObject({ key: 'task', title: 'ZZTEST Send the housing application', due: soon(5) }); expect(later.id).toBeTruthy();
+    // A step without a day is work for now.
+    await fresh('enrolled', { assessment_done: '2026-12-01' }); await task('ZZTEST Send the housing application', soon(5)); expect((await lead()).lead).toMatchObject({ key: 'plan_none', due: null });
+    // A charge on hold waits in billing: also late it does not lead a case that has work of its own, but it is counted.
+    await fresh('enrolled', { assessment_done: '2026-12-01', care_plan_due: soon(1) }); await task('ZZTEST 1 charge on hold', '2020-01-02', 'normal', { source: 'Billing', source_key: 'blocker:zztest' }); expect((await lead()).lead).toMatchObject({ key: 'plan_none', late: 1 });
+    await fresh('closing'); expect((await lead()).lead).toMatchObject({ key: 'closing' }); await task('ZZTEST Call the clinic', '2020-01-02'); expect((await lead()).lead).toMatchObject({ key: 'late_task' });
+  });
+  it('shows the day and the person of the task that is the same work, in every place', async () => {
+    const soon = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10); const { compareDays } = await import('../../src/scripts/compare-days.js'); const { addUserToAgency } = await import('../../src/lib/agencies.js');
+    const [role] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'care_manager'`, [ctx.agency.id]); const ben = await addUserToAgency({ agencyId: ctx.agency.id, roleId: role!.id, name: 'ZZTEST Ben Care', email: `ben@zztest-days-${Date.now()}.test`, password: 'violet-Harbor-lamp-1!' });
+    await fresh('enrolled', { assessment_due: soon(30) }); const { usDays } = await import('../../src/lib/words.js');
+    const task = await engine.createRecord(ctx, 'task', { subject: 'ZZTEST Complete the assessment', member_id: member.id, episode_id: episode.id, status: 'open', due_date: soon(10), assignee_id: ben, source: 'Assessment', source_key: `assessment:${episode.id}:due` }, SYS);
+    const first = (await lead()).lead; expect(first).toMatchObject({ key: 'assessment_none', due: soon(10), who: 'ZZTEST Ben Care', task_id: task.id }); expect(first!.detail).toContain(`Due ${usDays(soon(10))}. The assessment is due by ${usDays(soon(30))}`);
+    // Somebody moves the day of the task by hand: that day counts everywhere.
+    await engine.updateRecord(ctx, 'task', String(task.id), { due_date: soon(4) }); expect((await lead()).lead).toMatchObject({ due: soon(4) });
+    await db.query(`update o_task set due_date = $2 where id = $1`, [task.id, '2020-01-02']); expect((await lead()).lead).toMatchObject({ key: 'assessment_none', due: '2020-01-02', tone: 'bad' });
+    const all = await compareDays(ctx); expect(all.differences).toEqual([]); expect(all.seen).toBeGreaterThan(5);
   });
   it('finishes a closing, and says nothing about a closed case', async () => {
     await fresh('closing'); expect((await lead()).lead).toMatchObject({ key: 'closing', link: `/closing/${episode.id}` });

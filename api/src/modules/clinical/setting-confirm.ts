@@ -53,7 +53,7 @@ defineAction({
   run: async (ctx, i) => {
     if (i.keys.some((k) => !KEYS.includes(k as Key))) throw fieldError('keys', 'Choose settings from the list.'); if (!(await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, i.user_id])).length) throw fieldError('user_id', 'This person does not work here any more.');
     const marks = marksOf(ctx); await save(ctx, { ...marks, who: { ...(marks.who ?? {}), ...Object.fromEntries(i.keys.map((k) => [k, i.user_id])) } });
-    await createTask(ctx, { subject: 'Confirm the clinical settings named for you', assignee_id: i.user_id, due_date: null, source: 'Clinical settings', source_key: `clinical_settings:${i.user_id}:confirm`, description: i.keys.map((k) => clinicalSettingInfo[k as Key].label).join('\n') });
+    await createTask(ctx, { subject: 'Confirm the clinical settings named for you', short: 'Confirm your clinical settings', assignee_id: i.user_id, due_date: null, source: 'Clinical settings', source_key: `clinical_settings:${i.user_id}:confirm`, description: i.keys.map((k) => clinicalSettingInfo[k as Key].label).join('\n') });
     return { ok: true };
   },
 });

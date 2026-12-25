@@ -3,6 +3,7 @@
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
+import { OwnHead } from '../../../platform/RecordOffers';
 import { LanguageChoice } from '../LanguageChoice';
 import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
@@ -20,10 +21,10 @@ import { useRecord } from '../../../lib/records';
 import { useWayBack } from '../../../lib/way-back';
 import type { RecordRow } from '../../../lib/types';
 import { FieldValue } from '../../../platform/FieldValue';
-import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
+import { isNewer, useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
 import { Calls } from '../../../ui/Calls';
-import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
+import { Columns, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
 import { TimeChart } from '../../../ui/TimeChart';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act as runAction } from '../../cards/data';
@@ -56,7 +57,7 @@ export function ResponsePage() {
     const status = query.error instanceof ApiError ? query.error.status : 0;
     return <OrRestricted object="form_response" id={id} status={query.error}><Page><Nothing title={status === 403 ? 'You can’t open this form' : status === 404 ? 'Form not found' : 'This form could not be loaded'} action={status === 403 || status === 404 ? <Link to="/forms/responses">Form responses</Link> : <Button onClick={() => void query.refetch()}>Try again</Button>}>{status === 403 ? <AskAdmin /> : status === 404 ? 'It may have been removed, or the address is wrong.' : errorText(query.error, 'Check your connection.')}</Nothing></Page></OrRestricted>;
   }
-  return <ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} pen={pen} />;
+  return <ResponseScreen key={`${query.data.response.id}-${pen.copy}`} initial={query.data} look={query.refetch} pen={pen} />;
 }
 
 /** Another window writes: who, and the way to take over. It stands in the page's one notice. */
@@ -69,7 +70,9 @@ function usePenSituation({ pen }: DocumentPen, me: string): Situation | null {
 
 interface Unit { key: string; title: string; attr: 'page' | 'section'; fields: FormField[] }
 
-function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: DocumentPen }) {
+const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+
+function ResponseScreen({ initial, look, pen }: { initial: ResponseView; /** Asks for the form again; the page keeps what is typed. */ look: () => Promise<unknown>; pen: DocumentPen }) {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const { message, modal } = App.useApp();
@@ -105,6 +108,13 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const title = tr(def.title, lang) || r.form_name;
 
   // ----- Autosave -----
+  // The answers as they stand on the page, and as the server last had them. The app writes in an open form too (the member's part, the contact after a stay): that comes in by itself, and what is typed goes on top of it.
+  const typed = useRef<Answers>(r.answers ?? {}); const known = useRef<Answers>(r.answers ?? {}); const [clash, setClash] = useState<ResponseView | null>(null);
+  const takeIn = useCallback((theirs: Answers, sent?: Answers) => {
+    const mine = typed.current; const base = sent ?? known.current; const next: Answers = {}; const was: Answers = {};
+    for (const k of new Set([...Object.keys(theirs), ...Object.keys(mine), ...Object.keys(base)])) { const own = !same(mine[k], base[k]); const v = own ? mine[k] : theirs[k]; if (v !== undefined) next[k] = v; const w = own ? base[k] : theirs[k]; if (w !== undefined) was[k] = w; }
+    known.current = was; typed.current = next; if (!same(next, mine)) setAnswers(next);
+  }, []);
   const pending = useRef<Answers | null>(null);
   const timer = useRef<number | undefined>(undefined);
   const flush = useCallback(async () => {
@@ -113,18 +123,28 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     pending.current = null;
     setSaveState('saving');
     try {
-      const saved = await cPatch<ResponseView>(`/responses/${r.id}`, { answers: next, version: versionRef.current });
+      const saved = await cPatch<ResponseView>(`/responses/${r.id}`, { answers: next, was: known.current, version: versionRef.current });
+      takeIn(saved.response.answers ?? {}, next); if (pending.current) pending.current = typed.current;
       versionRef.current = saved.response.updated_at as string | undefined;
       setView((old) => ({ ...saved, definition: old.definition }));
       setSaveState(pending.current ? 'unsaved' : 'saved');
     } catch (e) {
       setSaveState('failed');
+      pending.current = typed.current;
+      // The same answer was changed by two people: only then does a person choose.
+      if (e instanceof ApiError && e.code === 'record_changed') { const fresh = await cGet<ResponseView>(`/responses/${r.id}`).catch(() => null); if (fresh) { setClash(fresh); return; } }
       void message.error(errorText(e, 'Could not save your answers. Retry.'));
-      pending.current = next;
     }
-  }, [r.id, message]);
+  }, [r.id, message, takeIn]);
+  useEffect(() => { if (saveState === 'saving' || correcting || !isNewer(initial.response.updated_at as string, versionRef.current)) return; versionRef.current = initial.response.updated_at as string; takeIn(initial.response.answers ?? {}); setView((old) => ({ ...initial, definition: old.definition })); }, [initial.response.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each newer save
+  useEffect(() => { if (drafting && saveState !== 'saving' && isNewer(pen.pen.version, versionRef.current)) void look(); }, [pen.pen.version]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each newer save
+  const settle = (mine: boolean) => {
+    const fresh = clash!; setClash(null); versionRef.current = fresh.response.updated_at as string; const theirs = fresh.response.answers ?? {};
+    if (mine) { known.current = Object.fromEntries(Object.entries(theirs)); const out: Answers = { ...theirs }; for (const k of Object.keys(typed.current)) if (!same(typed.current[k], theirs[k])) out[k] = typed.current[k]; typed.current = out; setAnswers(out); pending.current = out; void flush(); }
+    else { pending.current = null; known.current = theirs; typed.current = theirs; setAnswers(theirs); setView((old) => ({ ...fresh, definition: old.definition })); setSaveState('saved'); }
+  };
   const onChange = (next: Answers) => {
-    setAnswers(next);
+    setAnswers(next); typed.current = next;
     // A correction is saved as one step, with its reason.
     if (correcting) return;
     pending.current = next;
@@ -156,7 +176,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       window.clearTimeout(timer.current); await flush();
       const next = await work();
       // Only a read of the response says whether it may be corrected; the answer to a step does not.
-      if (next) { setView((old) => ({ correctable: (old as unknown as { correctable?: boolean }).correctable, ...next, definition: next.definition ?? old.definition })); setAnswers(next.response.answers ?? answers); versionRef.current = next.response.updated_at as string | undefined; }
+      if (next) { setView((old) => ({ correctable: (old as unknown as { correctable?: boolean }).correctable, ...next, definition: next.definition ?? old.definition })); typed.current = next.response.answers ?? typed.current; known.current = typed.current; setAnswers(typed.current); versionRef.current = next.response.updated_at as string | undefined; }
       if (done) void message.success(done);
       refresh();
       return next;
@@ -192,7 +212,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       void message.warning(`${evaluation.errors.length} ${evaluation.errors.length === 1 ? 'answer needs' : 'answers need'} correction before you can complete the form.`);
       return;
     }
-    const result = await act('complete', () => cPost<ResponseView>(`/responses/${r.id}/complete`, { answers, unanswered: unanswered ?? [] }), 'Form completed');
+    const result = await act('complete', () => cPost<ResponseView>(`/responses/${r.id}/complete`, { answers: typed.current, unanswered: unanswered ?? [] }), 'Form completed');
     if (result) setListing(false);
     if (result && 'tasks' in result && result.tasks?.length) void message.info(`${result.tasks.length} follow-up ${result.tasks.length === 1 ? 'task' : 'tasks'} created`);
   };
@@ -234,13 +254,13 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); window.location.assign(x.url); }
     catch (e) { void message.error(errorText(e)); }
   };
-  const giveSource = (answerSource: string) => void act('source', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, answerSource, version: versionRef.current }));
+  const giveSource = (answerSource: string) => void act('source', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers: typed.current, was: known.current, answerSource, version: versionRef.current }));
   /** A carried answer keeps its mark until a person confirms or changes it. */
   const [toConfirm, confirm] = useState<string[]>([]);
   useEffect(() => {
     if (!toConfirm.length) return;
     confirm([]);
-    void act('confirm', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, confirmed: toConfirm, version: versionRef.current }));
+    void act('confirm', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers: typed.current, was: known.current, confirmed: toConfirm, version: versionRef.current }));
     // Runs once for each press.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [toConfirm]);
@@ -325,7 +345,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         action: openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}><Button type="primary" danger>Open the follow-up task</Button></Link> : !view.crisisProtocol && can('setup.customize') ? <Link to="/setup/screening"><Button>Add the crisis protocol</Button></Link> : undefined }
       : { tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
-    drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button onClick={() => confirm(stillCarried)}>Confirm all</Button> },
+    drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button data-saves onClick={() => confirm(stillCarried)}>Confirm all</Button> },
     waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
     extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
     view.watermark && { tone: 'info', title: practice ? 'Practice only, not for referral' : view.watermark, why: 'Do not refer anyone from the result until the plan has designated your agency to use this tool.' },
@@ -394,10 +414,10 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
       <Page className="rs">
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
-        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
+        <OwnHead of="form_response" id={r.id} title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
           actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
-        <Notice of={[penSituation]} />{sensitive.dialog}<Notice of={notices} />
+        <Notice of={[penSituation, clash && { tone: 'warn', title: 'Someone else changed the same answers', why: 'Your answers are still on this page and are not saved.', action: <Space><Button onClick={() => settle(false)}>Show saved answers</Button><Button onClick={() => settle(true)}>Keep my answers</Button></Space> }]} />{sensitive.dialog}<Notice of={notices} />
         <Columns document side={side}>
           {bar}
           <article className="rs-paper">
@@ -544,7 +564,7 @@ function LevelBlock({ responseId, held, levels, onDone }: { responseId: string; 
         <div><dt>Clinician’s level</dt><dd>{held.chosen ? `${held.chosen} · ${held.by_name ?? ''} · ${formatDate(held.at)}` : 'Not recorded'}</dd></div>
         {held.reason && <div><dt>Reason</dt><dd>{held.reason}</dd></div>}
       </dl>
-      {can('notes.sign') && <Button onClick={() => { setLevel(held.chosen ?? held.recommended); setReason(held.reason ?? ''); setOpen(true); }}>Record level of care</Button>}
+      {can('notes.sign') && <Button data-saves onClick={() => { setLevel(held.chosen ?? held.recommended); setReason(held.reason ?? ''); setOpen(true); }}>Record level of care</Button>}
       <Modal open={open} title="Record level of care" okText="Record level of care" okButtonProps={{ disabled: !level || (differs && !reason.trim()) }} onCancel={() => setOpen(false)} destroyOnHidden
         onOk={async () => { try { await runAction('record_level_of_care', { response_id: responseId, level, reason: differs ? reason : undefined }); setOpen(false); onDone(); } catch (e) { void message.error(errorText(e)); } }}>
         <Space orientation="vertical" className="ss-full">

@@ -99,7 +99,7 @@ function Settings({ naming, onNamed }: { naming: boolean; onNamed: () => void })
         { title: 'Value', dataIndex: 'value' },
         { title: 'Status', key: 'state', render: (_, s) => (s.state === 'confirmed' ? <Status tone="good">Confirmed {formatDate(s.confirmed!.on)}</Status> : s.state === 'product' ? <Status tone="none">Has a source</Status> : <Status tone="warn">Not confirmed</Status>) },
         { title: 'Confirms', key: 'who', render: (_, s) => s.confirmed?.by ?? s.who ?? 'Nobody named' },
-        { title: '', key: 'do', align: 'right', render: (_, s) => mine(s) && s.state !== 'confirmed' && <Button size="small" onClick={() => setConfirming(s)}>Confirm</Button> },
+        { title: '', key: 'do', align: 'right', render: (_, s) => mine(s) && s.state !== 'confirmed' && <Button data-saves size="small" onClick={() => setConfirming(s)}>Confirm</Button> },
       ]} />
       {confirming && <Ask title="Confirm this setting" ok="Confirm" done="Setting confirmed" onClose={() => setConfirming(null)} run={(v) => act('confirm_clinical_setting', { key: confirming.key, source: v.source })}>
         <p><b>{confirming.label}</b><br />{confirming.value}</p>

@@ -30,7 +30,7 @@ export function AdminRecovery({ id }: { id: string }) {
             { title: 'Name', render: (_, c) => <strong>{c.name}</strong> }, { title: 'Title', dataIndex: 'title' }, { title: 'Phone', render: (_, c) => formatPhone(c.phone) }, { title: 'Email', dataIndex: 'email' },
           ]} />
           {d.requests.map((r) => (
-            <Card key={r.id} size="small" className="ss-gap-top" title={<Space wrap>Recovery of {r.user_name}<Tag tone={STATE[r.state][1]}>{STATE[r.state][0]}</Tag></Space>} extra={r.state === 'asked' && <Space>{!r.mine && <Button size="small" loading={busy} onClick={() => approve(r)}>Approve</Button>}<Button size="small" onClick={() => open(r)}>Decline</Button></Space>}>
+            <Card key={r.id} size="small" className="ss-gap-top" title={<Space wrap>Recovery of {r.user_name}<Tag tone={STATE[r.state][1]}>{STATE[r.state][0]}</Tag></Space>} extra={r.state === 'asked' && <Space>{!r.mine && <Button data-saves size="small" loading={busy} onClick={() => approve(r)}>Approve</Button>}<Button size="small" onClick={() => open(r)}>Decline</Button></Space>}>
               <div>{r.how}: {r.contact_name}, {formatPhone(r.contact_phone)}</div><div>{r.reason}</div>
               <Typography.Text type="secondary">Requested by {r.asked_by_name}, {formatDateTime(r.asked_at)}{r.decided_at ? `. ${r.state === 'approved' ? 'Approved' : 'Declined'} by ${r.decided_by_name}, ${formatDateTime(r.decided_at)}` : r.mine ? '. Another Operator must approve it' : ''}{r.declined_reason ? `. ${r.declined_reason}` : ''}</Typography.Text>
             </Card>

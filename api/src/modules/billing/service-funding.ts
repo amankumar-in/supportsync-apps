@@ -52,7 +52,7 @@ defineAction({
     if (live) throw conflict(`This charge is on claim ${live}. Void the claim, take the charge off it, or open an overpayment for it first.`);
     if (!sentBefore) { await apply(ctx, line, s, i.reason); return { applied: true }; }
     await needSecond(ctx, 'service_funding'); const request: FundingRequest = { shares: s, reason: i.reason, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString() }; await update(ctx, 'service_line', line.id, { funding_request: request }, `Funding change asked for: ${fundingWords(s)}. ${i.reason}`);
-    await createTask(ctx, { subject: `Approve a funding change on charge ${String(line.number)}`, assignee_id: await supervisorOf(ctx, ctx.user.id), due_date: todayOf(ctx), source: 'Billing', source_key: `service_line:${line.id}:funding` }); return { applied: false };
+    await createTask(ctx, { subject: 'Approve or decline a funding change on a charge', short: 'Decide on the funding change', lines: [['Charge', String(line.number)]], assignee_id: await supervisorOf(ctx, ctx.user.id), due_date: todayOf(ctx), source: 'Billing', source_key: `service_line:${line.id}:funding` }); return { applied: false };
   },
 });
 defineAction({

@@ -36,7 +36,7 @@ export function RecordingRows({ v, run, refresh }: Pick<Tools, 'v' | 'run' | 're
   const { recordings, captures } = q.data;
   return (
     <div className="vv-stack">
-      {captures.map((c) => <div key={c.id} className="vv-choice"><span><b>{c.name}</b> withdrew consent {formatDateTime(c.at)}. Ask them what happens to the recorded part.</span><Button size="small" onClick={() => setChoice(c)}>Record decision</Button></div>)}
+      {captures.map((c) => <div key={c.id} className="vv-choice"><span><b>{c.name}</b> withdrew consent {formatDateTime(c.at)}. Ask them what happens to the recorded part.</span><Button data-saves size="small" onClick={() => setChoice(c)}>Record decision</Button></div>)}
       {q.data.open_with && <OpenHere about={q.data.open_with} onOpened={again} />}
       {!q.data.open_with && !recordings.length && !captures.length && <p className="vv-quiet">{v.endedAt ? 'No recordings' : 'Recordings appear when they are stopped.'}</p>}
       {recordings.length > 0 && <ul className="vv-recs">{recordings.map((r) => (

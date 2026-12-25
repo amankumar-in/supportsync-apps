@@ -33,7 +33,7 @@ export async function applyVisit(ctx: Ctx, noteId: string, lineId: string): Prom
     if (!(error instanceof HttpError)) throw error;
     const line = await get(sys, 'service_line', lineId);
     const { createTask } = await import('../clinical/common.js');
-    await createTask(sys, { subject: `Decide who pays for charge ${line.number}`, description: `The visit was booked as ${event.self_pay ? 'self-pay' : `having a copay of $${n(event.copay).toFixed(2)}`}, but the charge couldn’t be updated: ${error.message}`, assignee_id: await billingOwner(ctx), due_date: today(ctx), member_id: String(line.member_id), source: 'Billing', source_key: `visit_payment:${lineId}:decide` });
+    await createTask(sys, { subject: 'Decide who pays for this visit', short: 'Decide who pays for the visit', lines: [['Charge', String(line.number)], `The visit was booked as ${event.self_pay ? 'self-pay' : `having a copay of $${n(event.copay).toFixed(2)}`}, but the charge couldn’t be updated: ${error.message}`], assignee_id: await billingOwner(ctx), due_date: today(ctx), member_id: String(line.member_id), source: 'Billing', source_key: `visit_payment:${lineId}:decide` });
     await logBilling(ctx, `Charge ${line.number}: ${error.message}`, 'service_line', lineId);
   }
 }

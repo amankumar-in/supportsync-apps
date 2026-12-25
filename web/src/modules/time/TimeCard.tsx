@@ -161,7 +161,7 @@ export function DecideCorrection({ id }: { id: string }) {
   const act = useActions(); const [deny, setDeny] = useState(false);
   return (
     <>
-      <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${id}/decide`, { json: { approve: true } }), 'Hours approved')}>Approve</Button><Button size="small" danger onClick={() => setDeny(true)}>Deny</Button>
+      <Button data-saves size="small" onClick={() => void act.save(() => api(`/api/time/requests/${id}/decide`, { json: { approve: true } }), 'Hours approved')}>Approve</Button><Button size="small" danger onClick={() => setDeny(true)}>Deny</Button>
       {deny && <Reason title="Deny these hours?" ok="Deny" danger label="Comments" onClose={() => setDeny(false)} send={(note) => api(`/api/time/requests/${id}/decide`, { json: { approve: false, note } })} />}
     </>
   );

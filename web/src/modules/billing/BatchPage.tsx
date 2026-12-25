@@ -1,5 +1,6 @@
 // One batch: where it stands, the next step, claim by claim what came back, and the files that went out and came in. Follows the batch
 // detail of the leading clearinghouses. What can be done now is decided by the server (`can`).
+import { OwnHead } from '../../platform/RecordOffers';
 import { App, Button, Form, Input } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -9,7 +10,7 @@ import { useMeta } from '../../lib/meta';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
-import { Columns, Facts, Fold, Head, MoreActions, Notice, Page, Section, Side, Stages, Status, type Tone } from '../../ui/Page';
+import { Columns, Facts, Fold, MoreActions, Notice, Page, Section, Side, Stages, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { AckImportDrawer } from './AckImport';
 import { billingPost, useBilling, useBillingRefresh } from './data';
@@ -66,7 +67,7 @@ function BatchView({ detail }: { detail: BatchDetail }) {
   const items = [now.can_send && others.length > 0 && !partly && { key: 'way', label: 'Change submission method', onClick: () => setAsk('way') }, can('billing.post') && now.can_send && { key: 'import', label: 'Import acknowledgment', onClick: () => setAsk('import') }, now.can_cancel && { key: 'cancel', danger: true, label: partly ? 'Remove unsent claims' : 'Cancel batch', onClick: cancel }].filter((x) => x !== false);
   return (
     <>
-      <Head tab="Batch" back={{ to: paths.batches, label: 'Batches' }} title={`Batch ${batch.number}`} status={<BatchStatus batch={batch} />} about={<>{label(batch, 'payer_id')}, {count(Number(batch.claim_count ?? 0), 'claim')}, {formatMoney(batch.total_charge)}</>}
+      <OwnHead of="billing_batch" id={batch.id} tab="Batch" back={{ to: paths.batches, label: 'Batches' }} title={`Batch ${batch.number}`} status={<BatchStatus batch={batch} />} about={<>{label(batch, 'payer_id')}, {count(Number(batch.claim_count ?? 0), 'claim')}, {formatMoney(batch.total_charge)}</>}
         actions={<><MoreActions items={items} />{now.can_send ? <Button type="primary" disabled={way ? !way.ok : false} onClick={askSend}>{byHand ? 'Record upload' : partly ? 'Send the rest' : 'Send'}</Button> : can('billing.post') && batch.sent_at && !now.refused && <Button onClick={() => setAsk('import')}>Import acknowledgment</Button>}</>} />
       <Notice of={situations} />
       {at !== null && <Stages label="Batch status" at={at} items={[{ key: 'made', label: 'Created', note: formatDateTime(batch.created_at) }, { key: 'sent', label: 'Submitted', note: batch.sent_at ? formatDateTime(batch.sent_at) : undefined }, { key: 'file', label: 'File read (999)', note: (now.refused ? 'Refused' : batch.ack_999_result) ?? undefined }, { key: 'claims', label: 'Claims answered (277CA)', note: now.refused ? undefined : Number(batch.accepted_count) || Number(batch.rejected_count) ? `${batch.accepted_count ?? 0} accepted, ${batch.rejected_count ?? 0} rejected` : undefined }]} />}

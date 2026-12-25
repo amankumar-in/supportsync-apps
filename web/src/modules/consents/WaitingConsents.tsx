@@ -34,8 +34,8 @@ export function WaitingConsents({ memberId }: { memberId: string }) {
             </span>
             {manage && (
               <span className="cn-waiting-actions">
-                {w.wants_paper ? <Button size="small" onClick={() => setPaper(w)}>Record paper signature</Button>
-                  : <Button size="small" loading={busy === w.id} onClick={() => void run(w.id, async () => { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); })}>Sign in person</Button>}
+                {w.wants_paper ? <Button data-saves size="small" onClick={() => setPaper(w)}>Record paper signature</Button>
+                  : <Button data-saves size="small" loading={busy === w.id} onClick={() => void run(w.id, async () => { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); })}>Sign in person</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [
                   w.wants_paper ? { key: 'screen', label: 'Sign in person', onClick: () => void run(w.id, async () => { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); }) } : { key: 'paper', label: 'Record paper signature', onClick: () => setPaper(w) },
                   ...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => void run(w.id, () => printDocument(w.document_id)) }] : []),

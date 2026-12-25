@@ -54,6 +54,7 @@ async function createTables(): Promise<void> {
     `alter table wf_step add column if not exists work text`,
     // What a person is asked to do, when it reads differently from the title on the chart (workflow/task-names.ts).
     `alter table wf_step add column if not exists task_name text`,
+    `alter table wf_step add column if not exists task_short text`,
     `create index if not exists wf_step_open_idx on wf_step (agency_id, status, due_date) where status in ('available', 'in_progress', 'blocked')`,
     `create index if not exists wf_step_owner_idx on wf_step (agency_id, owner_id) where status in ('available', 'in_progress', 'blocked')`,
     `create index if not exists wf_step_task_idx on wf_step (task_id) where task_id is not null`,

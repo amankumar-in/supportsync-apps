@@ -63,9 +63,9 @@ export function planDuties(r: { sent: string; decided: string | null; needsDecis
 export const dutyTask = (object: Side, id: string, key: string) => `${object}:${id}:plan_${key}`;
 
 /** What the owner of the referral does when the plan's part is late, as a person would ask a colleague. */
-export const DUTY_ASK: Record<PlanDuty['key'], string> = {
-  decision: 'Ask the plan for its authorization decision on the referral', referrer_told: 'Ask the plan for its notice of the decision on the referral',
-  member_told: 'Ask the plan whether it told the member its decision on the referral', closure: 'Ask the plan for its closure notice on the referral', inquiry: 'Ask the plan again for an answer on the referral',
+export const DUTY_ASK: Record<PlanDuty['key'], readonly [sentence: string, short: string]> = {
+  decision: ['Ask the plan for its authorization decision on the referral', 'Ask the plan for its decision'], referrer_told: ['Ask the plan for its notice of the decision on the referral', 'Ask for the plan’s notice'],
+  member_told: ['Ask the plan whether it told the member its decision on the referral', 'Ask if the member was told'], closure: ['Ask the plan for its closure notice on the referral', 'Ask for the closure notice'], inquiry: ['Ask the plan again for an answer on the referral', 'Ask the plan again'],
 };
 
 const memo = async (ctx: Ctx, object: Side, id: string, summary: string) => audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'referral_plan_contact', object, recordId: id, summary, ip: ctx.ip, userAgent: ctx.userAgent });
@@ -112,11 +112,11 @@ async function recordNotice(ctx: Ctx, i: { object: Side; referral_id: string; no
 export async function remindDuties(ctx: Ctx, object: Side, r: { id: string; number: string; owner: string | null; member_id: string | null; episode_id: string | null }, duties: PlanDuty[]): Promise<number> {
   let n = 0;
   for (const d of duties.filter((x) => x.state === 'overdue')) {
-    const key = dutyTask(object, r.id, d.key); const subject = DUTY_ASK[d.key];
+    const key = dutyTask(object, r.id, d.key); const [subject, short] = DUTY_ASK[d.key];
     // Tasks made with the earlier wording ("…: it is not recorded that the member was told the decision") get the plain one.
     await query(`update o_task set subject = $3 where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') and subject like 'Ask the plan about referral %' and subject <> $3`, [ctx.agency.id, key, subject]);
     if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and (status not in ('done','cancelled') or completed_at > $3::timestamptz - interval '7 days') limit 1`, [ctx.agency.id, key, now()])).length) continue;
-    await createTask(ctx, { subject, lines: [['Referral', r.number], d.due && ['Expected from the plan by', d.due], d.note, d.source && ['Source', d.source]], due_date: todayOf(ctx), assignee_id: r.owner, member_id: r.member_id, episode_id: r.episode_id, type: 'follow_up', source: 'Referrals', source_key: key }); n += 1;
+    await createTask(ctx, { subject, short, lines: [['Referral', r.number], d.due && ['Expected from the plan by', d.due], d.note, d.source && ['Source', d.source]], due_date: todayOf(ctx), assignee_id: r.owner, member_id: r.member_id, episode_id: r.episode_id, type: 'follow_up', source: 'Referrals', source_key: key }); n += 1;
   }
   return n;
 }

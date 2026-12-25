@@ -34,12 +34,12 @@ export function problemOf(line: Record<string, unknown>, code: string): string {
 /** Only charges that are on hold now: a line stays behind when its charge was voided, billed or deleted without another check. */
 const FROM = `billing_fix f join o_service_line l on l.id = f.line_id and l.deleted_at is null and l.status = 'held'`;
 
-export interface Blocker { key: string; kind: BlockerKind; title: string; charges: number; amount: number; oldest: string; owner_id: string | null; owner: string | null; member_id: string | null; episode_id: string | null; payer_id: string | null; payer: string | null; user_id: string | null; person: string | null; contract_id: string | null; codes: string[]; /** Nothing to do here: the plan is deciding. */ waits: boolean }
+export interface Blocker { key: string; kind: BlockerKind; title: string; /** The same for a row, when it is work. */ short: string | null; charges: number; amount: number; oldest: string; owner_id: string | null; owner: string | null; member_id: string | null; episode_id: string | null; payer_id: string | null; payer: string | null; user_id: string | null; person: string | null; contract_id: string | null; codes: string[]; /** Nothing to do here: the plan is deciding. */ waits: boolean }
 export interface BlockerFilter { keys?: string[]; memberId?: string; userId?: string; ownerId?: string; kind?: BlockerKind }
 
 /** The problems that hold charges, the one with most money first. Who may see money and names is the caller's to decide. */
 export async function blockers(ctx: Ctx, filter: BlockerFilter = {}): Promise<Blocker[]> {
-  const rows = await query<Omit<Blocker, 'kind' | 'title' | 'waits'> & { contract: string | null; message: string }>(
+  const rows = await query<Omit<Blocker, 'kind' | 'title' | 'short' | 'waits'> & { contract: string | null; message: string }>(
     `select f.problem as key, count(distinct l.id)::int as charges, (select sum(x.charge) from o_service_line x where x.id = any(array_agg(distinct l.id)))::float as amount, to_char(min(l.service_date), 'YYYY-MM-DD') as oldest, (array_agg(f.owner_id order by f.created_at) filter (where f.owner_id is not null))[1] as owner_id,
             (array_agg(l.member_id))[1] as member_id, (array_agg(l.episode_id))[1] as episode_id, (array_agg(l.payer_id))[1] as payer_id, (array_agg(l.rendering_user_id))[1] as user_id, (array_agg(l.contract_id))[1] as contract_id,
             array_agg(distinct f.code) as codes, (array_agg(f.message order by f.created_at))[1] as message,
@@ -53,32 +53,33 @@ export async function blockers(ctx: Ctx, filter: BlockerFilter = {}): Promise<Bl
     const kind = r.key.split(':')[0] as BlockerKind; const { payer, person } = r; const plan = payer ?? 'the payer'; const ask = r.codes.some((c) => TO_GET.includes(c));
     const title = kind === 'authorization' ? (ask ? `Get an authorization from ${plan}` : r.codes.includes(TO_LINK) ? `Link services to the authorization from ${plan}` : `${plan} is deciding on the authorization`)
       : kind === 'enrollment' ? `Complete ${person ?? 'the provider'}’s enrollment with ${plan}` : kind === 'contract' ? `Finish the payer contract setup for ${contract ?? plan}` : message;
-    return { ...r, amount: r.amount ?? 0, kind, title, waits: kind === 'authorization' && !ask && !r.codes.includes(TO_LINK) };
+    const short = kind === 'authorization' ? (ask ? 'Get the authorization' : r.codes.includes(TO_LINK) ? 'Link the services' : null) : kind === 'enrollment' ? 'Complete the enrollment' : kind === 'contract' ? 'Finish the contract setup' : null;
+    return { ...r, amount: r.amount ?? 0, kind, title, short, waits: kind === 'authorization' && !ask && !r.codes.includes(TO_LINK) };
   });
 }
 export const held = (n: number): string => `${count(n, 'charge')} on hold`;
 
 const taskKey = (key: string): string => (key.startsWith('contract:') ? `payer_${key}:setup` : `blocker:${key}`);
-type Asked = { id: string; subject: string; source_key: string };
+type Asked = { id: string; subject: string; short: string | null; source_key: string };
 /** Work that already asks for the same thing: the step of the workflow, the request after a first service, the one of a streamlined period or a new plan, the renewal, and the follow-up of an enrollment. It then says what waits for it, and the problem gets no second task. */
 async function askedElsewhere(ctx: Ctx, b: Pick<Blocker, 'kind' | 'member_id' | 'episode_id' | 'user_id' | 'payer_id'>): Promise<Asked | null> {
-  const open = `select t.id, t.subject, t.source_key from o_task t`; const live = `t.agency_id = $1 and t.deleted_at is null and t.status not in ('done', 'cancelled')`;
+  const open = `select t.id, t.subject, t.short, t.source_key from o_task t`; const live = `t.agency_id = $1 and t.deleted_at is null and t.status not in ('done', 'cancelled')`;
   if (b.kind === 'authorization') return (await query<Asked>(`${open} where ${live} and t.member_id = $2 and (t.episode_id is null or $3::uuid is null or t.episode_id = $3::uuid) and (t.source_key like 'authorization:%:request' or t.source_key like 'authorization:%:renew' or t.source_key like 'coverage_change:%:authorization' or exists (select 1 from wf_step s where s.agency_id = t.agency_id and s.task_id = t.id and s.work in ('authorization_request', 'authorization_renewal'))) order by t.due_date nulls last, t.created_at limit 1`, [ctx.agency.id, b.member_id, b.episode_id]))[0] ?? null;
   if (b.kind === 'enrollment') return (await query<Asked>(`${open} join o_payer_enrollment e on t.source_key = 'payer_enrollment:' || e.id where ${live} and e.user_id = $2 and e.payer_id = $3 order by t.created_at limit 1`, [ctx.agency.id, b.user_id, b.payer_id]))[0] ?? null;
   return null;
 }
 const WAITING = /: \d[\d,]* charges? on hold$/;
-const says = async (ctx: Ctx, task: Asked | { id: string; subject: string }, words: string): Promise<void> => { const subject = words.slice(0, 250); if (task.subject !== subject) await updateRecord(ctx, 'task', task.id, { subject }, { system: true, quiet: true, reason: 'The number of charges on hold changed' }); };
+const says = async (ctx: Ctx, task: Asked | { id: string; subject: string; short: string | null }, words: string, short = task.short): Promise<void> => { const subject = words.slice(0, 250); if (task.subject !== subject) await updateRecord(ctx, 'task', task.id, { subject, short }, { system: true, quiet: true, reason: 'The number of charges on hold changed' }); };
 /** Brings the one task of each problem in line with what still waits: made, counted again, or closed. What belongs to a single charge stands together in its owner's list of billing fixes (lines.ts). */
 export async function syncBlockers(ctx: Ctx, keys: Iterable<string>): Promise<void> {
   const shared = [...new Set(keys)].filter((k) => !k.startsWith('charge:')); if (!shared.length) return;
   const found = new Map((await blockers(ctx, { keys: shared })).map((b) => [b.key, b]));
   for (const key of shared) {
-    const b = found.get(key); const [open] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, taskKey(key)]);
+    const b = found.get(key); const [open] = await query<{ id: string; subject: string; short: string | null }>(`select id, subject, short from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled') limit 1`, [ctx.agency.id, taskKey(key)]);
     if (!b || b.waits) { if (open) await closeTask(ctx, taskKey(key)); continue; }
     const other = await askedElsewhere(ctx, b); if (other) { await says(ctx, other, `${other.subject.replace(WAITING, '')}: ${held(b.charges)}`); if (open) await closeTask(ctx, taskKey(key)); continue; }
-    const subject = `${b.title}: ${held(b.charges)}`.slice(0, 250); if (open) { await says(ctx, open, subject); continue; }
-    await createTask(ctx, { subject, assignee_id: b.owner_id, ...(b.kind === 'authorization' ? { member_id: b.member_id, episode_id: b.episode_id } : {}), due_date: agencyToday(ctx), priority: b.kind === 'authorization' ? 'normal' : 'high', type: 'to_do', source: 'Billing', source_key: taskKey(key),
+    const subject = `${b.title}: ${held(b.charges)}`.slice(0, 250); if (open) { await says(ctx, open, subject, b.short); continue; }
+    await createTask(ctx, { subject, short: b.short, assignee_id: b.owner_id, ...(b.kind === 'authorization' ? { member_id: b.member_id, episode_id: b.episode_id } : {}), due_date: agencyToday(ctx), priority: b.kind === 'authorization' ? 'normal' : 'high', type: 'to_do', source: 'Billing', source_key: taskKey(key),
       description: b.kind === 'contract' ? 'The charges are checked again when the contract is saved in Billing setup > Payer contracts.' : 'The charges are checked again by themselves when it is recorded.' });
   }
 }
