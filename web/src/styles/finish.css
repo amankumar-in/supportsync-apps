@@ -231,3 +231,4 @@
   :root[data-finish='soft'] .fr-ask.is-away.ant-btn { translate: 0 calc(var(--ss-bottom) + var(--ss-48)); }
 }
 @media print { :root[data-finish='soft'] .fr::after { display: none; } }
+:root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main > .ss-face:first-child { display: inline-grid; }
