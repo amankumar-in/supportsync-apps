@@ -79,7 +79,7 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
   const body = (
     <Form form={form} layout="vertical" requiredMark="optional" initialValues={first} className="bl-form">
       <div className="bl-form-row">
-        <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>
+        <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput what="Date of service" max="today" /></Form.Item>
         <Form.Item name="service_to" label="End date (if multiple days)"><DateSince since="service_date" what="End date (if multiple days)" /></Form.Item>
       </div>
       <div className="bl-form-row">
@@ -186,7 +186,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
       <Form form={form} layout="vertical" requiredMark="optional" className="bl-form" initialValues={{ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [], ...visit?.values }}>
         <div className="bl-form-row">
           <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" placeholder="Name or member number" /></Form.Item>
-          <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>
+          <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput what="Date of service" max="today" /></Form.Item>
         </div>
         <h3>Service</h3>
         <TemplatePicker value={template?.id ?? null} onPick={pickTemplate} />
