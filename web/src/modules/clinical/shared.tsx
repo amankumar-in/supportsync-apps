@@ -32,6 +32,12 @@ export function SeverityTag({ severity, children }: { severity: string | null | 
   const s = SEVERITY[severity ?? ''];
   return <Tag color={s?.color} variant="outlined">{children ?? s?.label ?? '—'}</Tag>;
 }
+const SEVERITY_ORDER = ['critical', 'high', 'moderate', 'low', 'none'];
+/** The most serious first. A list that is shortened is sorted with this before it is cut. */
+export function worstFirst<T extends { severity?: string | null }>(list: T[]): T[] {
+  const at = (x: T) => { const i = SEVERITY_ORDER.indexOf(x.severity ?? ''); return i < 0 ? SEVERITY_ORDER.length : i; };
+  return [...list].sort((a, b) => at(a) - at(b));
+}
 export const severityClass = (severity: string | null | undefined) => `cl-sev-${severity && SEVERITY[severity] ? severity : 'unknown'}`;
 
 /** Loading, error and empty states around one server read. */
