@@ -86,7 +86,7 @@ export function MyWork() {
   if (work.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (work.error || !work.data) return <Alert type="error" showIcon title="My Work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} />;
   const w = work.data;
-  // What is about somebody's safety stands on top of Home (MyDanger), not in this list.
+  // Somebody who may be in danger stands on top of Home (MyDanger), not in this list.
   const today = w.today;
   const items = (key: Key): Item[] => (key === 'gaps' ? gaps.data?.gaps ?? [] : (w.sections[key] ?? []).filter((r) => !isSafety(r))).map((r) => {
     const who = name(r, privacy);

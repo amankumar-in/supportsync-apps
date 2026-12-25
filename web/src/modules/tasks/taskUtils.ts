@@ -32,8 +32,7 @@ export function dueGroup(due: string | null, today: string): string {
 
 const PRIORITY_RANK: Record<string, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 /** Somebody may be in danger (crisis/rule.ts on the server). It stands above everything else, whatever the dates. */
-/** As on the server (tasks/standing.ts): a possible crisis, or an urgent follow-up from a form's answers. */
-export const isSafety = (t: { source?: unknown; priority?: unknown }) => t.source === 'Safety check' || (t.source === 'Form result' && t.priority === 'urgent');
+export const isSafety = (t: { source?: unknown }) => t.source === 'Safety check';
 /** Danger first, then due date, then priority (urgent first, not alphabetical), then time, then title. */
 export function compareTasks(a: TaskRow, b: TaskRow): number {
   if (isSafety(a) !== isSafety(b)) return isSafety(a) ? -1 : 1;

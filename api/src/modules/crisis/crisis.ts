@@ -13,7 +13,7 @@ import { logFailure } from '../../lib/errors.js';
 import { every, once } from '../../lib/jobs.js';
 import { defineAction } from '../../platform/actions.js';
 import { ableTo, holdersOf } from '../../platform/by-role.js';
-import { createRecord, getRecord, listRecords, onRecordEvent, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { sealedJson } from '../../platform/sealed-tables.js';
 import { taskLines, type Line } from '../../platform/task-lines.js';
 import { resolveClinicalSettings } from '../clinical/rules.js';
@@ -219,15 +219,11 @@ defineAction({
 });
 
 defineAction({
-  name: 'list_my_open_crises', title: 'People who may be in danger', effect: 'read', permission: ['task.view'], description: 'The urgent tasks of the person who asks about somebody who may be in danger, with who is on it, and their urgent follow-ups on safety answers of a form.',
+  name: 'list_my_open_crises', title: 'People who may be in danger', effect: 'read', permission: ['task.view'], description: 'The urgent tasks of the person who asks about somebody who may be in danger, with who is on it.',
   input: z.object({}), run: async (ctx) => {
     const params: unknown[] = [ctx.agency.id, ctx.user.id]; const rows = await query<{ id: string; subject: string; source_key: string; created_at: Date; first_name: string | null; last_name: string | null }>(
       `select t.id, t.subject, t.source_key, t.created_at, m.first_name, m.last_name from o_task t left join o_member m on m.id = t.member_id where t.agency_id = $1 and t.assignee_id = $2 and t.source = '${CRISIS}' and t.status in ${OPEN_TASK} and t.deleted_at is null and ${taskSeenSql(ctx, 't', (v) => `$${params.push(v)}`)} order by t.created_at limit 20`, params);
-    // What the answers of a form asked for stands there too. These are ordinary tasks, so they are asked for with the person's own access.
-    const followUps = (await listRecords(ctx, 'task', { filters: [{ field: 'assignee_id', op: 'eq', value: ctx.user.id }, { field: 'source', op: 'eq', value: 'Form result' }, { field: 'priority', op: 'eq', value: 'urgent' }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 50 })).records;
-    const names = followUps.length ? await query<{ id: string; first_name: string | null; last_name: string | null }>(`select id, first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, followUps.map((t) => t.member_id).filter(Boolean)]) : [];
-    const urgent = followUps.map((t) => { const m = names.find((n) => n.id === t.member_id); return { task_id: String(t.id), subject: String(t.subject), due: t.due_date ? String(t.due_date).slice(0, 10) : null, member: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null, first_name: m?.first_name ?? null, last_name: m?.last_name ?? null }; });
-    return { urgent, crises: await Promise.all(rows.map(async (r) => {
+    return { crises: await Promise.all(rows.map(async (r) => {
       const all = await openTasks(ctx.agency.id, r.source_key.replace(/:[^:]*$/, ''));
       return { subject: r.subject, first_name: r.first_name, last_name: r.last_name, task_id: r.id, mark: '', since: r.created_at, on_it: all.find((t) => t.status === 'in_progress')?.name ?? null, people: all.flatMap((t) => (t.name ? [t.name] : [])) };
     })) };
