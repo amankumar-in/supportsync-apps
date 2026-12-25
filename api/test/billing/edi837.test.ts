@@ -143,6 +143,12 @@ describe('claim checks before approval', () => {
     expect(result.warnings.map((w) => w.code)).toEqual(['no_rendering_provider']);
   });
 
+  it('asks a number only of the charges the contract wants it for', () => {
+    const doc = claimDoc({ authorizationNumber: null }); const line = doc.lines[0]!; const outreach = { ...line, lineNumber: 2, authorizationNumber: null, authorizationExempt: true };
+    doc.lines = [{ ...line, authorizationNumber: 'ZZAUTH1' }, outreach]; expect(scrubClaim(doc, facts()).errors.map((e) => e.code)).not.toContain('authorization_number');
+    doc.lines = [{ ...line, authorizationNumber: null }, outreach]; expect(scrubClaim(doc, facts()).errors.map((e) => e.code)).toContain('authorization_number');
+  });
+
   it('names each thing that is missing', () => {
     const doc = claimDoc({ diagnoses: [], authorizationNumber: null });
     doc.billingProvider.npi = '1234567890';

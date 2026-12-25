@@ -3,10 +3,11 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Skeleton, type MenuProps } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatMoney, formatTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
+import { RecordHistory } from '../../platform/RecordPage';
 import { ResultTag } from './remitShared';
 import { DataTable } from '../../platform/DataTable';
 import { useRecord } from '../../lib/records';
@@ -48,7 +49,7 @@ function Correcting({ charge, field, onBack }: { charge: Charge; field: string |
 }
 
 function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClose: () => void; onBuild?: (ids: string[]) => void; onCorrect: (field: string | null) => void }) {
-  const { can, meta, picklist } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings(); const twice = useFundingFlag({ service: charge.id });
+  const { can, meta, picklist } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const step = useChargeStep(); const pick = usePickLabel(); const settings = useSettings(); const twice = useFundingFlag({ service: charge.id });
   const [ask, setAsk] = useState<Ask | null>(null); const [finding, setFinding] = useState<Finding | null>(null); const [busy, setBusy] = useState(false);
   const memberBilling = Boolean((meta.agency.settings as { billing?: { memberBilling?: { on?: boolean } } } | null)?.billing?.memberBilling?.on);
   const open = isOpen(charge); const canEdit = can('service_line.edit'); const canCorrect = canEdit && (open || (charge.status === 'on_claim' && Boolean(charge.claim_id))); const mayDecide = can('billing.submit'); const toApprove = open && charge.status !== 'held' && Boolean(settings.data?.settings.chargeApproval) && !charge.approved_at;
@@ -71,7 +72,6 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
     memberBilling && open && canEdit && !charge.self_pay && { key: 'member', label: 'Bill member', onClick: () => setAsk('member') },
     memberBilling && canEdit && !charge.self_pay && charge.status !== 'non_billable' && { key: 'copay', label: Number(charge.copay_due) > 0 ? 'Edit copay' : 'Add copay', onClick: () => setAsk('copay') },
     charge.self_pay && canEdit && !Number(charge.paid) && { key: 'payer', label: 'Bill payer', onClick: () => setAsk('payer') },
-    { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('service_line', charge.id)) },
     open && canEdit && { type: 'divider' as const }, open && canEdit && { key: 'drop', label: 'Mark not billable', onClick: () => setAsk('not_billable') },
   ] as Array<NonNullable<MenuProps['items']>[number] | false>).filter((x) => x !== false && x !== null && x !== undefined && Boolean(x)) as NonNullable<MenuProps['items']>;
   const main = charge.status === 'non_billable' && !charge.voided_at && canEdit ? <Button type="primary" loading={busy} onClick={() => void step('restore_charges', { charge_ids: [charge.id] }, 'returned to billing').catch((e: Error) => message.error(e.message))}>Put back in billing</Button>
@@ -120,6 +120,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
           <ChargeLedger chargeId={charge.id} />
         </Fold>}
         <Fold title="History" summary={charge.check_results?.checked_at ? `Last checked ${formatDateTime(charge.check_results.checked_at)}` : undefined}><ActivityTimeline object="service_line" id={charge.id} canAdd={canEdit} /></Fold>
+        <Fold title="Change history"><RecordHistory object="service_line" id={charge.id} /></Fold>
       </Folds>
       {ask === 'member' ? <BillMemberDialog charge={charge} onClose={() => setAsk(null)} /> : ask === 'payer' ? <BillPayerDialog charge={charge} onClose={() => setAsk(null)} /> : ask === 'copay' ? <CopayDialog charge={charge} onClose={() => setAsk(null)} /> : ask === 'drug' ? <DrugDialog charge={charge} onClose={() => setAsk(null)} />
         : ask === 'disclosure' ? <DisclosureDialog charge={charge} onClose={() => setAsk(null)} /> : ask === 'overlap' ? <OverlapDialog charge={charge} onClose={() => setAsk(null)} /> : ask ? <ChargeStepDialog step={ask} charges={[charge]} finding={finding} onClose={() => { setAsk(null); setFinding(null); }} /> : null}

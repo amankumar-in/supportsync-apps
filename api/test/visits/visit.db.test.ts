@@ -311,10 +311,10 @@ describe.skipIf(!url)('video visits', () => {
     // Asking again returns the same note: one note per visit.
     expect((await care.startVisitNote(ana, id)).id).toBe(started.id);
     const note = await engine.getRecord(ana, 'note', started.id);
-    expect(note).toMatchObject({ member_id: memberId, contact_method: 'video', place_of_service: '10', duration_minutes: null, start_time: null, encounter_status: 'completed', visit_id: id, narrative: 'Reviewed blood sugar log. Wants help with pharmacy pickup.' });
-    // The connection times are kept with the visit; the note's times are typed by staff (CLIN-020).
+    expect(note).toMatchObject({ member_id: memberId, contact_method: 'video', place_of_service: '10', duration_minutes: 25, encounter_status: 'completed', visit_id: id, appointment_id: eventId, type: 'member_engagement', narrative: 'Reviewed blood sugar log. Wants help with pharmacy pickup.' });
+    // The time together is the note's time until the author corrects it, and the appointment says the same.
     expect((note.visit_facts as { start_time: string }).start_time.slice(0, 5)).toBe('10:06');
-    expect(note.end_time).toBeNull();
+    expect([note.start_time, note.end_time].map((t) => String(t).slice(0, 5))).toEqual(['10:06', '10:31']); expect((await db.query<any>(`select note_id, completed_at from o_calendar_event where id = $1`, [eventId]))[0]).toMatchObject({ note_id: started.id, completed_at: new Date('2027-04-12T17:31:00Z') });
     expect(String(note.participants)).toMatch(/Luz Interpreter \(Interpreter\)/);
     expect((note.visit_facts as any).checks).toMatchObject({ consent: 'Verbal consent given at the start', location: { at_home: true, state: 'CA' } });
     v = await visits.visitView(ana, id);
@@ -382,9 +382,9 @@ describe.skipIf(!url)('video visits', () => {
     const seat = await visits.publicJoin(room, { name: 'Zed R.' });
     const c = await connect(seat.ticket); await c.until((m) => m.t === 'welcome');
     const mine = (await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!;
-    expect(mine).toMatchObject({ mine: true, memberName: 'Zztest Rivera', window: 'open', status: 'not_started', appointment: { status: 'scheduled', own: null } });
+    expect(mine).toMatchObject({ mine: true, memberName: 'Zztest Rivera', window: 'open', status: 'not_started', appointment: { status: 'scheduled', agency_status: null } });
     // Confirmed on the calendar is confirmed here, under the agency's own name for it when it has one.
-    await db.query(`update o_calendar_event set status = 'confirmed' where id = $1`, [eventId]); expect((await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!.appointment).toEqual({ status: 'confirmed', own: null }); await db.query(`update o_calendar_event set status = 'scheduled' where id = $1`, [eventId]);
+    await db.query(`update o_calendar_event set status = 'confirmed' where id = $1`, [eventId]); expect((await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!.appointment).toEqual({ status: 'confirmed', agency_status: null }); await db.query(`update o_calendar_event set status = 'scheduled' where id = $1`, [eventId]);
     expect((mine.waiting as Array<{ name: string }>).map((w) => w.name)).toEqual(['Zed R.']);
     expect((await visits.queue(outsider)).visits).toHaveLength(0);
     // The appointment's staff are told someone is waiting, with no health detail in the notification.

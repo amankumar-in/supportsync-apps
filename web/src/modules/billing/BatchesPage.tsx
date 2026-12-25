@@ -8,7 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
 import { fromAgencyWall } from '../../lib/agencyTime';
 import { DATE_FORMATS } from '../../lib/dates-input';
-import { formatDate } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter } from '../../lib/types';
@@ -64,22 +64,26 @@ function BatchList() {
   const payers = usePayers(); const canSubmit = can('billing.submit'); const filters: Filter[] = [...filtersOf(tab), ...payers.filter(payer), ...(from && to ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(from).startOf('day'), tz), fromAgencyWall(dayjs(to).endOf('day'), tz)] }] : [])];
   const files = useListExport(); const list = useRecords('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }], page, pageSize: 25 });
   const ready = useRecords('billing_batch', { filters: filtersOf('ready'), pageSize: 1 }).data?.total; const waiting = useRecords('billing_batch', { filters: filtersOf('waiting'), pageSize: 1 }).data?.total; const problems = useRecords('billing_batch', { filters: filtersOf('problems'), pageSize: 1 }).data?.total;
+  const answered = useRecords('billing_batch', { filters: filtersOf('answered'), pageSize: 1 }).data?.total; const every = useRecords('billing_batch', { pageSize: 1 }).data?.total;
   const { batchAll } = useMakeBatches(async (_, run) => { setBusy(true); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); refresh(); } });
   const rows = (list.data?.records ?? []) as Batch[]; const filtered = Boolean(q || payer || from); const usage = settings.data?.settings.edi.usageIndicator;
+  // What every row would repeat is left out, and on a phone said once above the rows.
+  const oneStatus = rows.length > 1 && new Set(rows.map((b) => b.status)).size === 1; const oneTodo = rows.length > 1 && new Set(rows.map((b) => String(todo(b)))).size === 1 ? String(todo(rows[0]!)) : null; const noAnswers = rows.every((b) => !b.accepted_count && !b.rejected_count);
   const columns: NonNullable<TableProps<Batch>['columns']> = [
     { title: 'Payer', key: 'n', render: (_, b) => <Named name={label(b, 'payer_id')} number={[b.number, b.usage_indicator !== 'Production' ? 'test file' : ''].filter(Boolean).join(', ')} /> },
-    { title: 'What to do', key: 'e', className: 'ls-wide', render: (_, b) => <Cut>{todo(b)}</Cut> },
-    ...(tab !== 'problems' && tab !== 'all' && tab !== 'answered' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <><BatchStatus batch={b} />{phone && <> <Money value={b.total_charge} strong /></>}</> }]),
-    ...(tab === 'ready' ? [] : [{ title: 'Payer’s answer', key: 'a', render: (_: unknown, b: Batch) => <span className={b.rejected_count ? 'bl-attention' : undefined}>{answers(b)}</span> }]),
-    { title: 'Created', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDate(b.created_at)}</span> },
-    ...(tab === 'ready' ? [] : [{ title: 'Sent', key: 'sent', render: (_: unknown, b: Batch) => b.sent_at && <Named name={formatDate(b.sent_at)} number={label(b, 'sent_by', '')} /> }]),
+    ...(oneTodo ? [] : [{ title: 'What to do', key: 'e', className: 'ls-wide', render: (_: unknown, b: Batch) => <Cut>{todo(b)}</Cut> }]),
+    ...((tab !== 'problems' && tab !== 'all' && tab !== 'answered') || (oneStatus && !phone) ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <><BatchStatus batch={b} />{phone && <> <Money value={b.total_charge} strong /></>}</> }]),
+    ...(tab === 'ready' || noAnswers ? [] : [{ title: 'Payer’s answer', key: 'a', render: (_: unknown, b: Batch) => <span className={b.rejected_count ? 'bl-attention' : undefined}>{answers(b)}</span> }]),
+    { title: 'Created', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDateTime(b.created_at)}</span> },
+    ...(tab === 'ready' ? [] : [{ title: 'Sent', key: 'sent', render: (_: unknown, b: Batch) => b.sent_at && <Named name={formatDateTime(b.sent_at)} number={label(b, 'sent_by', '')} /> }]),
     ...(tab === 'waiting' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, b: Batch) => <AgeTag since={b.sent_at} /> }] : []),
     { title: 'Submission method', key: 'tr', render: (_, b) => <PickLabel list="billing_transport" value={b.transport} /> },
     { title: 'Claims', key: 'c', align: 'right', render: (_, b) => b.claim_count ?? 0 },
     { title: 'Charged', key: 't', align: 'right', render: (_, b) => <Money value={b.total_charge} /> },
   ];
   const waits = useQuery({ queryKey: ['coverage-waiting'], enabled: can('service_line.view') && tab === 'ready', queryFn: () => act<{ charges: number; dates: Uncovered[] }>('count_charges_waiting_for_coverage', {}) });
-  const unchecked = waits.data?.charges ?? 0; const [checking, setChecking] = useState(false); const [listing, setListing] = useState(false); const go = useNavigate();
+  const unchecked = waits.data?.charges ?? 0;
+  const [checking, setChecking] = useState(false); const [listing, setListing] = useState(false); const go = useNavigate();
   const checkAll = async () => {
     setChecking(true);
     try {
@@ -90,7 +94,7 @@ function BatchList() {
   const importItem = { key: 'import', label: 'Import acknowledgment', onClick: () => setImporting(true) };
   return (
     <Page className="ss-list ls-led">
-      <ListHead title="Batches" view={<ViewSwitch value={tab} onChange={(k) => narrow({ tab: k })} views={[{ key: 'ready', name: 'Ready to send', count: ready }, { key: 'waiting', name: 'Submitted', count: waiting }, { key: 'answered', name: 'Payer responded' }, { key: 'problems', name: 'Problems', count: problems, late: true }, { key: 'all', name: 'All batches' }]} />} actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <NewButton words="Create batches" loading={busy} onClick={() => void batchAll()} />}</>}>
+      <ListHead title="Batches" about={oneTodo ? `${count(rows.length, 'batch', 'batches')}: ${oneTodo.charAt(0).toLowerCase()}${oneTodo.slice(1)}` : undefined} view={<ViewSwitch value={tab} onChange={(k) => narrow({ tab: k })} views={[{ key: 'ready', name: 'Ready to send', count: ready }, { key: 'waiting', name: 'Submitted', count: waiting }, { key: 'answered', name: 'Payer responded', count: answered }, { key: 'problems', name: 'Problems', count: problems, late: true }, { key: 'all', name: 'All batches', count: every }]} />} actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <NewButton words="Create batches" loading={busy} onClick={() => void batchAll()} />}</>}>
         <ListSearch what="batch or file name" value={text} onChange={setText} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
           <PayerFilter value={payer} onChange={(v) => narrow({ payer: v })} />
@@ -105,8 +109,8 @@ function BatchList() {
           columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
       </Modal>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : (
-        <DataTable<Batch> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}
-          cards={['What to do', 'Claims']}
+        <DataTable<Batch> when={oneTodo ? undefined : (b) => formatDateTime(b.sent_at ?? b.created_at)} rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}
+          cards={['What to do', 'Status', 'Sent', 'Created']}
           locale={{ emptyText: <Nothing title={filtered ? 'No batches found' : EMPTY[tab]} /> }}
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'batch', 'batches') }} />
       )}

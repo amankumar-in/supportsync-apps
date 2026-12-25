@@ -47,7 +47,7 @@ export function Bell() {
   );
   return (
     <Drop end title="Notifications" open={open} onOpen={setOpen} content={content}>
-      <Button type="text" icon={<Badge dot={unread > 0} offset={[-2, 2]} className="ss-new-dot"><Icon name="bell" size={20} /></Badge>} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} className="fr-named"><span className="fr-tool-word">Notifications</span></Button>
+      <Button type="text" icon={<Badge dot={unread > 0} offset={[-2, 2]} className="ss-new-dot"><Icon name="bell" size={20} bold /></Badge>} aria-label={`Notifications${unread ? `, ${unread} unread` : ''}`} className="fr-named"><span className="fr-tool-word">Notifications</span></Button>
     </Drop>
   );
 }

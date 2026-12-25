@@ -9,6 +9,7 @@ import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { OpeningReason } from '../modules/security/OpeningReason';
 import { MedicationWarningDialog } from '../modules/meds/MedicationWarning';
+import { WhatWasDone } from '../modules/crisis/CrisisMark';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App as AntApp, Button, Dropdown, Input, Spin, Watermark } from 'antd';
@@ -225,7 +226,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
           {/* The assistant is on every page: a named button in the bar, and on a phone a small round one above the menu, clear of the page's last line. */}
-          {assistantOn && !phone && <Button type="text" icon={<Spark />} aria-label="Ask the assistant" aria-expanded={assistant} className={`fr-named fr-ask-bar${assistant ? ' is-active' : ''}`} onClick={() => showAssistant(!assistant)}><span className="fr-ask-word">Ask</span></Button>}
+          {assistantOn && !phone && <Button type="text" icon={<Spark on />} aria-label="Ask the assistant" aria-expanded={assistant} className={`fr-named fr-ask-bar${assistant ? ' is-active' : ''}`} onClick={() => showAssistant(!assistant)}><span className="fr-ask-word">Ask</span></Button>}
           {assistantOn && phone && !assistant && <AskRound onClick={() => showAssistant(true)} />}
           <OfflineMark />
           <Bell />
@@ -257,6 +258,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       <SigningCheck />
       <OpeningReason />
       <MedicationWarningDialog />
+      <WhatWasDone />
       <Writing />
       <FixFirst />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
@@ -286,5 +288,5 @@ function AskRound({ onClick }: { onClick: () => void }) {
     };
     window.addEventListener('scroll', moved, { capture: true, passive: true }); return () => window.removeEventListener('scroll', moved, { capture: true });
   }, []);
-  return <Button shape="circle" icon={<Spark />} aria-label="Ask the assistant" className={away ? 'fr-ask is-away' : 'fr-ask'} tabIndex={away ? -1 : 0} onClick={onClick} />;
+  return <Button shape="circle" icon={<Spark on />} aria-label="Ask the assistant" className={away ? 'fr-ask is-away' : 'fr-ask'} tabIndex={away ? -1 : 0} onClick={onClick} />;
 }

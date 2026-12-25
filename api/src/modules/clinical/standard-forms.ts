@@ -296,6 +296,7 @@ ecmAssessment.pages[1]!.sections[0]!.fields.splice(3, 0, { key: 'pcp_overdue_che
 /** Checksums of earlier editions as they were shipped. An agency that still has one of them unchanged gets the new edition as a new version (forms.ts). */
 export const EARLIER_EDITIONS: Record<string, string[]> = {
   note_progress: ['530d14f7ce87f1711868c97fda39f7deb6dabf2ea814fab045ea6a45a3fe1886'], note_psychiatric_visit: ['eda9b308fc4f8b13baa09098620b0c4a07d4fc7e3468f8e8e2704a1f09c5c236'],
-  note_group: ['e866150488ab7e7402ce5ac748c206172b5445e74cc12f28cf5b34a728c6309b'], note_crisis: ['4e3379011df5cbbaf2cdb8170bcd2bc09c1666a88d174b499fcf4610df153502'], ecm_comprehensive_assessment: ['a1b7179804f5f2284518bd4ea55d1b397902ac76e432935b8971b9ac4dc6bcb2'] };
+  note_group: ['e866150488ab7e7402ce5ac748c206172b5445e74cc12f28cf5b34a728c6309b'], note_crisis: ['4e3379011df5cbbaf2cdb8170bcd2bc09c1666a88d174b499fcf4610df153502'], ecm_comprehensive_assessment: ['a1b7179804f5f2284518bd4ea55d1b397902ac76e432935b8971b9ac4dc6bcb2'],
+  phq9: ['6c1fdb51cc12feccba06843cf7f9b3e90a900f1de59716d52b68b4e447d52b5c'], phq2: ['cc0ad6e93766362452d4a6519c2ca4f931c88f8a87f5f954c6b641a70355f836'], gad7: ['55a4529d06046dd9675b007c765e6ef709fbcb1fafa675565198db068eb2f814'], ahc_hrsn: ['073e3475949f4f510ff22eda9187bb68214c4729104e5c441f2c49fa2ff16732'] };
 
 export const standardAssessments: StandardForm[] = [{ definition: ecmAssessment, category: 'assessment' }];

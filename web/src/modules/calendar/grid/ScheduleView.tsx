@@ -8,7 +8,7 @@ import { errorText, fetchEvents, type EventsParams } from '../api';
 import { cx } from '../dyncss';
 import { addDays, dayName, dayNumber, dayOf, instantAt, monthName, timeRange, today as todayIn, yearOf, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { chipDetail, eventClasses, eventLabel, type LookContext, entryProps } from './appearance';
+import { chipDetail, eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
 
 const PAGE_DAYS = 31;
 
@@ -102,7 +102,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
                     <span className="cal-mv-dot" aria-hidden />
                     <span className="cal-sv-time">{e.all_day || (dayOf(e.start_at, tz) !== day && dayOf(new Date(new Date(e.end_at).getTime() - 1), tz) !== day) ? 'All day' : timeRange(e.start_at, e.end_at, tz, format)}</span>
                     <span className="cal-sv-title">
-                      {e.kind === 'task' && <CheckSquareOutlined />} {e.visibility === 'private' && e.access === 'details' && <LockOutlined />} {e.title || '(No title)'}
+                      {e.kind === 'task' && <CheckSquareOutlined />} {e.visibility === 'private' && e.access === 'details' && <LockOutlined />} {eventTitle(e)}
                       {(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}
                       {chipDetail(e) && <Typography.Text type="secondary" className="cal-sv-detail"> · {chipDetail(e)}</Typography.Text>}
                     </span>

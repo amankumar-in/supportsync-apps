@@ -8,7 +8,7 @@ import { useSearchParams } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListHead, Named, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, Named, ViewSwitch, Said } from '../../ui/ListBar';
 import { Choose } from '../../ui/Choose';
 import { Facts, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
@@ -21,7 +21,7 @@ interface Overlap { first: Line; second: Line; member_id: string; member: string
 const KIND = { full: 'Full overlap', partial: 'Partial overlap', back_to_back: 'Back to back' } as const; const SIDE: Record<Side, string> = { clinical: 'Clinical', billing: 'Billing' };
 const clock = (t: string) => { const [h, m] = t.split(':').map(Number) as [number, number]; return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'AM' : 'PM'}`; };
 const said = (a: Answer | null) => (!a ? <Status tone="warn">To review</Status> : <Status tone={a.answer === 'separate' ? 'good' : 'bad'}>{a.answer === 'separate' ? 'Separate' : 'Needs correction'}</Status>);
-const service = (l: Line) => <span className="ss-keep" title={l.staff ?? undefined}>{`${l.program}, ${clock(l.from)}`}</span>;
+const service = (l: Line) => (l.staff ? <Said words={l.staff} className="ss-keep">{`${l.program}, ${clock(l.from)}`}</Said> : <span className="ss-keep">{`${l.program}, ${clock(l.from)}`}</span>);
 const todo = (r: Overlap, may: Side[]) => (may.some((s) => !r[s]) ? 'Say if these were two services' : !r.clinical || !r.billing ? 'Waiting for the other review' : r.clinical.answer === 'correct' || r.billing.answer === 'correct' ? 'Correct the record' : '');
 
 export function ProgramOverlapsPage() {

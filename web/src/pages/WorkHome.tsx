@@ -1,6 +1,7 @@
 // Home for people who work with members: what to do now. Precedents: Shopify's Home (status first, then what needs attention, nothing else on the background),
 // athenaOne's Today's appointments (a visit opens at its next step) and Linear's My issues (one list). The greeting says the day in one sentence; the next visit
 // carries the page's one solid button; everything that waits is one list in the order of time. Nothing is shown twice, and nothing the role may not see is asked for.
+import { MyDanger } from '../modules/crisis/CrisisMark';
 import { Button, Skeleton, Switch } from 'antd';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
@@ -77,16 +78,18 @@ export function WorkHome({ below }: { below?: ReactNode }) {
     quiet && !booked && !visits.length && agency === null ? 'Nothing is waiting for you and nothing is booked.' : null,
     quiet && !booked && !visits.length ? null : !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
       : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
-    unread.failed ? 'Some of your work could not be loaded.' : quiet ? (agency === null && (booked || visits.length) ? 'Nothing is waiting for you.' : null) : late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
   ].filter(Boolean).join(' ');
+  const saidLate = !day.data && schedule ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (agency === null && (booked || visits.length) ? 'Nothing is waiting for you.' : null)
+    : late === null ? null : late === 0 ? (agency ? null : 'Nothing is late.') : late === 1 ? '1 thing is late.' : `${late} things are late.`;
   return (
     <Page open className="hm-page">
       <header className="hm-hello">
         <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
-        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : <>{said ?? '\u00a0'}{agency && <> <span className="hm-bad">{agency}</span></>}</>}</p>
+        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said === null ? '\u00a0' : <>{said}{said && saidLate ? ' ' : ''}{late && !unread.failed && !quiet ? <b>{saidLate}</b> : saidLate}{agency && <> <b>{agency}</b></>}</>}</p>
         <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
         <label className="hm-switch" title="For a screen that others can see"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Names as initials</span></label>
       </header>
+      <MyDanger />
       <Columns side={(
         <>
           {schedule && (booked || overseer) && <Panel title="Coming days" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}

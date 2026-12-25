@@ -65,6 +65,8 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   pc_incident_update: ['ways', 'Incidents of the service'],
   pc_release_note: ['ways', 'Release notes'],
   pc_release: ['ways', 'Which versions ran, and since when'],
+  start_mark: ['ways', 'For which edition of its files a long step of the start was done'],
+  schema_made: ['ways', 'Which statements about tables the last start ran, so that the next one repeats only what changed'],
   pc_barrier: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
   pc_barrier_event: ['ways', 'Reports from the accessibility page, which SupportSync works on'],
   pc_seat_type: ['read', 'Kinds of seats'],

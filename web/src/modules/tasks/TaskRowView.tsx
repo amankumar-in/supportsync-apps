@@ -12,6 +12,8 @@ import { useCallback, useState } from 'react';
 import { api } from '../../lib/api';
 import { act } from '../documents/api';
 import { useMeta } from '../../lib/meta';
+import { dueWords } from '../../lib/format';
+import { useSize } from '../../ui/size';
 import { describeRepeat, sourceLabel, type TaskRow } from './taskUtils';
 
 export function useTaskActions(onOpen: (id: string) => void) {
@@ -75,6 +77,9 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const waiting = useWaiting().has(task.id);
   const subs = useSubtasks()[task.id];
   const overdue = !done && task.due_date && task.due_date < today;
+  // On a phone (after Attio's tasks) the date and the member stand right under the title; the date is changed in the task's panel.
+  const phone = useSize() === 'phone';
+  const due = dueWords(task.due_date, today, true);
   const labels = (task._labels ?? {}) as Record<string, string | null>;
   const from = sourceLabel(task.source);
   const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
@@ -94,6 +99,10 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
+          {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
+          {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}
+          {phone && waiting && <span className="tk-waiting">Waiting</span>}
+          {!phone && <>
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
           {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
           {from && <span>{from}</span>}
@@ -104,6 +113,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
           {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
           {(task.labels ?? []).map((l) => <span key={l} className="tk-label">#{l}</span>)}
+          </>}
         </span>
       </button>}
       {naming === null && <Button size="small" type="text" className="tk-row-edit" icon={<EditOutlined />} aria-label={`Rename ${task.subject}`} onClick={() => setNaming(task.subject)} />}
@@ -114,12 +124,12 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         </Dropdown>
       </span>
       {/* No clear button on the row: one stray click must not wipe a deadline. A date is removed in the task's panel. */}
-      <DatePicker
+      {!phone && <DatePicker
         size="small" variant="borderless" className={`tk-due${overdue ? ' is-overdue' : ''}`} format="MMM D" placeholder="No date" allowClear={false} suffix={null}
         value={task.due_date ? dayjs(task.due_date) : null}
         onChange={(d) => { if (!d) return; const before = task.due_date; void actions.patch(task, { due_date: d.format('YYYY-MM-DD') }).then(() => actions.undoable(`Due ${d.format('ddd, MMM D')}`, () => void actions.patch(task, { due_date: before }, 'Date restored'))); }}
         aria-label={`Due date for ${task.subject}`}
-      />
+      />}
       {trailing}
     </div>
   );

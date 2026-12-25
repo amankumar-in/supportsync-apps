@@ -19,5 +19,5 @@ export function useServiceName(): (row: Coded) => string | null {
 export function Service({ row, short, inline, none = 'No code' }: { row: Coded; short?: boolean; inline?: boolean; none?: string }) {
   const nameOf = useServiceName(); const code = codeText(row); const full = nameOf(row); const name = short && full ? full.replace(/\s*\([^)]*\)/g, '') : full;
   if (!code) return <>{none}</>;
-  return <><span className="bl-code">{code}</span>{name && (inline ? <> {name}</> : <span className={short ? 'bl-under bl-two' : 'bl-under'} title={full ?? undefined}>{name}</span>)}</>;
+  return <><span className="bl-code">{code}</span>{name && (inline ? <> <span>{name}</span></> : <span className={short ? 'bl-under bl-two' : 'bl-under'} title={full ?? undefined}>{name}</span>)}</>;
 }

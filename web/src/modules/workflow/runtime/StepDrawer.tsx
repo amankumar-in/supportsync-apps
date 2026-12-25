@@ -12,7 +12,7 @@ import { Facts, Fold, Nothing, Notice, Status } from '../../../ui/Page';
 import type { Values } from '../../programs/FormPanel';
 import { SOURCE_LABELS, type EvidenceDef, type StepSource, type StepView, type WorkflowEvent } from '../types';
 import { Due, History, isOpen, sourceWords, StepState, useWorkflowRefresh } from './common';
-import { canFinish, FinishFields, finishStep, useStepMenu, type StepActionsApi } from './StepActions';
+import { answerSent, canFinish, FinishFields, finishStep, SentFields, useStepMenu, type StepActionsApi } from './StepActions';
 
 interface SourceDoc { url?: string; title?: string; publisher?: string }
 interface StepDetail { step: StepView & { description?: string | null; guidance?: unknown; source?: StepSource | null }; events: WorkflowEvent[]; sources?: Record<string, SourceDoc | null>; files?: Record<string, string>; canOverride: boolean }
@@ -33,11 +33,11 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
   useEffect(() => { setDirty(false); setProblem(null); setBusy(false); }, [stepId]);
   const menuOf = useStepMenu(actions, canEdit, data?.canOverride === true, onClose);
   if (!stepId) return null;
-  const step = data?.step; const finish = Boolean(step && canEdit && canFinish(step)); const work = step && isOpen(step) ? step.open : null; const menu = step ? menuOf(step) : [];
+  const step = data?.step; const asks = Boolean(step?.asksSent && canEdit); const finish = Boolean(step && canEdit && canFinish(step)) || asks; const work = step && isOpen(step) ? step.open : null; const menu = step ? menuOf(step) : [];
   const leave = (then: () => void) => (dirty ? modal.confirm({ title: 'Discard changes?', content: 'What you typed is not saved.', okText: 'Discard', cancelText: 'Keep editing', onOk: then }) : then()); const close = () => void leave(onClose);
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v || !step) return; setBusy(true); setProblem(null);
-    try { await finishStep(step, v); void message.success(step.kind === 'decision' ? 'Decision saved' : 'Step completed'); refresh(); onClose(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This could not be saved. Try again.'); setBusy(false); }
+    try { await (asks ? answerSent(step, v) : finishStep(step, v)); void message.success(asks ? 'Answer saved' : step.kind === 'decision' ? 'Decision saved' : 'Step completed'); refresh(); onClose(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This could not be saved. Try again.'); setBusy(false); }
   };
   const given = (e: EvidenceDef): ReactNode => {
     const v = step?.evidenceGiven?.[e.key]; if (v === undefined || v === null || v === '') return <span className="wfb-quiet">Not given</span>;
@@ -51,7 +51,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
       extra={menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button type="text" icon={<Icon name="more" />} aria-label="Step actions" /></Dropdown>}
       footer={!step || (!finish && !work) ? undefined : <div className="ss-drawer-footer"><Button onClick={close}>{finish ? 'Cancel' : 'Close'}</Button>
         {work && <Button type={finish ? 'default' : 'primary'} onClick={() => void leave(() => { onClose(); void navigate(work.path); })}>{work.label}</Button>}
-        {finish && <Button type="primary" loading={busy} onClick={() => void save()}>{step.kind === 'decision' ? 'Save decision' : 'Complete step'}</Button>}</div>}>
+        {finish && <Button type="primary" loading={busy} onClick={() => void save()}>{asks ? 'Save answer' : step.kind === 'decision' ? 'Save decision' : 'Complete step'}</Button>}</div>}>
       {error ? <Nothing title="The step could not be loaded" action={<Button onClick={() => void refetch()}>Try again</Button>}>{error instanceof Error ? error.message : undefined}</Nothing> : !step ? <Skeleton active paragraph={{ rows: 8 }} /> : <>
         <Notice of={[step.status === 'blocked' && { tone: 'bad', title: 'This step is blocked', why: step.blockedReason }]} />
         {step.description && <p className="wfb-say">{step.description}</p>}
@@ -80,7 +80,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
         ]} />
         {finish && <Form form={form} layout="vertical" className="wf-finish" scrollToFirstError onValuesChange={() => setDirty(true)}>
           {step.humanSignature && <p className="wfb-say">A person signs this. Completing the step records that you collected the signature.</p>}
-          <FinishFields step={step} />
+          {asks ? <SentFields /> : <FinishFields step={step} />}
         </Form>}
         {problem && <Alert type="error" showIcon title={problem} />}
         <div className="pg-folds">

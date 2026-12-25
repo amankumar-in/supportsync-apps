@@ -514,8 +514,10 @@ export function ScoreDisplay({ evaluation, scoreKey, words, large }: { evaluatio
   if (!score || score.value === null) return <span className="ss-empty">{t.noScore}</span>;
   // A follow-up question that the answers never asked is not a question left open.
   const open = score.missing.filter((path) => evaluation?.visible[path.split('.')[0]!] !== false).length;
+  // A low total says nothing good while a safety answer was given: the number stands without a color.
+  const danger = evaluation?.alerts.some((a) => a.severity === 'critical') && (score.severity === 'none' || score.severity === 'low');
   return (
-    <div className={`cl-score cl-sev-${score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
+    <div className={`cl-score cl-sev-${danger ? 'unknown' : score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
       <span className="cl-score-value ss-num">{score.value}</span>
       {score.max !== null && <span className="cl-score-max">{t.outOf} {score.max}</span>}
       {score.band && <span className="cl-score-band">{score.band}</span>}
@@ -665,7 +667,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   };
 
   const renderSection = (section: FormSection) => {
-    const fields = section.fields.filter((f) => visible(f.key));
+    // A score is for staff, who go over it with the member: whoever fills the form in on their own does not see it.
+    const fields = section.fields.filter((f) => visible(f.key) && (signedIn || f.type !== 'score'));
     if (!fields.length) return null;
     // A section marked collapsible opens in place; one with a problem stays open.
     if (section.collapsible && section.title && !readOnly) return <div key={`${section.key}-${Boolean(showErrors && fields.some((f) => errors[f.key]))}`} data-section={section.key}><Fold title={words(section.title)} open={fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold></div>;
@@ -678,9 +681,11 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     );
   };
 
+  const lead = words(def.instructions);
   const pages = def.pages.filter((page) => (pageKey ? page.key === pageKey : evaluation?.pages.find((p) => p.key === page.key)?.reachable !== false));
   return (
     <div className={`cl-form${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={languageTag(lang)} dir={directionOf(lang)}>
+      {lead && <p className="cl-form-lead">{lead}</p>}
       {pages.map((page) => (
         <div key={page.key} data-page={page.key} className="cl-form-page">
           {page.title && (!pageKey || def.pages.length > 1) && <Typography.Title level={4} className="cl-form-page-title">{tr(page.title, lang)}</Typography.Title>}

@@ -54,7 +54,8 @@ function List() {
   const money = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} precision={2} prefix="$" placeholder={name} aria-label={name} value={p[key] ? Number(p[key]) : null} onChange={(v) => update({ [key]: v ? String(v) : null })} />;
   const rest = [one('status', 'Status', options('remit_status')), one('source', 'Source', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')];
   const clear = () => { setText(''); setQ(''); update(Object.fromEntries(KEYS.map((k) => [k, null]))); };
-  const views = <ViewSwitch value={tab} onChange={(t) => update({ tab: t === 'post' ? null : t })} views={[{ key: 'post', name: 'To post', count: toPost.data?.total }, lines && { key: 'unmatched', name: 'Lines without a charge', count: open.data?.total, late: true }, { key: 'deposit', name: 'Not reconciled', count: toBank.data?.total }, { key: 'all', name: 'All remittances' }]} />;
+  const every = useRecords('remittance', { pageSize: 1 }).data?.total;
+  const views = <ViewSwitch value={tab} onChange={(t) => update({ tab: t === 'post' ? null : t })} views={[{ key: 'post', name: 'To post', count: toPost.data?.total }, lines && { key: 'unmatched', name: 'Lines without a charge', count: open.data?.total, late: true }, { key: 'deposit', name: 'Not reconciled', count: toBank.data?.total }, { key: 'all', name: 'All remittances', count: every }]} />;
   return (
     <Page className="ss-list ls-led">
       <ListHead title="Remittances" view={views} actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : files('remittance', ask, ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'source', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'claims_done', 'claims_waiting', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount', 'deposit_reference'],
