@@ -132,7 +132,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   else if (!doc.placeOfService) err('place_of_service', 'The place of service is missing.', 'place_of_service');
   else if (!(f.knownPlace ? f.knownPlace(doc.placeOfService) : PLACE_OF_SERVICE[doc.placeOfService])) err('place_of_service', `${doc.placeOfService} is not a place of service code.`, 'place_of_service');
 
-  if (f.authorizationRequired && !doc.authorizationNumber && doc.lines.some((l) => !l.authorizationNumber)) err('authorization_number', 'The contract requires an authorization number and one or more charges have none.', 'authorization_number');
+  if (f.authorizationRequired && !doc.authorizationNumber && doc.lines.some((l) => !l.authorizationNumber && !l.authorizationExempt)) err('authorization_number', 'The contract requires an authorization number and one or more charges have none.', 'authorization_number');
   if (doc.frequency !== '1' && !doc.originalPayerClaimNumber) err('original_claim_number', 'A replacement or void needs the payer’s claim number of the original claim. Record it on the original claim first.', 'payer_claim_number');
 
   let total = 0;
