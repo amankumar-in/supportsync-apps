@@ -19,7 +19,6 @@ import { HttpError, badRequest, forbidden, ifMissing, logFailure, notFound } fro
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { tableOf } from '../../platform/ddl.js';
-import { auditorClause } from '../../platform/auditor-scope.js';
 import { createRecord, getRecord, nameExpr, openSql, resolveObject, updateRecord, visibleNames, partnerLeadSql } from '../../platform/engine.js';
 import { chosenMember, maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { refuseHeld } from '../../platform/holds.js';
