@@ -967,9 +967,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-choices { flex: 1 1 0; min-width: 0; }
 .ls-choices > .ant-tabs-nav { margin: 0; }
 .ls-choices small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
+.ls-choices small + small { margin-inline-start: var(--ss-4); }
 .ls-choices small.is-late { color: var(--ss-bad); font-weight: 600; }
-.ls-sum { text-align: end; color: var(--ant-color-text-secondary); }
-.ls-sum > b { color: var(--ss-ink); }
 .bl-stated { display: grid; justify-items: end; gap: var(--ss-4); }
 .bl-stated > small { font-size: var(--ss-text-small); }
 .bl-claims.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2 / 3 / 3; }
