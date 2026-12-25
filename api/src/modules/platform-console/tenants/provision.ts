@@ -120,7 +120,7 @@ export async function provisionAgency(input: ProvisionInput, operator: Operator)
     // A new agency starts with staff clearance enforced. The administrator's role is not on the list, so setting up is never locked.
     await saveWorkforceSettings(id, { clearance: { on: true } });
     const refused: string[] = [];
-    for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator }).catch((e: Error) => { refused.push(e.message); });
+    for (const cell of input.cells ?? []) await openCell({ agencyId: id, planId: cell.planId, program: cell.program, operator, prepare: !input.demoRecords }).catch((e: Error) => { refused.push(e.message); });
     if (refused.length) throw badRequest(refused.join(' '));
     let inviteUrl: string | null = null; let inviteCode: string | null = null;
     // The seat and storage limits of the signed order (CONS-018). Limits are soft: they are shown and told, and stop nothing.
