@@ -8,7 +8,7 @@ import { Link, useLocation, useNavigationType } from 'react-router';
 import { nameOf } from '../lib/title';
 import { useScrollPlace } from '../lib/scroll';
 import { cameFrom, forget, visit } from '../lib/trail';
-import { leads, Notices, RestButton, useRest } from './Notices';
+import { Notices, RestButton, useRest } from './Notices';
 import { Icon, type IconName } from './Icon';
 import '../styles/frame.css';
 
@@ -154,7 +154,7 @@ export interface FrameProps {
 /** Everything that can stand above a page, as one line: the passing notices and the lines that stay while work goes on. The others wait behind "and 2 more". */
 function OneLine({ going }: { going: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
-  const more = useRest(() => box.current, (el) => [...el.querySelectorAll<HTMLElement>('.ant-notification-notice'), ...([...(el.querySelector('.fr-going')?.children ?? [])] as HTMLElement[])], leads);
+  const more = useRest(box);
   return <div ref={box} className={more.open ? 'fr-above is-open' : 'fr-above'}><Notices /><div className="fr-going">{going}</div><RestButton {...more} /></div>;
 }
 
