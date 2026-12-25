@@ -3,6 +3,7 @@
 // written up in docs/api/billing.md.
 import { fixLines, held } from '../modules/billing/blockers.js';
 import { dayRowId } from '../modules/scheduling/actions.js';
+import '../modules/billing/known-plans.js';
 import '../modules/billing/payer-credit.js';
 import '../modules/billing/member-refunds.js';
 import '../modules/billing/sliding-fee.js';
