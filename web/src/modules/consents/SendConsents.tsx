@@ -1,10 +1,11 @@
 // Gives consent forms to a member: which forms, who signs, in which language, and how. One packet, signed one after another.
 // Precedent: DocuSign PowerForms and Epic Welcome e-signature packets. Staff never answer for the person who signs.
+import { handOver } from '../../lib/handed';
 import { CopyOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, Radio, Skeleton, Tag, Typography } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
@@ -172,7 +173,6 @@ function SentView({ sent, delivery, options, onClose }: { sent: SentConsents; de
 
 /** `preset` is the consent type the person came for, for example telehealth from an appointment. */
 export function SendConsents({ memberId, preset, onClose }: { memberId: string; preset?: string | null; onClose: () => void }) {
-  const navigate = useNavigate();
   const options = useConsentOptions(memberId);
   const [done, setDone] = useState<{ sent: SentConsents; delivery: Values['delivery'] } | null>(null);
   const [start, setStart] = useState<ConsentOptions | null>(null);
@@ -180,5 +180,5 @@ export function SendConsents({ memberId, preset, onClose }: { memberId: string; 
   if (options.data && !start) setStart(options.data);
   if (done) return <SentView sent={done.sent} delivery={done.delivery} options={options.data} onClose={onClose} />;
   if (!start) return <Drawer open onClose={onClose} title="Send consents" size={640} rootClassName="ss-form-drawer">{options.error ? <Alert type="error" showIcon title={errorText(options.error)} /> : <Skeleton active />}</Drawer>;
-  return <SendForm options={start} preset={preset} onClose={onClose} onSent={(sent, delivery) => { if (delivery === 'in_person' && sent.sign_path) { onClose(); void navigate(sent.sign_path); } else setDone({ sent, delivery }); }} />;
+  return <SendForm options={start} preset={preset} onClose={onClose} onSent={(sent, delivery) => { if (delivery === 'in_person' && sent.sign_path) { onClose(); handOver(sent.sign_path); } else setDone({ sent, delivery }); }} />;
 }

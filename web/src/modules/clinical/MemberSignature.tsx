@@ -1,9 +1,10 @@
 // The member's signature on a signed note or a care plan: who signed, what still waits, and the dialog that asks for it. Precedent: DocuSign's "sign now, send or
 // print". The signer signs on their own page (`/sign`, or this device handed over); nothing here types a name for them.
+import { handOver } from '../../lib/handed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, Typography } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { Choose } from '../../ui/Choose';
@@ -28,8 +29,8 @@ export function useMemberSignature(object: Kind, recordId: string, on = true) {
 
 /** One line per request: signed, waiting or declined. For the grid of signatures under a document. */
 export function SignatureLines({ lines, may }: { lines: Line[]; may: boolean }) {
-  const label = usePickLabel(); const navigate = useNavigate(); const { message } = App.useApp(); const [busy, setBusy] = useState(false);
-  const signHere = async (id: string) => { setBusy(true); try { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: id })).sign_path); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
+  const label = usePickLabel(); const { message } = App.useApp(); const [busy, setBusy] = useState(false);
+  const signHere = async (id: string) => { setBusy(true); try { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: id })).sign_path); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   return lines.map((l) => (
     <div key={l.request_id} className={l.signed_at ? 'is-signed' : undefined}>
       <b>{l.name}</b><span>{l.relationship ? `For the member (${(label('relationship', l.relationship) || l.relationship).toLowerCase()})` : 'Member'}</span>
@@ -42,11 +43,11 @@ export function SignatureLines({ lines, may }: { lines: Line[]; may: boolean }) 
 }
 
 export function AskSignature({ object, recordId, signers, onClose }: { object: Kind; recordId: string; signers: Signer[]; onClose: () => void }) {
-  const label = usePickLabel(); const navigate = useNavigate(); const { message, modal } = App.useApp(); const client = useQueryClient(); const free = signers.filter((s) => !s.blocked);
+  const label = usePickLabel(); const { message, modal } = App.useApp(); const client = useQueryClient(); const free = signers.filter((s) => !s.blocked);
   const how = (s: Signer) => (s.blocked ? s.blocked : [s.relationship && (label('relationship', s.relationship) || s.relationship), s.email, s.phone].filter(Boolean).join(', ') || 'No email address or phone number');
   const run = async (v: Record<string, unknown>) => {
     const done = await act<Asked>('ask_member_signature', { object, record_id: recordId, signer: v.signer, delivery: v.delivery }); await client.invalidateQueries({ queryKey: ['member-signature'] });
-    if (done.sign_path) { void navigate(done.sign_path); return; }
+    if (done.sign_path) { handOver(done.sign_path); return; }
     if (v.delivery === 'paper') { await printDocument(done.document_id).catch((e: unknown) => void message.error(errorText(e))); return; }
     if (!done.delivered && done.link) { const link = new URL(done.link, window.location.origin).href; modal.warning({ title: 'The message was not sent', content: <><p>Give the signer this link.</p><Typography.Paragraph copyable code>{link}</Typography.Paragraph></>, okText: 'Done' }); }
     else if (!done.delivered && done.refused) modal.warning({ title: 'The message was not sent', content: done.refused.replace(/^Not sent\. /, ''), okText: 'Done' });

@@ -1,8 +1,8 @@
 // Asking a member for a form or a packet, and handing over or sending the link. Precedent: Phreesia's "send intake" and Jotform's assignments.
+import { handOver } from '../../../lib/handed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, InputNumber, Select } from 'antd';
 import { useState, type ReactNode } from 'react';
-import { useNavigate } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { DateInput } from '../../../platform/FieldInput';
@@ -25,7 +25,6 @@ export function AssignDrawer({ open, onClose, memberId, memberName }: { open: bo
 function AssignForm({ title, memberId, onClose }: { title: string; memberId?: string; onClose: () => void }) {
   const { message } = App.useApp();
   const { can } = useMeta();
-  const navigate = useNavigate();
   const refresh = useRefreshClinical();
   const client = useQueryClient();
   const [form] = Form.useForm();
@@ -48,7 +47,7 @@ function AssignForm({ title, memberId, onClose }: { title: string; memberId?: st
       const r = await api<{ link: { path: string; code: string | null } | null; problems: string[] }>('/api/actions/assign_forms', { json: { member_id: v.memberId ?? memberId, [kind === 'packet' ? 'packet_id' : 'form_id']: id, episode_id: v.episodeId ?? null, due_date: v.due ?? null, reminder_days: v.remind ?? null, send: v.send } });
       refresh(); void client.invalidateQueries({ queryKey: ['clinical', 'assignments'] });
       for (const p of r.problems) void message.warning(p, 8);
-      if (v.send === 'kiosk' && r.link) { navigate(`${r.link.path}?kiosk=1`); return; }
+      if (v.send === 'kiosk' && r.link) { handOver(`${r.link.path}?kiosk=1`); return; }
       if (v.send === 'link' && r.link?.path) { setMade(await withQr(r.link.path, r.link.code)); return; }
       void message.success(r.link?.code ? `Forms assigned. Code: ${r.link.code}` : 'Forms assigned', r.link?.code ? 15 : 3);
       onClose();

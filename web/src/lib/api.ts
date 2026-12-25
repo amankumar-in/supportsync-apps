@@ -1,3 +1,4 @@
+import { handedBack, handedKind, whenLocked } from './handed';
 import { API_URL } from '../config';
 import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
@@ -96,7 +97,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     const wrongWay = response.status === 403 ? { passkey_needed: 'passkey', sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
     if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
-    if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
+    // A member who goes back in the browser comes to their form again, never to a page of staff (lib/handed.ts).
+    if (response.status === 423 && body?.code === 'handed_over') { const to = whenLocked(location.pathname); if (to) location.replace(to); }
+    // The handed page is gone (its link ended): staff are no longer led back to it.
+    if ((response.status === 404 || response.status === 410) && path.startsWith('/api/public/') && handedKind(location.pathname)) handedBack();
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity((body.fields as Array<{ path: string }> | undefined)?.some((f) => f.path === 'meaning'))) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
     // A restricted record says why it is opened first.

@@ -3,6 +3,7 @@
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
+import { handOver } from '../../../lib/handed';
 import { useMarkInError } from '../../../platform/EnteredInError';
 import { LanguageChoice } from '../LanguageChoice';
 import { ReferralFromForm } from '../referrals/FromForm';
@@ -241,7 +242,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     catch (e) { void message.error(errorText(e)); }
   };
   const signHere = async () => {
-    try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); window.location.assign(x.url); }
+    try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); handOver(x.url); }
     catch (e) { void message.error(errorText(e)); }
   };
   const giveSource = (answerSource: string) => void act('source', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, answerSource, version: versionRef.current }));

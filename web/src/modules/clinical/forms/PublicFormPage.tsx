@@ -1,5 +1,6 @@
 // A form, or a short list of forms, that a member opens from a private link: no sign-in, a date of birth or a code first where the form asks for it,
 // and nothing from their record shown. A handed-over device uses the same page and returns to staff with their password or PIN.
+import { handedBack } from '../../../lib/handed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Form, Input, Modal, Skeleton } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
@@ -46,7 +47,7 @@ export function PublicFormPage() {
   // A handed-over device: the turn ends when everything is sent or when nobody touches it, and the link ends with it.
   const [over, setOver] = useState(false);
   const end = useCallback(() => { // If it cannot be told, the screen is cleared all the same and the link runs out on its own within two hours.
-    void api(`/api/public/forms/${token}/end`, { json: {} }).catch(() => undefined); sessionStorage.removeItem(`ss-form-proof:${token}`); setOver(true); client.removeQueries({ queryKey: ['public-clinical-form'] }); }, [client, token]);
+    void api(`/api/public/forms/${token}/end`, { json: {} }).catch(() => undefined); sessionStorage.removeItem(`ss-form-proof:${token}`); handedBack(); setOver(true); client.removeQueries({ queryKey: ['public-clinical-form'] }); }, [client, token]);
   const [idle, stay] = useIdle(kiosk && !over, end);
   const data = q.data;
   const lang: Lang = useSpanish('forms', chosen ?? (data ? ('list' in data ? data.list.language : data.language) : speaks));
@@ -158,7 +159,7 @@ function ReturnToStaff({ lang }: { lang: Lang }) {
   const t = wordsOf(lang);
   const check = async (v: { secret: string }) => {
     setBusy(true);
-    try { await api('/api/esign/unlock', { json: v }); window.location.assign('/forms?tab=assigned'); }
+    try { await api('/api/esign/unlock', { json: v }); handedBack(); window.location.assign('/forms?tab=assigned'); }
     catch (e) { form.setFields([{ name: 'secret', errors: [e instanceof Error ? e.message : t.gone] }]); }
     finally { setBusy(false); }
   };

@@ -1,8 +1,9 @@
 // Consent forms given to a member and not signed yet, with what staff can do about each.
+import { handOver } from '../../lib/handed';
 import { MoreOutlined } from '@ant-design/icons';
 import { App, Button, Card, Dropdown, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,7 +16,6 @@ import { PaperSignature } from './PaperSignature';
 export function WaitingConsents({ memberId }: { memberId: string }) {
   const { can } = useMeta();
   const { message } = App.useApp();
-  const navigate = useNavigate();
   const options = useConsentOptions(memberId);
   const [paper, setPaper] = useState<WaitingConsent | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -35,9 +35,9 @@ export function WaitingConsents({ memberId }: { memberId: string }) {
             {manage && (
               <span className="cn-waiting-actions">
                 {w.wants_paper ? <Button data-saves size="small" onClick={() => setPaper(w)}>Record paper signature</Button>
-                  : <Button data-saves size="small" loading={busy === w.id} onClick={() => void run(w.id, async () => { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); })}>Sign in person</Button>}
+                  : <Button data-saves size="small" loading={busy === w.id} onClick={() => void run(w.id, async () => { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); })}>Sign in person</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [
-                  w.wants_paper ? { key: 'screen', label: 'Sign in person', onClick: () => void run(w.id, async () => { void navigate((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); }) } : { key: 'paper', label: 'Record paper signature', onClick: () => setPaper(w) },
+                  w.wants_paper ? { key: 'screen', label: 'Sign in person', onClick: () => void run(w.id, async () => { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); }) } : { key: 'paper', label: 'Record paper signature', onClick: () => setPaper(w) },
                   ...(can('feature.print') ? [{ key: 'print', label: 'Print', onClick: () => void run(w.id, () => printDocument(w.document_id)) }] : []),
                   ...(w.wants_paper ? [] : [{ key: 'remind', label: 'Send reminder', onClick: () => void run(w.id, () => api(`/api/esign/requests/${w.id}/remind`, { json: {} }), 'Reminder sent') }]),
                 ] }}><Button size="small" icon={<MoreOutlined />} aria-label={`More actions for ${w.title}`} /></Dropdown>

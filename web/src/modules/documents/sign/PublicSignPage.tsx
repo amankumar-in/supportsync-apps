@@ -1,5 +1,6 @@
 // The page a signer opens from their private link (or is handed on a staff device). No account.
 // Everything the signer does here is their own action: nothing is typed, drawn or ticked for them.
+import { handedBack } from '../../../lib/handed';
 import { tappable } from '../../../lib/tel';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Card, Checkbox, ConfigProvider, Grid, Input, type InputRef, Modal, Radio, Result, Segmented, Spin, Tabs, Typography } from 'antd';
@@ -678,7 +679,7 @@ function Unlock({ t }: { t: Strings }) {
   const [problem, setProblem] = useState<string | null>(null);
   const go = async () => {
     setBusy(true); setProblem(null);
-    try { await api('/api/esign/unlock', { json: { secret } }); window.location.assign('/documents/signing'); }
+    try { await api('/api/esign/unlock', { json: { secret } }); handedBack(); window.location.assign('/documents/signing'); }
     catch (e) { setProblem(e instanceof Error ? e.message : t.offline); setBusy(false); }
   };
   if (!open) return <Button size="large" block className="ss-gap-top" icon={<Icon name="lock" />} onClick={() => setOpen(true)}>{t.staffUnlock}</Button>;
