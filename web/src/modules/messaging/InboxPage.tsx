@@ -244,7 +244,7 @@ export function InboxPage() {
             {dropped.map((d) => <div key={d.channel} className="msg-hint msg-hint-warn" role="alert"><Icon name="warning" /> <span>{d.name} lost its connection {fromNow(d.since)}. {can('setup.customize') ? <Link to="/setup/messaging?tab=connections">Reconnect</Link> : 'Ask an administrator to reconnect it.'}</span></div>)}
             {phone && bar && createPortal(<>
               <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [view], className: 'msg-menu-scroll', onClick: ({ key }) => setView(key as Shown), items: [...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ key: v, label: <span className="ls-view-line"><span>{LABELS[v]}</span>{countOf(v) ? <small>{countOf(v)}</small> : null}</span> })) }}>
-                <button type="button" className="ls-view" aria-label={`View: ${LABELS[view]}`}><Fits>{LABELS[view]}</Fits>{countOf(view) ? <small>{countOf(view)}</small> : null}<Icon name="down" size={12} /></button>
+                <button type="button" className="ls-view msg-view" aria-label={`View: ${LABELS[view]}`}><Fits>{LABELS[view]}</Fits>{countOf(view) ? <small>{countOf(view)}</small> : null}<Icon name="down" size={12} /></button>
               </Dropdown>
               {can('conversation.create') && <Button type="text" icon={<Icon name="plus" />} className="ls-plus" aria-label="New message" onClick={() => setDialog('new')} />}
             </>, bar)}
@@ -262,16 +262,13 @@ export function InboxPage() {
                 ]} />
               </div>
             ) : <>
-            {!wide && (
-              <div className="msg-list-top">
-                <Select<Shown> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
-                {!wide && can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New message'}</Button>}
-                <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }, ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : [])] }}><Button aria-label="More">More</Button></Dropdown>
-              </div>
-            )}
             <div className="msg-list-title">
-              {rail ? <h2>{LABELS[view]}</h2> : wide || solo ? <h2>{viewName}</h2> : <h2 className="ss-sr-only">{LABELS[view]}</h2>}
+              <h2>{rail ? LABELS[view] : viewName}</h2>
               <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
+              {!(wide && !solo) && <>
+                <MoreActions items={[...(can('conversation.create') ? [{ key: 'discuss', label: 'Staff discussion', onClick: () => setDialog('discuss') }] : []), ...pageMenu]} />
+                {can('conversation.create') && <Button type="text" icon={<Icon name="plus" />} aria-label="New message" onClick={() => setDialog('new')} />}
+              </>}
             </div>
             {view !== 'unassigned' && (counts?.unassigned ?? 0) > 0 && !rail && <button type="button" className="msg-waiting-line" onClick={() => setView('unassigned')}>{counts!.unassigned} unassigned</button>}
             <div className="msg-list-search">

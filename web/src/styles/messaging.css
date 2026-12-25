@@ -42,7 +42,7 @@
 .msg-menu-scroll { max-height: 320px; overflow-y: auto; }
 
 /* ----- Inbox layout ----- */
-.msg-inbox { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); min-height: 420px; background: var(--ant-color-bg-container); }
+.msg-inbox { display: grid; grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); min-height: 420px; background: var(--ant-color-bg-container); }
 .msg-inbox-wide { grid-template-columns: 216px minmax(280px, 340px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
 .msg-inbox-wide > .pg-head { grid-column: 1 / -1; margin: 0; padding: var(--ss-pad-top) var(--ss-pad) var(--ss-12); border-bottom: 1px solid var(--ss-line); }
 .msg-inbox-wide > .msg-views { padding-inline: calc(var(--ss-pad) - 10px) var(--ss-8); background: none; }
@@ -69,8 +69,6 @@
 .msg-help-link.ant-btn { padding: 0; justify-content: flex-start; height: auto; }
 .msg-list-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--ant-color-border-secondary); }
 .msg-list-head { padding: 10px 12px; display: grid; gap: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.msg-list-top { display: flex; gap: 8px; }
-.msg-view-select { flex: 1; min-width: 0; }
 .msg-list-search { display: flex; gap: 8px; }
 .msg-list-search .ant-input-affix-wrapper { flex: 1; min-width: 0; }
 .msg-filter-pop { display: grid; gap: 8px; width: 260px; max-width: 76vw; }
@@ -115,6 +113,8 @@
 .msg-conv-who > a { color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
 .msg-conv-who > a:hover { color: var(--ant-color-link); }
 .msg-conv-subject.ant-typography { margin: 0; font-size: var(--ss-text-body); font-weight: 400; }
+.msg-conv-line { display: flex; align-items: center; flex-wrap: wrap; gap: var(--ss-4) var(--ss-12); min-width: 0; }
+.msg-conv-line > :is(.msg-conv-subject, .msg-conv-sub) { margin: 0; }
 .msg-conv-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; font-size: 13px; }
 .msg-conv-sub .ant-tag { margin-inline-end: 0; }
 .msg-conv-actions { margin-inline-start: auto; }
@@ -516,30 +516,53 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-strip > p { display: flex; align-items: baseline; gap: var(--ss-8); min-width: 0; margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .msg-strip > p > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ss-ink); font-weight: 600; font-size: var(--ss-text-body); }
 .msg-strip > p > span { flex: none; }
-.msg-strip > p > button { flex: none; margin-inline-start: auto; padding: 0; border: 0; background: none; color: var(--ant-color-primary); font: inherit; cursor: pointer; }
+.msg-strip > p > button { flex: none; margin-inline-start: auto; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; font-weight: 500; cursor: pointer; }
 .msg-strip > .msg-rules { color: var(--ss-ink); font-weight: 500; align-items: center; }
 :root:has(.ss-inside) .fr-back > span { display: none; }
 .msg-bar-who :is(a, b) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The time and how a message stands are small under the bubble; one's own name and the usual way (a secure message) are not said again. */
-.ss-inside .msg-bubble-wrap { display: flex; flex-wrap: wrap; align-items: center; column-gap: var(--ss-8); }
-.ss-inside .msg-bubble-wrap > * { flex: 0 0 100%; }
-.ss-inside .msg-bubble-wrap > .msg-meta:first-child { order: 8; flex: 0 0 auto; margin: 0; }
-.ss-inside .msg-bubble-wrap > .msg-foot { order: 9; flex: 0 1 auto; margin: 0; }
-.ss-inside .msg-item-out .msg-bubble-wrap { justify-content: flex-end; }
-.ss-inside .msg-item-out .msg-author, .ss-inside .msg-meta-channel.is-usual { display: none; }
+/* On every size: the time and how a message stands are small under the bubble; one's own name and the usual way (a secure message) are not said again. */
+:is(.ss-inside, .msg-desk) .msg-item { max-width: 80%; }
+:is(.ss-inside, .msg-desk) .msg-bubble-wrap { grid-template-columns: auto minmax(0, 1fr); justify-content: start; column-gap: var(--ss-8); align-items: center; }
+:is(.ss-inside, .msg-desk) .msg-item-out .msg-bubble-wrap { grid-template-columns: minmax(0, 1fr) auto; justify-content: end; }
+:is(.ss-inside, .msg-desk) .msg-bubble-wrap > * { grid-column: 1 / -1; justify-self: start; }
+:is(.ss-inside, .msg-desk) .msg-item-out .msg-bubble-wrap > * { justify-self: end; }
+:is(.ss-inside, .msg-desk) .msg-bubble-wrap > .msg-meta:first-child { order: 8; grid-column: auto; margin: 0; }
+:is(.ss-inside, .msg-desk) .msg-bubble-wrap > .msg-foot { order: 9; grid-column: auto; margin: 0; }
+.ss-inside .msg-hover-action { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ss-inside .is-single .msg-item-in .msg-author { display: none; }
+.ss-inside .msg-bubble { -webkit-touch-callout: none; }
+:is(.ss-inside, .msg-desk) .msg-item-out .msg-author, :is(.ss-inside, .msg-desk) .msg-meta-channel.is-usual { display: none; }
+@media (max-width: 600px) { .ls-view.msg-view > small { display: inline; } }
+/* Three lines a row: the state stands at the right end of the subject. */
+.msg-row-line { display: flex; align-items: baseline; gap: var(--ss-8); min-width: 0; }
+.msg-row-line > .msg-row-subject { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.msg-row-line > .msg-row-state { flex: none; }
+.msg-view > small { margin-inline-start: calc(var(--ss-4) * -1); }
+.msg-details-lead { margin: 0 0 var(--ss-16); }
 
 /* The Inbox on a wide screen: three columns under no page title, its two buttons in the top bar; each column names itself. */
 .msg-inbox-wide.ls-led > .pg-head { padding: 0; border: 0; }
 .msg-list-title { display: flex; align-items: center; gap: var(--ss-4); min-width: 0; }
 .msg-list-title > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--ss-text-lead); font-weight: 600; }
-.msg-inbox-wide .msg-conv-head, .msg-inbox-solo .msg-conv-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-12); }
-.msg-inbox-wide .msg-conv-title, .msg-inbox-solo .msg-conv-title { display: contents; }
-.msg-inbox-wide .msg-conv-who, .msg-inbox-solo .msg-conv-who { display: contents; }
-.msg-inbox-wide .msg-conv-who > :first-child, .msg-inbox-solo .msg-conv-who > :first-child { grid-column: 1; grid-row: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.msg-inbox-wide .msg-conv-who > :not(:first-child), .msg-inbox-solo .msg-conv-who > :not(:first-child) { grid-column: 1 / -1; color: var(--ant-color-text-secondary); }
-.msg-inbox-wide .msg-conv-actions, .msg-inbox-solo .msg-conv-actions { grid-column: 2; grid-row: 1; align-self: start; }
-.msg-inbox-wide .msg-conv-head > .msg-conv-title > :not(.msg-conv-who), .msg-inbox-solo .msg-conv-head > .msg-conv-title > :not(.msg-conv-who) { grid-column: 1 / -1; margin-block: 0; }
+.msg-inbox:not(.msg-inbox-phone) .msg-conv-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-12); }
+.msg-inbox:not(.msg-inbox-phone) .msg-conv-title { display: contents; }
+.msg-inbox:not(.msg-inbox-phone) .msg-conv-who { grid-column: 1; grid-row: 1; min-width: 0; }
+.msg-inbox:not(.msg-inbox-phone) .msg-conv-head > .msg-conv-title > :not(.msg-conv-who) { grid-column: 1 / -1; margin-block: 0; }
+.msg-inbox:not(.msg-inbox-phone) .msg-conv-actions { grid-column: 2; grid-row: 1; align-self: start; }
+/* In a narrow window only the name stands beside the actions; what is known about the person takes the whole line below. */
+.msg-inbox:not(.msg-inbox-phone, .msg-inbox-wide) .msg-conv-who { display: contents; }
+.msg-inbox:not(.msg-inbox-phone, .msg-inbox-wide) .msg-conv-who > :first-child { grid-column: 1; grid-row: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.msg-inbox:not(.msg-inbox-phone, .msg-inbox-wide) .msg-conv-who > :not(:first-child) { grid-column: 1 / -1; }
 .msg-conv-rules .msg-rules { display: flex; align-items: center; gap: var(--ss-4); margin: 0; font-weight: 500; }
 .msg-inbox.msg-inbox-wide { height: calc(100dvh - var(--ss-top) - var(--ss-bottom) - var(--ss-48) - var(--ss-24)); }
 .msg-inbox.msg-inbox-solo { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: calc(100dvh - var(--ss-top) - var(--ss-bottom) - var(--ss-48) - var(--ss-24)); }
 .msg-inbox.msg-inbox-solo > .msg-conversation { height: 100%; }
+/* The list's name opens the views where their column has no room, and what nobody has taken is said without opening it. */
+.msg-list-view { font-size: inherit; font-weight: inherit; }
+.msg-waiting-line { align-self: flex-start; padding: 0; border: 0; background: none; color: var(--ss-bad); font: inherit; font-size: var(--ss-text-small); font-weight: 500; cursor: pointer; }
+/* With a mouse a row's tick stands in the place of the face, under the pointer, on the keyboard or once rows are being chosen. */
+@media (hover: hover) and (pointer: fine) {
+  .msg-inbox:not(.msg-inbox-phone) .msg-row-check { position: absolute; z-index: 1; inset-block-start: var(--ss-12); inset-inline-start: var(--ss-12); width: var(--ss-32); height: var(--ss-32); display: flex; align-items: center; justify-content: center; padding: 0; opacity: 0; }
+  .msg-inbox:not(.msg-inbox-phone) :is(.msg-row:hover, .msg-row:has(:focus-visible), .is-choosing > .msg-row) > .msg-row-check { opacity: 1; }
+  .msg-inbox:not(.msg-inbox-phone) :is(.msg-row:hover, .msg-row:has(:focus-visible), .is-choosing > .msg-row) .msg-row-button > :first-child { visibility: hidden; }
+}
