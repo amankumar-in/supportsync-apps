@@ -71,7 +71,8 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value, disabledD
   const take = (next: Dayjs | null) => { once.tell(next); onChange?.(next, next ? next.format(formats[0]) : ''); };
   // A moment that already happened: one that lies ahead is refused, also a time typed alone just after midnight.
   const within = (d: Dayjs) => !disabledDate?.(d, { type: 'date' }) && !(minDate && d.isBefore(minDate as Dayjs, 'day')) && !(maxDate && d.isAfter(maxDate as Dayjs, 'day'));
-  const refused = (d: Dayjs) => tooLate?.(d) ?? (within(d) ? null : refusal?.(d) ?? 'This date can’t be chosen here.');
+  const bound = (d: Dayjs) => (minDate && d.isBefore(minDate as Dayjs, 'day') ? `Choose ${(minDate as Dayjs).format('MMM D, YYYY')} or later.` : maxDate && d.isAfter(maxDate as Dayjs, 'day') ? `Choose ${(maxDate as Dayjs).format('MMM D, YYYY')} or earlier.` : 'This date can’t be chosen here.');
+  const refused = (d: Dayjs) => tooLate?.(d) ?? (within(d) ? null : refusal?.(d) ?? bound(d));
   // The library puts the old value back when Tab or Enter leaves a date it does not allow, and the old one would be saved. It does not see the key.
   const keys = (e: KeyboardEvent<HTMLSpanElement>) => {
     if (!plain || (e.key !== 'Tab' && e.key !== 'Enter') || !(e.target instanceof HTMLInputElement)) return;
