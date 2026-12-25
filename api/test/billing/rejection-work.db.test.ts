@@ -1,5 +1,6 @@
 // Rejected claims by reason with one correction for all alike, the automatic status check and the field a denial names.
 // Runs only against a throwaway database; everything is fictional.
+import { counted } from './samples.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { billingAgency } from './agency.js';
 
@@ -11,8 +12,8 @@ describe.skipIf(!url)('rejections by reason', () => {
 
   const sent = async () => { const made = await t.approvedClaim(); const batch = await t.claims.createBatch(t.approver, { claimIds: [made.claim.id] }); await t.claims.transmitBatch(t.approver, batch.id); return { ...made, claim: await t.read('claim', made.claim.id) }; };
   /** The payer's 277CA for one claim. */
-  const answer = async (number: unknown, status: string) => { const c = String(++file).padStart(9, '0'); await inbound.importEdi(t.ctx, [`ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*${c}*0*T*:`, `GS*HN*953865941*ZZTESTSENDER*20261218*0900*${file}*X*005010X214`, 'ST*277*0001*005010X214', 'BHT*0085*08*ZZ1*20261218*0900*TH',
-    'HL*1**20*1', 'NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386', 'HL*2*1*21*1', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER', 'HL*3*2*19*1', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893', 'HL*4*3*PT', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A', `TRN*2*${String(number)}`, `STC*${status}*20261218*U*75`, 'SE*14*0001', `GE*1*${file}`, `IEA*1*${c}`, ''].join('~')); };
+  const answer = async (number: unknown, status: string) => { const c = String(++file).padStart(9, '0'); await inbound.importEdi(t.ctx, counted([`ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*${c}*0*T*:`, `GS*HN*953865941*ZZTESTSENDER*20261218*0900*${file}*X*005010X214`, 'ST*277*0001*005010X214', 'BHT*0085*08*ZZ1*20261218*0900*TH',
+    'HL*1**20*1', 'NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386', 'HL*2*1*21*1', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER', 'HL*3*2*19*1', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893', 'HL*4*3*PT', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A', `TRN*2*${String(number)}`, `STC*${status}*20261218*U*75`, 'SE*14*0001', `GE*1*${file}`, `IEA*1*${c}`, ''].join('~'))); };
 
   it('puts claims with the same payer and reasons in one group, counts each once, and corrects them together', async () => {
     const [a, b, c] = [await sent(), await sent(), await sent()]; await answer(a.claim.number, 'A7:249'); await answer(b.claim.number, 'A7:249'); await answer(c.claim.number, 'A7:562:85');

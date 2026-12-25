@@ -2,6 +2,7 @@
 // A direct secure-file-transfer connection sends an 837P with the connection's IDs and never the same file twice;
 // collecting from the payer's folder hands a 999 to billing and an 834 to enrollment; a 278 request is built from the
 // authorization and the payer's answer updates it. The SFTP server is a fake that keeps files in memory.
+import { counted } from '../billing/samples.js';
 import { cinKey } from '../cin.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
@@ -108,9 +109,9 @@ describe.skipIf(!url)('EDI adapter', () => {
     expect(text).toMatch(/ST\*278\*\d+\*005010X217~/);
     expect(text).toMatch(/ISA\*00\*          \*00\*          \*ZZ\*ZZSUBMITTER01  \*ZZ\*953865941      /);
     const trace = /BHT\*0007\*13\*([^*]+)\*/.exec(text)![1]!;
-    const answer = [isa('953865941', 'ZZSUBMITTER01', 'T'), 'GS*HI*953865941*ZZSUBMITTER01*20261223*0900*9*X*005010X217~', 'ST*278*0001*005010X217~', `BHT*0007*11*${trace}*20261223*0900~`,
+    const answer = counted([isa('953865941', 'ZZSUBMITTER01', 'T'), 'GS*HI*953865941*ZZSUBMITTER01*20261223*0900*9*X*005010X217~', 'ST*278*0001*005010X217~', `BHT*0007*11*${trace}*20261223*0900~`,
       'HL*1**20*1~', 'NM1*X3*2*ZZTEST HEALTH PLAN*****PI*95386~', 'HL*2*1*21*1~', 'NM1*1P*2*ZZTEST EDI AGENCY*****XX*1234567893~', 'HL*3*2*22*1~', 'NM1*IL*1*ZZTESTQUINTERO*LUZ****MI*91234567Q~', 'HL*4*3*EV*1~',
-      `TRN*2*${trace}*1953865941~`, 'HCR*A1*W00012345~', 'DTP*AAH*RD8*20261222-20271221~', 'HL*5*4*SS*0~', 'SV1*HC:G9008:U1*0*UN*12~', 'HCR*A1*W00012345~', 'SE*17*0001~', 'GE*1*9~', 'IEA*1*000000001~'].join('\n');
+      `TRN*2*${trace}*1953865941~`, 'HCR*A1*W00012345~', 'DTP*AAH*RD8*20261222-20271221~', 'HL*5*4*SS*0~', 'SV1*HC:G9008:U1*0*UN*12~', 'HCR*A1*W00012345~', 'SE*17*0001~', 'GE*1*9~', 'IEA*1*000000001~'].join('\n'));
     remote.set('/out/answer_278.x12', Buffer.from(answer));
     const collected = await adapter.collect(ctx, connectionId);
     expect(collected.find((r) => r.name === 'answer_278.x12')).toMatchObject({ kind: '278' });

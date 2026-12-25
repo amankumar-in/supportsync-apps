@@ -1,4 +1,5 @@
 // Claim status requests over a payer's own connection: sent as a file or uploaded, answered at once or later, and never made up. Everything is fictional; no request leaves the test.
+import { counted } from './samples.js';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { billingAgency } from './agency.js';
 
@@ -7,7 +8,7 @@ describe.skipIf(!url)('claim status over a connection', () => {
   let t: Awaited<ReturnType<typeof billingAgency>>; let status: typeof import('../../src/modules/billing/status-inquiry.js'); let inbound: typeof import('../../src/modules/billing/inbound.js'); let ctx: any; let payerId = ''; let connection: any; const sent: Array<{ path: string; text: string }> = [];
   const engine = () => import('../../src/platform/engine.js');
   const sentClaim = async () => { const { claim } = await t.approvedClaim(); const batch = await t.claims.createBatch(t.approver, { claimIds: [claim.id], transport: 'download' }); await t.claims.transmitBatch(t.approver, batch.id); return await t.read('claim', claim.id) as any; };
-  const answer = (number: string, stc: string, usage = 'P', trace = `${Math.random()}`.slice(2, 11)) => `ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZSUBMITTER01  *261224*1200*^*00501*${trace.padStart(9, '0')}*0*${usage}*:~GS*HN*953865941*ZZSUBMITTER01*20261224*1200*1*X*005010X212~ST*277*0001*005010X212~BHT*0010*08*1*20261224*1200*DG~HL*1**20*1~NM1*PR*2*ZZTEST PLAN*****PI*95386~HL*2*1*21*1~NM1*41*2*ZZTEST*****46*ZZ~HL*3*2*19*1~NM1*1P*2*ZZTEST*****XX*1234567893~HL*4*3*22*0~NM1*IL*1*ZZTEST*ONE****MI*9~TRN*2*${number}~${stc}~SE*13*0001~GE*1*1~IEA*1*${trace.padStart(9, '0')}~`;
+  const answer = (number: string, stc: string, usage = 'P', trace = `${Math.random()}`.slice(2, 11)) => counted(`ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZSUBMITTER01  *261224*1200*^*00501*${trace.padStart(9, '0')}*0*${usage}*:~GS*HN*953865941*ZZSUBMITTER01*20261224*1200*1*X*005010X212~ST*277*0001*005010X212~BHT*0010*08*1*20261224*1200*DG~HL*1**20*1~NM1*PR*2*ZZTEST PLAN*****PI*95386~HL*2*1*21*1~NM1*41*2*ZZTEST*****46*ZZ~HL*3*2*19*1~NM1*1P*2*ZZTEST*****XX*1234567893~HL*4*3*22*0~NM1*IL*1*ZZTEST*ONE****MI*9~TRN*2*${number}~${stc}~SE*0*0001~GE*1*1~IEA*1*${trace.padStart(9, '0')}~`);
   beforeAll(async () => {
     t = await billingAgency(url!); status = await import('../../src/modules/billing/status-inquiry.js'); inbound = await import('../../src/modules/billing/inbound.js'); process.env.EXCHANGE_SFTP_ZZSTATUS = 'fictional-secret'; const claim = await sentClaim(); payerId = String(claim.payer_id);
     (await import('../../src/modules/exchange/sftp.js')).setSftpConnector(async () => ({ list: async () => sent.map((s) => ({ name: s.path.split('/').pop()!, size: s.text.length, modifiedAt: 1 })), get: async () => Buffer.from(''), put: async (d, path) => { sent.push({ path, text: d.toString() }); }, exists: async () => false, close: async () => undefined }));
