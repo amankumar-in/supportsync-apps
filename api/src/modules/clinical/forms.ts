@@ -1,5 +1,6 @@
 // Forms: definitions with draft and published versions, the standard library, and responses
 // (start, save, complete, verify, sign, amend, review, member link).
+import { inAgency, openTags } from '../../db/scope.js';
 import { sealedJson } from '../../platform/sealed-tables.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { licenseOf } from '../workforce/license.js';
@@ -19,7 +20,7 @@ import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, inOwnWords, listRecords, openSql, registerPresenter, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
-  allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, HIDDEN_ANSWER, isEmpty, isHidden, neutralAlerts, neutralStop, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
+  allFields, asLang, buildPrintPayload, cleanRich, languageName, checkDefinition, diffDefinitions, evaluateForm, isSignature, missingTranslations, otherKey, HIDDEN_ANSWER, isEmpty, isHidden, neutralAlerts, neutralStop, madeFrom, answeredAmong, sensitiveKeys, hideScores, openQuestions, pendingWording, planWriteback, resolvePrefill, tr,
   type Answers, type FormDefinition, type FormEvaluation, type Lang, type OpenQuestion, type Unanswered, dayWords } from './forms-eval.js';
 import { checkEmbedded } from '../forms/embedded.js';
 import { checkLookups, hideLookups, wordsOnly } from '../forms/lookup.js';
@@ -290,6 +291,10 @@ export async function previewForm(ctx: Ctx, id: string, answers: Answers, option
 async function loadResponse(ctx: Ctx, id: string): Promise<{ response: RecordRow; def: FormDefinition; facts: Record<string, unknown> }> {
   const response = await getRecord(ctx, 'form_response', id, { audit: true });
   assertMaySee(ctx, response, 'form');
+  // What the server works with and seals is what is on file; presentResponse hides it on the way out.
+  const [kept] = await query<Record<string, unknown>>(`select scores, total_score, score_band, outcome, override, level_of_care, alerts, stop_reason, score_restricted from o_form_response where agency_id = $1 and id = $2`, [ctx.agency.id, id]);
+  Object.assign(response, kept, kept?.total_score === null || kept?.total_score === undefined ? {} : { total_score: Number(kept.total_score) });
+  delete response._masked;
   const rows = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [ctx.agency.id, response.form_version_id]);
   if (!rows[0]) throw notFound('Form version');
   const { facts } = await formContext(ctx, String(response.member_id), response.episode_id as string | null);
@@ -310,9 +315,38 @@ function maskAnswers(hidden: Set<string>, answers: Answers): Answers {
   return out;
 }
 /** A list, an export and the agency's API read responses through the engine: the warnings they carry are said there in the same neutral words. */
+/** Marks the scored responses on file whose score counts a sensitive answer. A response already looked at is not looked at again. */
+export async function markRestrictedScores(): Promise<number> {
+  const agencies = await query<{ id: string }>(`select id from agency`);
+  let found = 0;
+  for (const a of agencies) await inAgency(a.id, () => openTags('inherit', async () => {
+    const versions = await query<{ id: string; definition: FormDefinition }>(`select id, definition from o_form_version where agency_id = $1 and id in (select form_version_id from o_form_response where agency_id = $1 and total_score is not null and score_restricted is null)`, [a.id]);
+    for (const v of versions) {
+      const rows = await query<{ id: string; answers: Answers }>(`select id, answers from o_form_response where agency_id = $1 and form_version_id = $2 and total_score is not null and score_restricted is null`, [a.id, v.id]);
+      for (const r of rows) {
+        const restricted = scoreRestricted(v.definition, r.answers ?? {}); if (restricted) found += 1;
+        await query(`update o_form_response set score_restricted = $3 where agency_id = $1 and id = $2`, [a.id, r.id, restricted]);
+      }
+    }
+  }));
+  return found;
+}
+
+/** Who reads answers marked sensitive, and so also what is worked out from them. */
+export const readsAnswers = (ctx: Pick<Ctx, 'can'>) => ctx.can('phi.sensitive') && !assistantScope();
+/** The fields of a response that say what its score said. */
+const SCORE_FIELDS = ['total_score', 'score_band', 'outcome'] as const;
+/** Takes the score, its range and what follows from them out of a response whose main score counts a hidden answer. */
+function hideResult(row: RecordRow): void {
+  const masked = new Set((row._masked as string[] | undefined) ?? []);
+  for (const key of SCORE_FIELDS) if (row[key] !== null && row[key] !== undefined) { row[key] = 'Restricted'; masked.add(key); }
+  if (row.override) row.override = null;
+  if (row.level_of_care) row.level_of_care = null;
+  row._masked = [...masked];
+}
 registerPresenter('form_response', async (ctx, rows) => {
-  if (ctx.can('phi.sensitive') && !assistantScope()) return;
-  const told = rows.filter((r) => (Array.isArray(r.alerts) && r.alerts.length) || r.stop_reason);
+  if (readsAnswers(ctx)) return;
+  const told = rows.filter((r) => (Array.isArray(r.alerts) && r.alerts.length) || r.stop_reason || r.scores || r.score_restricted);
   if (!told.length) return;
   const versions = new Map((await query<{ id: string; definition: FormDefinition }>(`select id, definition from o_form_version where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...new Set(told.map((r) => String(r.form_version_id)))]])).map((v) => [v.id, v.definition]));
   for (const row of told) {
@@ -320,21 +354,27 @@ registerPresenter('form_response', async (ctx, rows) => {
     if (Array.isArray(row.alerts)) row.alerts = neutralAlerts(def, row.alerts as FormEvaluation['alerts'], lang);
     const stop = row.stop_reason ? def.stops?.find((s) => tr(s.message, lang) === row.stop_reason) : undefined;
     if (stop) row.stop_reason = neutralStop(def, { key: stop.key, severity: stop.severity ?? 'high', message: String(row.stop_reason) }, lang).message;
+    if (row.scores) row.scores = hideScores(row.scores as FormEvaluation['scores'], madeFrom(def, sensitiveKeys(def)).scores);
+    if (row.score_restricted === true) hideResult(row);
   }
 });
 function presentResponse(ctx: Ctx, response: RecordRow, def: FormDefinition, evaluation: FormEvaluation | null) {
   const { link_token_hash: _hash, restricted_by: _by, ...rest } = response;
   // Only what has an answer is hidden: a question still open is asked of everybody.
   const given = (response.answers ?? {}) as Answers;
-  const hidden = new Set([...hiddenFields(ctx, def, response)].filter((key) => !isEmpty(given[key]) || !isEmpty(evaluation?.values[key]))); const lang = asLang(response.language);
+  const asked = new Set([...hiddenFields(ctx, def, response)].filter((key) => !isEmpty(given[key]) || !isEmpty(evaluation?.values[key]))); const lang = asLang(response.language);
+  // What is worked out from a hidden answer is hidden with it: calculated answers and the scores that count it.
+  const made = madeFrom(def, asked); const hidden = made.fields;
   const shown: RecordRow = { ...(rest as RecordRow), answers: maskAnswers(hidden, (response.answers ?? {}) as Answers) };
+  if (shown.scores) shown.scores = hideScores(shown.scores as FormEvaluation['scores'], made.scores);
+  if (def.scoring?.[0] && made.scores.has(def.scoring[0].key)) hideResult(shown);
   // The answers carried from an earlier copy are answers too, and are hidden the same way.
   const carried = response.carried as { from: string; values: Answers } | null;
   if (carried) shown.carried = { ...carried, values: maskAnswers(hidden, carried.values) };
   // Scores, warnings and what stops the form come from the real answers. The answers themselves do not leave with them.
   if (hidden.size && shown.alerts) shown.alerts = neutralAlerts(def, shown.alerts as FormEvaluation['alerts'], lang, hidden);
   const seen = evaluation && hidden.size ? {
-    ...evaluation, values: maskAnswers(hidden, evaluation.values), errors: evaluation.errors.filter((e) => !hidden.has(e.field.split('.')[0]!)), warnings: evaluation.warnings.filter((e) => !hidden.has(e.field.split('.')[0]!)),
+    ...evaluation, values: maskAnswers(hidden, evaluation.values), scores: hideScores(evaluation.scores, made.scores), errors: evaluation.errors.filter((e) => !hidden.has(e.field.split('.')[0]!)), warnings: evaluation.warnings.filter((e) => !hidden.has(e.field.split('.')[0]!)),
     alerts: neutralAlerts(def, evaluation.alerts, lang, hidden), stop: evaluation.stop ? neutralStop(def, evaluation.stop, lang, hidden) : null,
   } : evaluation;
   if (seen?.stop && shown.stop_reason) shown.stop_reason = seen.stop.message;
@@ -458,7 +498,8 @@ export async function getResponse(ctx: Ctx, id: string) {
 
 /** The answers of a form that this person may read, for the search in a chart: a sensitive answer they may not see is left out, not masked. */
 export async function readableAnswers(ctx: Ctx, def: FormDefinition, answers: Answers): Promise<Answers> {
-  const open = ctx.can('phi.sensitive') && !assistantScope() ? answers : Object.fromEntries(Object.entries(answers).filter(([key]) => !allFields(def).some((f) => f.key === key && f.sensitive)));
+  const closed = madeFrom(def, sensitiveKeys(def)).fields;
+  const open = readsAnswers(ctx) ? answers : Object.fromEntries(Object.entries(answers).filter(([key]) => !closed.has(key)));
   return hideLookups(ctx, def, open);
 }
 
@@ -498,9 +539,12 @@ function keepHidden(ctx: Ctx, def: FormDefinition, current: Answers, next: Answe
   return out;
 }
 
+/** Whether the score of a response is made from sensitive answers, so that only who may read those reads it. */
+export const scoreRestricted = (def: FormDefinition, answers: Answers): boolean => Boolean(def.scoring?.[0]) && madeFrom(def, answeredAmong(sensitiveKeys(def), answers)).scores.has(def.scoring![0]!.key);
 function resultFields(def: FormDefinition, evaluation: FormEvaluation) {
   const main = def.scoring?.[0] ? evaluation.scores[def.scoring[0].key] : undefined;
   return {
+    score_restricted: scoreRestricted(def, evaluation.values),
     scores: evaluation.scores, alerts: evaluation.alerts.map((a) => ({ key: a.key, severity: a.severity, message: a.message, flag: a.flag })),
     flags: [...new Set(evaluation.alerts.map((a) => a.flag).filter((f): f is string => Boolean(f)))],
     total_score: main?.value ?? null, score_band: main?.band ?? null, outcome: evaluation.stop?.outcome ?? main?.result ?? null, stop_reason: evaluation.stop?.message ?? null,
@@ -757,11 +801,11 @@ export async function scoreHistory(ctx: Ctx, memberId: string, formKey: string) 
   assertCan(ctx, 'form_response.view');
   await getRecord(ctx, 'member', memberId);
   const rows = await query<Record<string, unknown>>(
-    `select id, number, administered_on, total_score, score_band, outcome, status, practice_mode, sensitive from o_form_response
+    `select id, number, administered_on, total_score, score_band, outcome, status, practice_mode, sensitive, score_restricted from o_form_response
       where agency_id = $1 and member_id = $2 and form_key = $3 and deleted_at is null and status <> 'draft' order by administered_on asc, created_at asc`,
     [ctx.agency.id, memberId, formKey],
   );
-  return { formKey, points: ctx.can('phi.sensitive') ? rows : rows.filter((r) => r.sensitive !== true) };
+  return { formKey, points: (ctx.can('phi.sensitive') ? rows : rows.filter((r) => r.sensitive !== true)).filter((r) => readsAnswers(ctx) || r.score_restricted !== true) };
 }
 
 // ----- DHCS 8765 score override (APL 25-010) -----
@@ -799,7 +843,7 @@ const OUTCOME_WORDS: Record<string, string> = { refer_mcp: 'refer to the health 
 /** What travels with the referral: the score and its result as they were, and any override beside them. */
 function screeningSummary(response: RecordRow): string {
   const o = response.override as { outcome: string; original_score: number; original_outcome: string; by_name: string; practitioner_type: string; reason_text: string; rationale: string } | null;
-  const base = `${String(response.form_name)} ${String(response.number)}: score ${String(response.total_score ?? 'none')}, ${OUTCOME_WORDS[String(response.outcome)] ?? String(response.outcome ?? 'no result')}.`;
+  const base = `${String(response.form_name)} ${String(response.number)}: score ${response.score_restricted === true ? 'restricted' : String(response.total_score ?? 'none')}, ${OUTCOME_WORDS[String(response.outcome)] ?? String(response.outcome ?? 'no result')}.`;
   return o ? `${base} Overridden to ${OUTCOME_WORDS[o.outcome] ?? o.outcome} by ${o.by_name}, ${o.practitioner_type}. ${o.reason_text} Rationale: ${o.rationale}` : base;
 }
 
@@ -997,9 +1041,9 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   const result = resultFields(def, evaluation);
   await query(
     `update o_form_response set answers = $3, history = $4, status = 'completed', completed_at = $5, link_used_at = $5, fill_source = 'member', answer_source = null, verified = false, carried = $12,
-            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $13, updated_at = $5
+            scores = $6, alerts = $7, flags = $8, total_score = $9, score_band = $10, outcome = $11, stop_reason = $13, score_restricted = $14, updated_at = $5
       where id = $1 and agency_id = $2 and status = 'draft' and link_used_at is null`,
-    [row.id, row.agency_id, sealedJson(row.agency_id, final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason],
+    [row.id, row.agency_id, sealedJson(row.agency_id, final), JSON.stringify(history), at, JSON.stringify(result.scores), JSON.stringify(result.alerts), result.flags, result.total_score, result.score_band, result.outcome, carriedNow, result.stop_reason, result.score_restricted],
   );
   await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : options.helper ? `${options.helper} (helper, member website)` : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : `${options.helper ? 'A helper' : 'The member'} sent in the form on the member website`, changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.

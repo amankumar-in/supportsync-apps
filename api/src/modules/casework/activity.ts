@@ -3,6 +3,7 @@
 // one list, newest first, each line opening the record it came from. Every source is read only by someone whose role
 // can see that kind of record, and a line never carries the content of a note or a consent: only that it happened.
 import { visibleIds } from '../../platform/engine.js';
+import { readsAnswers } from '../clinical/forms.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
@@ -82,7 +83,7 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
     if (r.done_at) push('signature_request', 'The document was signed', { id: r.id, at: r.done_at, by: null }, `${r.number} ${r.title}`, `/documents/signing/${r.id}`);
   }
   for (const r of await read<Found & { number: string; form_name: string | null; score_band: string | null; sensitive: boolean | null }>('form_response.view',
-    `select f.id, f.completed_at as at, u.name as by, f.number, f.form_name, f.score_band, f.sensitive from o_form_response f left join "user" u on u.id = f.completed_by where f.agency_id = $1 and f.deleted_at is null and f.completed_at is not null and ${scope('f', true)} order by f.completed_at desc limit 100`))
+    `select f.id, f.completed_at as at, u.name as by, f.number, f.form_name, ${readsAnswers(ctx) ? 'f.score_band' : `case when f.score_restricted then 'Restricted' else f.score_band end as score_band`}, f.sensitive from o_form_response f left join "user" u on u.id = f.completed_by where f.agency_id = $1 and f.deleted_at is null and f.completed_at is not null and ${scope('f', true)} order by f.completed_at desc limit 100`))
     push('form_response', 'completed a form', r, `${r.number} ${r.form_name ?? ''}`.trim(), `/forms/responses/${r.id}`);
   for (const r of await read<Found & { number: string; version: number | null }>('care_plan.view',
     `select p.id, p.approved_at as at, coalesce(p.approver_name, u.name) as by, p.number, p.version from o_care_plan p left join "user" u on u.id = p.approved_by where p.agency_id = $1 and p.deleted_at is null and p.approved_at is not null and ${scope('p', true)} order by p.approved_at desc limit 50`))

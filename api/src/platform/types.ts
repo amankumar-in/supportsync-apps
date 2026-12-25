@@ -38,6 +38,8 @@ export interface FieldDef {
   restrictedBy?: string;
   /** Says as much as the name of the program (a procedure code, a diagnosis, a reason). Beside a restricted program it is empty for everyone but billing and whoever opened the member's restricted records. */
   withProgram?: boolean;
+  /** Says what a score made from sensitive answers said: empty in lists, filters, sorts and reports for whoever may not read those, on a row marked `score_restricted`. */
+  byAnswers?: boolean;
   /** Words about the case a record belongs to, on a type that stays readable when the case is restricted (a task): empty for whoever did not open the case (`episode_id` or `referral_id`). */
   withCase?: boolean;
   /** Left off forms and pages until an admin switches it on. Imports and the record still keep it. */

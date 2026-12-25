@@ -9,7 +9,7 @@ import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import type { ResponseRow } from '../api';
-import { LoadError, SeverityTag, worstFirst } from '../shared';
+import { LoadError, SeverityTag, worstFirst, scoreWords } from '../shared';
 import { getAssessmentSource } from '../../planforms/api';
 import { PlanFormsCard } from '../../planforms/PlanFormsCard';
 import { StartFormModal } from './StartForm';
@@ -72,7 +72,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
             columns={[
               { title: 'Form', key: 'f', render: (_, r) => <b>{r.form_name}</b> },
               { title: 'Date administered', key: 'd', render: (_, r) => formatDate(r.administered_on) },
-              { title: 'Result', key: 's', render: (_, r) => (r.total_score != null ? `${r.total_score}${r.score_band ? ` · ${r.score_band}` : ''}` : r.outcome ?? '') },
+              { title: 'Result', key: 's', render: (_, r) => scoreWords(r.total_score, r.score_band, String(r.outcome ?? '')) },
               { title: 'Alerts', key: 'a', render: (_, r) => (r.alerts?.length ? <Space size={4} wrap>{worstFirst(r.alerts).slice(0, 2).map((a) => <SeverityTag key={a.key} severity={a.severity} />)}{r.alerts.length > 2 && <span>+{r.alerts.length - 2}</span>}</Space> : null) },
               { title: 'Status', key: 'st', render: (_, r) => <><Status tone={STATUS[r.status]?.[0] ?? 'none'}>{STATUS[r.status]?.[1] ?? r.status}</Status>{r.fill_source === 'member' && !r.verified && r.status !== 'draft' && <Status tone="warn">Member-reported</Status>}</> },
             ]}
