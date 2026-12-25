@@ -13,7 +13,7 @@ import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
@@ -30,6 +30,7 @@ import { afterMissedVisit, assertVisitBilling, payersOn } from './visit-rules.js
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal } from './tz.js';
 import { approvalFor, assertFreeDays, followCalendar } from '../workforce/time-off.js';
 import { calledNameSql } from '../../platform/member-name.js';
+import { registerDoor } from '../../platform/front-doors.js';
 
 export class ScheduleConflict extends Error {
   constructor(public warnings: ConflictWarning[]) { super('This time has scheduling warnings.'); }
@@ -1297,3 +1298,19 @@ export async function waitlistMatches(ctx: Ctx, slot: { start: Date; end: Date; 
   });
 }
 
+// An entry saved from a general screen, by the assistant or through the API is booked like one made in the calendar: the same
+// checks for conflicts and rights, the same invitations, recalls and follow-up tasks.
+registerDoor('calendar_event', {
+  create: async (ctx, values) => {
+    const { _reason, ...input } = values;
+    const made = await createEvent(ctx, input, { override_reason: typeof _reason === 'string' ? _reason : null });
+    return getRecord(ctx, 'calendar_event', parseInstanceId(String(made.event!.id)).id);
+  },
+  update: async (ctx, id, patch, options) => {
+    // A status has steps of its own, with what follows each: it is changed on the appointment.
+    if ('status' in patch && patch.status !== (await getRecord(ctx, 'calendar_event', id)).status) throw fieldError('status', 'Change the status on the appointment in the calendar.');
+    const { status: _same, ...rest } = patch;
+    await updateEvent(ctx, id, rest, { version: options.version ?? null, override_reason: options.reason ?? null });
+    return getRecord(ctx, 'calendar_event', id);
+  },
+});
