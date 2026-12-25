@@ -313,8 +313,8 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     <div className="ss-drawer-footer is-leaving" role="alertdialog" aria-label="Unsaved changes">
       <b>Unsaved changes</b>
       <Button danger onClick={discard}>Discard</Button>
-      {mayHold && creating && <Button onClick={() => { void draft.flush(); message.success('Kept for later'); onClose(); }}>Save for later</Button>}
-      {!creating && <Button loading={save.isPending} onClick={() => void submit()}>Save</Button>}
+      {mayHold && creating && <Button data-saves onClick={() => { void draft.flush(); message.success('Kept for later'); onClose(); }}>Save for later</Button>}
+      {!creating && <Button data-saves loading={save.isPending} onClick={() => void submit()}>Save</Button>}
       <Button type="primary" autoFocus onClick={() => setLeaving(false)}>Keep editing</Button>
     </div>
   ) : (

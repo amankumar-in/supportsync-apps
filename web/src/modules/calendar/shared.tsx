@@ -158,7 +158,7 @@ export function RemindersEditor({ value, onChange, channels = ['in_app', 'email'
         return (
           <div key={index} className="cal-reminder-row">
             <Select aria-label="Channel" value={r.channel} onChange={(channel) => set(index, { channel })} options={channels.map((c) => ({ value: c, label: names[c] }))} className="cal-reminder-how" />
-            <InputNumber aria-label="Time before" min={0} max={999} value={r.minutes / unit} onChange={(v) => set(index, { minutes: Math.max(0, Number(v ?? 0)) * unit })} className="cal-reminder-count" />
+            <InputNumber aria-label="Time before" min={0} max={999} value={r.minutes / unit} onChange={(v) => { if (v !== null) set(index, { minutes: Math.max(0, Number(v)) * unit }); }} className="cal-reminder-count" />
             <Select aria-label="Unit" value={unit} onChange={(next) => set(index, { minutes: (r.minutes / unit) * next })} options={UNITS} className="cal-reminder-unit" />
             <span className="cal-reminder-before">before</span>
             <Button type="text" icon={<DeleteOutlined />} aria-label="Remove reminder" onClick={() => onChange?.(list.filter((_, i) => i !== index))} />

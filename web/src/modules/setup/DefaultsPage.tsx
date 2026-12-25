@@ -39,7 +39,7 @@ function Editor({ x, busy, save }: { x: Default; busy: boolean; save: (v: Value)
   const [n, setN] = useState<number | null>(x.value as number | null); const id = `df-${x.key}`; const off = !x.can_edit || busy;
   if (x.type === 'switch') return <Switch id={id} checked={x.value === true} disabled={off} onChange={save} />;
   if (x.type === 'choice') return <Select id={id} className="ss-full" value={x.value as string} disabled={off} options={x.options as Array<{ value: string; label: string }>} onChange={(v) => save(v)} />;
-  const done = () => { if (n !== x.value) save(n); }; return <InputNumber id={id} className="ss-full" value={n} min={x.min} max={x.max} precision={0} disabled={off} suffix={x.suffix} placeholder={x.empty} onChange={(v) => setN(v)} onBlur={done} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />;
+  const done = () => { if (n !== x.value) save(n); }; return <span className="ss-contents" data-saves-itself><InputNumber id={id} className="ss-full" value={n} min={x.min} max={x.max} precision={0} disabled={off} suffix={x.suffix} placeholder={x.empty} onChange={(v) => setN(v)} onBlur={done} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} /></span>;
 }
 function NumberDialog({ n, onClose, onSaved }: { n: Numbers; onClose: () => void; onSaved: () => Promise<unknown> }) {
   const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const v = { ...n, ...(Form.useWatch([], form) ?? {}) } as Numbers;
