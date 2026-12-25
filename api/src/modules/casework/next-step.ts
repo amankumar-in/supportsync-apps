@@ -85,6 +85,9 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
         return { key: 'reach', tone: next?.due && next.due < today ? 'bad' : 'warn', title: 'Contact the member', detail: `${tried}${detail}`, due: next?.due ?? null, link: `/o/member/${member}?contact=1`, action: 'Log contact', rule: 'enrollment.agreement' };
       }
     }
+    // A note of this person that waits unsigned on the case is the one to finish: the step opens it and does not start a second one.
+    const [draft] = first.key === 'service' ? await query<{ id: string; number: string | null }>(`select id, number from o_note where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'draft' and author_id = $3 order by created_at desc limit 1`, [ctx.agency.id, id, ctx.user.id]) : [];
+    if (draft) return { key: first.key, tone: 'warn', title: 'Sign the first ECM service', link: `/notes/${draft.id}`, action: 'Open note', detail: `Your note ${draft.number ?? ''} is not signed yet. The first signed ECM service sets the enrollment date.`.replace('  ', ' '), rule: `enrollment.${first.key}` };
     return { key: first.key, tone: 'warn', ...enrollStep(member, id, rules.name)[first.key], detail, rule: `enrollment.${first.key}` };
   }
   if (stage !== 'enrolled') return null;
