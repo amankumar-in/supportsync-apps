@@ -289,6 +289,9 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 .rp-flow { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); gap: var(--ss-24) var(--ss-32); align-items: start; }
 .rp-flow .ss-widget { height: auto; }
 .rp-flow > :only-child { grid-column: 1 / -1; }
+/* Three charts stand side by side where each has room, else two and one below. */
+.rp-flow:has(> :first-child:nth-last-child(3)) { grid-template-columns: repeat(auto-fill, minmax(min(100%, var(--ss-side)), 1fr)); }
+.rp-flow:has(> :first-child:nth-last-child(3)) > * { grid-column: auto; }
 .rp-flow .ss-widget-metric .ss-widget-visual { overflow: visible; }
 .rp-span-2 { grid-column: span 2; }
 .rp-span-3 { grid-column: span 3; }
