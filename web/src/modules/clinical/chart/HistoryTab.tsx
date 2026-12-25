@@ -7,7 +7,6 @@ import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput } from '../../../platform/FieldInput';
-import { Icon } from '../../../ui/Icon';
 import { Section, Status } from '../../../ui/Page';
 import { errorText, type ChartView } from '../api';
 import { EmptyPart } from './HealthEntry';
@@ -30,7 +29,7 @@ export function HistoryTab({ kind, none, rows, memberId, onChanged }: { kind: Ki
   const dialog = editing && <HistoryDialog {...editing} memberId={memberId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />;
   if (!rows.length) return <><EmptyPart part={kind} name={TITLE[kind]} none={none} memberId={memberId} may={can('health_history.create')} onChanged={onChanged} add={can('health_history.create') ? [{ key: 'add', label: ADD[kind], onClick: () => setEditing({ kind }) }] : []} />{dialog}</>;
   return (
-    <Section title={TITLE[kind]} extra={can('health_history.create') && <Button type="text" icon={<Icon name="plus" />} onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}>
+    <Section title={TITLE[kind]} extra={can('health_history.create') && <Button type="link" size="small" onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}>
       <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} columns={columns[kind]} />
       {dialog}
     </Section>
