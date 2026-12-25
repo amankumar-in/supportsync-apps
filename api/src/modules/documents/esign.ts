@@ -316,6 +316,8 @@ export async function createRequest(ctx: Ctx, input: CreateInput): Promise<Reque
     template = await getTemplate(ctx, input.templateId);
     if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Finish the form first, then send the finished form for signature.');
     if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
+    // A consent form has its own way (consents/send.ts): there its questions are asked and the signed paper becomes the consent on record. As a plain paper to sign it would be neither.
+    if (template.consent_type && input.memberId) throw badRequest(`“${template.name}” is a consent form. Send it from the member’s Consents and disclosures, so that its questions are asked and the consent is recorded.`);
     const file = !template.body?.trim() && template.blank_document_id ? template.blank_document_id : null;
     if (!template.body?.trim() && !file) throw badRequest('This template has no text yet.');
     await templateGate(ctx, template, subject.memberId, subject.episodeId); await assertOffered(ctx, template, subject);

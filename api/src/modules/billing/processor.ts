@@ -246,7 +246,7 @@ export async function requestRefund(ctx: Ctx, id: string, input: { amount: numbe
 
 export const decideRefund = async (ctx: Ctx, id: string, approve: boolean, note?: string | null): Promise<RecordRow> => { const t = await get(ctx, 'processor_transaction', id); return moneyAtOnce(ctx, [String(t.member_id)], () => decideIt(ctx, id, approve, note)); };
 async function decideIt(ctx: Ctx, id: string, approve: boolean, note?: string | null): Promise<RecordRow> {
-  if (!ctx.can('billing.write_off') && !ctx.can('setup.agency')) throw forbidden('Approving a refund needs a supervisor or administrator.');
+  if (!ctx.can('billing.write_off') && !ctx.can('setup.agency')) throw forbidden('Your role does not include approving refunds. Somebody who may approve write-offs and refunds, or an administrator, can.');
   const t = await get(ctx, 'processor_transaction', id);
   if (t.refund_status !== 'requested') throw badRequest('No refund of this payment is waiting for approval.');
   if (twoPeopleRequired(ctx) && t.refund_requested_by === ctx.user.id) throw forbidden('You asked for this refund, so someone else must approve it.');

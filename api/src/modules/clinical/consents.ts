@@ -84,6 +84,11 @@ export async function consentPanel(ctx: Ctx, memberId: string) {
       if (kept && (!latest || !['active', 'expiring'].includes(latest.status))) return { type, status: kept.status, consentId: null, signedOn: toDay(kept.signed_on), expiresOn: toDay(kept.expires_on) };
       return { type, status: latest?.status ?? 'not_signed', consentId: latest?.id ?? null, signedOn: latest?.signed_on ?? null, expiresOn: latest?.expires_on ?? null };
     }),
+    // A consent form that was signed as a plain paper, before that way was closed: its questions were never asked, so no consent could be recorded. Nothing is made up: it is said, with the way to ask again.
+    plain: (await query<{ type: string; name: string; number: string; signed_on: Date | null }>(`select t.consent_type as type, t.name, r.number, r.completed_at as signed_on from o_signature_request r join o_document_template t on t.id = r.template_id and t.agency_id = r.agency_id
+        where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status = 'completed' and t.consent_type is not null and t.consent_type <> 'electronic_records' and coalesce(r.keys->>'kind', '') <> 'consent_form' order by r.completed_at desc`, [ctx.agency.id, memberId]))
+      .filter((r, i, all) => all.findIndex((x) => x.type === r.type) === i && !consents.some((c) => c.type === r.type && ['active', 'expiring'].includes(c.status)) && !closed.some((c) => c.type === r.type && ['active', 'expiring'].includes(c.status)))
+      .map((r) => ({ ...r, signed_on: toDay(r.signed_on) })),
     medications: await medicationConsents(ctx, memberId), programs: await programPairs(ctx, memberId),
     // Where a signed permission for substance use information is not in force, and why.
     sud_notes: Object.fromEntries(rows.flatMap((r) => { const hold = facts(r, dob).sud_hold; return hold && (r.choices as Record<string, string> | null)?.SUD_PART2 !== 'No / Does not apply to me' && (hold === 'child_too' || ctx.can('phi.sensitive')) ? [[String(r.id), SUD_HOLD_WORDS[hold]]] : []; })),

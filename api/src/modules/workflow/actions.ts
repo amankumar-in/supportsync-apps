@@ -399,10 +399,16 @@ async function runOne(action: Action, index: number, actionEnv: ActionEnv): Prom
     }
     case 'request_signature': {
       const memberId = object === 'member' ? recordId : stringOrNull(record.member_id); if (!memberId) return { ...base, status: 'skipped', detail: 'There is no member on the record to sign.' };
-      const [template] = await query<{ name: string; status: string | null; kind: string | null }>(`select name, status, kind from o_document_template where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, action.templateId]);
+      const [template] = await query<{ name: string; status: string | null; kind: string | null; consent_type: string | null }>(`select name, status, kind, consent_type from o_document_template where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, action.templateId]);
       if (!template || template.status === 'retired' || template.kind !== 'signable') return fail('The template this sends for signature is no longer in use. Choose it again.', 'template_missing');
       const member = await getRecord(ctx, 'member', memberId, how(actionEnv)).catch(ifMissing(null)); if (!member) return { ...base, status: 'skipped', detail: 'The member’s record is not open to this rule.' };
       if (dryRun) return done(`Would send “${template.name}” to the member to sign.`);
+      // A consent form goes the consent's own way, with its questions, so that the signed paper becomes the consent on record. What that way refuses (no approved wording, one already waiting, nobody to send it to) is said in the rule's log, and the rule goes on.
+      if (template.consent_type) {
+        const { sendConsents } = await import('../consents/send.js');
+        try { const sent = await sendConsents(ctx, { member_id: memberId, forms: [action.templateId], delivery: 'send', english_if_missing: true }); return done(`Sent the consent form “${template.name}” to the member to sign.`, { request_id: sent.requests[0]?.id }); }
+        catch (error) { if (error instanceof HttpError && error.statusCode < 500) return { ...base, status: 'skipped', detail: `“${template.name}” was not sent: ${error.message}` }; throw error; }
+      }
       const { createRequest, sendRequest } = await import('../documents/esign.js');
       const made = await createRequest(ctx, { templateId: action.templateId, memberId, episodeId: object === 'episode' ? recordId : stringOrNull(record.episode_id), object, recordId, signers: [{ kind: 'member', name: [member.first_name, member.last_name].filter(Boolean).join(' '), member_id: memberId, email: stringOrNull(member.email), phone: stringOrNull(member.phone) }] });
       await sendRequest(ctx, made.id); return done(`Sent “${template.name}” to the member to sign.`, { request_id: made.id });
