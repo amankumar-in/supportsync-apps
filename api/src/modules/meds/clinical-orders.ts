@@ -134,6 +134,8 @@ export async function enterResults(ctx: Ctx, id: string, input: ResultInput, fro
   const poc = r.type === 'point_of_care'; if (poc && (!input.lot_number?.trim() || !input.kit_expires_on)) throw badRequest('Test kit lot and expiration date are required.');
   if (poc && input.kit_expires_on! < (input.collected_on ?? input.resulted_on)) throw badRequest('This test kit had expired.');
   const flags = (await picklistOptions(ctx.agency.id, 'lab_flag')).map((o) => o.value); if (input.lines.some((l) => !flags.includes(l.flag))) throw badRequest('Choose a flag for each result.');
+  // The lab's report is a file this person may open, of this member or of nobody yet.
+  if (!from && input.document_id) { const report = await getRecord(ctx, 'document', input.document_id); if (report.member_id && report.member_id !== r.member_id) throw badRequest('This report is filed with another member. Attach the report of this order.'); }
   // A number that a person types outside its own reference range is not recorded as Normal: the member and the reviewer read the flag, not the range.
   // A lab's own file is filed as the lab sent it.
   if (!from) for (const l of input.lines) { const out = l.flag === 'normal' ? outsideRange(l.value, l.reference_range) : null; if (out) throw badRequest(`${l.test_name}: ${l.value.trim()} is ${out} the reference range ${String(l.reference_range).trim()}. Choose another flag than Normal, or correct the value or the range.`); }

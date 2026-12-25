@@ -19,7 +19,9 @@ export interface MedOrderDetail { record: RecordRow; allergies: { text: string; 
 interface Linked { id: string; number: string; status: string }
 export interface Result { id: string; test_name: string; value: string; unit: string | null; reference_range: string | null; flag: string; collected_on: string | null; resulted_on: string | null; lab_name: string | null; result_status: string; review: string | null; reviewed_at: string | null; reviewer: string | null; review_comment: string | null; released_at: string | null; member_comment: string | null; withheld_reason: string | null; replaced_by_id: string | null; lot_number: string | null; document_id: string | null; sensitive: boolean | null }
 export interface Item { item_id?: string | null; name: string; code?: string | null; loinc_code?: string | null; unit?: string | null; reference_range?: string | null; specimen?: string | null }
-export interface OrderDetail { lab: { connected: false; agreement: { signed_on: string; signed_by: string } | null } | null; received: Array<{ id: string; number: string; received_at: string; sender: string | null }>; record: RecordRow; results: Result[]; steps: OpenStep[]; outside: boolean; can_result: boolean; can_review: boolean; signs: boolean; standing: Linked | null; next_orders: Array<Linked & { ordered_on: string }> }
+/** A line of the result form: a panel brings one for each of its tests. */
+export interface ResultLine { test_name: string; loinc_code?: string | null; unit?: string | null; reference_range?: string | null }
+export interface OrderDetail { result_lines?: ResultLine[]; lab: { connected: false; agreement: { signed_on: string; signed_by: string } | null } | null; received: Array<{ id: string; number: string; received_at: string; sender: string | null }>; record: RecordRow; results: Result[]; steps: OpenStep[]; outside: boolean; can_result: boolean; can_review: boolean; signs: boolean; standing: Linked | null; next_orders: Array<Linked & { ordered_on: string }> }
 
 export const TAKEN = ['given', 'assisted', 'caregiver', 'away_taken'];
 export const INJECTED = ['injection', 'into_a_vein'];
