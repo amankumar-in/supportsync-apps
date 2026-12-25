@@ -442,3 +442,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > span { flex: none; white-space: nowrap; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
 .ss-record.pg-open > .rc-notices .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+
+/* A tab that does not fit is not shown cut: it stands under "…" (ui/whole-tabs.ts). */
+.rc-tabs .ant-tabs-tab.is-cut { visibility: hidden; }

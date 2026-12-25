@@ -23,6 +23,7 @@ import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
 import { useSensitiveTags } from './SensitiveTags';
 import { ActivityTimeline } from './ActivityTimeline';
+import { useWholeTabs } from '../ui/whole-tabs';
 import { ChangeOwner } from './ChangeOwner';
 import { Changes, type HistoryEntry } from './Changes';
 import { FieldValue } from './FieldValue';
@@ -263,7 +264,7 @@ const pane = (children: ReactNode) => <div className="pg-panel rc-pane"><div cla
 
 /** One row of tabs. A record type with a layout has a few groups; a group with several parts shows them under each other (Parts). Old links that name a single part (?tab=chart-notes) open the group that holds it. */
 function GroupedTabs({ record, object, tabKey, subKey, onChange, items, after }: { record: RecordRow; object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[]; /** What happened, under a page that leads its tab: there it is part of the story, not a column beside it. */ after?: ReactNode }) {
-  const groups = layoutFor(object);
+  const groups = layoutFor(object); useWholeTabs('.rc-tabs');
   if (!groups) return <Tabs className="rc-tabs" activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items.map((i) => ({ ...i, children: pane(i.children) }))} destroyOnHidden />;
   const byKey = new Map(items.map((i) => [i.key, i]));
   const all = groups.map((g) => ({ ...g, items: g.tabs.map((k) => byKey.get(k)).filter((i): i is TabItem => Boolean(i)).map((i) => (g.labels?.[i.key] ? { ...i, label: g.labels[i.key] } : i)) })).filter((g) => g.items.length);

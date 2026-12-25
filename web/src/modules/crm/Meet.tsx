@@ -1,5 +1,5 @@
 // A meeting from a record: the calendar's own editor, with the record and its person filled in, or a link with which they choose a time.
-import { Button, Dropdown, Tooltip } from 'antd';
+import { Button, Dropdown } from 'antd';
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
@@ -17,7 +17,7 @@ function Start({ draft, onDone }: { draft: Record<string, unknown>; onDone: () =
   return null;
 }
 
-export function Meet({ object, recordId, onDone }: { object: string; recordId: string; onDone: () => void }) {
+export function Meet({ object, recordId, folded, onDone }: { object: string; recordId: string; /** Where three buttons with words do not fit: the choices stand under the three dots. */ folded?: boolean; onDone: () => void }) {
   const { can } = useMeta(); const [open, setOpen] = useState<'meeting' | 'link' | null>(null); const { data: record } = useRecord(object, recordId);
   const contactId = object === 'contact' ? recordId : id(record, 'contact_id'); const { data: contact } = useRecord(contactId ? 'contact' : '__none__', contactId ?? undefined);
   if (!can('calendar_event.create') || !record) return null;
@@ -27,11 +27,11 @@ export function Meet({ object, recordId, onDone }: { object: string; recordId: s
     ...(email ? { attendees: [{ type: 'guest', email, name: String(guest?._name ?? '') }] } : {}),
   };
   const person = object === 'lead' ? { object: 'lead' as const, id: recordId } : contactId ? { object: 'contact' as const, id: contactId } : null; const link = Boolean(person) && can('booking_page.view');
-  const button = <Button size="small" icon={<Icon name="calendar" />} aria-label="Schedule meeting" onClick={link ? undefined : () => setOpen('meeting')} />;
+  const button = folded ? <Button size="small" icon={<Icon name="more" />} aria-label="More" /> : <Button size="small" onClick={link ? undefined : () => setOpen('meeting')}>Schedule meeting</Button>;
   const done = () => { setOpen(null); onDone(); };
   return (
     <>
-      {link ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'meeting', label: 'Schedule meeting' }, { key: 'link', label: 'Booking link' }], onClick: ({ key }) => setOpen(key as 'meeting' | 'link') }}>{button}</Dropdown> : <Tooltip title="Schedule meeting">{button}</Tooltip>}
+      {link || folded ? <Dropdown trigger={['click']} menu={{ items: [{ key: 'meeting', label: 'Schedule meeting' }, ...(link ? [{ key: 'link', label: 'Booking link' }] : [])], onClick: ({ key }) => setOpen(key as 'meeting' | 'link') }}>{button}</Dropdown> : button}
       {open === 'meeting' && <CalHost><Start draft={draft} onDone={done} /></CalHost>}
       {open === 'link' && person && <Suspense fallback={null}><PersonalLink person={person} onClose={() => setOpen(null)} /></Suspense>}
     </>
