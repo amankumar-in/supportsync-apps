@@ -35,6 +35,9 @@ export const DEFAULT_TEMPLATE: TemplateStage[] = [
   ] },
   { key: 'golive', name: 'Go-live', tasks: [
     t('golive_approved', 'Approve go-live for the first plan and program', 'client', 28, { auto: 'golive_approved', link: '/readiness' }), t('production_on', 'Turn production on', 'supportsync', 30, { auto: 'production_on' }),
+  ] },
+  // Its own stage: the go-live date is the day the last step of "Go-live" is due.
+  { key: 'after', name: 'After go-live', tasks: [
     t('first_week', 'Hold the first-week check-in', 'supportsync', 35),
   ] },
 ];

@@ -282,6 +282,10 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
   People are assigned from the case (`careManagerOf`, `supervisorOf`,
   `taskAssignee`), and the task goes to someone's list, not to nobody.
 - **One piece of work is one task** (`tasks/same-work.ts`): where the workflow of a case and a rule may ask for the same thing, it is a line in `SAME_WORK`: what finishes the step, and the keys of the rules' tasks. Whoever comes second joins the task that is there, and the earlier date counts.
+  The task of a workflow step says what a person does, starting with a verb: `task.subject` in the template (`workflow/task-names.ts`; the plan and the program are `{{vars.plan}}` and `{{vars.program}}`, never typed in), while the title stays the words of the chart. Lists and notices read `coalesce(s.task_name, s.title)`.
+  A question that the records can answer gets a `when` on its branch: a missing or old record is not a no, so it then asks a person (`asks`). An answer of an earlier round does not count again (`fresh`). A changed template raises its version, and its changes stand in `scripts/ecm-template-decisions.json` too.
+  **An approval is work only once something was sent for it** (`settleApproval` in `workflow/runtime.ts`): the task goes to the person the review was sent to and follows it; until then the lead is asked to send it (`task.unsent`). Whoever gives out work by itself asks `opensRecord` (`platform/opens.ts`)
+  first: nobody gets a task about a case they cannot open. Whether a signed assessment still needs a reviewer is `needsReviewSql` (`casework/case-facts.ts`).
   When a task is late, due or open is `tasks/standing.ts`, for every list and count.
 - **What holds a charge** is one problem with one owner and one task (`billing/blockers.ts`: a missing authorization, an enrollment, a contract). Every page reads `blockers(ctx, …)`; a new kind of hold that several charges share gets its key in `problemOf`.
 - **Workflow**: a case follows a published workflow (`modules/workflow`). A step finishes from the record that proves it
@@ -343,6 +347,8 @@ Stored values never reach the screen: show the picklist label. Add new terms to 
 - **Stages of a case** (`modules/casework/care-rules.ts`): Outreach needs a care manager and any coverage answer; until then the case stays in Referral, one task asks, and work goes on.
   The first signed ECM service only suggests the benefit start (`benefit_start_suggested`); the care manager confirms the enrollment (`confirm_enrollment`), which sets date and status together and can correct the date. Nothing reported or billed reads the suggestion. A decline with its reason, or a death, starts the closing.
   ECM and Complex Care Management are never both open. An outreach attempt is never deleted.
+- **Allergies and medications entered twice** are told by one check (`modules/meds/safety.ts`, drug families in `drug-families.ts`). A new place that writes or gives a medication calls it: `goOn` or `assertMedicationsAccepted` when it is
+  written, `acknowledgeAllergies` when an order is signed, checked or given. A refusal is 409 `medication_warning`; `api()` shows the dialog and sends the reason again (`x-medication-reason`). No screen builds its own.
 - **Signatures**: a route that puts a staff member's signature on a record is listed in `SIGNING_ROUTES` (`modules/security/signing.ts`). The server then asks for the password or
   signing PIN, and `api()` shows the dialog and sends the request again. No screen builds its own check. A signed note is corrected by a new note or marked as entered in error
   (`clinical/note-corrections.ts`); code that reads notes by `signed_at` leaves out `superseded` and `entered_in_error`.

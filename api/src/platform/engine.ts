@@ -1118,6 +1118,14 @@ async function emit(event: RecordEvent) {
   for (const then of after) try { await openTags('follow-up', async () => then()); } catch (error) { console.error('Record event listener failed', event.object, error); }
 }
 
+/**
+ * A question put to a person's own save before anything is written, such as a medication against the member's allergies. It throws to stop the save.
+ * What it returns is stored with the record; `after` runs once the record is saved. Imports and the product's own writes are not asked.
+ */
+export type SaveCheck = (ctx: Ctx, input: Record<string, unknown>, id: string | null) => Promise<{ values?: Record<string, unknown>; after?: (saved: RecordRow) => Promise<void> } | void>;
+const saveChecks = new Map<string, SaveCheck>();
+export const registerSaveCheck = (object: string, check: SaveCheck): void => { saveChecks.set(object, check); };
+
 /** Fields that follow other records and that a person may still set: what somebody puts there is kept in the field named beside it, as one of the sources (platform/facts.ts). */
 export const handKept = new Map<string, Record<string, string>>();
 const dayOnly = (v: unknown) => (v === undefined || v === null || v === '' ? null : String(v instanceof Date ? v.toISOString() : v).slice(0, 10));
@@ -1236,6 +1244,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
   if (!options.system) assertObjectPermission(ctx, object, id ? 'edit' : 'create');
   const def = object.base;
   const table = tableOf(def);
+  const checked = !options.system && !options.quiet && !options.incomplete && !options.checkOnly ? await saveChecks.get(def.key)?.(ctx, input, id) : undefined;
 
   const result = await transaction(async (q) => {
     let existing: RecordRow | null = null;
@@ -1292,6 +1301,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     }
     const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, can: (permission) => ctx.can(permission) };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
+    if (checked?.values) Object.assign(next, checked.values);
     if (!options.settled) for (const [field, own] of Object.entries(handKept.get(def.key) ?? {})) if (next[field] !== undefined && next[own] === undefined && dayOnly(next[field]) !== dayOnly(existing?.[field])) next[own] = next[field] || null;
     if (def.stageField && !options.system) await (await import('./stages.js')).checkStageMove(ctx, object, next, existing, (list) => picklistOptions(ctx.agency.id, list));
     await nameSignatures(q as Parameters<typeof nameSignatures>[0], def.key, next, existing as Record<string, unknown> | null);
@@ -1443,6 +1453,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const event: RecordEvent = { type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes };
     if (options.hold) options.hold.push({ ...event, settled: true }); else await emit(event);
   }
+  if (checked?.after && result.changed) await checked.after(result.saved);
   if (!options.system) for (const k of hiddenFields(ctx, whole)) { if (whole.fieldMap.get(k)?.custom) delete fresh[k]; else conceal(fresh, [k]); delete (fresh._labels as Record<string, string>)[k]; }
   if ('newer' in result && result.newer) fresh._merged = true;
   return fresh;

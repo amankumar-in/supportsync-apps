@@ -602,8 +602,10 @@ defineObject({
     pick('adherence', 'Adherence', 'med_adherence'), pick('source', 'Source', 'med_source', { required: true, default: 'member' }), date('last_verified_on', 'Last verified date'),
     text('rxnorm_code', 'RxNorm code', { maxLength: 20 }), bool('controlled', 'Controlled substance'), bool('sensitive', 'Restricted'), text('erx_reference', 'E-prescribing reference', { readOnly: true }), area('notes', 'Notes'),
     bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400 }), date('injection_last_on', 'Last injection date'), date('injection_next_on', 'Next injection due'),
+    // What the chart said against this medication when somebody entered it, and why they entered it all the same (modules/meds/safety.ts).
+    json('warnings', 'Warnings when entered', { readOnly: true }), text('override_reason', 'Reason for entering it despite a warning', { readOnly: true, maxLength: 500 }), text('override_by', 'Reason given by', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'obtained', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes'] }],
+  sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'obtained', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes', 'override_reason', 'override_by'] }],
   listColumns: ['name', 'dose', 'frequency', 'prescriber', 'status', 'adherence', 'start_date', 'source'],
   defaultSort: { field: 'name', dir: 'asc' },
   hooks: {

@@ -5,6 +5,7 @@ import { count } from '../../lib/words.js';
 import { agencyObjects, picklistOptions } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
 import type { ConditionGroup, ConditionOp } from './types.js';
+import { ruleEntry } from '../programs/rule-catalog.js';
 
 const EVERY_RECORD: Record<string, string> = { owner_id: 'Owner', created_at: 'Created', updated_at: 'Last changed' };
 const objectOf = async (agencyId: string, key: string) => (await agencyObjects(agencyId)).find((o) => o.key === key);
@@ -15,6 +16,7 @@ export const typeName = async (agencyId: string, object: string): Promise<string
 /** Follows "subject.program_id" or "member.status" to the field it means, through the lookups of the record and the related records a workflow reads. */
 async function fieldAt(agencyId: string, object: string, path: string, related: Record<string, string> = {}): Promise<{ field: FieldDef | null; label: string }> {
   const parts = path.split('.'); const head = parts.length > 1 ? parts[0]! : 'record'; const key = parts[parts.length - 1]!;
+  if (head === 'plan_rules') return { field: null, label: `Plan rule: ${ruleEntry(key)?.label ?? 'a rule that was removed'}` };
   const main = await objectOf(agencyId, object);
   const own = head === 'record' || head === 'subject' || head === 'previous';
   const target = own ? main : await objectOf(agencyId, related[head] ?? main?.fields.find((f) => f.key === `${head}_id`)?.ref ?? head);

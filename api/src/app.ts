@@ -50,7 +50,7 @@ const OPEN: Array<[start: string, way: Way]> = [['/api/public/', 'public'], ['/f
 const openWay = (url: string): Way | null => OPEN.find(([start]) => url.startsWith(start))?.[1] ?? null;
 
 /** The headers our own pages send. They stand on another address than the server, so the browser asks first whether each is allowed; one that is missing here stops the whole request. */
-export const OWN_HEADERS = ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-portal-account', 'x-portal-member', 'x-share-view',
+export const OWN_HEADERS = ['Content-Type', 'Authorization', AGENCY_HEADER, 'x-request-key', 'x-device-time', 'x-language', 'x-activity-at', 'x-window', 'x-restricted-open', 'x-medication-reason', 'x-portal-account', 'x-portal-member', 'x-share-view',
   'x-form-proof', 'x-partner-session', 'x-pay-check', 'x-remember-device', 'x-request-reference', 'x-visit-ticket'];
 /** What the sign-in, the recovery and the sign-out use. Everything else under /api/auth is about an account that is open. */
 const OPEN_AUTH = /^\/api\/auth\/(sign-(in|out)|get-session$|passkey\/(generate-authenticate-options|verify-authentication)$|two-factor\/(verify-|send-otp)|request-password-reset|reset-password|sso\/|ok$|error)/;

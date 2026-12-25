@@ -66,10 +66,10 @@ export async function esignRoutes(app: FastifyInstance) {
   unlockRoute(app);
   app.get('/api/esign/inbox', async (request) => inbox(await requireMember(request)));
 
-  app.get<{ Querystring: { member?: string } }>('/api/esign/suggest', async (request) => {
+  app.get<{ Querystring: { member?: string; opportunity?: string } }>('/api/esign/suggest', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'signature_request.view');
-    return suggestSigners(ctx, request.query.member ?? null);
+    return suggestSigners(ctx, request.query.member ?? null, z.uuid().nullish().parse(request.query.opportunity) ?? null);
   });
 
   app.post('/api/esign/requests', async (request, reply) => {
@@ -235,7 +235,7 @@ export async function esignRoutes(app: FastifyInstance) {
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/ask', async (request) => {
     throttle(request);
-    const body = z.object({ ask: z.enum(['paper', 'call']), language: z.enum(['en', 'es']).optional() }).parse(request.body);
+    const body = z.object({ ask: z.enum(['paper', 'call', 'screen']), language: z.enum(['en', 'es']).optional() }).parse(request.body);
     return publicAsk(request.params.token, body.ask, body.language ?? null, request.ip);
   });
   app.post<{ Params: { token: string } }>('/api/public/sign/:token/explain', async (request) => {
