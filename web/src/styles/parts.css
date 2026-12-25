@@ -540,3 +540,13 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rd-beside .rd-under .ant-descriptions-item-label { width: auto; }
 .rd-pair { display: flex; align-items: baseline; gap: var(--ss-4); }
 .rd-pair > .rd-value { width: auto; }
+/* On a phone the Messages tab stands under the dots, so the head of a person gets the way to it; wider screens show the tab itself. */
+.mh-talk { display: none; }
+@media (max-width: 600px) {
+  .ss-record.pg-open > .pg-head > .pg-actions > .mh-talk { display: flex; }
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title .pg-star { display: none; }
+  /* The notice of a record keeps what to do beside its words, so that the tabs begin within the first quarter of the screen. */
+  .ss-record.pg-open > .rc-notices .pg-notice li { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; padding-block: 0; }
+  .ss-record.pg-open > .rc-notices .pg-notice li > .ss-icon { align-self: flex-start; }
+  .ss-record.pg-open > .rc-notices .pg-notice li > .pg-notice-do { margin: 0; }
+}

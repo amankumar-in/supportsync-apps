@@ -38,7 +38,7 @@ defineObject({
     bool('mou_on_file', 'MOU on file'), date('mou_expires', 'MOU expiration'),
     date('last_contact_date', 'Last contact', { readOnly: true }), date('next_follow_up', 'Next follow-up'),
     num('visit_every_days', 'Visit every (days)', { min: 1, max: 730 }),
-    pick('referral_volume', 'Referrals from them, 12 months', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral, month', { readOnly: true }),
+    pick('referral_volume', 'Referrals from them', 'referral_volume', { readOnly: true }), date('last_referral_on', 'Last referral, month', { readOnly: true }),
     area('notes', 'Notes'), tags('tags', 'Tags'),
     ref('queue_id', 'Queue', 'task_queue'), datetime('queued_at', 'In queue since', { readOnly: true }),
   ],

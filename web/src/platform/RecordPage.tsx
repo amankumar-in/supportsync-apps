@@ -2,6 +2,7 @@ import { Stopped } from './Stopped';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Modal, Skeleton, Tabs } from 'antd';
+import { Meet } from '../modules/crm/Meet';
 import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
@@ -209,11 +210,12 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   const talk = items.some((i) => i.key === 'messages') && isPerson ? () => setTab('messages', null) : !isPerson && main && can('conversation.view') ? () => navigate(`/o/contact/${main.id}?tab=messages`) : null;
   // Somebody who asked not to be contacted keeps the buttons in sight, blocked, with the reason.
   const asked = record.do_not_contact === true ? 'Asked not to be contacted' : null;
-  const reach = whole && (callField || mailField || talk) ? (
+  const reach = whole && (callField || mailField || talk || MEETS.includes(object)) ? (
     <span className="rc-reach">
       {callField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `tel:${String(record[callField.key]).replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />} aria-label={asked ? `Call: ${asked}` : 'Call'} title={asked ?? 'Call'} />}
       {mailField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label={asked ? `Email: ${asked}` : 'Email'} title={asked ?? 'Email'} />}
       {talk && <Button shape="circle" disabled={Boolean(asked)} onClick={talk} icon={<Icon name="chat" />} aria-label={asked ? `Message: ${asked}` : !isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message'} title={asked ?? (!isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message')} />}
+      {MEETS.includes(object) && <Meet object={object} recordId={id} onDone={() => undefined}>{(more, pick) => (more.length > 0 ? <Button shape="circle" disabled={Boolean(asked)} onClick={() => pick('meeting')} icon={<Icon name="calendar" />} aria-label={asked ? `Schedule meeting: ${asked}` : 'Schedule meeting'} title={asked ?? 'Schedule meeting'} /> : null)}</Meet>}
       {asked && <span className="rc-asked">{asked}</span>}
     </span>
   ) : null;
@@ -249,7 +251,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
       <Columns side={whole ? <>{!phone && facts}{own?.facts}{extra.side}</> : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}
-          {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
+          {highlightFields.length > 0 && (Boolean(layout) || !detailsOpen) && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
           {extra.side}
           {!leads && <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="side" />}
         </>
@@ -321,6 +323,8 @@ function Around({ def, id, of, counts, tabs, onTab }: { def: ObjectDef; id: stri
 /** The page's own tab that lists a kind of record, where it has one. */
 const OWN_TAB: Record<string, string> = { contact: 'people', referral_out: 'referrals', partner_agreement: 'agreements' };
 const SHORT = 3;
+/** Record types from which a meeting is scheduled: the round button beside Call and Email, and a line under Log activity. */
+const MEETS = ['lead', 'contact', 'organization', 'opportunity'];
 function AroundList({ rel, id, of, n, onAll, add }: { add?: ReactNode; rel: { object: string; field: string; label?: string }; id: string; /** The name of the record itself, which a line does not repeat. */ of: string; n: number; onAll?: () => void }) {
   const { object: getObject } = useMeta(); const other = getObject(rel.object)!;
   const { data } = useRecords(rel.object, { filters: [{ field: rel.field, op: 'eq', value: id }], pageSize: SHORT });
