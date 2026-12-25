@@ -1,4 +1,5 @@
 // What every record page can do beside its own fields: show what a person opened last, give a record and its open work to somebody else, print it, and bring back what was deleted.
+import { inInitials } from './search.js';
 import { assertPrint } from '../../platform/record-rights.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -30,12 +31,14 @@ defineAction({
   },
 });
 defineAction({
-  name: 'list_recent_records', title: 'List recently viewed records', effect: 'read', permission: [], description: 'The records this person opened last, newest first, across the product or of one record type.', input: z.object({ object: objectKey.optional().describe('Only this record type'), limit: z.number().int().min(1).max(50).optional().describe('How many, 10 unless given') }),
+  name: 'list_recent_records', title: 'List recently viewed records', effect: 'read', permission: [], description: 'The records this person opened last, newest first, across the product or of one record type.', input: z.object({ object: objectKey.optional().describe('Only this record type'), limit: z.number().int().min(1).max(50).optional().describe('How many, 10 unless given'), initials: z.boolean().optional().describe('Member names as initials, for a screen others can see') }),
   run: async (ctx, i) => {
     const types = new Map((await objectsFor(ctx)).filter((o) => ctx.can(`${o.key}.view`)).map((o) => [o.key, o]));
     const rows = await query<{ object: string; record_id: string; seen_at: Date }>(`select object, record_id, seen_at from record_seen where agency_id = $1 and user_id = $2 and object = any($3) order by seen_at desc limit 200`, [ctx.agency.id, ctx.user.id, i.object ? [i.object] : [...types.keys()]]);
     const names = new Map(await Promise.all([...new Set(rows.map((r) => r.object))].filter((k) => types.has(k)).map(async (k) => [k, await visibleNames(ctx, k, rows.filter((r) => r.object === k).map((r) => r.record_id))] as const)));
-    return { records: rows.flatMap((r) => { const name = names.get(r.object)?.get(r.record_id); return name === undefined ? [] : [{ object: r.object, label: types.get(r.object)!.label, id: r.record_id, name, seen_at: r.seen_at }]; }).slice(0, i.limit ?? 10) };
+    let records = rows.flatMap((r) => { const name = names.get(r.object)?.get(r.record_id); return name === undefined ? [] : [{ object: r.object, label: types.get(r.object)!.label, id: r.record_id, name, seen_at: r.seen_at }]; }).slice(0, i.limit ?? 10);
+    if (i.initials) for (const object of new Set(records.map((r) => r.object))) { const short = new Map((await inInitials(ctx, object, records.filter((r) => r.object === object), ['name'], (r) => r.id)).map((r) => [r.id, r.name])); records = records.map((r) => (r.object === object ? { ...r, name: short.get(r.id) ?? r.name } : r)); }
+    return { records };
   },
 });
 

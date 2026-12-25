@@ -7,7 +7,8 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest } from '../../lib/errors.js';
 import { openText, sealText } from '../../lib/seal.js';
 import { defineAction } from '../../platform/actions.js';
-import { registerDdl } from '../../platform/ddl.js';
+import { registerDdl, tableOf } from '../../platform/ddl.js';
+import { getObject } from '../../platform/registry.js';
 import { lookupSearch, objectsFor, searchTypes, visibleNames, type LookupOption } from '../../platform/engine.js';
 import { byPriorId } from '../migration/kept.js';
 
@@ -21,9 +22,21 @@ registerDdl(
 /** What people look for most stands first; the other types follow by how many records match. */
 const FIRST = ['member', 'referral', 'episode', 'lead', 'organization', 'contact', 'opportunity', 'task', 'claim', 'authorization', 'payer'];
 const PEOPLE = ['member', 'lead', 'contact']; const NAMED = [...PEOPLE, 'organization'];
+/** "Names as initials": the words of a member's name, wherever a result about them says it, are cut to their first letter. */
+const cut = (text: string, names: unknown[]) => names.join(' ').split(/[\s,]+/).filter((w) => w.length > 1)
+  .reduce((out, word) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), `${word.charAt(0).toUpperCase()}.`), text);
+/** The names that results of one type may say: the member's own, the member a record is about, and the person a referral or lead was made for. Only results the person was already given are passed in. */
+export async function inInitials<T extends object>(ctx: Ctx, object: string, results: T[], keys: Array<keyof T>, idOf: (r: T) => string): Promise<T[]> {
+  const def = getObject(object); if (!def || !results.length) return results; const has = (key: string) => def.fields.some((f) => f.key === key); const own = object === 'member' || object === 'lead';
+  const columns = [...(own ? ['t.first_name', 't.last_name'] : []), ...(has('person_first_name') ? ['t.person_first_name', 't.person_last_name'] : []), ...(has('member_id') ? ['m.first_name', 'm.last_name'] : [])];
+  if (!columns.length) return results;
+  const rows = await query<{ id: string; names: Array<string | null> }>(`select t.id, array[${columns.join(', ')}]::text[] as names from ${tableOf(def)} t ${has('member_id') ? 'left join o_member m on m.id = t.member_id and m.agency_id = t.agency_id' : ''} where t.agency_id = $1 and t.id = any($2::uuid[])`, [ctx.agency.id, results.map(idOf)]);
+  const names = new Map(rows.map((r) => [r.id, r.names.filter(Boolean)]));
+  return results.map((r) => { const of = names.get(idOf(r)); if (!of?.length) return r; return { ...r, ...Object.fromEntries(keys.map((k) => [k, typeof r[k] === 'string' ? cut(r[k] as string, of) : r[k]])) }; });
+}
 export interface Found { object: string; label: string; total: number; results: LookupOption[] }
 
-export async function searchAll(ctx: Ctx, q: string, perType = 6): Promise<{ groups: Found[]; alike: Found[]; near: Found[] }> {
+export async function searchAll(ctx: Ctx, q: string, perType = 6, initials = false): Promise<{ groups: Found[]; alike: Found[]; near: Found[] }> {
   const place = (k: string) => { const i = FIRST.indexOf(k); return i < 0 ? FIRST.length : i; };
   const found = (await searchTypes(ctx, q, perType)).sort((a, b) => place(a.object) - place(b.object) || b.total - a.total);
   const groups: Found[] = await Promise.all(found.slice(0, 40).map(async (g) => {
@@ -41,7 +54,9 @@ export async function searchAll(ctx: Ctx, q: string, perType = 6): Promise<{ gro
   const close = async (how: 'alike' | 'near', keys: string[]) => (await Promise.all(keys.filter((k) => ctx.can(`${k}.view`) && types.has(k)).map(async (key) => { const results = await lookupSearch(ctx, key, q, 5, [], false, undefined, { how, without: groups.find((g) => g.object === key)?.results.map((r) => r.id) ?? [] }); return { object: key, label: types.get(key)!.plural, total: results.length, results }; }))).filter((g) => g.results.length);
   const people = groups.filter((g) => PEOPLE.includes(g.object)).reduce((n, g) => n + g.total, 0);
   const alike = people < 5 ? await close('alike', PEOPLE) : [];
-  return { groups, alike, near: !groups.length && !alike.length ? await close('near', NAMED) : [] };
+  const out = { groups, alike, near: !groups.length && !alike.length ? await close('near', NAMED) : [] };
+  if (initials) for (const g of [...out.groups, ...out.alike, ...out.near]) g.results = await inInitials(ctx, g.object, g.results, ['name', 'subtitle'], (r) => r.id);
+  return out;
 }
 
 // ----- Recent searches -----
