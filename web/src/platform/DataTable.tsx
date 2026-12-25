@@ -116,6 +116,12 @@ const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
   return column.align === 'right' || LATE.test(column.title) ? 1 : 2;
 };
 
+/** A line of the sort sheet: what is sorted by, and which way. */
+function SortWay({ title, columns }: { title: string; columns?: ReadonlyArray<object> }) {
+  const column = columns?.find((c) => (c as { title?: unknown }).title === title) as { sortOrder?: 'ascend' | 'descend' | null } | undefined;
+  return <span className="ss-sort-line">{title}{column?.sortOrder && <small>{column.sortOrder === 'descend' ? 'Descending' : 'Ascending'}</small>}</span>;
+}
+
 // eslint-disable-next-line @typescript-eslint/no-explicit-any -- the same bound Ant's own Table uses
 export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside, ...props }: DataTableProps<T>) {
   const rowOpens = useRowOpens<T>(); const phone = useSize() === 'phone' || Boolean(aside);
@@ -170,7 +176,13 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   });
   // The heads are not on a phone, so sorting has its own button. It presses the head, and the table does the rest.
   const [sorted, setSorted] = useState<string | null>(null); const sorts = stack ? (props.columns ?? []).flatMap((c) => ('sorter' in c && c.sorter && typeof c.title === 'string' ? [c.title] : [])) : [];
-  const sortBy = (title: string) => { const head = [...(table.current?.nativeElement.querySelectorAll<HTMLElement>('thead th.ant-table-column-has-sorters') ?? [])].find((th) => th.textContent?.trim() === title); head?.click(); setSorted(title); };
+  // What the list is sorted by now, also when nobody chose it: the sheet marks it and says which way.
+  const now = sorted ?? sorts.find((t) => (props.columns ?? []).some((c) => c.title === t && 'sortOrder' in c && c.sortOrder));
+  const picked = useRef<string | null>(null);
+  // A tap in the sheet sorts by that one field. A head adds it to what is already sorted by, which on a phone would change nothing
+  // behind a list sorted by name.
+  const changed: TableProps<T>['onChange'] = (pagination, filters, sorter, extra) => { const only = picked.current; picked.current = null; props.onChange?.(pagination, filters, only && Array.isArray(sorter) ? sorter.filter((x) => x.column?.title === only) : sorter, extra); };
+  const sortBy = (title: string) => { picked.current = title; const head = [...(table.current?.nativeElement.querySelectorAll<HTMLElement>('thead th.ant-table-column-has-sorters') ?? [])].find((th) => th.textContent?.trim() === title); head?.click(); setSorted(title); };
   // A list still on its way is not an empty list: "No claims" appears only once the answer is there.
   const waiting = Boolean(typeof props.loading === 'object' ? props.loading.spinning !== false : props.loading) && !props.dataSource?.length;
   // Without rows there is nothing the column names could name: no heads, only the words of the empty list. While a list is on its way it shows gray lines, also without heads, so that none appear and vanish.
@@ -191,9 +203,9 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <>
-      {sorts.length > 0 && <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
+      {sorts.length > 0 && <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: <SortWay title={t} columns={props.columns} />, onClick: () => sortBy(t) })), selectedKeys: now ? [now] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
       <Table<T>
-        {...props} ref={table} className={[props.className, stack && 'ss-stack', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        {...props} onChange={changed} ref={table} className={[props.className, stack && 'ss-stack', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}

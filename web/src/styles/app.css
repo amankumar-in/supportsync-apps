@@ -765,6 +765,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tfoot > tr > td:empty { display: none; }
 .ss-stack tfoot > tr > td[data-label]::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); font-weight: 400; }
 .ss-sort { display: flex; justify-content: flex-end; }
+.ss-sort-line { display: flex; justify-content: space-between; gap: var(--ss-16); }
+.ss-sort-line > small { color: var(--ant-color-text-secondary); }
 .ss-stack thead > tr > th::before { display: none; }
 .ss-stack tbody > tr.ant-table-row { position: relative; display: flex; flex-wrap: wrap; align-items: baseline; align-content: flex-start; height: auto; gap: 2px var(--ss-16); padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
 .ss-stack tbody > tr > td { display: block; height: auto !important; min-width: 0; max-width: 100%; padding: 0 !important; border: 0 !important; background: none !important; text-align: start !important; overflow-wrap: anywhere; }
