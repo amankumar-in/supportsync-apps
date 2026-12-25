@@ -11,7 +11,7 @@ import { ifMissing, badRequest, forbidden, HttpError } from '../../lib/errors.js
 import { now } from '../../lib/clock.js';
 import { addDays } from '../../lib/agency-date.js';
 import { count, usDays } from '../../lib/words.js';
-import { query } from '../../db/client.js';
+import { query, rehearse } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { tagsSql } from '../../platform/sensitive.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -76,9 +76,20 @@ defineAction({
   },
 });
 defineAction({
-  name: 'preview_charge', title: 'Preview a charge', effect: 'read', permission: ['service_line.create'], description: 'What a charge would come to before it is saved: the unit price and total from the contract, the units its minutes make, and charges it repeats.',
-  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), service_date: day.describe('Date of service.'), service_code: z.string().trim().min(4).max(5).describe('Procedure or revenue code.'), modifiers: z.array(z.string().trim().length(2)).max(4).default([]).describe('Modifiers.'), units: z.number().min(0).nullish().describe('Units, when entered.'), minutes: z.number().min(0).max(1440).nullish().describe('Minutes, when entered.'), payer_id: z.uuid().nullish().describe('Payer.'), program_id: z.uuid().nullish().describe('Program.'), rendering_user_id: z.string().nullish().describe('Staff.') }),
+  name: 'preview_charge', title: 'Preview a charge', effect: 'read', permission: ['service_line.create'], description: 'What a charge would come to before it is saved: the units and total that saving it would give, and charges it repeats.',
+  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), service_date: day.describe('Date of service.'), service_code: z.string().trim().min(4).max(5).describe('Procedure or revenue code.'), modifiers: z.array(z.string().trim().length(2)).max(4).default([]).describe('Modifiers.'), units: z.number().min(0).nullish().describe('Units, when entered.'), minutes: z.number().min(0).max(1440).nullish().describe('Minutes, when entered.'), payer_id: z.uuid().nullish().describe('Payer.'), program_id: z.uuid().nullish().describe('Program.'), rendering_user_id: z.string().nullish().describe('Staff.'), coverage_id: z.uuid().nullish().describe('Coverage.'), authorization_id: z.uuid().nullish().describe('Authorization.'), episode_id: z.uuid().nullish().describe('Case.'), site_id: z.uuid().nullish().describe('Site.'), place_of_service: z.string().max(2).nullish().describe('Place of service.'), diagnoses: z.array(z.string().max(8)).max(4).optional().describe('Diagnosis codes.'), telehealth: z.boolean().optional().describe('Telehealth.'), is_outreach: z.boolean().optional().describe('Outreach attempt.'), service_to: day.nullish().describe('Last date, for several days.') }),
   run: async (ctx, i) => previewCharge(ctx, i),
+});
+defineAction({
+  name: 'preview_correction', title: 'Preview a charge correction', effect: 'read', permission: ['service_line.edit'], description: 'The units and amount a charge would have after a correction, before it is saved.',
+  input: z.object({ charge_id: chargeId.describe('The charge.'), service_date: day.optional().describe('Date of service.'), service_code: z.string().trim().max(5).nullish().describe('Procedure code.'), revenue_code: z.string().trim().max(4).nullish().describe('Revenue code.'), modifier_1: z.string().max(2).nullish().describe('First modifier.'), modifier_2: z.string().max(2).nullish().describe('Second modifier.'), modifier_3: z.string().max(2).nullish().describe('Third modifier.'), modifier_4: z.string().max(2).nullish().describe('Fourth modifier.'), units: z.number().min(0).optional().describe('Units, when changed.'), minutes: z.number().min(0).max(1440).nullish().describe('Minutes.'), charge: z.number().min(0).optional().describe('Amount, when changed.') }),
+  run: async (ctx, i) => {
+    const { charge_id: id, ...patch } = i;
+    // The correction is made as it will be and taken back, so that what is shown is what saving gives.
+    const saved = await rehearse(() => correctLine(ctx, id, patch, 'Preview')).catch((e: unknown) => { if (e instanceof HttpError) return null; throw e; });
+    const differs = (((saved?.check_results as Row | null)?.findings ?? []) as Row[]).find((f) => f.code === 'units_changed')?.message as string | undefined;
+    return { units: saved ? Number(saved.units) : null, charge: saved?.charge === null || saved?.charge === undefined ? null : Number(saved.charge), differs: differs ?? null };
+  },
 });
 defineAction({
   name: 'get_charge_diagnoses', title: 'Get diagnosis codes for a charge', effect: 'read', permission: ['service_line.view'], description: 'The diagnosis codes on file for the member on the date of a charge, each with its source, for example the plan’s authorization or the problem list.', input: z.object({ charge_id: chargeId.describe('The charge.') }),

@@ -540,7 +540,7 @@ export async function correctLine(ctx: Ctx, lineId: string, patch: Row, reason: 
     return true;
   });
   const mark = (code: string) => { if (!overrides.some((o) => (typeof o === 'string' ? o : o.code) === code)) overrides.push({ code, by: ctx.user.id, by_name: ctx.user.name, at: now().toISOString(), reason }); };
-  if (clean.units !== undefined && clean.minutes === undefined) mark('manual_units');
+  if (clean.units !== undefined) mark('manual_units');
   if (clean.charge !== undefined) mark('manual_price');
   if (clean.authorization_id) mark('manual_authorization');
   clean.approved_at = null; clean.approved_by = null;

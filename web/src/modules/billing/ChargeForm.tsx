@@ -24,7 +24,7 @@ interface Defaults {
   names: { episode: string | null; program: string | null; site: string | null };
   coverages: Array<{ id: string; payer_id: string; payer: string; rank: number | null; member_number: string | null }>; authorizations: Array<{ id: string; number: string; payer_id: string | null; payer: string | null; start_date: string | null; end_date: string | null; service_code: string | null; units_authorized: number | null; units_used: number | null }>;
 }
-interface Preview { code: 'known' | 'unknown_code' | 'unlisted_modifiers'; name: string | null; units: number; charge: number | null; duplicates: Array<{ id: string; number: string }>; scope?: string | null }
+interface Preview { code: 'known' | 'unknown_code' | 'unlisted_modifiers'; name: string | null; units: number | null; charge: number | null; priced: boolean; differs: string | null; duplicates: Array<{ id: string; number: string }>; scope?: string | null }
 
 const MOD = /^[A-Za-z0-9]{2}$/; const DX = /^[A-TV-Za-tv-z][0-9][0-9A-Za-z](\.?[0-9A-Za-z]{1,4})?$/;
 /** A procedure code, unless the charge has a revenue code alone (institutional billing). */
@@ -65,20 +65,41 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
   };
   const at = formField(field);
   useEffect(() => { if (!at) return undefined; const t = setTimeout(() => { form.scrollToField(at, { block: 'center' }); (form.getFieldInstance(at as never) as { focus?: () => void } | undefined)?.focus?.(); }, 200); return () => clearTimeout(t); }, [at, form]);
+  // What the person typed, as against what stands in a box because the preview put it there: the form itself cannot tell the two apart.
+  const [typed, setTyped] = useState<string[]>([]);
   const cancel = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard changes?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
-  const save = async () => {
-    if (!(await form.validateFields().catch(() => null))) return;
-    const { reason, modifiers, diagnoses, ...rest } = form.getFieldsValue(true) as CorrectValues; const next: Record<string, unknown> = { ...rest, service_code: rest.service_code?.toUpperCase() || null, revenue_code: rest.revenue_code || null, line_note: rest.line_note?.trim() || null };
+  // What changed, as it is saved.
+  const changes = (values: CorrectValues) => {
+    const { reason: _reason, modifiers, diagnoses, ...rest } = values; const next: Record<string, unknown> = { ...rest, service_code: rest.service_code?.toUpperCase() || null, revenue_code: rest.revenue_code || null, line_note: rest.line_note?.trim() || null };
     [0, 1, 2, 3].forEach((i) => { next[`modifier_${i + 1}`] = upper(modifiers)[i] ?? null; next[`diagnosis_${i + 1}`] = upper(diagnoses)[i] ?? null; });
     const was = charge as unknown as Record<string, unknown>; const flat = (k: string, v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return k.startsWith('service_date') || k === 'service_to' ? s.slice(0, 10) : k.endsWith('_time') ? s.slice(0, 5) : s; };
-    const patch = Object.fromEntries(Object.entries(next).filter(([k, v]) => flat(k, v) !== flat(k, was[k])));
+    return Object.fromEntries(Object.entries(next).filter(([k, v]) => flat(k, v) !== flat(k, was[k])));
+  };
+  // The units and amount that saving would give, shown before it is saved: the minutes, the code or the date change them.
+  const w = Form.useWatch((v) => v, form) as CorrectValues | undefined;
+  const COUNTS = ['service_date', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'charge'];
+  const counted = w ? Object.fromEntries(Object.entries(changes({ ...first, ...w } as CorrectValues)).filter(([k]) => COUNTS.includes(k))) : {};
+  // Only what a person typed is theirs; what stands there from the last answer is not sent back as typed.
+  for (const k of ['units', 'charge']) if (!typed.includes(k)) delete counted[k];
+  const [asked, setAsked] = useState(counted); const key = JSON.stringify(counted);
+  useEffect(() => { const t = setTimeout(() => setAsked(JSON.parse(key) as typeof counted), 300); return () => clearTimeout(t); }, [key]);
+  const after = useQuery({ queryKey: ['billing', 'correction-preview', charge.id, asked], enabled: Object.keys(asked).length > 0, retry: false, queryFn: () => act<{ units: number | null; charge: number | null; differs: string | null }>('preview_correction', { charge_id: charge.id, ...asked }) });
+  const shown = Object.keys(counted).length ? after.data : undefined;
+  useEffect(() => {
+    for (const k of ['units', 'charge'] as const) if (!typed.includes(k)) form.setFieldValue(k, shown?.[k] ?? (k === 'units' ? first.units : first.charge));
+  }, [shown?.units, shown?.charge]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async () => {
+    if (!(await form.validateFields().catch(() => null))) return;
+    const values = form.getFieldsValue(true) as CorrectValues; const { reason } = values; const patch = changes(values);
+    // Units and amount that the person did not type are left to the server, which works them out as the preview did.
+    for (const k of ['units', 'charge']) if (!typed.includes(k)) delete patch[k];
     if (!Object.keys(patch).length) { setError('Nothing was changed.'); return; }
     setBusy(true); setError(null);
     try { await billingPatch(`/charges/${charge.id}/correct`, { ...patch, reason: reason.trim() }); message.success('Correction saved'); refresh(); setBusy(false); onClose(); }
     catch (e) { setError(placeError(form as unknown as FormInstance, e)); setBusy(false); }
   };
   const body = (
-    <Form form={form} layout="vertical" requiredMark="optional" initialValues={first} className="bl-form">
+    <Form form={form} layout="vertical" requiredMark="optional" initialValues={first} className="bl-form" onValuesChange={(v) => setTyped((was) => [...new Set([...was, ...Object.keys(v as object)])])}>
       <div className="bl-form-row">
         <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput what="Date of service" max="today" /></Form.Item>
         <Form.Item name="service_to" label="End date (if multiple days)"><DateSince since="service_date" what="End date (if multiple days)" /></Form.Item>
@@ -90,7 +111,7 @@ export function useCorrection(charge: Charge, field: string | null | undefined, 
       <Form.Item name="diagnoses" label="Diagnoses" rules={[diagnosisRule]}><DiagnosisCodes choices={dx.data?.diagnoses ?? []} /></Form.Item>
       <div className="bl-form-row is-four">
         <Form.Item name="start_time" label="Start"><TimeInput /></Form.Item><Form.Item name="end_time" label="End"><TimeInput /></Form.Item>
-        <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item><Form.Item name="units" label="Units" rules={[{ required: true, message: 'Units is required.' }]}><InputNumber min={0} max={999} className="ss-full" /></Form.Item>
+        <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item><Form.Item name="units" label="Units" extra={shown?.differs} rules={[{ required: true, message: 'Units is required.' }]}><InputNumber min={0} max={999} className="ss-full" /></Form.Item>
       </div>
       <div className="bl-form-row">
         <Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item>
@@ -133,6 +154,8 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
   const member = w?.member_id ?? memberId ?? undefined; const day = w?.service_date;
   const defaults = useQuery({ queryKey: ['billing', 'charge-defaults', member, day], enabled: Boolean(member && day), queryFn: () => act<Defaults>('get_charge_defaults', { member_id: member, date: day }) }); const d = defaults.data;
 
+  // Whether the number in Units was typed (or given by a template), as against put there from the preview.
+  const [typedUnits, setTypedUnits] = useState(false);
   // What the member's case says is filled in where the person (or the appointment) has not said something else.
   const given = useRef(new Set(Object.keys(visit?.values ?? {})));
   useEffect(() => {
@@ -148,10 +171,17 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
 
   // The price waits while a number on the form is one the form does not take; the field says which.
   const fits = !numberProblem(w?.units ?? null, { min: 0, max: 999 }) && !numberProblem(w?.minutes ?? null, { min: 0, max: 1440 });
-  const ask = member && day && code.length >= 4 && !many && fits ? { member_id: member, service_date: day, service_code: code, modifiers: upper(w?.modifiers).filter((m) => MOD.test(m)).slice(0, 4), units: w?.units ?? null, minutes: w?.minutes ?? null, payer_id: payerId, program_id: w?.program_id ?? null, rendering_user_id: w?.rendering_user_id ?? null } : null;
+  // Units count as typed only when a person, a template or the appointment gave them. Otherwise they are the rule's, shown in the box and left to the server.
+  const own = typedUnits || visit?.values.units !== undefined ? w?.units ?? null : null;
+  // Everything that saving sends, so that the amount shown is the amount saved.
+  const ask = member && day && code.length >= 4 && !many && fits ? { member_id: member, service_date: day, service_code: code, modifiers: upper(w?.modifiers).filter((m) => MOD.test(m)).slice(0, 4), units: own, minutes: w?.minutes ?? null, payer_id: payerId, program_id: w?.program_id ?? null, rendering_user_id: w?.rendering_user_id ?? null,
+    coverage_id: coverage?.id ?? null, authorization_id: w?.authorization_id ?? null, episode_id: w?.episode_id ?? null, site_id: w?.site_id ?? null, place_of_service: w?.place_of_service ?? null, diagnoses: upper(w?.diagnoses).filter((x) => DX.test(x)).slice(0, 4), telehealth: Boolean(w?.telehealth), is_outreach: Boolean(w?.is_outreach), service_to: w?.service_to ?? null } : null;
   const [asked, setAsked] = useState(ask); const key = JSON.stringify(ask);
   useEffect(() => { const t = setTimeout(() => setAsked(JSON.parse(key) as typeof ask), 300); return () => clearTimeout(t); }, [key]);
   const preview = useQuery({ queryKey: ['billing', 'charge-preview', asked], enabled: Boolean(asked), retry: false, queryFn: () => act<Preview>('preview_charge', asked!) }); const p = ask ? preview.data : undefined;
+
+  const ruled = p?.priced ? p.units : null;
+  useEffect(() => { if (ruled !== null && !typedUnits && !given.current.has('units')) set({ units: ruled }); }, [ruled]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // The code library by code or words, favorites first.
   const library = useQuery({ queryKey: ['records', 'service_code', 'pick', codeSearch], queryFn: () => listRecords('service_code', { q: codeSearch || undefined, pageSize: 30, sort: [{ field: 'code', dir: 'asc' }] }) });
@@ -161,7 +191,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
     return [...starred.filter((f) => !q || `${f.code} ${f.modifiers} ${f.label ?? ''}`.toLowerCase().includes(q)).map((f) => row(f.code, f.modifiers, f.label ?? '', true)), ...((library.data?.records ?? []) as CodeRow[]).map((c) => row(String(c.code ?? ''), String(c.modifiers ?? '').trim(), String(c.name ?? c.description ?? ''), false))].filter((x) => x !== null);
   }, [library.data, favorites.data, codeSearch]);
 
-  const pickTemplate = (t: ChargeTemplate | null) => { setTemplate(t); const l = t?.lines[0]; if (t?.program_id) set({ program_id: t.program_id }); if (t && l && t.lines.length === 1) set({ service_code: l.service_code, modifiers: l.modifiers, units: l.units, ...(l.pointers?.length ? { diagnoses: l.pointers.map((p) => upper((form.getFieldValue('diagnoses') as string[] | undefined) ?? [])[p - 1]).filter((x): x is string => Boolean(x)) } : {}), ...(l.place_of_service ? { place_of_service: l.place_of_service } : {}), telehealth: l.telehealth }); };
+  const pickTemplate = (t: ChargeTemplate | null) => { setTemplate(t); const l = t?.lines[0]; if (t?.program_id) set({ program_id: t.program_id }); if (t && l && t.lines.length === 1) { setTypedUnits(l.units !== null); set({ units: l.units }); } if (t && l && t.lines.length === 1) set({ service_code: l.service_code, modifiers: l.modifiers, ...(l.pointers?.length ? { diagnoses: l.pointers.map((p) => upper((form.getFieldValue('diagnoses') as string[] | undefined) ?? [])[p - 1]).filter((x): x is string => Boolean(x)) } : {}), ...(l.place_of_service ? { place_of_service: l.place_of_service } : {}), telehealth: l.telehealth }); };
   const cancel = () => { if (form.isFieldsTouched()) modal.confirm({ title: 'Discard this charge?', okText: 'Discard', cancelText: 'Keep editing', onOk: onClose }); else onClose(); };
   const save = async (more: boolean) => {
     if (!(await form.validateFields().catch(() => null))) return; const v = form.getFieldsValue(true) as NewValues; setBusy(more ? 'more' : 'one'); setError(null);
@@ -171,22 +201,22 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
         const held = r.charges.filter((c) => c.status === 'held').length; message.success(`${count(r.charges.length, 'charge')} saved${held ? `, ${held} on hold` : ''}`); refresh(); if (more) { setTemplate(null); setBusy(null); } else onClose(); return;
       }
       const { charge } = await billingPost<{ charge: Charge }>('/charges', {
-        member_id: v.member_id, service_date: v.service_date, service_to: v.service_to || null, service_code: v.service_code?.toUpperCase() || null, revenue_code: v.revenue_code || null, modifiers: upper(v.modifiers), ...(v.units !== null && v.units !== undefined ? { units: v.units } : {}), minutes: v.minutes ?? null, start_time: v.start_time ?? null, end_time: v.end_time ?? null,
+        member_id: v.member_id, service_date: v.service_date, service_to: v.service_to || null, service_code: v.service_code?.toUpperCase() || null, revenue_code: v.revenue_code || null, modifiers: upper(v.modifiers), ...((typedUnits || given.current.has('units')) && v.units !== null && v.units !== undefined ? { units: v.units } : {}), minutes: v.minutes ?? null, start_time: v.start_time ?? null, end_time: v.end_time ?? null,
         payer_id: payerId, coverage_id: coverage?.id ?? null, authorization_id: v.authorization_id ?? null, program_id: v.program_id ?? null, episode_id: v.episode_id ?? null, site_id: v.site_id ?? null, place_of_service: v.place_of_service ?? null, diagnoses: upper(v.diagnoses), rendering_user_id: v.rendering_user_id ?? null, supervising_user_id: v.supervising_user_id ?? null, referring_provider_id: v.referring_provider_id ?? null,
         line_note: v.line_note?.trim() || null, claim_form: v.claim_form || null, no_claim: Boolean(v.no_claim), ...(v.charge !== null && v.charge !== undefined ? { charge: v.charge } : {}), telehealth: Boolean(v.telehealth), is_outreach: Boolean(v.is_outreach), ...(visit ? { calendar_event_id: visit.event_id } : {}),
       });
       message.success(`Charge ${charge.number} saved${charge.status === 'held' ? ', on hold' : charge.status === 'ready' ? ', ready to bill' : ''}`); refresh(); onCreated?.(charge);
-      if (more) { set(PER_LINE); form.setFields([...Object.keys(PER_LINE)].map((name) => ({ name: name as never, touched: false, errors: [] }))); setBusy(null); } else onClose();
+      if (more) { setTypedUnits(false); set(PER_LINE); form.setFields([...Object.keys(PER_LINE)].map((name) => ({ name: name as never, touched: false, errors: [] }))); setBusy(null); } else onClose();
     } catch (e) { setError(placeError(form as unknown as FormInstance, e)); setBusy(null); }
   };
   const codeNote = p?.code === 'unknown_code' ? 'This code is not in Service codes. Add it there first.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers.' : p?.name;
 
   return (
     <Drawer open onClose={cancel} size={640} rootClassName="bl-phone-drawer" title="Add charge" destroyOnHidden
-      footer={<><FormError>{error}</FormError>{p && !many && <p className="bl-form-sum"><span>{count(p.units, 'unit')}</span><b>{w?.charge !== null && w?.charge !== undefined ? formatMoney(w.charge) : p.charge === null ? 'No rate on file' : formatMoney(p.charge)}</b></p>}
+      footer={<><FormError>{error}</FormError>{p && !many && p.units !== null && <p className="bl-form-sum"><span>{count(p.units, 'unit')}</span><b>{w?.charge !== null && w?.charge !== undefined ? formatMoney(w.charge) : p.charge === null ? 'No rate on file' : formatMoney(p.charge)}</b></p>}
         <div className="bl-dialog-foot"><span>{!visit && <Button data-saves loading={busy === 'more'} disabled={busy === 'one'} onClick={() => void save(true)}>Save and add another</Button>}</span><Button onClick={cancel}>Cancel</Button><Button type="primary" loading={busy === 'one'} disabled={busy === 'more'} onClick={() => void save(false)}>{many ? `Save ${count(many.lines.length, 'charge')}` : 'Save charge'}</Button></div></>}>
       <Notice of={[Boolean(p?.duplicates.length) && { tone: 'warn', title: 'The member has this service on this date already', why: 'A duplicate is held until someone approves it.', action: p!.duplicates.map((x) => <Link key={x.id} to={`${paths.charges}?charge=${x.id}`} target="_blank">{x.number}</Link>) }, p?.scope && { tone: 'warn', title: p.scope }, defaults.error && { tone: 'warn', title: 'The member’s case and coverage could not be read', why: 'Fill in the fields, or try again.', action: <Button size="small" onClick={() => void defaults.refetch()}>Try again</Button> }, d?.more_cases && !w?.episode_id && { tone: 'info', title: 'The member has more than one open case', why: 'Choose the case this service belongs to.' }]} />
-      <Form form={form} layout="vertical" requiredMark="optional" className="bl-form" initialValues={{ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [], ...visit?.values }}>
+      <Form form={form} layout="vertical" requiredMark="optional" className="bl-form" onValuesChange={(v) => { if ('units' in (v as object)) setTypedUnits(true); }} initialValues={{ member_id: memberId ?? undefined, service_date: agencyToday(), modifiers: [], diagnoses: [], ...visit?.values }}>
         <div className="bl-form-row">
           <Form.Item name="member_id" label="Member" rules={[{ required: true, message: 'Member is required.' }]}><LookupInput object="member" placeholder="Name or member number" /></Form.Item>
           <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput what="Date of service" max="today" /></Form.Item>
@@ -205,7 +235,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
         <Form.Item name="diagnoses" label="Diagnoses" rules={[diagnosisRule]}><DiagnosisCodes choices={d?.diagnoses ?? []} /></Form.Item>
         <div className="bl-form-row is-four">
           <Form.Item name="start_time" label="Start"><TimeInput /></Form.Item><Form.Item name="end_time" label="End"><TimeInput /></Form.Item>
-          <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item>{!many && <Form.Item name="units" label="Units"><InputNumber min={0} max={999} className="ss-full" placeholder={p ? String(p.units) : undefined} /></Form.Item>}
+          <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={1440} className="ss-full" /></Form.Item>{!many && <Form.Item name="units" label="Units" extra={p?.differs}><InputNumber min={0} max={999} className="ss-full" placeholder={p?.units != null ? String(p.units) : undefined} /></Form.Item>}
         </div>
         <div className="bl-form-row">
           <Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item>
