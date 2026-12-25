@@ -250,7 +250,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-topics { display: grid; gap: 8px; }
 
 /* ----- Messages tab on a record ----- */
-.msg-record-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.msg-record-head { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
 .msg-record-row:hover { background: var(--ant-color-fill-quaternary); }
 .msg-record-preview { color: var(--ant-color-text-tertiary); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 
