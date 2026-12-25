@@ -5,6 +5,7 @@
 import { dueWords } from '../../lib/format';
 import { useDrafts, VisitPrepared } from '../ai/Drafts';
 import { useQueryClient } from '@tanstack/react-query';
+import { OpenHere } from '../security/RestrictedRecords';
 import { App, Button, Skeleton } from 'antd';
 import { api } from '../../lib/api';
 import { useUndo } from '../../lib/undo';
@@ -23,7 +24,7 @@ import { later } from '../../lib/ahead';
 import { useSize } from '../../ui/size';
 import { Face } from '../../ui/Face';
 import { Icon, type IconName } from '../../ui/Icon';
-import { Columns, Facts, Head, MoreActions, Page, Panel, Stages, type Tone } from '../../ui/Page';
+import { Lead, Columns, Facts, Head, MoreActions, Page, Panel, Stages, type Tone } from '../../ui/Page';
 import { ageWords, yearsOld } from '../members/Head';
 import { useChart } from '../clinical/api';
 import { agencyToday } from '../../lib/format';
@@ -104,7 +105,7 @@ export function VisitPage() {
   const noShow = () => modal.confirm({ title: 'Mark as no-show?', content: `${name ?? 'The member'} did not come to this visit. The visit closes, and a follow-up follows the agency’s rules for missed visits.`, okText: 'Mark as no-show', onOk: () => set('no_show') });
 
   // The one button of the page: the step that comes now.
-  const main = over || !mine ? null
+  const main = over || !mine || event.restricted ? null
     : now === 'prepare' ? (remote ? <Button type="primary" loading={busy} onClick={() => void set('start')}>{event.location_type === 'phone' ? 'Start call' : 'Start visit'}</Button> : <Button type="primary" loading={busy} onClick={() => void set('check_in')}>Check in</Button>)
       : event.status === 'checked_in' ? <Button type="primary" loading={busy} onClick={() => void set('start')}>Start visit</Button>
         : event.status === 'in_session' ? <Button type="primary" loading={busy} onClick={() => void end()}>Finish visit</Button>
@@ -209,6 +210,9 @@ export function VisitPage() {
       />
       {extras.some((p) => p.banner) && <div className="rc-notices">{extras.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>)}</div>}
       {sensitive.dialog}{sendFor.dialog}
+      {event.restricted && (event.open_with
+        ? <Lead icon="lock" title="Give a reason to open it" actions={<OpenHere about={event.open_with} onOpened={() => void q.refetch()} />} />
+        : <Lead icon="lock" title="You do not have access to the details of this visit" />)}
       {phone && !running && (
         <ul className="vp-lines">
           <Line icon="clock" sub={travel || undefined}>{when}</Line>
@@ -243,7 +247,7 @@ export function VisitPage() {
       ); })()}
       {phone && main && <div className="vp-foot">{main}</div>}
         {over ? (
-          <Panel title={STATE[event.status]?.[1] ?? 'Closed'}><p className="vs-words">{event.cancel_reason ? `Reason: ${label('cancel_reason', event.cancel_reason)}. ` : ''}Nothing is left to do for this visit.</p>{memberId && <Link to={`/calendar?new=1&member=${memberId}`}><Button>Book another visit</Button></Link>}</Panel>
+          <Panel title={STATE[event.status]?.[1] ?? 'Closed'}><p className="vs-words">{event.cancel_reason ? `Reason: ${label('appointment_cancel_reason', event.cancel_reason)}. ` : ''}Nothing is left to do for this visit.</p>{memberId && <Link to={`/calendar?new=1&member=${memberId}`}><Button>Book another visit</Button></Link>}</Panel>
         ) : now !== 'prepare' && !running && (phone || now === 'charge' || now === 'next') && (
           <Panel tone="next" title={lead[now][0]}>
             {lead[now][1] && <p className="vs-words">{lead[now][1]}</p>}
@@ -251,7 +255,7 @@ export function VisitPage() {
             {(now === 'charge' || now === 'next') && (
               <ul className="vs-know">
                 {note && <Know label="Note"><Link to={`/notes/${String(note.id)}`}>{String(note.number ?? 'Note')}</Link>{`, ${label('note_status', String(note.status)).toLowerCase() || 'signed'}`}</Know>}
-                {charge ? <Know label="Charge">{can('service_line.view') ? <Link to={`/o/service_line/${charge.id}`}>{charge.number}</Link> : charge.number}{`, ${label('service_line_status', charge.status).toLowerCase()}`}</Know> : <Know label="Charge">{billable ? 'Not made yet' : 'None: the note is not billable'}</Know>}
+                {charge ? <Know label="Charge">{can('service_line.view') ? <Link to={`/o/service_line/${charge.id}`}>{charge.number}</Link> : charge.number}{`, ${label('line_status', charge.status).toLowerCase()}`}</Know> : <Know label="Charge">{billable ? 'Not made yet' : 'None: the note is not billable'}</Know>}
               </ul>
             )}
           </Panel>
