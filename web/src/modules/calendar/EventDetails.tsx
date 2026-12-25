@@ -1,7 +1,7 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
 import { showRecordPanel } from '../../platform/record-panels';
-import { formatDate, formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime, zoned } from '../../lib/format';
 import { VisitLocation } from './VisitLocation';
 import { count } from '../../lib/format';
 import { SafetyCheckIn } from './SafetyCheckIn';
@@ -138,7 +138,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   // Arrival and session steps are offered only from the visit's own day, so a future visit cannot be marked done by mistake.
   const visitDay = dayOf(event.start_at, tz);
   const notYet = visitDay > todayIn(tz);
-  const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
+  const everyStep = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
+  // At the member's home nobody checks in: the visit starts, as on the day sheet.
+  const atHome = event.location_type === 'member_home';
+  const statusActions = !atHome ? everyStep : everyStep.filter((a) => a.action !== 'check_in').map((a) => (a.action === 'start' ? { ...a, label: 'Start visit', primary: true } : a));
   const primary = statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
   // The agency's own statuses that can be reached from here.
   const REACH: Record<string, string> = { scheduled: 'reopen', confirmed: 'confirm', checked_in: 'check_in', in_session: 'start', completed: 'complete', no_show: 'no_show' };
@@ -148,7 +151,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const guestEmails = (event.attendees ?? []).map((a) => a.email).filter(Boolean) as string[];
 
   const more = [
-    ...(event.can_edit && isAppointment && !locked && !closed ? [{ key: 'reschedule', icon: <ClockCircleOutlined />, label: 'Reschedule' }] : []),
     ...(boot?.permissions.calendar_event.create ? [{ key: 'duplicate', icon: <CopyOutlined />, label: 'Duplicate' }] : []),
     ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
     ...(statusActions.length + ownStatuses.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: [...statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })), ...ownStatuses.map((x) => ({ key: `own-${x.key}`, label: x.label }))] }] : []),
@@ -171,7 +173,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     if (key === 'sensitive-tag') sensitive.items[0]?.onClick();
     else if (key === 'offline') setKeeping(true);
     else if (key === 'offline-drop') { await dropVisit(keptHere!.id); void message.success('Visit removed from this device'); }
-    else if (key === 'reschedule') reschedule.open(event);
     else if (key === 'duplicate') host.duplicateInEditor(event.instance_id);
     else if (key.startsWith('copy-')) { await actions.duplicateEvent(event, key.slice(5)); }
     else if (key.startsWith('status-')) await actions.setStatus(event, key.slice(7));
@@ -295,6 +296,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <div className="cal-details-flow">
           {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
           {statusActions.filter((a) => !a.primary && ['confirm', 'complete', 'no_show'].includes(a.action)).slice(0, 2).map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
+          {/* The next visit is proposed for the same time a week later; the person changes it in the form. */}
+          {event.status === 'completed' && isAppointment && event.member_id && can('calendar_event.create') && <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(7, 'day').toISOString(), end_at: zoned(event.end_at).add(7, 'day').toISOString() })}>Book next visit</Button>}
+          {isAppointment && !locked && !closed && <Button icon={<ClockCircleOutlined />} onClick={() => reschedule.open(event)}>Reschedule</Button>}
           {(event.status === 'completed' || event.status === 'in_session') && isAppointment && (event.note_id
             ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
             : can('note.create') && <Button type={primary ? 'default' : 'primary'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
