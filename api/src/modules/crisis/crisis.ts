@@ -184,7 +184,11 @@ const askToRead = (agencyId: string, id: string, h: Kept, why: 'late' | 'unsure'
 /** The assistant answered after all. The task to read it closes by itself once no other message of this person waits. */
 async function readAfterAll(agencyId: string, id: string, h: Kept, danger: boolean): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and status in ${OPEN_TASK} and deleted_at is null`, [agencyId, readKey(id, h, 'late')]); if (!open.length) return;
-  if (!danger && h.memberId && (await query(`select 1 from crisis_check where agency_id = $1 and member_id = $2 limit 1`, [agencyId, h.memberId])).length) return;
+  if (!danger) {
+    // Who wrote is in the kept words when they are no known member, so those lines are compared one by one.
+    const waiting = await query<{ id: string; words: Kept }>(`select id, words from crisis_check where agency_id = $1 and id <> $3 and member_id is not distinct from $2::uuid`, [agencyId, h.memberId ?? null, id]); const mine = readKey(id, h, 'late');
+    if (waiting.some((w) => readKey(w.id, w.words, 'late') === mine)) return;
+  }
   const ctx = await systemCtx(agencyId); for (const t of open) await updateRecord(ctx, 'task', t.id, { status: 'done', outcome: danger ? 'The assistant read it later. An urgent task was made.' : 'The assistant read it later and found no danger.' }, { system: true });
 }
 /** What failed is checked again: each minute at first, for a day. */
