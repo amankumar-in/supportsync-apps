@@ -35,6 +35,7 @@ import { Drop } from '../ui/Drop';
 import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
 import { Head, MoreActions, Nothing, Page } from '../ui/Page';
+import { ListSearch, ViewSwitch } from '../ui/ListBar';
 
 const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
 
@@ -382,17 +383,12 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const few = plain && total <= pageSize; const none = never || ((plain || (embedded && !q && !searchText && !filterCount && !filterOpen)) && Boolean(data) && total === 0 && !error);
   // The last record of the last page is gone: the page before it is shown.
   useEffect(() => { if (data && !isFetching && total > 0 && !data.records.length && page > 1) setPage(Math.max(1, Math.ceil(total / pageSize))); }, [data, isFetching, total, page, pageSize]);
-  const [finding, setFinding] = useState(false);
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
       {/* The views of a list (Attio's and Linear's view switcher): one control that names the view and its count. A page has one row of tabs, and that is its place's. */}
-      {urlState && !never && (
-        <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [activeView.id], onClick: ({ key }) => { setAsked([]); setViewId(key); setPage(1); }, items: allViews.map((v, i) => ({ key: v.id, label: <span className="ls-view-line"><span>{v.name}</span>{counts[i]?.data !== undefined && <small>{formatNumber(counts[i].data)}</small>}</span> })) }}>
-          <Button className="ls-view" aria-label={`View: ${activeView.name}`}><b>{activeView.name}</b>{counts[allViews.findIndex((v) => v.id === activeView.id)]?.data !== undefined && <small>{formatNumber(counts[allViews.findIndex((v) => v.id === activeView.id)]!.data)}</small>}<Icon name="down" size={12} /></Button>
-        </Dropdown>
-      )}
+      {urlState && !never && <ViewSwitch value={activeView.id} onChange={(key) => { setAsked([]); setViewId(key); setPage(1); }} views={allViews.map((v, i) => ({ key: v.id, name: v.name, count: counts[i]?.data }))} />}
       {/* A handful of rows needs no search. */}
-      {!few && <>{!finding && !searchText && !embedded ? <Button icon={<Icon name="search" />} aria-label={`Search ${def.plural}`} title={`Search ${itemsOf(def)}`} onClick={() => setFinding(true)} /> : <Input className="ss-list-search" autoFocus={finding} onBlur={() => { if (!searchText) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={`Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />}
+      {!few && <><ListSearch what={itemsOf(def)} value={searchText} onChange={setSearchText} open={Boolean(embedded)} />
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
         content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
