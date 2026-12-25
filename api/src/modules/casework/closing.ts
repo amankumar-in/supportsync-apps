@@ -123,7 +123,9 @@ async function openWork(ctx: Ctx, episode: RecordRow) {
       where r.agency_id = $1 and r.deleted_at is null and r.member_id = $2 and r.closed_on is null order by r.created_at`, [ctx.agency.id, episode.member_id]);
   const [referral] = episode.referral_id ? await query<{ id: string; number: string; loop_status: string | null }>(`select id, number, loop_status from o_referral where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, episode.referral_id]) : [];
   const [todos] = await query<{ n: number }>(`select count(*)::int as n from portal_todo where agency_id = $1 and member_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.member_id]);
-  return { tasks, referrals, loopOpen: Boolean(referral && referral.loop_status !== 'loop_closed'), referral: referral ?? null, memberTodos: todos?.n ?? 0 };
+  // Services of the case that no claim holds yet (ready or on hold): a number only, so that closing says billing still has work. It stops nothing.
+  const [unbilled] = await query<{ n: number; held: number }>(`select count(*)::int as n, count(*) filter (where status = 'held')::int as held from o_service_line where agency_id = $1 and deleted_at is null and episode_id = $2 and status in ('ready', 'held')`, [ctx.agency.id, episode.id]);
+  return { tasks, referrals, loopOpen: Boolean(referral && referral.loop_status !== 'loop_closed'), referral: referral ?? null, memberTodos: todos?.n ?? 0, unbilled: unbilled?.n ?? 0, unbilledHeld: unbilled?.held ?? 0 };
 }
 
 async function formState(ctx: Ctx, row: ClosingRow | null, episode: RecordRow) {

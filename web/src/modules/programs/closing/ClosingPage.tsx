@@ -6,7 +6,7 @@ import { App, Button, Checkbox, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { api } from '../../../lib/api';
-import { formatDate, formatDateTime } from '../../../lib/format';
+import { count, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useRecord } from '../../../lib/records';
 import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Page, Section, Side, Status, type Tone } from '../../../ui/Page';
@@ -26,7 +26,7 @@ const RESPONSE: Record<string, [Tone, string]> = { accepted: ['good', 'Accepted'
 const Block = ({ part, title, extra, children }: { part: Part; title: string; extra?: ReactNode; children: ReactNode }) => <div id={part} className="cs-anchor"><Section title={title} extra={extra}>{children}</Section></div>;
 
 export function ClosingPage() {
-  const { episodeId } = useParams(); const { message, modal } = App.useApp(); const { option, meta } = useMeta(); const client = useQueryClient(); const go = useNavigate(); const beside = ['web', 'tablet'].includes(useSize());
+  const { episodeId } = useParams(); const { message, modal } = App.useApp(); const { option, meta, can } = useMeta(); const client = useQueryClient(); const go = useNavigate(); const beside = ['web', 'tablet'].includes(useSize());
   const q = useQuery({ queryKey: ['closing', episodeId], queryFn: () => api<View>(`/api/episodes/${episodeId}/closing`), enabled: Boolean(episodeId) }); const d = q.data; const c = d?.closing ?? null;
   const member = useRecord('member', d?.episode.member_id).data;
   // Only the parts before the approval are written like a document. After it each step is one answer, and the reviewer's open page must not keep anybody from closing.
@@ -95,6 +95,7 @@ export function ClosingPage() {
             </Block>
             <Block part="work" title="Open work">
               {d.work.tasks.length + d.work.referrals.length === 0 && none('No open tasks or outgoing referrals.')}
+              {(d.work.unbilled ?? 0) > 0 && <p className="pr-sub">{count(d.work.unbilled!, 'service')} of this case {d.work.unbilled === 1 ? 'is' : 'are'} not billed yet{d.work.unbilledHeld ? `, ${d.work.unbilledHeld} on hold` : ''}. Billing finishes them; the case can close. {can('service_line.view') && <Link to={`/billing/charges?member=${d.episode.member_id}`}>Open charges</Link>}</p>}
               {(d.work.visits ?? []).length > 0 && <><p className="pr-sub">{d.closing?.end_date ? `Visits after ${formatDate(d.closing.end_date)}, the last day of services. Cancel them on the calendar, or keep the ones that are still meant.` : 'Visits still on the calendar'}</p><ul className="pr-past">{d.work.visits!.map((v) => <li key={v.id}><Link to={`/calendar?event=${v.id}`}>{v.title}</Link>, {formatDateTime(v.start_at)}{v.repeats ? ' (repeats)' : ''}</li>)}</ul></>}
               <ul className="pr-past">
                 {d.work.tasks.map((t) => <li key={t.id} className="pr-acts"><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>{!locked && <span><Button size="small" loading={busy === t.id} onClick={() => setOpen({ task: t, action: 'done' })}>Done</Button><MoreActions label={`Actions for ${t.subject}`} items={[{ key: 'r', label: 'Reassign task', onClick: () => setOpen({ task: t, action: 'reassign' }) }, { key: 'c', label: 'Cancel task', danger: true, onClick: () => setOpen({ task: t, action: 'cancel' }) }]} /></span>}<small>{t.assignee ?? 'Unassigned'}{t.due_date ? `, due ${formatDate(t.due_date)}` : ''}</small></li>)}
