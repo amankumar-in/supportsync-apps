@@ -128,7 +128,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {event._labels?.member_id && <Row icon={<LockOutlined />}>{event._labels.member_id}</Row>}
         {event.restricted
           ? event.open_with ? <OpenHere about={event.open_with} onOpened={() => void openOther(event.instance_id)} /> : <Typography.Paragraph type="secondary" className="cal-note">You do not have access to the details of this entry.</Typography.Paragraph>
-          : <Typography.Paragraph type="secondary" className="cal-note">Details are hidden by the calendar owner.</Typography.Paragraph>}
+          : <Typography.Paragraph type="secondary" className="cal-note">You do not have access to the details of this entry.</Typography.Paragraph>}
       </div>
     );
   }

@@ -18,7 +18,7 @@ import { StaffSelect } from './shared';
 import { dayOf, diffDays, shortDate, whenText, type Day } from './time';
 import type { ActionResult, CalEvent } from './types';
 
-export interface AppointmentRequest { id: string; source: 'booking_page' | 'member_app'; event: CalEvent | null; member_id: string | null; name: string | null; reason: string | null; preferred: string | null; answer_note: string | null; requested_at: string; proposed: boolean }
+export interface AppointmentRequest { id: string; source: 'booking_page' | 'member_app'; event: CalEvent | null; member_id: string | null; name: string | null; reason: string | null; preferred: string | null; answer_note: string | null; requested_at: string; proposed: boolean; contact?: string | null }
 interface Answer { told: { queued: boolean; channel?: string; reason?: string } }
 
 export const useAppointmentRequests = (enabled = true) => useQuery({ queryKey: ['cal', 'requests', 'appointments'], queryFn: () => act<{ requests: AppointmentRequest[] }>('list_appointment_requests', {}), refetchInterval: 60_000, enabled });
@@ -52,7 +52,7 @@ export function AppointmentRequests() {
       <div className="ss-list ss-list-embedded"><DataTable opens={{ run: open }}
         rowKey="id" dataSource={list.data.requests} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 1060 }}
         columns={phoneCells<AppointmentRequest>([
-          { title: 'Member', key: 'w', render: (_, r: AppointmentRequest) => (r.name ? <strong>{r.name}</strong> : r.event ? <EventWho event={r.event} link={false} /> : null) },
+          { title: 'Member', key: 'w', render: (_, r: AppointmentRequest) => <Space orientation="vertical" size={0}>{r.name ? <strong>{r.name}</strong> : r.event ? <EventWho event={r.event} link={false} /> : null}{r.contact && <Typography.Text type="secondary">{r.contact}</Typography.Text>}</Space> },
           { title: 'Requested time', key: 't', render: (_, r: AppointmentRequest) => (
             <Space orientation="vertical" size={0}>
               {r.event ? <EventTime event={r.event} tz={tz} format={format} withDate /> : r.preferred ? <span>{r.preferred}</span> : <Typography.Text type="secondary">No preference</Typography.Text>}
