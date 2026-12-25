@@ -145,7 +145,7 @@ function DaySheet() {
         <Head title="Day sheet" />
         {createPortal(<>
           <Popover trigger="click" placement="bottomLeft" arrow={false} content={<div className="ds-jump"><DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} /><Button type="link" disabled={date === today} onClick={() => set({ date: null })}>Today</Button></div>}>
-            <button type="button" className="ls-view" aria-label={`Day: ${longDate(date)}`}><b>{longDate(date).split(', ').slice(0, 2).join(', ')}</b><Icon name="down" size={12} /></button>
+            <button type="button" className="ls-view" aria-label={`Day: ${longDate(date)}`}><b>{longDate(date).split(', ').slice(0, 2).map((part, i) => (i ? part.replace(/^(\w{3})\w*/, '$1') : part.slice(0, 3))).join(', ')}</b><Icon name="down" size={12} /></button>
           </Popover>
           <MoreActions items={[
             { key: 'refresh', label: 'Refresh', onClick: () => { refresh(); void refetch(); } },

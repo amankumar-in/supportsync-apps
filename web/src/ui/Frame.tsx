@@ -193,7 +193,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
           <div ref={setKeptSlot} className="fr-kept-place" />
           {search && <div className="fr-search">{search}</div>}
           <span className="fr-gap" />
-          {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => { setLooking(!looking); if (!looking) window.setTimeout(() => document.querySelector<HTMLInputElement>('.fr-search input')?.focus(), 0); }}><Icon name={looking ? 'close' : 'search'} size={20} /></button>}
+          {search && <button type="button" className="fr-tool fr-look" aria-label={looking ? 'Close search' : 'Search'} aria-expanded={looking} onClick={() => { setLooking(!looking); if (!looking) window.setTimeout(() => document.querySelector<HTMLInputElement>('.fr-search input')?.focus(), 0); }}><Icon name={looking ? 'close' : 'search'} size={20} bold /></button>}
           <div ref={setActsSlot} className="fr-acts" />
           <div className="fr-tools">{tools}</div>
           {create && <div className="fr-create">{create}</div>}
