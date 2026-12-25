@@ -533,3 +533,4 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rd-beside.ant-collapse > .ant-collapse-item + .ant-collapse-item { margin-top: 0; }
 .rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body { padding-block: var(--ss-4) var(--ss-8); }
 .rc-whole .pg-main .rc-pane, .rc-whole .pg-main .rc-pane > .pg-panel-body { padding-top: 0; }
+.ss-record.pg-open.rc-whole > .pg-columns > .pg-side:empty { display: none; }
