@@ -410,7 +410,8 @@ export async function nextAvailable(ctx: Ctx, input: { appointment_type_id?: str
     results.push({ staff_id: staff, staff_name: matching.find((p) => p.user_id === staff)?.name ?? null, slots: (input.back_to_back ? oneAfterAnother(found.suggestions) : found.suggestions).map((s) => ({ start_at: s.start_at, end_at: s.end_at })) });
   }
   results.sort((a, b) => (a.slots[0]?.start_at ?? '9').localeCompare(b.slots[0]?.start_at ?? '9'));
-  return { duration_minutes: duration, staff: results, language: language ?? null, language_matched: languageMatched };
+  // Nobody asked for by name and nobody with working hours: the screen says so, instead of "no open times".
+  return { duration_minutes: duration, staff: results, language: language ?? null, language_matched: languageMatched, no_hours: !people.length && !input.staff_ids?.length && !type?.allowed_staff?.length && !asked.some((a) => a.length) };
 }
 
 /** Deleted entries from the last 30 days that the viewer could change. */
