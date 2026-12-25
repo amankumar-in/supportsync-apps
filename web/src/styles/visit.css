@@ -40,19 +40,28 @@
 }
 /* The visit on a phone: one fact to a line, the steps as a list, the next step at the foot above the menu, left of the assistant. */
 .vp-lines, .vp-steps { margin: 0 0 var(--ss-16); padding: 0; list-style: none; }
+.vp-lines { margin-top: var(--ss-12); }
 .vp-lines li { display: grid; grid-template-columns: var(--ss-24) minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); min-height: var(--ss-48); }
 .vp-lines li > div { display: grid; min-width: 0; color: var(--ss-ink); overflow-wrap: anywhere; }
 .vp-lines li small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .vp-lines li > .ss-icon, .vp-steps .ss-icon { color: var(--ant-color-text-tertiary); }
 .vp-do.ant-btn { display: inline-grid; place-items: center; width: var(--ss-touch); height: var(--ss-touch); }
-.vp-steps { padding-top: var(--ss-8); border-top: 1px solid var(--ss-line); }
+.vp-process { margin-bottom: var(--ss-16); padding-top: var(--ss-4); border-top: 1px solid var(--ss-line); }
+.vp-steps { margin-bottom: 0; }
 .vp-steps li { display: flex; align-items: center; gap: var(--ss-12); min-height: 40px; color: var(--ant-color-text-secondary); }
 .vp-steps li.is-now { color: var(--ss-ink); font-weight: 600; }
 .vp-steps li.is-now .ss-icon { color: var(--ss-coral); }
 .vp-steps li.is-done .ss-icon { color: var(--ss-good); }
-.vp-running { display: grid; justify-items: center; margin: var(--ss-8) 0 var(--ss-16); color: var(--ant-color-text-secondary); }
-.vp-time { color: var(--ss-ink); font-size: var(--ss-text-greeting); line-height: var(--ss-line-greeting); font-variant-numeric: tabular-nums; }
 /* A band of its own over the menu, so that nothing shows around the button. */
-.vp-foot { position: fixed; inset: auto 0 var(--ss-bottom) 0; z-index: 89; padding: var(--ss-12) var(--ss-16); background: var(--ant-color-bg-container); border-top: 1px solid var(--ss-line); }
+.vp-foot { position: fixed; inset: auto 0 0 0; z-index: 89; padding: var(--ss-12) var(--ss-16) calc(var(--ss-bottom) + var(--ss-8)); background: var(--ant-color-bg-container); border-top: 1px solid var(--ss-line); }
 .vp-foot .ant-btn { width: 100%; height: var(--ss-48); }
 .vs-page.has-foot { padding-bottom: calc(var(--ss-48) + var(--ss-32)); }
+/* The steps of a visit on a phone take one row until they are asked for. */
+.vp-row { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
+.vp-row small { margin-inline-start: auto; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.vp-marks { display: flex; gap: var(--ss-4); }
+.vp-marks i { width: var(--ss-16); height: var(--ss-4); border-radius: var(--ss-4); background: var(--ss-line); }
+.vp-marks i.is-done { background: var(--ant-color-text-secondary); }
+.vp-marks i.is-now { background: var(--ss-coral); }
+.vs-page .pg-status .vp-time { margin-inline-start: var(--ss-8); font-size: var(--ss-text-small); font-weight: 500; color: var(--ant-color-text-secondary); }
+.vs-page .pg-status { display: inline-flex; align-items: center; vertical-align: middle; }
