@@ -56,7 +56,7 @@ export function GuestReminders({ value, onChange }: { value: GuestReminder[]; on
         return (
           <Space key={i} wrap>
             <Select value={r.channel} onChange={(channel) => set(i, { channel })} options={[{ value: 'email', label: 'Email' }, { value: 'sms', label: 'Text message' }]} aria-label="Channel" className="calf-reminder-channel" />
-            <InputNumber min={1} max={10080 / unit} value={r.minutes / unit} onChange={(n) => set(i, { minutes: Number(n ?? 1) * unit })} aria-label="Time before" />
+            <InputNumber min={1} max={10080 / unit} value={r.minutes / unit} onChange={(n) => { if (n !== null) set(i, { minutes: Number(n) * unit }); }} aria-label="Time before" />
             <Select value={unit} onChange={(u) => set(i, { minutes: Math.min(10080, (r.minutes / unit) * u) })} options={UNITS} aria-label="Unit" className="calf-reminder-unit" />
             <span>before</span>
             <Button type="text" icon={<DeleteOutlined />} aria-label="Remove reminder" onClick={() => onChange(value.filter((_, j) => j !== i))} />

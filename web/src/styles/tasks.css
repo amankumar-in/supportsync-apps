@@ -105,7 +105,7 @@
 .tk-due-cell { display: flex; flex-wrap: wrap; gap: 6px; }
 .tk-date.ant-picker { min-width: 190px; }
 .tk-time.ant-picker { width: 120px; }
-.tk-number.ant-input-number { width: 110px; }
+.tk-number.ss-number { width: 110px; }
 .tk-lookup { width: 100%; }
 .tk-lookup .tk-field.ant-select { min-width: 220px; }
 .tk-link.ant-btn { padding-inline: 0; }
@@ -279,7 +279,7 @@
 @media (max-width: 991px) { .tk-cal-wrap { grid-template-columns: 1fr; } }
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
-.todo-due .ant-input-number { width: 100%; }
+.todo-due .ss-number { width: 100%; }
 
 /* The task panel. */
 .tk-number-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-secondary); }
@@ -359,8 +359,13 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
   .tk-phone .tk-section-head { padding: var(--ss-12) 0 var(--ss-4); }
   .tk-phone .tk-section-toggle { margin-inline-start: calc(var(--ss-4) * -1); }
   .tk-phone .tk-group + .tk-group { margin-top: var(--ss-8); }
-  .tk-phone:not(.is-arranging) :is(.tk-section-head .ant-btn, .tk-row-my > .ant-btn:last-child, .tk-inline-add, .tk-add-section, .tk-section:not(:has(.tk-row))) { display: none; }
+  .tk-phone:not(.is-arranging) :is(.tk-section-head .ant-btn:not(.tk-resched), .tk-row-my > .ant-btn:last-child, .tk-inline-add, .tk-add-section, .tk-section:not(:has(.tk-row))) { display: none; }
 }
 .tk-detail .pg-notice li:has(.pg-notice-do) { flex-wrap: wrap; }
 .tk-detail .pg-notice li:has(.pg-notice-do) > div:first-of-type { flex: 1 1 80%; }
 @media (min-width: 601px) { .tk-detail .pg-notice-do { padding-inline-start: 28px; } }
+
+/* Overdue on a phone: one way to give all of its tasks a new day, at the right of the group's name (after Todoist). */
+.tk-section-head > .tk-resched { margin-inline-start: auto; padding-inline: 0; color: var(--ss-bad); font-weight: 500; }
+.tk-resched-day { display: grid; gap: var(--ss-4); }
+.tk-resched-day > span { font-weight: 500; }

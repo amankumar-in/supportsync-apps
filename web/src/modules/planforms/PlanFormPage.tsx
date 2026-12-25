@@ -1,5 +1,6 @@
 // A plan form, completed on the plan's own PDF or in a list of its boxes. Under the title what is in the way, once; the form on the left; on the right the next step with what is missing, then how it
 // goes to the plan. The solid button is always the next step. Precedent: DocuSign's prepared document with its list of what is left, and CoverMyMeds for the way to the plan's answer.
+import { OwnHead } from '../../platform/RecordOffers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Progress, Segmented, Skeleton, Timeline, Tooltip } from 'antd';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -10,7 +11,7 @@ import '../../styles/documents.css';
 import '../../styles/planforms.css';
 import { DocumentPage, penReason, useDocumentPen } from '../../ui/document/pen';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Side, Stages, Status, type Situation } from '../../ui/Page';
+import { Columns, Facts, Fold, Folds, MoreActions, Nothing, Notice, Page, Side, Stages, Status, type Situation } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { proposedSituation, useAssistantAnswers } from '../assistant/filled';
 import { act } from '../cards/data';
@@ -115,7 +116,7 @@ export function PlanFormPage() {
   return (
     <DocumentPage pen={pen} me={meta.user.id}>
       <Page className="pf-page">
-        <Head tab={`Plan form ${v.number}`} back={back} title={v.form.title} status={<Status tone={status.tone}>{status.label}</Status>}
+        <OwnHead of="plan_form" id={id} tab={`Plan form ${v.number}`} back={back} title={v.form.title} status={<Status tone={status.tone}>{status.label}</Status>}
           about={<>{[v.number, `Version ${v.version}`, v.plan.name, v.member?.name].filter(Boolean).join(' · ')}{v.member && <MemberFacts id={v.member.id} />}</>}
           actions={<><MoreActions items={items}>{second}</MoreActions>{step}</>} />
         <Notice of={situations} />

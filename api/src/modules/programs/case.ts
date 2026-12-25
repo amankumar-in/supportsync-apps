@@ -60,7 +60,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   await createTask(ctx, { subject: `Add the ${stage ? `${stage} ` : ''}steps for ${names.program}${names.payer ? ` with ${names.payer}` : ''}: none are set up`, short: 'Add the missing steps', about: [names.program, names.payer].filter(Boolean).join(', '), assignee_id: admin ?? null, source: 'Program setup', source_key: `program:${String(record.program_id)}:${String(record.payer_id ?? 'any')}:workflow${stage ? `:${String(record.stage)}` : ''}` });
 });
 
-// A referral that arrived by itself is kept without a second person; an administrator is asked for one (PROG-043).
+// A referral is kept without a second person; an administrator is asked for one (PROG-043).
 onRecordEvent(async ({ type, ctx, object, record }) => {
   if (object !== 'referral' || type === 'deleted') return; const key = `referral:${String(record.id)}:backup`;
   if (record.owner_id && record.backup_owner_id) { if (type === 'updated') await closeTask(ctx, key); return; }

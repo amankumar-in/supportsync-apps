@@ -21,7 +21,7 @@
 .cln-templates.ant-radio-group { display: grid; gap: 8px; }
 .cln-template { display: grid; gap: 2px; }
 .cln-new-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.cln-minutes.ant-input-number { width: 140px; }
+.cln-minutes.ss-number { width: 140px; }
 
 /* Editor */
 .cln-editor { padding-bottom: 96px; }

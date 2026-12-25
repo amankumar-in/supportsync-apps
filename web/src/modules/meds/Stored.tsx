@@ -1,5 +1,6 @@
 // Stored medications, shift counts of controlled substances, and entries waiting for a second person.
 // Precedents: PointClickCare controlled substance count; the centrally stored medication record of Title 22 § 80075.
+import { OwnHead } from '../../platform/RecordOffers';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, InputNumber, Modal, Select, Segmented, Skeleton, Space } from 'antd';
 import { useState } from 'react';
@@ -16,7 +17,7 @@ import type { Ask } from '../compliance/types';
 import { useWayBack } from '../../lib/way-back';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Columns, Facts, Head, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { MoreActions, Columns, Facts, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { useSize } from '../../ui/size';
 import { About, Late, MedStatus, problem, Unread } from './parts';
 import { amountOf, type Person } from './types';
@@ -83,9 +84,9 @@ function StoredDocument({ d, back }: { d: Stored; back: { to: string; label: str
   const expired = Boolean(r.expires_on) && String(r.expires_on).slice(0, 10) < agencyToday() && r.status === 'stored';
   return (
     <Page>
-      <Head title={name} tab={`Stored medication ${String(r.number)}`} status={<MedStatus list="med_supply_status" value={r.status} />} back={back}
+      <OwnHead of="med_supply" id={r.id} title={name} tab={`Stored medication ${String(r.number)}`} status={<MedStatus list="med_supply_status" value={r.status} />} back={back}
         about={r.member_id ? <About id={String(r.member_id)} name={labels.member_id ?? 'Member'} tab="med-record"><span>Stored medication {String(r.number)}</span></About> : <span className="pg-who"><span>Agency stock</span><span>Stored medication {String(r.number)}</span></span>}
-        actions={moves.length > 0 ? <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: moves.flatMap((m) => [...(m.danger ? [{ type: 'divider' as const }] : []), { key: m.type, label: m.label, danger: m.danger, onClick: () => start(m) }]) }}><Button type="primary">Record entry <Icon name="down" size={12} /></Button></Dropdown> : undefined} />
+        actions={<><MoreActions items={[]} />{moves.length > 0 ? <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: moves.flatMap((m) => [...(m.danger ? [{ type: 'divider' as const }] : []), { key: m.type, label: m.label, danger: m.danger, onClick: () => start(m) }]) }}><Button type="primary">Record entry <Icon name="down" size={12} /></Button></Dropdown> : null}</>} />
       <Notice of={[expired && { tone: 'bad', title: `This medication expired ${formatDate(r.expires_on)}.` }]} />
       <Columns side={<>
         {Boolean(r.order_id) && <Side title="Linked records"><ul className="md-links"><li><Link to={`/medications/orders/${String(r.order_id)}`}>Medication order {labels.order_id}</Link></li></ul></Side>}

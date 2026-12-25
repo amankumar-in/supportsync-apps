@@ -44,7 +44,7 @@ function PageDesign({ form, disabled, onSaved }: { form: FormRow; disabled?: boo
     <Form.Item label={label}><Input aria-label={label} maxLength={max} placeholder={placeholder} value={print[key] ?? ''} onChange={(e) => put({ [key]: e.target.value })} onBlur={() => setShown(print)} onPressEnter={() => setShown(print)} /></Form.Item>
   );
   return (
-    <Section title="Header and footer" extra={!disabled && <Button loading={busy} disabled={JSON.stringify(print) === JSON.stringify(saved)} onClick={() => void save()}>Save page</Button>}>
+    <Section title="Header and footer" extra={!disabled && <Button data-saves loading={busy} disabled={JSON.stringify(print) === JSON.stringify(saved)} onClick={() => void save()}>Save page</Button>}>
       <Columns side={
         <Side title="Page">
           <Form layout="vertical" component="div" disabled={disabled}>
@@ -168,7 +168,7 @@ function OwnPdf({ form, def, disabled, onSaved }: { form: FormRow; def: FormDefi
     </>
   );
   return (
-    <Section title="Your own PDF" extra={!disabled && <><Button disabled={!documentId || !boxes.length || busy} onClick={() => void look()}>View sample</Button> <Button loading={busy} disabled={!changed} onClick={() => void save()}>Save PDF</Button></>}>
+    <Section title="Your own PDF" extra={!disabled && <><Button disabled={!documentId || !boxes.length || busy} onClick={() => void look()}>View sample</Button> <Button data-saves loading={busy} disabled={!changed} onClick={() => void save()}>Save PDF</Button></>}>
       <Form layout="vertical" component="div"><Form.Item label="PDF in Documents"><Select aria-label="PDF in Documents" allowClear disabled={disabled} loading={files.loading} showSearch={{ optionFilterProp: 'label' }} placeholder="Choose the empty form" notFoundContent="No PDFs in Documents" value={documentId ?? undefined} options={files.usable.map((d) => ({ value: d.id, label: d.name }))} onChange={(id?: string) => choose(id ?? null)} /></Form.Item></Form>
       <Notice of={[
         problem && { tone: 'bad', title: problem },
