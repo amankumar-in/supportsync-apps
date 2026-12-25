@@ -44,6 +44,8 @@ function DaySheet() {
   const [openRow, setOpenRow] = useState<string | null | undefined>(undefined);
   /** Where a finger came down on the week: a stroke to the left shows the next week, to the right the week before (as in Jobber's schedule). */
   const swipe = useRef<number | null>(null);
+  /** The small window for another day closes when a day was chosen. */
+  const [jumping, setJumping] = useState(false);
   const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');
   const [q, setQ] = useState('');
   const site = params.get('site');
@@ -96,7 +98,7 @@ function DaySheet() {
   const open = all.filter((e) => ['scheduled', 'confirmed', 'requested'].includes(e.status) && e.kind === 'appointment');
   const ahead = (e: CalEvent) => new Date(e.start_at).getTime() >= now - 10 * 60_000;
   const counts = {
-    total: all.filter((e) => isAppointment(e) && !isCancelled(e)).length,
+    total: all.filter((e) => isAppointment(e) && !isCancelled(e) && e.status !== 'rescheduled').length,
     waiting: all.filter((e) => e.status === 'checked_in').length,
     in_session: all.filter((e) => e.status === 'in_session').length,
     // Three different things, never one word: a visit that should have begun, one still ahead, and one of a time gone by that nobody marked.
@@ -156,7 +158,7 @@ function DaySheet() {
       <div className="ss-page ss-list ls-led cal-subpage ds-phone">
         <Head title="Day sheet" />
         {createPortal(<>
-          <Popover trigger="click" placement="bottomLeft" arrow={false} content={<div className="ds-jump"><DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} /><Button type="link" disabled={date === today} onClick={() => set({ date: null })}>Today</Button></div>}>
+          <Popover trigger="click" placement="bottomLeft" arrow={false} open={jumping} onOpenChange={setJumping} content={<div className="ds-jump"><DayPicker ariaLabel="Day" value={date} onChange={(d) => { if (d) { set({ date: d }); setJumping(false); } }} /><Button type="link" disabled={date === today} onClick={() => { set({ date: null }); setJumping(false); }}>Today</Button></div>}>
             <button type="button" className="ls-view" aria-label={`Day: ${longDate(date)}`}><b>{longDate(date).split(', ')[1]?.split(' ')[0] ?? longDate(date)}</b><Icon name="down" size={12} /></button>
           </Popover>
           <MoreActions items={[

@@ -81,6 +81,8 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const phone = useSize() === 'phone';
   const due = dueWords(task.due_date, today, true);
   const labels = (task._labels ?? {}) as Record<string, string | null>;
+  // Beside the few words: which one it is, or else what waits for it, as billing writes it at the end of the sentence.
+  const which = task.about ?? /: (\d[\d,]* charges? on hold)$/.exec(task.subject)?.[1];
   const from = sourceLabel(task.source);
   const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
   const priority = task.priority && task.priority !== 'normal' ? option('priority', task.priority) : null;
@@ -97,7 +99,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
         onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
-        <span className="tk-subject" title={task.subject}>{phone ? task.short || task.subject : task.subject}</span>
+        <span className="tk-subject" title={task.subject}>{phone ? task.short || task.subject : task.subject}{phone && task.short && which && <span className="tk-about">{which}</span>}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id ? <span className="tk-whose">{labels.member_id ?? 'Member'}</span> : task.short && task.about && <span className="tk-whose">{task.about}</span>)}

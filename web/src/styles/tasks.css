@@ -366,6 +366,7 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 @media (min-width: 601px) { .tk-detail .pg-notice-do { padding-inline-start: 28px; } }
 
 /* Overdue on a phone: one way to give all of its tasks a new day, at the right of the group's name (after Todoist). */
+.tk-phone .tk-about { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
 .tk-section-head > .tk-resched { margin-inline-start: auto; padding-inline: 0; color: var(--ss-ink); font-weight: 500; }
 .tk-resched-day { display: grid; gap: var(--ss-4); }
 .tk-resched-day > span { font-weight: 500; }
