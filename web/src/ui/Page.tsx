@@ -1,5 +1,6 @@
 /* The parts every screen is built from (docs/engineering.md, "Design standard"). A screen is a head and one of five layouts: a list,
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
+import { useChoosing } from './choosing';
 import { w } from '../lib/own-words';
 import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, Children, cloneElement, Fragment, isValidElement, type ReactElement } from 'react';
@@ -77,6 +78,8 @@ function fold(actions: ReactNode): ReactNode {
  *  where they go into the menu too, so that a phone shows one main action. `folded` keeps them in the menu at every size. */
 export function MoreActions({ items, children, label = 'More actions', folded }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
   const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
+  // A list whose rows can be chosen offers it here: by finger nothing else on the screen says that a row can be held.
+  const rows = useChoosing(); if (phone && rows) items = [{ key: 'choose', icon: <Icon name="check" />, label: rows.on ? 'Stop selecting' : 'Select', onClick: rows.on ? rows.stop : rows.start }, ...items];
   const button = <Button type="text" icon={<Icon name="more" />} aria-label={label} />;
   if (!folded && (!phone || !children)) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
   return <><Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{phone && children}{folded}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>{!phone && children}</>;
