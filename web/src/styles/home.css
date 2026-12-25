@@ -27,7 +27,7 @@
 .hm-hello p { grid-column: 1; margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
 .hm-hello time { grid-column: 2; grid-row: 2; color: var(--ant-color-text-secondary); white-space: nowrap; }
 .hm-visits { margin: 0; padding: 0; list-style: none; }
-.hm-visit { position: relative; display: grid; grid-template-columns: 5rem var(--ss-face) minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); min-height: 64px; box-sizing: border-box; padding: var(--ss-8) var(--ss-sheet); border-top: 1px solid var(--ss-line); }
+.hm-visit { position: relative; display: grid; grid-template-columns: 5rem var(--ss-face) minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); min-height: 64px; box-sizing: border-box; margin-inline: calc(var(--ss-12) * -1); padding: var(--ss-8) var(--ss-12); border-radius: var(--ss-radius); border-top: 1px solid var(--ss-line); }
 .hm-visit:first-child { border-top: 0; }
 .hm-visit:hover { background: var(--ss-hover); }
 .hm-visit time { color: var(--ss-ink); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -39,7 +39,8 @@
 .hm-visit-who a::after { content: ''; position: absolute; inset: 0; }
 .hm-visit-who small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .hm-visit-end { position: relative; display: flex; align-items: center; gap: var(--ss-8); }
-.hm-visit.is-next { background: var(--ss-coral-tint); box-shadow: inset 3px 0 0 var(--ss-coral); }
+.hm-visit.is-next { background: var(--ss-coral-tint); border-top-color: transparent; }
+.hm-visit.is-next + .hm-visit { border-top-color: transparent; }
 .hm-visit.is-over :is(time, .hm-visit-who a) { color: var(--ant-color-text-secondary); font-weight: 500; }
 .hm-facts { display: grid; gap: var(--ss-8); margin: 0; }
 .hm-facts > div { display: flex; justify-content: space-between; gap: var(--ss-12); }

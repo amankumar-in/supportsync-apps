@@ -71,6 +71,7 @@ function About({ member }: { member: RecordRow }) {
     <div className="mh" role="group" aria-label="Member summary">
       <KeptMember member={member} />
       <p className="mh-id">
+        {ep && <span className="mh-case"><b>{String(episode?._labels?.program_id ?? 'Case')}</b>{stage ? `, ${stage.toLowerCase()}` : ''}</span>}
         {member.date_of_birth ? <span>{age !== null ? `${ageWords(String(member.date_of_birth), agencyToday(), age)}, born` : 'Born'} {formatDate(member.date_of_birth)}</span> : <span>No date of birth</span>}
         {Boolean(member.number) && <span>{String(member.number)}</span>}
         {phone ? <span><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && <b className="mh-note">{notes.join(', ')}</b>}</span> : <span>No phone</span>}
@@ -78,11 +79,12 @@ function About({ member }: { member: RecordRow }) {
         {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reads {label('language', member.written_language)}</span>}
         {Boolean(member.preferred_contact || member.best_time) && <span>Best reached {[member.preferred_contact ? `by ${label('contact_method', member.preferred_contact)?.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
         {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x}>{x}</span>)}
+        {allergies && allergies.list.length === 0 && <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
+        {!ep && manager && <span>Care manager {personName(manager)}</span>}
+        {primary && <span>{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
       </p>
       <p className="mh-marks">
-        {allergies && (allergies.list.length > 0
-          ? <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="mh-mark is-bad" tabIndex={0}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span></Tooltip>
-          : <span className="mh-mark">{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
+        {allergies && allergies.list.length > 0 && <Tooltip title={allergies.list.map((a) => `${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}`).join(', ')}><span className="mh-mark is-bad" tabIndex={0}>Allergies: {allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}{allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}</span></Tooltip>}
         {Boolean(member.safety_hold) && <span className="mh-mark is-bad"><Icon name="shield" />Safety hold</span>}
         {safety.map((f) => <span key={f} className="mh-mark is-bad"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}
         {(chart?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={`mh-mark ${f.severity === 'critical' ? 'is-bad' : 'is-warn'}`} tabIndex={0}><Icon name="warning" />{f.label ?? words(f.flag ?? f.key ?? '')}</span></Tooltip>)}
@@ -90,13 +92,6 @@ function About({ member }: { member: RecordRow }) {
         {current?.alerts?.map((a) => <Link key={a.text} to={a.path} className="mh-mark is-warn"><Icon name="warning" />{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link>)}
         {stay && <span className="mh-mark is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
       </p>
-      {(ep || manager || primary) && (
-        <p className="mh-case">
-          {ep && <span><b>{String(episode?._labels?.program_id ?? 'Case')}</b>{stage && <Status tone={ep.stage === 'enrolled' ? 'good' : ep.stage === 'closed' ? 'none' : 'info'}>{stage}</Status>}</span>}
-          {manager && <span>Care manager {personName(manager)}</span>}
-          {primary && <span>{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
-        </p>
-      )}
     </div>
   );
 }

@@ -15,7 +15,7 @@ import { RecordForm } from '../../platform/RecordForm';
 import { DateInput } from '../../platform/FieldInput';
 import { Ask } from '../programs/Ask';
 import { Icon, type IconName } from '../../ui/Icon';
-import { Facts, Fold, Folds, Lead, MoreActions, Nothing, Panel, Stages, Status, type Tone } from '../../ui/Page';
+import { Facts, Fold, Folds, Lead, MoreActions, Nothing, Panel, Section, Stages, Status, type Tone } from '../../ui/Page';
 import { Face } from '../../ui/Face';
 import { useRecords } from '../../lib/records';
 import { formatClock } from '../../lib/format';
@@ -72,8 +72,8 @@ function NoCase({ memberId }: { memberId: string }) {
 
 export function CaseOverview({ member }: { member: RecordRow }) {
   const { personName, option, can } = useMeta();
-  const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
-  const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
+  const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false);
+  const [adding, setAdding] = useState(false);
   const q = useCase(member.id);
   // The next visit stands with what is coming, and opens its own page.
   const soon = useRecords('calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'start_at', op: 'gte', value: `${agencyToday()}T00:00:00` }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }], pageSize: 2 }, can('calendar_event.view')).data?.records ?? [];
@@ -94,15 +94,11 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const suggested = ep.benefit_start_suggested ? String(ep.benefit_start_suggested).slice(0, 10) : null;
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   // A fact stands once: the task that leads the page is not listed again.
-  const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
+  // Two open tasks with the same words are one line here (the earlier one), and the lead is never repeated.
+  const tasks = d.tasks.rows.filter((t, i, all) => d.lead?.link !== `/tasks?task=${t.id}` && t.subject !== d.lead?.title && all.findIndex((x) => x.subject === t.subject) === i);
   // A workflow step that already has its task is that task.
   const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject.includes(s.title)));
   const { service } = d.authorizations;
-  const team: Array<[ReactNode, string]> = [
-    [ep.care_manager_id ? personName(ep.care_manager_id) : 'Unassigned', 'Lead care manager'], [ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : 'Unassigned', 'Backup'],
-    ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [ReactNode, string]] : []),
-    ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone ? formatPhone(t.phone) : null].filter(Boolean).join(', ')] as [ReactNode, string]),
-  ];
   const visitDay = (at: string) => (String(at).slice(0, 10) === d.today ? 'Today' : day(String(at)));
   const visit = soon[0]; const last = [...d.contacts].sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
   const to = (tab: string) => `/o/member/${member.id}?tab=${tab}`;
@@ -131,18 +127,35 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         )}
         {d.tasks.total > 3 && <Link className="ov-all" to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
       </Panel>
-      <Panel title="Care team" extra={<MoreActions label="Care team actions" items={[
+      {adding && <RecordForm object="task" open defaults={{ member_id: member.id, episode_id: ep.id, status: 'open' }} title="New task" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refresh(); }} />}
+    </div>
+  );
+}
+
+/** Who works on the case, beside every tab of the person. */
+export function CareTeam({ member }: { member: RecordRow }) {
+  const { personName, option, can } = useMeta(); const client = useQueryClient(); const d = useCase(member.id).data; const ep = d?.episode;
+  const [conferring, setConferring] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
+  if (!d || !ep) return null;
+  const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
+  const team: Array<[ReactNode, string]> = [
+    [ep.care_manager_id ? personName(ep.care_manager_id) : 'Unassigned', 'Lead care manager'], [ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : 'Unassigned', 'Backup'],
+    ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [ReactNode, string]] : []),
+    ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone ? formatPhone(t.phone) : null].filter(Boolean).join(', ')] as [ReactNode, string]),
+  ];
+  return (
+    <>
+      <Section title="Care team" extra={<MoreActions label="Care team actions" items={[
         ...(can('episode.edit') ? [{ key: 'assign', label: 'Change care manager', onClick: () => setAssigning('assign') }] : []),
         { key: 'request', label: 'Member asked for a change', onClick: () => setAssigning('request') },
         ...(can('note.create') && can('task.create') && ep.stage !== 'closed' ? [{ key: 'conference', label: 'Record case conference', onClick: () => setConferring(true) }] : []),
       ]} />}>
         <ul className="ov-team">{team.map(([name, role], i) => <li key={i}>{name !== 'Unassigned' ? <Face name={String(name)} /> : <span className="ov-seat"><Icon name="person" size={16} /></span>}<span className="ov-what"><span>{name === 'Unassigned' ? `No ${role.toLowerCase()}` : name}</span><small>{name === 'Unassigned' ? 'Not assigned' : role || 'Care team'}</small></span></li>)}</ul>
-      </Panel>
+      </Section>
       {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
       {assigning === 'assign' && <AssignDialog episodeId={String(ep.id)} member={d.member.name} onClose={() => setAssigning(null)} />}
       {assigning === 'request' && <ChangeRequestDialog episodeId={String(ep.id)} onClose={() => setAssigning(null)} />}
-      {adding && <RecordForm object="task" open defaults={{ member_id: member.id, episode_id: ep.id, status: 'open' }} title="New task" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refresh(); }} />}
-    </div>
+    </>
   );
 }
 

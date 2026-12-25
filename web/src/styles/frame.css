@@ -1,9 +1,8 @@
 /* The page frame: menu, top bar, page, and the bar at the bottom of a phone (ui/Frame.tsx). Sizes come from tokens.css. */
-/* The look (Linear's 2024 frame): menu and bar stand on warm paper and step back; the page is one white sheet that leads. A page of cards (pg-open) stands on the paper itself. */
+/* The look (Linear's frame, light): menu and bar stand on a light gray ground and step back; the page is one white sheet that leads. Nothing floats on the ground but that sheet. */
 .fr { display: flex; min-height: 100vh; background: var(--ss-canvas); }
 .fr-body { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .fr-body > .ss-content { flex: 1; min-width: 0; margin-inline-end: var(--ss-12); padding-bottom: var(--ss-bottom); border: 1px solid var(--ss-line); border-bottom: 0; border-radius: var(--ss-radius-card) var(--ss-radius-card) 0 0; background: var(--ss-surface); box-shadow: var(--ss-shadow-card); outline: none; }
-.fr-body > .ss-content:has(> .pg-open) { border-color: transparent; background: none; box-shadow: none; }
 .has-assistant .fr-body > .ss-content { margin-inline-end: 0; border-start-end-radius: 0; }
 
 /* Menu */
@@ -42,7 +41,6 @@
 .fr-tabs :is(a, button):hover { color: var(--ss-ink); }
 .fr-tabs a[aria-current='page'] { border-bottom-color: var(--ss-coral); color: var(--ss-ink); font-weight: 600; }
 .fr-body:has(.fr-slot > *) .fr-tabs { display: none; }
-.ss-content:has(> .pg-open) > .fr-tabs { border-bottom-color: var(--ss-rule); }
 .fr-tabs + .ss-page, .fr-tabs + .pg-open { padding-top: var(--ss-16); }
 @media print { .fr-tabs { display: none; } }
 .fr-area { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: 36px; box-sizing: border-box; padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-nav-text); font: inherit; font-weight: 500; text-align: start; cursor: pointer; }
@@ -202,7 +200,6 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-menu, .fr-fold, .fr-create, .fr-search, .ss-hide-phone { display: none; }
   .fr { background: var(--ss-surface); }
   .fr-body > .ss-content, .has-assistant .fr-body > .ss-content { margin: 0; border: 0; border-radius: 0; box-shadow: none; }
-  .fr-body > .ss-content:has(> .pg-open) { background: var(--ss-canvas); }
   .fr-top { gap: var(--ss-8); padding-inline: var(--ss-pad) var(--ss-4); border-bottom: 1px solid var(--ss-line); background: var(--ss-surface); }
   .fr-top-mark { display: flex; flex: none; }
   .fr-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-back) .fr-top-mark { display: none; }

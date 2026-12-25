@@ -55,7 +55,7 @@ function FirstDays() {
 
 export function WorkHome() {
   const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const [privacy, setPrivacy] = usePrivacy();
-  const at = day.dataUpdatedAt || Date.now(); const hour = zoned(new Date(at).toISOString()).hour();
+  const at = day.dataUpdatedAt || zoned().valueOf(); const hour = zoned().hour();
   const visits = (day.data?.appointments ?? []).filter((a) => a.kind !== 'event' || a.member); const open = visits.filter((a) => !OVER.includes(a.visit?.outcome ?? a.status));
   // The next visit: the one going on, else the first that has not ended.
   const next = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? open.filter((a) => !a.all_day && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0] ?? null;

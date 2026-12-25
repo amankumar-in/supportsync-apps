@@ -134,16 +134,16 @@
 .pg-stages button.pg-stage-more { display: inline-flex; width: auto; white-space: nowrap; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 
 /* What is in the way, said once per page */
-.pg-notice { margin: 0 0 var(--ss-24); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-info-bg); }
-.pg-notice.is-warn { background: var(--ss-warn-bg); }
-.pg-notice.is-bad { background: var(--ss-bad-bg); }
-.pg-notice ul { display: grid; gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
-.pg-notice li { display: flex; align-items: flex-start; gap: var(--ss-12); }
-.pg-notice li > .ss-icon { flex: none; margin-top: 3px; color: var(--ss-info); }
+/* Quiet lines (Stripe's inline notices): one line for each situation, color only in its icon, no box. Only something that stops the work is tinted. */
+.pg-notice { margin: 0 0 var(--ss-16); }
+.pg-notice.is-bad { padding: 0 var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-bad-bg); }
+.pg-notice ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.pg-notice li { display: flex; align-items: center; gap: var(--ss-8); min-height: 32px; padding-block: 2px; box-sizing: border-box; }
+.pg-notice li > .ss-icon { flex: none; color: var(--ss-info); }
 .pg-notice li.is-warn > .ss-icon { color: var(--ss-warn); }
 .pg-notice li.is-bad > .ss-icon { color: var(--ss-bad); }
-.pg-notice li > div:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pg-notice b { display: block; font-weight: 600; color: var(--ss-ink); }
+.pg-notice li > div:first-of-type { min-width: 0; overflow-wrap: anywhere; color: var(--ant-color-text-secondary); }
+.pg-notice b { margin-inline-end: var(--ss-8); font-weight: 600; color: var(--ss-ink); }
 .pg-notice-do { display: flex; flex: none; flex-wrap: wrap; gap: var(--ss-8); }
 .pg-notice-more { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-touch); margin-inline-start: 28px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
 .pg-notice-details { margin: 0 0 var(--ss-4) 28px; overflow-wrap: anywhere; font-size: var(--ss-text-small); }
@@ -287,51 +287,51 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .tk-covers button[aria-pressed='true'] { border-color: var(--ant-color-primary); }
 .tk-covers img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
 
-/* An open page: panels on the paper (ui/Page.tsx, Page open and Panel). Home, a person and a visit are built so; a list or a form stays one sheet. */
-.ss-page.pg-open { max-width: var(--ss-page-read); margin-inline: auto; padding-top: var(--ss-8); }
-.pg-open .pg-columns { gap: var(--ss-col); }
-.pg-open .pg-main, .pg-open .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-col); align-content: start; }
-.pg-panel { min-width: 0; border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface); box-shadow: var(--ss-shadow-card); }
-.pg-panel > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); min-height: 52px; box-sizing: border-box; padding: var(--ss-8) var(--ss-sheet) 0; }
+/* A page of sections (ui/Page.tsx, Page open and Panel), after Stripe's customer page and Attio's record page: one white sheet, each section a heading with its
+   quiet link and its lines, a hairline between sections. No box in the sheet, except the one tinted block that says what to do now. */
+.ss-page.pg-open { --ss-sheet: 0px; max-width: var(--ss-page-read); }
+.pg-open .pg-columns { gap: var(--ss-32); }
+.pg-open .pg-main, .pg-open .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-content: start; }
+.pg-panel { min-width: 0; padding-block: var(--ss-16) var(--ss-8); border-top: 1px solid var(--ss-line); }
+.pg-panel:first-child, .pg-panel.is-next, .pg-panel.is-next + .pg-panel { border-top: 0; }
+.pg-panel > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); min-height: 32px; box-sizing: border-box; }
 .pg-panel > header h2 { margin: 0; margin-inline-end: auto; color: var(--ss-ink); font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
 .pg-panel > header > a { font-weight: 500; }
-.pg-panel-body { padding: var(--ss-8) var(--ss-sheet) var(--ss-sheet); }
-.pg-panel > .pg-panel-body:first-child { padding-top: var(--ss-sheet); }
+.pg-panel-body { padding: var(--ss-8) 0 var(--ss-16); }
 .pg-panel.is-flush > .pg-panel-body { padding: var(--ss-4) 0 var(--ss-8); }
-.pg-panel.is-flush .pg-nothing { padding: var(--ss-16) var(--ss-sheet) var(--ss-24); }
+.pg-panel.is-flush .pg-nothing { padding: var(--ss-16) 0 var(--ss-24); }
 .pg-panel .pg-nothing { padding: var(--ss-8) 0; }
-/* The one panel that says what to do now: a coral line at its top, nothing louder. */
-.pg-panel.is-next { border-color: var(--ss-coral-soft); box-shadow: inset 0 2px 0 var(--ss-coral), var(--ss-shadow-card); }
+/* What to do now: the only tinted block of a page. */
+.pg-panel.is-next { --ss-sheet: var(--ss-16); margin-bottom: var(--ss-8); padding: var(--ss-4) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-coral-tint); }
 .pg-side .pg-panel > header h2 { font-size: var(--ss-text-body); }
-@media (max-width: 600px) {
-  .ss-page.pg-open { padding-inline: 0; padding-top: 0; }
-  .pg-open .pg-columns, .pg-open .pg-main, .pg-open .pg-side { gap: var(--ss-8); }
-  .pg-panel { border-inline: 0; border-radius: 0; box-shadow: none; }
-}
 
-/* A record as an open page (platform/RecordPage.tsx): the head on the paper, one row of tabs, each tab a panel or parts under each other, facts and activity beside it. */
-.ss-record.pg-open > .pg-head { padding: var(--ss-16) var(--ss-4) var(--ss-8); margin-bottom: var(--ss-8); }
-.ss-record.pg-open > .rc-notices { margin-bottom: var(--ss-16); }
-.ss-record.pg-open .pg-side > .pg-block { min-width: 0; padding: var(--ss-8) var(--ss-sheet) var(--ss-sheet); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface); box-shadow: var(--ss-shadow-card); }
-.ss-record.pg-open .pg-side > .pg-block > header { min-height: 44px; margin-bottom: var(--ss-4); border-bottom: 0; }
-.ss-record.pg-open .pg-main > .pg-stages { padding: var(--ss-16) var(--ss-sheet); border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface); box-shadow: var(--ss-shadow-card); }
-.rc-tabs > .ant-tabs-nav { margin: 0 var(--ss-4) var(--ss-16); }
+/* A record (platform/RecordPage.tsx): who it is across the top, its facts in a column on the left, the tabs and their sections on the right. */
+.ss-record.pg-open > .pg-head { padding: 0 0 var(--ss-12); }
+.ss-record.pg-open > .rc-notices { margin-bottom: var(--ss-8); }
+.ss-record.pg-open > .rc-notices .pg-notice { margin: 0; }
+.ss-record.pg-open > .pg-columns { grid-template-columns: 280px minmax(0, 1fr); border-top: 1px solid var(--ss-line); }
+.ss-record.pg-open > .pg-columns > .pg-side { order: -1; padding: var(--ss-16) var(--ss-24) 0 0; border-inline-end: 1px solid var(--ss-line); min-height: 100%; box-sizing: border-box; }
+.ss-record.pg-open > .pg-columns > .pg-main { padding-top: var(--ss-8); }
+.ss-record.pg-open .pg-side > .pg-block { min-width: 0; padding: 0 0 var(--ss-16); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+.ss-record.pg-open .pg-side > .pg-block:last-child { border-bottom: 0; }
+.ss-record.pg-open .pg-side > .pg-block > header { min-height: 32px; margin-bottom: var(--ss-4); border-bottom: 0; }
+.ss-record.pg-open .pg-main > .pg-stages { padding: var(--ss-16) 0; }
+@media (max-width: 1000px) {
+  .ss-record.pg-open > .pg-columns { grid-template-columns: minmax(0, 1fr); }
+  .ss-record.pg-open > .pg-columns > .pg-side { order: 0; padding: var(--ss-16) 0 0; border-inline-end: 0; border-top: 1px solid var(--ss-line); }
+}
+.rc-tabs > .ant-tabs-nav { margin: 0 0 var(--ss-16); }
 .rc-tabs > .ant-tabs-nav::before { border-color: var(--ss-rule); }
-.rc-pane > .pg-panel-body { padding-top: var(--ss-sheet); }
-.rc-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-12); }
+.rc-pane { border-top: 0; padding-top: 0; }
+.rc-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid var(--ss-line); }
+.rc-part { padding-block: 0; }
+.rc-part:first-child { border-top: 0; }
 .rc-part > h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
-.rc-part > h2 > button { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: 56px; box-sizing: border-box; padding: 0 var(--ss-sheet); border: 0; border-radius: var(--ss-radius-card); background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
-.rc-part > h2 > button:hover { background: var(--ss-hover); }
-.rc-part.is-open > h2 > button { border-end-start-radius: 0; border-end-end-radius: 0; }
+.rc-part > h2 > button { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: 52px; box-sizing: border-box; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.rc-part > h2 > button:hover { color: var(--ant-color-link); }
 .rc-part > h2 .ss-icon { color: var(--ant-color-text-tertiary); }
 .rc-part > h2 .pg-count { font-weight: 600; }
 .rc-part > .pg-panel-body { padding-top: var(--ss-4); }
-@media (max-width: 600px) {
-  .ss-record.pg-open > .pg-head { padding: var(--ss-12) var(--ss-pad) var(--ss-12); margin: 0; background: var(--ss-surface); border-bottom: 1px solid var(--ss-line); }
-  .ss-record.pg-open > .rc-notices { margin: 0; }
-  .ss-record.pg-open .pg-side > .pg-block, .ss-record.pg-open .pg-main > .pg-stages { border-inline: 0; border-radius: 0; box-shadow: none; }
-  .rc-tabs > .ant-tabs-nav { margin: 0 0 var(--ss-8); padding-inline: var(--ss-pad); background: var(--ss-surface); }
-  .rc-parts { gap: var(--ss-8); }
 }
 /* The head of a member (modules/members/Head.tsx): who, what must not be missed, the case. */
 .mh { display: grid; gap: 6px; margin-top: 2px; color: var(--ant-color-text-secondary); }
@@ -343,5 +343,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .mh-mark { display: inline-flex; align-items: center; gap: 5px; padding: 1px 10px; border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-small); font-weight: 500; line-height: 22px; }
 .mh-mark.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); font-weight: 600; }
 .mh-mark.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; }
-.mh-case b { margin-inline-end: var(--ss-8); color: var(--ss-ink); font-weight: 600; }
+.mh-case b { color: var(--ss-ink); font-weight: 600; }
+.mh p.mh-marks:empty { display: none; }
 .cs-case-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
