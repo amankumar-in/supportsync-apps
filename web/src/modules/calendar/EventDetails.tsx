@@ -192,7 +192,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'email') window.location.assign(`mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`);
     else if (key === 'ics') window.open(`${API_URL}/api/calendar/events/${encodeURIComponent(event.instance_id)}/ics`, '_blank', 'noopener');
     else if (key === 'print') window.print();
-    else if (key === 'history') { onClose(); navigate(`/o/calendar_event/${event.id}`); }
+    else if (key === 'history') { onClose(); navigate(`/o/calendar_event/${event.id}?tab=history`); }
     else if (key === 'cancel') actions.cancelEvent(event);
   };
 
