@@ -1,6 +1,7 @@
 // Billing home: what waits for a person, in the order money moves, and where the charges of a period stand.
 // Precedent: the work queue lists of the leading hospital and practice billing products: one row per queue with its items, the money in it, the age of the
 // oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
+import { QUEUE_LINKS as LINKS } from './queue-links';
 import { Tabs } from 'antd';
 import { formatNumber } from '../../lib/format';
 import { useState } from 'react';
@@ -18,11 +19,6 @@ interface Queue extends Child { stage: string; label: string; dueSoon: number; o
 interface Row { id: string; key: string; stage: string; label: string; count: number; amount: number | null; oldest: string | null; dueSoon: number; overdue: number; to: string; under?: boolean; children?: Row[] }
 
 const STAGES: Record<string, string> = { charges: 'Charges', claims: 'Claims', payer: 'Payer response', payments: 'Payments', follow_up: 'Follow-up' };
-const LINKS: Record<string, string> = {
-  held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft`, approved: `${paths.claims}?tab=approved`, batches: `${paths.batches}?tab=ready`,
-  waiting999: `${paths.batches}?tab=waiting`, rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
-  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: `${paths.balances}?tab=approve`, overpayments: paths.overpayments,
-};
 
 export function BillingHome() {
   const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const [empty, setEmpty] = useState(false);

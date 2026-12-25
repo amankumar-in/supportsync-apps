@@ -17,6 +17,7 @@ import { Face } from '../ui/Face';
 import { act as ask } from '../modules/cards/data';
 import { count } from '../modules/eligibility/shared';
 import { TaskWait } from '../modules/tasks/TaskWait';
+import { QUEUE_LINKS } from '../modules/billing/queue-links';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
 import { hideName, usePrivacy } from '../lib/privacy';
@@ -58,7 +59,7 @@ export const useMyWork = () => useQuery({ queryKey: ['home', 'my-work'], queryFn
 export function MyWeek() {
   const work = useMyWork(); const w = work.data; if (!w) return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
   // Days without a visit are left out, so the list says what is coming and no more.
-  if (!w.week.length) return <p className="dy-none">No visits this week</p>;
+  if (!w.week.length) return <p className="dy-none">Nothing booked this week</p>;
   return (
     <ul className="hm-lines">
       {Array.from({ length: 7 }, (_, n) => dayjs(w.weekStart).add(n, 'day')).map((d) => {
@@ -83,11 +84,20 @@ const KIND: Record<Key, Kind> = { tasks: 'tasks', clocks: 'deadlines', acknowled
 const KINDS: Array<{ key: Kind; label: string }> = [{ key: 'all', label: 'All' }, { key: 'tasks', label: 'Tasks' }, { key: 'deadlines', label: 'Deadlines' }, { key: 'contact', label: 'Contact' }, { key: 'ending', label: 'Ending soon' }, { key: 'other', label: 'Other' }];
 interface Line { key: string; label: string; count: number; late: number; to: string }
 
+/** Kinds of work that have a list of their own, one line each. A biller's are the billing work queues; a queue's late items are the ones past their day. */
+function useLines(): Line[] {
+  const { meta, can } = useMeta(); const biller = (meta.role.based_on ?? meta.role.key) === 'billing_specialist' && (can('claim.view') || can('service_line.view'));
+  const waiting = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => ask<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
+  const queues = useQuery({ queryKey: ['home', 'billing-queues'], queryFn: () => api<{ queues: Array<{ key: string; label: string; count: number; overdue: number }> }>('/api/billing/work-queues'), enabled: biller, refetchInterval: 120_000 });
+  const billing = (queues.data?.queues ?? []).map((q) => ({ key: `q:${q.key}`, label: q.label, count: q.count, late: q.overdue, to: QUEUE_LINKS[q.key] ?? '/billing' }));
+  return [...(waiting.data?.lines ?? []), ...billing].filter((l) => l.count > 0);
+}
+
 /** How many lines of the list are late: Home says it once, in its first sentence. */
 export function useLate(): number | null {
-  const work = useMyWork(); const w = work.data; if (!w) return null;
+  const work = useMyWork(); const lines = useLines(); const w = work.data; if (!w) return null;
   const t = w.today; const late = (r: Row, date: string) => Boolean(r[date]) && String(r[date]) < t;
-  return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length;
+  return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
 }
 
 export function MyWork() {
@@ -100,9 +110,9 @@ export function MyWork() {
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
   const [openKey, setOpenKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
   // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
-  const gaps = useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), staleTime: 15 * 60_000 });
+  const gaps = useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), enabled: can('member.view'), staleTime: 15 * 60_000 });
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
-  const waiting = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => ask<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
+  const lines = useLines();
   const work = useMyWork();
   if (work.isPending) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
   if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
@@ -134,7 +144,6 @@ export function MyWork() {
   const worst = (i: Item) => (i.row.last_contact_on ? Number(i.row.contact_overdue_days ?? 0) : Number.MAX_SAFE_INTEGER);
   const all = SECTIONS.flatMap((s) => (s.key === 'noContact' ? items(s.key).sort((a, b) => worst(b) - worst(a)) : items(s.key)));
   const whenOf = (i: Item): When => (i.when ? (i.when < today ? 'late' : i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.tone === 'bad' ? 'late' : i.section === 'gaps' ? 'later' : 'today');
-  const lines = (waiting.data?.lines ?? []).filter((l) => l.count > 0);
   const refresh = () => void work.refetch();
 
   const complete = async (i: Item) => {
@@ -191,9 +200,9 @@ export function MyWork() {
           </section>
         );
       })}
-      {can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>}
-      {total === 0 && <Nothing title="Nothing is waiting for you">Tasks, deadlines and members to contact show here as they come up.</Nothing>}
+      {total === 0 && <Nothing title="Nothing is waiting for you">{can('member.view') ? 'Tasks, deadlines and members to contact show here as they come up.' : 'Tasks and deadlines show here as they come up.'}</Nothing>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
+      {can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>}
     </Panel>
   );
 }
