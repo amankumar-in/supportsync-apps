@@ -112,7 +112,7 @@ async function recordNotice(ctx: Ctx, i: { object: Side; referral_id: string; no
 export async function remindDuties(ctx: Ctx, object: Side, r: { id: string; number: string; owner: string | null; member_id: string | null; episode_id: string | null }, duties: PlanDuty[]): Promise<number> {
   let n = 0;
   // The plan is not asked for a decision on something it never got.
-  if (!duties.some((d) => d.key === 'decision')) await closeTask(ctx, dutyTask(object, r.id, 'decision'), 'cancelled');
+  if (!duties.some((d) => d.key === 'decision')) await closeTask(ctx, dutyTask(object, r.id, 'decision'), 'The plan has no request to decide');
   for (const d of duties.filter((x) => x.state === 'overdue')) {
     const key = dutyTask(object, r.id, d.key); const subject = DUTY_ASK[d.key](r.number);
     // Tasks made with the earlier wording ("…: it is not recorded that the member was told the decision") get the plain one.

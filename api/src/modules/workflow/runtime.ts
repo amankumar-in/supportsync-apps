@@ -17,9 +17,9 @@ import { sameState } from '../../platform/setup-history.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
-import { badRequest, forbidden, notFound, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, forbidden, needs, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
-import { createRecord, getRecord, listRecords, nameExpr, relativeRange, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, nameExpr, registerSaveCheck, relativeRange, updateRecord } from '../../platform/engine.js';
 import { opensRecord } from '../../platform/opens.js';
 import { getObject } from '../../platform/registry.js';
 import type { Filter, RecordRow } from '../../platform/types.js';
@@ -534,6 +534,12 @@ export class Run {
   /** Which rules made a task: they stay the ones it was made under, whatever is published later (PROG-005, PROG-006). */
   private versionName(): string { return `${this.def.name}, version ${this.def.version}`; }
 
+  /** A step whose task was marked done before its answer or proof was there gets its task back: without one nobody is asked and the case stands still. */
+  async keepTask(row: StepRow, def: StepDef): Promise<void> {
+    if (row.status !== 'in_progress' || row.task_id || !this.needsTask(def)) return;
+    const [last] = await query<{ type: string }>(`select type from wf_event where instance_id = $1 and step_key = $2 order by id desc limit 1`, [this.inst.id, row.step_key]);
+    if (last && ['awaiting_outcome', 'awaiting_evidence'].includes(last.type)) await this.createTask(row, def);
+  }
   private needsTask(def: StepDef): boolean {
     // The test of a draft walks the steps; it makes no work for anybody.
     return !rehearsing() && !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
@@ -1027,7 +1033,8 @@ export class Run {
         }
       }
       if (dirty) await this.save(row);
-      if (!(await this.tryComplete(row, def, event)) && approval) await this.settleApproval(row, def, event);
+      if (await this.tryComplete(row, def, event)) continue;
+      if (approval) await this.settleApproval(row, def, event); else await this.keepTask(row, def);
     }
     await this.followRecords(event);
     for (const row of this.rows.values()) { const def = this.def.steps.get(row.step_key); if (!def) continue; await this.askIfSent(row, def); await this.keepWithin(row, def); }
@@ -1365,12 +1372,12 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
         row.status = 'in_progress';
         await query(`update wf_step set status = 'in_progress', task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
         row.task_id = null;
-        await run.log('awaiting_outcome', stepKey, { message: 'The task was marked done but the decision still needs an answer on the workflow.' });
+        await run.log('awaiting_outcome', stepKey, { message: 'The task was marked done but the decision still needs an answer on the workflow.' }); await run.keepTask(row, def);
       } else if (missing.length) {
         row.status = 'in_progress';
         await query(`update wf_step set status = 'in_progress', task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
         row.task_id = null;
-        await run.log('awaiting_evidence', stepKey, { message: `The task was marked done but the step still needs: ${missing.map((e) => e.label).join('; ')}.` });
+        await run.log('awaiting_evidence', stepKey, { message: `The task was marked done but the step still needs: ${missing.map((e) => e.label).join('; ')}.` }); await run.keepTask(row, def);
       } else await run.complete(row, def, { via: 'task', actor: event.actor });
     } else if (status.to === 'cancelled') {
       const choosing = def.kind === 'decision' || def.exclusive;
@@ -1383,6 +1390,20 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
   });
   if (als.getStore()) defer(work); else await work();
 }
+
+/** What a step needs before the task of it can be marked done: an answer to its question, or its proof. Said to the person who marks it, with the way to the step. */
+registerSaveCheck('task', async (ctx, input, id) => {
+  if (!id || input.status !== 'done') return undefined;
+  const [at] = await query<{ instance_id: string; step_key: string }>(`select s.instance_id, s.step_key from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' where s.agency_id = $1 and s.task_id = $2 and s.status in ('available', 'in_progress') limit 1`, [ctx.agency.id, id]);
+  if (!at || als.getStore()?.active.has(at.instance_id)) return undefined;
+  const wants = await withInstance(at.instance_id, actorOf(ctx), async (run) => {
+    const def = run.def.steps.get(at.step_key); if (!def) return null; const { scope, options } = await run.context();
+    if ((def.kind === 'decision' || def.exclusive) && chooseBranches(def, scope, null, options).waiting) return 'Choose the answer on the step. The task is then done by itself.';
+    const missing = (def.evidence ?? []).filter((e) => e.required).map((e) => e.label); return missing.length ? `Add to the step first: ${missing.join('; ')}. The task is then done by itself.` : null;
+  });
+  if (wants) throw needs(wants, { to: `/tasks?task=${id}`, label: 'Open task' });
+  return undefined;
+});
 
 // ---------- Starting ----------
 
