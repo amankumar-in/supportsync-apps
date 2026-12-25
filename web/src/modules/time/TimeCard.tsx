@@ -36,7 +36,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
   const withdraw = () => modal.confirm({ title: 'Withdraw this time card?', content: 'It goes back to open, and you can change it and submit it again.', okText: 'Withdraw', onOk: () => act.save(() => api('/api/time/card/withdraw', { json: body() }), 'Time card withdrawn') });
   const opened = card.days.find((d) => d.day === day); const t = card.totals;
   const change = can.edit || can.request; const phone = useSize() === 'phone'; const [all, setAll] = useState(false);
-  const missing = change ? card.days.filter((d) => view.visits[d.day] && !has(d) && !view.requests.some((q) => q.day === d.day && q.status === 'pending')) : [];
+  const missing = change ? card.days.filter((d) => view.visits[d.day] && !d.off.length && !view.requests.some((q) => q.day === d.day && q.status === 'pending')) : [];
   // On a phone the card opens at this week, with every other day that has something on it.
   const week = dayjs(view.today).startOf('week'); const quiet = (d: Day) => !has(d) && !view.visits[d.day] && !view.requests.some((q) => q.day === d.day); const near = (d: Day) => !quiet(d) || (dayjs(d.day) >= week && dayjs(d.day) < week.add(7, 'day'));
   const rows = phone && !all ? card.days.filter(near) : card.days;
@@ -61,7 +61,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
         </div>
       </div>
       <Notice of={[
-        ...missing.map((d) => ({ tone: 'warn' as const, title: `${dayjs(d.day).format('dddd, MMM D')}: ${view.visits[d.day]!.count === 1 ? '1 visit' : `${view.visits[d.day]!.count} visits`}, no hours`, why: `${formatClock(view.visits[d.day]!.start)} to ${formatClock(view.visits[d.day]!.end)}`, action: <Button size="small" onClick={() => setAdding(d)}>Add hours</Button> })),
+        ...missing.map((d) => ({ tone: 'warn' as const, title: `${dayjs(d.day).format('dddd, MMM D')}: ${view.visits[d.day]!.count === 1 ? '1 visit' : `${view.visits[d.day]!.count} visits`}, ${d.entries.length ? 'outside worked hours' : 'no hours'}`, why: `${formatClock(view.visits[d.day]!.start)} to ${formatClock(view.visits[d.day]!.end)}`, action: <Button size="small" onClick={() => setAdding(d)}>Add hours</Button> })),
         card.return_note && card.status === 'returned' && { tone: 'warn', title: 'Returned', why: card.return_note },
         card.reopened && !view.mine && { tone: 'warn', title: 'This card changed after it was in a payroll file', why: 'Approve it again and make a new file.' },
         view.mine && view.submit_problem && can.submit && card.days.some(has) && { tone: 'info', title: view.submit_problem },

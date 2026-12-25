@@ -62,7 +62,7 @@ const AREAS: AreaDef[] = [
   ] },
   { key: 'staff', label: 'Staff', icon: 'staff', pages: [
     { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff', own: true }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
-    { label: 'Credentials', path: '/workforce/credentials', keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
+    { label: 'Credentials', path: '/workforce/credentials', permission: ['credentialing.manage', 'credentialing.read', 'workforce.manage'], keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
     { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
     { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true },

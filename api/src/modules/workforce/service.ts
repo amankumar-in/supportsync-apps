@@ -10,7 +10,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, fieldError, forbidden, notFound } from '../../lib/errors.js';
-import { agencyPicklists, createRecord, inOwnWords, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord } from '../../platform/engine.js';
+import { agencyPicklists, createRecord, inOwnWords, invalidateAgencySetup, readsStaffPrivate, resolveObject, updateRecord, listRecords } from '../../platform/engine.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { getObject } from '../../platform/registry.js';
 import { requirementRows, toCompletion, toRequirement } from './checks.js';
@@ -988,6 +988,22 @@ export async function setPrograms(ctx: Ctx, userId: string, programIds: string[]
 
 // ---------- Home ----------
 
+/** What is the person's own on the first page of Staff: hours, training, certificates and time off. */
+async function ownStaffItems(ctx: Ctx, today: string, staff: StaffRow[], credentials: CredentialView[], timeOff: Array<{ status: string; end_date: string }>) {
+  const training = staff.some((p) => p.user_id === ctx.user.id) ? (await myTraining(ctx, ctx.user.id)).items.filter((i) => i.group !== 'completed' && i.group !== 'pending') : [];
+  let worked: number | null = null;
+  if (ctx.can('feature.time_clock')) {
+    const card = await (await import('../time/cards.js')).openCard(ctx, ctx.user.id);
+    if (card.clock) worked = card.card.totals.worked;
+  }
+  return {
+    worked_minutes: worked,
+    training: training.length, training_overdue: training.filter((i) => i.due_date != null && i.due_date < today).length,
+    certificates: credentials.filter((c) => c.user_id === ctx.user.id && c.state !== 'current' && c.state !== 'no_expiry').length,
+    time_off: timeOff.filter((t) => ['pending', 'approved'].includes(t.status) && t.end_date >= today).length,
+  };
+}
+
 export async function workforceHome(ctx: Ctx) {
   const settings = await loadWorkforceSettings(ctx.agency.id);
   const today = todayIn(settings.timezone);
@@ -995,10 +1011,13 @@ export async function workforceHome(ctx: Ctx) {
   const active = staff.filter(isActive);
   const manage = ctx.can('workforce.manage') || ctx.can('credentialing.manage') || ctx.can('training.manage');
   const [creds, screening, matrix, timeOff] = await Promise.all([credentialDashboard(ctx), manage ? screeningOverview(ctx) : Promise.resolve(null), trainingMatrix(ctx), timeOffOverview(ctx)]);
+  // The same list as the To verify tab, so the two never say different numbers: certificates of other people, waiting.
+  const toVerify = ctx.can('training_completion.view')
+    ? (await listRecords(ctx, 'training_completion', { filters: [{ field: 'status', op: 'eq', value: 'pending_verification' }], pageSize: 200 })).records.filter((r) => r.user_id !== ctx.user.id).length : 0;
   return {
-    today, canManage: manage, staff: { active: active.filter((s) => s.account_status === 'active').length, invited: active.filter((s) => s.account_status === 'invited').length, onboarding: active.filter((s) => s.status === 'onboarding').length, leaving: active.filter((s) => s.status === 'offboarding').length, no_supervisor: active.filter((s) => !s.supervisor_id).length },
-    credentials: manage ? creds.counts : null, screeningDue: screening?.dueCount ?? null, openMatches: screening?.openMatches.length ?? null,
-    training: matrix.totals, timeOff: { toDecide: timeOff.toDecide.length, upcoming: timeOff.upcoming.slice(0, 6) },
+    today, canManage: manage, mine: await ownStaffItems(ctx, today, staff, creds.all, timeOff.mine), staff: { active: active.filter((s) => s.account_status === 'active').length, invited: active.filter((s) => s.account_status === 'invited').length, onboarding: active.filter((s) => s.status === 'onboarding').length, leaving: active.filter((s) => s.status === 'offboarding').length, no_supervisor: active.filter((s) => !s.supervisor_id).length },
+    credentials: ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('credentialing.read') ? creds.counts : null, screeningDue: screening?.dueCount ?? null, openMatches: screening?.openMatches.length ?? null,
+    training: { ...matrix.totals, pending_verification: toVerify }, timeOff: { toDecide: timeOff.toDecide.length, upcoming: timeOff.upcoming.slice(0, 6) },
     notConfirmed: Object.entries({ reminderDays: 'Credential reminder lead times', trainingReminderDays: 'Training reminder lead times', pendingCertificateGraceDays: 'Certificate grace days' }).filter(([k]) => !settings.confirmations[k]).map(([, v]) => v),
   };
 }
