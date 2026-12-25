@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { Icon } from '../ui/Icon';
 import { papi, portalDownload, portalFile, type Doc, type Me } from './api';
-import { longDate, usePortal } from './context';
+import { longDate, usePortal, useSameLanguage } from './context';
 import { BackLink, Card } from './parts';
 import { Loading, Trouble } from './pages';
 import { say } from './say';
@@ -119,7 +119,7 @@ interface Release { id: string; recipient: string; what: string; asked_on: strin
 export function ReleasePage() {
   const { t, lang } = usePortal(); const { message } = App.useApp();
   const q = useQuery({ queryKey: ['portal-releases'], queryFn: () => papi<{ releases: Release[] }>('/api/portal/releases') });
-  const [form] = Form.useForm<ReleaseForm>(); const [busy, setBusy] = useState(false);
+  const [form] = Form.useForm<ReleaseForm>(); useSameLanguage(form); const [busy, setBusy] = useState(false);
   const stage = { asked: t.releaseAsked, form_sent: t.releaseSign, signed: t.releaseSigned, sent: t.releaseDone, declined: t.releaseNo };
   const send = async ({ months, ...values }: ReleaseForm) => {
     setBusy(true);

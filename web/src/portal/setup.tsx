@@ -4,7 +4,7 @@ import { startAuthentication, type PublicKeyCredentialRequestOptionsJSON } from 
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Checkbox, Form, Input, Result, Select, Skeleton, Typography } from 'antd';
 import { useEffect, useRef, useState } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { useBrand } from '../lib/brand';
 import { agencyHint, papi, PortalError, type Choice, type Face } from './api';
 import { notePasskey, passkeyNote, passkeysHere } from './passkeys-here';
@@ -16,7 +16,7 @@ import { AuthLanguage, AuthShell } from '../pages/AuthShell';
 import { say } from './say';
 import { Icon } from '../ui/Icon';
 import { hasTyped } from '../lib/typed';
-import { usePortal } from './context';
+import { usePortal, useSameLanguage } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
 
 /** Every page before sign-in says whose website it is, like the pages after it. The layout is the one of all sign-in pages (AuthShell). */
@@ -43,17 +43,19 @@ export function Frame({ title, intro, children, agency }: { title: string; intro
 
 /** Asking for a link to choose a new password. The answer is the same whether or not the address is known. */
 export function ForgotPage() {
+  const [form] = Form.useForm(); useSameLanguage(form);
   const { t } = usePortal(); const [busy, setBusy] = useState(false); const [sent, setSent] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const submit = async (v: { email: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/request-password-reset', { json: { email: v.email.trim().toLowerCase(), redirectTo: `${window.location.origin}/my/new-password${agencyHint.get() ? `?agency=${encodeURIComponent(agencyHint.get()!)}` : ''}` } }); setSent(true); } catch (e) { setProblem((e as PortalError).status === 0 ? t.offline : (e as PortalError).status === 429 ? t.waitMinute : t.problem); } finally { setBusy(false); } };
   return (
     <Frame title={t.forgot}>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-      {sent ? <Alert type="success" showIcon title={t.resetSent} /> : <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { email: string })}><Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="username" /></Form.Item><Button type="primary" htmlType="submit" block loading={busy}>{t.resetSend}</Button></Form>}
+      {sent ? <Alert type="success" showIcon title={t.resetSent} /> : <Form form={form} layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { email: string })}><Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="username" /></Form.Item><Button type="primary" htmlType="submit" block loading={busy}>{t.resetSend}</Button></Form>}
       <Typography.Paragraph className="pt-gate-alt"><Link to="/my/sign-in">{t.backToSignIn}</Link></Typography.Paragraph>
     </Frame>
   );
 }
 export function NewPasswordPage() {
+  const [form] = Form.useForm(); useSameLanguage(form);
   const { t } = usePortal(); const [params] = useSearchParams(); const token = params.get('token'); const [busy, setBusy] = useState(false); const [done, setDone] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [dead, setDead] = useState(!token || params.has('error'));
   const submit = async (v: { password: string; code?: string }) => { setBusy(true); setProblem(null); try { await papi('/api/auth/reset-password', { json: { newPassword: v.password, token, code: v.code } }); setDone(true); } catch (e) { const error = e as PortalError; if (/token/i.test(error.message)) setDead(true); else setProblem(error.status === 0 ? t.offline : error.message || t.problem); } finally { setBusy(false); } };
   // The link alone changes nothing: a code texted to the number on file, or one a staff member gives (PORT-035).
@@ -63,7 +65,7 @@ export function NewPasswordPage() {
   return (
     <Frame title={t.resetTitle}>
       {done ? <Result status="success" title={t.resetDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /> : dead ? <Result status="info" title={t.resetDead} extra={<Link to="/my/forgot-password"><Button type="primary" size="large">{t.resetSend}</Button></Link>} /> : (
-        <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { password: string; code?: string })}>
+        <Form form={form} layout="vertical" size="large" requiredMark={false} onFinish={(v) => void submit(v as { password: string; code?: string })}>
           {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
           <Form.Item name="password" label={t.newPassword} extra={t.passwordRule} rules={[{ required: true, message: t.passwordNeeded }, { min: 12, message: t.passwordShort(12) }, { max: 128, message: t.passwordLong }]}><Input.Password autoComplete="new-password" /></Form.Item>
           {proof.data?.code_needed && (
@@ -96,23 +98,27 @@ export function SheetPage() {
 export function StartPage() {
   const { token = '' } = useParams();
   const { t, lang } = usePortal();
-  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_code?: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; language_help?: string | null; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
+  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_code?: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; language_help?: string | null; languages: Choice[]; spoken_language?: string | null; phone: string | null }>(`/api/portal/invite/${token}`) });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  const [done, setDone] = useState(false); const [asked, setAsked] = useState(false);
+  const [done, setDone] = useState<string | null>(null); const [asked, setAsked] = useState(false);
+  const [form] = Form.useForm(); useSameLanguage(form);
+  // The language for calls: what staff have on file, else the language of the page, until the person chooses (R-021).
+  const onFile = state.data?.spoken_language;
+  useEffect(() => { if (!form.isFieldTouched('spoken')) form.setFieldValue('spoken', onFile ?? (lang === 'es' ? 'spanish' : 'english')); }, [form, lang, onFile, state.data]);
   if (state.isLoading) return <Frame title={t.setUp}><Skeleton active /></Frame>;
   if (state.error) return <Frame title={t.setUp}><Result status="info" title={(state.error as PortalError).message || t.linkDead} /></Frame>;
-  if (done) return <Frame title={t.setUp} agency={state.data?.agency}><Result status="success" title={t.setUpDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /></Frame>;
+  if (done) return <Frame title={t.setUp} agency={state.data?.agency}><Result status="success" title={t.setUpDone} subTitle={done} extra={<Link to="/my/sign-in" state={{ email: done }}><Button type="primary" size="large">{t.signIn}</Button></Link>} /></Frame>;
   const submit = async (values: { code?: string; email?: string; dob?: string; password: string; spoken?: string; terms: boolean }) => {
     setBusy(true); setProblem(null);
-    try { await papi(`/api/portal/invite/${token}`, { json: { password: values.password, email: values.email ?? null, date_of_birth: values.dob ?? null, code: values.code ?? null, lang, spoken_language: values.spoken ?? null, accept_terms: values.terms === true } }); setDone(true); }
+    try { const made = await papi<{ email: string }>(`/api/portal/invite/${token}`, { json: { password: values.password, email: values.email ?? null, date_of_birth: values.dob ?? null, code: values.code ?? null, lang, spoken_language: values.spoken ?? null, accept_terms: values.terms === true } }); setDone(made.email); }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : error.message || t.problem); }
     finally { setBusy(false); }
   };
   return (
     <Frame title={t.setUp} intro={t.setUpIntro} agency={state.data!.agency}>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-      <Form layout="vertical" size="large" requiredMark={false} initialValues={{ spoken: lang === 'es' ? 'spanish' : 'english' }} onFinish={(values) => void submit(values)}>
+      <Form form={form} layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
         {state.data!.needs_email && <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="email" /></Form.Item>}
         {state.data!.needs_code && <Form.Item name="code" label={t.setupCode} extra={t.setupCodeWhy} rules={[{ required: true, message: t.codeSix }, { pattern: /^\s*\d{6}\s*$/, message: t.codeSix }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>}
         {state.data!.needs_date_of_birth && <Form.Item name="dob" label={t.dob} extra={t.dobWhy} rules={[{ required: true, message: t.dobWrong }]}><BirthDate lang={lang} /></Form.Item>}
@@ -146,6 +152,9 @@ export function CantSignInPage() {
 
 export function SignInPage() {
   const { t } = usePortal();
+  const [form] = Form.useForm(); useSameLanguage(form);
+  const [codeForm] = Form.useForm(); useSameLanguage(codeForm);
+  const given = (useLocation().state as { email?: string } | null)?.email;
   const navigate = useNavigate(); const [asked] = useSearchParams(); const next = asked.get('next') ?? ''; const idled = asked.get('reason') === 'session_idle'; const client = useQueryClient();
   // Where this account belongs, asked of the server now that the password was right (lib/sign-in.ts): staff who came here go to the staff app.
   const goIn = async () => { navigate(await openSite(client, next || '/my')); };
@@ -211,7 +220,7 @@ export function SignInPage() {
       <Typography.Paragraph>{t.codeTexted}</Typography.Paragraph>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       {sentAgain && <Alert className="pt-alert" type="success" showIcon title={t.codeSent} />}
-      <Form layout="vertical" requiredMark={false} onFinish={(v: { code: string }) => void enter(v)}>
+      <Form form={codeForm} layout="vertical" requiredMark={false} onFinish={(v: { code: string }) => void enter(v)}>
         <Form.Item name="code" label={t.recoveryCode} rules={[{ required: true, message: t.codeNeeded }]}><Input size="large" inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>
         {coding > 0 && <Checkbox checked={remember} onChange={(x) => setRemember(x.target.checked)}>{t.rememberDevice(coding)}</Checkbox>}
         <Button type="primary" htmlType="submit" size="large" block loading={busy} className="pt-gate-alt">{t.signIn}</Button>
@@ -226,7 +235,7 @@ export function SignInPage() {
       {idled && !problem && <Alert className="pt-alert" type="info" showIcon title={hasTyped() ? `${t.signedOutIdle} ${t.typedKept}` : t.signedOutIdle} />}
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
       {leads && <Button type="primary" size="large" block className="ss-gap-bottom" loading={busy} onClick={() => void withPasskey()}>{t.passkeySignIn}</Button>}
-      <Form layout="vertical" size="large" requiredMark={false} onFinish={(values) => void submit(values)}>
+      <Form form={form} layout="vertical" size="large" requiredMark={false} initialValues={{ email: given }} onFinish={(values) => void submit(values)}>
         <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="username" /></Form.Item>
         <div className="ss-auth-password">
           <Form.Item name="password" label={t.password} rules={[{ required: true, message: t.passwordNeeded }]}><Input.Password autoComplete="current-password" /></Form.Item>

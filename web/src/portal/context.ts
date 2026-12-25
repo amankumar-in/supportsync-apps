@@ -1,10 +1,20 @@
+import type { FormInstance } from 'antd';
 import { displayTimeZone } from '../lib/format';
-import { createContext, useContext } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { STRINGS, type Lang, type Strings } from './strings';
 
 export interface PortalValue { lang: Lang; /** What the person chose. English is shown while the Spanish is not approved. */ wanted: Lang; t: Strings; setLang: (lang: Lang) => void }
 export const PortalContext = createContext<PortalValue>({ lang: 'en', wanted: 'en', t: STRINGS.en, setLang: () => undefined });
 export const usePortal = () => useContext(PortalContext);
+
+/** A message that is already under a field is said again in the new language (R-015). */
+export function useSameLanguage(form: FormInstance): void {
+  const { lang } = usePortal();
+  useEffect(() => {
+    const wrong = form.getFieldsError().filter((f) => f.errors.length).map((f) => f.name);
+    if (wrong.length) void form.validateFields(wrong).catch(() => {});
+  }, [form, lang]);
+}
 
 /** "el jueves 24 de diciembre": no comma after the day of the week, as people write it. */
 export const dayInSpanish = (words: string): string => words.replace(/^(\p{L}+\.?), /u, '$1 ');

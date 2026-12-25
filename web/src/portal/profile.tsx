@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { formatPhone } from '../lib/format';
 import { papi, type Choice, type Profile } from './api';
-import { longDate, usePortal } from './context';
+import { longDate, usePortal, useSameLanguage } from './context';
 import { Loading, Trouble } from './pages';
 import { BackLink, Card } from './parts';
 import { say } from './say';
@@ -27,7 +27,7 @@ function Address({ prefix = '' }: { prefix?: string }) {
 }
 
 export function ProfilePage() {
-  const { t, lang } = usePortal(); const { message } = App.useApp(); const navigate = useNavigate(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const { t, lang } = usePortal(); const { message } = App.useApp(); const navigate = useNavigate(); const [form] = Form.useForm(); useSameLanguage(form); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const q = useQuery({ queryKey: ['portal-profile'], queryFn: () => papi<Profile>('/api/portal/profile'), refetchOnWindowFocus: false, gcTime: 0 }); const p = q.data;
   const same = Form.useWatch('same', form) as boolean | undefined;
   if (q.isLoading) return <Loading />;
