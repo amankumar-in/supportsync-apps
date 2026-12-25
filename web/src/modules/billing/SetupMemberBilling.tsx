@@ -11,9 +11,8 @@ import { SetupPage } from './setupShared';
 import { SlidingScales } from './SlidingFee';
 
 export function SetupMemberBilling() {
-  const { can } = useMeta(); const readOnly = !can('setup.agency');
   const query = useBilling<SettingsView>(['member-billing-settings'], '/member-billing/settings');
-  return <SetupPage title="Member billing"><Loaded query={query} rows={8} title="Could not load member billing setup">{(data) => <SettingsForm data={data} readOnly={readOnly} />}</Loaded></SetupPage>;
+  return <SetupPage title="Member billing"><Loaded query={query} rows={8} title="Could not load member billing setup">{(data) => <SettingsForm data={data} readOnly={!data.can_edit} />}</Loaded></SetupPage>;
 }
 function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolean }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const { refresh: refreshMeta } = useMeta(); const [form] = Form.useForm<MemberBillingSettings>(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);

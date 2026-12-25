@@ -6,6 +6,7 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { blanksIn } from '../consents/blanks.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { keepFile } from '../../platform/kept-files.js';
 import { button, type Mail, mailIn, small } from '../messaging/mail.js';
@@ -296,6 +297,8 @@ export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentR
 /** What a signable template must carry before it is used, and the reviews real members need (FORM-188 to FORM-191). Consent forms are held to the same rules when their wording is approved. */
 async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTemplate>>, memberId: string | null, episodeId: string | null = null) {
   await assertWordingApproved(ctx, template, { memberId, episodeId });
+  // What the author left for the agency to fill in never goes to a signature, as on the consent's own way (`wordingProblem`).
+  { const blanks = blanksIn({ body: template.body ?? '' }); if (blanks.length) throw badRequest(`“${template.name}” still has blanks to fill: ${blanks.join(', ')}.${ctx.can('setup.customize') ? '' : ' An administrator fills them in on the template.'}`); }
   if (template.kind !== 'signable' || template.consent_type) return;
   const facts = { title: template.name, body: template.body, file: Boolean(template.blank_document_id), summary: template.summary, what_it_means: template.what_it_means, check_question: template.check_question, check_options: template.check_options, check_answer: template.check_answer, font_size: template.font_size, release: template.category === 'release' };
   const problem = signableProblem(facts) ?? releaseProblem(facts);

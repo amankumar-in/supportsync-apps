@@ -1,4 +1,5 @@
 import { DocumentInput } from './DocumentInput';
+import { STATE_NAMES } from '../lib/us-states';
 import { DrugName } from './DrugName';
 import { cinNote, mbiNote } from '../lib/cin';
 import { formatDate } from '../lib/format';
@@ -139,7 +140,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
 const inDates = (o: PicklistOption, day: string) => (!o.start_date || day >= o.start_date) && (!o.end_date || day <= o.end_date);
 export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select', 'aria-label': label }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
   const { picklist: getPicklist } = useMeta();
-  const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
+  const current = new Set(Array.isArray(value) ? value : value ? [value] : []); const states = picklist === 'us_state';
   const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && !o.hidden && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
   return (
     <Select
@@ -147,13 +148,13 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
       aria-label={label}
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
-      showSearch={searchBox(options.length)}
+      showSearch={states ? { optionFilterProp: 'find' } : searchBox(options.length)}
       allowClear
       className="ss-full"
       placeholder={placeholder}
       value={value ?? undefined}
       onChange={(next) => onChange?.(next ?? null)}
-      options={options.map((o) => ({ value: o.value, label: o.label }))}
+      options={options.map((o) => ({ value: o.value, label: o.label, ...(states ? { find: `${o.label} ${STATE_NAMES[o.value] ?? ''}` } : {}) }))}
     />
   );
 }

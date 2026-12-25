@@ -27,7 +27,7 @@ interface Owed { kind: 'reassessment' | 'plan_review' | 'rule'; what?: string; e
 interface DueRow { key: string; memberId: string; member: string; what: string; due: string | null; overdue: boolean; owner: string | null; source?: string; undated?: DueItem; to?: string; start?: { formId?: string; memberId: string; memberName: string; episodeId: string } }
 interface Asked { id: string; number: string; name: string; member_id: string; member: string; due_date: string | null; sent_how: string }
 const memberName = (r: DueItem) => [r.last_name, r.first_name].filter(Boolean).join(', ');
-const KIND: Record<string, string> = { initial: 'First assessment', reassessment: 'Reassessment', in_progress: 'Assessment in progress', time_point: 'Time point' };
+const KIND: Record<string, string> = { initial: 'First assessment', in_review: 'First assessment, signed, in review', reassessment: 'Reassessment', in_progress: 'Assessment in progress', time_point: 'Time point' };
 /** Why a form cannot be started yet, or null. */
 const blocked = (f: FormRow) => (f.wording_pending ? 'Wording not loaded' : f.license_confirm_needed && !f.license_confirmed_at ? 'License not confirmed' : null);
 type Scheduled = FormRow & { rules?: { schedule?: { points?: Array<{ label: string }> } } };
@@ -45,7 +45,7 @@ export function FormsPage() {
   const owed = useClinical<{ items: Owed[] }>(['assessment-compliance'], '/assessment-compliance');
   const owedRows: DueRow[] = [
     ...(due.data?.items ?? []).map((r): DueRow => ({ key: `${r.episode_id}-${r.kind}-${r.due_date}-${r.form_id ?? r.response_id ?? ''}`, memberId: r.member_id, member: memberName(r), what: r.kind === 'time_point' ? r.why ?? 'Time point' : KIND[r.kind] ?? r.kind, due: r.due_date, overdue: r.overdue, owner: r.care_manager_id ?? null, undated: r.due_date ? undefined : r,
-      ...(r.response_id && r.kind === 'in_progress' ? { to: `/forms/responses/${r.response_id}` } : { start: { formId: r.form_id, memberId: r.member_id, memberName: memberName(r), episodeId: r.episode_id } }) })),
+      ...(r.response_id && (r.kind === 'in_progress' || r.kind === 'in_review') ? { to: `/forms/responses/${r.response_id}` } : { start: { formId: r.form_id, memberId: r.member_id, memberName: memberName(r), episodeId: r.episode_id } }) })),
     ...(owed.data?.items ?? []).filter((r) => (r.kind !== 'rule' || r.what === 'form') && (!mine || r.owner_id === meta.user.id)).map((r): DueRow => ({ key: `${r.kind}-${r.id}`, memberId: r.member_id, member: r.member, what: r.kind === 'rule' ? r.title : r.kind === 'plan_review' ? `Plan review: ${r.title}` : `Reassessment: ${r.title}`, due: r.due, overdue: r.overdue, owner: r.owner_id ?? null, source: r.source, ...(r.kind === 'rule' && !r.waiting_id ? { start: { formId: r.form_id ?? undefined, memberId: r.member_id, memberName: r.member, episodeId: r.episode_id! } } : { to: r.kind === 'plan_review' ? `/care-plans/${r.id}` : `/forms/responses/${r.waiting_id ?? r.id}` }) })),
   ].sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
   // Somebody without members of their own (a supervisor, an administrator) would open on an empty list while work waits under All.

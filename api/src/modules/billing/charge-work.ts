@@ -60,7 +60,7 @@ defineAction({
   name: 'get_charge_defaults', title: 'Get charge defaults', effect: 'read', permission: ['service_line.create'], description: 'For a member and date of service: the open case, program, site, place of service, staff, referring and supervising provider, coverages in order, authorizations that cover the date and the diagnosis codes on file with their source.',
   input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), date: day.describe('Date of service.') }),
   run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id);
+    const person = await getRecord(ctx, 'member', i.member_id);
     const episodes = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3) and ${tagsSql('t')}`, [i.member_id, i.date], 'order by t.created_at desc'); const episode = episodes.length === 1 ? episodes[0]! : null;
     const coverages = await query<Row>(`select c.id, c.payer_id, p.name as payer, c.rank, c.member_number_text as member_number from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.effective_date <= $3 and (c.end_date is null or c.end_date >= $3) order by coalesce(c.rank, 1), c.effective_date desc limit 3`, [ctx.agency.id, i.member_id, i.date]);
     const first = episode?.payer_id ? await resolveCoverage(ctx, i.member_id, i.date, String(episode.payer_id)) : null;
@@ -69,6 +69,7 @@ defineAction({
     const authorizations = await query<Row>(`select a.id, coalesce(a.plan_reference, a.number) as number, a.payer_id, p.name as payer, a.start_date::text as start_date, a.end_date::text as end_date, a.service_code, a.units_authorized::float as units_authorized, a.units_used::float as units_used from o_authorization a left join o_payer p on p.id = a.payer_id
       where a.agency_id = $1 and a.member_id = $2 and a.deleted_at is null and a.status in ('approved', 'partial') and (a.start_date is null or a.start_date <= $3) and (a.end_date is null or a.end_date >= $3) order by a.end_date nulls last`, [ctx.agency.id, i.member_id, i.date]);
     return {
+      member_pays: Boolean(person.self_pay) && (await import('./member-billing.js')).memberBillingSettings(ctx).on,
       episode_id: episode?.id ?? null, program_id: episode?.program_id ?? null, payer_id: first?.payer_id ?? coverages[0]?.payer_id ?? null, site_id: site?.id ?? null, place_of_service: site?.place_of_service ?? null, rendering_user_id: staff,
       supervising_user_id: await supervisorOfRecord(ctx.agency.id, staff, i.date), referring_provider: referral ?? null, coverages, authorizations, diagnoses: await diagnosisChoices(ctx, i.member_id, i.date), more_cases: episodes.length > 1,
       names: { episode: episode ? String(episode.number ?? '') : null, program: await programName(ctx.agency.id, episode?.program_id as string | null, i.member_id), site: site?.name ?? null },
