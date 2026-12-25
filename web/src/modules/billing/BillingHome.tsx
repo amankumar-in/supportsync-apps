@@ -20,7 +20,7 @@ interface Row { id: string; key: string; stage: string; label: string; count: nu
 const STAGES: Record<string, string> = { charges: 'Charges', claims: 'Claims', payer: 'Payer response', payments: 'Payments', follow_up: 'Follow-up' };
 const LINKS: Record<string, string> = {
   held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft&checks=passed`, draft_errors: `${paths.claims}?tab=draft&checks=errors`, approved: `${paths.claims}?tab=approved`, batches: `${paths.batches}?tab=ready`, batch_problems: `${paths.batches}?tab=problems`,
-  waiting999: `${paths.batches}?tab=waiting`, rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
+  waiting999: `${paths.batches}?tab=waiting&unanswered=1`, rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
   denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: `${paths.balances}?tab=approve`, overpayments: paths.overpayments,
 };
 

@@ -43,6 +43,9 @@ registerListFilter('position', {
   sql: (keys, agency) => `t.id in (select l.id from o_service_line l left join o_claim c on c.id = l.claim_id where l.agency_id = ${agency} and l.deleted_at is null and (${POSITION} = any(${keys}) or ('outstanding' = any(${keys}) and ${WITH_PAYER})))`,
 });
 // Claims with a charge of a program: a claim to a second payer or a correction has the charges of the first one.
+/** A sent batch with a claim the payer has not acknowledged: the figure on Billing home and the list behind it ask this one condition. */
+export const unacknowledgedSql = (agency = '$1') => `t.status = 'transmitted' and exists (select 1 from o_claim_submission s join o_claim c on c.id = s.claim_id and c.agency_id = s.agency_id where s.agency_id = ${agency} and s.batch_record_id = t.id and s.deleted_at is null and s.status = 'transmitted' and s.ack_277_at is null and c.deleted_at is null and c.status = 'submitted')`;
+registerListFilter('unacknowledged', { objects: ['billing_batch'], values: ['yes'], sql: (_, agency) => unacknowledgedSql(agency) });
 /** Near the last day to file, and without an answer for too long: the payer's own days where a payer rule gives them, else the agency's number, which the list sends. */
 const at = () => `'${now().toISOString()}'::timestamptz`;
 registerListFilter('filing_near', { objects: ['service_line', 'claim'], numbers: true, sql: (days, agency) => `t.filing_deadline <= agency_day(${agency}, ${at()}) + ${payerDaysSql('filing_alert', 't.payer_id', `agency_day(${agency}, ${at()})`, `(${days})[1]`, agency)}` });

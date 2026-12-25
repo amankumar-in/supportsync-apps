@@ -1,6 +1,6 @@
 // Batches: the claim files, split by where each stands. Follows the submission queue of the leading clearinghouses: what waits to be sent
 // comes first, and for each file sent the answers are counted in its row. Older links with ?show= still open the right tab.
-import { App, Button, Input, Modal, Tabs, type TableProps } from 'antd';
+import { App, Button, Input, Modal, Tabs, Tag, type TableProps } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -52,11 +52,12 @@ function BatchList() {
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [importing, setImporting] = useState(false); const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const narrow = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('show'); next.set('tab', tab); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); };
-  const payers = usePayers(); const canSubmit = can('billing.submit'); const filters: Filter[] = [...filtersOf(tab), ...payers.filter(payer), ...(from && to ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(from).startOf('day'), tz), fromAgencyWall(dayjs(to).endOf('day'), tz)] }] : [])];
+  const unanswered = tab === 'waiting' && params.get('unanswered') === '1';
+  const payers = usePayers(); const canSubmit = can('billing.submit'); const filters: Filter[] = [...filtersOf(tab), ...(unanswered ? [{ field: 'unacknowledged', op: 'in' as const, value: ['yes'] }] : []), ...payers.filter(payer), ...(from && to ? [{ field: 'created_at', op: 'between' as const, value: [fromAgencyWall(dayjs(from).startOf('day'), tz), fromAgencyWall(dayjs(to).endOf('day'), tz)] }] : [])];
   const files = useListExport(); const list = useRecords('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }], page, pageSize: 25 });
   const ready = useRecords('billing_batch', { filters: filtersOf('ready'), pageSize: 1 }).data?.total; const waiting = useRecords('billing_batch', { filters: filtersOf('waiting'), pageSize: 1 }).data?.total; const problems = useRecords('billing_batch', { filters: filtersOf('problems'), pageSize: 1 }).data?.total;
   const { batchAll } = useMakeBatches(async (_, run) => { setBusy(true); try { await run(); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); refresh(); } });
-  const rows = (list.data?.records ?? []) as Batch[]; const filtered = Boolean(q || payer || from); const usage = settings.data?.settings.edi.usageIndicator;
+  const rows = (list.data?.records ?? []) as Batch[]; const filtered = Boolean(q || payer || from || unanswered); const usage = settings.data?.settings.edi.usageIndicator;
   const columns: NonNullable<TableProps<Batch>['columns']> = [
     { title: 'Batch', key: 'n', render: (_, b) => <><b className="ss-keep">{b.number}</b>{b.usage_indicator !== 'Production' && <span className="bl-under">Test file</span>}</> },
     { title: 'Payer', key: 'p', render: (_, b) => label(b, 'payer_id') },
@@ -90,14 +91,15 @@ function BatchList() {
         <DataTable<Uncovered> rowKey="id" size="middle" dataSource={waits.data?.dates ?? []} opens={{ to: (r) => `/billing/charges?charge=${r.id}` }} cards={['Date of service', 'Payer']} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
           columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
       </Modal>
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'Submitted', waiting), tabOf('answered', 'Payer responded'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k, unanswered: null })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'Submitted', waiting), tabOf('answered', 'Payer responded'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Batch or file name" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
           <PayerFilter value={payer} onChange={(v) => narrow({ payer: v })} />
           <DatePicker.RangePicker aria-label="Created between" format={DATE_FORMATS} placeholder={['Created from', 'to']} value={from && to ? [dayjs(from), dayjs(to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />
         </FilterFold>
-        {filtered && <Button type="text" onClick={() => { setText(''); narrow({ payer: null, from: null, to: null }); }}>Clear</Button>}
+        {unanswered && <Tag closable onClose={() => narrow({ unanswered: null })}>Not acknowledged</Tag>}
+        {filtered && <Button type="text" onClick={() => { setText(''); narrow({ payer: null, from: null, to: null, unanswered: null }); }}>Clear</Button>}
       </div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load batches" /> : (
         <DataTable<Batch> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (b) => paths.batch(b.id) }}

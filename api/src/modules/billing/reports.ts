@@ -1,6 +1,7 @@
 // Work queues and holds. The month end is in month-checklist.ts and month-end.ts, and billing's reports are in the report library (modules/reports).
 import { blockers } from './blockers.js';
 import { payerDaysSql } from './payer-rules.js';
+import { unacknowledgedSql } from './positions.js';
 import { openOn } from './figures.js';
 import { mine } from './access.js';
 import { count } from '../../lib/words.js';
@@ -62,7 +63,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
     one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('prepared', 'stopped')`),
     one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('failed', 'rejected')`),
     // A file waits only while a claim in it has no answer of any kind, and only for what is still open on those claims.
-    one(`select count(*)::int as count, ${openOn(`c.status = 'submitted' and exists(select 1 ${unanswered} and s.claim_id = c.id)`)} as amount, agency_day($1, min(f.sent_at))::text as oldest from o_billing_batch f where f.agency_id = $1 and exists(select 1 ${unanswered} and b.id = f.id and exists(select 1 from o_claim c where c.id = s.claim_id and c.agency_id = $1 and c.deleted_at is null and c.status = 'submitted'))`),
+    one(`select count(*)::int as count, ${openOn(`c.status = 'submitted' and exists(select 1 ${unanswered} and s.claim_id = c.id)`)} as amount, agency_day($1, min(t.sent_at))::text as oldest from o_billing_batch t where t.agency_id = $1 and t.deleted_at is null and ${unacknowledgedSql()}`),
     one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and to_post`),
     one(`${base('paid')}, agency_day($1, min(created_at))::text as oldest from o_remittance_line where agency_id = $1 and deleted_at is null and not coalesce(posted, false) and (claim_id is null or service_line_id is null)`),
     one(`${base('total_paid')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled'`),
