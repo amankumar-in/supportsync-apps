@@ -28,6 +28,7 @@ import { taskSeenSql } from '../tasks/sensitive.js';
 import { ownLine, tellHelp } from './help.js';
 import { CRISIS, crisisThreadsSql, OPEN_TASK, ruleOfAnswers } from './rule.js';
 import './tables.js';
+import { startMeasureJob } from './measure.js';
 import { DANGERS, dangerIn, type Danger } from './words.js';
 
 registerNotificationEvent({ key: 'safety.crisis', group: 'Safety', label: 'Someone who wrote to us may be in danger', always: true, urgent: true, defaults: { in_app: true, email: 'instant', push: true, text: 'instant' } });
@@ -286,5 +287,5 @@ defineAction({
 });
 
 export function startCrisisJobs(): void {
-  once(() => checkAgain(), 20_000); every(() => checkAgain(), 60_000); every(() => remindCrisis(), 5 * 60_000);
+  once(() => checkAgain(), 20_000); every(() => checkAgain(), 60_000); every(() => remindCrisis(), 5 * 60_000); startMeasureJob();
 }
