@@ -3,7 +3,7 @@ import { App, Button, Dropdown, Form, type FormInstance, type MenuProps } from '
 import { useMemo } from 'react';
 import { agencyToday } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
-import { useDeleteRecord, useSaveRecord } from '../../../lib/records';
+import { basedOn, useDeleteRecord, useSaveRecord } from '../../../lib/records';
 import type { FieldDef, Filter, RecordRow } from '../../../lib/types';
 import { FieldInput, LookupInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
@@ -32,8 +32,8 @@ export function RecordDialog({ object, fields: keys, title, ok, done, onClose, r
   const onSave = async (input: Record<string, unknown>) => {
     const values: Record<string, unknown> = {};
     for (const f of fields) { const next = input[f.key] === undefined || input[f.key] === '' ? null : input[f.key]; if (record ? JSON.stringify(record[f.key] ?? null) !== JSON.stringify(next) : next !== null) values[f.key] = next; }
-    if (!record && grantId) values.grant_id = grantId; if (record) values._version = record.updated_at;
-    await save.mutateAsync({ id: record?.id, values }); message.success(done); refresh();
+    if (!record && grantId) values.grant_id = grantId;
+    await save.mutateAsync({ id: record?.id, values: record ? basedOn(record, values) : values }); message.success(done); refresh();
   };
   return <FormDialog<Record<string, unknown>> wide title={title} ok={ok} initial={initial} onClose={onClose} onSave={onSave}>{(form) => <Fields form={form} fields={fields} record={record} lookupFilters={lookupFilters} />}</FormDialog>;
 }

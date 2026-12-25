@@ -60,7 +60,7 @@ export async function startAudit(ctx: Ctx, i: Start): Promise<RecordRow> {
     name: `${i.checklist.name}, ${monthsOf(i.from, i.to)}`, checklist_id: i.checklist.id, questions: linesOf(i.checklist.questions), draw: i.draw, per: i.draw === 'random' ? i.per : null, cases: i.draw === 'random' ? i.cases : null, period_from: i.from, period_to: i.to, program_id: i.program_id ?? null, staff_id: i.staff_id ?? null,
     assignee_id: i.reviewer, due_on: i.due_on, started_on: agencyToday(ctx), status: 'open', charts: rows.length, reviewed: 0,
   });
-  await put(ctx, audit.id, rows); await giveTask(ctx, AU, audit, 'review', 'Complete chart audit', i.reviewer, i.due_on);
+  await put(ctx, audit.id, rows); await giveTask(ctx, AU, audit, 'review', ['Complete the chart audit', 'Complete the chart audit'], i.reviewer, i.due_on);
   if (i.reviewer !== ctx.user.id) await tell(ctx, i.reviewer, AU, audit.id);
   return audit;
 }
@@ -90,7 +90,7 @@ export const auditSteps: Step[] = [
     key: 'reviewer', label: 'Change reviewer', open: (r, ctx) => r.status === 'open' && manages(ctx), asks: (r) => [{ ...user('assignee_id', 'Reviewer', { required: true }), initial: r.assignee_id }, { ...date('due_on', 'Due date'), initial: r.due_on }],
     run: async (ctx, r, v) => {
       if ((await query(`select 1 from chart_audit_chart where agency_id = $1 and audit_id = $2 and staff_id = $3 and reviewed_at is null limit 1`, [ctx.agency.id, r.id, v.assignee_id])).length) throw badRequest('This person leads one of the Episodes in the audit. Choose another reviewer.');
-      await endAllTasks(ctx, AU, r.id); await giveTask(ctx, AU, r, 'review', 'Complete chart audit', String(v.assignee_id), (v.due_on as string) ?? null); return { patch: v, note: await personName(v.assignee_id) };
+      await endAllTasks(ctx, AU, r.id); await giveTask(ctx, AU, r, 'review', ['Complete the chart audit', 'Complete the chart audit'], String(v.assignee_id), (v.due_on as string) ?? null); return { patch: v, note: await personName(v.assignee_id) };
     },
   },
   { key: 'cancel', label: 'Cancel audit', danger: true, open: (r, ctx) => r.status === 'open' && manages(ctx), asks: () => [area('reason', 'Reason', { required: true })], run: async (ctx, r, v) => { await endAllTasks(ctx, AU, r.id); return { patch: { status: 'cancelled' }, note: String(v.reason) }; } },
@@ -112,7 +112,7 @@ export const planSteps: Step[] = [
     const left = await openActions(ctx, 'plan_id', r.id); if (left) throw badRequest(`Finish or cancel the open corrective actions first (${left}).`); await endAllTasks(ctx, CAP, r.id); return { patch: { status: 'cancelled', close_note: v.reason } };
   } },
 ];
-export async function planTask(ctx: Ctx, r: RecordRow): Promise<void> { await endAllTasks(ctx, CAP, r.id); await giveTask(ctx, CAP, r, 'work', 'Finish corrective action plan', r.assignee_id as string, r.due_on ? String(r.due_on).slice(0, 10) : null, 'high'); }
+export async function planTask(ctx: Ctx, r: RecordRow): Promise<void> { await endAllTasks(ctx, CAP, r.id); await giveTask(ctx, CAP, r, 'work', ['Finish the corrective action plan', 'Finish the corrective plan'], r.assignee_id as string, r.due_on ? String(r.due_on).slice(0, 10) : null, 'high'); }
 /** Why the plan cannot be closed yet, said on its page. */
 export async function planProblem(ctx: Ctx, r: RecordRow): Promise<string | null> {
   if (r.status !== 'open' || !inCharge(r, ctx)) return null; const [n] = await query<{ all: number; open: number; done: number }>(`select count(*) filter (where status <> 'cancelled')::int as all, count(*) filter (where status = 'open')::int as open, count(*) filter (where status = 'done')::int as done from o_corrective_action where agency_id = $1 and plan_id = $2 and deleted_at is null`, [ctx.agency.id, r.id]);

@@ -57,7 +57,7 @@ async function assertAgreement(agency: AgencyRow, organizationId: string | null,
 const sourceKey = (id: string) => `api_key:${id}:decide`;
 async function askOfficer(ctx: Ctx, key: KeyRow): Promise<void> {
   const system = await systemCtx(ctx.agency.id); const officer = await officerFor(ctx.agency.id, [ctx.user.id]); if (!officer) return;
-  await createTask(system, { subject: `Approve or decline the API key “${key.name}”`, assignee_id: officer, due_date: null, source: 'API key', source_key: sourceKey(key.id) }); await notify(system, officer, `${ctx.user.name} asks for an API key`, `“${key.name}” would reach records about members. Open it to approve or decline.`, `/admin/api?key=${key.id}`);
+  await createTask(system, { subject: `Approve or decline the API key “${key.name}”`, short: 'Decide on an API key', about: key.name, assignee_id: officer, due_date: null, source: 'API key', source_key: sourceKey(key.id) }); await notify(system, officer, `${ctx.user.name} asks for an API key`, `“${key.name}” would reach records about members. Open it to approve or decline.`, `/admin/api?key=${key.id}`);
 }
 
 export async function createKey(ctx: Ctx, input: KeyInput): Promise<{ key: KeyRow; secret: string }> {

@@ -339,7 +339,7 @@ describe.skipIf(!url)('video visits', () => {
     await visits.setOutcome(ana, other.id, { outcome: 'technical_failure', note: 'It was the connection.' });
     const tasks = await db.query<{ subject: string; assignee_id: string }>(`select subject, assignee_id from o_task where agency_id = $1 and source_key = $2`, [ana.agency.id, `visit:${other.id}:follow_up`]);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]).toMatchObject({ subject: 'Reschedule video visit: interrupted', assignee_id: ana.user.id });
+    expect(tasks[0]).toMatchObject({ subject: 'Rebook the video visit: interrupted', assignee_id: ana.user.id });
   });
 
   it('My day lists the person’s appointments, video visits and tasks for the day, and nobody else’s', async () => {

@@ -16,6 +16,7 @@ import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, needs, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
+import { meetValue } from '../../platform/typed-over.js';
 import { createRecord, getRecord, inOwnWords, listRecords, openSql, registerPresenter, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { type FormFieldType,
@@ -32,7 +33,7 @@ import { closedReason, refuseRepeats, rulesOf } from '../forms/rules.js';
 import { formSettings, translationHash, type TranslationReview } from '../forms/governance.js';
 import { refuseSummaries } from '../assistant/quotes.js';
 import { assistantScope } from '../assistant/scope.js';
-import { dhcsOverride, standardInstruments, type StandardForm } from './instruments.js';
+import { dhcsOverride, FOLLOW_UP_SHORT, standardInstruments, type StandardForm } from './instruments.js';
 import { EARLIER_EDITIONS, noteTemplates, standardAssessments, standardPlans } from './standard-forms.js';
 import { assertChecked, assertMaySee, careManagerOf, closeReview, closeTask, createTask, formContext, logEvent, notify, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, taskAssignee, todayOf } from './common.js';
 import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
@@ -462,13 +463,27 @@ export async function readableAnswers(ctx: Ctx, def: FormDefinition, answers: An
   return hideLookups(ctx, def, open);
 }
 
+/** What was typed on an open page, on top of the answers as they stand now. Only an answer that both sides changed asks, by its question. */
+function answersOnTop(def: FormDefinition, was: Answers, current: Answers, typed: Answers, some: boolean): Answers {
+  const out: Answers = some ? {} : { ...current }; const clash: string[] = [];
+  for (const key of new Set([...Object.keys(typed), ...(some ? [] : Object.keys(was))])) {
+    // The page never had the real value of a hidden answer: keepHidden puts it back.
+    if (isHidden(typed[key]) || isHidden(was[key])) { if (key in typed) out[key] = typed[key]; continue; }
+    const one = meetValue(was[key], current[key], typed[key], key); if (one.clash.length) clash.push(key); else if (one.value === undefined) delete out[key]; else out[key] = one.value;
+  }
+  if (clash.length) { const labels = new Map(allFields(def).map((f) => [f.key, tr(f.label, 'en')])); throw Object.assign(new HttpError(409, 'record_changed', clash.length === 1 ? 'Someone else changed the same answer while you were writing.' : 'Someone else changed the same answers while you were writing.'), { fields: clash.map((k) => ({ path: k, message: labels.get(k.split('__')[0]!) ?? 'Answer' })) }); }
+  return out;
+}
+
 type Snapshot = { at: string; by: string; by_name: string; answers: Answers };
 /** Saves answers on a draft (autosave). A copy is kept in the version history every few minutes. */
-export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; answerSource?: string | null; confirmed?: string[] } = {}) {
+export async function saveResponse(ctx: Ctx, id: string, answers: Answers, options: { merge?: boolean; version?: string; /** The answers as the open page last had them from here: what came meanwhile stays, and what was typed goes on top. */ was?: Answers; answerSource?: string | null; confirmed?: string[] } = {}) {
   assertCan(ctx, 'form_response.edit');
   const { response, def, facts } = await loadResponse(ctx, id);
   if (response.status !== 'draft') throw badRequest('This form is completed and locked. Add an amendment instead of changing it.');
-  const current = (response.answers ?? {}) as Answers;
+  const current = (response.answers ?? {}) as Answers; const read = new Date(response.updated_at).toISOString();
+  // The app itself writes in a form that is open (the member sent a part, the follow-up of a stay is noted): that is no reason to refuse what was typed.
+  if (options.was) answers = answersOnTop(def, options.was, current, answers, options.merge === true);
   const next = await checkLookups(ctx, def, current, keepGiven(def, current, keepHidden(ctx, def, current, options.merge ? { ...current, ...answers } : answers)));
   if (def.key === toc.TOOL_KEY) toc.checkAnswers(current, next, ((facts.member as Record<string, unknown>).cin as string | null) ?? null);
   if (assistantScope()) await refuseSummaries(ctx.agency.id, response.member_id, allFields(def).filter((f) => ownWords(f.key, tr(f.label, 'en')) && JSON.stringify(next[f.key] ?? null) !== JSON.stringify(current[f.key] ?? null)).map((f) => ({ label: tr(f.label, 'en'), text: next[f.key] })));
@@ -485,7 +500,7 @@ export async function saveResponse(ctx: Ctx, id: string, answers: Answers, optio
   // Who typed each sensitive answer: that person goes on seeing it until the form is completed.
   const typed = allFields(def).filter((f) => f.sensitive && !isEmpty(next[f.key]) && JSON.stringify(next[f.key]) !== JSON.stringify(current[f.key] ?? null));
   const restrictedBy = typed.length ? { restricted_by: { ...(response.restricted_by as Record<string, string> | null), ...Object.fromEntries(typed.map((f) => [f.key, ctx.user.id])) } } : {};
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...restrictedBy, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.version });
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: next, history, ...riskNow, ...restrictedBy, ...givenOn(ctx, def, next), ...stillCarried(response, next, options.confirmed), ...(options.answerSource ? { answer_source: options.answerSource } : {}) }), { system: true, version: options.was ? read : options.version });
   await raiseFollowUps(ctx, saved, evaluation, ctx.user.id, true);
   return presentResponse(ctx, { ...saved, answers: await hideLookups(ctx, def, next) }, def, evaluation);
 }
@@ -544,7 +559,7 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
     const assignee = item.urgent && named ? named : await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
     tasks.push(await createTask(ctx, {
       // A task is read by whoever sees the list, so its subject never says what a sensitive answer was.
-      subject: item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? 'Follow up today on a safety concern in a restricted answer' : 'Follow up on a restricted answer') : tr(item.task.subject), priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
+      subject: item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? 'Follow up today on a safety concern in a restricted answer' : 'Follow up on a restricted answer') : tr(item.task.subject), short: item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? null : 'Follow up on an answer') : FOLLOW_UP_SHORT[typeof item.task.subject === 'string' ? item.task.subject : item.task.subject.en] ?? null, priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
       due_date: item.task.dueInHours ? addDays(todayOf(ctx), Math.floor(item.task.dueInHours / 24)) : todayOf(ctx),
       description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, source: 'Form result', source_key: `form_response:${response.id}:${item.key}`,
     }));
@@ -620,7 +635,7 @@ export async function completeResponse(ctx: Ctx, id: string, answers?: Answers, 
   const next_due = months && !response.next_due ? addMonths(toDay(response.administered_on) ?? todayOf(ctx), months) : undefined;
   // Beside the plan's interval the agency reminds itself once a year; the state sets no timeframe (PROG-206).
   const yearly = caseOf ? ruleNumber(await ruleFor(query, ctx.agency.id, caseOf, 'annual_review_months', todayOf(ctx))) : null;
-  if (yearly) { const key = `episode:${String(response.episode_id)}:annual`; await closeTask(ctx, key); await createTask(ctx, { subject: 'Complete the annual reassessment (agency policy)', assignee_id: await careManagerOf(ctx, response.episode_id as string), due_date: addMonths(toDay(response.administered_on) ?? todayOf(ctx), yearly), member_id: String(response.member_id), episode_id: String(response.episode_id), source: 'Case', source_key: key }); }
+  if (yearly) { const key = `episode:${String(response.episode_id)}:annual`; await closeTask(ctx, key); await createTask(ctx, { subject: 'Complete the yearly reassessment', short: 'Do the yearly reassessment', assignee_id: await careManagerOf(ctx, response.episode_id as string), due_date: addMonths(toDay(response.administered_on) ?? todayOf(ctx), yearly), member_id: String(response.member_id), episode_id: String(response.episode_id), source: 'Case', source_key: key }); }
   const saved = await sysUpdate(ctx, 'form_response', id, {
     level_of_care: recommendedLevel(def.settings?.levelOfCare === true, resultFields(def, evaluation).score_band, resultFields(def, evaluation).outcome), ...resultFields(def, evaluation), answers: final, status: 'completed', completed_at: at, completed_by: ctx.user.id, verified, verified_by: verified ? ctx.user.id : null, verified_at: verified ? at : null,
     writeback, ...(open ? { unanswered: open.length ? open : null } : {}), ...(next_due ? { next_due } : {}),
@@ -707,7 +722,7 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
     ...(reopen ? { status: 'draft', completed_at: null, history: [...((response.history ?? []) as Snapshot[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: response.answers, source: 'returned' }] } : {}) });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
   if (decision === 'returned') {
-    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}${response.category === 'assessment' ? ':assessment' : ''}` });
+    await createTask(ctx, { subject: `Correct the ${response.category === 'assessment' ? 'assessment' : 'form'}: it was returned with comments`, short: response.category === 'assessment' ? 'Correct the assessment' : 'Correct the form', lines: [[response.category === 'assessment' ? 'Assessment' : 'Form', String(response.number)], comment ?? null], assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}${response.category === 'assessment' ? ':assessment' : ''}` });
   }
   return { response: saved };
 }
@@ -791,7 +806,7 @@ export async function overrideScreening(ctx: Ctx, id: string, input: { reason: '
   await openReview(ctx, { type: 'screening_override', object: 'form_response', record_id: id, summary: `Score override on ${response.form_name} ${response.number}`, member_id: String(response.member_id), episode_id: response.episode_id as string | null }).catch(ifMissing(null));
   const attached = await query<{ id: string }>(`select id from o_referral_out where agency_id = $1 and screening_response_id = $2 and deleted_at is null`, [ctx.agency.id, id]);
   if (attached.length) for (const r of attached) await sysUpdate(ctx, 'referral_out', r.id, { screening_summary: screeningSummary(saved) }, 'Screening score override');
-  else if (response.practice_mode !== true) await createTask(ctx, { subject: 'Attach the screening override to the referral', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
+  else if (response.practice_mode !== true) await createTask(ctx, { subject: 'Attach the screening override to the referral', short: 'Attach the screening override', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: ctx.user.id, member_id: String(response.member_id), episode_id: response.episode_id as string | null, description: `From ${response.form_name} (${response.number}). Open the completed form and choose the outgoing referral.`, source: 'Screening', source_key: `form_response:${id}:override_referral` });
   return { response: saved, effectiveOutcome: reason.result };
 }
 
@@ -1005,10 +1020,10 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.
   const urgent = evaluation.alerts.some((a) => a.severity === 'critical') || evaluation.stop?.severity === 'critical';
   await query(
-    `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
-     values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
-    [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Review the form the member submitted (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
-      `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
+    `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, short, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
+     values ($1,$2,$3,$2,$3,$2,$4,$11,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
+    [row.agency_id, row.created_by, at, urgent ? 'Read the form the member sent in today: an answer is urgent' : 'Review the form the member sent in', urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
+      `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.\nForm: ${row.number}`, `form_response:${row.id}:verify`, urgent ? 'Urgent: review the form' : 'Review the form'],
   );
   if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$4,'Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at, await inOwnWords(row.agency_id, 'A form a member sent in needs your attention today')]);
   await listen(evaluation);

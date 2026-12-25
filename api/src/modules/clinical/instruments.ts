@@ -532,3 +532,12 @@ export const standardInstruments: StandardForm[] = [
   { definition: dhcs8765YouthSelf, category: 'instrument', maxAge: 20 }, { definition: dhcs8765YouthBehalf, category: 'instrument', maxAge: 20 },
   ...unlicensedInstruments,
 ];
+
+/** The few words for a row, by the sentence of the follow-up, so that forms published before have them too. A sign of danger has none: it is always told in full. */
+export const FOLLOW_UP_SHORT: Record<string, string> = {
+  'Follow up on a positive depression screen (PHQ-9)': 'Follow up on the PHQ-9', 'Give the PHQ-9 after a positive PHQ-2': 'Give the PHQ-9', 'Follow up on a positive anxiety screen (GAD-7)': 'Follow up on the GAD-7',
+  'Follow up on a positive alcohol screen (AUDIT-C)': 'Follow up on the AUDIT-C', 'Follow up on a positive substance use screen (CAGE-AID)': 'Follow up on the CAGE-AID', 'Follow up on a positive drug use screen (DAST-10)': 'Follow up on the DAST-10',
+  'Follow up on a positive perinatal depression screen (EPDS)': 'Follow up on the EPDS', 'Screening: offer a referral to the county behavioral health plan for a substance use assessment': 'Offer a county referral',
+  'Screening stopped: connect the member with their current mental health provider': 'Contact the current provider', 'Screening stopped: refer to the county mental health plan for a clinical assessment': 'Refer to the county plan',
+  'Screening: offer help to arrange a pediatrician or primary care visit through the plan': 'Offer help to book a visit', 'Assessment: arrange the follow-up assessment for long-term services': 'Arrange the next assessment',
+};

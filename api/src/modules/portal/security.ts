@@ -40,7 +40,7 @@ export async function signOutEverywhere(view: View) {
 export async function askToStop(view: View) {
   own(view);
   if (!view.self) throw neutral();
-  const task = await followUp(view, 'Contact the member: they ask to stop a service', 'The member chose "I want to stop this service" on the member website. Call them, confirm what they want, and record it. Do not close the case from this request alone.', 'call', `stop_service:${view.member.id}`);
+  const task = await followUp(view, ['Call the member, who asks to stop a service', 'Call: wants to stop a service'], 'The member chose "I want to stop this service" on the member website. Call them, confirm what they want, and record it. Do not close the case from this request alone.', 'call', `stop_service:${view.member.id}`);
   if (!task) throw conflict(view.lang === 'es' ? 'No pudimos enviarlo. Llame a su equipo de atención.' : 'We could not send this. Please call your care team.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'stop_service_requested' });
   return { ok: true };

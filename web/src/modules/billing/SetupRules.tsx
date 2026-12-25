@@ -1,5 +1,6 @@
 // Payer rules: how each payer wants services reported, who confirmed it and since when. A question without an answer is shown as open, never guessed (BILL-005, 007, 020, 041).
 // Precedent: payer-specific claim rules of the leading practice billing products, each with its source and dates.
+import { basedOn } from '../../lib/records';
 import { App, Button, Form, Input, InputNumber, Tabs } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -43,7 +44,7 @@ function RulePanel({ rule, payerId, payerName, contractId, kind, onClose }: { ru
       initial={rule ? { ...rule, status: rule.status === 'not_configured' ? 'confirmed' : rule.status } : { payer_id: payerId, contract_id: contractId ?? null, kind, status: 'confirmed', effective_from: agencyToday() }}
       onSave={(_, form) => {
         const v = form.getFieldsValue(true) as Partial<Rule>; const own = KINDS[String(v.kind)]?.fields ?? []; const words = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null); const confirmed = v.status === 'confirmed';
-        return save('payer_coding_rule', rule?.id ?? null, { payer_id: v.payer_id, contract_id: v.contract_id ?? null, kind: v.kind, ...Object.fromEntries(FIELDS.map((f) => [f, own.includes(f) ? words((v as Record<string, unknown>)[f]) : null])), days: own.includes('days') ? v.days : null, status: v.status, confirmed_by_name: confirmed ? words(v.confirmed_by_name) : null, confirmed_on: confirmed ? v.confirmed_on : null, source: words(v.source), effective_from: v.effective_from, effective_to: v.effective_to ?? null, notes: words(v.notes), ...(rule ? { _version: rule.updated_at } : {}) }, 'Rule saved');
+        const values: Record<string, unknown> = { payer_id: v.payer_id, contract_id: v.contract_id ?? null, kind: v.kind, ...Object.fromEntries(FIELDS.map((f) => [f, own.includes(f) ? words((v as Record<string, unknown>)[f]) : null])), days: own.includes('days') ? v.days : null, status: v.status, confirmed_by_name: confirmed ? words(v.confirmed_by_name) : null, confirmed_on: confirmed ? v.confirmed_on : null, source: words(v.source), effective_from: v.effective_from, effective_to: v.effective_to ?? null, notes: words(v.notes) }; return save('payer_coding_rule', rule?.id ?? null, rule ? basedOn(rule, values) : values, 'Rule saved');
       }}>
       {(form) => <Form.Item noStyle shouldUpdate>{() => {
         const v = form.getFieldsValue(true) as Partial<Rule>; const k = KINDS[String(v.kind)]; const has = (f: string) => k?.fields.includes(f);

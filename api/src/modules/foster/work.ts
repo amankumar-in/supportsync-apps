@@ -10,7 +10,7 @@ import { forbidden, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { listRecords, onRecordEvent } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
-import { createTask, sysUpdate } from '../clinical/common.js';
+import { createTask, sysUpdate, said, type Said } from '../clinical/common.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
 import { cancelEvent, createEvent, updateEvent } from '../scheduling/actions.js';
 import { systemCtx } from '../workflow/store.js';
@@ -60,7 +60,7 @@ async function calendarEntry(ctx: Ctx, object: string, r: RecordRow, title: stri
 
 async function moveTasks(ctx: Ctx, home: RecordRow): Promise<void> {
   const today = agencyToday(ctx);
-  await createTask(ctx, { subject: `Report the new address of ${home.number} to the Department and start its approval update`, assignee_id: String(home.worker_id), due_date: addDays(today, 10), source: 'Foster care', source_key: `foster_home:${home.id}:moved:${today}`, priority: 'high' });
+  await createTask(ctx, { subject: 'Report the home’s new address to the Department and start its approval update', short: 'Report the new address', lines: [['Home', String(home.number)]], assignee_id: String(home.worker_id), due_date: addDays(today, 10), source: 'Foster care', source_key: `foster_home:${home.id}:moved:${today}`, priority: 'high' });
 }
 
 /** An incident about a child in a placement is also reported to licensing and the placement agency (88361). */
@@ -69,8 +69,8 @@ async function onIncidentInCare(ctx: Ctx, r: RecordRow): Promise<void> {
   const [p] = await query<{ id: string; number: string; worker_id: string; episode_id: string | null }>(`select id, number, worker_id, episode_id from o_foster_placement where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'placed' limit 1`, [ctx.agency.id, r.member_id]); if (!p) return;
   const at = r.occurred_at ? dayIn(ctx.agency.timezone, new Date(iso(r.occurred_at))) : agencyToday(ctx);
   const base = { assignee_id: p.worker_id, member_id: String(r.member_id), episode_id: p.episode_id, source: 'Foster care' };
-  await createTask(ctx, { ...base, subject: `Report ${r.number} to licensing and the placement agency`, due_date: await nextBusinessDay(ctx), source_key: `incident_report:${r.id}:licensing`, priority: 'urgent' });
-  await createTask(ctx, { ...base, subject: `Send the written report of ${r.number} to licensing`, due_date: addDays(at, 7), source_key: `incident_report:${r.id}:licensing_written`, priority: 'high' });
+  await createTask(ctx, { ...base, subject: 'Report the incident to licensing and the placement agency', short: 'Report the incident', lines: [['Incident report', String(r.number)]], due_date: await nextBusinessDay(ctx), source_key: `incident_report:${r.id}:licensing`, priority: 'urgent' });
+  await createTask(ctx, { ...base, subject: 'Send the written incident report to licensing', short: 'Send the written report', lines: [['Incident report', String(r.number)]], due_date: addDays(at, 7), source_key: `incident_report:${r.id}:licensing_written`, priority: 'high' });
 }
 
 // ---------- Daily ----------
@@ -78,29 +78,29 @@ async function onIncidentInCare(ctx: Ctx, r: RecordRow): Promise<void> {
 export async function runFosterDay(agencyId: string): Promise<number> {
   const s = await fosterSettings(agencyId); if (!s.on) return 0;
   const ctx = await systemCtx(agencyId); const today = agencyToday(ctx); let made = 0; const boss = await supervisorFor(agencyId);
-  const give = async (key: string, subject: string, who: string | null, due: string | null, extra: Record<string, unknown> = {}, priority = 'normal') => { if (!who) return; await createTask(ctx, { subject, assignee_id: who, due_date: due, source: 'Foster care', source_key: key, priority, ...extra }); made += 1; };
+  const give = async (key: string, words: Said, who: string | null, due: string | null, extra: Record<string, unknown> = {}, priority = 'normal') => { if (!who) return; await createTask(ctx, { ...said(words), assignee_id: who, due_date: due, source: 'Foster care', source_key: key, priority, ...extra }); made += 1; };
   const homes = await query<{ id: string; number: string; worker_id: string; status: string; update_due: string | null; inactive_until: string | null }>(`select id, number, worker_id, status, update_due::text as update_due, inactive_until::text as inactive_until from o_foster_home where agency_id = $1 and deleted_at is null and status in ('applicant','approved','inactive')`, [agencyId]);
   for (const h of homes) await syncHome(ctx, h.id);
   const due = await query<{ id: string; name: string; due_on: string; home: string | null; placement: string | null; worker_id: string; member_id: string | null; episode_id: string | null }>(
     `select r.id, r.name, r.due_on::text as due_on, h.number as home, p.number as placement, coalesce(p.worker_id, h.worker_id) as worker_id, p.member_id, p.episode_id from o_foster_requirement r left join o_foster_home h on h.id = r.home_id left join o_foster_placement p on p.id = r.placement_id
       where r.agency_id = $1 and r.deleted_at is null and r.status = 'needed' and r.due_on <= $2::date and (p.id is null or p.status = 'placed') and (h.id is null or h.status in ('applicant','approved','inactive'))`, [agencyId, addDays(today, 30)]);
-  for (const r of due) await give(taskKey(r.id), `Complete “${r.name}” for ${r.placement ?? r.home}`, r.worker_id, r.due_on, { member_id: r.member_id, episode_id: r.episode_id }, r.due_on < today ? 'high' : 'normal');
+  for (const r of due) await give(taskKey(r.id), [`Complete “${r.name}”`, 'Complete a requirement'], r.worker_id, r.due_on, { about: r.name, lines: [r.placement ? ['Placement', String(r.placement)] : ['Home', String(r.home)]], member_id: r.member_id, episode_id: r.episode_id }, r.due_on < today ? 'high' : 'normal');
   for (const h of homes) {
-    if (h.update_due && updateWindow(h.update_due).opens <= today) await give(`foster_home:${h.id}:update:${h.update_due}`, `Complete the approval update of ${h.number}`, h.worker_id, h.update_due, {}, h.update_due < today ? 'high' : 'normal');
-    if (h.status === 'inactive' && h.inactive_until && h.inactive_until <= addDays(today, 30)) await give(`foster_home:${h.id}:inactive:${h.inactive_until}`, `Decide on the inactive status of ${h.number}`, boss ?? h.worker_id, h.inactive_until);
+    if (h.update_due && updateWindow(h.update_due).opens <= today) await give(`foster_home:${h.id}:update:${h.update_due}`, ['Complete the approval update of the home', 'Complete the approval update'], h.worker_id, h.update_due, { lines: [['Home', String(h.number)]] }, h.update_due < today ? 'high' : 'normal');
+    if (h.status === 'inactive' && h.inactive_until && h.inactive_until <= addDays(today, 30)) await give(`foster_home:${h.id}:inactive:${h.inactive_until}`, ['Decide whether the home becomes active again', 'Decide on the inactive home'], boss ?? h.worker_id, h.inactive_until, { lines: [['Home', String(h.number)]] });
   }
   // Alternative care running past 72 hours needs the social worker's approval.
   const long = await query<{ id: string; number: string; worker_id: string; member_id: string; episode_id: string | null }>(`select a.id, p.number, p.worker_id, p.member_id, p.episode_id from o_foster_absence a join o_foster_placement p on p.id = a.placement_id where a.agency_id = $1 and a.deleted_at is null and a.type = 'alternative_care' and a.to_at is null and a.approved_by is null and a.from_at < $2::timestamptz - make_interval(hours => $3)`, [agencyId, now(), LAW.alternative_care_hours]);
-  for (const a of long) await give(`foster_absence:${a.id}:approve`, `Approve or end the alternative care in placement ${a.number}`, a.worker_id, today, { member_id: a.member_id, episode_id: a.episode_id }, 'urgent');
+  for (const a of long) await give(`foster_absence:${a.id}:approve`, ['Approve or end the alternative care', 'Decide on alternative care'], a.worker_id, today, { lines: [['Placement', String(a.number)]], member_id: a.member_id, episode_id: a.episode_id }, 'urgent');
   // Visits, only when the agency has set how often.
   if (s.child_visit_days) for (const p of await query<{ id: string; number: string; worker_id: string; member_id: string; episode_id: string | null; last: string }>(`select p.id, p.number, p.worker_id, p.member_id, p.episode_id, coalesce(max(agency_day(p.agency_id, v.start_at)) filter (where v.status = 'held'), p.start_on)::text as last from o_foster_placement p left join o_foster_visit v on v.placement_id = p.id and v.type = 'child' and v.deleted_at is null where p.agency_id = $1 and p.deleted_at is null and p.status = 'placed' group by p.id`, [agencyId])) {
-    const next = addDays(p.last, s.child_visit_days); if (next <= addDays(today, 7)) await give(`${PLACEMENT}:${p.id}:visit:${next}`, `Visit the child in placement ${p.number}`, p.worker_id, next, { member_id: p.member_id, episode_id: p.episode_id });
+    const next = addDays(p.last, s.child_visit_days); if (next <= addDays(today, 7)) await give(`${PLACEMENT}:${p.id}:visit:${next}`, ['Visit the child in the placement', 'Visit the child'], p.worker_id, next, { lines: [['Placement', String(p.number)]], member_id: p.member_id, episode_id: p.episode_id });
   }
   if (s.home_visit_days) for (const h of await query<{ id: string; number: string; worker_id: string; last: string }>(`select h.id, h.number, h.worker_id, coalesce(max(agency_day(h.agency_id, v.start_at)) filter (where v.status = 'held'), h.approved_on)::text as last from o_foster_home h left join o_foster_visit v on v.home_id = h.id and v.type = 'home' and v.deleted_at is null where h.agency_id = $1 and h.deleted_at is null and h.status = 'approved' group by h.id`, [agencyId])) {
-    const next = addDays(h.last, s.home_visit_days); if (next <= addDays(today, 7)) await give(`foster_home:${h.id}:visit:${next}`, `Visit home ${h.number}`, h.worker_id, next);
+    const next = addDays(h.last, s.home_visit_days); if (next <= addDays(today, 7)) await give(`foster_home:${h.id}:visit:${next}`, ['Visit the home', 'Visit the home'], h.worker_id, next, { lines: [['Home', String(h.number)]] });
   }
   // The monthly log of families is due by the 10th.
-  const last = monthOf(addDays(`${today.slice(0, 7)}-01`, -1)); if (Number(today.slice(8)) <= 20) await give(`foster_log:${last.from}:send`, `Send the family log for ${last.from.slice(5, 7)}/${last.from.slice(0, 4)} to the Department`, boss, `${today.slice(0, 7)}-${LAW.monthly_log_day}`);
+  const last = monthOf(addDays(`${today.slice(0, 7)}-01`, -1)); if (Number(today.slice(8)) <= 20) await give(`foster_log:${last.from}:send`, [`Send the family log for ${last.from.slice(5, 7)}/${last.from.slice(0, 4)} to the Department`, 'Send the family log'], boss, `${today.slice(0, 7)}-${LAW.monthly_log_day}`);
   await query(`insert into foster_run (agency_id, ran_on) values ($1, $2::date) on conflict (agency_id) do update set ran_on = excluded.ran_on`, [agencyId, today]);
   return made;
 }

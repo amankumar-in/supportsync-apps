@@ -199,7 +199,7 @@ export function installContactLog(): void {
       await (await import('./closing.js')).startDecided(ctx, String(record.episode_id), { from: 'The supervisor approved “unable to reach”', why: `Unable to reach after the plan’s minimum outreach.${record.comment ? ` ${String(record.comment)}` : ''}`, means: 'unreachable' });
       if (who) await notify(ctx.agency.id, who, { event: 'outreach.unable_to_reach', kind: 'info', title: 'Unable to reach was approved', body: 'Closing has started on the case. Finish the closing steps.', link: `/closing/${String(record.episode_id)}` });
     } else if (record.status === 'returned' && who) {
-      await createRecord(ctx, 'task', { subject: 'More outreach requested before “unable to reach”', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: addDays(agencyToday(ctx), 2), priority: 'high', status: 'open' }, { system: true });
+      await createRecord(ctx, 'task', { subject: 'Contact the member again: your supervisor wants more tries before the case closes', short: 'Contact the member again', description: String(record.comment ?? ''), assignee_id: who, member_id: record.member_id ?? null, episode_id: record.episode_id, due_date: addDays(agencyToday(ctx), 2), priority: 'high', status: 'open' }, { system: true });
     }
   });
   onDelivered(async (event) => {

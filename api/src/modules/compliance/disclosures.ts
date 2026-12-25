@@ -71,7 +71,7 @@ defineAction({
     if (i.note.length < 3) throw fieldError('note', i.outcome === 'failed' ? 'What went wrong is required.' : 'How it was confirmed is required.');
     await sysUpdate(ctx, D, d.id, { delivery: i.outcome, delivery_on: i.on, delivery_by: ctx.user.id, delivery_note: i.note });
     const key = `disclosure:${d.id}:resend`;
-    if (i.outcome === 'failed') await createTask(ctx, { subject: `Send disclosure ${String(d.number)} again`, assignee_id: (d.disclosed_by as string | null) ?? ctx.user.id, due_date: agencyToday(ctx), member_id: String(d.member_id), episode_id: (d.episode_id as string | null) ?? null, source: 'Disclosure log', source_key: key }); else await closeTask(ctx, key);
+    if (i.outcome === 'failed') await createTask(ctx, { subject: 'Send the disclosure again', short: 'Send the disclosure again', lines: [['Disclosure', String(d.number)]], assignee_id: (d.disclosed_by as string | null) ?? ctx.user.id, due_date: agencyToday(ctx), member_id: String(d.member_id), episode_id: (d.episode_id as string | null) ?? null, source: 'Disclosure log', source_key: key }); else await closeTask(ctx, key);
     return { id: d.id, delivery: i.outcome };
   },
 });
@@ -138,7 +138,7 @@ export async function suspendAccounting(ctx: Ctx, id: string, s: Suspension): Pr
   if (s.stated_on > agencyToday(ctx)) throw fieldError('stated_on', 'Request date cannot be in the future.'); if (s.until <= agencyToday(ctx)) throw fieldError('until', 'Choose a day after today.');
   if (s.form === 'oral' && s.until > addDays(s.stated_on, 30)) throw fieldError('until', `An oral request is valid for up to 30 days, until ${words(addDays(s.stated_on, 30))}. Get it in writing to extend it.`);
   // Accounting lists it again by itself the day after; somebody looks whether the member got an accounting without it.
-  await createTask(ctx, { subject: `Check whether the member needs a new accounting: ${String(d.number)} is listed again`, assignee_id: (await officerFor(ctx.agency.id)) ?? ctx.user.id, due_date: addDays(s.until, 1), source: 'Compliance', source_key: `disclosure:${id}:suspended` });
+  await createTask(ctx, { subject: 'Check whether the member needs a new accounting: a disclosure is listed again', short: 'Check the accounting', lines: [['Disclosure', String(d.number)]], assignee_id: (await officerFor(ctx.agency.id)) ?? ctx.user.id, due_date: addDays(s.until, 1), source: 'Compliance', source_key: `disclosure:${id}:suspended` });
   return sysUpdate(ctx, D, id, { suspended_until: s.until, suspended_for: s.asked_by.trim(), suspended_form: s.form, suspended_stated_on: s.stated_on }, `Left out of the member’s accounting until ${words(s.until)}: ${s.asked_by.trim()}`);
 }
 

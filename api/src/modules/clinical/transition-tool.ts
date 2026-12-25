@@ -54,7 +54,7 @@ export async function startingAnswers(ctx: Ctx, decision: RecordRow): Promise<An
 export async function started(ctx: Ctx, decision: RecordRow, response: RecordRow): Promise<void> {
   await sysUpdate(ctx, 'transition_decision', decision.id, { response_id: response.id });
   if (!(await verified(ctx, String(decision.destination))).length) await createTask(ctx, {
-    subject: `Verify the ${DESTINATION[String(decision.destination)]!.label} contact for a transition`, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), member_id: String(response.member_id), episode_id: response.episode_id as string | null,
+    subject: `Check the contact details of the ${DESTINATION[String(decision.destination)]!.label} for a transition`, short: 'Check the contact details', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), member_id: String(response.member_id), episode_id: response.episode_id as string | null,
     assignee_id: ctx.user.id, description: 'No verified destination contact is on file, so the fields on the Transition of Care Tool are blank. Add one under Screening and assessment setup, then fill it on the form.', source: 'Transition of care', source_key: `toc:${decision.id}:destination`,
   });
 }
@@ -99,7 +99,7 @@ defineAction({
     if (await openDecision(ctx, i.member_id)) throw badRequest('A decision is already waiting for its Transition of Care Tool.');
     const saved = await sysCreate(ctx, 'transition_decision', { member_id: i.member_id, episode_id: episode?.id ?? null, kind: i.kind, destination: i.destination, clinician_id: ctx.user.id, clinician_name: `${ctx.user.name}, ${ctx.membership.credentials}`, decided_on: todayOf(ctx) });
     await createTask(ctx, {
-      subject: 'Confirm the member is connected to the new mental health provider', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), member_id: i.member_id, episode_id: episode?.id ?? null,
+      subject: 'Confirm the member is connected to the new mental health provider', short: 'Confirm the new provider', type: 'follow_up', priority: 'high', due_date: todayOf(ctx), member_id: i.member_id, episode_id: episode?.id ?? null,
       assignee_id: await taskAssignee(ctx, 'care_manager', ctx.user.id, episode?.id), description: 'Keep providing services and coordinate until the new provider accepts and services are available. Record the connection on the member’s assessments; this task closes then.', source: 'Transition of care', source_key: connectKey(saved.id),
     });
     return { id: saved.id };

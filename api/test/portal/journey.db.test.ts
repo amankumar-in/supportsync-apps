@@ -354,7 +354,7 @@ describe.skipIf(!url)('member app journey', () => {
     const { requests: [request] } = (await act('send_consents', { member_id: memberId, forms: [key], delivery: 'send' })).json() as { requests: [{ id: string; number: string }] };
     const token = await openMine(/ZZTEST services/);
     expect((await call('POST', `/api/public/sign/${token}/ask`, {}, { ask: 'paper', language: 'es' })).statusCode).toBe(200);
-    expect(await db.query(`select 1 from o_task where member_id = $1 and subject = $2 and description like '%reading in Spanish%'`, [memberId, `Give a paper copy to sign: ${request.number}`])).toHaveLength(1);
+    expect(await db.query(`select 1 from o_task where member_id = $1 and subject = $2 and description like '%reading in Spanish%'`, [memberId, 'Give the signer a paper copy to sign'])).toHaveLength(1);
     const detail = (await call('GET', `/api/esign/requests/${request.id}`, staff)).json() as { signers: Array<{ id: string }>; fields: Field[] };
     const paper = { request_id: request.id, signer_id: detail.signers[0]!.id, scan_id: documentId, signed_on: '2020-02-03' };
     expect((await act('record_paper_signature', paper)).json().message).toMatch(/Copy the answer marked/);
@@ -615,7 +615,7 @@ describe.skipIf(!url)('member app journey', () => {
     await portal.flagOverdueTodos(); await portal.flagOverdueTodos();
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where source_key = $1`, [`todo_overdue:${late}`]);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.subject).toBe('Reach Mila Zztestportal about the overdue to-do “Your new phone number”');
+    expect(tasks[0]!.subject).toBe('Ask Mila Zztestportal about the overdue to-do “Your new phone number”');
     expect(tasks[0]!.description).toMatch(/It was due .*not a no/s);
     expect(await db.query(`select 1 from o_task where source_key = $1`, [`todo_overdue:${future}`])).toHaveLength(0);
     // The to-do itself stays open: no reply is never turned into a decline.

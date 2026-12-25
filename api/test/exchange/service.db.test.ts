@@ -125,7 +125,7 @@ describe.skipIf(!url)('plan data files with a database', () => {
     expect(referral).toMatchObject({ direction: 'in', status: 'new', origin: 'plan_assignment_file', program_id: ecm.id, payer_id: payer.id, plan_reference: 'W1000001', populations: ['avoidable_utilization'] });
     expect(referral!.ack).toBe(new Date(new Date(`${settings.todayIn(ctx.agency.timezone)}T00:00:00Z`).getTime() + 3 * 86_400_000).toISOString().slice(0, 10));
     const [task] = await db.query<Record<string, any>>(`select t.*, to_char(t.due_date, 'YYYY-MM-DD') as due from o_task t where t.agency_id = $1 and t.referral_id = $2`, [ctx.agency.id, referral!.id]);
-    expect(task!.subject).toContain('New plan assignment');
+    expect(task!.subject).toMatch(/^Confirm the plan’s new assignment of /);
     expect(task!.due).toBe(referral!.ack);
     const [auth] = await db.query<Record<string, any>>(`select status, plan_reference, to_char(start_date, 'YYYY-MM-DD') as start_date, to_char(end_date, 'YYYY-MM-DD') as end_date from o_authorization where agency_id = $1 and member_id = $2`, [ctx.agency.id, member!.id]);
     // What the file says is evidence: it covers nothing until a named person confirms it.

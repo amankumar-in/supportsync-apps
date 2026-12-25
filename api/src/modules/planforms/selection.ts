@@ -93,7 +93,7 @@ export async function askForRule(ctx: Ctx, s: Subject): Promise<void> {
   if (!s.payer || !s.episode || s.set?.forms.length || (await rulesFor(ctx, s)).length || (await blanksOf(ctx.agency.id, String(s.payer.id))).length) return; const key = `plan_forms:no_rule:${String(s.payer.id)}:${s.program ?? 'any'}`;
   if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, key])).length) return;
   const steward = await stewardOf(ctx);
-  await createTask(ctx, { subject: `Ask ${String(s.payer.name)} which forms it needs`.slice(0, 200), description: 'No rule on file says which forms this plan asks for. Add the plan’s blank forms on the payer, so that staff can complete them by hand.', assignee_id: steward ?? ctx.user.id, type: 'follow_up', due_date: addDays(s.today, 7), source: 'Plan form', source_key: key });
+  await createTask(ctx, { subject: `Ask ${String(s.payer.name)} which forms it needs`.slice(0, 200), short: 'Ask which forms are needed', about: String(s.payer.name), description: 'No rule on file says which forms this plan asks for. Add the plan’s blank forms on the payer, so that staff can complete them by hand.', assignee_id: steward ?? ctx.user.id, type: 'follow_up', due_date: addDays(s.today, 7), source: 'Plan form', source_key: key });
 }
 
 // ---------- The console ----------

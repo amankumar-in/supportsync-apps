@@ -14,6 +14,7 @@ import { count } from '../../lib/words.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord } from '../../platform/engine.js';
+import { meetTyped } from '../../platform/typed-over.js';
 import type { RecordRow } from '../../platform/types.js';
 import { changeStatus, createEvent, groupSession, NOTE_CONTACT, readRow, startNote } from '../scheduling/actions.js';
 import { ensurePersonalCalendar } from '../scheduling/access.js';
@@ -84,13 +85,22 @@ const answers = z.record(z.string().max(120), z.unknown());
 defineAction({
   name: 'save_group_notes', title: 'Save group notes', effect: 'change', permission: ['group_session.edit', 'note.create'], description: 'Saves the shared part and people’s own parts of a group session before the notes are made. The shared part names no member.',
   input: z.object({
-    id: record, version: z.string().max(60).optional().describe('The version of the notes when they were opened.'), narrative: z.string().max(20_000).nullish().describe('What the group did. Goes to every person’s note, so it names nobody.'), content: answers.optional().describe('Answers to the shared section of the template.'),
+    id: record, version: z.string().max(60).optional().describe('The version of the notes when they were opened.'), was: z.record(z.string(), z.unknown()).optional().describe('What the changed fields held when the page last had them. The writing screen sends it.'), narrative: z.string().max(20_000).nullish().describe('What the group did. Goes to every person’s note, so it names nobody.'), content: answers.optional().describe('Answers to the shared section of the template.'),
     start: CLOCK.nullish().describe('When the group started, as HH:MM. Written by staff.'), end: CLOCK.nullish().describe('When the group ended, as HH:MM. Written by staff.'), contact_method: z.enum(METHODS).nullish().describe('How the group met.'),
     template_form_id: z.uuid().nullish().describe('The note template.'), core_services: z.array(z.string().max(80)).max(20).optional().describe('ECM core services the session was, from the picklist. They go to the notes of people in an ECM case.'), people: z.array(z.object({ member_id: z.uuid().describe('A member on the roster.'), narrative: z.string().max(20_000).nullish().describe('How this person took part.'), content: answers.optional().describe('Answers to this person’s part of the template.'), minutes: z.number().int().min(0).max(1440).nullish().describe('Minutes, when they differ from the session.') })).max(300).optional().describe('The people whose part changed.'),
   }),
   run: async (ctx, i) => {
     const { doc, row } = await load(ctx, i.id); if (!mayWrite(ctx, row, doc)) throw forbidden('Only the people who led the session, or a supervisor, write its notes.');
-    if (i.version && new Date(i.version).getTime() !== new Date(doc.updated_at as string).getTime()) throw conflict('Someone else changed these notes. Open them again.');
+    let newer = false;
+    // Changed meanwhile, by a second leader or by the app: each field and each person's part is met by itself, and only the same words changed twice ask.
+    if (i.version && new Date(i.version).getTime() !== new Date(doc.updated_at as string).getTime()) {
+      if (!i.was) throw conflict('Someone else changed these notes. Open them again.');
+      const stand: Row = { narrative: doc.shared_narrative ?? null, content: doc.shared_content ?? {}, start: doc.start_time ?? null, end: doc.end_time ?? null, contact_method: methodOf(doc, row), template_form_id: doc.template_form_id ?? null, core_services: doc.core_services ?? [] };
+      const { id: _id, version: _version, was, people, ...typed } = i; const all = meetTyped(was, stand, Object.fromEntries(Object.entries(typed).filter(([, v]) => v !== undefined))); const before = (was.people ?? {}) as Record<string, Row>;
+      const met = (people ?? []).map(({ member_id, ...p }) => { const own = ((doc.attendees ?? []) as OwnPart[]).find((x) => x.member_id === member_id); const one = meetTyped(before[member_id] ?? {}, { narrative: own?.individual_narrative ?? null, content: own?.individual_content ?? {}, minutes: own?.minutes ?? null }, Object.fromEntries(Object.entries(p).filter(([, v]) => v !== undefined))); all.clash.push(...one.clash); return { member_id, ...one.values }; });
+      if (all.clash.length) throw conflict('Someone else changed the same words while you were writing.');
+      newer = true; i = { id: i.id, ...all.values, ...(people ? { people: met } : {}) } as typeof i;
+    }
     const patch: Row = {}; const parts = [...((doc.attendees ?? []) as OwnPart[])]; const ids = enrolled(row).map((e) => e.member_id); const [made] = await query(`select 1 from o_note where agency_id = $1 and group_session_id = $2 and deleted_at is null limit 1`, [ctx.agency.id, i.id]);
     if (made && (i.narrative !== undefined || i.content !== undefined || i.template_form_id !== undefined || i.core_services !== undefined || i.start !== undefined || i.end !== undefined || i.contact_method !== undefined)) throw conflict('The shared part has already been added to the notes. Edit each person’s note instead.');
     if (i.narrative !== undefined) patch.shared_narrative = i.narrative?.trim() ? i.narrative : null; if (i.content !== undefined) patch.shared_content = i.content; if (i.template_form_id !== undefined) patch.template_form_id = i.template_form_id ?? null;
@@ -101,7 +111,7 @@ defineAction({
       if (!ids.includes(p.member_id)) throw fieldError(`people.${n}.member_id`, 'This person is not on the roster of the session.'); const at = parts.findIndex((x) => x.member_id === p.member_id); const was = at < 0 ? { member_id: p.member_id } : parts[at]!;
       const next: OwnPart = { ...was, ...(p.narrative !== undefined ? { individual_narrative: p.narrative } : {}), ...(p.content !== undefined ? { individual_content: p.content as Answers } : {}), ...(p.minutes !== undefined ? { minutes: p.minutes } : {}) }; if (at < 0) parts.push(next); else parts[at] = next;
     }
-    if (i.people) patch.attendees = parts; const saved = await sysUpdate(ctx, 'group_session', i.id, patch); return { version: saved.updated_at };
+    if (i.people) patch.attendees = parts; const saved = await sysUpdate(ctx, 'group_session', i.id, patch); return { version: saved.updated_at, /** Something else changed as well: the page asks for it. */ newer };
   },
 });
 

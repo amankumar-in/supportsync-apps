@@ -25,7 +25,7 @@ export async function openNoteReview(ctx: Ctx, a: Asked): Promise<string | null>
   });
   await query(`insert into records_request_item (agency_id, request_id, object, record_id, section, label, item_date, sensitive, state, tags, reviewer_id, reviewer_name, reviewer_license, ground, ground_code, decided_at) values ($1,$2,'note',$3,'note',$4,$5,$6,'withheld',$7,$8,$9,$10,$11,$12,$13)`,
     [ctx.agency.id, r.id, a.noteId, 'Note', note.service_date ?? null, Boolean(tags?.length), tags, hold.held_by, hold.held_by_name, hold.held_by_license, hold.detail, GROUND[hold.reason] ?? 'danger', hold.held_at]);
-  await giveTask(ctx, 'records_request', r, 'second_ask', 'Assign second review of', r.assigned_to as string | null, today, 'high'); await tell(ctx, r.assigned_to as string | null, 'records_request', r.id); return r.id;
+  await giveTask(ctx, 'records_request', r, 'second_ask', ['Assign the second review of a records request', 'Assign the second review'], r.assigned_to as string | null, today, 'high'); await tell(ctx, r.assigned_to as string | null, 'records_request', r.id); return r.id;
 }
 
 /** The reviewer gave the records: a note among them is no longer held on the member website. */

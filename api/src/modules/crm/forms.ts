@@ -139,7 +139,7 @@ export async function saveForm(ctx: Ctx, id: string | null, input: { name?: stri
     ? await query<{ id: string; token: string }>(`update lead_form set name = $3, config = $4, active = $5 where id = $1 and agency_id = $2 returning id, token`, [before.id, ctx.agency.id, input.name ?? before.name, JSON.stringify(config), active])
     : await query<{ id: string; token: string }>(`insert into lead_form (agency_id, name, token, config, active, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7) returning id, token`, [ctx.agency.id, input.name ?? 'Form', randomBytes(18).toString('base64url'), JSON.stringify(config), active, ctx.user.id, now()]);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: before ? 'update' : 'create', object: 'lead_form', recordId: row!.id, recordLabel: input.name ?? before?.name ?? '', summary: active ? 'Lead form is on' : 'Lead form is off', ip: ctx.ip });
-  if (approval === 'needed' && config.privacyNoticeUrl) await createTask(ctx, { subject: `Approve the lead form ${input.name ?? before?.name ?? ''}`.trim(), assignee_id: await officerFor(ctx.agency.id), due_date: agencyToday(ctx), type: 'review', source: 'crm', source_key: askKey(row!.id) });
+  if (approval === 'needed' && config.privacyNoticeUrl) await createTask(ctx, { subject: `Approve the lead form ${input.name ?? before?.name ?? ''}`.trim(), short: 'Approve the lead form', about: input.name ?? (before?.name ? String(before.name) : null), assignee_id: await officerFor(ctx.agency.id), due_date: agencyToday(ctx), type: 'review', source: 'crm', source_key: askKey(row!.id) });
   else await closeTask(ctx, askKey(row!.id));
   return { ...row!, active, approval };
 }
