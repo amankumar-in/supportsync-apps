@@ -4,14 +4,16 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { queryAs } from '../../db/client.js';
-import { requireUser } from '../../lib/context.js';
+import { requireUserLocked } from '../../lib/context.js';
 import { forbidden } from '../../lib/errors.js';
 import { requireOperator } from '../platform-console/access.js';
 import { presign } from './r2.js';
 import * as store from './store.js';
 
+// The staff app's screen lock hides member records, and there are none here: a locked sign-in still watches and keeps its progress.
+// A signed-out or ended sign-in does not. Changing content (below) needs an unlocked one.
 async function learner(request: FastifyRequest) {
-  const user = await requireUser(request);
+  const user = await requireUserLocked(request);
   const [is] = await queryAs<{ operator: string | null; staff: boolean }>('learning',
     `select (select a.role from platform_admin a left join pc_operator o on o.user_id = a.user_id where a.user_id = $1 and (o.ends_on is null or o.ends_on >= current_date)) as operator,
             exists (select 1 from membership m join agency a on a.id = m.agency_id where m.user_id = $1 and m.status = 'active' and a.status <> 'closed' and (m.access_ends_on is null or m.access_ends_on >= current_date)) as staff`, [user.id]);

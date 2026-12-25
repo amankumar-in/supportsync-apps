@@ -22,11 +22,10 @@ function render() {
 }
 
 function stopped(error) {
-  if (error.status === 401 || error.status === 423) {
+  if (error.status === 401) {
     localStorage.setItem(WANTED, location.pathname + location.search)
-    const locked = error.status === 423
-    return root.replaceChildren(h('main#main.gate', h('h1', locked ? 'Your screen is locked' : 'Sign in to learn'), h('p', locked ? 'Unlock it in the app, then come back to this page.' : 'Learning is for people who use Support Sync. Sign in with your usual account.'),
-      h('a.btn', { href: locked ? state.config.app : state.config.signIn }, locked ? 'Open the app' : 'Sign in')))
+    return root.replaceChildren(h('main#main.gate', h('h1', 'Sign in to learn'), h('p', 'Learning is for people who use Support Sync. Sign in with your usual account.'),
+      h('a.btn', { href: state.config.signIn }, 'Sign in')))
   }
   root.replaceChildren(h('main#main.gate', h('h1', 'Learning did not open'), h('p', error.status ? error.message : 'The server did not answer. Check your connection and try again.'), h('button.btn', { type: 'button', onclick: () => location.reload() }, 'Try again')))
 }

@@ -30,7 +30,7 @@ function outline(context, id) {
 /** The player. Only time that was really played is counted; dragging ahead adds nothing. */
 function player(v, after, autoplay) {
   const el = h('video', { controls: true, playsinline: true, preload: 'metadata', poster: v.poster, 'aria-label': v.title })
-  if (v.captions) el.append(h('track', { kind: 'captions', srclang: 'en', label: 'English', default: true, src: URL.createObjectURL(new Blob([v.captions], { type: 'text/vtt' })) }))
+  if (v.captions) el.append(h('track', { kind: 'captions', srclang: 'en', label: 'English', src: URL.createObjectURL(new Blob([v.captions], { type: 'text/vtt' })) }))
   let pieces = []; let from = null; let last = null; let saved = Date.now()
   // What has played so far is put aside and counting goes on from there. A jump starts counting anew.
   const keep = () => { if (from !== null && last > from) { pieces.push([from, last]); from = last } }
