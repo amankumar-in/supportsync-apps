@@ -23,7 +23,7 @@ export function TraineeDisclosure({ memberId }: { memberId: string }) {
     <>
       {found.data.record
         ? <Alert type="warning" showIcon message="This member asked not to work with a trainee" description="Your supervisor reassigns them." />
-        : <Alert type="warning" showIcon message="Tell this member that you are a trainee before your first session" action={<Button onClick={() => setOpen(true)}>Record answer</Button>} />}
+        : <Alert type="warning" showIcon message="Tell this member that you are a trainee before your first session" action={<Button data-saves onClick={() => setOpen(true)}>Record answer</Button>} />}
       <Modal open={open} title="Member’s answer" okText="Save answer" onOk={() => void save()} onCancel={() => setOpen(false)} destroyOnHidden>
         <Form form={form} layout="vertical" initialValues={{ disclosed_on: agencyToday() }} preserve={false}>
           <Form.Item name="answer" label="Answer" rules={[{ required: true, message: 'Answer is required.' }]}>

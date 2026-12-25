@@ -8,7 +8,7 @@ import { query, queryAs } from '../../db/client.js';
 import { across, enterAgency } from '../../db/scope.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
-import { badRequest, conflict } from '../../lib/errors.js';
+import { badRequest, conflict, fits } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -117,7 +117,7 @@ export async function callGuest(ctx: Ctx, id: string, input: { phone: string; ro
   const to = dialable(input.phone); if (!to) throw fieldError('phone', 'Enter a US phone number with its area code.');
   const unsafe = await unsafeAddress(ctx.agency.id, visit.member_id, to); if (unsafe) throw fieldError('phone', unsafe.problem);
   if (mode === 'live') { const problem = await processorProblem(ctx.agency, 'texting', 'twilio'); if (problem) throw badRequest(problem); }
-  const role = input.role.trim().slice(0, 60); if (!role) throw fieldError('role', 'Role is required.');
+  const role = fits(input.role.trim(), 60, 'role'); if (!role) throw fieldError('role', 'Role is required.');
   // The host asked for this person, so they do not wait in the waiting room.
   const seat = await phoneSeat(visit, { name: role, guestRole: 'Audio only', state: 'admitted' });
   if (mode === 'live') await placeTwilioCall(ctx.agency.id, { To: to, From: from, Timeout: '30', Twiml: twiml(`<Gather numDigits="1" timeout="15" action="${at(`guest/${seat.id}`)}" method="POST">${say('You are invited to join a visit by phone. Press 1 to join.')}</Gather>${say('Goodbye.')}`) });

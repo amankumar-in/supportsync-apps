@@ -12,7 +12,7 @@ import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -289,7 +289,7 @@ export async function startDecided(ctx: Ctx, episodeId: string, input: { from: s
   const [made] = await query<{ id: string }>(
     `insert into case_closing (agency_id, episode_id, member_id, status, started_from, decision, decision_reason, decided_by, decided_by_name, decided_at, dhcs_reason, created_by, created_by_name, created_at, updated_at)
      values ($1,$2,$3,'in_progress',$4,'discontinue',$5,$6,$7,$8,$9,$6,$7,$8,$8) returning id`,
-    [ctx.agency.id, episodeId, episode.member_id, input.from.slice(0, 200), input.why, ctx.user.id, ctx.user.name, now(), input.means ? codeFor((await rulesFor(query, ctx.agency.id, episode.program_id)).type, input.means) : null]);
+    [ctx.agency.id, episodeId, episode.member_id, fits(input.from, 200, 'from'), input.why, ctx.user.id, ctx.user.name, now(), input.means ? codeFor((await rulesFor(query, ctx.agency.id, episode.program_id)).type, input.means) : null]);
   return load(ctx, made!.id);
 }
 
@@ -364,7 +364,7 @@ export async function resolveTask(ctx: Ctx, id: string, taskId: string, input: {
   if (input.action === 'reassign' && !input.to) throw badRequest('Choose who takes over the task.');
   if (input.action === 'cancel' && (input.reason ?? '').trim().length < 5) throw badRequest('Cancellation reason is required.');
   if (input.action === 'done') await updateRecord(ctx, 'task', taskId, { status: 'done' }, { reason: 'Done while closing the case' });
-  else if (input.action === 'cancel') await updateRecord(ctx, 'task', taskId, { status: 'cancelled', cancel_reason: input.reason!.trim().slice(0, 250) }, { reason: 'Canceled while closing the case' });
+  else if (input.action === 'cancel') await updateRecord(ctx, 'task', taskId, { status: 'cancelled', cancel_reason: fits(input.reason!.trim(), 250, 'reason') }, { reason: 'Canceled while closing the case' });
   else await updateRecord(ctx, 'task', taskId, { assignee_id: input.to, episode_id: null }, { reason: 'Moved to another person while closing the case' });
   return set(ctx, id, { task_outcomes: { ...row.task_outcomes, [taskId]: { action: input.action, reason: input.reason?.trim() || null, to: input.to ?? null, by: ctx.user.name, at: now().toISOString() } } });
 }
@@ -428,7 +428,7 @@ export async function recordPlanResponse(ctx: Ctx, id: string, input: { response
 async function answerOnForm(ctx: Ctx, row: ClosingRow, input: { response: string; on: string; source: string; note?: string | null }): Promise<void> {
   const [f] = await query<{ id: string; status: string; answer: string | null }>(`select id, status, answer from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status in ('sent', 'acknowledged') order by created_at desc limit 1`, [ctx.agency.id, row.episode_id]); if (!f || f.answer) return;
   // Whoever may close the case may record what the plan said about it.
-  const acting: Ctx = { ...ctx, can: (p) => p.startsWith('plan_form.') || ctx.can(p) }; const reference = input.source.trim().slice(0, 200);
+  const acting: Ctx = { ...ctx, can: (p) => p.startsWith('plan_form.') || ctx.can(p) }; const reference = fits(input.source.trim(), 200, 'source');
   if (input.response === 'asked_for_more') { if (f.status === 'sent') await (await import('../planforms/forms.js')).acknowledge(acting, f.id, { reference }); return; }
   const { answerForm } = await import('../planforms/steps.js');
   await answerForm(acting, { form_id: f.id, answer: input.response === 'accepted' ? 'accepted' : 'rejected', on: input.on, reference, note: input.response === 'accepted' ? null : input.note?.trim() || 'Not accepted' });

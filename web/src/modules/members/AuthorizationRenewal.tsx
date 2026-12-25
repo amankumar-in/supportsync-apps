@@ -90,7 +90,7 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
             {canEdit && (!r?.status || r.status === 'returned') && <><Button disabled={!checklistReady} onClick={() => open('review')}>{r?.status === 'returned' ? 'Resend for review' : 'Send for review'}</Button>{!checklistReady && <Typography.Text type="secondary">Complete the checklist first.</Typography.Text>}</>}
             {r?.status === 'pending' && renewal.canReview && !r.yours && renewal.draft_id && (
               <>
-                <Button loading={busy} onClick={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'approved' } }), 'Packet approved')}>Approve</Button>
+                <Button data-saves loading={busy} onClick={() => void run(() => api(`/api/authorizations/${renewal.draft_id}/packet-review`, { json: { decision: 'approved' } }), 'Packet approved')}>Approve</Button>
                 <Button onClick={() => open('return')}>Return</Button>
               </>
             )}

@@ -122,7 +122,7 @@ function Decide({ rows }: { rows: Request[] }) {
           { title: 'Appointments', key: 'v', render: (_, r) => (r.appointments?.length ? <Button size="small" type="link" onClick={() => setVisits(r)}>{count(r.appointments.length, 'appointment')}</Button> : null) }, { title: 'Also off', key: 'o', render: (_, r) => (r.also_off?.length ? <span className="tm-entries">{r.also_off.map((x) => <span key={x.id}>{x.person}{x.pending ? ' (asked)' : ''}</span>)}</span> : null) }, { title: 'Reason', dataIndex: 'reason' },
           { title: 'Actions', key: 'a', render: (_, r) => (
             <Space wrap size={4}>
-              <Button size="small" onClick={() => { form.resetFields(); setDeciding({ row: r, approve: true }); }}>Approve</Button>
+              <Button data-saves size="small" onClick={() => { form.resetFields(); setDeciding({ row: r, approve: true }); }}>Approve</Button>
               <Button size="small" onClick={() => { form.resetFields(); setDeciding({ row: r, approve: false }); }}>Deny</Button>
             </Space>
           ) },

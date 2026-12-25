@@ -46,7 +46,7 @@ export function SaveView({ report, filters }: { report: SavedReport; filters: Da
   const keep = async () => { setBusy(true); try { await act('save_report_view', { report_id: report.id, view_id: report.id, name: report.name, shared: report.visibility === 'shared', filters: chosen(filters) }); void message.success('View saved'); await client.invalidateQueries({ queryKey: ['reports'] }); } catch (error) { void message.error((error as Error).message); } finally { setBusy(false); } };
   return (
     <>
-      {report.preset && report.canChange && <Button loading={busy} onClick={() => void keep()}>Save changes</Button>}
+      {report.preset && report.canChange && <Button data-saves loading={busy} onClick={() => void keep()}>Save changes</Button>}
       <Button onClick={() => setOpen(true)}>{report.preset ? 'Save as new view' : 'Save view'}</Button>
       <ViewDialog report={report} filters={filters} open={open} onClose={() => setOpen(false)} />
     </>

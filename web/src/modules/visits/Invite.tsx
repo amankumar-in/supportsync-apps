@@ -23,7 +23,7 @@ function useSendLink({ v, refresh, run }: Pick<Tools, 'v' | 'refresh' | 'run'>, 
 /** For the prompt about a member who is late. */
 export function SendLinkAgain(p: Pick<Tools, 'v' | 'refresh' | 'run' | 'busy'>) {
   const send = useSendLink(p);
-  return <Dropdown trigger={['click']} menu={{ items: [{ key: 'sms', label: 'By text', icon: <Icon name="chat" />, onClick: () => void send('sms') }, { key: 'email', label: 'By email', icon: <Icon name="mail" />, onClick: () => void send('email') }] }}><Button disabled={p.busy}>Send link again</Button></Dropdown>;
+  return <Dropdown trigger={['click']} menu={{ items: [{ key: 'sms', label: 'By text', icon: <Icon name="chat" />, onClick: () => void send('sms') }, { key: 'email', label: 'By email', icon: <Icon name="mail" />, onClick: () => void send('email') }] }}><Button data-saves disabled={p.busy}>Send link again</Button></Dropdown>;
 }
 export function Invite({ v, refresh, run, busy, onLocked }: Tools & { onLocked?: (on: boolean) => void }) {
   const { message } = App.useApp(); const { option } = useMeta(); const [ask, setAsk] = useState<Which | null>(null); const [link, setLink] = useState<{ url: string; role: string } | null>(null);

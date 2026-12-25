@@ -20,7 +20,7 @@ export function SharingCards() {
   const { t, lang } = usePortal(); const { message, modal } = App.useApp(); const [format, setFormat] = useState<'pdf' | 'ccda' | 'fhir'>('pdf'); const [busy, setBusy] = useState<string | null>(null); const [who, setWho] = useState(''); const [made, setMade] = useState<{ code: string; expires_at: string } | null>(null);
   const q = useQuery({ queryKey: ['portal-sharing', acting.get()], queryFn: () => papi<Sharing>('/api/portal/health/sharing') }); const s = q.data; if (!s?.available) return null;
   const run = async (key: string, work: () => Promise<unknown>, done?: string) => { setBusy(key); try { await work(); if (done) void message.success(done); await q.refetch(); } catch (e) { void message.error(say(e, t)); } finally { setBusy(null); } };
-  const names = (r: string[]) => r.map((x) => t.kinds[x] ?? x).join(', '); const address = `${window.location.host}/shared/${s.slug}`;
+  const names = (r: string[]) => r.map((x) => t.kinds[x] ?? x).join(', '); const address = `${window.location.host}/shared-record/${s.slug}`;
   return (
     <>
       <Card title={t.myRecord} icon={<DownloadOutlined />}>

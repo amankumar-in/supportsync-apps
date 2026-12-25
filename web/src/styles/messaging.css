@@ -372,7 +372,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 
 /* ----- Setup ----- */
 .msg-setup-form { max-width: var(--ss-panel-wide); }
-.msg-setup-form .ant-input-number { width: 100%; max-width: 50%; }
+.msg-setup-form .ss-number { width: 100%; max-width: 50%; }
 .msg-setup-save { position: sticky; bottom: var(--ss-bottom); z-index: 2; display: flex; justify-content: flex-end; padding: var(--ss-12) 0; border-top: 1px solid var(--ss-line); background: var(--ss-surface); }
 .msg-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
 .msg-inline { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }

@@ -26,7 +26,7 @@ export function ColumnsStep({ view }: { view: View }) {
         {b.mode !== 'create' && <label className="im-inline">Match by <Select className="im-match" placeholder="Select" value={b.match_field ?? undefined} onChange={(v) => void set({ match_field: v })} options={type.matchFields.map((m) => ({ value: m.key, label: m.label }))} /></label>}
         <span className="ss-toolbar-spacer" />
         {Boolean(saved.data?.mappings.length) && <Select className="im-match" placeholder="Saved mappings" aria-label="Saved mappings" value={null} onChange={(v) => void set({ use_mapping: v })} options={saved.data!.mappings.map((m) => ({ value: m.id, label: m.name }))} />}
-        <Button onClick={() => setNaming('')}>Save mapping</Button>
+        <Button data-saves onClick={() => setNaming('')}>Save mapping</Button>
       </div>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <ColumnTable rows={b.row_count} busy={busy === 'set_import_columns'} options={options} fields={fields} onChange={change} onNew={can('setup.customize') ? setAdding : undefined} columns={columns.map((c) => ({ column: c.column, ...c.profile, map: c.map[0] ?? null, words: c.words, ask_date_order: c.ask_date_order || (c.mixed_dates && !c.map[0]?.date_order) }))} />

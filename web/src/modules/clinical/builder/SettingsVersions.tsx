@@ -74,7 +74,7 @@ export function SettingsPanel({ def, mutate, form, disabled, canManage, onRecord
           <Checkbox disabled={disabled} checked={Boolean(settings.levelOfCare)} onChange={(e) => setSettings({ levelOfCare: e.target.checked || undefined })}>Level-of-care tool</Checkbox>
         </div>
       </Section>
-      <Section title="Availability" extra={canManage && recordDirty ? <Button loading={saving} onClick={() => void saveRecord()}>Save</Button> : undefined}>
+      <Section title="Availability" extra={canManage && recordDirty ? <Button data-saves loading={saving} onClick={() => void saveRecord()}>Save</Button> : undefined}>
         <div className="clb-props">
           <Row label="Category" htmlFor="clb-set-cat"><Select id="clb-set-cat" disabled={!canManage} value={record.category} options={(picklist('form_category')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} onChange={(category) => setRecord({ ...record, category })} /></Row>
           {record.category === 'note_template' && <Row label="Note types" htmlFor="clb-set-nt"><Select id="clb-set-nt" disabled={!canManage} mode="multiple" placeholder="Every note type" value={record.note_types} onChange={(note_types) => setRecord({ ...record, note_types })} options={(picklist('note_type')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Row>}

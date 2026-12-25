@@ -45,7 +45,7 @@ function WebhookDrawer({ w, data, types, onClose, onSecret }: { w: Webhook; data
   ];
   return (
     <Drawer open title={w.name} size={960} rootClassName="ss-form-drawer" onClose={onClose} extra={<Status tone={stateOf(w)[1]}>{stateOf(w)[0]}</Status>}
-      footer={one ? null : <div className="dv-foot"><MoreActions items={items} /><Button loading={busy} onClick={() => void test()}>Send test event</Button><Button type="primary" onClick={() => setEdit(true)}>Edit</Button></div>}>
+      footer={one ? null : <div className="dv-foot"><MoreActions items={items} /><Button data-saves loading={busy} onClick={() => void test()}>Send test event</Button><Button type="primary" onClick={() => setEdit(true)}>Edit</Button></div>}>
       {one ? <DeliveryView id={one} data={data} types={types} back={() => setOne(null)} /> : <>
         <Notice of={[
           w.state === 'paused' && { tone: 'warn', title: 'Paused', why: `${w.paused_why ? `${w.paused_why} ` : ''}Events are held until you turn it on.`, action: <Button onClick={() => void run(() => act('switch_webhook', { id: w.id, on: true }), 'Webhook turned on')}>Turn on</Button> },
@@ -53,7 +53,7 @@ function WebhookDrawer({ w, data, types, onClose, onSecret }: { w: Webhook; data
           w.agreement && !w.agreement.current && w.events.some((e) => data.events.find((x) => x.event === e)?.about_members !== false) && { tone: 'bad', title: 'No business associate agreement is in effect', why: `Events about members are not sent until an agreement with ${w.organization} is on file.` },
         ]} />
         <Facts items={[['Address', <span key="u" className="dv-mono">{w.url}</span>], ['Run by', w.organization ?? 'Your agency'], ['Created', `${formatDateTime(w.created_at)} by ${w.created_by_name}`], w.old_until && ['Former secret stops', formatDateTime(w.old_until)], ['Events', w.events.map((e) => eventName(e, data.events, types)).join(', ')]]} />
-        <Section title="Deliveries" extra={w.failed > 0 && <Button size="small" onClick={() => void run(() => act('resend_webhook_events', { failed_of: w.id }), 'Failed events are being sent again')}>Send all failed again</Button>}>
+        <Section title="Deliveries" extra={w.failed > 0 && <Button data-saves size="small" onClick={() => void run(() => act('resend_webhook_events', { failed_of: w.id }), 'Failed events are being sent again')}>Send all failed again</Button>}>
           <div className="ss-gap-bottom"><Choose label="Which deliveries" value={state === 'simulated' || state === 'stopped' ? 'all' : state} onChange={(v) => { setState(v); setPage(1); }} options={[{ value: 'all', label: 'All' }, { value: 'waiting', label: 'Waiting' }, { value: 'sent', label: 'Delivered' }, { value: 'failed', label: 'Failed' }]} /></div>
           <DataTable<Delivery> rowKey="id" loading={q.isLoading} dataSource={q.data?.deliveries ?? []} opens={{ run: (d) => setOne(d.id) }} cards={['Result', 'Time']} locale={{ emptyText: state === 'all' ? `No events in the last ${data.days} days` : 'No deliveries with this result' }}
             pagination={(q.data?.total ?? 0) > 50 ? { current: page, pageSize: 50, total: q.data?.total, onChange: setPage, showSizeChanger: false } : false}
@@ -70,7 +70,7 @@ function DeliveryView({ id, data, types, back }: { id: string; data: Webhooks; t
   const again = async () => { try { await act('resend_webhook_events', { ids: [id] }); void message.success('The event is being sent again'); back(); } catch (e) { void message.error(errorText(e)); } };
   return (
     <>
-      <div className="dv-back"><Button type="text" icon={<Icon name="back" />} onClick={back}>All deliveries</Button>{d && d.state !== 'waiting' && d.event !== 'webhook.test' && <Button onClick={() => void again()}>Send again</Button>}</div>
+      <div className="dv-back"><Button type="text" icon={<Icon name="back" />} onClick={back}>All deliveries</Button>{d && d.state !== 'waiting' && d.event !== 'webhook.test' && <Button data-saves onClick={() => void again()}>Send again</Button>}</div>
       {q.error ? <Nothing title="The delivery could not be loaded">{errorText(q.error)}</Nothing> : d && <>
         <Facts items={[['Event', eventName(d.event, data.events, types)], ['Result', <Status key="s" tone={DELIVERY[d.state][1]}>{DELIVERY[d.state][0]}</Status>], d.problem && ['Why', d.problem], ['Happened', formatDateTime(d.event_at)], d.next_at && ['Next try', formatDateTime(d.next_at)], d.by_name && [d.event === 'webhook.test' ? 'Sent by' : 'Sent again by', d.by_name]]} />
         <Section title={d.state === 'simulated' ? 'What would be sent' : 'What was sent'}><Code label="JSON">{JSON.stringify(JSON.parse(d.body), null, 2)}</Code></Section>

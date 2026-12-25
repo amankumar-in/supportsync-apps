@@ -1,3 +1,4 @@
+import { stillToCome } from '../../lib/agency-date.js';
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
@@ -15,7 +16,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
@@ -284,6 +285,8 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   // Workforce: an expired essential credential stops the signature only when the agency set that rule for its type.
   const signGate = await (await import('../workforce/checks.js')).credentialGate(ctx.agency.id, ctx.user.id, 'sign', note.service_date instanceof Date ? note.service_date.toISOString().slice(0, 10) : note.service_date ? String(note.service_date).slice(0, 10) : todayOf(ctx));
   if (!signGate.allowed && signGate.message) problems.push(signGate.message.replace('This person cannot sign', 'You cannot sign a note'));
+  const visitDay = note.service_date instanceof Date ? note.service_date.toISOString().slice(0, 10) : note.service_date ? String(note.service_date).slice(0, 10) : null;
+  if (visitDay && stillToCome(ctx.agency.timezone, visitDay, (note.end_time ?? note.start_time) as string | null)) problems.push('This visit has not taken place yet. The note stays a draft until it has.');
   const template = await templateOf(ctx, note);
   if (template) {
     const evaluation = evaluateForm(template.def, (note.content ?? {}) as Answers, { today: todayOf(ctx) });
@@ -313,7 +316,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   const saved = await sysUpdate(ctx, 'note', id, {
     status: decision.required ? 'pending_cosign' : 'signed', signed_at: at, signed_by: signer.id, signer_name: signer.name, signature_credentials: signer.credentials,
     content_hash: noteContentHash(note), words_hash: await wordsHash(ctx, note), cosign_required: decision.required, cosign_reason: decision.reason, cosigner_id: cosigner?.id ?? null,
-    returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: input.lateEntryReason.slice(0, 250) } : {}),
+    returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: fits(input.lateEntryReason, 250, 'late_entry_reason') } : {}),
   });
   await snapshot(ctx, saved, 'signed'); const steps = await stepsToWork(ctx, saved);
   await riskTask(ctx, saved);

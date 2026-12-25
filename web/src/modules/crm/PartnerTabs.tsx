@@ -66,7 +66,7 @@ export function SendToCareTeam({ organizationId, organizationName, contactId, co
   };
   return (
     <>
-      <Button icon={<Icon name="send" />} onClick={() => setOpen(true)}>Send to care team</Button>
+      <Button data-saves icon={<Icon name="send" />} onClick={() => setOpen(true)}>Send to care team</Button>
       <Modal open={open} width={480} title="Send to care team" onCancel={() => setOpen(false)} okText="Send" okButtonProps={{ loading: busy }} onOk={() => void send()} destroyOnHidden>
         <Form form={form} layout="vertical" preserve={false} initialValues={{ contact_id: contactId }}>
           <Form.Item name="contact_id" label="Requested by"><LookupInput object="contact" initialLabel={contactName} placeholder={`Contact at ${organizationName}`} filters={[{ field: 'organization_id', op: 'eq', value: organizationId }]} /></Form.Item>

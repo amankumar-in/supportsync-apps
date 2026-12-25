@@ -18,7 +18,7 @@ import { openTags } from '../../db/scope.js';
 import { enrollmentGaps } from '../casework/gates.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -621,7 +621,7 @@ export async function submitOutbound(ctx: Ctx, fileId: string, input: { reasons?
   if (file.previous_file_id && (await sameAsBefore(ctx, file))) throw conflict('Nothing changed since the version that was sent, neither the rows nor the plan’s setup. Correct the records first.');
   const groups = await warningGroups(ctx.agency.id, fileId); const missing = groups.find((g) => (input.reasons?.[g.key]?.trim().length ?? 0) < 3);
   if (missing) throw fieldError(`reasons.${missing.key}`, `Give a reason for this warning: ${missing.message}`);
-  const accepted: AcceptedWarning[] = groups.map((g) => ({ key: g.key, message: g.message, rows: g.rows, reason: input.reasons![g.key]!.trim().slice(0, 500), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() }));
+  const accepted: AcceptedWarning[] = groups.map((g) => ({ key: g.key, message: g.message, rows: g.rows, reason: fits(input.reasons![g.key]!.trim(), 500, 'reasons'), by: ctx.user.id, byName: ctx.user.name, at: now().toISOString() }));
   const saved = await saveCounts(ctx, fileId, { status: 'awaiting_approval', prepared_by: ctx.user.id, submitted_at: now().toISOString(), warning_reasons: accepted });
   for (const a of accepted) await logEvent(ctx, fileId, 'warning_accepted', `Accepted a warning on ${count(a.rows, 'row')}: ${a.message} Reason: ${a.reason}`, { key: a.key });
   await logEvent(ctx, fileId, 'sent_for_approval', `Sent for approval: ${count(s.included, 'row')}.`, { summary: s });
@@ -682,7 +682,7 @@ export async function acknowledgeOutbound(ctx: Ctx, fileId: string, input: { ref
   const file = await getRecord(ctx, 'exchange_file', fileId, { system: true });
   if (file.direction !== 'outbound' || !['sent', 'recorded', 'acknowledged'].includes(String(file.status))) throw conflict('Only a file that was sent can be marked as confirmed by the plan.');
   if (!input.reference.trim()) throw badRequest('Enter the plan’s confirmation: a reference number, or who confirmed and how.');
-  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'acknowledged', ack_reference: input.reference.trim().slice(0, 250), ack_on: input.receivedOn ?? todayIn(ctx.agency.timezone), ack_recorded_by: ctx.user.id }, { system: true });
+  const saved = await updateRecord(ctx, 'exchange_file', fileId, { status: 'acknowledged', ack_reference: fits(input.reference.trim(), 250, 'reference'), ack_on: input.receivedOn ?? todayIn(ctx.agency.timezone), ack_recorded_by: ctx.user.id }, { system: true });
   for (const k of ['ack', 'ack_late']) await closeTask(ctx, `exchange_file:${fileId}:${k}`);
   await logEvent(ctx, fileId, 'plan_confirmed', `Recorded the plan’s confirmation: ${input.reference.trim()}${input.note?.trim() ? `. ${input.note.trim()}` : ''}`, { receivedOn: input.receivedOn ?? null });
   return saved;
