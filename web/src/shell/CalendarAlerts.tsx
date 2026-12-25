@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router';
 import { api } from '../lib/api';
 import { hideName, usePrivacy } from '../lib/privacy';
 import { useShownHere } from '../lib/said-here';
+import { closeAsked } from '../ui/antd';
 import { act } from '../modules/cards/data';
 import { useMyCrises } from '../modules/crisis/CrisisMark';
 
@@ -31,11 +32,14 @@ function chime() {
 }
 
 export function useCalendarAlerts(items: Item[] | undefined): void {
-  const { notification } = App.useApp();
+  const { notification, message } = App.useApp();
   const client = useQueryClient();
   const navigate = useNavigate();
   const crises = useMyCrises().data?.crises; const shownHere = useShownHere(); const [privacy] = usePrivacy();
   const seen = useRef(new Set<string>()); const shown = useRef<string[]>([]); const danger = useRef('');
+  // These are for staff only. When the staff frame goes (a page handed to a member, signing out, the member website), everything that
+  // is open goes with it; back in the frame the danger line and what is due are shown again.
+  useEffect(() => () => { notification.destroy(); message.destroy(); closeAsked(); seen.current.clear(); shown.current = []; danger.current = ''; }, [notification, message]);
   useEffect(() => {
     const at = Date.now();
     // Everything that is due now and not read. One line stands above the page, never one for each (the review found five): a single reminder by its words, several as their number with the list behind it.

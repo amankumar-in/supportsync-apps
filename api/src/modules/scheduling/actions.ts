@@ -4,13 +4,14 @@
 import { noteTypeFor } from './note-type.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { openTags } from '../../db/scope.js';
-import { dayIn } from '../../lib/agency-date.js';
+import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { randomBytes } from 'node:crypto';
 import { atOnce, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
+import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
@@ -360,6 +361,7 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   if (kind === 'out_of_office') {
     if (data.rrule) throw badRequest(TIME_OFF_ONCE);
     data.approval_status = approvalFor(ctx, data.staff_id); if (data.approval_status === 'approved') data.approved_by = ctx.user.id;
+    if (data.approval_status === 'pending' && !data.time_off_type) throw fieldError('time_off_type', 'Time off type is required.');
     if (data.auto_decline === undefined) data.auto_decline = true;
     if (data.staff_id) { const probe = merged(ctx, null, data).row; await assertFreeDays(ctx, String(data.staff_id), localDate(probe.start_at, ctx.agency.timezone), localDate(probe.end_at.getTime() - 1, ctx.agency.timezone), probe.all_day !== true); }
   }
@@ -370,11 +372,10 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
     if (options.skip_occurrences.some((k) => !occurrenceKeyPattern.test(k))) throw badRequest('The dates to skip could not be read.');
     data.exdates = options.skip_occurrences;
   }
-  if (data.rrule && input.cap_to_authorization === true && data.authorization_id) {
-    const [auth] = await query<{ end_date: string | null }>(`select end_date from o_authorization where agency_id = $1 and id = $2`, [ctx.agency.id, data.authorization_id]);
-    if (auth?.end_date) { try { data.rrule = capRule(String(data.rrule), auth.end_date); } catch (error) { if (error instanceof RecurrenceError) throw badRequest(error.message); throw error; } }
-  }
   delete data.cap_to_authorization;
+  const draft = data.rrule && data.authorization_id ? merged(ctx, null, data).row : null;
+  const stops = draft ? await endAtAuthorization(ctx, draft) : null;
+  if (stops) data.rrule = stops.rrule;
 
   const probe = merged(ctx, null, data).row;
   await assertVisitBilling(ctx, probe);
@@ -393,11 +394,14 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   undo.created(saved.id); await logAll(ctx, chosen, saved.id);
   const row = (await freshRow(ctx.agency.id, saved.id))!;
   await tellOthers(ctx, row, 'invited', options, `${ctx.user.name} added "${row.title}" to your calendar`);
-  const extra: Record<string, unknown> = { warnings };
+  const extra: Record<string, unknown> = { warnings, ...(stops ? { ends_with_authorization: stops.ends } : {}) };
   if (row.kind === 'appointment' && row.status !== 'requested') await closeRecallsFor(ctx, row, options.recall_id);
   const made = await bookingTasks(ctx, row, type);
   if (made.length) extra.tasks = made;
-  if (row.kind === 'out_of_office') extra.affected = await affectedAppointments(ctx, row);
+  if (row.kind === 'out_of_office') {
+    const affected = extra.affected = await affectedAppointments(ctx, row);
+    if (row.approval_status !== 'pending') await askToRebook(ctx, row, affected as Array<Record<string, unknown>>);
+  }
   if (row.rrule && row.skip_holidays) extra.skipped_holidays = (await expandRows(ctx.agency.id, [row], row.start_at, new Date(row.start_at.getTime() + 370 * 86_400_000), ctx.agency.timezone)).skippedHolidays;
   return finish(ctx, undo, `Added "${row.title}"`, [saved.id], extra);
 }
@@ -432,6 +436,17 @@ export async function affectedAppointments(ctx: Ctx, timeOff: EventRow): Promise
   return presentAll(ctx, instances.filter((i) => blocks.some((b) => i.start < b.end && b.start < i.end)));
 }
 
+/** One task for the visits that still stand on approved time off, so none is forgotten. It names no member: each link opens the visit. */
+async function askToRebook(ctx: Ctx, timeOff: EventRow, visits: Array<Record<string, unknown>>): Promise<void> {
+  if (!visits.length || !timeOff.staff_id) return;
+  const { createTask } = await import('../clinical/common.js');
+  const [person] = await query<{ name: string }>(`select name from "user" where id = $1`, [timeOff.staff_id]);
+  await createTask(ctx, {
+    subject: `Rebook or hand over ${count(visits.length, 'visit')} during ${person?.name ?? 'a colleague'}’s time off`, assignee_id: ctx.user.id, due_date: agencyToday(ctx), type: 'follow_up', source: 'Calendar', source_key: `timeoff:${timeOff.id}:rebook`,
+    lines: visits.slice(0, 40).map((v) => ({ open: `Visit on ${formatWhen(new Date(String(v.start_at)), ctx.agency.timezone, false).text}`, to: eventLink({ id: String(v.instance_id ?? v.id), start_at: new Date(String(v.start_at)) }, ctx.agency.timezone) })),
+  });
+}
+
 // ---------- Update, move, resize ----------
 
 /** An appointment is on the calendar of the person who gives it. Another person's own calendar is never right for it; a shared or room calendar is left alone. */
@@ -454,7 +469,11 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
   }
   if (data.roster !== undefined) data.roster = normalizeRoster(data.roster, row.roster ?? [], Number(data.capacity ?? row.capacity ?? 0) || null);
   if (data.location_type === 'telehealth' && !row.telehealth_room && !(data.telehealth_url ?? row.telehealth_url)) data.telehealth_room = randomBytes(12).toString('base64url');
-  const after = merged(ctx, row, data).row;
+  let after = merged(ctx, row, data).row;
+  if (after.rrule && after.authorization_id && ['rrule', 'authorization_id', 'start_at'].some((k) => k in data)) {
+    const stops = await endAtAuthorization(ctx, after);
+    if (stops) { data.rrule = stops.rrule; after = merged(ctx, row, data).row; }
+  }
   if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), after.start_at, after.end_at);
   const checked = options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data);
   const write = async (): Promise<ConflictWarning[]> => {
@@ -1059,6 +1078,21 @@ export async function acceptProposal(ctx: Ctx, id: string, input: { user_id: str
   return updateEvent(ctx, id, { start_at: guest.proposed_start, end_at: guest.proposed_end ?? new Date(new Date(guest.proposed_start).getTime() + (row.end_at.getTime() - row.start_at.getTime())).toISOString(), attendees }, { override_reason: input.override_reason, notify: input.notify });
 }
 
+/**
+ * A repeating visit on an authorization never runs past its end, in any year. The new rule and the last day, or nothing when the
+ * series already stops by then (or starts after it, which the warning about the authorization says).
+ */
+async function endAtAuthorization(ctx: Ctx, series: EventRow): Promise<{ rrule: string; ends: string } | null> {
+  const [auth] = await query<{ end_date: string | null }>(`select end_date from o_authorization where agency_id = $1 and id = $2 and deleted_at is null`, [ctx.agency.id, series.authorization_id]);
+  const tz = tzOf(series, ctx.agency.timezone);
+  if (!auth?.end_date || !series.rrule || localDate(series.start_at, tz) > auth.end_date) return null;
+  try {
+    const all = expand({ rrule: series.rrule, dtstart: toLocal(series.start_at, tz), tz, from: series.start_at, to: new Date(series.start_at.getTime() + 6 * 366 * 86_400_000), limit: 1500 });
+    const last = all.at(-1);
+    return last && localDate(last.start, tz) > auth.end_date ? { rrule: capRule(series.rrule, auth.end_date), ends: auth.end_date } : null;
+  } catch (error) { if (error instanceof RecurrenceError) throw badRequest(error.message); throw error; }
+}
+
 // ---------- Time off approval ----------
 
 export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: boolean; note?: string | null }): Promise<ActionResult> {
@@ -1073,7 +1107,9 @@ export async function decideTimeOff(ctx: Ctx, id: string, input: { approve: bool
   await save(ctx, row.id, { approval_status: input.approve ? 'approved' : 'declined', approved_by: ctx.user.id }, input.note ?? undefined);
   await notifyUsers(ctx.agency.id, [row.staff_id], { title: input.approve ? 'Your time off was approved' : 'Your time off was not approved', body: [formatWhen(row.start_at, ctx.agency.timezone, row.all_day === true).text, input.note].filter(Boolean).join(' · '), link: eventLink(row, ctx.agency.timezone) });
   const fresh = (await freshRow(ctx.agency.id, row.id))!;
-  const result = await finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected: input.approve ? await affectedAppointments(ctx, fresh) : [] });
+  const affected = input.approve ? await affectedAppointments(ctx, fresh) : [];
+  await askToRebook(ctx, fresh, affected);
+  const result = await finish(ctx, undo, input.approve ? 'Approved time off' : 'Declined time off', [row.id], { affected });
   if (input.note?.trim()) await query(`update o_time_off_request set decision_note = $3 where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ctx.agency.id, row.id, input.note.trim()]);
   return result;
 }

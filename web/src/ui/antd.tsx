@@ -119,6 +119,9 @@ const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as un
 export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;
 
 /** 6. What went wrong stays on the page until the person has closed it: it goes to the line under the top bar (ui/Notices.tsx), each sentence once. What went well passes by itself. */
+/** Questions and messages asked in a window, so that none stays open when the screens that asked are gone. */
+const asked = new Set<{ destroy: () => void }>();
+export const closeAsked = () => { for (const one of asked) one.destroy(); asked.clear(); };
 function useOneApp(): ReturnType<typeof Whole.useApp> {
   const app = Whole.useApp(); const { message, modal, notification } = app;
   return useMemo(() => {
@@ -132,7 +135,8 @@ function useOneApp(): ReturnType<typeof Whole.useApp> {
     // Enter never deletes: the button that cannot be taken back is not the one in focus.
     // The person has just said that it may go, so a screen that asks the same does not ask again.
     const confirm: typeof modal.confirm = (config) => { if (!letGo) return modal.confirm(config.okButtonProps?.danger && !config.autoFocusButton ? { ...config, autoFocusButton: 'cancel' } : config); void config.onOk?.(); return Object.assign(Promise.resolve(true), { destroy: () => undefined, update: () => undefined }) as unknown as ReturnType<typeof modal.confirm>; };
-    return { ...app, message: { ...message, error }, modal: { ...modal, confirm } };
+    const tracked = <F extends (...a: never[]) => { destroy: () => void }>(open: F) => ((...a: Parameters<F>) => { const made = open(...a); asked.add(made); return made; }) as F;
+    return { ...app, message: { ...message, error }, modal: { ...modal, confirm: tracked(confirm), info: tracked(modal.info), success: tracked(modal.success), warning: tracked(modal.warning), error: tracked(modal.error) } };
   }, [app, message, modal, notification]);
 }
 export const App = Object.assign(({ children, ...props }: Parameters<typeof Whole>[0]) => <Whole {...props}>{children}<Refused /></Whole>, { useApp: useOneApp }) as unknown as typeof Whole;
