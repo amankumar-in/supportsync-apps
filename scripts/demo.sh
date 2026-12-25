@@ -1,14 +1,16 @@
 #!/usr/bin/env bash
 # A copy of the app on this computer with a fictional agency in it. docs/demo-copy.md
-#   scripts/demo.sh            start it (fills the agency first when it is empty or was filled on an earlier day)
-#   scripts/demo.sh --fresh    fill it again, then start
-#   scripts/demo.sh --fill     fill only, start nothing
+#   scripts/demo.sh            start it with the saved, filled agency (fills one only when there is no saved copy)
+#   scripts/demo.sh --fresh    fill it again around today, then start
+#   scripts/demo.sh --fill     get the data ready only, start nothing
+#   scripts/demo.sh --save     also put this computer's data in the saved copy, keeping the one it replaces
+# Without --save nothing is ever written to the saved copy.
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
 dir=${DEMO_DIR:-/var/tmp/supportsync-demo-$(id -u)}
 api_port=${API_PORT:-4310}; web_port=${WEB_PORT:-5183}; pg_port=${PG_PORT:-5439}
-fresh=; only_fill=
-for a in "$@"; do case $a in --fresh) fresh=1 ;; --fill) only_fill=1 ;; *) echo "Unknown option $a" >&2; exit 1 ;; esac; done
+fresh=; only_fill=; save=
+for a in "$@"; do case $a in --fresh) fresh=1 ;; --fill) only_fill=1 ;; --save) save=1 ;; *) echo "Unknown option $a" >&2; exit 1 ;; esac; done
 mkdir -p "$dir"; chmod 711 "$dir"
 
 [ -d "$root/api/node_modules" ] || (cd "$root/api" && npm ci --no-audit --no-fund)
@@ -43,35 +45,49 @@ export PLATFORM_ADMIN_EMAIL=admin@harbor.example.test OPERATOR_TWO_STEP=off
 unset ZEPTOMAIL_TOKEN ZEPTOMAIL_API_URL MAIL_FROM MAIL_TEST_RECIPIENTS RESEND_API_KEY STEDI_API_KEY DEEPSEEK_API_KEY
 
 today=$(TZ=America/Los_Angeles date +%F)
-# A saved copy of a filled agency, restored in about a minute. It serves the code that filled it, for up to a week: its dates
-# are those of the day it was filled, and --fresh fills it again around today.
+# A saved copy of a filled agency, restored in about a minute. It is loaded whenever there is one, also after the filling code
+# changed or days went by: its dates are those of the day it was filled. Only --fresh fills again, around today.
 copy=${DEMO_COPY:-}; [ -z "$copy" ] && [ -d /mnt/project-files/one-app ] && copy=/mnt/project-files/one-app/copy
 version=$(cat "$root"/api/src/scripts/demo-agency.ts "$root"/api/src/scripts/demo/*.ts | cksum | cut -d' ' -f1)
 stamp="$today $version"
-oldest=$(node -e "console.log(new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }))")
-# Whether what is written in a "filled-on" file (day, then the version of the filling code) is still good to use.
-usable() { local had; had=$(cat "$1" 2>/dev/null) || return 1; [ "${had#* }" = "$version" ] && [[ ! "${had%% *}" < "$oldest" ]]; }
+saved=; [ -z "$fresh" ] && [ -n "$own" ] && [ -n "$copy" ] && saved=$(cat "$copy/filled-on" 2>/dev/null || true)
 dump_tool() { if [ -n "$own" ]; then "$bin/$1" -h 127.0.0.1 -p "$pg_port" -U demo "${@:2}"; else "$1" "${@:2}"; fi; }
-usable "$dir/filled-on" || need=1
+had=$(cat "$dir/filled-on" 2>/dev/null || true)
+if [ -n "$save" ]; then
+  [ -n "$own" ] && [ -n "$copy" ] || { echo "--save needs this script's own database and a folder for the copy (DEMO_COPY)." >&2; exit 1; }
+  [ -z "$had" ] || saved= # what is here is what gets saved, so it is not loaded over
+fi
+if [ -z "$had" ] || { [ -n "$saved" ] && [ "$saved" != "$had" ]; }; then need=1; fi
 if [ -n "$fresh${need:-}" ]; then
   rm -rf "$dir/filled-on" "$dir/uploads" "$dir/kept"; mkdir -p "$dir/uploads" "$dir/kept"
   run_sql "drop database if exists $db with (force)"; run_sql "create database $db"
-  if [ -z "$fresh" ] && [ -n "$own" ] && [ -n "$copy" ] && usable "$copy/filled-on"; then
-    stamp=$(cat "$copy/filled-on"); echo "Restoring the saved copy, filled for ${stamp%% *} ..."
+  if [ -n "$saved" ]; then
+    stamp=$saved; echo "Restoring the saved copy, filled for ${stamp%% *} ..."
     for role in "${db}_app" "${db}_app_system"; do run_sql "select 1 from pg_roles where rolname = '$role'" | grep -q 1 || run_sql "create role $role"; done
     dump_tool pg_restore -d "$db" --exit-on-error "$copy/database.dump"
     tar -C "$dir" -xzf "$copy/files.tar.gz"
   else
     echo "Filling the demonstration agency (about 10 minutes) ..."
     (cd "$root/api" && npx tsx src/scripts/demo-agency.ts)
-    if [ -n "$own" ] && [ -n "$copy" ]; then
-      mkdir -p "$copy"; rm -f "$copy/filled-on"
-      dump_tool pg_dump -Fc -f "$dir/database.dump" "$db"; cp "$dir/database.dump" "$copy/database.dump"
-      tar -C "$dir" -czf "$dir/files.tar.gz" uploads kept; cp "$dir/files.tar.gz" "$copy/files.tar.gz"
-      echo "$stamp" > "$copy/filled-on"
-    fi
   fi
   echo "$stamp" > "$dir/filled-on"
+fi
+if [ -n "$save" ]; then
+  now=$(date -u +%FT%H%M%SZ)
+  # A new stamp, so that other computers load this copy although the filling code and day may be the same.
+  stamp="$(cut -d' ' -f1,2 "$dir/filled-on") $now"
+  dump_tool pg_dump -Fc -f "$dir/database.dump" "$db"
+  tar -C "$dir" -czf "$dir/files.tar.gz" uploads kept
+  mkdir -p "$copy"
+  if [ -f "$copy/database.dump" ]; then
+    old=$copy/replaced-$now; mkdir "$old"
+    for f in filled-on database.dump files.tar.gz saved-by; do [ ! -e "$copy/$f" ] || mv "$copy/$f" "$old/"; done
+    echo "The copy that was there is in $old"
+  fi
+  cp "$dir/database.dump" "$dir/files.tar.gz" "$copy/"
+  echo "branch $(git -C "$root" rev-parse --abbrev-ref HEAD), commit $(git -C "$root" rev-parse --short HEAD), saved $now" > "$copy/saved-by"
+  echo "$stamp" > "$copy/filled-on"; echo "$stamp" > "$dir/filled-on"
+  echo "Saved to $copy"
 fi
 [ -n "$only_fill" ] && exit 0
 

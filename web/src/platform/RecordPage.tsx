@@ -54,7 +54,7 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   if (!data) return <Nothing title="The history could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} />;
   if (!data.entries.length) return <Nothing title="No changes yet" />;
   return (
-    <DataTable<HistoryEntry> opens={null} size="small" rowKey="id" dataSource={data.entries} pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }}
+    <DataTable<HistoryEntry> className="ss-history" opens={null} size="small" rowKey="id" dataSource={data.entries} pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }}
       columns={[
         { title: 'Date and time', key: 'at', render: (_, e) => <span className="ss-keep">{formatDateTime(e.at)}</span> },
         { title: 'User', key: 'user', render: (_, e) => e.user_name ?? 'System' },

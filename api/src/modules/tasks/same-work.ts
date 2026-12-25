@@ -18,6 +18,9 @@ export const SAME_WORK: Work[] = [
   // Work that a reviewer returned comes back to its step: one task, with the reviewer's words on it.
   { key: 'care_plan', event: 'review_item', step: ['type', 'care_plan'], field: ['care_plan_review.status', 'pending'], tasks: ['care_plan_return:%'] },
   { key: 'renewal_packet', at: ['l_check'], step: [''], tasks: ['renewal-returned:%'] },
+  // After a denial there is one question, asked before anything ends.
+  { key: 'denial', at: ['e_denrec'], step: [''], tasks: ['authorization:%:denied'] },
+  { key: 'renewal_denial', at: ['l_norec'], step: [''], tasks: ['authorization:%:renewal_denied'] },
   { key: 'closing', at: ['n_hand'], step: [''], tasks: ['closing-returned:%'] },
   { key: 'transition_decision', at: ['m_type'], step: [''], tasks: ['transition:%:decide'] },
   { key: 'transition_care', at: ['m_care'], step: [''], tasks: ['transition:%:care_plan'] },

@@ -8,7 +8,7 @@ import { useMeta } from '../../lib/meta';
 import { useRecords } from '../../lib/records';
 import type { Filter, RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListHead, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, NewButton, ViewSwitch, Said } from '../../ui/ListBar';
 import { DateInput } from '../../platform/FieldInput';
 import { Icon } from '../../ui/Icon';
 import { MoreActions, Nothing, Page } from '../../ui/Page';
@@ -28,8 +28,8 @@ export function DepositsPage() {
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load deposits" /> : (
         <DataTable<RecordRow> opens={{ to: (r) => (r.remittance_id ? paths.remittance(String(r.remittance_id)) : paths.record('bank_deposit', r.id)) }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RecordRow[]} scroll={{ x: 'max-content' }} cards={['Description', 'Remittance']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'Every deposit is matched' : 'No bank deposits'} /> }}
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'deposit') }} columns={[
-            { title: 'Deposited', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.deposit_date)}</b> }, { title: 'Description', key: 'e', className: 'ls-wide', render: (_, r) => <Cut title={[r.description, r.reference].filter(Boolean).join(', ')}>{[r.description, r.reference].filter(Boolean).join(', ')}</Cut> },
-            { title: 'Remittance', key: 'm', render: (_, r) => (r.remittance_id ? <span title={String(r.match_note ?? '')}>{label(r, 'remittance_id', 'Remittance')}</span> : r.status === 'unmatched' ? '' : <PickTag list="bank_deposit_status" value={r.status} />) }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
+            { title: 'Deposited', key: 'd', render: (_, r) => <b className="ss-keep">{formatDate(r.deposit_date)}</b> }, { title: 'Description', key: 'e', className: 'ls-wide', render: (_, r) => <Cut more={[r.description, r.reference].filter(Boolean).join(', ')}>{[r.description, r.reference].filter(Boolean).join(', ')}</Cut> },
+            { title: 'Remittance', key: 'm', render: (_, r) => (r.remittance_id ? r.match_note ? <Said words={String(r.match_note)}>{label(r, 'remittance_id', 'Remittance')}</Said> : label(r, 'remittance_id', 'Remittance') : r.status === 'unmatched' ? '' : <PickTag list="bank_deposit_status" value={r.status} />) }, { title: 'Amount', key: 'a', align: 'right', render: (_, r) => <Money value={r.amount} strong /> },
             ...(canPost ? [{ title: '', key: 'x', render: (_: unknown, r: RecordRow) => (r.status === 'unmatched' ? <Button size="small" onClick={() => setMatching(r)}>Match</Button> : <MoreActions label="Steps for this deposit" items={[{ key: 'u', label: r.status === 'matched' ? 'Undo match' : 'Return to list', onClick: () => undo(r) }]} />) }] : []),
           ]} />
       )}

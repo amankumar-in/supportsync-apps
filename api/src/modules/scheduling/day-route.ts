@@ -7,7 +7,7 @@ import { forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { visibleIds } from '../../platform/engine.js';
-import { ownStatus, schedulingSettings } from './access.js';
+import { schedulingSettings } from './access.js';
 import { driveLegs, driveTimeConnected, type Leg } from './drive-time.js';
 
 import { expandRows, INACTIVE_STATUSES, loadRows, presentAll } from './events.js';
@@ -18,7 +18,7 @@ const IN_PERSON = ['member_home', 'community', 'address', 'site'];
 export const addressLine = (r: Record<string, unknown>) => [[r.street, r.unit].filter(Boolean).join(' '), r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') || null;
 
 export interface RouteStop {
-  instance_id: string; start_at: string; end_at: string; title: string; status: string; /** The agency's own name for it. */ own_status: string | null; member_id: string | null; member_name: string | null; location_type: string;
+  instance_id: string; start_at: string; end_at: string; title: string; status: string; agency_status: string | null; member_id: string | null; member_name: string | null; location_type: string;
   address: string | null; /** Why the address is not shown: no one entered it, or this person may not see it. */ address_note: 'none' | 'confidential' | null; location_notes: string | null;
   /** From the stop before: minutes between the visits, the drive, and where the drive time comes from. */
   gap_minutes: number | null; drive_minutes: number | null; drive_miles: number | null; drive_source: 'map' | 'entered' | null; short_by: number | null;
@@ -52,7 +52,7 @@ export async function dayRoute(ctx: Ctx, input: { date: string; staff_id?: strin
     const hidden = place !== 'site' && Boolean(e.member_id) && (!mayMember || member?.confidential_address === true);
     real.push(hidden ? null : address);
     return {
-      instance_id: String(e.instance_id), start_at: String(e.start_at), end_at: String(e.end_at), title: String(e.title ?? ''), status: String(e.status), own_status: ownStatus(ctx.agency, e.agency_status), member_id: (e.member_id as string | null) ?? null,
+      instance_id: String(e.instance_id), start_at: String(e.start_at), end_at: String(e.end_at), title: String(e.title ?? ''), status: String(e.status), agency_status: (e.agency_status as string | null) ?? null, member_id: (e.member_id as string | null) ?? null,
       member_name: ((e._labels as Record<string, unknown>)?.member_id as string | null) ?? null, location_type: place, address: hidden ? null : address, address_note: hidden ? 'confidential' : address ? null : 'none',
       location_notes: hidden ? null : ((e.location_notes as string | null) ?? (place === 'member_home' ? (member?.location_notes as string | null) ?? null : null)),
       gap_minutes: null, drive_minutes: null, drive_miles: null, drive_source: null, short_by: null,

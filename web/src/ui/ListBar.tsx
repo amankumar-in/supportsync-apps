@@ -1,7 +1,7 @@
 // The head of a list (Attio's, Stripe's and Linear's list pages): the view is the title, then search and Filter as plain words and
 // icons, and nothing with a border. On a phone the top bar names the view and adds, and one quiet row stands under the tabs. The
 // record lists (platform/ObjectListPage.tsx) and the work queues look the same because both use these parts.
-import { Button, Dropdown, Input } from 'antd';
+import { Button, Dropdown, Input, Popover } from 'antd';
 import { useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { w } from '../lib/own-words';
@@ -10,13 +10,13 @@ import { ActsSlot, NameSlot } from './Frame';
 import { Icon } from './Icon';
 import { Head } from './Page';
 
-export interface ViewChoice { key: string; name: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean }
+export interface ViewChoice { key: string; name: string; /** Left out where nothing is counted. */ count?: number; /** Its count is work that is late or went wrong. */ late?: boolean; /** What the listed ones add up to, beside the count. */ sum?: string | null }
 
 export function ViewSwitch({ views, value, onChange, label = 'View' }: { views: Array<ViewChoice | false | null | undefined>; value: string; onChange?: (key: string) => void; label?: string }) {
   const bar = useContext(NameSlot);
   const all = views.filter((v): v is ViewChoice => Boolean(v)); const now = all.find((v) => v.key === value) ?? all[0];
   if (!now) return null;
-  const counted = (v: ViewChoice) => (v.count !== undefined ? <small className={v.late && v.count ? 'is-late' : undefined}>{formatNumber(v.count)}</small> : null);
+  const counted = (v: ViewChoice) => (v.count !== undefined ? <><small className={v.late && v.count ? 'is-late' : undefined}>{formatNumber(v.count)}</small>{v.sum ? <small className="ls-sum-by">· {v.sum}</small> : null}</> : null);
   // A list with one view has nothing to switch: its name is the title.
   const shown = all.length < 2 ? <span className="ls-view is-one"><b>{w(now.name)}</b>{counted(now)}</span> : (
     <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [now.key], onClick: ({ key }) => onChange?.(key), items: all.map((v) => ({ key: v.key, label: <span className="ls-view-line"><span>{w(v.name)}</span>{counted(v)}</span> })) }}>
@@ -72,5 +72,14 @@ export function ListHead({ title, view, actions, about, status, back, children }
 /** The first column of a row: the name of the thing in bold, its number beside it in gray. */
 export const Named = ({ name, number }: { name: ReactNode; number?: ReactNode }) => <span className="ls-name"><b>{name}</b>{number ? <small>{number}</small> : null}</span>;
 
-/** A text that is cut with dots when its column is narrow, with all of it on hover. */
-export const Cut = ({ children, title }: { children: ReactNode; title?: string }) => <span className="ls-cut" title={title ?? (typeof children === 'string' ? children : undefined)}>{children}</span>;
+/** Words that stand behind a shorter text: they open with a press, on every width, and the row under it stays shut. */
+export const Said = ({ words, children, className }: { words: ReactNode; children: ReactNode; className?: string }) => (
+  <Popover trigger={['click', 'hover']} content={<div className="ls-said" onClick={(e) => e.stopPropagation()}>{words}</div>}>
+    <button type="button" className={className ? `ls-more ${className}` : 'ls-more'}>{children}</button>
+  </Popover>
+);
+
+/** A text that is cut with dots when its column is narrow, with all of it on hover. `more` is for words that stand nowhere else in
+ *  the row (a payer's answer, what a check found): they open with a press. */
+export const Cut = ({ children, title, more }: { children: ReactNode; title?: string; more?: string | null }) =>
+  (more && more !== children ? <Said words={more} className="ls-cut">{children}</Said> : <span className="ls-cut" title={title ?? (typeof children === 'string' ? children : undefined)}>{children}</span>);

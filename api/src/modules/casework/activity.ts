@@ -6,17 +6,17 @@ import { taskSeenSql } from '../tasks/sensitive.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
-import { getPicklist } from '../../platform/registry.js';
+import { OUTCOMES, type Outcome } from '../visits/service.js';
+import { listWords, visitStatus } from '../../platform/engine.js';
 import { usDays } from '../../lib/words.js';
 
 export interface RelatedEntry { id: string; type: 'related'; subject: string | null; body: string | null; pinned: false; occurred_at: Date; user_id: string | null; user_name: string | null; created_at: Date; updated_at: Date; meta: Record<string, unknown> }
 type Found = { id: string; at: Date | null; by: string | null };
 
-const label = (picklist: string, value: unknown) => (value == null || value === '' ? '' : getPicklist(picklist)?.options.find((o) => o.value === value)?.label ?? String(value).replace(/_/g, ' '));
 const day = (value: unknown) => (value ? String(value).slice(0, 10) : '');
 
 export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id: string): Promise<RelatedEntry[]> {
-  const agency = ctx.agency.id;
+  const agency = ctx.agency.id; const label = await listWords(agency);
   let memberId = id;
   let since: Date | null = null;
   if (object === 'episode') {
@@ -88,9 +88,9 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { number: string; type: string; facility: string | null; admit_date: string | null }>('transition_event.view',
     `select t.id, t.created_at as at, u.name as by, t.number, t.type, t.facility, to_char(t.admit_date, 'YYYY-MM-DD') as admit_date from o_transition_event t left join "user" u on u.id = t.created_by where t.agency_id = $1 and t.deleted_at is null and ${scope('t', true)} order by t.created_at desc limit 50`))
     push('transition_event', r.by ? 'recorded a transition' : 'A transition was recorded', r, `${r.number} ${label('transition_type', r.type)}${r.facility ? ` at ${r.facility}` : ''}${r.admit_date ? `, ${r.admit_date}` : ''}`, `/o/transition_event/${r.id}`);
-  for (const r of await read<Found & { title: string | null; status: string | null; start_at: Date }>('calendar_event.view',
-    `select e.id, e.created_at as at, u.name as by, e.title, e.status, e.start_at from o_calendar_event e left join "user" u on u.id = e.created_by where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and ${scope('e', true)} order by e.created_at desc limit 100`))
-    push('calendar_event', 'booked a visit', r, `${r.title ?? 'Visit'}${r.status ? ` (${label('appointment_status', r.status).toLowerCase()})` : ''}`, `/o/calendar_event/${r.id}`, { when: r.start_at });
+  for (const r of await read<Found & { title: string | null; status: string | null; agency_status: string | null; start_at: Date }>('calendar_event.view',
+    `select e.id, e.created_at as at, u.name as by, e.title, e.status, e.agency_status, e.start_at from o_calendar_event e left join "user" u on u.id = e.created_by where e.agency_id = $1 and e.deleted_at is null and e.kind = 'appointment' and ${scope('e', true)} order by e.created_at desc limit 100`))
+    push('calendar_event', 'booked a visit', r, `${r.title ?? 'Visit'}${r.status ? ` (${visitStatus(label, r).toLowerCase()})` : ''}`, `/o/calendar_event/${r.id}`, { when: r.start_at });
   for (const r of await read<Found & { number: string; service_code: string | null; service_date: string | null; status: string | null }>('service_line.view',
     `select l.id, l.created_at as at, u.name as by, l.number, l.service_code, to_char(l.service_date, 'YYYY-MM-DD') as service_date, l.status from o_service_line l left join "user" u on u.id = l.created_by where l.agency_id = $1 and l.deleted_at is null and ${scope('l', true)} order by l.created_at desc limit 100`))
     push('service_line', r.by ? 'added a charge' : 'A charge was made', r, `${r.number}${r.service_code ? ` ${r.service_code}` : ''}${r.service_date ? `, service on ${r.service_date}` : ''}${r.status ? ` (${label('line_status', r.status).toLowerCase()})` : ''}`, `/o/service_line/${r.id}`);
@@ -107,7 +107,7 @@ export async function relatedActivity(ctx: Ctx, object: 'member' | 'episode', id
   for (const r of await read<Found & { outcome: string | null; modality: string; started_at: Date | null; ended_at: Date | null }>('calendar_event.view',
     `select t.id, coalesce(t.outcome_at, t.ended_at) as at, u.name as by, t.outcome, t.modality, t.started_at, t.ended_at from video_visit t left join "user" u on u.id = coalesce(t.outcome_by, t.host_id) where t.agency_id = $1 and t.outcome is not null and ${object === 'member' ? 't.member_id = $2' : '(t.episode_id = $3::uuid or (t.episode_id is null and t.member_id = $2 and t.created_at >= $4))'}`)) {
     const minutes = r.started_at && r.ended_at ? Math.round((new Date(r.ended_at).getTime() - new Date(r.started_at).getTime()) / 60_000) : null;
-    push('video_visit', 'held a video visit', r, `${r.modality === 'audio_only' ? 'Audio-only visit' : 'Video visit'}: ${String(r.outcome).replace(/_/g, ' ')}${minutes ? `, ${minutes} min` : ''}`, `/visits/${r.id}`);
+    push('video_visit', 'held a video visit', r, `${r.modality === 'audio_only' ? 'Audio-only visit' : 'Video visit'}: ${(OUTCOMES[r.outcome as Outcome] ?? '').toLowerCase()}${minutes ? `, ${minutes} min` : ''}`, `/visits/${r.id}`);
   }
   return fromPriorSystem(agency, out);
 }

@@ -72,10 +72,12 @@ function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; gr
 export function MyWeek() {
   const work = useMyWork(); const [privacy] = usePrivacy(); const w = work.data; if (!w) return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
   // Days without a visit are left out, so the list says what is coming and no more.
-  if (!w.week.length) return <p className="dy-none">Nothing booked this week</p>;
+  // From today on: five working days, and a weekend day only when something is booked on it.
+  const days: Array<dayjs.Dayjs> = [];
+  for (let n = 0, working = 0; n < 9 && working < 5; n += 1) { const d = dayjs(w.today).add(n, 'day'); if (d.day() % 6) { working += 1; days.push(d); } else if (w.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'))) days.push(d); }
   return (
     <ul className="hm-lines">
-      {Array.from({ length: 7 }, (_, n) => dayjs(w.weekStart).add(n, 'day')).map((d) => {
+      {days.map((d) => {
         const list = w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
         return (
           <li key={day} className={day === w.today ? 'mw-day is-today' : 'mw-day'}>
@@ -99,20 +101,43 @@ interface Line { key: string; label: string; count: number; late: number; to: st
 
 /** Kinds of work that have a list of their own, one line each. A biller's are the billing work queues; a queue's late items are the ones past their day. */
 /** A list that could not be asked for is said to be missing, never read as empty. */
-function useLines(): { lines: Line[]; failed: boolean; retry: () => void } {
+function useLines(): { lines: Line[]; failed: boolean; loading: boolean; retry: () => void } {
   const { meta, can } = useMeta(); const biller = (meta.role.based_on ?? meta.role.key) === 'billing_specialist' && (can('claim.view') || can('service_line.view'));
   const waiting = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => ask<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
   const queues = useQuery({ queryKey: ['home', 'billing-queues'], queryFn: () => api<{ queues: Array<{ key: string; label: string; count: number; overdue: number }> }>('/api/billing/work-queues'), enabled: biller, refetchInterval: 120_000 });
   const billing = (queues.data?.queues ?? []).map((q) => ({ key: `q:${q.key}`, label: q.label, count: q.count, late: q.overdue, to: QUEUE_LINKS[q.key] ?? '/billing' }));
   const retry = () => { void waiting.refetch(); if (biller) void queues.refetch(); };
-  return { lines: [...(waiting.data?.lines ?? []), ...billing].filter((l) => l.count > 0), failed: Boolean(waiting.error || queues.error), retry };
+  return { lines: [...(waiting.data?.lines ?? []), ...billing].filter((l) => l.count > 0), failed: Boolean(waiting.error || queues.error), loading: waiting.isLoading || queues.isLoading, retry };
+}
+
+const useGaps = () => {
+  const { can } = useMeta();
+  // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
+  return useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), enabled: can('member.view'), staleTime: 15 * 60_000 });
+};
+
+/** What the list is made of and could not be read, or is still being read. While either is so, Home gives no number and never says that nothing waits (R-408). */
+export function useUnread(): { failed: boolean; loading: boolean; retry: () => void } {
+  const lines = useLines(); const gaps = useGaps(); const drafts = useDrafts();
+  return {
+    failed: lines.failed || Boolean(gaps.error) || Boolean(drafts.error),
+    loading: lines.loading || gaps.isLoading || drafts.isLoading,
+    retry: () => { lines.retry(); if (gaps.error) void gaps.refetch(); if (drafts.error) void drafts.refetch(); },
+  };
 }
 
 /** How many lines of the list are late: Home says it once, in its first sentence. */
 export function useLate(): number | null {
-  const work = useMyWork(); const { lines, failed } = useLines(); const w = work.data; if (!w || failed) return null;
+  const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const w = work.data; if (!w || unread.failed || unread.loading) return null;
   const t = w.today; const late = (r: Row, date: string) => Boolean(r[date]) && String(r[date]) < t;
   return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
+}
+
+/** Whether the list has nothing at all to say, so that Home says it in its first sentence and shows no empty part. */
+export function useNothingWaiting(): boolean {
+  const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const gaps = useGaps(); const drafts = useDrafts(); const { can } = useMeta();
+  if (!work.data || unread.failed || unread.loading || (can('member.view') && !gaps.data)) return false;
+  return !lines.length && !gaps.data?.gaps.length && !drafts.data?.drafts.length && Object.values(work.data.sections).every((rows) => !rows.length);
 }
 
 export function MyWork() {
@@ -125,12 +150,12 @@ export function MyWork() {
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
   const [params] = useSearchParams(); const everything = params.get('waiting') === 'all';
   const [openKey, setOpenKey] = useState<string | null>(null); const [bundleKey, setBundleKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
-  // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
-  const gaps = useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), enabled: can('member.view'), staleTime: 15 * 60_000 });
+  const gaps = useGaps();
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
-  const { lines, failed, retry } = useLines();
+  const { lines, loading } = useLines(); const unread = useUnread(); const { failed } = unread;
   const work = useMyWork();
-  if (work.isPending) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
+  // Until the counts are in, a shorter list would read as the whole of it.
+  if (work.isPending || loading) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
   if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
   const w = work.data;
   const today = w.today; const monthEnd = dayjs(w.monthStart).endOf('month').format('YYYY-MM-DD'); const weekEnd = dayjs(today).add(7, 'day').format('YYYY-MM-DD');
@@ -208,11 +233,15 @@ export function MyWork() {
   });
   const { sections, most } = pick(parts, everything ? null : MOST, (p) => (more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
   const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
+  // Nothing to say is said once, under the greeting.
+  if (total === 0 && !failed && !unread.loading) return null;
   return (
     <Panel
-      title="Waiting for you" count={(!everything || kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
-      extra={total === 0 && can('task.view') ? <Link to="/tasks">All tasks</Link> : everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
+      title="Waiting for you" count={failed ? undefined : (!everything || kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
+      extra={everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
     >
+      {/* first, so that nobody reads the list as the whole of it */}
+      {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={unread.retry}>Try again</Button>} /></div>}
       {sections.map(({ g, rows, own, ready, grouped, few }) => {
         return (
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
@@ -238,12 +267,11 @@ export function MyWork() {
           </section>
         );
       })}
-      {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={retry}>Try again</Button>} /></div>}
-      {total === 0 && !failed && <p className="dy-none mw-pad">Nothing right now</p>}
+      {total === 0 && !failed && <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 2 }} /></div>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
       {everything ? (
         <p className="mw-all"><Link to="/">Only the most pressing</Link>{can('task.view') && <> · <Link to="/tasks">All tasks</Link></>}</p>
-      ) : (cut && total > 0 ? <p className="mw-all"><Link to="/?waiting=all">All {total}</Link></p> : total > 0 && can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>)}
+      ) : (cut && total > 0 ? <p className="mw-all"><Link to="/?waiting=all">{failed ? 'All that loaded' : `All ${total}`}</Link></p> : total > 0 && can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>)}
     </Panel>
   );
 }

@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 24;
+const TEMPLATE_REVISION = 26;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -440,12 +440,12 @@ for (const step of raw.steps) {
 // Moot once later work is on record. Everything else stays open until its own record exists or a person answers it.
 for (const def of steps) if (PASSABLE.has(def.key)) def.passable = true;
 
-// What a person's task is called, which records answer a question, and what counts as news for it: decided step by step in ecm-template-decisions.json (revision 24), which has the last word.
-const decided = JSON.parse(readFileSync(path.resolve(here, 'ecm-template-decisions.json'), 'utf8')) as { context: WorkflowBody['context']; steps: Record<string, Partial<StepDef> & { conversionNote?: string }> };
-for (const [key, { conversionNote, ...own }] of Object.entries(decided.steps)) {
+// What a person's task is called, which records answer a question, and what counts as news for it: decided step by step in ecm-template-decisions.json (since revision 24), which has the last word. `ownArrows`: the answers of this step are ours, because the chart goes from a denial straight to the end.
+const decided = JSON.parse(readFileSync(path.resolve(here, 'ecm-template-decisions.json'), 'utf8')) as { context: WorkflowBody['context']; steps: Record<string, Partial<StepDef> & { conversionNote?: string; ownArrows?: boolean; open?: { label: string; path: string } }> };
+for (const [key, { conversionNote, ownArrows, open, ...own }] of Object.entries(decided.steps)) {
   const def = steps.find((s) => s.key === key); if (!def) throw new Error(`ecm-template-decisions.json names a step that is gone: ${key}`);
-  const arrows = (list: Branch[]) => list.map((b) => `${b.to}:${b.label ?? ''}`).sort().join('|'); if (own.next && arrows(own.next) !== arrows(def.next)) throw new Error(`The arrows of ${key} changed in the dataset: decide its answers again in ecm-template-decisions.json`);
-  Object.assign(def, own); if (conversionNote) def.guidance = { ...def.guidance!, conversionNote };
+  const arrows = (list: Branch[]) => list.map((b) => `${b.to}:${b.label ?? ''}`).sort().join('|'); if (own.next && !ownArrows && arrows(own.next) !== arrows(def.next)) throw new Error(`The arrows of ${key} changed in the dataset: decide its answers again in ecm-template-decisions.json`);
+  Object.assign(def, own); if (conversionNote || open || ownArrows) def.guidance = { ...def.guidance!, ...(conversionNote ? { conversionNote } : {}), ...(open ? { open } : {}), ...(ownArrows ? { shape: 'decision' } : {}) };
 }
 // An answer written for an arrow that does not exist would never be given, and nobody would notice.
 for (const [key, o] of Object.entries(overrides)) for (const label of Object.keys(o.branchWhen ?? {})) if (!decided.steps[key]?.next && !edges.some((e) => e.from === key && e.label === label)) throw new Error(`${key} has no answer called “${label}”`);

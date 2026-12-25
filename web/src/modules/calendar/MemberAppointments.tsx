@@ -52,7 +52,7 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
           { title: 'Type', key: 'type', render: (_, e: CalEvent) => e._labels?.appointment_type_id ?? e.title },
           { title: 'Staff', key: 'staff', render: (_, e: CalEvent) => e._labels?.staff_id ?? '' },
           { title: 'Location', key: 'where', render: (_, e: CalEvent) => e._labels?.room_id ?? e._labels?.site_id ?? (e.location_type === 'telehealth' ? 'Video' : e.location_type === 'phone' ? 'Phone' : e.address ?? '') },
-          { title: 'Status', key: 'status', render: (_, e: CalEvent) => <StatusTag status={e.status} /> },
+          { title: 'Status', key: 'status', render: (_, e: CalEvent) => <StatusTag of={e} /> },
           { title: 'Note', key: 'note', render: (_, e: CalEvent) => (e.note_id ? <Link to={`/notes/${e.note_id}`}>Open note</Link> : e.status === 'completed' ? <Typography.Text type="warning">No note</Typography.Text> : null) },
           { title: '', key: 'act', width: 120, render: (_, e: CalEvent) => <RowActions event={e} get={get} label={e.title} /> },
         ]}

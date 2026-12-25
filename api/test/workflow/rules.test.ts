@@ -189,7 +189,7 @@ describe('template library', () => {
     expect(workflowBodySchema.safeParse(ecm.body).success).toBe(true);
     expect(validateBody(ecm.body)).toEqual([]);
     const kinds = ecm.body.steps.reduce<Record<string, number>>((acc, s) => ({ ...acc, [s.kind]: (acc[s.kind] ?? 0) + 1 }), {});
-    expect(kinds).toEqual({ action: 111, decision: 32, document: 18, timer: 16, milestone: 9 });
+    expect(kinds).toEqual({ action: 109, decision: 34, document: 18, timer: 16, milestone: 9 });
     const lanes = ecm.body.steps.reduce<Record<string, number>>((acc, s) => ({ ...acc, [s.lane]: (acc[s.lane] ?? 0) + 1 }), {});
     // The dataset's lane counts (101, 72, 23, 15, 6) include its 31 cross-phase connectors, which are arrows here, not steps.
     expect(lanes).toEqual({ agency: 79, system: 65, plan: 22, member: 14, dhcs: 6 });

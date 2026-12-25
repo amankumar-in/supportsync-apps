@@ -49,7 +49,9 @@ export function FieldValue({ field, record, compact, plain }: { field: FieldDef;
 
   switch (field.type) {
     case 'picklist': {
-      const opt = option(field.picklist, value);
+      // Where the agency has its own name for the value, that is the one people read.
+      const own = field.ownIn && !record._masked?.includes(field.ownIn.field) ? record[field.ownIn.field] : null;
+      const opt = (own ? option(field.ownIn!.list, own) : undefined) ?? option(field.picklist, value);
       // A mark is only for how something stands and can move on (a status, a stage, a decision). Every other choice (a county, a US state, a count, a normal priority) is plain words.
       if (plain || value === 'normal' || !STANDS.test(field.key) || field.picklist === 'us_state') return <>{opt?.label ?? String(value)}</>;
       return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
