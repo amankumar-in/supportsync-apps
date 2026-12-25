@@ -18,7 +18,7 @@ import { DatePicker, TimePicker } from '../../platform/pickers';
 import { DATE_FORMATS, TIME_FORMATS } from '../../lib/dates-input';
 import dayjs from 'dayjs';
 import { API_URL } from '../../config';
-import { ageOn, applyMask, displayValue, evaluateForm, isEmpty, isHidden, isInput, isSignature, languageTag, directionOf, maskPattern, normalizeYesNo, otherKey, pipe, tr, formWords, type Answers, type BodyMark, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
+import { ageOn, applyMask, displayValue, evaluateForm, isEmpty, isHidden, isInput, isSignature, languageTag, directionOf, madeFrom, maskPattern, neutralAlerts, neutralStop, normalizeYesNo, readsAnswers, otherKey, pipe, tr, formWords, type Answers, type BodyMark, type FormDefinition, type FormEvaluation, type FormField, type FormOption, type FormSection, type Lang, type LText } from './forms-eval';
 import { PhraseArea } from './notes/phrases';
 import '../../styles/clinical.css';
 
@@ -83,12 +83,29 @@ export function useFormEvaluation(def: FormDefinition | undefined, answers: Answ
 
 /**
  * The evaluation of a saved response as it stands on screen. Where an answer is hidden from this person, the browser cannot work out what follows from it:
- * what shows, the scores and the warnings are then the server's, which read the real answer. What is typed here is still checked here.
+ * what shows, the scores and the warnings are then the server's, which read the real answer, and nothing is worked out from the dots.
+ * What this person types is not hidden from them. So what their typing changed since the last save is added at once (`since`: the form, and the same
+ * work on the answers as they were saved): a warning or a follow-up question that appears with the new answer, a score that no hidden answer goes into.
+ * A warning whose rule also reads a hidden answer is said in neutral words, and is never taken away here: only the server, with the real answer, takes it back.
  */
-export function withHiddenAnswers(local: FormEvaluation | null, server: FormEvaluation | null | undefined, answers: Answers, stored?: FormEvaluation['scores'] | null): FormEvaluation | null {
+export function withHiddenAnswers(local: FormEvaluation | null, server: FormEvaluation | null | undefined, answers: Answers, stored?: FormEvaluation['scores'] | null, since?: { def: FormDefinition; saved: FormEvaluation | null; lang?: Lang }): FormEvaluation | null {
   if (!server || !Object.values(answers).some(isHidden)) return local ?? server ?? null;
   const worked = Object.fromEntries(Object.entries(server.values).filter(([key, value]) => !(key in answers) && !isHidden(value)));
-  return { ...server, ...(stored ? { scores: stored } : {}), values: { ...worked, ...answers }, ...(local ? { errors: local.errors.filter((e) => server.visible[e.field.split('.')[0]!] !== false), required: local.required, complete: local.complete } : {}) };
+  const base: FormEvaluation = { ...server, ...(stored ? { scores: stored } : {}), values: { ...worked, ...answers } };
+  if (!local) return base;
+  const saved = since?.saved; if (!since || !saved) return { ...base, errors: local.errors.filter((e) => server.visible[e.field.split('.')[0]!] !== false), required: local.required, complete: local.complete };
+  const { def, lang } = since; const hidden = new Set(Object.keys(answers).filter((k) => isHidden(answers[k]))); const made = madeFrom(def, hidden);
+  // Shown or not: the server's word, unless the typing here changed it.
+  const visible = Object.fromEntries(Object.keys({ ...server.visible, ...local.visible }).map((k) => [k, local.visible[k] !== saved.visible[k] ? Boolean(local.visible[k]) : server.visible[k] ?? Boolean(local.visible[k])]));
+  const pages = server.pages.map((p) => { const now = local.pages.find((x) => x.key === p.key); const was = saved.pages.find((x) => x.key === p.key); return now && was && (now.visible !== was.visible || now.reachable !== was.reachable) ? now : p; });
+  const ruleOf = (key: string) => def.alerts?.find((x) => x.key === key)?.when; const had = new Set(saved.alerts.map((a) => a.key)); const has = new Set(local.alerts.map((a) => a.key));
+  const fresh = local.alerts.filter((a) => !had.has(a.key) && !server.alerts.some((x) => x.key === a.key));
+  const alerts = [...server.alerts.filter((a) => !had.has(a.key) || has.has(a.key) || readsAnswers(def, ruleOf(a.key), hidden)), ...neutralAlerts(def, fresh, lang, hidden)];
+  const stopReads = (key: string | undefined) => readsAnswers(def, def.stops?.find((x) => x.key === key)?.when, hidden);
+  const stop = (local.stop?.key ?? null) === (saved.stop?.key ?? null) ? server.stop : local.stop ? (stopReads(local.stop.key) ? neutralStop(def, local.stop, lang, hidden) : local.stop) : server.stop && stopReads(server.stop.key) ? server.stop : null;
+  const scores = Object.fromEntries(Object.entries(base.scores).map(([k, v]) => [k, made.scores.has(k) || !local.scores[k] ? v : local.scores[k]!]));
+  const values = { ...worked, ...Object.fromEntries(Object.entries(local.values).filter(([k]) => !(k in answers) && !made.fields.has(k))), ...answers };
+  return { ...base, values, visible, pages, alerts, stop, scores, errors: local.errors.filter((e) => visible[e.field.split('.')[0]!] !== false), warnings: local.warnings.filter((e) => visible[e.field.split('.')[0]!] !== false), required: local.required, complete: local.complete };
 }
 
 export const fieldDomId = (prefix: string, key: string) => `${prefix}-${key.replace(/[^A-Za-z0-9_-]/g, '_')}`;
