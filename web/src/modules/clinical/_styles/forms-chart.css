@@ -79,4 +79,4 @@
 }
 
 /* The plan’s own assessment form, shown first on the member’s assessments. */
-.cl-plan-assessment { display: grid; gap: 12px; margin-bottom: 16px; }
+.cl-plan-assessment { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 16px; }

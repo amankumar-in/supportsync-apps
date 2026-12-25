@@ -143,7 +143,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
   // A problem that holds several charges is said once, with whoever puts it right; the rest is one number.
   const shared = (await safe(async () => blockers(ctx, { memberId }), [] as Blocker[])).filter((b) => b.kind !== 'charge'); const chargeList = ctx.can('service_line.view') ? `/billing/charges?show=held&member=${memberId}` : null;
-  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? `/o/member/${memberId}?tab=case#authorization` : chargeList, owner: b.owner });
+  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? (b.link_to ? `/o/authorization/${b.link_to}` : `/o/member/${memberId}?tab=case-authorization`) : chargeList, owner: b.owner });
   const named = shared.length ? (await query<{ n: number }>(`select count(distinct l.id)::int as n from o_service_line l join billing_fix f on f.line_id = l.id and f.problem = any($3::text[]) where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.status = 'held'`, [ctx.agency.id, memberId, shared.map((b) => b.key)]))[0]!.n : 0;
   const rest = (charges[0]?.n ?? 0) - named;
   // The care team reads that money waits, as a number; the list of charges opens for who bills.

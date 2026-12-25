@@ -96,6 +96,15 @@ export async function dropFlag(ctx: Ctx, lineId: string, reason: string): Promis
 /** Whether a service flagged earlier still waits for a person to link it. A later approval alone does not clear it. */
 export async function openFlagFor(ctx: Ctx, lineId: string): Promise<{ id: string } | null> { const [f] = await query<{ id: string }>(`select id from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null and state = 'open' limit 1`, [ctx.agency.id, lineId]); return f ?? null; }
 
+/** The approved authorization on which services of this member and payer that wait to be linked can be linked: the page that has the button. */
+export async function authorizationToLink(ctx: Ctx, memberId: string, payerId: string): Promise<string | null> {
+  const [found] = await query<{ id: string }>(
+    `select a.id from o_authorization a join o_auth_flag f on f.agency_id = a.agency_id and f.member_id = a.member_id and f.payer_id = a.payer_id and f.deleted_at is null and f.state = 'open' join o_service_line l on l.id = f.service_line_id
+      where a.agency_id = $1 and a.member_id = $2 and a.payer_id = $3 and a.deleted_at is null and a.status in ('approved', 'partial') and (a.start_date is null or f.service_date >= a.start_date) and (a.end_date is null or f.service_date <= a.end_date) and (a.service_code is null or l.service_code = a.service_code) and coalesce(l.is_outreach, false) = coalesce(a.type = 'outreach', false)
+      order by f.service_date limit 1`, [ctx.agency.id, memberId, payerId]);
+  return found?.id ?? null;
+}
+
 /** Open flags whose service falls inside an approved authorization. */
 async function couldCover(ctx: Ctx, a: RecordRow) {
   return query<{ id: string; on: string; charge: string; code: string | null; units: number; outreach: boolean }>(

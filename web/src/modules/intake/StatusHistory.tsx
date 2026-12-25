@@ -83,7 +83,7 @@ export function StatusHistory({ referralId, memberId }: { referralId: string; me
         ))}</ul>}
         {d.next.length > 0 && <p className="cr-source">Referred again: {d.next.map((n, i) => <span key={n.id}>{i > 0 && ', '}<Link to={`/referrals/${n.id}`}>{n.number}</Link></span>)}</p>}
         {d.authorizations.length > 0 && <><h3 className="cr-sub">Authorizations</h3><ul className="cr-lines">{d.authorizations.map((a) => <li key={a.id}><div><b><Link to={`/o/authorization/${a.id}`}>{a.number}</Link></b><small>{option('auth_type', a.type)?.label ?? a.type}. {a.start_date ? `${formatDate(a.start_date)} to ${a.end_date ? formatDate(a.end_date) : 'no end date'}` : 'No dates'}</small></div><span className="cr-when">{a.decision_on ? `Decided ${formatDate(a.decision_on)}` : ['approved', 'denied'].includes(a.status) ? 'No decision date' : 'No decision'}</span><Status tone={a.status === 'approved' ? 'good' : a.status === 'denied' ? 'bad' : 'none'}>{option('auth_status', a.status)?.label ?? a.status}</Status></li>)}</ul></>}
-        {memberId && waiting && d.authorizations.length === 0 && <p className="cr-source"><Link to={`/o/member/${memberId}?tab=case#authorization`}>Authorizations of the member</Link></p>}
+        {memberId && waiting && d.authorizations.length === 0 && <p className="cr-source"><Link to={`/o/member/${memberId}?tab=case-authorization`}>Authorizations of the member</Link></p>}
       </Section>
       {steps && <PlanSteps duties={d.duties} lines={d.lines} confirmed={d.calendar_confirmed} onAsk={d.may_edit ? (plan) => setDialog({ plan }) : undefined} />}
       {dialog === 'told' && <ToldDialog referralId={referralId} entries={untold} route={d.tell.route} onClose={close} onSaved={refresh} />}
