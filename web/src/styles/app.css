@@ -701,7 +701,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-picker-dropdown { animation: ss-picker-wait 0.35s step-end; }
   .ss-date-open { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -11px -8px 0; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); pointer-events: auto; cursor: pointer; }
   .ant-picker .ant-picker-suffix:has(.ss-date-open) { pointer-events: auto; }
-  .ant-picker-dropdown { position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; padding: 0 !important; /* Above a window opened from a second drawer (1200). */ z-index: 1300 !important; }
+  .ant-picker-dropdown { position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; padding: 0 !important; /* Above every window and drawer, at any depth (the highest asks 2300); under the screen lock. */ z-index: 2400 !important; }
   .ant-picker-dropdown .ant-picker-panel-container { width: 100%; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(11, 31, 58, 0.18); padding-bottom: env(safe-area-inset-bottom); }
   .ant-picker-dropdown :is(.ant-picker-panel-layout, .ant-picker-panel, .ant-picker-date-panel, .ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel, .ant-picker-quarter-panel, .ant-picker-week-panel) { width: 100%; }
   .ant-picker-dropdown :is(.ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel) .ant-picker-content { width: 100%; }
