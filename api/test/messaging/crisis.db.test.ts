@@ -35,6 +35,7 @@ describe.skipIf(!url)('a possible crisis', () => {
   const make = (object: string, data: Record<string, unknown>) => engine.createRecord(sys, object, data, { system: true }) as Promise<any>;
   const member = async (more: Record<string, unknown> = {}) => { n += 1; const m = await make('member', { first_name: 'ZZTEST', last_name: `Crisis ${n}`, date_of_birth: '1980-01-01', status: 'active', phone: `80555501${10 + n}`, care_manager_id: people.ana!.id, backup_care_manager_id: people.ben!.id, ...more }); return m; };
   const text = (m: any, body: string) => svc.receiveInbound(agencyId, { channel: 'sms', from: String(m.phone), body });
+  const toRead = (memberId: string) => db.query<any>(`select id, subject, status, assignee_id, outcome, description_rich from o_task where agency_id = $1 and member_id = $2 and source_key like 'read:%' order by created_at`, [agencyId, memberId]);
   const tasks = (memberId: string) => db.query<any>(`select id, subject, status, priority, assignee_id, outcome, cancel_reason, description_rich from o_task where agency_id = $1 and member_id = $2 and source = 'Safety check' order by created_at, id`, [agencyId, memberId]);
   const notices = (user: string) => db.query<any>(`select title, body, link from notification where agency_id = $1 and user_id = $2 and event = 'safety.crisis' order by created_at`, [agencyId, user]);
 
@@ -83,7 +84,18 @@ describe.skipIf(!url)('a possible crisis', () => {
     // The service is down: the words still raise it at once, and what the words did not find is read later.
     const said = await member(); down = true; await text(said, 'quiero morir'); expect(await tasks(said.id)).toHaveLength(3);
     const later = await member(); await text(later, 'Please take care of my cat, I will not be around next week'); await expect.poll(() => db.query(`select 1 from crisis_check where agency_id = $1 and tries = 1`, [agencyId])).toHaveLength(1); await expect.poll(() => db.query(`select 1 from assistant_run where agency_id = $1 and kind = 'danger' and status = 'failed'`, [agencyId]), { timeout: 15_000 }).toHaveLength(1); expect(await tasks(later.id)).toHaveLength(0);
+    // Meanwhile a person is asked to read it, one time for all that this member writes.
+    await expect.poll(async () => (await toRead(later.id)).length).toBe(1); expect((await toRead(later.id))[0]).toMatchObject({ status: 'open', assignee_id: people.ana!.id }); expect((await toRead(later.id))[0].subject).toMatch(/^Please read the message from ZZTEST/); await text(later, 'And the plants need water on Tuesday'); await expect.poll(() => db.query(`select 1 from crisis_check where agency_id = $1 and tries = 1`, [agencyId])).toHaveLength(2); expect(await toRead(later.id)).toHaveLength(1);
+    const plain = await member(); await text(plain, 'The bus was on time today, thank you'); await expect.poll(async () => (await toRead(plain.id)).length, { timeout: 15_000 }).toBe(1);
+    const told = await db.query<{ title: string; body: string }>(`select title, body from notification where agency_id = $1 and event = 'safety.read'`, [agencyId]); expect(told.length).toBeGreaterThanOrEqual(3); expect(JSON.stringify(told)).not.toMatch(/ZZTEST|cat|bus/); expect(await db.query(`select 1 from outbox_message where agency_id = $1 and to_address like $2`, [agencyId, `%${String(plain.phone).slice(-10)}`])).toHaveLength(0);
     down = false; answers = ['{"danger":"self","quote":"I will not be around next week"}']; clock.setClockOffset(3 * 60_000); await crisis.checkAgain(agencyId); expect(await tasks(later.id)).toHaveLength(3);
+    // Read after all: the tasks to read them close by themselves.
+    expect((await toRead(later.id))[0]).toMatchObject({ status: 'done', outcome: expect.stringContaining('urgent task') }); expect((await toRead(plain.id))[0]).toMatchObject({ status: 'done', outcome: expect.stringContaining('found no danger') });
+  });
+
+  it('asks the care team to read a message when the assistant cannot tell', async () => {
+    const m = await member(); answers = ['{"danger":"unsure","quote":""}']; await text(m, 'It is what it is. You will see on Friday.'); await expect.poll(async () => (await toRead(m.id)).length).toBe(1); expect(await tasks(m.id)).toHaveLength(0); expect((await toRead(m.id))[0].description_rich).toContain('could not tell');
+    const words = await member(); answers = ['{"danger":"unsure","quote":""}']; await text(words, 'I cant take it anymore'); await expect.poll(async () => (await tasks(words.id)).length).toBe(3); expect(await toRead(words.id)).toHaveLength(0);
   });
 
   it('lets the assistant decide about unclear words, and without it tells a person but does not answer the member', async () => {
