@@ -123,6 +123,14 @@ defineAction({
     return { versions, offers: offersIn(`${words.subject ?? ''}\n${words.body}`), longest: t.channel === 'sms' || t.channel === 'any' ? { ...s, limit: settings.maxSmsLength } : null, may_approve: mayApprove(ctx), written_by_me: words.written_by === ctx.user.id && (await others(ctx.agency.id, ctx.user.id)).length > 0 };
   },
 });
+/** The template and its languages count as one, as on the page Message templates: approved when none of its languages still waits, was returned or was never approved. Wording for appointments has a list of its own. */
+export async function templateCounts(ctx: Ctx): Promise<{ templates: number; approved: number }> {
+  const [r] = await query<{ templates: number; approved: number }>(`with last as (select distinct on (template_id) template_id, state from msg_template_version where agency_id = $1 order by template_id, number desc),
+      words as (select t.id, coalesce(t.variant_of_id, t.id) as root, t.active is not false and (l.state = 'waiting' or not coalesce(t.approved, false) and (l.state = 'returned' or t.variant_of_id is not null or t.channel in ('sms', 'email', 'any', 'push'))) as open
+        from o_message_template t left join last l on l.template_id = t.id where t.agency_id = $1 and t.deleted_at is null)
+    select count(*)::int as templates, count(*) filter (where r.active is not false and not exists (select 1 from words w where w.root = r.id and w.open))::int as approved
+      from o_message_template r where r.agency_id = $1 and r.deleted_at is null and r.variant_of_id is null and r.used_for is null and (coalesce(r.scope, 'team') <> 'personal' or $2 in (r.owner_id, r.created_by))`, [ctx.agency.id, ctx.user.id]); return r!;
+}
 defineAction({
   name: 'get_template_overview', title: 'Message templates and pending approvals', effect: 'read', permission: ['message_template.view'], description: 'Which message templates have wording that waits for approval or was returned, and the words SupportSync uses for appointment messages without a template of the agency.', input: z.object({}),
   run: async (ctx) => {

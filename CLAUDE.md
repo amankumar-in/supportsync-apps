@@ -479,6 +479,7 @@ designer, subject line tests and tracked documents. Their rows say so in `docs/r
 A record that must keep a copy of a fact from elsewhere (last contact on the case, units used on the authorization) describes the copy once with `defineCopy` (`platform/facts.ts`): how it is worked out, and which records it follows.
 It is worked out again after every change of those records, at the start of the server and every night. No other code writes such a field: `settle(ctx, key, ids)` works it out at once where a step needs it in the same answer. What a person sets by hand
 (`byHand`) stands in a field of its own and is one of the sources. The listeners of a save hear of what somebody did first and of the values that followed after it. `test/journey/single-source.db.test.ts` refuses a second writer.
+How many staff, invited people, sites, programs and payers an agency has, and what its profile lacks, is `setup/agency-facts.ts` for every page. Whether its texts and emails really leave is `channelOf` (`messaging/channel.ts`), never the server's keys alone. An onboarding checklist and the status on a staff profile follow the tasks and the access (`workforce/staff-facts.ts`).
 A person's staff facts are on the staff profile (`staff_account`), the agency's on Agency profile, holidays in one list,
 languages, counties and plans in their lists. Another module reads them; it does not ask again.
 

@@ -20,6 +20,7 @@ import { readableDay,
 } from './logic.js';
 import { ensureProfiles } from './identity.js';
 import { HEALTH_TYPES, INTERNAL, missingOnProfile } from './objects-people.js';
+import './staff-facts.js';
 import { assertTakeover, equipmentWords, leavingRun, setLastDay, stepKey, tickSteps, type StepKind } from './offboarding.js';
 import { caseCounts } from './caseloads.js';
 import { planScopes } from './training-scope.js';
@@ -888,8 +889,6 @@ export async function checklistRuns(ctx: Ctx) {
   for (const r of runs) {
     const mine = tasks.filter((t) => (r.task_ids as string[] | null)?.includes(t.id));
     const done = mine.filter((t) => t.status === 'done').length;
-    const finished = mine.length > 0 && mine.every((t) => t.status === 'done' || t.status === 'cancelled');
-    if (finished && r.status === 'in_progress') { await updateRecord(ctx, 'staff_checklist_run', String(r.id), own({ status: 'completed', completed_on: todayIn(ctx.agency.timezone) }), SYS); r.status = 'completed'; }
     out.push({ id: String(r.id), number: r.number, user_id: r.user_id, name: r.subject_name, kind: r.kind, template: r.template, anchor_date: dayOf(r.anchor_date), status: r.status, total: mine.length, done,
       tasks: mine.map((t) => ({ id: t.id, subject: t.subject.replace(/^(Onboarding|Offboarding): /, '').replace(/ \([^)]*\)$/, ''), status: t.status, due_date: dayOf(t.due_date), assignee: t.assignee, access_removal: (t.labels ?? []).includes('Access removal') })) });
   }
@@ -997,7 +996,7 @@ export async function workforceHome(ctx: Ctx) {
   const manage = ctx.can('workforce.manage') || ctx.can('credentialing.manage') || ctx.can('training.manage');
   const [creds, screening, matrix, timeOff] = await Promise.all([credentialDashboard(ctx), manage ? screeningOverview(ctx) : Promise.resolve(null), trainingMatrix(ctx), timeOffOverview(ctx)]);
   return {
-    today, canManage: manage, staff: { active: active.length, onboarding: active.filter((s) => s.status === 'onboarding').length, leaving: active.filter((s) => s.status === 'offboarding').length, no_supervisor: active.filter((s) => !s.supervisor_id).length },
+    today, canManage: manage, staff: { active: active.filter((s) => s.account_status === 'active').length, invited: active.filter((s) => s.account_status === 'invited').length, onboarding: active.filter((s) => s.status === 'onboarding').length, leaving: active.filter((s) => s.status === 'offboarding').length, no_supervisor: active.filter((s) => !s.supervisor_id).length },
     credentials: manage ? creds.counts : null, screeningDue: screening?.dueCount ?? null, openMatches: screening?.openMatches.length ?? null,
     training: matrix.totals, timeOff: { toDecide: timeOff.toDecide.length, upcoming: timeOff.upcoming.slice(0, 6) },
     notConfirmed: Object.entries({ reminderDays: 'Credential reminder lead times', trainingReminderDays: 'Training reminder lead times', pendingCertificateGraceDays: 'Certificate grace days' }).filter(([k]) => !settings.confirmations[k]).map(([, v]) => v),

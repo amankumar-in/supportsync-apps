@@ -36,6 +36,17 @@ describe.skipIf(!url)('one source', () => {
     expect(wrong).toEqual([]);
   });
 
+  it('counts the staff of an agency and asks whether its messages leave in one place (setup/agency-facts.ts, messaging/channel.ts)', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs'); const files = (readdirSync(new URL('../../src', import.meta.url), { recursive: true }) as string[]).filter((f) => f.endsWith('.ts')); const wrong: string[] = [];
+    for (const f of files) {
+      const text = readFileSync(new URL(`../../src/${f}`, import.meta.url), 'utf8');
+      if (!['modules/setup/agency-facts.ts'].includes(f) && /select count\(\*\)(::int)?( as \w+)? from membership( m)? where (m\.)?agency_id = [\w.$]+ and (m\.)?status (= '(active|invited)'|in \('active', 'invited'\))[)`]/.test(text)) wrong.push(`${f}: staff count`);
+      // connections.ts watches the provider's connection itself.
+      if (!['modules/messaging/adapters.ts', 'modules/messaging/channel.ts', 'modules/messaging/connections.ts'].includes(f) && /\bchannelStatus\(/.test(text)) wrong.push(`${f}: channelStatus, ask channelOf`);
+    }
+    expect(wrong).toEqual([]);
+  });
+
   it('lets one area write each owned fact', () => {
     const others = new Set<string>();
     for (const o of OWNED) for (const column of o.columns) {

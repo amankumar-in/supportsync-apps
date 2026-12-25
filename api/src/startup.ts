@@ -48,6 +48,8 @@ import { adoptTimeOff } from './modules/workforce/time-off.js';
 import { tagsCatchUp } from './modules/security/sensitive-records.js';
 import { endAskedTasks } from './modules/casework/authorization.js';
 import { joinSameWork } from './modules/tasks/same-work.js';
+import { joinOwnFunds } from './modules/time/funding.js';
+import { countBroadcasts } from './modules/messaging/broadcast.js';
 import { sortBlockers } from './modules/billing/lines.js';
 import { settleEverywhere } from './platform/facts.js';
 import { repairSignatureNames } from './platform/signatures.js';
@@ -125,6 +127,8 @@ export const START_STEPS: StartStep[] = [
   // Copies of facts on other records (platform/facts.ts), after every step that moves such a record. What a person entered by hand is kept first, agency by agency; where that fails, nothing of the agency is touched.
   { key: 'kept_facts', failed: 'Facts kept on cases and authorizations could not be worked out again', run: settleEverywhere },
   { key: 'asked_requests', failed: 'Tasks for authorization requests that were already decided could not be closed', run: endAskedTasks },
+  { key: 'own_funds', failed: 'The agency’s own funds, listed twice, could not be joined', run: joinOwnFunds },
+  { key: 'broadcast_counts', failed: 'Older broadcasts could not be counted again', run: countBroadcasts },
   { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork },
   // After the facts, because a check reads them.
   { key: 'blockers', failed: 'Held charges could not be sorted by what holds them', run: sortBlockers },

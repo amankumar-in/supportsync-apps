@@ -10,7 +10,7 @@ import { errorText } from './data';
 import '../../styles/messaging.css';
 
 interface Figures {
-  days: number; received: number; opened: number; minutes_to_open: number | null; escalated: number; texts_sent: number; texts_blocked: number;
+  days: number; received: number; opened: number; minutes_to_open: number | null; escalated: number; texts_sent: number; texts_simulated: number; texts_blocked: number;
   blocked_reasons: Array<{ reason: string; n: number }>; opt_outs: number; opt_out_percent: number | null; stop_minutes: number | null; stop_longest: number | null;
 }
 const span = (minutes: number | null) => (minutes === null ? 'No data' : minutes < 1 ? 'Immediately' : minutes < 90 ? `${minutes} min` : minutes < 2880 ? `${Math.round(minutes / 60)} h` : `${Math.round(minutes / 1440)} days`);
@@ -18,7 +18,7 @@ interface Line { name: string; value: string | number; note: string }
 const lines = (f: Figures): Line[] => [
   { name: 'Median time to first open', value: span(f.minutes_to_open), note: `${f.opened} of ${f.received} incoming messages opened by staff` },
   { name: 'Overdue conversations', value: f.escalated, note: 'Conversations past the reply target' },
-  { name: 'Texts sent', value: f.texts_sent, note: 'In this period' },
+  { name: 'Texts sent', value: f.texts_sent, note: f.texts_simulated ? `Not counted: ${f.texts_simulated} simulated, which reached no one` : 'In this period' },
   { name: 'Texts blocked', value: f.texts_blocked, note: 'Stopped by a sending rule' },
   { name: 'Opt-outs', value: f.opt_outs, note: 'Numbers that replied STOP or asked to stop texts' },
   { name: 'Opt-out rate', value: f.opt_out_percent === null ? 'No data' : `${f.opt_out_percent}%`, note: 'Numbers that opted out, of the numbers texted' },
