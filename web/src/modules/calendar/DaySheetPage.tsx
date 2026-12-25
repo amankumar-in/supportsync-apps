@@ -4,7 +4,7 @@
 import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Empty, Input, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
-import { useContext, useMemo, useState } from 'react';
+import { useContext, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { API_URL } from '../../config';
@@ -42,6 +42,8 @@ function DaySheet() {
   const [group, setGroup] = useState<'time' | 'staff'>('time');
   // On a phone a pressed row shows its buttons; until one is pressed, the next arrival stands open.
   const [openRow, setOpenRow] = useState<string | null | undefined>(undefined);
+  /** Where a finger came down on the week: a stroke to the left shows the next week, to the right the week before (as in Jobber's schedule). */
+  const swipe = useRef<number | null>(null);
   const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');
   const [q, setQ] = useState('');
   const site = params.get('site');
@@ -103,7 +105,8 @@ function DaySheet() {
     not_arrived: open.filter((e) => !late(e) && !ahead(e)).length,
     done: all.filter((e) => e.status === 'completed').length,
     no_show: all.filter((e) => e.status === 'no_show').length,
-    cancelled: all.filter((e) => isCancelled(e) || e.status === 'rescheduled').length,
+    moved: all.filter((e) => e.status === 'rescheduled').length,
+    cancelled: all.filter(isCancelled).length,
   };
   const shown = all.filter((e) => {
     if (filter === 'waiting' && e.status !== 'checked_in') return false;
@@ -136,7 +139,7 @@ function DaySheet() {
   ];
 
   const counters = (
-    <StatLine items={([['total', 'appointments', 'all'], ['late', 'late', 'not_arrived'], ['to_come', 'to come', 'not_arrived'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
+    <StatLine items={([['total', 'appointments', 'all'], ['late', 'late', 'not_arrived'], ['to_come', 'to come', 'not_arrived'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['moved', 'rescheduled', 'cancelled'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
         label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: (key === 'no_show' || key === 'late') && counts[key] ? 'warn' as const : undefined,
         hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
       }))} />
@@ -146,8 +149,8 @@ function DaySheet() {
   if (bar) {
     const first = addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay()); const week = Array.from({ length: 7 }, (_, i) => addDays(first, i));
     const narrowed = (site ? 1 : 0) + (params.get('staff') ? 1 : 0) + (filter === 'all' ? 0 : 1);
-    const states = ([['not_arrived', 'Not arrived'], ['waiting', 'Waiting'], ['in_session', 'In session'], ['done', 'Done'], ['cancelled', 'Canceled']] as const);
-    const said = ([['total', 'appointments'], ['late', 'late'], ['to_come', 'to come'], ['not_arrived', 'not arrived'], ['waiting', 'waiting'], ['in_session', 'in session'], ['done', 'done'], ['no_show', 'no-shows'], ['cancelled', 'canceled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
+    const states = ([['not_arrived', 'Not arrived'], ['waiting', 'Waiting'], ['in_session', 'In session'], ['done', 'Done'], ['cancelled', 'Canceled or rescheduled']] as const);
+    const said = ([['total', 'appointments', 'all'], ['late', 'late', 'not_arrived'], ['to_come', 'to come', 'not_arrived'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['moved', 'rescheduled', 'cancelled'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
     const next = date === today ? shown.find((e) => !isCancelled(e) && ['scheduled', 'confirmed'].includes(e.status ?? '') && get(e).primary) : undefined;
     return (
       <div className="ss-page ss-list ls-led cal-subpage ds-phone">
@@ -166,8 +169,10 @@ function DaySheet() {
           ].filter((x): x is NonNullable<typeof x> => Boolean(x))} />
         </>, bar)}
         <Segmented block className="ds-as ss-joined" aria-label="Show as" value="list" onChange={(v) => { if (v === 'day') navigate(`/calendar/day/${date}`); }} options={[{ value: 'day', label: 'Day' }, { value: 'list', label: 'List' }]} />
-        <div className="ds-week" role="group" aria-label="Week">
+        <div className="ds-week" role="group" aria-label="Week" onTouchStart={(e) => { swipe.current = e.touches[0]?.clientX ?? null; }} onTouchEnd={(e) => { const from = swipe.current; swipe.current = null; const moved = from === null ? 0 : (e.changedTouches[0]?.clientX ?? from) - from; if (Math.abs(moved) > 48) set({ date: addDays(date, moved < 0 ? 7 : -7) }); }}>
+          <button type="button" className="ds-step" aria-label="Previous week" onClick={() => set({ date: addDays(date, -7) })}><Icon name="left" size={16} /></button>
           {week.map((d, i) => <button key={d} type="button" aria-pressed={d === date} aria-label={longDate(d)} className={d === date ? 'is-on' : d === today ? 'is-today' : undefined} onClick={() => set({ date: d === today ? null : d })}><small>{'SMTWTFS'[i]}</small><b>{Number(d.slice(8))}</b></button>)}
+          <button type="button" className="ds-step" aria-label="Next week" onClick={() => set({ date: addDays(date, 7) })}><Icon name="right" size={16} /></button>
         </div>
         <div className="ss-list-toolbar">
           <ListSearch what="appointments" value={q} onChange={setQ} />
@@ -181,11 +186,11 @@ function DaySheet() {
           </Popover>
         </div>
         {closed}
-        <p className="ds-said">{said.map(([key, label]) => `${counts[key]} ${counts[key] === 1 ? label.replace(/s$/, '') : label}`).join(', ')}{filter !== 'all' ? `. Showing: ${states.find(([value]) => value === filter)![1].toLowerCase()}` : ''}</p>
+        <p className="ds-said">{said.map(([key, label, f], i) => <span key={key}>{i > 0 && ', '}<button type="button" aria-pressed={f !== 'all' && filter === f} title={f === 'all' ? 'Show all' : 'Show only these'} onClick={() => setFilter(f === 'all' || filter === f ? 'all' : f)}>{counts[key]} {counts[key] === 1 ? label.replace(/s$/, '') : label}</button></span>)}{filter !== 'all' ? `. Showing: ${states.find(([value]) => value === filter)![1].toLowerCase()}` : ''}</p>
         {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? <div className="ds-none"><p>{all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}</p><Button onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></div> : (
           <>
             {waitingRoom.length > 0 && date === today && (
-              <p className="ds-waits"><b>Waiting room</b>{waitingRoom.map((e) => <button key={e.instance_id} type="button" onClick={() => setOpenRow(e.instance_id)}>{e._labels?.member_id ?? e.title}, {waitText(minutesSince(e.checked_in_at ?? e.start_at, now))}</button>)}</p>
+              <p className="ds-waits"><b>Waiting room</b>{waitingRoom.map((e) => <button key={e.instance_id} type="button" className={minutesSince(e.checked_in_at ?? e.start_at, now) > 15 ? 'is-long' : undefined} onClick={() => setOpenRow(e.instance_id)}><b>{e._labels?.member_id ?? e.title}</b><span>{waitText(minutesSince(e.checked_in_at ?? e.start_at, now))} · {e._labels?.staff_id ?? 'Staff'} · <EventTime event={e} tz={tz} format={format} /></span></button>)}</p>
             )}
             {(group === 'staff' && who !== 'me' ? byStaff : [['', shown] as [string, CalEvent[]]]).map(([staffId, list]) => (
               <section key={staffId || 'all'} aria-label={staffId ? staffById.get(staffId)?.name ?? 'Unassigned' : 'Appointments'}>
