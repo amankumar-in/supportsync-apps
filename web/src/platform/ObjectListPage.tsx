@@ -106,9 +106,9 @@ const parts = (def: ObjectDef): FieldDef[] => [...def.fields.filter((f) => ['pic
 /** What says who a member is, besides the name: hidden with it while privacy mode is on. */
 const PRIVATE = /^(date_of_birth|cin|ssn|mbi|medicare|plan_member_id|phone|email|street|unit|city|zip|address|preferred_name|also_known|policy_numbers|family_names)/;
 
-export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, words = '' }: { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, meetings, words = '' }: { /** Calendar entries of a contact or an organization are its meetings. */ meetings?: boolean } &  { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
   const { object: getObject, can, meta, option } = useMeta();
-  const def = getObject(object)!;
+  const def = meetings ? { ...getObject(object)!, label: 'Meeting', plural: 'Meetings', items: 'meetings' } : getObject(object)!;
   const navigate = useNavigate();
   const client = useQueryClient();
   const invalidate = useInvalidateRecords();
@@ -374,7 +374,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const more = <MoreActions items={items}>{!noCreate && !def.kept && !(embedded && fixedFilters) && listActionFor(object)}</MoreActions>;
   // Inside a record the solid button belongs to the record.
   // A type that only its own steps make (kept) offers the step that makes one, where the module registered it, in place of the form.
-  const create = !noCreate && can(`${object}.create`) && (def.kept ? (embedded && fixedFilters ? null : listActionFor(object)) : <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>);
+  const create = !noCreate && can(`${object}.create`) && (def.kept ? (embedded && fixedFilters ? null : listActionFor(object)) : <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>{meetings ? 'Schedule meeting' : `New ${def.label.toLowerCase()}`}</Button>);
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');

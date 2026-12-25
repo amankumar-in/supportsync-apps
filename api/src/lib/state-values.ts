@@ -8,9 +8,11 @@ type Value = number | string[];
 interface Definition { group: string; label: string; value: Value; source: string }
 const TCS = 'DHCS Population Health Management Policy Guide, July 2026, section F'; const BENEFITS = 'Medi-Cal provider manual and APL 24-006, APL 23-024'; const TEXTS = '47 CFR 64.1200(a)(9)(iv)';
 const def = (group: string, source: string) => (label: string, value: Value): Definition => ({ group, label, value, source });
+const foster = def('Foster care', 'Welfare and Institutions Code 11403, extended foster care');
 const stay = def('Transitional care', TCS); const birth = def('Pregnancy support', TCS); const benefit = def('Benefit billing', BENEFITS); const text = def('Texts without a written agreement', TEXTS);
 
 export const STATE_RULES = {
+  foster_age_limit: foster('Age at which foster care ends at the latest', 21),
   tcs_contact_days: stay('Days after discharge to reach a high-risk member', 7), tcs_visit_days: stay('Days after discharge for the provider visit, high risk', 7), tcs_lower_visit_days: stay('Days after discharge for the visit, lower risk', 30),
   tcs_checkpoint_days: stay('Days after discharge for the visit checkpoint', 14), tcs_support_days: stay('Days of support after discharge', 30), tcs_repeat_days: stay('Days within which a second discharge moves the visit', 7), tcs_notice_hours: stay('Hours to tell the care manager after the plan knows', 24),
   preg_trimester_days: birth('Days before the due date when the third trimester starts', 84), preg_contact_days: birth('Days after a pregnancy ended to reach a high-risk member', 7), preg_moderate_contact_days: birth('Days after a pregnancy ended to reach a moderate-risk member', 21),
