@@ -879,3 +879,5 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 @media (max-width: 600px) { .pg-head:has(.ls-plus) { flex-wrap: nowrap; } .pg-head:has(.ls-plus) > .pg-head-main { flex: 1 1 0; } .pg-head:has(.ls-plus) > .pg-actions { flex: none; width: auto; } .pg-head:has(.ls-plus) .pg-grow { flex: none; } }
 @media (max-width: 600px) { .ls-word { display: none; } }
 .ss-short tbody > tr > td[data-place='under'] a:not(.ant-btn) { color: inherit; text-decoration: none; }
+.ss-short.ss-choosing tbody > tr.ant-table-row:has(> .ant-table-selection-column) { padding-inline-start: 36px; }
+.ss-short.ss-choosing tbody > tr > .ant-table-selection-column { position: absolute; display: block; }
