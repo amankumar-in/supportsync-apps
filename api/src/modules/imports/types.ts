@@ -48,7 +48,14 @@ const PLAIN = new Set(['text', 'textarea', 'richtext', 'number', 'currency', 'pe
 const f = (key: string, label: string, type: FieldDef['type'], extra: Partial<FieldDef> = {}): FieldDef => ({ key, label, type, ...extra });
 export const OWNER: FieldDef = f('owner_id', 'Owner', 'user');
 
-const appointments: Pick<ImportType, 'fields' | 'check' | 'save'> = {
+const appointments: Pick<ImportType, 'fields' | 'check' | 'save' | 'notes'> = {
+  // A file may book over what is already there, as a person can with a reason: the preview says on which rows.
+  notes: async (ctx, data) => {
+    const d = visit({ ...data }, null); const start = new Date(String(d.start_at)); if (!(start >= now())) return [];
+    const { conflictsFor } = await import('../scheduling/events.js');
+    const found = await conflictsFor(ctx, [{ staff_ids: [String(d.staff_id ?? ctx.user.id)], resource_ids: [], member_ids: d.member_id ? [String(d.member_id)] : [], start, end: new Date(String(d.end_at ?? new Date(start.getTime() + 3_600_000).toISOString())), kind: 'appointment', show_as: 'busy', id: null, seriesId: null }]);
+    return found.filter((w) => !w.ask && w.code !== 'credential').map((w) => ({ field: 'start_at', message: w.message }));
+  },
   fields: [f('member_id', 'Member', 'lookup', { ref: 'member', required: true }), f('start_at', 'Start date and time', 'datetime', { required: true }), f('end_at', 'End date and time', 'datetime'), f('duration', 'Duration (minutes)', 'number', { min: 1, max: 1440 }), f('appointment_type_id', 'Appointment type', 'lookup', { ref: 'appointment_type' }), f('staff_id', 'Staff', 'user'), f('status', 'Status', 'picklist', { picklist: 'appointment_status' }), f('title', 'Title', 'text', { maxLength: 300 }), f('location_type', 'Location', 'picklist', { picklist: 'event_location_type' }), f('site_id', 'Site', 'lookup', { ref: 'site' }), f('program_id', 'Program', 'lookup', { ref: 'program' }), f('payer_id', 'Payer', 'lookup', { ref: 'payer' }), f('description', 'Description', 'textarea')],
   check: async (ctx, id, data, _o, reason) => { const d = visit(data, id); if (id) return checkRecord(ctx, 'calendar_event', id, d, { reason }); const [cal] = await query<{ id: string }>(`select id from o_calendar where agency_id = $1 and deleted_at is null order by (staff_id = $2) desc nulls last limit 1`, [ctx.agency.id, d.staff_id ?? ctx.user.id]);
     // The person's calendar is made with the first appointment when they have none, so any calendar will do for the check.
