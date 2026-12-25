@@ -33,7 +33,7 @@ export async function timeRoutes(app: FastifyInstance) {
   // The clock
   app.get('/api/time/clock', async (request) => entries.clockState(await requireMember(request)));
   app.post('/api/time/clock', async (request) => { const b = z.object({ action: z.enum(['in', 'out']), comment: maybe(500) }).strict().parse(request.body); return entries.punch(await requireMember(request), b.action, b); });
-  app.post('/api/time/clock/finish', async (request) => entries.finishShift(await requireMember(request), z.object({ end_at: at, reason: words(500) }).strict().parse(request.body)));
+  app.post('/api/time/clock/finish', async (request) => entries.finishShift(await requireMember(request), z.object({ end_at: at, reason: words(500), long_ok: z.boolean().optional() }).strict().parse(request.body)));
   // Cards
   app.get('/api/time/card', async (request) => { const ctx = await requireMember(request); const q = z.object({ user: person.optional(), period: day.optional() }).parse(request.query); return cards.openCard(ctx, q.user ?? ctx.user.id, q.period); });
   app.get('/api/time/team', async (request) => cards.teamCards(await requireMember(request), z.object({ period: day.optional() }).parse(request.query).period));
@@ -48,7 +48,7 @@ export async function timeRoutes(app: FastifyInstance) {
   app.post('/api/time/card/return', async (request) => { const b = z.object({ period: day, user_id: person, note: words(500) }).strict().parse(request.body); await cards.returnCard(await requireMember(request), b.user_id, b.period, b.note); return { ok: true }; });
   app.post('/api/time/card/meal', async (request) => { await cards.decideMeal(await requireMember(request), z.object({ user_id: person, day, premium: z.boolean(), note: maybe(500) }).strict().parse(request.body)); return { ok: true }; });
   // Entries and corrections
-  app.post('/api/time/entries', async (request) => entries.changeTime(await requireMember(request), z.object({ action: z.enum(['add', 'change', 'void']), entry_id: uuid.nullish(), user_id: person, day, kind: z.enum(['work', 'meal']).optional(), start_at: at.nullish(), end_at: at.nullish(), reason: words(500) }).strict().parse(request.body)));
+  app.post('/api/time/entries', async (request) => entries.changeTime(await requireMember(request), z.object({ action: z.enum(['add', 'change', 'void']), entry_id: uuid.nullish(), user_id: person, day, kind: z.enum(['work', 'meal']).optional(), start_at: at.nullish(), end_at: at.nullish(), reason: words(500), long_ok: z.boolean().optional() }).strict().parse(request.body)));
   app.post('/api/time/entries/:id/comments', async (request) => { await entries.comment(await requireMember(request), id(request), z.object({ text: words(500) }).strict().parse(request.body).text); return { ok: true }; });
   app.post('/api/time/requests/:id/decide', async (request) => { await entries.decideRequest(await requireMember(request), id(request), z.object({ approve: z.boolean(), note: maybe(500) }).strict().parse(request.body)); return { ok: true }; });
   app.post('/api/time/requests/:id/withdraw', async (request) => { await entries.withdrawRequest(await requireMember(request), id(request)); return { ok: true }; });

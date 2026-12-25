@@ -1,6 +1,6 @@
 // The arithmetic of a time card, with made-up shifts. Overtime and meal cases follow the published examples of thresholds.
 import { describe, expect, it } from 'vitest';
-import { DEFAULTS, daysOf, mealDueAt, mealFindings, minutesByDay, overtimeWeek, periodOf, rateOn, settingsProblem, type Segment } from '../../src/modules/time/rules.js';
+import { DEFAULTS, daysOf, mealDueAt, mealFindings, minutesByDay, outsideHours, overtimeWeek, periodOf, rateOn, settingsProblem, type Segment } from '../../src/modules/time/rules.js';
 
 const week = daysOf('2026-12-06', '2026-12-12'); const at = (iso: string) => Date.parse(iso); let n = 0;
 const seg = (kind: 'work' | 'meal', day: string, start: string, end: string | null): Segment => ({ id: String(n += 1), kind, day, start: at(`${day}T${start}:00Z`), end: end ? at(`${day}T${end}:00Z`) : null });
@@ -51,3 +51,14 @@ describe('meal periods', () => {
   });
 });
 it('uses the mileage rate in force on the day', () => { const r = [{ from: '2026-01-01', rate: 0.5 }, { from: '2026-07-01', rate: 0.6 }]; expect(rateOn(r, '2026-06-30')).toBe(0.5); expect(rateOn(r, '2026-07-01')).toBe(0.6); expect(rateOn(r, '2025-12-31')).toBeNull(); });
+
+describe('a visit without hours', () => {
+  const at = (day: number, h: number, m = 0) => Date.UTC(2026, 11, day, h, m);
+  it('is one that lies outside everything worked, also by a shift that began the day before', () => {
+    const night = [{ start: at(21, 22), end: at(22, 9) }];
+    expect(outsideHours({ start: at(22, 7), end: at(22, 8) }, night)).toBe(false);
+    expect(outsideHours({ start: at(22, 8, 50), end: at(22, 9, 10) }, night)).toBe(false);
+    expect(outsideHours({ start: at(22, 14), end: at(22, 15) }, night)).toBe(true);
+    expect(outsideHours({ start: at(22, 9), end: at(22, 11) }, [{ start: at(22, 9), end: at(22, 10) }, { start: at(22, 10), end: at(22, 11) }])).toBe(false);
+  });
+});

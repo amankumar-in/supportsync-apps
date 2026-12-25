@@ -27,6 +27,8 @@
 .wf-facts dt { font-size: 12px; color: var(--ant-color-text-secondary); }
 .wf-facts dd { margin: 0; overflow-wrap: anywhere; }
 .wf-stack { display: flex; flex-direction: column; gap: 16px; }
+/* A box is as wide as its numbers, not as the page. */
+.wf-stack .wf-figures { width: fit-content; max-width: 100%; }
 .wf-alerts { display: flex; flex-direction: column; gap: 8px; }
 .wf-org { list-style: none; margin: 0; padding-left: 0; }
 .wf-org .wf-org { padding-left: 28px; border-left: 1px solid var(--ss-line); margin-left: 16px; }

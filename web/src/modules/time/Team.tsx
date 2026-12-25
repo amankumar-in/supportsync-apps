@@ -8,7 +8,7 @@ import { formatClock, formatDate } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { Loading, useActions } from '../workforce/people/helpers';
 import { PeriodNav, StateTag } from './shared';
-import { DecideCorrection } from './TimeCard';
+import { DecideCorrection, spanWithLength } from './TimeCard';
 import { hm, type CardSummary, type Correction, type TeamView } from './types';
 import { Status, Notice } from '../../ui/Page';
 
@@ -28,7 +28,7 @@ export function Team({ period, onPeriod, onOpen }: { period: string | null; onPe
         {v.requests.length > 0 && <section><Typography.Title level={5}>Hours to approve</Typography.Title>
           <DataTable<Correction> rowKey="id" size="middle" pagination={false} dataSource={v.requests} opens={{ run: (r) => onOpen(r.user_id, r.day) }} cards={[]} scroll={{ x: 'max-content' }} columns={[
             { title: 'Staff member', key: 'n', render: (_, r) => <strong>{r.name}</strong> }, { title: 'Date', key: 'd', render: (_, r) => formatDate(r.day) },
-            { title: 'Hours', key: 'c', render: (_, r) => (r.action === 'void' ? `Remove ${formatClock(r.old_start)} to ${formatClock(r.old_end)}` : `${r.action === 'change' ? `${formatClock(r.old_start)} to ${formatClock(r.old_end)} to ` : 'Add '}${formatClock(r.start_at ?? r.old_start)} to ${formatClock(r.end_at ?? r.old_end)}${r.kind === 'meal' ? ' (meal period)' : ''}`) },
+            { title: 'Hours', key: 'c', render: (_, r) => (r.action === 'void' ? `Remove ${spanWithLength(r.old_start, r.old_end)}` : `${r.action === 'change' ? `${spanWithLength(r.old_start, r.old_end)}, now ` : 'Add '}${spanWithLength(r.start_at ?? r.old_start, r.end_at ?? r.old_end)}${r.kind === 'meal' ? ' (meal period)' : ''}`) },
             { title: 'Reason', dataIndex: 'reason' }, { title: '', key: 'a', align: 'right', render: (_, r) => <span className="tm-actions"><DecideCorrection id={r.id} /></span> },
           ]} /></section>}
         <DataTable<CardSummary & { own: boolean }> rowKey="user_id" size="middle" pagination={v.cards.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} dataSource={v.cards} opens={{ run: (c) => onOpen(c.user_id, v.period.start) }} cards={[]} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No time cards' }}

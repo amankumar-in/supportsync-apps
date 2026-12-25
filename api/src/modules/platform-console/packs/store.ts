@@ -101,13 +101,13 @@ export async function getVersionRow(packId: string, version?: number | null): Pr
 }
 
 export async function listPacks() {
-  await ensureStarterPacks();
+  const refused = new Set((await ensureStarterPacks()).map((r) => r.key));
   const packs = await query<PackRow & { versions: number; latest: number | null; installs: number }>(
     `select p.*, (select count(*)::int from pc_pack_version v where v.pack_id = p.id) as versions, (select max(version) from pc_pack_version v where v.pack_id = p.id) as latest,
             (select count(distinct i.agency_id)::int from pc_pack_install i where i.pack_id = p.id and i.status <> 'rolled_back') as installs
        from pc_pack p where not p.archived order by (p.kind = 'starter') desc, lower(p.name)`);
   const out = [];
-  for (const pack of packs) {
+  for (const pack of packs.filter((x) => !refused.has(x.key))) {
     const version = pack.latest ? await getVersionRow(pack.id) : null;
     out.push({ ...pack, latestAt: version?.created_at ?? null, contents: version ? contentSummary(version.content) : [] });
   }
@@ -419,14 +419,20 @@ export function starterPackContents(): Array<{ key: string; name: string; descri
   ].filter((p) => Object.keys(p.content.sections).length > 0);
 }
 
-let starters: Promise<void> | null = null;
+let starters: Promise<RefusedPack[]> | null = null;
 /** Makes sure the starter packs are in the library, and adds a new version when the shipped templates changed. */
-export const ensureStarterPacks = (): Promise<void> => (starters ??= (async () => {
+/** A shipped package that the safety check refuses is left out and named, so that the others stay where they are. */
+export interface RefusedPack { key: string; name: string; reason: string }
+export const ensureStarterPacks = (): Promise<RefusedPack[]> => (starters ??= (async () => {
+  const refused: RefusedPack[] = [];
   for (const starter of starterPackContents()) {
+    const findings = scanPack(starter.content);
+    if (findings.length) { const reason = refusalMessage(findings); console.error(`A shipped package was refused: ${starter.key}. ${reason}`); refused.push({ key: starter.key, name: starter.name, reason }); continue; }
     const [existing] = await query<PackRow>(`select * from pc_pack where key = $1`, [starter.key]);
     await saveVersion(null, { packId: existing?.id ?? null, key: starter.key, name: starter.name, description: starter.description, kind: 'starter', content: starter.content, notes: existing ? 'SupportSync’s built-in templates changed.' : 'Shipped with SupportSync.', source: 'Shipped with SupportSync' });
     if (existing && (existing.description !== starter.description || existing.name !== starter.name)) await query(`update pc_pack set name = $2, description = $3 where id = $1`, [existing.id, starter.name, starter.description]);
   }
+  return refused;
 })().catch((error) => { starters = null; throw error; }));
 
 // ---------- Configuration size against guide limits ----------

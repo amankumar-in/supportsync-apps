@@ -5,7 +5,7 @@ import { query } from '../../db/client.js';
 import { addDays, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, HttpError } from '../../lib/errors.js';
 import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
 import { zonedTime } from '../clinical/rules.js';
 import { mealDueAt, periodOf, type Segment } from './rules.js';
@@ -68,9 +68,10 @@ export async function punch(ctx: Ctx, action: Punch, input: { comment?: string |
 const siteOf = async (ctx: Ctx, userId: string) => (await query<{ site_id: string | null }>(`select site_id from o_staff_profile where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, userId]))[0]?.site_id ?? null;
 
 /** Ends a shift the person forgot to clock out of. The time is theirs to state; it is marked as entered by hand for the approver. */
-export async function finishShift(ctx: Ctx, input: { end_at: string; reason: string }) {
+export async function finishShift(ctx: Ctx, input: { end_at: string; reason: string; /** The person confirmed a shift longer than the agency's longest. */ long_ok?: boolean }) {
   const open = await openEntry(ctx.agency.id, ctx.user.id); if (!open) throw conflict('You are not clocked in.');
   const s = await timeSettings(ctx.agency.id); if (now().getTime() - Date.parse(open.start_at) <= s.max_hours * 3_600_000) throw badRequest('Clock out to end this shift.');
+  if (!input.long_ok && Date.parse(input.end_at) <= now().getTime() && Date.parse(input.end_at) - Date.parse(open.start_at) > s.max_hours * 3_600_000) throw new HttpError(409, 'long_shift', `That is longer than the longest shift of ${s.max_hours} hours. Check the start and the end.`);
   await write(ctx, { user_id: ctx.user.id, entry: open, day: open.day, kind: open.kind, start_at: open.start_at, end_at: input.end_at }, 'staff', input.reason);
   return clockState(ctx);
 }
@@ -82,7 +83,7 @@ export async function comment(ctx: Ctx, entryId: string, text: string): Promise<
 }
 
 // ----- Changes -----
-export interface Change { action: 'add' | 'change' | 'void'; entry_id?: string | null; user_id: string; day: string; kind?: 'work' | 'meal'; start_at?: string | null; end_at?: string | null; reason: string }
+export interface Change { action: 'add' | 'change' | 'void'; entry_id?: string | null; user_id: string; day: string; kind?: 'work' | 'meal'; start_at?: string | null; end_at?: string | null; reason: string; /** The person confirmed a shift longer than the agency's longest. */ long_ok?: boolean }
 interface Values { user_id: string; entry: Entry | null; day: string; kind: 'work' | 'meal'; start_at: string; end_at: string }
 
 async function check(ctx: Ctx, v: Values): Promise<void> {
@@ -128,6 +129,7 @@ async function apply(ctx: Ctx, c: Change, source: 'staff' | 'manager'): Promise<
 /** Changes an entry, or asks an approver to. Returns which of the two happened. */
 export async function changeTime(ctx: Ctx, c: Change): Promise<{ applied: boolean }> {
   const s = await timeSettings(ctx.agency.id); if (!s.on) throw badRequest('The time clock is off for this agency.');
+  if (c.action !== 'void' && !c.long_ok && c.start_at && c.end_at && Date.parse(c.end_at) - Date.parse(c.start_at) > s.max_hours * 3_600_000) throw badRequest(`That is longer than the longest shift of ${s.max_hours} hours. Check the start and the end.`);
   if (await mayApprove(ctx, c.user_id)) { await apply(ctx, c, 'manager'); await notify(ctx, c.user_id, 'Your time card was changed', c.reason.trim(), `/workforce/time?period=${periodOf(s, c.day).start}`); return { applied: true }; }
   if (c.user_id !== ctx.user.id) throw forbidden('You can change your own time and that of staff you supervise.');
   if (s.staff_edit) { await apply(ctx, c, 'staff'); return { applied: true }; }

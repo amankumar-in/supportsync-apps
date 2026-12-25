@@ -17,7 +17,7 @@ export interface Correction { id: string; user_id: string; name: string; entry_i
 export interface Visits { count: number; start: string; end: string }
 export interface CardView {
   /** Days with visits but no hours. */ visits: Record<string, Visits>; /** Minutes nobody split by funding source yet. */ not_split: number;
-  card: CardSummary & { days: Day[] }; voided: Entry[]; history: { changes: Change[]; comments: Array<{ id: string; entry_id: string; by_name: string; text: string; at: string }> }; requests: Correction[]; clock: boolean; today: string; mine: boolean; previous: Range; next: Range; approver: string | null;
+  card: CardSummary & { days: Day[] }; /** The longest shift the agency set, in hours. */ max_hours: number; voided: Entry[]; history: { changes: Change[]; comments: Array<{ id: string; entry_id: string; by_name: string; text: string; at: string }> }; requests: Correction[]; clock: boolean; today: string; mine: boolean; previous: Range; next: Range; approver: string | null;
   can: Record<'edit' | 'request' | 'comment' | 'submit' | 'withdraw' | 'approve' | 'send_back' | 'reopen' | 'decide', boolean>; submit_problem: string | null;
 }
 export interface TeamView { period: Range; today: string; previous: Range; next: Range; can_export: boolean; requests: Correction[]; working: Array<{ id: string; user_id: string; name: string; kind: string; start_at: string; shift_start: string; missing_out: boolean }>; cards: Array<CardSummary & { own: boolean }> }

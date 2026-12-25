@@ -40,7 +40,8 @@ export async function memberTimeline(ctx: Ctx, memberId: string, options: Timeli
     parts.push(`select a.*, '${object}' as obj from audit_log a join o_${object} t on t.id::text = a.record_id where a.agency_id = $1 and a.object = '${object}' and t.member_id = $2::uuid and t.agency_id = $1${hidden ? ` and (${hidden})` : ''}${inCase ? ` and t.${object === 'episode' ? 'id' : 'episode_id'} = $${inCase}::uuid` : ''}`);
   }
   if (!parts.length) return { entries: [], more: false };
-  let where = `action <> 'view'`;
+  // A try that was refused happened to nobody: it stands in the audit log of the privacy officer only.
+  let where = `action not in ('view', 'refused')`;
   if (options.before) { params.push(options.before); where += ` and at < $${params.length}::timestamptz`; }
   // Days are the agency's days.
   if (options.from) { params.push(options.from); where += ` and agency_day($1, at) >= $${params.length}::date`; }

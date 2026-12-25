@@ -24,7 +24,7 @@ registerModule({
     { key: 'reports-required', label: 'Required reports', path: '/reports/required', group: 'reports', permission: 'duty.required_reports', order: 1.5 },
     { key: 'reports-schedules', label: 'Scheduled reports', path: '/reports/schedules', group: 'reports', permission: 'reports.view', order: 5 },
     { key: 'reports-metrics', label: 'Metric definitions', path: '/reports/metrics', group: 'reports', permission: 'reports.view', order: 9 },
-    { key: 'reports-ecm', label: 'ECM provider summary', path: '/reports/ecm-summary', group: 'reports', permission: 'reports.view', order: 3 },
+    { key: 'reports-ecm', label: 'ECM provider summary', path: '/reports/ecm-summary', group: 'reports', permission: 'reports.view&episode.view', order: 3 },
     { key: 'reports-booked', label: 'Booked and available time', path: '/reports/booked-time', group: 'reports', permission: 'reports.view', order: 3.5 },
   ],
 });

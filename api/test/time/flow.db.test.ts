@@ -62,6 +62,7 @@ describe.skipIf(!url)('staff time', () => {
   it('asks for the end of a shift nobody clocked out of', async () => {
     time('2026-12-08', '08:00'); await entries.punch(worker, 'in', {}); time('2026-12-09', '08:00'); expect(await entries.clockState(worker)).toMatchObject({ stale: true, day: '2026-12-08' }); await expect(entries.punch(worker, 'out', {})).rejects.toThrow(/earlier shift/);
     await work.runTimeNow(agencyId); expect(await tasks('time_entry:')).toHaveLength(0); await expect(entries.finishShift(worker, { end_at: iso('2026-12-09', '09:00'), reason: 'Forgot' })).rejects.toThrow(/future/);
+    await expect(entries.finishShift(worker, { end_at: iso('2026-12-09', '07:00'), reason: 'Forgot' })).rejects.toMatchObject({ code: 'long_shift' });
     await entries.finishShift(worker, { end_at: iso('2026-12-08', '14:00'), reason: 'Forgot to clock out' });
     const tuesday = await dayOf('2026-12-08'); expect(tuesday).toMatchObject({ minutes: 360, meals: [{ meal: 1, problem: 'missing' }] }); expect(tuesday.entries[0]!.source).toBe('staff');
   });

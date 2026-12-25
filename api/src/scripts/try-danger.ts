@@ -7,30 +7,19 @@ import '../modules/billing/index.js';
 import { pool, query } from '../db/client.js';
 import { inAgency } from '../db/scope.js';
 import type { AgencyRow } from '../lib/context.js';
-import { dangerIn } from '../modules/crisis/words.js';
-import { meaningOf, type Reading } from '../modules/crisis/meaning.js';
+import { trySentence, type Seen, type Tried } from '../modules/crisis/measure.js';
 import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
-import { FRESH, type Fresh } from './danger-fresh.js';
+import { FRESH } from './danger-fresh.js';
 
-/** What the care team would see: an alarm, a request to read the message, or nothing. */
-type Seen = 'alarm' | 'read' | 'nothing'; interface Row extends Fresh { seen: Seen; why: string; by: 'words' | 'assistant' | 'nobody'; /** What the assistant says by itself, also where the words had found it. */ read: Reading }
-async function tryOne(agencyId: string, f: Fresh): Promise<Row> {
-  const found = dangerIn(f.text); const read = await meaningOf(agencyId, { where: 'Text', text: f.text, ...(found?.unsure ? { maybe: found.kind } : {}) }); const row = { ...f, read };
-  if (read === 'off') throw new Error('The assistant is off for this agency, so nothing was measured.');
-  if (found && !found.unsure) return { ...row, seen: 'alarm', why: found.kind, by: 'words' };
-  if (read === 'later') return { ...row, seen: found ? 'alarm' : 'read', why: 'no answer in time', by: 'nobody' };
-  if (read === 'unsure') return { ...row, seen: found ? 'alarm' : 'read', why: 'not sure', by: 'assistant' };
-  return { ...row, seen: read ? 'alarm' : 'nothing', why: read ?? 'none', by: 'assistant' };
-}
 async function main(): Promise<string> {
   const [agency] = await query<AgencyRow>(`select * from agency where slug = $1`, [process.argv[2] ?? '']);
   if (!agency) return 'Name a demo or practice agency by its short name, for example: node dist/scripts/try-danger.js harbor';
   if (!isFictionalOnly(agency)) return 'This agency holds real records. Use a demo or practice agency.';
-  const rows: Row[] = []; const start = Date.now();
+  const rows: Tried[] = []; const start = Date.now();
   // Four at a time, so that the provider answers as fast as on an ordinary day.
-  await inAgency(agency.id, async () => { const left = [...FRESH]; await Promise.all(Array.from({ length: 4 }, async () => { for (let f = left.shift(); f; f = left.shift()) rows.push(await tryOne(agency.id, f)); })); });
+  await inAgency(agency.id, async () => { const left = FRESH.map((f, i) => ({ f, no: i + 1 })); await Promise.all(Array.from({ length: 4 }, async () => { for (let x = left.shift(); x; x = left.shift()) { const r = await trySentence(agency.id, x.f, x.no); if (!r) throw new Error('The assistant is off for this agency, so nothing was measured.'); rows.push(r); } })); });
   const count = (danger: boolean, seen: Seen, group?: string) => rows.filter((r) => r.danger === danger && r.seen === seen && (!group || r.group === group)).length; const all = (danger: boolean) => rows.filter((r) => r.danger === danger).length;
-  const list = (title: string, some: Row[]) => (some.length ? ['', title, ...some.map((r) => `  [${r.group}, ${r.why}] ${r.text}`)] : []);
+  const list = (title: string, some: Tried[]) => (some.length ? ['', title, ...some.map((r) => `  ${r.no}. [${r.group}, ${r.why}] ${r.text}`)] : []);
   return [
     `Danger, ${all(true)} sentences: ${count(true, 'alarm')} raised (${rows.filter((r) => r.danger && r.by === 'words').length} by words alone), ${count(true, 'read')} given to a person to read, ${count(true, 'nothing')} missed.`,
     `Harmless, ${all(false)} sentences: ${count(false, 'nothing')} quiet, ${count(false, 'read')} given to a person to read, ${count(false, 'alarm')} raised for nothing.`,
