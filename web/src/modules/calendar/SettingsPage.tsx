@@ -399,7 +399,7 @@ function AgencyRules() {
         <Row label={<span>Notes overdue after {unconfirmed('missing_note_days')}</span>} htmlFor="ag-notes"><SaveOnBlurNumber id="ag-notes" value={d.missing_note_days} min={0} max={60} suffix="days" onSave={(v) => void save({ missing_note_days: v ?? 3 })} /></Row>
         <SwitchRow label="Allow notes without an appointment" checked={d.note_without_appointment !== false} onChange={(on) => void save({ note_without_appointment: on })} />
         <Row label="Locked statuses" help="Appointments in these statuses can’t be moved or deleted." htmlFor="ag-lock">
-          <Select id="ag-lock" mode="multiple" className="ss-full" value={d.locked_statuses ?? []} onChange={(v) => void save({ locked_statuses: v })} options={[{ value: 'confirmed', label: 'Confirmed' }, { value: 'checked_in', label: 'Checked in' }, { value: 'in_session', label: 'In session' }, { value: 'completed', label: 'Completed' }, { value: 'no_show', label: 'No-show' }]} />
+          <Select id="ag-lock" mode="multiple" className="ss-full" value={d.locked_statuses ?? []} onChange={(v) => void save({ locked_statuses: v })} options={[{ value: 'confirmed', label: 'Confirmed' }, { value: 'checked_in', label: 'Checked in' }, { value: 'in_session', label: 'In progress' }, { value: 'completed', label: 'Completed' }, { value: 'no_show', label: 'No-show' }]} />
         </Row>
         <Row label="Room double booking" help="Shareable rooms are never checked." htmlFor="ag-room">
           <Select id="ag-room" className="ss-full" value={d.room_double_booking ?? 'block'} onChange={(v) => void save({ room_double_booking: v })} options={[{ value: 'block', label: 'Refuse' }, { value: 'warn', label: 'Require reason' }]} />

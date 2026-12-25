@@ -131,7 +131,7 @@ function DaySheet() {
   ];
 
   const counters = (
-    <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
+    <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in progress', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
         label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
         hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
       }))} />
@@ -141,8 +141,8 @@ function DaySheet() {
   if (bar) {
     const first = addDays(date, -new Date(`${date}T12:00:00Z`).getUTCDay()); const week = Array.from({ length: 7 }, (_, i) => addDays(first, i));
     const narrowed = (site ? 1 : 0) + (params.get('staff') ? 1 : 0) + (filter === 'all' ? 0 : 1);
-    const states = ([['not_arrived', 'Not arrived'], ['waiting', 'Waiting'], ['in_session', 'In session'], ['done', 'Done'], ['cancelled', 'Canceled']] as const);
-    const said = ([['total', 'appointments'], ['not_arrived', 'not arrived'], ['waiting', 'waiting'], ['in_session', 'in session'], ['done', 'done'], ['no_show', 'no-shows'], ['cancelled', 'canceled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
+    const states = ([['not_arrived', 'Not arrived'], ['waiting', 'Waiting'], ['in_session', 'In progress'], ['done', 'Done'], ['cancelled', 'Canceled']] as const);
+    const said = ([['total', 'appointments'], ['not_arrived', 'not arrived'], ['waiting', 'waiting'], ['in_session', 'in progress'], ['done', 'done'], ['no_show', 'no-shows'], ['cancelled', 'canceled']] as const).filter(([key]) => key === 'total' || counts[key] > 0);
     const next = date === today ? shown.find((e) => !isCancelled(e) && ['scheduled', 'confirmed'].includes(e.status ?? '') && get(e).primary) : undefined;
     return (
       <div className="ss-page ss-list ls-led cal-subpage ds-phone">
