@@ -24,8 +24,9 @@ export function today(sentence: string): { subject: string; short: string; numbe
   for (const { e, find, keys } of OURS) {
     const m = find.exec(sentence); if (!m) continue;
     const [, now, short, about]: Earlier = e; const said = Object.fromEntries(keys.map((k, i) => [k, m[i + 1] ?? null])); const number = said['#'] ?? null;
-    const subject = now === null ? (e[0].includes('{#}') || !number ? sentence : sentence.slice(0, -number.length - 1)) : now.replace(/\{([^}]+)\}/g, (_all, k: string) => said[k] ?? '');
-    return { subject, short, number: number && !subject.includes(number) ? number : null, about: about ? said[about] ?? null : null };
+    const fill = (words: string) => words.replace(/\{([^}]+)\}/g, (_all, k: string) => said[k] ?? '');
+    const subject = now === null ? (e[0].includes('{#}') || !number ? sentence : sentence.slice(0, -number.length - 1)) : fill(now);
+    return { subject, short: fill(short), number: number && !subject.includes(number) ? number : null, about: about ? said[about] ?? null : null };
   }
   return null;
 }

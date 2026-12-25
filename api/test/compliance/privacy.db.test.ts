@@ -54,7 +54,7 @@ describe.skipIf(!url)('privacy incidents', () => {
     await affected.addAffected(officer, id, [f.member], 'chosen'); await notices.syncNotices(officer, id);
     const [line] = await notices.outsideLines(officer, await f.get(PI, id));
     expect(line).toMatchObject({ key: `plan:${payer}`, due: '2026-12-22', at: '2026-12-22T20:00:00.000Z', confirmed: false, required: true }); expect(line!.basis).toContain('ZZTEST manual, Section 9');
-    expect(await f.openTasks(`${PI}:${id}:notify`)).toMatchObject([{ subject: expect.stringMatching(/^Notify ZZTEST Health Plan about privacy incident PI-/), due_date: '2026-12-22' }]);
+    expect(await f.openTasks(`${PI}:${id}:notify`)).toMatchObject([{ subject: 'Notify ZZTEST Health Plan about the privacy incident', due_date: '2026-12-22' }]);
     const sent = { line: `plan:${payer}`, method: 'email', sent_at: '2026-12-22T17:30:00Z', contains_phi: 'yes', reference: 'ZZ-1' };
     await expect(step(id, 'outside', { ...sent, reference: '' })).rejects.toThrow(/Proof is required/);
     await expect(step(id, 'outside', sent)).rejects.toThrow(/agreed on as secure/);

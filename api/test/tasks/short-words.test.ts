@@ -11,7 +11,7 @@ const TYPED = /^(i|a|s|input|item|action|task)\.|\.slice\(|\.trim\(\)$|^(subject
 /** A risk is told in full wherever its task stands, so these have no short words. */
 const SAFETY = /it records a risk|Read the message from|safely|safety concern/;
 /** What stays: a restricted record is known by nothing but its number. */
-const NUMBERED = /restricted/i;
+const NUMBERED = /restricted|sensitive_tags/i;
 
 interface Made { at: string; subject: string; short: string | null }
 /** Every task the server makes: the sentence and the short words, as they stand in the code. */
