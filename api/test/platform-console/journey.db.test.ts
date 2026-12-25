@@ -19,7 +19,7 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
   const setNow = (iso: string) => clock.setClockOffset(new Date(iso).getTime() - Date.now());
   const one = async <T extends Record<string, unknown>>(text: string, params: unknown[] = []) => (await db.query<T>(text, params))[0]!;
   const visitor = { first_name: 'Zztest', last_name: 'Prospect', email: `prospect@zz${tag}.test`, phone: '8055550100', organization: `ZZTEST Harbor Care ${tag}`, elapsed_ms: 9000 };
-  const answers = { c_visitor_kind: 'Community care agency', c_staff_count: '11 to 25', c_programs: ['Enhanced Care Management (ECM)', 'Doula services'] };
+  const answers = { c_visitor_kind: 'Community care agency', c_staff_count: '11 to 25', c_programs: ['Enhanced Care Management (ECM)', 'Doula services'], c_health_plans: ['CenCal'] };
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -105,6 +105,9 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     const opp = await one<{ stage: string; pipeline: string; custom: Record<string, unknown>; next_step_date: string }>(`select * from o_opportunity where id = $1`, [opportunityId]);
     expect(opp).toMatchObject({ stage: 'demo_booked', pipeline: 'new_agency' });
     expect(opp.custom).toMatchObject({ c_visitor_kind: 'community_care_agency', c_programs: ['ecm', 'doula'] });
+    // With no demo that set plans up, the sale itself names what to open (R-192).
+    const { saleFacts } = await import('../../src/modules/platform-console/tenants/sale-facts.js');
+    expect((await saleFacts(opportunityId))!.cells).toEqual([{ planId: 'P06', program: 'ECM' }, { planId: 'P06', program: 'DOULA' }]);
     eventId = (await one<{ id: string }>(`select id from o_calendar_event where opportunity_id = $1`, [opportunityId])).id;
     // The same person books again: no second organization or sale.
     const later = slots.slots.find((s) => s.start.slice(0, 10) > start.slice(0, 10))!.start;
