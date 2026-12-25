@@ -63,7 +63,7 @@ export async function myWork(ctx: Ctx) {
         where t.agency_id = $1 and t.assignee_id = $2 and ${dueNowSql('t', '$3::date')} and ${taskSeenSql(ctx, 't', taskParam)}
         order by ${TASK_ORDER('t')}`, taskParams),
     query<Record<string, unknown>>(
-      `select s.id, s.title, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
+      `select s.id, coalesce(s.task_name, s.title) as title, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
               i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
          from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode'
          join o_episode e on e.id = i.subject_id and e.deleted_at is null left join o_member m on m.id = e.member_id

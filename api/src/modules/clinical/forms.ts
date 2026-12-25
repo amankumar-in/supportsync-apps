@@ -677,7 +677,7 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
     ...(reopen ? { status: 'draft', completed_at: null, history: [...((response.history ?? []) as Snapshot[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: response.answers, source: 'returned' }] } : {}) });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
   if (decision === 'returned') {
-    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}` });
+    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}${response.category === 'assessment' ? ':assessment' : ''}` });
   }
   return { response: saved };
 }

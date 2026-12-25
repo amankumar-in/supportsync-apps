@@ -246,9 +246,9 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   if (a.packet_review_requested_by === ctx.user.id) throw forbidden('You cannot review your own work.');
   if (decision === 'returned' && !(comment ?? '').trim()) throw fieldError('comment', 'Enter what needs to change.');
   await updateRecord(ctx, 'authorization', authorizationId, { packet_review_status: decision, packet_reviewed_by: ctx.user.id, packet_reviewed_at: now().toISOString(), packet_review_comment: comment ?? null }, { system: true, reason: decision === 'approved' ? 'Renewal packet approved' : 'Renewal packet returned for changes' });
-  const { closeReview } = await import('../clinical/common.js');
+  const { closeReview, createTask } = await import('../clinical/common.js');
   await closeReview(ctx, 'authorization', authorizationId, 'reauthorization', decision, comment);
-  if (decision === 'returned') await createRecord(ctx, 'task', { subject: 'Renewal packet returned for changes', description: comment ?? null, assignee_id: String(a.packet_review_requested_by ?? a.created_by), member_id: a.member_id, episode_id: a.episode_id ?? null, type: 'review', priority: 'high', status: 'open', due_date: agencyToday(ctx), source: 'Review', source_key: `renewal-returned:${authorizationId}:${Date.now()}` }, { system: true });
+  if (decision === 'returned') await createTask(ctx, { subject: 'Change the renewal packet and send it for approval again', description: comment ?? null, assignee_id: String(a.packet_review_requested_by ?? a.created_by), member_id: String(a.member_id), episode_id: (a.episode_id as string | null) ?? null, type: 'review', priority: 'high', due_date: agencyToday(ctx), source: 'Review', source_key: `renewal-returned:${authorizationId}` });
   return { ok: true };
 }
 

@@ -7,12 +7,18 @@ import { getRecord, updateRecord } from '../../platform/engine.js';
 import type { StepDef } from '../workflow/types.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 
-interface Work { key: string; /** The field, and a value it must allow, by which a step of a workflow finishes. */ step: [field: string, value?: string]; /** The step finishes with a record of this type instead, which has this value. */ event?: string; /** Keys of tasks that rules make for the same thing. {episode} stands for the case. */ tasks: string[] }
+interface Work { key: string; /** The field, and a value it must allow, by which a step of a workflow finishes. */ step: [field: string, value?: string]; /** The step finishes with a record of this type instead, which has this value. */ event?: string; /** Steps of our templates that ask for it, where nothing of this kind finishes them. */ at?: string[]; /** Keys of tasks that rules make for the same thing. {episode} stands for the case. */ tasks: string[] }
 export const SAME_WORK: Work[] = [
   { key: 'authorization_request', step: ['authorization.status', 'submitted'], tasks: ['authorization:episode:{episode}:request', 'authorization:%:request', 'coverage_change:%:authorization'] },
   { key: 'authorization_renewal', step: ['renewal.status', 'submitted'], tasks: ['authorization:%:renew'] },
   // The date of the assessment is the case's (clinical/assessment-tasks.ts): it goes on the one task there is.
-  { key: 'assessment', event: 'review_item', step: ['type', 'assessment'], tasks: ['assessment:{episode}:due'] },
+  { key: 'assessment', event: 'review_item', step: ['type', 'assessment'], tasks: ['assessment:{episode}:due', 'review_return:form_response:%:assessment', 'review_return:plan_form:%'] },
+  // Work that a reviewer returned comes back to its step: one task, with the reviewer's words on it.
+  { key: 'care_plan', event: 'review_item', step: ['type', 'care_plan'], tasks: ['care_plan_return:%'] },
+  { key: 'renewal_packet', at: ['l_check'], step: [''], tasks: ['renewal-returned:%'] },
+  { key: 'closing', at: ['n_hand'], step: [''], tasks: ['closing-returned:%'] },
+  { key: 'transition_decision', at: ['m_type'], step: [''], tasks: ['transition:%:decide'] },
+  { key: 'transition_care', at: ['m_care'], step: [''], tasks: ['transition:%:care_plan'] },
   { key: 'coverage_check', step: ['subject.eligibility_verified_on'], tasks: ['episode:{episode}:coverage'] },
   { key: 'backup', step: ['subject.backup_care_manager_id'], tasks: ['episode:{episode}:backup'] },
   { key: 'enrollment', step: ['subject.stage', 'enrolled'], tasks: ['episode:{episode}:enroll'] },
@@ -21,9 +27,10 @@ const patterns = (w: Work, episodeId: string) => w.tasks.map((t) => t.replace('{
 const like = (pattern: string, text: string) => new RegExp(`^${pattern.split('%').map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('.+')}$`).test(text);
 const workOfKey = (sourceKey: string, episodeId: string) => SAME_WORK.find((w) => patterns(w, episodeId).some((p) => like(p, sourceKey))) ?? null;
 /** Which of these works a step of a workflow asks for, read from what finishes it, so it also holds for an agency's own workflow. */
-export function workOfStep(def: Pick<StepDef, 'completion'>): string | null {
+export function workOfStep(def: Pick<StepDef, 'completion' | 'key'>): string | null {
+  const at = SAME_WORK.find((w) => w.at?.includes(def.key)); if (at) return at.key;
   type Conditions = { conditions?: Array<{ field?: string; value?: unknown }> } | undefined; const { event, field } = def.completion as { event?: { object?: string; conditions?: Conditions }; field?: Conditions };
-  return SAME_WORK.find((w) => (w.event ? (event?.object === w.event ? event.conditions?.conditions : []) : field?.conditions)?.some((c) => c.field === w.step[0] && (!w.step[1] || [c.value].flat().includes(w.step[1]))))?.key ?? null;
+  return SAME_WORK.find((w) => !w.at && (w.event ? (event?.object === w.event ? event.conditions?.conditions : []) : field?.conditions)?.some((c) => c.field === w.step[0] && (!w.step[1] || [c.value].flat().includes(w.step[1]))))?.key ?? null;
 }
 
 export interface OpenTask { id: string; subject: string; /** What the rule wrote on it. */ about: string | null; due: string | null; assignee_id: string | null; source_key: string; step: string | null; episode_id: string }

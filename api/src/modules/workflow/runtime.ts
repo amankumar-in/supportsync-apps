@@ -22,8 +22,11 @@ import { createRecord, getRecord, listRecords, nameExpr, relativeRange, updateRe
 import { getObject } from '../../platform/registry.js';
 import type { Filter, RecordRow } from '../../platform/types.js';
 import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } from './actions.js';
+import { askingLine, caseNames, oldSubjects, taskSubject } from './task-names.js';
+import { fieldName, valueName } from './words.js';
+import { rulesOn } from '../programs/rules.js';
 import { addCalendarDays, calendarDaysBetween, dateInZone, WEEKENDS_ONLY } from './calendar.js';
-import { chooseBranches, evaluate, explain, readPath, type EvalOptions, type Scope } from './conditions.js';
+import { chooseBranches, evaluate, explain, readPath, render, type EvalOptions, type Scope } from './conditions.js';
 import { computeDeadline, resolveClock, startOfDayInZone } from './deadlines.js';
 import { CLOCK_KEYS } from '../casework/due-dates.js';
 import { agencyPeople, agencySetup, isSystem, notify, SYSTEM_USER_ID, SYSTEM_USER_NAME, systemCtx, type AgencySetup, type Person } from './store.js';
@@ -60,7 +63,7 @@ export interface StepRow {
   id: string; agency_id: string; instance_id: string; step_key: string; phase_key: string; title: string; kind: string; role_key: string | null; wait_mode: string; routine: boolean;
   status: StepStatus; iteration: number; outcome: string | null; owner_id: string | null; owner_note: string | null; due_date: string | null; due_at: Date | null; deadline: StoredDeadline | null;
   task_id: string | null; available_at: Date | null; started_at: Date | null; completed_at: Date | null; completed_by: string | null; completed_via: string | null; skip_reason: string | null;
-  blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null;
+  blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null; task_name?: string | null;
 }
 
 /** The health plan of the case, referral or authorization a workflow runs on. */
@@ -76,6 +79,9 @@ const isOpen = (row: StepRow) => OPEN.includes(row.status);
 
 interface LoadedVersion { id: string; name: string; version: number; status: string; body: WorkflowBody; steps: Map<string, StepDef>; phases: Map<string, PhaseDef>; aliases: Set<string>; dateTriggers: boolean }
 const versionCache = new Map<string, LoadedVersion>();
+
+/** The bodies on file were changed at the start of the server. */
+export const forgetVersions = (): void => versionCache.clear();
 
 export async function loadVersion(versionId: string): Promise<LoadedVersion> {
   const hit = versionCache.get(versionId);
@@ -195,6 +201,8 @@ export class Run {
         if (found?.records[0]) relatedObjects[alias.alias] = { object: alias.object, id: found.records[0].id };
       }
     }
+    // What the plan and the program of the case ask for (Rules tab of the program), such as whether staff may use a screening tool.
+    if (this.def.aliases.has('plan_rules') && subject?.program_id) related.plan_rules = Object.fromEntries((await rulesOn(query, inst.agency_id, String(subject.program_id), subject.payer_id ? String(subject.payer_id) : null, options.today!)).map((r) => [r.key, r.value]));
     if (this.def.aliases.has('owner') && subject?.owner_id) related.owner = (await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [subject.owner_id]))[0] ?? null;
     const scope: Scope = { record: subject ?? {}, related, vars: { clock: {} } };
     this.loaded = { scope, options, relatedObjects, subject };
@@ -205,7 +213,7 @@ export class Run {
       const due = computeDeadline({ amount: clock.amount, unit: clock.unit, direction: clock.direction, roll: clock.roll ?? 'none' }, this.anchorValue(clock.anchor, null, scope), this.setup.calendar, timezone);
       if (due) clockDates[clock.key] = due.date;
     }
-    scope.vars = { clock: clockDates };
+    scope.vars = { clock: clockDates, ...(this.def.aliases.has('vars') ? await caseNames(subject) : {}) };
     return this.loaded;
   }
 
@@ -425,7 +433,7 @@ export class Run {
       else if (from.edge === 'start') iteration = Math.max(row.iteration + 1, from.iteration);
       else if (row.iteration < from.iteration) iteration = from.iteration;
       else return;
-    }
+    } else if (from.edge === 'loop_back') iteration = from.iteration + 1; // A case that started further on goes back to a step it never had: what follows runs again all the same.
     if (++this.activations > 600) { await this.log('stopped_runaway', stepKey, { message: 'Too many steps opened at once, so the workflow stopped.' }); return; }
     Object.assign(row, { iteration, outcome: null, completed_at: null, completed_by: null, completed_via: null, skip_reason: null, blocked_reason: null, evidence: null, note: null, task_id: null, due_date: null, due_at: null, reminders_sent: [], escalated_at: null, started_at: null, owner_note: null } satisfies Partial<StepRow>);
     row.deadline = from.key ? ({ from: from.key } as StoredDeadline) : null;
@@ -448,6 +456,7 @@ export class Run {
     await this.applyDeadline(row, def, fromKey);
     if (def.role) { const who = await this.resolveRole(def.role); row.owner_id = who.userId; row.owner_note = who.note ?? null; }
     await this.save(row);
+    await this.keepName(row, def);
     await this.log('step_available', def.key, { title: def.title, owner: row.owner_id, due: row.due_date, iteration: row.iteration });
     // A step the records already answer completes straight away and never needs a task.
     if (await this.tryComplete(row, def, null)) return;
@@ -462,15 +471,36 @@ export class Run {
     return !rehearsing() && !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
   }
 
+  /** What a person reads: the subject of the step's task, with the plan and the program of this case. */
+  async taskName(def: StepDef): Promise<string> { const { scope, options } = await this.context(); return render(taskSubject(def), scope, options).replace(/\s+/g, ' ').trim().slice(0, 255); }
+
+  /** The name is kept beside the title, for lists and notices that are asked without opening the workflow. */
+  private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def); await query(`update wf_step set task_name = $2 where id = $1 and task_name is distinct from $2`, [row.id, named === def.title ? null : named]); return named; }
+
+  /** Open tasks that still have the name an earlier edition gave them, and with `answers` how their question is answered. What somebody wrote stays. */
+  async renameTasks(answers = true): Promise<void> {
+    for (const row of this.rows.values()) {
+      const def = this.def.steps.get(row.step_key); if (!def || !isOpen(row)) continue;
+      const named = await this.keepName(row, def); if (!row.task_id) continue;
+      const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task || ['done', 'cancelled'].includes(String(task.status))) continue;
+      const was = (text: string) => oldSubjects(def).find((o) => text === o.slice(0, 255) || text.startsWith(`${o}: `) || text.startsWith(`${o}\n`)); const patch: Record<string, unknown> = {};
+      const subject = String(task.subject ?? ''); const old = was(subject); if (old && named !== old) patch.subject = `${named}${subject.slice(old.length)}`.slice(0, 255);
+      // A task of a restricted case keeps the name of its work in the details.
+      const about = String(task.description ?? ''); const inside = subject.startsWith('Complete a task on ') ? was(about) : undefined; let text = inside ? `${named}${about.slice(inside.length)}` : about;
+      const ask = answers ? askingLine(def) : null; if (ask) text = text.replace(/^Select an outcome on the workflow: .*$/m, () => ask); if (text !== about) patch.description = text;
+      if (Object.keys(patch).length) await updateRecord(this.ctx, 'task', row.task_id, patch, { system: true, quiet: true, reason: 'The task says what to do instead of naming the step' });
+    }
+  }
+
   private async createTask(row: StepRow, def: StepDef): Promise<void> {
     const { subject } = await this.context();
     if (!subject) return;
     // A step without a deadline only notes which step led to it: that is no deadline, and nothing about it is unverified.
     const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
-    const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = (def.task?.subject ?? (def.kind === 'decision' ? `Decide: ${def.title}` : def.title)).slice(0, 255);
+    const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = await this.taskName(def);
     const lines = [quiet ? named : null, def.description];
-    if (def.kind === 'decision' || def.exclusive) lines.push(`Select an outcome on the workflow: ${def.next.filter((b) => b.kind !== 'reference' && b.label).map((b) => b.label).join(' or ')}.`);
+    lines.push(askingLine(def));
     if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
@@ -500,15 +530,15 @@ export class Run {
     }
   }
 
-  private async closeTask(row: StepRow, status: 'done' | 'cancelled', actor: Actor = this.actor): Promise<void> {
+  private async closeTask(row: StepRow, status: 'done' | 'cancelled', actor: Actor = this.actor, reason?: string): Promise<void> {
     if (!row.task_id) return;
     try {
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
       if (['done', 'cancelled'].includes(String(task.status))) return;
       if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The related workflow step was canceled or skipped' }, { system: true });
-      else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true });
+      else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true, reason });
       // The software itself finished the step: the task closes with no person named as having done it.
-      else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true });
+      else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true, reason });
     } catch (error) {
       await this.log('task_failed', row.step_key, { message: error instanceof Error ? error.message : String(error) });
     }
@@ -546,7 +576,8 @@ export class Run {
       // (A step keeps one row across rounds, so the last round's completion comes from the workflow's event log.)
       const [last] = row.iteration > 1 ? await query<{ at: Date | null }>(`select max(at) as at from wf_event where instance_id = $1 and step_key = $2 and type = 'step_completed'`, [this.inst.id, row.step_key]) : [];
       const since = last?.at ? new Date(last.at) : null;
-      const madeAt = (r: Record<string, unknown>) => new Date(String(r.created_at instanceof Date ? r.created_at.toISOString() : r.created_at)).getTime();
+      // Work sent for review again counts from the day it was sent again.
+      const madeAt = (r: Record<string, unknown>) => { const at = r.requested_at ?? r.created_at; return new Date(String(at instanceof Date ? at.toISOString() : at)).getTime(); };
       if (event && since && event.record.created_at && madeAt(event.record) < since.getTime()) event = null;
       met = Boolean(event && completion.event && this.matchesEvent(completion.event, event));
       // Work done before the case reached this step still counts: an outreach attempt logged while intake was
@@ -565,13 +596,33 @@ export class Run {
       const choice = chooseBranches(def, scope, null, options);
       if (choice.waiting) return false;
       if (completion.mode !== 'auto' && completion.mode !== 'manual' && !met) return false;
-      const answer = def.next.find((b) => b.when?.conditions.length && choice.followed.includes(b))?.when;
-      await this.complete(row, def, { via: 'record', outcome: choice.followed[0]?.label ?? null, actor: this.actorOfField(answer, event) });
+      const branch = def.next.find((b) => b.when?.conditions.length && choice.followed.includes(b)); const answer = branch?.when;
+      if (branch?.fresh && !(await this.isFresh(row, branch, scope))) return false;
+      await this.complete(row, def, { via: 'record', outcome: choice.followed[0]?.label ?? null, note: answer ? await this.answeredBy(answer, scope) : null, actor: this.actorOfField(answer, event) });
       return true;
     }
     if (!met) return false;
     await this.complete(row, def, { via: completion.mode === 'auto' ? 'auto' : completion.mode === 'timer' ? 'timer' : 'record', actor: completion.mode === 'auto' || completion.mode === 'timer' ? systemActor : completion.mode === 'field_value' ? this.actorOfField(completion.field, event) : event?.actor ?? systemActor });
     return true;
+  }
+
+  /** Which records answered a question, so that a person can see it and correct the record: "Authorization: Status, Approved". The case and the member are said without their values. */
+  private async answeredBy(group: ConditionGroup, scope: Scope): Promise<string | null> {
+    const fields = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? fields(c) : [c.field])); const said: string[] = []; const related = Object.fromEntries(this.body.context.map((c) => [c.alias, c.object]));
+    for (const path of new Set(fields(group))) {
+      const value = readPath(scope, path); const name = await fieldName(this.inst.agency_id, this.inst.subject_object, path, related);
+      if (value === null || value === undefined || value === '') continue;
+      said.push(path.startsWith('member.') ? name : `${name}, ${path.startsWith('plan_rules.') ? (value === 'no' ? 'No' : value === 'yes' ? 'Yes' : String(value)) : await valueName(this.inst.agency_id, this.inst.subject_object, path, value, related)}`);
+    }
+    return said.length ? `Answered from the records. ${said.join('. ')}.`.slice(0, 1000) : 'Answered from the records.';
+  }
+
+  /** A record of an earlier round does not answer this one: it must have changed since the step was last answered, or since the phase started. */
+  private async isFresh(row: StepRow, branch: Branch, scope: Scope): Promise<boolean> {
+    const [last] = row.iteration > 1 ? await query<{ at: Date | null }>(`select max(at) as at from wf_event where instance_id = $1 and step_key = $2 and type = 'step_completed'`, [this.inst.id, row.step_key]) : [];
+    const since = last?.at ? new Date(last.at) : this.phaseState(row.phase_key).startedAt ? new Date(this.phaseState(row.phase_key).startedAt!) : null; if (!since) return true;
+    const heads = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? heads(c) : [c.field.split('.')[0]!]));
+    return [...new Set(heads(branch.when!))].some((h) => { const r = h === 'subject' || h === 'record' ? scope.record : scope.related?.[h]; const at = r?.updated_at ?? r?.created_at; return Boolean(at) && new Date(at instanceof Date ? at : String(at)).getTime() >= since.getTime(); });
   }
 
   /** The person credited with a step a field completes: whoever just changed that field. When the change was made at
@@ -699,7 +750,7 @@ export class Run {
     if (!id || (link && !object.fields.some((f) => f.key === link))) return null;
     // On a loop back (another outreach attempt, say), only work done after the step opened again counts.
     const rows = await query<Record<string, unknown>>(
-      `select * from o_${object.key} where agency_id = $1 and deleted_at is null and ${link ? `${link} = $2` : 'id = $2'} ${since ? 'and created_at > $3' : ''} order by created_at desc limit 50`, since ? [this.ctx.agency.id, id, since] : [this.ctx.agency.id, id]);
+      `select * from o_${object.key} where agency_id = $1 and deleted_at is null and ${link ? `${link} = $2` : 'id = $2'} ${since ? `and ${object.key === 'review_item' ? 'coalesce(requested_at, created_at)' : 'created_at'} > $3` : ''} order by created_at desc limit 50`, since ? [this.ctx.agency.id, id, since] : [this.ctx.agency.id, id]);
     for (const record of rows) {
       const candidate: WorkflowEvent = { agencyId: this.ctx.agency.id, type: 'created', object: object.key, record, previous: null, changes: {}, actor: await this.actorFor(record) };
       if (match.on === 'created' || this.matchesEvent({ ...match, on: 'any' }, { ...candidate, type: 'updated' })) {
@@ -757,7 +808,7 @@ export class Run {
     row.evidence = input.evidence ?? null; row.note = input.note ?? null; row.blocked_reason = null;
     if (!row.started_at) row.started_at = row.completed_at;
     await this.save(row);
-    await this.closeTask(row, input.skip ? 'cancelled' : 'done', input.actor);
+    await this.closeTask(row, input.skip ? 'cancelled' : 'done', input.actor, input.via === 'record' && !input.skip ? input.note ?? 'The record of this work is on file' : undefined);
     await this.log(input.skip ? 'step_skipped' : 'step_completed', def.key, { title: def.title, via: input.via, outcome, reason: input.skip, note: input.note ?? undefined, evidence: input.evidence ? Object.keys(input.evidence) : undefined, iteration: row.iteration }, input.actor);
     if (!input.skip && def.onComplete?.length) await this.runActions(def.onComplete, def, 'complete');
     if (def.ends === 'instance' && !input.skip) { await this.finish('completed', null); return; }
@@ -917,7 +968,9 @@ export class Run {
       const branch = def.next.find((b) => b.kind !== 'reference' && b.label === input.outcome);
       if (branch?.when?.conditions.length) {
         const { scope, options } = await this.context();
-        if (!evaluate(branch.when, scope, options)) throw badRequest(`No record shows “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it, and this step completes automatically.`);
+        // Where the records cannot always tell, a person's answer counts, unless they say something else.
+        const other = def.asks ? def.next.some((b) => b !== branch && b.when?.conditions.length && evaluate(b.when, scope, options)) : true;
+        if (other && !evaluate(branch.when, scope, options)) throw badRequest(`No record shows “${input.outcome}” yet.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''} Record it, and this step completes automatically.`);
       }
     }
     const blank = (e: { type: string }, value: unknown) => value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length) || (e.type !== 'yes_no' && value === false);
@@ -988,7 +1041,7 @@ export class Run {
     if (row.task_id) await this.syncTask(row, { assignee_id: userId, owner_id: userId });
     else if (this.needsTask(def)) await this.createTask(row, def);
     await this.log('step_reassigned', stepKey, { from: previous, to: userId, reason }, actorOf(ctx));
-    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: this.inst.subject_object === 'episode' && await quietCase(this.inst.agency_id, this.inst.subject_id) ? 'Workflow step assigned to you' : `Workflow step assigned to you: ${def.title}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
+    if (userId !== ctx.user.id) await notify(this.inst.agency_id, userId, { title: this.inst.subject_object === 'episode' && await quietCase(this.inst.agency_id, this.inst.subject_id) ? 'Workflow step assigned to you' : `Workflow step assigned to you: ${await this.taskName(def)}`, link: `/o/${this.inst.subject_object}/${this.inst.subject_id}`, kind: 'workflow' });
   }
 
   async changeDueDate(ctx: Ctx, stepKey: string, dueDate: string | null, reason: string): Promise<void> {
@@ -1396,7 +1449,7 @@ export async function tickWorkflows(agencyId?: string): Promise<{ timers: number
       if (!row.due_date || !row.deadline) return;
       const link = `/o/${row.subject_object}/${row.subject_id}`;
       // Notices name the step and the record number only: no member name and no health detail.
-      if (row.subject_object === 'episode' && await quietCase(row.agency_id, row.subject_id)) row.title = 'Step of a restricted case';
+      if (row.subject_object === 'episode' && await quietCase(row.agency_id, row.subject_id)) row.title = 'Step of a restricted case'; else row.title = row.task_name ?? row.title;
       const about = labelOf(row) ? ` (${labelOf(row)})` : '';
       const sent = new Set(row.reminders_sent ?? []);
       const dueLeads = (row.deadline.reminders ?? []).filter((lead) => !sent.has(lead) && today >= addCalendarDays(row.due_date!, -lead) && today <= row.due_date!);
@@ -1478,7 +1531,7 @@ async function passedUp(run: Run, row: StepRow): Promise<string[]> {
  *  Each date that moves is kept on the case's history and on the task, with both dates, and the owner is told. */
 export async function recountDeadlines(agencyId: string): Promise<number> {
   const open = () => query<{ id: string; instance_id: string; step_key: string; title: string; owner_id: string | null; task_id: string | null; due: string | null; subject_object: string; subject_id: string }>(
-    `select i.subject_object, i.subject_id, s.id, s.instance_id, s.step_key, s.title, s.owner_id, s.task_id, to_char(s.due_date, 'YYYY-MM-DD') as due from wf_step s join wf_instance i on i.id = s.instance_id
+    `select i.subject_object, i.subject_id, s.id, s.instance_id, s.step_key, coalesce(s.task_name, s.title) as title, s.owner_id, s.task_id, to_char(s.due_date, 'YYYY-MM-DD') as due from wf_step s join wf_instance i on i.id = s.instance_id
       where s.agency_id = $1 and i.status = 'active' and s.status in ('available', 'in_progress', 'blocked') and s.deadline->>'unit' in ('business_days', 'working_days')`, [agencyId]);
   const before = await open();
   for (const instanceId of new Set(before.map((s) => s.instance_id))) {
