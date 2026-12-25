@@ -1,10 +1,10 @@
 import { DataTable } from './DataTable';
 import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Grid, Input, Segmented, Select, Space } from 'antd';
+import { App, Button, Checkbox, Dropdown, Grid, Input, Segmented, Select, Space, Switch } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { initials, usePrivacy } from '../lib/privacy';
 import { EyeInvisibleOutlined } from '../ui/icons';
@@ -34,7 +34,9 @@ import { searchBox } from '../ui/Choose';
 import { Drop } from '../ui/Drop';
 import { originGroup, useOrigin } from './origin';
 import { Icon } from '../ui/Icon';
-import { Head, MoreActions, Nothing, Page } from '../ui/Page';
+import { Head, MoreActions, Nothing, Page, TitleMark } from '../ui/Page';
+import { ActsSlot, NameSlot } from '../ui/Frame';
+import { createPortal } from 'react-dom';
 
 const fieldOf = (def: ObjectDef, key: string): FieldDef | undefined => def.fields.find((f) => f.key === key) ?? SYSTEM_FIELDS[key];
 
@@ -370,9 +372,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
             ...(can('setup.customize') && !embedded ? [{ type: 'divider' as const }, { key: 'customize', icon: <Icon name="settings" />, label: `Customize ${itemsOf(def)}`, onClick: () => navigate(`/setup/objects/${object}`) }] : []),
   ];
   // A list that is a tab of its own page keeps its actions; a list inside one record does not.
-  const more = <MoreActions items={items} folded={!noCreate && !(embedded && fixedFilters) ? listActionFor(object) : undefined} />;
+  const [finding, setFinding] = useState(false); const inBar = Boolean(useContext(ActsSlot).el); const star = useContext(TitleMark); const nameSlot = useContext(NameSlot);
+  const more = <MoreActions items={items} folded={<>{!noCreate && !(embedded && fixedFilters) ? listActionFor(object) : null}{!embedded && star ? <div className="ls-star">{star(title ?? def.plural)}<span>Favorite</span></div> : null}</>} />;
   // Inside a record the solid button belongs to the record.
-  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} className={wide || embedded ? undefined : 'ls-plus'} aria-label={`New ${def.label.toLowerCase()}`} onClick={() => { setEditing(null); setFormOpen(true); }}>{(wide || embedded) && `New ${def.label.toLowerCase()}`}</Button>;
+  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : wide ? 'primary' : 'text'} icon={<Icon name="plus" />} className={wide || embedded ? undefined : 'ls-plus'} aria-label={`New ${def.label.toLowerCase()}`} onClick={() => { setEditing(null); setFormOpen(true); }}>{(wide || embedded) && `New ${def.label.toLowerCase()}`}</Button>;
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
@@ -382,44 +385,48 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const few = plain && total <= pageSize; const none = never || ((plain || (embedded && !q && !searchText && !filterCount && !filterOpen)) && Boolean(data) && total === 0 && !error);
   // The last record of the last page is gone: the page before it is shown.
   useEffect(() => { if (data && !isFetching && total > 0 && !data.records.length && page > 1) setPage(Math.max(1, Math.ceil(total / pageSize))); }, [data, isFetching, total, page, pageSize]);
-  const [finding, setFinding] = useState(false);
+
+  const inName = Boolean(nameSlot) && !embedded;
+  /* The views of a list (Attio's and Linear's view switcher): one control that names the view and its count. A page has one row of tabs, and that is its place's. */
+  const view = urlState && !never ? (
+    <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [activeView.id], onClick: ({ key }) => { setAsked([]); setViewId(key); setPage(1); }, items: allViews.map((v, i) => ({ key: v.id, label: <span className="ls-view-line"><span>{v.name}</span>{counts[i]?.data !== undefined && <small>{formatNumber(counts[i].data)}</small>}</span> })) }}>
+          <button type="button" className="ls-view" aria-label={`View: ${activeView.name}`}><b>{activeView.name}</b>{counts[allViews.findIndex((v) => v.id === activeView.id)]?.data !== undefined && <small>{formatNumber(counts[allViews.findIndex((v) => v.id === activeView.id)]!.data)}</small>}<Icon name="down" size={12} /></button>
+        </Dropdown>
+  ) : null;
   const toolbar = none ? null : (
     <div className="ss-list-toolbar">
-      {/* The views of a list (Attio's and Linear's view switcher): one control that names the view and its count. A page has one row of tabs, and that is its place's. */}
-      {urlState && !never && (
-        <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [activeView.id], onClick: ({ key }) => { setAsked([]); setViewId(key); setPage(1); }, items: allViews.map((v, i) => ({ key: v.id, label: <span className="ls-view-line"><span>{v.name}</span>{counts[i]?.data !== undefined && <small>{formatNumber(counts[i].data)}</small>}</span> })) }}>
-          <Button className="ls-view" aria-label={`View: ${activeView.name}`}><b>{activeView.name}</b>{counts[allViews.findIndex((v) => v.id === activeView.id)]?.data !== undefined && <small>{formatNumber(counts[allViews.findIndex((v) => v.id === activeView.id)]!.data)}</small>}<Icon name="down" size={12} /></Button>
-        </Dropdown>
-      )}
+      {!inName && view}
       {/* A handful of rows needs no search. */}
-      {!few && <>{!finding && !searchText && !embedded ? <Button icon={<Icon name="search" />} aria-label={`Search ${def.plural}`} title={`Search ${itemsOf(def)}`} onClick={() => setFinding(true)} /> : <Input className="ss-list-search" autoFocus={finding} onBlur={() => { if (!searchText) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={`Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />}
+      {!few && <>{!finding && !searchText && !embedded && !inName ? <Button type="text" className="ls-find" icon={<Icon name="search" />} aria-label={`Search ${def.plural}`} title={`Search ${itemsOf(def)}`} onClick={() => setFinding(true)} /> : <Input variant={inName ? 'borderless' : undefined} className={inName ? 'ss-list-search ls-quiet' : 'ss-list-search'} autoFocus={finding} onBlur={() => { if (!searchText) setFinding(false); }} allowClear prefix={<Icon name="search" />} placeholder={`Search ${itemsOf(def)}`} value={searchText} onChange={(e) => setSearchText(e.target.value)} aria-label={`Search ${def.plural}`} />}
       <Drop
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
         content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
       >
-        <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{filterCount > 0 && <b>{filterCount}</b>}</Button>
+        <Button type={embedded ? 'default' : 'text'} icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{filterCount > 0 && <b>{filterCount}</b>}</Button>
       </Drop>
       <span className="ls-sort-slot" />
-      {!inRecord && wide && <QuickFilters def={def} filters={filters} match={match} onChange={(f) => { setFilters(f); setPage(1); }} />}</>}
+</>}
+      <span className="ss-toolbar-spacer" />
+      {def.stageField && !embedded && (
+        <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
+      )}
+      {(wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
+        <Button type="text" icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />
+      </Drop>}
+      {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
+      {(embedded || !inBar) && more}
+      {(embedded || !inBar) && !inName && create}
+    </div>
+  );
+  const set = none || embedded ? null : <div className="ls-set">
+      {!inRecord && wide && !few && filters.length > 0 && <QuickFilters def={def} filters={filters} match={match} onChange={(f) => { setFilters(f); setPage(1); }} />}
       {dirty && urlState && viewId !== 'viewed' && (
         <Space.Compact>
           {mayChange && !saved?.config.locked && <Button icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
           <Button icon={mayChange && !saved?.config.locked ? undefined : <Icon name="save" />} onClick={() => setViewDialog('new')}>{mayChange && !saved?.config.locked ? 'Save as new view' : 'Save as view'}</Button>
         </Space.Compact>
       )}
-      <span className="ss-toolbar-spacer" />
-      {def.stageField && !embedded && (
-        <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
-      )}
-      {roomy && layout === 'table' && <Button icon={<Icon name="view" />} className={beside ? 'ls-on' : undefined} aria-pressed={beside} aria-label="Preview panel" title="Preview panel" onClick={() => setAside(!beside)} />}
-      {(wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<ColumnChooser def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
-        <Button icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />
-      </Drop>}
-      {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
-      {embedded && more}
-      {embedded && create}
-    </div>
-  );
+    </div>;
 
   const rows = data?.records ?? []; const pageChosen = rows.length > 0 && rows.every((r) => selected.includes(r.id));
   const bulkBar = selected.length > 0 && (
@@ -430,8 +437,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const aroundTable = (table: ReactNode) => (beside ? <Split place={`list:${object}`} label="Preview" beside={<Preview def={def} id={picked} onClose={() => setAside(false)} />}>{table}</Split> : table);
   const body = (
     <>
-      {!embedded && <Head title={title ?? def.plural} actions={<>{more}{create}</>} />}
+      {!embedded && <Head title={title ?? def.plural} actions={inBar ? <>{more}{create}</> : undefined} />}
+      {inName && nameSlot && createPortal(<>{view}{create}</>, nameSlot)}
       {toolbar}
+      {set}
       {bulkBar}
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
@@ -475,5 +484,5 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {viewDialog && <ViewDialog object={object} view={viewDialog === 'edit' ? saved ?? undefined : undefined} name={viewDialog === 'copy' ? `${activeView.name} copy` : ''} config={currentConfig()} onClose={() => setViewDialog(null)} onSaved={(id) => { void client.invalidateQueries({ queryKey: ['views', object] }).then(() => setViewId(id)); }} />}
     </>
   );
-  return embedded ? <div className="ss-list ss-list-embedded">{body}</div> : <Page className="ss-list">{body}</Page>;
+  return embedded ? <div className="ss-list ss-list-embedded">{body}</div> : <Page className="ss-list ls-led">{body}</Page>;
 }
