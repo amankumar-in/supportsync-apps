@@ -40,7 +40,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
   const results = d.results.filter((x) => old || !x.replaced_by_id); const current = d.results.filter((x) => !x.replaced_by_id); const status = String(r.status); const type = String(r.type);
   const overdue = Boolean(r.due_on) && String(r.due_on).slice(0, 10) < agencyToday() && !['completed', 'cancelled', 'final', 'corrected'].includes(status);
   const critical = current.filter((x) => x.flag === 'critical' && x.review === 'needed');
-  const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success(`${s.label}: saved`); if (done.go) navigate(done.go); } });
+  const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success('Saved'); if (done.go) navigate(done.go); } });
 
   // The one next step: sign, then review what came back, then whatever moves the order on, then entering its result.
   const step = (key: string) => d.steps.find((s) => s.key === key); const sign = step('sign'); const forward = d.steps.find((s) => s.primary && !s.danger && s.key !== 'sign'); const awaits = d.can_result && !DONE.includes(status);
@@ -77,7 +77,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
   const repeat = r.repeat_every ? `Every ${count(Number(r.repeat_every), r.repeat_unit === 'week' ? 'week' : 'month')}${r.repeat_until ? ` until ${formatDate(r.repeat_until)}` : ''}` : null;
   const collection = [
     Boolean(r.collect_here) && ['Collected at the agency', 'Yes'], Boolean(r.collected_at) && ['Collected', [formatDateTime(r.collected_at), personName(r.collected_by)].filter(Boolean).join(' · ')], Boolean(r.specimen) && ['Specimen', String(r.specimen)],
-    Boolean(r.sent_on) && ['Sent on', formatDate(r.sent_on)], Boolean(r.sent_how) && ['Sent by', String(r.sent_how)], Boolean(r.tracking) && ['Lab or tracking number', String(r.tracking)],
+    Boolean(r.sent_on) && ['Sent on', formatDate(r.sent_on)], Boolean(r.sent_how) && ['How it was sent', String(r.sent_how)], Boolean(r.tracking) && ['Lab or tracking number', String(r.tracking)],
   ].filter(Boolean) as Array<[string, ReactNode]>;
 
   // What came back is why the page is opened: it stands above what was ordered.

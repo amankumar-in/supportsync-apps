@@ -39,7 +39,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
   const hold = holds.at(-1); const day = (v: unknown) => String(v ?? '').slice(0, 10); const today = agencyToday();
   const paperLate = Boolean(r.signed_copy_due) && !r.signed_copy_on && day(r.signed_copy_due) < today && status !== 'cancelled';
   const authorized = !r.authorization_expires || day(r.authorization_expires) >= today; const open = ['unsigned', 'unchecked', 'active', 'held'].includes(status);
-  const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/meds/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success(`${s.label}: saved`); /* The page shows the new status at once, not the one before the step. */ await client.invalidateQueries({ queryKey: ['meds'] }); if (done.go) navigate(done.go); } });
+  const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/meds/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success('Saved'); /* The page shows the new status at once, not the one before the step. */ await client.invalidateQueries({ queryKey: ['meds'] }); if (done.go) navigate(done.go); } });
   const main = d.steps.find((s) => s.primary && !s.danger);
   const sensitive = useSensitiveTags('med_order', { id: String(r.id), memberId: r.member_id, tags: r.sensitive_tags });
   const menu = [

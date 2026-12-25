@@ -31,7 +31,8 @@ export function PrescriptionPage() {
   const run = async (fn: () => Promise<unknown>, done: string) => { try { await fn(); void message.success(done); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const print = () => void download(`/api/rx/prescriptions/${id}/pdf`).catch((e: unknown) => message.error(problem(e)));
   const printed = () => modal.confirm({ title: 'Mark as printed', content: 'The prescriber signed the printed copy by hand and it was handed over.', okText: 'Mark printed', onOk: () => run(() => act('record_prescription_delivery', { prescription_id: id, method: 'print' }), 'Marked as printed') });
-  const main = d.can.approve ? { label: 'Approve', run: () => setOpen('approve') } : d.can.submit ? { label: 'Submit for approval', run: () => void run(() => act('submit_prescription', { prescription_id: id }), 'Submitted for approval') }
+  // While the notice says it cannot be signed yet, no Approve button leads into a dialog that ends gray.
+  const main = d.can.approve ? (d.blocked ? null : { label: 'Approve', run: () => setOpen('approve') }) : d.can.submit ? { label: 'Submit for approval', run: () => void run(() => act('submit_prescription', { prescription_id: id }), 'Submitted for approval') }
     : d.can.resend ? { label: 'Send again', run: () => void run(() => act('send_prescription_again', { prescription_id: id }), 'Sent again') } : d.can.deliver ? (r.route_chosen === 'fax' ? { label: 'Record fax', run: () => setOpen('fax') } : d.can.print ? { label: 'Print', run: print } : { label: 'Mark printed', run: printed }) : null;
   const menu = [
     ...(d.can.edit ? [{ key: 'edit', label: 'Edit prescription', onClick: () => setOpen('edit') }] : []),

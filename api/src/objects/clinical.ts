@@ -280,7 +280,7 @@ defineObject({
   fields: [
     text('name', 'Name', { required: true, searchable: true }), ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), ref('packet_id', 'Packet', 'form_packet', { readOnly: true }),
     pick('status', 'Status', 'form_assignment_status', { default: 'open', readOnly: true }), date('due_date', 'Due date'), num('reminder_days', 'Remind every (days)', { min: 1, max: 90 }), date('reminded_on', 'Last reminder', { readOnly: true }),
-    json('items', 'Forms and consents', { readOnly: true, ownScreen: true }), text('language', 'Language', { default: 'en', maxLength: 10 }), text('sent_how', 'Sent by', { readOnly: true }), text('source_key', 'Source', { readOnly: true }), datetime('done_at', 'Completion date', { readOnly: true }),
+    json('items', 'Forms and consents', { readOnly: true, ownScreen: true }), text('language', 'Language', { default: 'en', maxLength: 10 }), text('sent_how', 'How it was sent', { readOnly: true }), text('source_key', 'Source', { readOnly: true }), datetime('done_at', 'Completion date', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Assignment', columns: 3, fields: ['number', 'name', 'member_id', 'episode_id', 'packet_id', 'status', 'due_date', 'reminder_days', 'sent_how'] }],
   listColumns: ['number', 'name', 'member_id', 'status', 'due_date', 'sent_how'], defaultSort: { field: 'due_date', dir: 'asc' }, hooks: { beforeSave: keepDefaults },
@@ -655,7 +655,7 @@ defineObject({
     pick('severity', 'Severity', 'allergy_severity', { default: 'unknown' }), pick('status', 'Status', 'allergy_status', { default: 'active', required: true }), date('onset_date', 'Onset date', { dates: 'not_future' }),
     pick('source', 'Source', 'med_source', { default: 'member' }), bool('no_known_allergies', 'No known allergies', { }), user('reviewed_by', 'Reviewed by', { readOnly: true }), date('reviewed_on', 'Review date', { readOnly: true }), area('notes', 'Notes'),
   ],
-  sections: [{ key: 'main', label: 'Allergy', columns: 2, fields: ['member_id', 'allergen', 'type', 'reaction', 'severity', 'status', 'onset_date', 'source', 'no_known_allergies', 'reviewed_by', 'reviewed_on', 'notes'] }],
+  sections: [{ key: 'main', label: 'Allergy', columns: 2, fields: ['member_id', 'allergen', 'type', 'reaction', 'severity', 'status', 'onset_date', 'source', 'reviewed_by', 'reviewed_on', 'notes'] }],
   listColumns: ['allergen', 'type', 'reaction', 'severity', 'status'],
   defaultSort: { field: 'allergen', dir: 'asc' },
 });
@@ -683,7 +683,7 @@ defineObject({
       const weight = next.weight_lb !== undefined ? next.weight_lb : existing?.weight_lb; const height = next.height_in !== undefined ? next.height_in : existing?.height_in;
       next.bmi = bmi(weight === null ? null : Number(weight), height === null ? null : Number(height));
       const sys = next.systolic ?? existing?.systolic; const dia = next.diastolic ?? existing?.diastolic;
-      if (sys != null && dia != null && Number(dia) >= Number(sys)) throw badRequest('The bottom blood pressure number should be lower than the top number.');
+      if (sys != null && dia != null && Number(dia) >= Number(sys)) throw fieldError('diastolic', 'The bottom blood pressure number should be lower than the top number.');
     },
   },
 });
