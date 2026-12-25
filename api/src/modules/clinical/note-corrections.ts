@@ -80,7 +80,9 @@ export async function remindLateCosigns(ctx: Ctx, days: number | null): Promise<
   const late = await query<{ id: string; number: string; member_id: string; episode_id: string | null; cosigner_id: string | null; age: number }>(`select id, number, member_id, episode_id, cosigner_id, floor(extract(epoch from ($2::timestamptz - signed_at)) / 86400)::int as age from o_note where agency_id = $1 and deleted_at is null and status = 'pending_cosign' and signed_at < $2::timestamptz - make_interval(days => $3)`, [ctx.agency.id, now(), days]);
   const [admin] = late.length ? await holdersOf(ctx.agency.id, 'agency_admin') : [];
   for (const n of late) {
-    const make = (who: string | null, step: string, subject: string) => createTask(ctx, { subject, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', member_id: n.member_id, episode_id: n.episode_id, source: 'Co-signature', source_key: `note:${n.id}:${step}` });
+    // Asked once: a task that somebody has finished is not made again the next day.
+    const done = new Set((await query<{ key: string }>(`select source_key as key from o_task where agency_id = $1 and source_key like $2 and status in ('done', 'cancelled') and deleted_at is null`, [ctx.agency.id, `note:${n.id}:cosign%`])).map((t) => t.key));
+    const make = async (who: string | null, step: string, subject: string) => done.has(`note:${n.id}:${step}`) ? null : createTask(ctx, { subject, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', member_id: n.member_id, episode_id: n.episode_id, source: 'Co-signature', source_key: `note:${n.id}:${step}` });
     await make(n.cosigner_id ?? admin?.user_id ?? null, 'cosign_late', `Co-sign note ${n.number}`); if (n.age >= days * 2 && admin) await make(admin.user_id, 'cosign_escalated', `Note ${n.number} has waited ${n.age} days for a co-signature`);
   }
   return late.length;

@@ -17,7 +17,7 @@ import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { MEMBER_WIDE } from '../../objects/consent-types.js';
-import { createTask, settingsOf, sys, todayOf } from './common.js';
+import { createTask, settingsOf, sys, todayOf, careManagerOf } from './common.js';
 import {
   addDays, addYears, ageOn, ascmiAnswers, ascmiContactChoices, ascmiFormFor, ascmiForms, ascmiPermissionText, ascmiProblems, ascmiRevocationForm, consentStatus, disclosureCategories, isAscmi, mayShare, toDay,
   type ConsentFacts, type ConsentStatus, type DisclosureCategory, type ShareDecision,
@@ -257,9 +257,14 @@ export async function consentUpkeep(ctx: Ctx): Promise<{ reminders: number; stat
     const channel = isAscmi(row.type) ? (row.contact_choice && row.contact_choice !== 'No' ? `The member chose: ${row.contact_choice}.` : 'The member did not agree to text or phone contact about consent: staff follow-up only.') : '';
     const dob = toDay(row.date_of_birth);
     const becauseOf18 = dob && toDay(row.expires_on) === addYears(dob, 18);
+    // Asked once: a task that somebody has finished is not made again the next day, and where the sharing form could not be renewed by itself, that task already asks.
+    const [asked] = await query(`select 1 from o_task where agency_id = $1 and deleted_at is null and ((source_key = $2 and status in ('done', 'cancelled')) or (source_key = $3 and status not in ('done', 'cancelled')))`, [ctx.agency.id, `consent_expiry:${row.id}`, `consent_renew:${row.id}`]);
+    if (asked) continue;
+    // The server has no name of its own for a task: it goes to who collected the consent, else to the care manager of the case.
+    const assignee = (row.collected_by as string | null) ?? (await careManagerOf(ctx, row.episode_id as string | null)) ?? (ctx.user.id.startsWith('system') ? null : ctx.user.id);
     await createTask(ctx, {
       subject: becauseOf18 ? 'Consent ends on the member’s 18th birthday: offer a new form' : 'Consent is ending soon: offer the member a new form', due_date: addDays(String(toDay(row.expires_on)), -7),
-      member_id: String(row.member_id), episode_id: row.episode_id as string | null, assignee_id: (row.collected_by as string | null) ?? ctx.user.id, type: 'signature_needed',
+      member_id: String(row.member_id), episode_id: row.episode_id as string | null, assignee_id: assignee, type: 'signature_needed',
       description: `Consent ${row.number} ends on ${toDay(row.expires_on)}. ${channel}`.trim(), source: 'Consent reminder', source_key: `consent_expiry:${row.id}`,
     });
     reminders++;

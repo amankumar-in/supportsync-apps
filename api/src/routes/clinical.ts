@@ -55,7 +55,7 @@ import { ascmiForms, carePlanDomains, clinicalSettingInfo, defaultClinicalSettin
 import * as supervision from '../modules/clinical/supervision.js';
 import { badRequest, HttpError } from '../lib/errors.js';
 import { part2Page } from '../modules/compliance/disclosures.js';
-import { every, type Job } from '../lib/jobs.js';
+import { every, once, type Job } from '../lib/jobs.js';
 
 const id = z.object({ id: z.uuid() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a date as YYYY-MM-DD.');
@@ -76,6 +76,9 @@ export async function clinicalRoutes(app: FastifyInstance) {
   app.addHook('onReady', async () => {
     if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || transitionTimer) return;
     transitionTimer = every(() => { transitions.escalateUnacknowledged().catch((e: Error) => app.log.error({ error: e.message }, 'Transition escalation failed')); tcs.escalateMissed().catch((e: Error) => app.log.error({ error: e.message }, 'Missed deadline check failed')); }, 15 * 60 * 1000);
+    // Looked at every hour, done once a day for each agency, so it happens soon after the agency's day begins.
+    const upkeep = () => { supervision.upkeepAllAgencies().catch((e: Error) => app.log.error({ error: e.message }, 'Daily upkeep failed')); };
+    every(upkeep, 60 * 60 * 1000); once(upkeep, 2 * 60 * 1000);
   });
   // ----- Settings and reference lists -----
   app.get('/api/clinical/settings', async (request) => {
@@ -201,7 +204,6 @@ export async function clinicalRoutes(app: FastifyInstance) {
   });
   app.get<{ Querystring: { scope?: string; userId?: string } }>('/api/clinical/notes/unsigned', async (request) => {
     const ctx = await requireMember(request);
-    await supervision.dailyUpkeep(ctx);
     return notes.unsignedWorklist(ctx, { scope: z.enum(['mine', 'team', 'all']).default('mine').parse(request.query.scope), userId: request.query.userId });
   });
   app.post('/api/clinical/notes/copy-forward', async (request, reply) => reply.code(201).send(await notes.copyForwardNote(await requireMember(request), z.object({ memberId: z.uuid(), fromNoteId: z.uuid().optional(), serviceDate: day.optional() }).parse(request.body))));
@@ -308,7 +310,6 @@ export async function clinicalRoutes(app: FastifyInstance) {
   });
   app.get<{ Querystring: { mine?: string; memberId?: string } }>('/api/clinical/referrals-out/worklist', async (request) => {
     const ctx = await requireMember(request);
-    await supervision.dailyUpkeep(ctx);
     return referrals.referralWorklist(ctx, { mine: bool(request.query.mine), memberId: request.query.memberId ? z.uuid().parse(request.query.memberId) : undefined });
   });
   app.get<{ Params: { id: string } }>('/api/clinical/referrals-out/:id/guide', async (request) => referrals.referralGuide(await requireMember(request), id.parse(request.params).id));

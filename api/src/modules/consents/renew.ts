@@ -44,7 +44,8 @@ export async function renewSharingForms(onlyAgency?: string): Promise<number> {
       made++;
     } catch (error) {
       if (!ctx) { console.error('A sharing form could not be renewed', row.id, error); continue; }
-      await createTask(ctx, {
+      const [asked] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [row.agency_id, `consent_expiry:${row.id}`]);
+      if (!asked) await createTask(ctx, {
         subject: 'Get a new sharing form signed', type: 'follow_up', due_date: todayOf(ctx), member_id: row.member_id, source: 'Consents', source_key: `consent_renew:${row.id}`,
         description: `The signed form ends on ${agencyDay(ctx, row.ends)} and a new one could not be made automatically: ${error instanceof Error ? error.message : 'open the member’s consents'}`.slice(0, 500),
       });

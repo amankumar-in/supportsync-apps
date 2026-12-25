@@ -843,6 +843,10 @@ defineObject({
         next.requested_time = `${String(t[3] ? (h % 12) + (t[3].toLowerCase() === 'p' ? 12 : 0) : h).padStart(2, '0')}:${t[2]}`;
       }
       await fillAuthorization(ctx, next, existing);
+      // A new last day or a new number of units is told about again: the notice of the old one says nothing about it.
+      const day_ = (v: unknown) => (v ? (v instanceof Date ? v.toISOString() : String(v)).slice(0, 10) : null);
+      if (existing && next.end_date !== undefined && day_(next.end_date) !== day_(existing.end_date)) next.expiry_alert_days = null;
+      if (existing && next.units_authorized !== undefined && Number(next.units_authorized ?? 0) !== Number(existing.units_authorized ?? 0)) next.units_alerted_on = null;
       const start = (next.start_date ?? existing?.start_date) as string | undefined;
       const end = (next.end_date ?? existing?.end_date) as string | undefined;
       if (start && end && end < start) throw fieldError('end_date', 'The authorization cannot end before it starts.');

@@ -8,6 +8,7 @@ import { overdueDaysSql } from '../casework/caseload-fields.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 import { remindLateCosigns } from './note-corrections.js';
 import { atOnce, query } from '../../db/client.js';
+import { across, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -188,18 +189,31 @@ export async function supervisionLog(ctx: Ctx, superviseeId: string, from?: stri
 }
 
 // ----- Daily upkeep -----
-const lastRun = new Map<string, string>();
+/** The day's upkeep for every agency, one after the other, run by the server itself. What it finds for one person is told in one notice with a count (lib/job-notices.ts). */
+export async function upkeepAllAgencies(): Promise<void> {
+  const { systemCtx } = await import('../workflow/store.js');
+  for (const a of await across('jobs', () => query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`))) {
+    await inAgency(a.id, async () => dailyUpkeep(await systemCtx(a.id))).catch((e: Error) => console.error('Daily upkeep failed', a.id, e));
+  }
+}
 /**
- * Reminders that depend on the calendar (consents ending, referrals with nothing back). Runs at most once a day per
- * agency, the first time someone opens a work list, and can be run by hand. A scheduler can call the same function.
+ * Reminders that depend on the calendar (care plan reviews, consents ending, late co-signatures, notes to freeze, referrals with nothing back, partner agreements).
+ * Once a day of the agency: the day is noted on the agency before the work, so that a restart or a second server does nothing again. Can also be run by hand.
  */
 export async function dailyUpkeep(ctx: Ctx, force = false) {
   const today = todayOf(ctx);
-  if (!force && lastRun.get(ctx.agency.id) === today) return { ran: false, today };
-  lastRun.set(ctx.agency.id, today);
-  const [consents, referrals] = await Promise.all([consentUpkeep(ctx), referralUpkeep(ctx)]); await (await import('../intake/loop.js')).loopUpkeep(ctx); await (await import('../resources/directory.js')).verifyUpkeep(ctx); await (await import('../partners/agreements.js')).agreementUpkeep(ctx);
-  const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); await (await import('./note-rules.js')).freezeOverdue(ctx); const planReviews = await remindPlanReviews(ctx);
-  return { ran: true, today, consents, referrals, cosigns, planReviews };
+  const [before] = await query<{ day: string | null }>(`select settings->>'daily_upkeep' as day from agency where id = $1`, [ctx.agency.id]);
+  const claimed = await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{daily_upkeep}', to_jsonb($2::text)) where id = $1 and coalesce(settings->>'daily_upkeep', '') < $2 returning id`, [ctx.agency.id, today]);
+  if (!force && !claimed.length) return { ran: false, today };
+  try {
+    const consents = await consentUpkeep(ctx); const referrals = await referralUpkeep(ctx); await (await import('../intake/loop.js')).loopUpkeep(ctx); await (await import('../resources/directory.js')).verifyUpkeep(ctx); await (await import('../partners/agreements.js')).agreementUpkeep(ctx);
+    const cosigns = await remindLateCosigns(ctx, settingsOf(ctx).cosignDays); await (await import('./note-rules.js')).freezeOverdue(ctx); const planReviews = await remindPlanReviews(ctx);
+    return { ran: true, today, consents, referrals, cosigns, planReviews };
+  } catch (error) {
+    // Not done: the next look, an hour later, tries again. What was already asked for is not asked twice.
+    await query(`update agency set settings = case when $2::text is null then settings - 'daily_upkeep' else jsonb_set(settings, '{daily_upkeep}', to_jsonb($2::text)) end where id = $1`, [ctx.agency.id, before?.day ?? null]);
+    throw error;
+  }
 }
 
 defineAction({
