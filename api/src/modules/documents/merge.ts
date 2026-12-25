@@ -32,6 +32,7 @@ function friendly(object: ResolvedObject, record: RecordRow, lists: Lists): Reco
   for (const field of object.fields) {
     const value = record[field.key] ?? (record.custom as Record<string, unknown> | undefined)?.[field.key] ?? null;
     if (field.type === 'json') continue;
+    if (field.type === 'boolean' && value === '•••••') { out[field.key] = 'Restricted'; continue; }
     if (field.type === 'lookup' || field.type === 'user') {
       const key = field.key.replace(/_id$/, '');
       out[key] = value ? labels[field.key] ?? '' : '';
