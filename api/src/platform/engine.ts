@@ -358,7 +358,8 @@ class Sql {
 }
 
 /** A list filter that is no field of the record: a module adds it, such as the campaigns a contact is in. `sql` answers a condition on t.id for the chosen ids, or for the chosen `values` when it has a fixed set of them. */
-export interface ListFilter { objects: string[]; values?: string[]; /** The ids are people: "user".id and the columns that hold one are text, never uuid, and an id need not look like a uuid. */ people?: boolean; sql: (ids: string, agency: string, object: string) => string }
+export interface ListFilter { objects: string[]; values?: string[]; /** The ids are people: "user".id and the columns that hold one are text, never uuid, and an id need not look like a uuid. */ people?: boolean; /** The values are numbers of days, not ids. */ days?: boolean; sql: (ids: string, agency: string, object: string) => string }
+const isDays = (v: unknown): v is string => typeof v === 'string' && /^\d{1,4}$/.test(v);
 const isPersonId = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{8,64}$/.test(v);
 const listFilters = new Map<string, ListFilter>();
 export const registerListFilter = (key: string, filter: ListFilter) => { listFilters.set(key, filter); };
@@ -400,9 +401,9 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
   const added = listFilters.get(filter.field);
   if (added && !object.fieldMap.has(filter.field)) {
     if (!added.objects.includes(object.key)) throw badRequest(`${object.plural} cannot be filtered this way.`);
-    const ids = [filter.value].flat().map((v) => (v === 'me' ? ctx.user.id : v)).filter(added.values ? (v) => added.values!.includes(String(v)) : added.people ? isPersonId : isUuid); if (!ids.length) return added.values ? 'false' : 'true';
+    const ids = [filter.value].flat().map((v) => (v === 'me' ? ctx.user.id : v)).filter(added.values ? (v) => added.values!.includes(String(v)) : added.days ? isDays : added.people ? isPersonId : isUuid); if (!ids.length) return added.values || added.days ? 'false' : 'true';
     // A filter need not name the agency or its ids, and a value that was handed over and stands nowhere in the question is refused by the database: such a one is named once.
-    const idsP = `${sql.p(ids)}::${added.values || added.people ? 'text' : 'uuid'}[]`; const agencyP = `${sql.p(ctx.agency.id)}::uuid`; const said = added.sql(idsP, agencyP, object.key);
+    const idsP = `${sql.p(ids)}::${added.values || added.people || added.days ? 'text' : 'uuid'}[]`; const agencyP = `${sql.p(ctx.agency.id)}::uuid`; const said = added.sql(idsP, agencyP, object.key);
     const found = [idsP, agencyP].filter((x) => !said.includes(x)).reduce((all, x) => `(${x} is not null and ${all})`, said); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
   }
   const field = fieldFor(object, filter.field);
