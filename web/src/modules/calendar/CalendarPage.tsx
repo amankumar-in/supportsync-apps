@@ -69,7 +69,7 @@ function CalendarScreen() {
 function Calendar() {
   const params = useParams();
   const navigate = useNavigate();
-  const [search] = useSearchParams();
+  const [search, setSearch] = useSearchParams();
   const screens = Grid.useBreakpoint();
   const phone = !screens.md;
   // The top bar of the frame holds the page's one button; on a narrow phone it also names the month.
@@ -215,7 +215,8 @@ function Calendar() {
     if (!request.all_day && start === end) end = new Date(new Date(start).getTime() + defaultLength * 60_000).toISOString();
     const startMin = minuteOf(start, tz); const endMin = startMin + Math.round((new Date(end).getTime() - new Date(start).getTime()) / 60000);
     const draft: QuickDraft = { start_at: start, end_at: end, all_day: request.all_day, start_date: request.start_date, end_date: request.end_date, staff_id: request.staff_id ?? (mode === 'days' ? boot!.me.id : undefined), room_id: request.room_id, calendar_id: request.calendar_id ?? undefined };
-    setQuick({ draft, anchor: phone ? null : { columnKey: request.columnKey, startMin, endMin, allDay: request.all_day, day: request.start_date ?? dayOf(start, tz) } });
+    if (canCreate) host.newEntry({ ...draft, kind: draft.member_id || !draft.all_day ? 'appointment' : 'event' } as never);
+    setQuick({ draft: canCreate ? draft : { ...draft, kind: 'task' }, anchor: phone ? null : { columnKey: request.columnKey, startMin, endMin, allDay: request.all_day, day: request.start_date ?? dayOf(start, tz) } });
   }, [canCreate, can, defaultLength, tz, mode, boot, phone]);
   const createAt = useCallback((kind: QuickKind | 'appointment_full', day?: string) => {
     const d = day ?? (date === today ? today : date);
@@ -224,11 +225,14 @@ function Calendar() {
     const start = instantAt(d, startMin, tz).toISOString();
     const end = instantAt(d, startMin + defaultLength, tz).toISOString();
     if (kind === 'appointment_full') { host.newEntry({ kind: 'appointment', start_at: start, end_at: end, staff_id: boot!.me.id }); return; }
-    setQuick({ draft: { start_at: start, end_at: end, all_day: kind === 'out_of_office', start_date: d, end_date: d, staff_id: boot!.me.id, kind }, anchor: null });
+    const draft = { start_at: start, end_at: end, all_day: kind === 'out_of_office', start_date: d, end_date: d, staff_id: boot!.me.id, kind };
+    if (kind === 'task') setQuick({ draft, anchor: null });
+    else host.newEntry(draft as never);
   }, [date, today, tz, defaultLength, host, boot]);
   const createDay = useCallback((day: string) => {
-    setQuick({ draft: { start_at: instantAt(day, 0, tz).toISOString(), end_at: instantAt(addDays(day, 1), 0, tz).toISOString(), all_day: true, start_date: day, end_date: day, staff_id: boot!.me.id }, anchor: phone ? null : { columnKey: day, startMin: 0, endMin: 0, allDay: true, day } });
-  }, [tz, boot, phone]);
+    host.newEntry({ kind: 'event', start_at: instantAt(day, 0, tz).toISOString(), end_at: instantAt(addDays(day, 1), 0, tz).toISOString(), all_day: true, start_date: day, end_date: day, staff_id: boot!.me.id } as never);
+    if (!phone) setQuick({ draft: { start_at: instantAt(day, 0, tz).toISOString(), end_at: instantAt(addDays(day, 1), 0, tz).toISOString(), all_day: true, start_date: day, end_date: day, staff_id: boot!.me.id }, anchor: phone ? null : { columnKey: day, startMin: 0, endMin: 0, allDay: true, day } });
+  }, [tz, boot, phone, host]);
   const closeQuick = useCallback(() => setQuick(null), []);
   const onQuickTimes = useCallback((day: string, startMin: number, endMin: number, allDay: boolean) => {
     setQuick((q) => {
@@ -238,7 +242,21 @@ function Calendar() {
       return { ...q, anchor: { ...q.anchor, startMin, endMin: Math.min(endMin, 1440) } };
     });
   }, []);
-  const quickBox = quick ? <QuickCreate key={`${quick.draft.start_at}-${quick.draft.all_day}-${quick.draft.kind ?? ''}`} draft={quick.draft} phone={phone} onTimes={onQuickTimes} onClose={closeQuick} onMore={(draft) => { setQuick(null); host.newEntry(draft); }} /> : null;
+  // "Book next visit" and other links arrive as ?new=1&member=: the form opens with that member.
+  const bookFor = search.get('new') ? search.get('member') : null;
+  useEffect(() => {
+    if (!bookFor || !canCreate) return;
+    host.newEntry({ kind: 'appointment', member_id: bookFor } as never);
+    setSearch((p) => { p.delete('new'); p.delete('member'); return p; }, { replace: true });
+  }, [bookFor, canCreate, host, setSearch]);
+  // The box itself is left only for a task. For everything else `quick` just keeps the new block drawn while the form is open.
+  useEffect(() => { if (!host.editorOpen) setQuick((q) => (q && q.draft.kind !== 'task' ? null : q)); }, [host.editorOpen]);
+  useEffect(() => {
+    const task = (e: Event) => { host.closeDetails(); setQuick({ draft: { ...(e as CustomEvent<QuickDraft>).detail, kind: 'task' }, anchor: null }); };
+    window.addEventListener('cal-new-task', task);
+    return () => window.removeEventListener('cal-new-task', task);
+  }, [host]);
+  const quickBox = quick?.draft.kind === 'task' ? <QuickCreate key={`${quick.draft.start_at}-${quick.draft.all_day}-${quick.draft.kind ?? ''}`} draft={quick.draft} phone={phone} onTimes={onQuickTimes} onClose={closeQuick} onMore={(draft) => { setQuick(null); host.newEntry(draft); }} /> : null;
 
   // ----- Moving -----
   const onMove = useCallback((event: CalEvent, change: Record<string, unknown>, copy: boolean) => { void actions.moveEvent(event, change, { copy }); }, [actions]);
@@ -578,9 +596,9 @@ function Calendar() {
       </div>
 
       <Drawer open={railDrawer} placement="left" onClose={() => setRailDrawer(false)} size={300} title="Calendars" className="cal-rail-drawer">{rail}</Drawer>
-      {phone && <Drawer open={Boolean(quick && !quick.anchor)} placement="bottom" onClose={closeQuick} size="auto" closable={false} className="cal-sheet" destroyOnHidden>{quickBox}</Drawer>}
+      {phone && <Drawer open={Boolean(quickBox && !quick?.anchor)} placement="bottom" onClose={closeQuick} size="auto" closable={false} className="cal-sheet" destroyOnHidden>{quickBox}</Drawer>}
       {legendOpen && <Modal open title="Legend" footer={null} onCancel={() => setLegendOpen(false)} width={420}><Legend /></Modal>}
-      {!phone && quick && !quick.anchor && (
+      {!phone && quickBox && !quick?.anchor && (
         <Modal open centered width={420} footer={null} closable={false} onCancel={closeQuick} destroyOnHidden className="cal-quick-modal">{quickBox}</Modal>
       )}
 
