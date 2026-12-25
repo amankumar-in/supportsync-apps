@@ -79,8 +79,11 @@ describe.skipIf(!url)('restricted answers', () => {
     expect(await listed(cm)).toContain('Safety concern in a restricted answer'); expect(await listed(cm)).not.toContain('reported thoughts');
     expect(await listed(supervisor)).toContain('reported thoughts of suicide');
     // The task it raised is read by whoever sees the list of tasks.
-    const raised = await db.query<{ subject: string }>(`select subject from o_task where agency_id = $1 and source_key = $2`, [admin.agency.id, `form_response:${id}:suicide`]);
-    expect(raised.map((t) => t.subject)).toEqual(['Follow up today on a safety concern in a restricted answer']);
+    const raised = await db.query<{ id: string; subject: string; source: string }>(`select id, subject, source from o_task where agency_id = $1 and starts_with(source_key, $2)`, [admin.agency.id, `form_response:${id}:suicide`]);
+    expect(raised.map((t) => [t.subject, t.source])).toEqual([['Follow up today on a safety concern in a restricted answer', 'Safety check']]);
+    // It is the crisis module's task: on top of Home for its holder, and closed only with a word on what was done.
+    await expect(engine.updateRecord(admin, 'task', raised[0]!.id, { status: 'done' })).rejects.toMatchObject({ code: 'what_was_done' });
+    expect((await forms.getResponse(cm, id)).followUps.map((t) => t.id)).toContain(raised[0]!.id);
     expect(full.alerts.map((a) => a.message).join(' ')).toContain('reported thoughts of suicide');
   });
 
@@ -121,9 +124,9 @@ describe.skipIf(!url)('restricted answers', () => {
     const member = await person(); await enrol(member.id); const today = agencyToday(cm);
     const task = (subject: string, more: Record<string, unknown>) => engine.createRecord(admin, 'task', { subject, assignee_id: cm.user.id, member_id: member.id, status: 'open', ...more }, { system: true });
     await task('Record which other service the member needs', { due_date: addDays(today, -6), priority: 'normal' });
-    await task('Follow up today on a safety concern in a restricted answer', { due_date: today, priority: 'urgent', source: 'Form result' });
+    await task('Follow up today on a safety concern in a restricted answer', { due_date: today, priority: 'urgent', source: 'Safety check', source_key: `form_response:zztest:safety:${cm.user.id}` });
     expect((await leadOf(cm, member.id))!.title).toBe('Follow up today on a safety concern in a restricted answer');
-    const mine = await act(cm, 'list_my_open_crises', {});
-    expect(mine.urgent.filter((t: any) => t.first_name === 'ZZTEST' && t.member?.includes(String(member.last_name))).map((t: any) => t.subject)).toEqual(['Follow up today on a safety concern in a restricted answer']);
+    const mine = (await act(cm, 'list_my_open_crises', {})).crises.filter((t: any) => t.who === `ZZTEST ${member.last_name}`);
+    expect(mine.map((t: any) => t.subject)).toEqual(['Follow up today on a safety concern in a restricted answer']);
   });
 });

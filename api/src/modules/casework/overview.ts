@@ -18,7 +18,7 @@ import type { Ctx } from '../../lib/context.js';
 import { getRecord, listRecords, RESTRICTED } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { careManaged, unknownFacts } from './care-rules.js';
-import { isSafetyTask } from '../tasks/standing.js';
+import { CRISIS } from '../crisis/rule.js';
 import { outreachPeriod } from '../programs/outreach.js';
 import { enrollmentGaps } from './gates.js';
 import { assessmentWork, lastContact, nextStep, planWork, type NextStep } from './next-step.js';
@@ -44,7 +44,7 @@ async function lateTask(ctx: Ctx, tasks: RecordRow[], today: string): Promise<Ne
 }
 /** An open task about somebody's safety is the next step before any other, late or not. */
 async function safetyTask(tasks: RecordRow[]): Promise<NextStep | null> {
-  const t = tasks.find(isSafetyTask); if (!t) return null; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
+  const t = tasks.find((x) => x.source === CRISIS); if (!t) return null; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
   return { key: 'safety_task', tone: 'bad', title: String(t.subject), detail: `${t.due_date ? `Urgent. Due ${usDays(day(t.due_date) ?? '')}` : 'Urgent'}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
 }
 /** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
@@ -53,7 +53,7 @@ const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Re
 export async function leadOf(ctx: Ctx, memberId: string): Promise<(NextStep & { due: string | null; /** The member's name when the title may repeat it, for a screen that hides names. */ name?: string | null }) | null> {
   const today = agencyToday(ctx);
   const tasks = await safe(async () => (await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 })).records, [] as RecordRow[]);
-  const urgent = tasks.find(isSafetyTask); if (urgent) return { ...(await safetyTask([urgent]))!, due: day(urgent.due_date), name: (urgent._labels as Record<string, string | null> | undefined)?.member_id ?? null };
+  const urgent = tasks.find((x) => x.source === CRISIS); if (urgent) return { ...(await safetyTask([urgent]))!, due: day(urgent.due_date), name: (urgent._labels as Record<string, string | null> | undefined)?.member_id ?? null };
   const late = await lateTask(ctx, tasks, today); const nameOn = (t?: RecordRow) => (t?._labels as Record<string, string | null> | undefined)?.member_id ?? null; const first = tasks.find((x) => x.due_date && String(day(x.due_date)) < today);
   if (late) return { ...late, due: day(first?.due_date), name: nameOn(first) };
   const episodes = await safe(async () => (await listRecords(ctx, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
