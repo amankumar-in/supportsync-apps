@@ -11,11 +11,24 @@ import { useShownHere } from '../lib/said-here';
 import { act } from '../modules/cards/data';
 import { useMyCrises } from '../modules/crisis/CrisisMark';
 
-interface Item { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
+interface Item { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string; who?: { first_name: string; last_name: string } }
 const SHOWN = ['reminder', 'arrival'];
 /** Older than this, it stays in the list only: nobody wants yesterday's reminders popping up in the morning. */
 const FRESH = 15 * 60_000;
 const GROUP = 'reminders'; const CLOSED = 'supportsync.reminders.closed'; const DANGER = 'danger';
+
+/** A deadline reminder as one sentence about its member: “Due tomorrow: was Ana Ruiz's assessment sent to CenCal?”, without the record number. */
+const sentence = (n: Item, privacy: boolean) => {
+  const plain = n.title.replace(/\s*\([A-Z]{1,4}-\d{3,}\)/, ''); if (!n.who) return plain;
+  const { first_name: first, last_name: last } = n.who; const name = privacy ? `${first.charAt(0)}. ${last.charAt(0)}.` : `${first} ${last}`;
+  const [, due = '', step = plain] = /^(Due [^:]+: )?(.*)$/.exec(plain) ?? [];
+  const named = /\bthe (assessment|care plan)\b/i.test(step) ? step.replace(/\bthe (assessment|care plan)\b/i, `${name}'s $1`) : `${step.replace(/[?.]$/, '')} for ${name}${/[?.]$/.exec(step)?.[0] ?? ''}`;
+  return due ? `${due}${named.charAt(0).toLowerCase()}${named.slice(1)}` : named;
+};
+/** The line is one sentence; pressing it opens the rule behind it, and on a phone what can be done with it. */
+const words = (n: Item, privacy: boolean) => (
+  <button type="button" className="fr-said" aria-expanded={false} onClick={(e) => { const open = e.currentTarget.closest('.ant-notification-notice')?.classList.toggle('is-open'); e.currentTarget.setAttribute('aria-expanded', String(Boolean(open))); }}>{sentence(n, privacy)}</button>
+);
 
 /** Two short tones. Browsers allow sound only after the person has used the page; until then this does nothing. */
 function chime() {
@@ -68,8 +81,8 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     if (due.length > 1) {
       const ids = due.map((n) => n.id);
       notification.open({
-        key: GROUP, className: 'fr-many', title: `${due.length} reminders`, description: due[0]!.title, duration: 0, onClose: () => { closeDay(); readAll(ids); },
-        actions: <Button size="small" onClick={() => { notification.destroy(GROUP); navigate('/notifications'); }}>Show all</Button>,
+        key: GROUP, className: 'fr-rem', title: words(due[0]!, privacy), description: due[0]!.body, duration: 0, onClose: () => { closeDay(); readAll(ids); },
+        actions: <Button size="small" onClick={() => { notification.destroy(GROUP); navigate('/notifications'); }}>{`All ${due.length}`}</Button>,
       });
     } else notification.destroy(GROUP);
     if (due.length === 1 && fresh.length) {
@@ -78,7 +91,7 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
       const read = () => { close(); if (n.kind !== 'arrival') closeDay(); readAll([n.id]); };
       const snooze = (minutes: number) => { close(); void act('snooze_calendar_reminder', { notification_id: n.id, minutes }).then(refresh).catch(() => notification.error({ title: 'Couldn’t snooze the reminder' })); };
       notification.open({
-        key: n.id, title: n.title, description: n.body, duration: 0, onClose: read,
+        key: n.id, ...(n.kind === 'reminder' ? { className: 'fr-rem', title: words(n, privacy) } : { title: n.title }), description: n.body, duration: 0, onClose: read,
         actions: (
           <Space>
             {n.kind === 'reminder' && <ConfigProvider theme={{ components: { Dropdown: { zIndexPopup: 2100 } } }}><Dropdown trigger={['click']} menu={{ onClick: ({ key }) => snooze(Number(key)), items: [5, 10, 15, 30, 60].map((m) => ({ key: String(m), label: m === 60 ? '1 hour' : `${m} minutes` })) }}><Button size="small">Snooze</Button></Dropdown></ConfigProvider>}

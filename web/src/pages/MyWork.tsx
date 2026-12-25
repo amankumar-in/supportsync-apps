@@ -7,7 +7,7 @@ import { Spark } from '../modules/assistant/Panel';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Segmented, Skeleton } from 'antd';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { act } from '../lib/act';
 import { api } from '../lib/api';
@@ -128,10 +128,27 @@ export function useUnread(): { failed: boolean; loading: boolean; retry: () => v
 }
 
 /** How many lines of the list are late: Home says it once, in its first sentence. */
-export function useLate(): number | null {
+/** Whether one piece of work is late: the one rule of the list under “Late” and of the number in the greeting. */
+const LATE_BY: Partial<Record<Key, string>> = { tasks: 'due_date', clocks: 'due_date', acknowledge: 'acknowledge_by', consents: 'expires_on', authorizations: 'end_date', proxies: 'expires_on' };
+const isLate = (key: Key, r: Row, today: string) => {
+  const before = (field: string) => Boolean(r[field]) && String(r[field]) < today;
+  if (key === 'noContact') return Number(r.contact_overdue_days) > 0 || !r.last_contact_on || (r.stage === 'outreach' && before('next_attempt_on'));
+  return Boolean(LATE_BY[key]) && before(LATE_BY[key]!);
+};
+
+/** What is late, by what it is: the greeting says each part, so that it is never read as the number of late tasks alone. */
+export function useLate(): { total: number; words: string } | null {
   const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const w = work.data; if (!w || unread.failed || unread.loading) return null;
-  const t = w.today; const late = (r: Row, date: string) => Boolean(r[date]) && String(r[date]) < t;
-  return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
+  const late = (key: Key) => (w.sections[key] ?? []).filter((r) => !isSafety(r) && isLate(key, r, w.today)).length;
+  const tasks = late('tasks'); const deadlines = late('clocks'); const contacts = late('noContact');
+  const other = late('acknowledge') + late('consents') + late('authorizations') + late('proxies') + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
+  const parts: Array<[number, string, string]> = [[tasks, 'task', 'tasks'], [contacts, 'contact', 'contacts'], [deadlines, 'deadline', 'deadlines'], [other, 'other', 'others']];
+  const some = parts.filter(([n]) => n > 0); const total = tasks + deadlines + contacts + other;
+  const said = some.map(([n, one, many]) => `${n} ${n === 1 ? one : many}`);
+  const words = total === 0 ? 'Nothing is late.'
+    : some.length > 1 ? `${total} things are late: ${said.slice(0, -1).join(', ')} and ${said.at(-1)}.`
+      : some[0]![1] === 'other' ? (total === 1 ? '1 thing is late.' : `${total} things are late.`) : `${said[0]} ${total === 1 ? 'is' : 'are'} late.`;
+  return { total, words };
 }
 
 /** Whether the list has nothing at all to say, so that Home says it in its first sentence and shows no empty part. */
@@ -159,7 +176,10 @@ export function MyWork() {
   /** How to reach this member, as far as it is recorded. */
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
-  const [params] = useSearchParams(); const everything = params.get('waiting') === 'all';
+  const [params] = useSearchParams(); const onlyLate = params.get('waiting') === 'late'; const everything = onlyLate || params.get('waiting') === 'all';
+  // Whoever pressed the late count lands on the list of exactly those.
+  const place = useRef<HTMLDivElement>(null); const ready = useRef(false);
+  useEffect(() => { if (onlyLate && ready.current) place.current?.scrollIntoView({ block: 'start' }); });
   const [openKey, setOpenKey] = useState<string | null>(null); const [bundleKey, setBundleKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
   const gaps = useGaps();
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
@@ -195,7 +215,7 @@ export function MyWork() {
   // Contact due: who was never reached stands first, then the longest overdue.
   const worst = (i: Item) => (i.row.last_contact_on ? Number(i.row.contact_overdue_days ?? 0) : Number.MAX_SAFE_INTEGER);
   const all = SECTIONS.flatMap((s) => (s.key === 'noContact' ? items(s.key).sort((a, b) => worst(b) - worst(a)) : items(s.key)));
-  const whenOf = (i: Item): When => (i.when ? (i.when < today ? 'late' : i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.tone === 'bad' ? 'late' : i.section === 'gaps' ? 'later' : 'today');
+  const whenOf = (i: Item): When => (isLate(i.section, i.row, today) ? 'late' : i.when ? (i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.section === 'gaps' ? 'later' : 'today');
   const refresh = () => void work.refetch();
 
   const complete = async (i: Item) => {
@@ -237,27 +257,30 @@ export function MyWork() {
   const date = (i: Item, g: When) => (i.tag ? i.tag : !i.when ? null : g === 'today' ? 'Today' : dayjs(i.when).format(g === 'week' ? 'ddd, MMM D' : 'MMM D'));
   const total = all.length + lines.length + drafts.length;
   // Home names the few most pressing lines; the whole list is one press away, at an address of its own.
-  const parts = WHEN.map((g) => {
-    const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
+  const parts = WHEN.filter((g) => !onlyLate || g.key === 'late').map((g) => {
+    const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' || onlyLate ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
     const ready = g.key === 'today' && (kind === 'all' || kind === 'other') ? drafts : [];
     return { g, rows, own, ready, grouped: bundle(rows) };
   });
+  const lateOfLists = lines.reduce((n, l) => n + Math.min(l.late, l.count), 0); const lateCount = all.filter((i) => whenOf(i) === 'late').length + lateOfLists;
   const { sections, most } = pick(parts, everything ? null : MOST, (p) => (more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
   const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
   // Nothing to say is said once, under the greeting.
   if (total === 0 && !failed && !unread.loading) return null;
+  ready.current = true;
   return (
+    <div ref={place} className="mw-place">
     <Panel
-      title="Waiting for you" count={failed ? undefined : (kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
-      extra={kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
+      title={onlyLate ? 'Late' : 'Waiting for you'} count={failed ? undefined : (onlyLate ? lateCount : kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
+      extra={!onlyLate && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
     >
       {/* first, so that nobody reads the list as the whole of it */}
       {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={unread.retry}>Try again</Button>} /></div>}
       {sections.map(({ g, rows, own, ready, grouped, few }) => {
         return (
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
-            <h3>{g.label}<Count n={rows.length + own.length + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
-            {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
+            <h3>{g.label}<Count n={rows.length + (g.key === 'late' ? lateOfLists : own.length + ready.length)} tone={g.key === 'late' ? 'late' : undefined} /></h3>
+            {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{!onlyLate && l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{onlyLate ? Math.min(l.late, l.count) : l.count}</span><Icon name="right" size={12} /></Link>)}
             {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {((t) => t.charAt(0).toLowerCase() + t.slice(1))(privacy && d.member ? hideName(d.title, d.member) : d.title)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
             {few.map((l) => {
               if (!isBundle(l)) return item(l, g.key);
@@ -282,8 +305,9 @@ export function MyWork() {
       {total === 0 && !failed && <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 2 }} /></div>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
       {everything ? (
-        <p className="mw-all"><Link to="/">Only the most pressing</Link>{can('task.view') && <> · <Link to="/tasks">All tasks</Link></>}</p>
+        <p className="mw-all"><Link to="/">{onlyLate ? 'Everything waiting' : 'Only the most pressing'}</Link>{can('task.view') && <> · <Link to="/tasks">All tasks</Link></>}</p>
       ) : (cut && total > 0 ? <p className="mw-all"><Link to="/?waiting=all">{failed ? 'All that loaded' : `All ${total}`}</Link></p> : total > 0 && can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>)}
     </Panel>
+    </div>
   );
 }
