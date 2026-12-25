@@ -11,6 +11,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isDvService } from '../programs/services-list.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { addressLine } from './day-route.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
@@ -158,6 +159,25 @@ async function chargeOf(ctx: Ctx, row: EventRow) {
   return line ?? null;
 }
 
+/** Where a home visit goes when nobody typed an address on it: the member's own, unless it is confidential. */
+async function homeOf(ctx: Ctx, row: EventRow) {
+  if (row.location_type !== 'member_home' || (row as { address?: string | null }).address?.trim()) return null;
+  const [m] = await query<Record<string, unknown>>(`select street, unit, city, state, zip, confidential_address from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, row.member_id]);
+  if (!m) return null;
+  return m.confidential_address === true ? { address: null, confidential: true } : { address: addressLine(m), confidential: false };
+}
+
+/** The authorization this visit is booked against: its number, dates and what is left. */
+async function authorizationOf(ctx: Ctx, row: EventRow) {
+  if (!row.authorization_id || !ctx.can('authorization.view')) return null;
+  const { authUse } = await import('../casework/auth-use.js');
+  const read = await Promise.all([getRecord(ctx, 'authorization', row.authorization_id), authUse(ctx, row.authorization_id)]).catch(ifMissing(null));
+  if (!read) return null;
+  const [a, use] = read;
+  const day = (v: unknown) => (v ? new Date(v as string).toISOString().slice(0, 10) : null);
+  return { id: row.authorization_id, number: String(a.number ?? ''), status: String(a.status ?? ''), start: day(a.start_date), end: day(a.end_date), approved: use.units.approved, left: use.units.left };
+}
+
 async function careFacts(ctx: Ctx, row: EventRow) {
   if (row.kind !== 'appointment' || !row.member_id) return null;
   const { visibleIds } = await import('../../platform/engine.js');
@@ -171,6 +191,7 @@ async function careFacts(ctx: Ctx, row: EventRow) {
   return {
     coverage: ctx.can('eligibility_check.view') ? (check ? { check_id: check.id, status: check.status, active: check.active, headline: check.headline, payer: check.payer, checked_at: (check.run_at ?? check.created_at).toISOString() } : { check_id: null, status: null, active: null, headline: null, payer: null, checked_at: null }) : null,
     can_check: ctx.can('eligibility.run'), consent, needs: await visitNeeds(ctx, row, row.member_id), missed: await missedVisits(ctx.agency, row.member_id), missed_fee: await missedFee(ctx, row), charge: await chargeOf(ctx, row),
+    home: await homeOf(ctx, row), authorization: await authorizationOf(ctx, row),
   };
 }
 

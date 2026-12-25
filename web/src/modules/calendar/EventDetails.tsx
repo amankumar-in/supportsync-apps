@@ -215,8 +215,11 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     }
     if (event.location_type === 'phone') bits.push(<Row key="phone" icon={<PhoneOutlined />}>Phone call</Row>);
     if (labels.site_id || labels.room_id) bits.push(<Row key="site" icon={<EnvironmentOutlined />}>{[labels.site_id, labels.room_id].filter(Boolean).join(' · ')}</Row>);
-    if (event.address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}>{boot?.agency_settings.map_links ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(event.address)}`} target="_blank" rel="noopener noreferrer">{event.address}</a> : event.address}{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Home visit</Typography.Text>}</Row>);
-    else if (event.location_type === 'member_home') bits.push(<Row key="home" icon={<EnvironmentOutlined />}>Home visit</Row>);
+    // A home visit without an address typed on it goes to the member's own.
+    const address = event.address || care?.home?.address;
+    const mapped = address && boot?.agency_settings.map_links ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer">{address}</a> : address;
+    if (address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}>{mapped}{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Home visit</Typography.Text>}</Row>);
+    else if (event.location_type === 'member_home') bits.push(<Row key="home" icon={<EnvironmentOutlined />}>Home visit<Typography.Text type="secondary">{care?.home?.confidential ? ' · Address kept confidential' : care?.home ? ' · No address on file' : ''}</Typography.Text></Row>);
     if (event.location_notes) bits.push(<Row key="notes" icon={<span />}><Typography.Text type="secondary">{event.location_notes}</Typography.Text></Row>);
     if (event.travel_minutes_before || event.travel_minutes_after) bits.push(<Row key="travel" icon={<span />}><Typography.Text type="secondary">Travel: {event.travel_minutes_before ?? 0} min before · {event.travel_minutes_after ?? 0} min after</Typography.Text></Row>);
     return bits;
@@ -312,7 +315,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         )}
         {(event.attendees?.length ?? 0) > 0 && (event.guest_permissions?.see_guests !== false || isOrganizer) && <Guests event={event} isOrganizer={isOrganizer} />}
         {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · Service code {event.service_code}</Typography.Text>}</Row>}
-        {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>Authorization</Link></Row>}
+        {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>{care?.authorization?.number || 'Authorization'}</Link>{care?.authorization && <Typography.Text type="secondary"> · {authorizationWords(care.authorization, option('auth_status', care.authorization.status)?.label)}</Typography.Text>}</Row>}
         {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
         {(event.interpreter_needed || event.transportation_needed) && <Row icon={<span />}><Space wrap>{event.interpreter_needed && <Tag color="purple">Interpreter{event.language ? `: ${event.language}` : ''}</Tag>}{event.transportation_needed && <Tag color="cyan">Transportation needed</Tag>}</Space></Row>}
         {event.description && <div className="cal-details-desc"><RichTextView html={event.description} /></div>}
@@ -373,6 +376,12 @@ interface BookingAnswerData {
   contact?: { first_name?: string; last_name?: string; email?: string; phone?: string; date_of_birth?: string | null; cin?: string | null; health_plan?: string | null } | null;
 }
 /** "es", "es-MX" and "en-GB" read as Spanish and English; anything else by its name in English. */
+/** “Approved, Jan 5, 2026 to Jul 4, 2026, 40 of 60 units left”. */
+function authorizationWords(a: { start: string | null; end: string | null; approved: number | null; left: number | null }, status: string | undefined): string {
+  const dates = a.start || a.end ? `${a.start ? shortDate(a.start, true) : 'no start'} to ${a.end ? shortDate(a.end, true) : 'no end'}` : null;
+  return [status, dates, a.approved === null || a.left === null ? null : `${a.left} of ${count(a.approved, 'unit')} left`].filter(Boolean).join(', ');
+}
+
 const languageName = (tag: string) => {
   const base = tag.toLowerCase().split(/[-_]/)[0] ?? tag;
   try { return new Intl.DisplayNames(['en'], { type: 'language' }).of(base) ?? tag; } catch { return tag; }
