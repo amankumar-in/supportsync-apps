@@ -987,3 +987,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-said { max-width: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ls-view > small.ls-sum-by { margin-inline-start: calc(var(--ss-4) * -1); }
 .ss-short tbody > tr > td[data-place='first'] .ls-name.is-twin > small { display: inline; font-weight: 400; }
+/* A list page that names itself (Stripe): the title with its actions beside it, the states as tabs under it. */
+.ls-titled > .pg-head { margin-bottom: var(--ss-12); }
+@media (max-width: 767px) { .ls-led > .ls-choices { flex: none; } }
+.ls-titled + .ss-list-toolbar { display: none; }
