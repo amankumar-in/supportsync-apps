@@ -155,7 +155,7 @@
 @media (max-width: 600px) {
   /* The top bar has no line; its tools sit together in one white pill that floats. */
   /* One capsule holds every sign of the bar (search, the page's dots, bell, plus), whatever the page puts there: each sign has one step of room, the signs are drawn large and bold, and the capsule ends where the content ends. */
-  :root[data-finish='soft'] .fr-top { --cap-step: calc(var(--ss-32) + var(--ss-8)); --cap-before: 0px; --cap-dots: 0px; --cap-plus: 0px; border-bottom-color: transparent; padding-inline-end: calc(var(--ss-pad) + var(--ss-4)); }
+  :root[data-finish='soft'] .fr-top { --cap-step: calc(var(--ss-32) + var(--ss-4)); --cap-before: 0px; --cap-dots: 0px; --cap-plus: 0px; border-bottom-color: transparent; padding-inline-end: calc(var(--ss-pad) + var(--ss-4)); }
   :root[data-finish='soft'] .fr-top:has(.fr-look) { --cap-before: var(--cap-step); }
   :root[data-finish='soft'] .fr-top:has(.fr-name-slot > .ant-btn:not(.ls-plus)) { --cap-dots: var(--cap-step); }
   :root[data-finish='soft'] .fr-top:has(.fr-name-slot .ls-plus) { --cap-plus: var(--cap-step); }
@@ -167,7 +167,9 @@
   :root[data-finish='soft'] .fr-top:not(.is-looking) :is(.fr-look, .fr-tools, .fr-name-slot > .ant-btn) .ss-icon { width: var(--ss-24); height: var(--ss-24); }
   :root[data-finish='soft'] .fr-tabs a[aria-current='page'] { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   :root[data-finish='soft'] :is(.rc-tabs > .ant-tabs-nav .ant-tabs-tab-active, .ant-segmented .ant-segmented-item-selected, .ant-segmented .ant-segmented-thumb) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
-  /* The name of the place in the top bar is a title. */
+  /* The name of the place in the top bar is a title, small enough that the name of a list stands whole beside the capsule; only a really long one ends in dots. */
+  :root[data-finish='soft'] { --ss-text-place: var(--ss-text-document); }
+  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { gap: var(--ss-4); letter-spacing: var(--ss-tight-title); }
   :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { font-size: var(--ss-text-place); font-weight: 650; }
   /* The way back is a white circle that floats, and the place it leads to is written in ink. */
   :root[data-finish='soft'] .fr-back { gap: var(--ss-12); color: var(--ss-ink); font-weight: 600; }
