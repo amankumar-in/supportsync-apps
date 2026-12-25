@@ -1,5 +1,6 @@
 // The checks a whole claim must pass before a person can approve it. Errors block approval;
 // warnings must be read and accepted. Each message says what is wrong and where to fix it.
+import { addressLacks } from '../../lib/address.js';
 import { count } from '../../lib/words.js';
 import { isLabCode, type ClaimDoc } from './edi837.js';
 import { PLACE_OF_SERVICE } from './data/pos.js';
@@ -116,7 +117,7 @@ export function scrubClaim(doc: ClaimDoc, f: ScrubFacts): ScrubResult {
   if (!s.lastName || !s.firstName) err('member_name', 'The member’s first and last name are needed.', 'member');
   if (!s.dob) err('member_dob', 'The member’s date of birth is missing.', 'member');
   if (s.sex === 'U') warn('member_sex', 'The member’s sex is recorded as unknown. Some payers reject this.', 'member');
-  if (!s.street || !s.city || !s.state || !s.zip) err('member_address', 'The member’s address is incomplete. Enter the street, city, state and ZIP code.', 'member');
+  if (!s.street || !s.city || !s.state || !s.zip) err('member_address', (() => { const lacks = addressLacks(s); return lacks.length ? `The member’s address has no ${lacks.join(', no ')}.` : 'The member’s address is missing. Enter the street, city, state and ZIP code.'; })(), 'member');
 
   if (!doc.payer.name) err('payer_name', 'The payer has no name.', 'payer');
   if (electronic && !doc.payer.payerId) err('payer_id', 'The payer has no payer ID for electronic claims.', 'payer');

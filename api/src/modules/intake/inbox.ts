@@ -7,7 +7,7 @@ import { defineAction } from '../../platform/actions.js';
 // referral with a received time, a primary owner and a backup owner. People claim, assign, ask for missing
 // information, mark duplicates, accept (which opens the case) or decline. A referral nobody opens within the
 // agency's time goes to the backup and the supervisors, with a message that names no member.
-import { splitAddress } from '../../lib/address.js';
+import { splitAddress, stateOfZip } from '../../lib/address.js';
 import { addDays, agencyToday, todayAt } from '../../lib/agency-date.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
@@ -17,6 +17,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, HttpError, ifMissing, logFailure } from '../../lib/errors.js';
 import { serviceOfCase } from '../programs/services.js';
 import { dualPlan } from '../casework/care-rules.js';
+import { withCareTeam } from '../casework/engine.js';
 import { ECM_TYPES } from '../casework/program-rules.js';
 import { closeTask, createTask, openReview } from '../clinical/common.js';
 import { assertKeepsWaitlist } from '../casework/care-rules.js';
@@ -282,7 +283,7 @@ export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   // A program for members with both Medicare and Medi-Cal usually gives this care itself: a person confirms with the plan first (PROG-247).
   const dual = await dualPlan(query, ctx.agency.id, memberId, r.program_id); if (dual && !input.dualConfirmed?.trim()) throw new HttpError(409, 'dual_plan', `${dual} Enter who at the plan confirmed ECM, and when.`);
   if (!r.owner_id) await updateRecord(ctx, 'referral', id, { owner_id: ctx.user.id }, { reason: 'Owner set when accepted' });
-  await updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', openWords(r, input.eligibilityReason)].filter(Boolean).join(': ').slice(0, 250) });
+  await withCareTeam({ lead: input.careManagerId, backup: input.backupCareManagerId }, () => updateRecord(ctx, 'referral', id, { status: 'converted', acknowledged_at: r.acknowledged_at ?? now().toISOString() }, { reason: ['Accepted from the referral inbox', openWords(r, input.eligibilityReason)].filter(Boolean).join(': ').slice(0, 250) }));
   const done = await getRecord(ctx, 'referral', id);
   if (typeof done.episode_id === 'string') {
     // The answers given on acceptance go on the case, so its steps do not ask again.
@@ -313,7 +314,7 @@ export async function carryToMember(ctx: Ctx, r: RecordRow, memberId: string): P
   const member = await getRecord(ctx, 'member', memberId, { system: true });
   const fill: Record<string, unknown> = {};
   const at = splitAddress(r.person_address);
-  const pairs: Array<[string, unknown]> = [['phone', r.person_phone === '0000000000' ? null : r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state], ['zip', at.zip], ['county', r.person_county]];
+  const pairs: Array<[string, unknown]> = [['phone', r.person_phone === '0000000000' ? null : r.person_phone], ['cin', r.person_cin], ['spoken_language', r.person_language], ['date_of_birth', r.person_dob], ['street', at.street], ['unit', at.unit], ['city', at.city], ['state', at.state ?? stateOfZip(at.zip)], ['zip', at.zip], ['county', r.person_county]];
   for (const [field, value] of pairs) if (value && !member[field]) fill[field] = value;
   if (Object.keys(fill).length) await updateRecord(ctx, 'member', memberId, fill, { system: true, reason: `From referral ${String(r.number)}` }).catch(logFailure('Details of a referral on the member'));
   // The documents that came with the referral now also belong to the member.

@@ -18,7 +18,7 @@ import { act } from '../cards/data';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { CheckDrawer } from './CheckDrawer';
 import { runCheck, useEligibilityOptions, useEligibilityRefresh, useMemberHistory } from './data';
-import { ManualCheckForm } from './ManualCheckForm';
+import { ManualCheckForm, refusalOf, type Refusal } from './ManualCheckForm';
 import { MemberTimeline } from './MemberTimeline';
 import { FindMedicareNumber } from './FindMedicareNumber';
 import { coverageIsCurrent, errorText, rankLabel, resultIsActive, ResultTextTag } from './shared';
@@ -36,7 +36,7 @@ function useCoverageCheck(memberId: string, memberName: string) {
   const refresh = useEligibilityRefresh();
   const [busyId, setBusyId] = useState<string | null>(null);
   const [openCheck, setOpenCheck] = useState<string | null>(null);
-  const [manual, setManual] = useState<CoverageRow | null>(null);
+  const [manual, setManualFor] = useState<CoverageRow | null>(null); const [refusal, setRefusal] = useState<Refusal | null>(null); const setManual = (c: CoverageRow | null, why: Refusal | null = null) => { setRefusal(why); setManualFor(c); };
   const payerOf = (coverage: CoverageRow | null) => options.data?.payers.find((p) => p.id === coverage?.payer_id) ?? null;
 
   const check = async (coverage: CoverageRow) => {
@@ -47,7 +47,7 @@ function useCoverageCheck(memberId: string, memberName: string) {
       refresh();
       setOpenCheck(result.check.id);
     } catch (error) {
-      if (error instanceof ApiError && error.code === 'manual_check') setManual(coverage);
+      if (error instanceof ApiError && error.code === 'manual_check') setManual(coverage, refusalOf(error));
       else message.error(errorText(error, 'Could not run eligibility check.'));
     } finally { setBusyId(null); }
   };
@@ -55,21 +55,21 @@ function useCoverageCheck(memberId: string, memberName: string) {
   /** Asks every payer that can be asked at once, one after another. One that is looked up by hand opens its form at the end. */
   const checkAll = async (list: CoverageRow[]) => {
     if (list.length === 1) { await check(list[0]!); return; }
-    const asked = list.filter((c) => !payerOf(c)?.manual); const byHand = list.filter((c) => payerOf(c)?.manual); setBusyId('all'); const failed: string[] = [];
-    try { for (const c of asked) { try { await runCheck({ memberId, coverageId: c.id }); } catch (error) { if (error instanceof ApiError && error.code === 'manual_check') byHand.push(c); else failed.push(`${coverageName(c)}: ${errorText(error, 'the check did not run')}`); } } } finally { setBusyId(null); refresh(); }
-    if (failed.length) message.error(failed.join(' ')); else if (asked.length) message.success(`${asked.length} checked`); if (byHand[0]) setManual(byHand[0]);
+    const asked = list.filter((c) => !payerOf(c)?.manual); const byHand = list.filter((c) => payerOf(c)?.manual); setBusyId('all'); const failed: string[] = []; const reasons = new Map<string, Refusal>();
+    try { for (const c of asked) { try { await runCheck({ memberId, coverageId: c.id }); } catch (error) { if (error instanceof ApiError && error.code === 'manual_check') { byHand.push(c); reasons.set(c.id, refusalOf(error)); } else failed.push(`${coverageName(c)}: ${errorText(error, 'the check did not run')}`); } } } finally { setBusyId(null); refresh(); }
+    if (failed.length) message.error(failed.join(' ')); else if (asked.length) message.success(`${asked.length} checked`); if (byHand[0]) setManual(byHand[0], reasons.get(byHand[0].id));
   };
 
   const portal: ReactNode = (
     <>
       <CheckDrawer checkId={openCheck} onClose={() => setOpenCheck(null)} onOpenCheck={setOpenCheck} />
       <ManualCheckForm
-        open={Boolean(manual)} onClose={() => setManual(null)} memberId={memberId} memberName={memberName} coverageId={manual?.id} payer={payerOf(manual)} serviceDate={options.data?.today}
+        open={Boolean(manual)} onClose={() => setManual(null)} memberId={memberId} memberName={memberName} coverageId={manual?.id} payer={payerOf(manual)} serviceDate={options.data?.today} why={refusal}
         onSaved={(saved) => setOpenCheck(saved.check.id)}
       />
     </>
   );
-  return { check, checkAll, busyId, portal, open: setOpenCheck, payerOf, today: options.data?.today ?? '', finds: options.data?.findsMedicareNumber === true };
+  return { check, byHand: (c: CoverageRow) => setManual(c), checkAll, busyId, portal, open: setOpenCheck, payerOf, today: options.data?.today ?? '', finds: options.data?.findsMedicareNumber === true };
 }
 
 const coverageName = (coverage: CoverageRow) => coverage.payer_name ?? coverage.plan_name ?? 'this payer';
@@ -152,7 +152,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
     const inUse = (c.status ?? 'active') === 'active'; const live = current.includes(c); const manual = runner.payerOf(c)?.manual; const card = cards.data?.cards.find((x) => x.coverage_id === c.id);
     return (
       <Section key={c.id} title={<>{coverageName(c)} <Status tone="none">{rankLabel(c.rank)}</Status>{!live && <Status tone="warn">{inUse ? 'Inactive' : 'Not used'}</Status>}{c.imported_unverified && <Status tone="warn">Imported, not verified</Status>}</>} extra={<MoreActions label={`Actions for ${coverageName(c)}`} items={[
-          ...(canRun && inUse ? [{ key: 'check', label: manual ? 'Record manual check' : 'Check eligibility', onClick: () => void runner.check(c) }] : []), ...(can('coverage.edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditId(c.id) }] : []), ...(can('coverage.view') && live ? [{ key: 'said', label: 'Member reported a change', onClick: () => setDialog({ kind: 'said', coverage: c }) }] : []), ...(c.payer_type?.startsWith('medicare') && can('coverage.edit') ? [{ key: 'msp', label: 'Medicare Secondary Payer questions', onClick: () => setDialog({ kind: 'msp', coverage: c }) }] : []),
+          ...(canRun && inUse ? [{ key: 'check', label: manual ? 'Record manual check' : 'Check eligibility', onClick: () => void runner.check(c) }] : []), ...(!manual && inUse && can('eligibility.evidence') ? [{ key: 'hand', label: 'Record manual check', onClick: () => runner.byHand(c) }] : []), ...(can('coverage.edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditId(c.id) }] : []), ...(can('coverage.view') && live ? [{ key: 'said', label: 'Member reported a change', onClick: () => setDialog({ kind: 'said', coverage: c }) }] : []), ...(c.payer_type?.startsWith('medicare') && can('coverage.edit') ? [{ key: 'msp', label: 'Medicare Secondary Payer questions', onClick: () => setDialog({ kind: 'msp', coverage: c }) }] : []),
           ...(can('coverage.edit') && canRun && history.data!.checks.some((k) => k.payer_id === c.payer_id && k.status === 'active' && !k.replaced_by_id) ? [{ key: 'ok', label: 'Mark verified', onClick: () => setDialog({ kind: 'confirm', coverage: c }) }] : []), ...(can('document.view') ? [{ key: 'files', label: 'Files', onClick: () => setDialog({ kind: 'files', coverage: c }) }] : []),
           ...(can('coverage.edit') ? [{ type: 'divider' as const }, inUse ? { key: 'stop', label: 'Stop using', danger: true, onClick: () => setDialog({ kind: 'stop', coverage: c }) } : { key: 'use', label: 'Use again', onClick: () => void again(c) }] : []),
         ]} />}>

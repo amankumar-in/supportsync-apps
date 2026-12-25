@@ -31,6 +31,7 @@ import { codeMeaning, col, columnsOf, FILE_NAMES, type FileKind } from './schema
 import { getSettings, logEvent, todayIn, type ExchangeSettings } from './settings.js';
 import { checkIncoming, keepFile } from './store.js';
 import { applyPlanClinical, isNothing, LAST_PCP_VISIT, planDemographics, planValues, rememberPlanValues } from './plan-data.js';
+import { stateOfZip } from '../../lib/address.js';
 import { planFilePeople } from './people.js';
 import { syncFileTasks } from './queue.js';
 import { compareWithRecord, noteDifferences, noteReturned, partLabel } from './values.js';
@@ -386,9 +387,6 @@ const MEMBER_LABELS: Record<string, string> = {
 };
 /** Fields the record's own defaults fill in (English): a default nobody chose does not count as staff data. */
 const DEFAULTED: Record<string, string> = { spoken_language: 'english', written_language: 'english' };
-
-/** California ZIP codes run from 90001 to 96162; the layout has no state column, so the state follows the ZIP. */
-const stateOfZip = (zip: string) => (/^9[0-6]\d{3}$/.test(zip) && Number(zip) <= 96162 ? 'CA' : '');
 
 /** The assigned primary care clinic as an organization, found by NPI (or name) or added once. */
 async function pcpOrganization(a: ApplyContext, v: (id: string) => string): Promise<string | null> {
