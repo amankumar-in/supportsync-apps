@@ -1,4 +1,5 @@
 // Small building blocks used across the calendar screens.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Button, Dropdown, InputNumber, Select, Space, Tag, Tooltip, Typography } from 'antd';
@@ -257,6 +258,7 @@ export function CalPage({ title, subtitle, extra, children, wide }: { title: str
         <div className="cal-subpage-title">
           <Typography.Title level={1} className="ss-page-title">{title}</Typography.Title>
           {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
+          <PageSwitch />
         </div>
         {extra && <Space wrap className="cal-no-print">{extra}</Space>}
       </div>

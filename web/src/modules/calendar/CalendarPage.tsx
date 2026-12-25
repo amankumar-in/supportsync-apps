@@ -1,6 +1,7 @@
 // The calendar. Views: Day, Week, Work week, Custom, Month, Year, Schedule, By staff and By room.
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
+import { switchOf } from '../../shell/nav';
 import { useOffline } from '../../lib/offline';
 import { Stopped } from '../../platform/Stopped';
 import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
@@ -75,7 +76,7 @@ function Calendar() {
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
   const settings = boot!.settings;
   const filters = settings.saved_filters ?? {};
-  const { option, can } = useMeta();
+  const { option, can, meta } = useMeta(); const together = switchOf('/calendar', meta.objects, can);
   const host = useCalHost();
   const actions = useCalActions();
   const refresh = useRefreshCalendar();
@@ -477,7 +478,7 @@ function Calendar() {
           trigger={['click']}
           menu={{ items: [
             { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
-            { key: 'day-sheet', icon: <ScheduleOutlined />, label: 'Day sheet' },
+            ...together.filter((p) => p.path !== '/calendar').map((p) => ({ key: `go:${p.path}`, icon: p.path === '/calendar/day-sheet' ? <ScheduleOutlined /> : undefined, label: p.label })),
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
             ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
             ...(can('data.import') && can('calendar_event.import') && can('calendar_event.create') ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import appointments' }] : []),
@@ -492,7 +493,7 @@ function Calendar() {
           ], onClick: ({ key }) => {
             if (key === 'import') setImporting(true);
             if (key === 'settings') navigate('/settings/calendar');
-            else if (key === 'day-sheet') navigate(`/calendar/day-sheet?date=${date}`);
+            else if (key.startsWith('go:')) navigate(`${key.slice(3)}?date=${date}`);
             else if (key === 'refresh') { refresh(); void client.invalidateQueries({ queryKey: BOOT_KEY }); }
             else if (key === 'print') window.print();
             else if (key === 'trash') setTrashOpen(true);

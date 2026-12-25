@@ -1,5 +1,6 @@
 // The notes work list: my drafts, what waits for my co-signature, every note, a supervisor's view by author, billing's coding
 // queue and a therapist's own psychotherapy notes. One table a tab. Precedent: Epic's In Basket and unsigned-note list.
+import { PageSwitch } from '../../../shell/PageSwitch';
 import { Badge, Button, Input, Popover, Select, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -119,7 +120,7 @@ export function NotesPage() {
   ];
   return (
     <Page>
-      <Head title="Notes" actions={(
+      <Head title="Notes" about={<PageSwitch />} actions={(
         <>
           <MoreActions items={items} />
           {psychotherapy ? <Button type="primary" onClick={() => setWriting(true)}>New psychotherapy note</Button>

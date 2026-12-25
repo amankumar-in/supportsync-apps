@@ -1,5 +1,6 @@
 // Assessments and forms: what is due across my members, what was asked of members and not yet sent in, and the forms to start. Time points of
 // repeating forms show across members. Precedent: REDCap's record status dashboard and Phreesia's intake queue.
+import { PageSwitch } from '../../../shell/PageSwitch';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Segmented, Tabs } from 'antd';
 import { useEffect, useState } from 'react';
@@ -59,7 +60,7 @@ export function FormsPage() {
   const startable = (f: FormRow) => !blocked(f) && can('form_response.create');
   return (
     <Page>
-      <Head title="Assessments" tab="Assessments" actions={<>
+      <Head title="Assessments" tab="Assessments" about={<PageSwitch />} actions={<>
         <MoreActions items={[
           { key: 'responses', label: 'Form responses', onClick: () => navigate('/forms/responses') },
           ...(can('form_definition.view') ? [{ key: 'manage', label: 'Forms', onClick: () => navigate('/setup/forms') }] : []),

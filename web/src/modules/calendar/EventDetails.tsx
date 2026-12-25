@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { showRecordPanel } from '../../platform/record-panels';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { VisitLocation } from './VisitLocation';
 import { count } from '../../lib/format';
@@ -192,7 +193,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'email') window.location.assign(`mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`);
     else if (key === 'ics') window.open(`${API_URL}/api/calendar/events/${encodeURIComponent(event.instance_id)}/ics`, '_blank', 'noopener');
     else if (key === 'print') window.print();
-    else if (key === 'history') { onClose(); navigate(`/o/calendar_event/${event.id}`); }
+    else if (key === 'history') { onClose(); showRecordPanel({ what: 'history', object: 'calendar_event', id: event.id }); }
     else if (key === 'cancel') actions.cancelEvent(event);
   };
 

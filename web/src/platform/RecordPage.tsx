@@ -9,7 +9,7 @@ import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDateTime, zoned } from '../lib/format';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
 import { usePreference } from '../lib/preference';
@@ -75,6 +75,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if (plain && params.object === 'staff_profile') return <StaffPageOf id={params.id!}><RecordPageInner {...props} /></StaffPageOf>;
   // A case opens on its member, on the Case tab: one page for the person. Its own record (all fields, workflow, program) opens from there (?record=1).
   if (plain && params.object === 'episode') return <MemberCaseOf id={params.id!}><RecordPageInner {...props} /></MemberCaseOf>;
+  // An appointment has one screen: its panel in the calendar, on its day.
+  if (plain && params.object === 'calendar_event') return <AppointmentOf id={params.id!}><RecordPageInner {...props} /></AppointmentOf>;
   // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).
@@ -97,6 +99,12 @@ function StaffPageOf({ id, children }: { id: string; children: ReactNode }) {
   if (!record.isFetched) return null;
   const user = record.data?.user_id;
   return user ? <Navigate to={`/workforce/staff/${String(user)}`} replace /> : <>{children}</>;
+}
+/** Goes to the calendar with the appointment open. What cannot be loaded stays here and says why. */
+function AppointmentOf({ id, children }: { id: string; children: ReactNode }) {
+  const record = useRecord('calendar_event', id);
+  if (!record.isFetched) return <Page><Skeleton active /></Page>;
+  return record.data?.start_at ? <Navigate to={`/calendar?date=${zoned(String(record.data.start_at)).format('YYYY-MM-DD')}&event=${id}`} replace /> : <>{children}</>;
 }
 /** Goes to the member of a case. Who may not open the member, or a case without one, stays on the case's own page. */
 function MemberCaseOf({ id, children }: { id: string; children: ReactNode }) {
