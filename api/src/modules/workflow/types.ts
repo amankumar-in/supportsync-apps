@@ -325,7 +325,7 @@ export interface StepDef {
   onComplete?: Action[];
   /** `unsent`: an approval that nobody asked for yet is no work for its reviewer. Its lead is asked for this instead ("Send the renewal packet for approval"). */
   /** `wasSent`: nothing on file proves this sending and its date has passed. The person is then asked this, once ("Was the assessment sent to CenCal?"), instead of being told to send it again. */
-  task?: { create: boolean; subject?: string; unsent?: string; wasSent?: string; /** A date of the case that the task never goes past, such as `subject.care_plan_due`: the agency's own target counts only while it is earlier. */ noLaterThan?: string; taskType?: string; priority?: string };
+  task?: { create: boolean; subject?: string; unsent?: string; wasSent?: string; /** The date of the case that is the task's due date, such as `subject.care_plan_due`: the agency's own target counts only while the case has none. */ noLaterThan?: string; taskType?: string; priority?: string };
   /** Outcomes exclude each other even though the step is not drawn as a decision (a hold that is resolved or not). */
   exclusive?: boolean;
   /** Moot once later work is recorded (planning a first contact, asking whether more documents are needed). Without this,

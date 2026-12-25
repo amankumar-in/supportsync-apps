@@ -8,7 +8,8 @@ import { registerDdl } from '../../platform/ddl.js';
 import type { Ctx } from '../../lib/context.js';
 import { now } from '../../lib/clock.js';
 import { defineAction } from '../../platform/actions.js';
-import { getRecord } from '../../platform/engine.js';
+import { getRecord, resolveObject } from '../../platform/engine.js';
+import { hiddenFields } from '../../platform/fields.js';
 
 registerDdl(
   `create table if not exists auth_unit_ledger (
@@ -61,7 +62,8 @@ export async function authHistory(ctx: Ctx, authId: string): Promise<{ versions:
   const a = await getRecord(ctx, 'authorization', authId, { audit: false });
   const charges = ctx.can('service_line.view');
   const log = await query<{ at: Date; by: string | null; action: string; changes: Record<string, { from?: unknown; to?: unknown }> | null }>(`select at, user_name as by, action, changes from audit_log where agency_id = $1 and object = 'authorization' and record_id = $2 and action in ('create', 'update') order by at desc, id desc`, [ctx.agency.id, authId]);
-  const fields = KEPT.filter(([k]) => charges || !WITH_CHARGES.has(k));
+  // A field that is closed to this person's role is no part of a version: its changes are left out of the trail for them, so today's value would stand in every earlier version.
+  const hidden = hiddenFields(ctx, await resolveObject(ctx.agency.id, 'authorization')); const fields = KEPT.filter(([k]) => (charges || !WITH_CHARGES.has(k)) && !hidden.includes(k));
   const entries = charges ? await query<{ id: string; at: Date; charge: string | null; line_id: string; on: string | null; units: number; reason: string; by: string | null }>(`select id, at, line_number as charge, line_id, to_char(service_date, 'YYYY-MM-DD') as "on", units::float as units, reason, by_name as by from auth_unit_ledger where agency_id = $1 and authorization_id = $2 order by at, units`, [ctx.agency.id, authId]) : [];
   const values: Record<string, unknown> = Object.fromEntries(fields.map(([k]) => [k, a[k] ?? null]));
   const back: Array<Omit<AuthVersion, 'number' | 'units_counted'>> = [];

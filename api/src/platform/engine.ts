@@ -30,6 +30,7 @@ import { isUuid, personId, refusal } from '../lib/context.js';
 import { isText, mayBeNumber, sealedAs, sealedFilter } from './sealed-fields.js';
 import { apartRows, apartSql } from './confidential-address.js';
 import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
+import { FileMissing } from '../db/files.js';
 import { holdsMember, isCompanyAgency } from '../modules/platform-console/holdings.js';
 import { audit } from './audit.js';
 import { tableOf } from './ddl.js';
@@ -769,6 +770,12 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   return out;
 }
 
+/** The columns of a table without some of them, as a list for a question. */
+async function columnsWithout(table: string, without: string[]): Promise<string> {
+  const all = await query<{ name: string }>(`select column_name as name from information_schema.columns where table_schema = current_schema() and table_name = $1 order by ordinal_position`, [table.replace(/"/g, '')]);
+  const left = all.filter((c) => !without.includes(c.name)); if (!left.length) throw new Error('A table without columns'); return left.map((c) => `t."${c.name.replace(/"/g, '""')}"`).join(', ');
+}
+
 export async function listRecords(ctx: Ctx, key: string, options: ListOptions = {}) {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
@@ -780,8 +787,10 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
   const where = whereSql(ctx, object, options, sql);
   const table = tableOf(object.base);
   const order = orderSql(ctx, object, options.sort, await listOrder(ctx, object, options.sort), options.system);
+  const read = (what: string) => query(`select ${what}, ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${table} t where ${where} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, sql.params);
   const [rows, count] = await Promise.all([
-    query(`select t.*, ${nameExpr(object.base)} as _name${computedSelect(object.fields)} from ${table} t where ${where} order by ${order} limit ${pageSize} offset ${(page - 1) * pageSize}`, sql.params),
+    // One file that is gone from the file store does not take the list away: the list is then read without the files, and the record itself still says that its file is missing.
+    read('t.*').catch(async (error: unknown) => { const files = whole.fields.filter((f) => f.sealed === 'file').map((f) => f.key); if (!(error instanceof FileMissing) || !files.length) throw error; return read(await columnsWithout(table, files)); }),
     query<{ count: number }>(`select count(*)::int as count from ${table} t where ${where}`, sql.params),
   ]);
   return { records: await present(ctx, object, rows, options.system), total: count[0]?.count ?? 0, page, pageSize };
