@@ -13,11 +13,10 @@ import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { sysCreate, sysUpdate } from '../clinical/common.js';
 import { setAppStatus } from '../health-exchange/smart.js';
-import { dateOf, fromLocal, parseDate, startOfDay, toLocal } from '../scheduling/tz.js';
+import { dateOf, fromLocal, parseDate, toLocal } from '../scheduling/tz.js';
 import { addBusinessDays } from '../workflow/calendar.js';
 import { agencySetup, systemCtx } from '../workflow/store.js';
-import { addAffected, affectedOf } from './affected.js';
-import { writeDisclosure } from './disclosures.js';
+import { addAffected, affectedOf, intoAccounting } from './affected.js';
 import { preserve } from './evidence.js';
 import { afterStep, endAllTasks, endTask, giveTask, manages, openActions, tell, type Ask, type Step } from './flow.js';
 import { lineName, outsideLines, syncNotices } from './notices.js';
@@ -90,10 +89,9 @@ export const privacySteps: Step[] = [
       const breach = v.decision === 'breach'; const affected = await affectedOf(ctx, r.id);
       if (breach && !affected.length && !r.vendor_id) throw badRequest('List the members affected before you record a breach.');
       await endTask(ctx, PI, r.id, 'decide');
-      const { decision_explain: explain, went_to: wentTo, went_kinds: wentKinds, ...rest } = v; if (!breach) delete rest.california;
+      const { decision_explain: explain, ...rest } = v; if (!breach) { delete rest.california; delete rest.went_to; delete rest.went_kinds; }
       if (breach) {
-        const day = String(r.occurred_on ?? r.discovered_on ?? agencyToday(ctx)).slice(0, 10); const sent = startOfDay(day, ctx.agency.timezone);
-        for (const a of affected) await writeDisclosure(ctx, { memberId: a.member_id, recipientName: String(wentTo), purpose: 'mistake', categories: wentKinds as string[], description: `Received or seen without permission (privacy incident ${r.number}).`, legalBasis: 'none', basisDetail: `Breach decision on privacy incident ${r.number}`, at: sent, by: null });
+        for (const a of affected) await intoAccounting(ctx, { ...r, went_to: v.went_to, went_kinds: v.went_kinds }, a.member_id);
       }
       return { patch: { ...rest, decision_reason: explain ? `${v.decision_reason}\n\n${explain}` : v.decision_reason, stage: breach ? 'notices' : 'review', decided_by: ctx.user.id, decided_at: now().toISOString(), affected_count: affected.length, review_due: breach || r.severity === '1' ? (r.review_due ?? await reviewDue(ctx, String(r.contained_on).slice(0, 10), s)) : null } };
     },

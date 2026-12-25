@@ -34,7 +34,7 @@ export function AffectedMembers({ detail, onDone }: { detail: CaseDetail; onDone
   return (
     <Section title={breach ? 'Member notices' : 'Members affected'} extra={<div className="cp-extra">
       <MoreActions items={menu} />
-      {open && can('audit.view') && <Button size="small" onClick={() => setFinding(true)}>Find in audit log</Button>}{open && <Button size="small" onClick={() => setAdding(true)}>Add members</Button>}
+      {open && can('audit.view') && <Button size="small" onClick={() => setFinding(true)}>Find in audit log</Button>}{(open || Boolean(r.decision)) && <Button size="small" onClick={() => setAdding(true)}>Add members</Button>}
       {notify && waiting.length > 0 && <Button size="small" type="primary" onClick={send}>Record {picked.length === 1 ? '1 notice' : picked.length ? `${picked.length} notices` : 'notices'}</Button>}
     </div>}>
       <DataTable<Affected> rowKey="id" dataSource={rows} opens={{ to: (a) => recordPath('member', a.member_id) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No members listed yet' }} cards={breach ? ['Notice', 'Mail to'] : ['Mail to']}
@@ -42,23 +42,25 @@ export function AffectedMembers({ detail, onDone }: { detail: CaseDetail; onDone
         columns={[
           { title: 'Member', render: (_, a) => <strong>{a.name}</strong> }, { title: 'Number', dataIndex: 'number' },
           ...(breach ? [{ title: 'Notice', render: (_: unknown, a: Affected) => (a.sent_on ? <span className="cp-due"><Status tone="good">{a.substitute ? 'Notified another way' : 'Sent'}</Status><span>{option('compliance_method', a.method)?.label ?? a.method}, {formatDate(a.sent_on)}</span>{a.document_id && <ProofLink id={a.document_id} label="Letter" />}</span> : <Status tone="warn">Not sent</Status>) }] : []),
-          { title: 'Mail to', render: (_, a) => (a.safe ? <span className="cp-due"><Status tone="bad">Safe delivery only</Status><small>{a.safe}</small></span> : a.mail_to ?? <span className="cp-quiet">{a.mail_why}</span>) }, { title: 'Added from', dataIndex: 'found_by', render: (v: string) => FROM[v] ?? v },
+          { title: 'Mail to', render: (_, a) => (a.safe ? <span className="cp-due"><Status tone="bad">Safe delivery only</Status><small>{a.safe}</small></span> : a.mail_to ?? <span className="cp-quiet">{a.mail_why}</span>) }, { title: 'Added from', dataIndex: 'found_by', render: (v: string, a) => (a.found_on ? <span className="cp-due">Found {formatDate(a.found_on)}<small>{a.found_why}</small></span> : FROM[v] ?? v) },
           { title: '', width: 48, render: (_, a) => { const m = [...(notify && !a.sent_on ? [{ key: 'send', label: 'Record notice', onClick: () => setTelling([a]) }] : []), ...(open ? [{ key: 'drop', label: 'Remove', danger: true, onClick: () => drop(a) }] : [])]; return m.length ? <Dropdown trigger={['click']} menu={{ items: m }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${a.number}`} /></Dropdown> : null; } },
         ]} />
-      {adding && <AddMembers base={base} listed={rows.map((a) => a.member_id)} onClose={() => setAdding(false)} onDone={onDone} />}
+      {adding && <AddMembers late={Boolean(r.decision)} base={base} listed={rows.map((a) => a.member_id)} onClose={() => setAdding(false)} onDone={onDone} />}
       {telling && <NoticePanel detail={detail} people={telling} onClose={() => setTelling(null)} onDone={async () => { setPicked([]); await onDone(); }} />}
       {finding && <FindInAudit base={base} listed={new Set(rows.map((a) => a.member_id))} subject={r.subject_user_id as string | null} ip={(r.rule_facts as { ip?: string } | null)?.ip ?? null} from={(r.occurred_on ?? r.discovered_on) as string | null} onClose={() => setFinding(false)} onDone={onDone} />}
     </Section>
   );
 }
 
-function AddMembers({ base, listed, onClose, onDone }: { base: string; listed: string[]; onClose: () => void; onDone: () => unknown }) {
+function AddMembers({ late, base, listed, onClose, onDone }: { late: boolean; base: string; listed: string[]; onClose: () => void; onDone: () => unknown }) {
   const [ids, setIds] = useState<string[] | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const fresh = (ids ?? []).filter((x) => !listed.includes(x));
-  const save = async () => { setBusy(true); setProblem(null); try { await api(`${base}/affected`, { json: { member_ids: fresh } }); await onDone(); onClose(); } catch (e) { setProblem(said(e)); } finally { setBusy(false); } };
+  const [form] = Form.useForm<{ found_on?: string; found_why?: string }>();
+  const save = async () => { const found = late ? await form.validateFields() : {}; setBusy(true); setProblem(null); try { await api(`${base}/affected`, { json: { member_ids: fresh, ...found } }); await onDone(); onClose(); } catch (e) { setProblem(said(e)); } finally { setBusy(false); } };
   return (
     <Modal open width={480} title="Add members" okText="Add members" okButtonProps={{ disabled: !fresh.length, loading: busy }} onOk={() => void save()} onCancel={onClose}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-      <Form layout="vertical"><Form.Item label="Members" htmlFor="cp-members"><ListInput id="cp-members" listOf="member" placeholder="Search members" value={ids} onChange={setIds} /></Form.Item></Form>
+      <Form layout="vertical" form={form}><Form.Item label="Members" htmlFor="cp-members"><ListInput id="cp-members" listOf="member" placeholder="Search members" value={ids} onChange={setIds} /></Form.Item>
+        {late && <><Form.Item name="found_on" label="Day found" rules={[{ required: true, message: 'Day found is required.' }]}><DateInput /></Form.Item><Form.Item name="found_why" label="How they were found" extra="They cannot be removed afterwards." rules={[{ required: true, message: 'How they were found is required.' }]}><Input.TextArea rows={2} maxLength={500} /></Form.Item></>}</Form>
     </Modal>
   );
 }

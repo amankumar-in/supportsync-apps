@@ -5,6 +5,8 @@ registerDdl(
   `create table if not exists privacy_affected (
      id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, incident_id uuid not null, member_id uuid not null,
      found_by text not null, added_by text not null, added_at timestamptz not null, method text, sent_on date, sent_by text, sent_by_name text, document_id uuid, unique (incident_id, member_id))`,
+  // A member found after the breach decision keeps the day they were found and why.
+  `alter table privacy_affected add column if not exists found_on date, add column if not exists found_why text`,
   // One row for each record that could answer a records request. state: included, withheld (by a licensed reviewer), hidden (the
   // visibility rule keeps it from a representative; staff see why, the requester never does) or left_out (staff narrowed the request).
   `create table if not exists records_request_item (
