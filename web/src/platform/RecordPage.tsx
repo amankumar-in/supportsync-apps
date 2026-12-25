@@ -17,11 +17,11 @@ import { sortOf } from '../lib/trail';
 import { useSeen } from '../lib/recent';
 import { useDeleteRecord, useRecord } from '../lib/records';
 import { restore, useUndo } from '../lib/undo';
-import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
+import type { FieldDef, Filter, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
 import { useSize } from '../ui/size';
-import { Columns, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
-import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
+import { Columns, Facts, Head, MoreActions, Nothing, Page, Side } from '../ui/Page';
+import { extrasFor, layoutFor, relatedScopeFor, useTabsLeftOut, type RecordHead } from '../modules/registry';
 import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
 import { useSensitiveTags } from './SensitiveTags';
@@ -68,7 +68,7 @@ export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
   const params = useParams(); const [asked] = useSearchParams();
-  // The general address of a record that has a page of its own leads there, also from a notice or an old bookmark. “Audit trail” on that page leads back (?record=1).
+  // The general address of a record that has a page of its own leads there, also from a notice or an old bookmark. Its audit trail and files open in a panel on that page; ?record=1 keeps the general page for old links.
   const plain = Boolean(params.object && params.id) && !['record', 'edit', 'tab', 'field'].some((k) => asked.has(k));
   if (plain && !recordPath(params.object!, params.id!).startsWith('/o/')) return <Navigate to={recordPath(params.object!, params.id!)} replace />;
   // A staff member's page is addressed by their account.
@@ -94,14 +94,15 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
 /** Reads which account a staff profile is for and goes to that person's page. A profile without one stays on the general page. */
 function StaffPageOf({ id, children }: { id: string; children: ReactNode }) {
   const record = useRecord('staff_profile', id);
-  if (record.isPending) return null;
+  if (!record.isFetched) return null;
   const user = record.data?.user_id;
   return user ? <Navigate to={`/workforce/staff/${String(user)}`} replace /> : <>{children}</>;
 }
 /** Goes to the member of a case. Who may not open the member, or a case without one, stays on the case's own page. */
 function MemberCaseOf({ id, children }: { id: string; children: ReactNode }) {
   const { can } = useMeta(); const record = useRecord('episode', id); const memberId = record.data?.member_id ? String(record.data.member_id) : undefined; const member = useRecord('member', can('member.view') ? memberId : undefined);
-  if (record.isPending || (memberId && can('member.view') && member.isPending)) return null;
+  // Asked once: a refused question is asked again by the page below, which must not take that page away again.
+  if (!record.isFetched || (memberId && can('member.view') && !member.isFetched)) return <Page><Skeleton active /></Page>;
   return member.data ? <Navigate to={`/o/member/${memberId}?tab=case&case=${id}`} replace /> : <>{children}</>;
 }
 /** Compliance and foster care items open on their case page. */
@@ -134,6 +135,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   // Who may not change a record asks the care manager of its member to (the task form, filled in).
   const aboutId = object === 'member' ? id : typeof record?.member_id === 'string' ? record.member_id : undefined;
   const about = useRecord('member', aboutId && object !== 'member' && can('member.view') ? aboutId : undefined).data;
+  const leftOut = useTabsLeftOut(object, record);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
   const kind = def?.label; const number = record?.number ? String(record.number) : '';
@@ -183,9 +185,11 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const memberLabel = object === 'member' ? String(record._name ?? '') : String((record._labels as Record<string, string | null> | undefined)?.member_id ?? '');
   const inherited = (other: { fields: Array<{ key: string }> }): Record<string, string> => (memberId && other.fields.some((f) => f.key === 'member_id') ? { member_id: memberId } : {});
   const inheritedLabels = (other: { fields: Array<{ key: string }> }): Record<string, string> => (memberId && other.fields.some((f) => f.key === 'member_id') ? { member_id: memberLabel } : {});
+  const Scope = relatedScopeFor(object);
   const relatedTabs = (def.related ?? []).filter((rel) => can(`${rel.object}.view`) && getObject(rel.object)).map((rel) => {
     const other = getObject(rel.object)!;
     const count = counts.data?.counts[`${rel.object}.${rel.field}`];
+    const list = (more?: { filters: Filter[]; defaults: Record<string, unknown> }) => <ObjectListPage key={JSON.stringify(more?.filters ?? [])} object={rel.object} embedded meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }, ...(more?.filters ?? [])]} defaults={{ [rel.field]: id, ...inherited(other), ...more?.defaults }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />;
     return {
       key: `rel-${rel.object}-${rel.field}`,
       label: <span>{rel.label ?? other.plural} {count ? <Badge count={count} color="var(--ant-color-text-quaternary)" size="small" /> : null}</span>,
@@ -193,7 +197,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       // Documents get the file browser (upload, preview, versions), scoped to this record.
       children: rel.object === 'document'
         ? <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} />
-        : <ObjectListPage object={rel.object} embedded meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
+        : Scope ? <Scope recordId={id} other={other}>{(more) => list(more)}</Scope> : list(),
     };
   });
 
@@ -245,8 +249,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
           onChange={(tab, sub) => { keep(`${tab ?? ''}|${sub ?? ''}`); const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); }}
           items={[
             { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
-            ...(extra.tabs ?? []),
-            ...relatedTabs,
+            ...(extra.tabs ?? []).filter((t) => !leftOut.includes(String(t.key))),
+            ...relatedTabs.filter((t) => !leftOut.includes(t.key)),
             ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
             { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
           ]}

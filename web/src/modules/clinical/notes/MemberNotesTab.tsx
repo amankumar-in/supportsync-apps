@@ -1,5 +1,6 @@
 // The Notes tab of the member chart: every note for the member, newest first, and for an ECM case which of the seven core
 // services it shows (CLIN-025). Precedent: the chart notes list of behavioral health records.
+import { caseFilter, ListCase, useListCase } from '../../members/ListCase';
 import { useQuery } from '@tanstack/react-query';
 import { Badge, Button, Input, Popover, Select } from 'antd';
 import { useMemo, useState } from 'react';
@@ -46,12 +47,13 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
   const memberId = member?.id ?? '';
   const [q, setQ] = useState(''); const [type, setType] = useState<string | null>(null); const [authorId, setAuthorId] = useState<string | null>(null);
   const [printing, setPrinting] = useState(false); const [status, setStatus] = useState<string | null>(null); const [page, setPage] = useState(1);
+  const chosen = useListCase(memberId || undefined);
   const filters = useMemo<Filter[]>(() => [
-    { field: 'member_id', op: 'eq', value: memberId },
+    { field: 'member_id', op: 'eq', value: memberId }, ...caseFilter(chosen),
     ...(type ? [{ field: 'type', op: 'eq' as const, value: type }] : []),
     ...(authorId ? [{ field: 'author_id', op: 'eq' as const, value: authorId }] : []),
     status ? { field: 'status', op: 'eq' as const, value: status } : { field: 'status', op: 'not_in' as const, value: NOT_IN_CHART },
-  ], [memberId, type, authorId, status]);
+  ], [memberId, type, authorId, status, chosen]);
   const notes = useRecords('note', { q: q.trim() || undefined, filters, sort: [{ field: 'service_date', dir: 'desc' }], page, pageSize: 20 }, Boolean(memberId) && can('note.view'));
   const episodes = useMemberEpisodes(can('note.view') ? memberId || undefined : undefined);
   const programs = useRecords('program', { filters: [{ field: 'type', op: 'in', value: ['ecm', 'reentry'] }], pageSize: 50 }, Boolean(memberId) && can('note.view'));
@@ -61,10 +63,11 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
   const total = notes.data?.total ?? 0;
   // The open case in an ECM program: its core services stand above the list.
   const ecm = (episodes.data ?? []).find((e) => !e.closed_on && (programs.data?.records ?? []).some((p) => p.id === e.program_id));
-  const start = `/notes/new?member=${memberId}`;
+  const start = `/notes/new?member=${memberId}${chosen ? `&episode=${chosen}` : ''}`;
   const outreach = `/o/member/${memberId}?group=case&contact=1`;
   return (
     <div className="cln-member-tab">
+      <ListCase memberId={memberId} />
       <div className="nt-bar">
         <Input className="nt-search" prefix={<Icon name="search" />} allowClear placeholder="Search notes" aria-label="Search notes" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} />
         <PickFilter list="note_type" placeholder="Note type" value={type} onChange={(v) => { setType(v); setPage(1); }} />

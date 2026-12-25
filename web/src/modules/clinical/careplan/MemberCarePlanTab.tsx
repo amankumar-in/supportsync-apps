@@ -1,4 +1,5 @@
 // The care plan tab of the member chart: choose the episode, start a plan, and work on it in place.
+import { useListCase } from '../../members/ListCase';
 import { PlusOutlined } from '@ant-design/icons';
 import { Alert, Button, Select, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
@@ -15,10 +16,11 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
   const { can } = useMeta(); const go = useNavigate();
   const label = usePickLabel();
   const episodes = useMemberEpisodes(memberId);
-  const [episodeChoice, setEpisodeChoice] = useState<string | undefined>();
+  const [episodeChoice, setEpisodeChoice] = useState<string | undefined>(); const chosen = useListCase(memberId || undefined);
   const [planChoice, setPlanChoice] = useState<string | undefined>();
   const list = episodes.data ?? [];
-  const episodeId = episodeChoice && list.some((e) => e.id === episodeChoice) ? episodeChoice : (list.find((e) => e.stage !== 'closed') ?? list[0])?.id;
+  const asked = episodeChoice ?? chosen ?? undefined;
+  const episodeId = asked && list.some((e) => e.id === asked) ? asked : (list.find((e) => e.stage !== 'closed') ?? list[0])?.id;
   const plans = useEpisodePlans(episodeId);
   const all = plans.data?.plans ?? [];
   const planId = planChoice && all.some((p) => p.id === planChoice) ? planChoice : plans.data?.draft?.id ?? plans.data?.current?.id ?? all[0]?.id;

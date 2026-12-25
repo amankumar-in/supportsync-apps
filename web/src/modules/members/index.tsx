@@ -1,9 +1,12 @@
 // The member record as one story: a timeline, and the record's many lists grouped into a few sections.
+import { useRecord } from '../../lib/records';
+import type { RecordRow } from '../../lib/types';
 import { TraineeDisclosure } from '../workforce/people/TraineeDisclosure';
 import { MemberCrisis } from '../crisis/CrisisMark';
 import { DeathNotice } from './DeathNotice';
 import { later, lazy } from '../../lib/ahead';
-import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerListSwitch, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerListSwitch, registerModule, registerRecordExtras, registerRecordLayout, registerRelatedScope, registerTabsLeftOut } from '../registry';
+import { MemberListScope } from './ListCase';
 import { MemberListSwitch } from './ListSwitch';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
 import { CaseTasks, ExportCounts } from './CaseTasks';
@@ -58,6 +61,11 @@ registerRecordExtras('payer', (record, _def, can) => (can('payer.view') ? { tabs
 registerSectionAction('coverage', 'subscriber', (form) => <CopyFromMember form={form} />);
 registerRecordExtras('member', (record, def, can) => ({ head: memberHead(record), actions: <ConfidentialAddressActions member={record} />, banner: <><MemberCrisis memberId={record.id} /><p><EligibilityMarker memberId={record.id} bannerSays /></p><TraineeDisclosure memberId={record.id} /><DeathNotice member={record} /><MemberNotice def={def} member={record} /><StickyNotes memberId={record.id} /></>, tabs: [{ key: 'case', label: 'Case', children: <CaseOverview member={record} /> }, ...(can('episode.view') ? [{ key: 'case-workflow', label: 'Workflow', children: <CaseWorkflow memberId={record.id} /> }] : []), { key: 'timeline', label: 'Timeline', children: <TimelineTab member={record} /> }, { key: 'relationships', label: 'Family and helpers', children: <RelationshipsTab member={record} /> }, ...(can('audit.view') ? [{ key: 'openings', label: 'Who opened this record', children: <Openings memberId={record.id} /> }] : [])] }));
 
+registerRelatedScope('member', ({ recordId, other, children }) => <MemberListScope memberId={recordId} other={other}>{children}</MemberListScope>);
+/** Whether this person opens the member of a case: only then do the case's lists stand on the member's page for them. */
+const useOpensMember = (episode: RecordRow | undefined) => { const id = episode?.member_id ? String(episode.member_id) : ''; return Boolean(useRecord('member', id).data); };
+// The case's own record keeps what only it has (all fields, workflow, program, transitions, files, history). Its lists stand on the member, narrowed to the case.
+registerTabsLeftOut('episode', ['appointments', ...['outreach_attempt', 'authorization', 'note', 'task', 'care_plan', 'form_response', 'plan_form', 'consent', 'referral', 'referral_out', 'service_line'].map((o) => `rel-${o}-episode_id`)], useOpensMember);
 registerRecordLayout('member', [
   // The case first (research CM-S06): stage, what is missing, tasks, contacts, holds, consent, authorizations, team.
   { key: 'overview', label: 'Overview', tabs: ['case', 'case-workflow', 'timeline', 'chart-summary'], labels: { 'chart-summary': 'Health summary' } },

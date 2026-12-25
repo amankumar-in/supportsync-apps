@@ -1,5 +1,6 @@
 // The compliance program: what is due and when, policies, corrective action plans, chart audits, access reviews, legal holds and the retention
 // schedule, each a list of its own. Precedent: Compliancy Group's program pages, and Box Governance for holds and the retention schedule.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { App, Button, Segmented, Tabs } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -39,7 +40,7 @@ export function ProgramPage() {
   const action = tab === 'access' ? <Button type="primary" loading={busy} onClick={start}>Start access review</Button> : tab === 'audits' && manages && part(AUDITS) === 'audits' ? <Button type="primary" onClick={() => setStarting(true)}>Start chart audit</Button> : tab === 'auditors' ? <Button type="primary" onClick={() => setAdding(true)}>Approve an auditor</Button> : tab === 'calendar' ? <Button onClick={() => setAdding(true)}>Add standard duties</Button> : undefined;
   return (
     <Page>
-      <Head title="Compliance program" tab="Compliance program" status={<TestData />} actions={action} />
+      <Head title="Compliance program" tab="Compliance program" status={<TestData />} about={<PageSwitch path="/compliance/program" />} actions={action} />
       {!tab ? <Nothing title="Your role can’t open anything on this page" /> : <Tabs activeKey={tab} onChange={(key) => { setAdding(false); setParams(key === lists[0]!.key ? {} : { tab: key }, { replace: true }); }} destroyOnHidden items={lists.map((l) => ({ key: l.key, label: l.label, children: body(l.key, l.object) }))} />}
       {starting && <StartAudit onClose={() => setStarting(false)} />}
     </Page>

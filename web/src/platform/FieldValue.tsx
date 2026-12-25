@@ -1,3 +1,4 @@
+import { showRecordPanel } from './record-panels';
 import { lazy, Suspense } from 'react';
 import { Presence } from './Presence';
 import { cinNote } from '../lib/cin';
@@ -32,10 +33,10 @@ const PAGES: Record<string, string> = {
   grant: '/funding/grants', payment_batch: '/billing/payment-batches', report_release: '/reports/releases',
 };
 export const recordPath = (object: string, id: string) => `${PAGES[object] ?? `/o/${object}`}/${id}`;
-/** In the "More actions" of such a page: its history, files and all fields, on the general record page. */
-export const historyItem = (object: string, id: string) => ({ key: 'record', label: <Link to={`/o/${object}/${id}?record=1&tab=history`}>Audit trail</Link> });
+/** In the "More actions" of such a page: its audit trail, in a side panel on the page itself (RecordPanels.tsx). */
+export const historyItem = (object: string, id: string) => ({ key: 'record', label: 'Audit trail', onClick: () => showRecordPanel({ what: 'history', object, id }) });
 /** Beside it where the record's own page does not show its files. */
-export const filesItem = (object: string, id: string) => ({ key: 'record-files', label: <Link to={`/o/${object}/${id}?record=1&tab=files`}>Files</Link> });
+export const filesItem = (object: string, id: string) => ({ key: 'record-files', label: 'Files', onClick: () => showRecordPanel({ what: 'files', object, id }) });
 
 const STANDS = /status|stage|state$|outcome|decision|result/;
 

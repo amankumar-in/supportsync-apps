@@ -36,6 +36,9 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   `ss-page` and `ss-page-head`, which stand in the same frame.
 - The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
   happens (daily ones first, the rest `more: true`), or a page under Admin when it is set up once. Do not add an area without a decision by the owner.
+- Pages that are one kind of work share one entry of the menu: the others name it with `under` (or `within` for a second list of the same records) in `shell/nav.tsx`, and each shows
+  `PageSwitch` (`shell/PageSwitch.tsx`) or its `registerListSwitch` in the line under the title. Search still finds every one, and each keeps its address and its right.
+- A member's lists follow the chosen case (`?case=`, `modules/members/ListCase.tsx`): a list of your own on the member's page adds `ListCase` and `caseFilter(useListCase(id))`. A step page that became a panel opens by a word in the address (`?find=`, `?thread=1`), so its old address forwards.
 - Tabs under the title split one list by state, with the count in the tab. Keep the tab in the address (`?tab=`).
 - Spacing helpers: `ss-gap-top`, `ss-gap-bottom`, `ss-full`. No `style=` anywhere. Sizes and colors only by name (`var(--ss-…)`, `var(--ant-…)`); the build refuses new typed ones.
 - Refused: rows of counter tiles that repeat the tabs, card grids where a table belongs, large line art in empty panels,
@@ -62,7 +65,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 ## Records, forms and panels
 - A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
   Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
-  A type with its own page is named in `PAGES` (`platform/FieldValue.tsx`): `recordPath` then leads every list, link and search there, and `historyItem` in the page's "More actions" opens the general page with its history and files.
+  A type with its own page is named in `PAGES` (`platform/FieldValue.tsx`): `recordPath` then leads every list, link and search there, and `historyItem` and `filesItem` in the page's "More actions" open its audit trail and files in a side panel on that page (`platform/RecordPanels.tsx`).
 - Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
 - A date or time picker does the same with what it cannot read or may not take (`platform/pickers.tsx`): it stays, is marked with the reason and stops the save until corrected or emptied. A box of your own that can refuse what was typed reports it with `useFieldProblem` (`ui/field-problem.ts`); nothing may empty, cut or put back typed words without saying so.

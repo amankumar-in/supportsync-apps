@@ -3,6 +3,7 @@
 import type { FormInstance } from 'antd';
 import { Fragment } from 'react';
 import type { ComponentType, LazyExoticComponent, ReactNode } from 'react';
+import type { Filter, ObjectDef } from '../lib/types';
 
 export interface ModuleRoute { path: string; element: LazyExoticComponent<ComponentType> | ComponentType }
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; /** Stands in the right column, above the activity. */ side?: ReactNode }
@@ -47,6 +48,17 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
  *  group are hidden, so a module's duplicate list can be retired here. */
 export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string> }
 const recordLayouts = new Map<string, RecordGroup[]>();
+/** Around each general list of related records on a record page: a choice above it and more filters (the member's lists follow the chosen case). */
+export type RelatedScope = (props: { recordId: string; other: ObjectDef; children: (more: { filters: Filter[]; defaults: Record<string, unknown> }) => ReactNode }) => ReactNode;
+const relatedScopes = new Map<string, RelatedScope>();
+export function registerRelatedScope(object: string, scope: RelatedScope) { relatedScopes.set(object, scope); }
+export const relatedScopeFor = (object: string): RelatedScope | undefined => relatedScopes.get(object);
+/** Tabs of the general record page that this record type does not show, because the same list stands on another page. */
+const tabsLeftOut = new Map<string, { keys: string[]; useWhen: (record: import('../lib/types').RecordRow | undefined) => boolean }>();
+/** `useWhen` is a hook: it says for this record and person whether the other page is open to them. Otherwise the lists stay. */
+export function registerTabsLeftOut(object: string, keys: string[], useWhen: (record: import('../lib/types').RecordRow | undefined) => boolean) { tabsLeftOut.set(object, { keys, useWhen }); }
+const never = () => false;
+export function useTabsLeftOut(object: string, record: import('../lib/types').RecordRow | undefined): string[] { const rule = tabsLeftOut.get(object); const yes = (rule?.useWhen ?? never)(record); return rule && yes ? rule.keys : []; }
 export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
 /** A button inside one section of a record's form, such as “Copy from member” (ELIG-002). It reads and fills the form's fields. */
 export type SectionAction = (form: FormInstance) => ReactNode;

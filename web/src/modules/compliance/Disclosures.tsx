@@ -1,5 +1,6 @@
 // The agency's disclosure log and the tries the sharing check stopped, and what the page of one entry adds.
 // Precedent: Epic Release of Information (disclosure tracking) and MRO: one log, corrections as new entries.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { App, Button, Tabs } from 'antd';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
@@ -23,7 +24,7 @@ export function DisclosuresPage() {
   const refused = can('compliance.manage') && can('disclosure_refusal.view'); const tab = refused && params.get('tab') === 'refused' ? 'refused' : 'log';
   return (
     <Page>
-      <Head title="Disclosure log" tab="Disclosure log" status={<TestData />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/approvals?tab=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
+      <Head title="Disclosure log" tab="Disclosure log" status={<TestData />} about={<PageSwitch path="/compliance/disclosures" />} actions={<>{can('report_release.view') && <Button onClick={() => navigate('/approvals?tab=releases')}>Report releases</Button>}{can('disclosure.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Log disclosure</Button>}</>} />
       {refused && <Tabs activeKey={tab} onChange={(t) => setParams(t === 'log' ? {} : { tab: t }, { replace: true })} items={[{ key: 'log', label: 'Disclosures' }, { key: 'refused', label: 'Refused' }]} />}
       {tab === 'log' ? <ObjectListPage key="log" object="disclosure" embedded noCreate /> : <ObjectListPage key="refused" object="disclosure_refusal" embedded noCreate />}
       <NewDisclosureDrawer open={adding} onClose={() => setAdding(false)} />

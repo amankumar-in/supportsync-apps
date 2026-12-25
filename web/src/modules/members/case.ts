@@ -34,4 +34,4 @@ export function useHolds(member: { id: string; status?: unknown }): Overview['ho
 }
 
 /** The case that the address names (`?case=`), else the newest open one: the head, the Case tab and the holds all follow the same one. */
-export const useCase = (memberId: string) => { const chosen = useSearchParams()[0].get('case'); const one = chosen && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null; return useQuery({ queryKey: ['case', memberId, one], queryFn: () => api<Overview>(`/api/members/${memberId}/case${one ? `?episode=${one}` : ''}`) }); };
+export const useCase = (memberId: string, on = true) => { const chosen = useSearchParams()[0].get('case'); const one = chosen && /^[0-9a-f-]{36}$/.test(chosen) ? chosen : null; return useQuery({ queryKey: ['case', memberId, one], enabled: on && Boolean(memberId), queryFn: () => api<Overview>(`/api/members/${memberId}/case${one ? `?episode=${one}` : ''}`) }); };

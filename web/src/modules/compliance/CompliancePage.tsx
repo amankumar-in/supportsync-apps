@@ -1,4 +1,5 @@
 // Compliance: what is due first, then each register. Precedent: the work queue and registers of RLDatix and Symplr.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Segmented, Tabs } from 'antd';
 import { useState } from 'react';
@@ -60,7 +61,7 @@ export function CompliancePage() {
   const lacking = limits.data && [!limits.data.settings.ack_days || !limits.data.settings.resolution_days ? 'the time limits for grievances' : null, !limits.data.settings.privacy_officer_id ? 'a privacy officer' : null].filter(Boolean);
   return (
     <Page>
-      <Head title="Compliance" tab="Compliance" status={<TestData />} actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
+      <Head title="Compliance" tab="Compliance" status={<TestData />} about={<PageSwitch path="/compliance" />} actions={<Button onClick={() => setReporting(true)}>Report a concern</Button>} />
       <Notice of={[lacking?.length ? { tone: 'warn', title: `Not set: ${lacking.join(' and ')}`, why: 'A grievance of a member whose health plan gives no limits gets no due date, and new items have nobody to go to by name.', action: <Link to="/admin/compliance"><Button>Compliance settings</Button></Link> } : null]} />
       <Tabs activeKey={tab} onChange={(key) => setParams(key === 'open' ? {} : { tab: key }, { replace: true })} destroyOnHidden items={items} />
       {reporting && <ReportConcern onClose={() => setReporting(false)} />}

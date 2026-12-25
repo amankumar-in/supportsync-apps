@@ -1,5 +1,6 @@
 // What billing adds to other record pages: a Billing tab on a member, the charge status on a note,
 // units and charges on an authorization, and contracts and rates on a payer.
+import { caseFilter, ListCase, useListCase } from '../members/ListCase';
 import { App, Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -29,7 +30,7 @@ interface MemberLedger { balance: number; accountBalance: number; lines: LedgerL
 /** Charges, claims and entries of one member. What the member owes is worked on the account; coverage has its own tab. */
 export function MemberBillingTab({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const pick = usePickLabel(); const seeCharges = can('service_line.view'); const seeClaims = can('claim.view'); const showMoney = can('rate.view'); const seeLedger = showMoney && can('billing_transaction.view'); const mine = [{ field: 'member_id', op: 'eq' as const, value: member.id }];
-  const charges = useRecords('service_line', { filters: mine, sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges); const claims = useRecords('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }], pageSize: 100 }, seeClaims);
+  const chosen = useListCase(member.id); const charges = useRecords('service_line', { filters: [...mine, ...caseFilter(chosen)], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 100 }, seeCharges); const claims = useRecords('claim', { filters: mine, sort: [{ field: 'service_from', dir: 'desc' }], pageSize: 100 }, seeClaims);
   const balance = useBilling<Balance>(['member-balance', member.id], `/members/${member.id}/balance`, { enabled: seeCharges }).data; const ledger = useBilling<MemberLedger>(['member-ledger', member.id], `/members/${member.id}/ledger`, { enabled: seeLedger });
   if (!seeCharges && !seeClaims) return can('billing.post') ? <MemberAccount id={member.id} inTab /> : <NoRole what="billing" />;
   const p = balance?.payer; const amounts = (key: 'charge' | 'paid' | 'balance', title: string) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r[key]} strong={key === 'balance'} /> });
@@ -37,6 +38,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
     <div className="bl-tab">
       {balance && <div className="bl-totals"><Facts items={[p && ['Billed to payers', money(p.billed)], p && ['Paid by payers', money(p.paid)], p && ['Payers owe', <b key="p">{money(p.owes)}</b>]]} /></div>}
       <MemberAccount id={member.id} inTab />
+      {seeCharges && <ListCase memberId={member.id} />}
       {seeCharges && <Section title="Charges" count={charges.data?.total} extra={<Link to={`${paths.charges}?member=${member.id}`}>All charges</Link>}>
         {charges.error ? <LoadError error={charges.error} onRetry={() => void charges.refetch()} title="Could not load charges" /> : <DataTable<Charge> opens={{ to: (r) => `${paths.charges}?charge=${r.id}` }} rowKey="id" loading={charges.isLoading} dataSource={(charges.data?.records ?? []) as Charge[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Service', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No charges yet" /> }} columns={[
           { title: 'Charge', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Service', key: 's', render: (_, r) => <><span className="ss-keep">{formatDate(r.service_date)}</span><span className="bl-under"><Service row={r} short /></span></> }, { title: 'Units', key: 'u', align: 'right', dataIndex: 'units' },

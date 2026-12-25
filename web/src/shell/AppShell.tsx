@@ -50,7 +50,7 @@ import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, listed, locate, pe
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
-import { loadPage, loadParts } from '../lib/ahead';
+import { later, loadPage, loadParts } from '../lib/ahead';
 import { useLive, useServiceNotice } from '../lib/live';
 import { BulkBar, FileBar } from './BulkBar';
 import { PausedServices } from './Paused';
@@ -63,6 +63,7 @@ import { Writing } from './Writing';
 import '../styles/nav.css';
 import '../styles/supervision.css';
 
+const RecordPanels = later(() => import('../platform/RecordPanels'), 'RecordPanels', true);
 const HomePage = lazy(() => import('../pages/HomePage').then((m) => ({ default: m.HomePage })));
 const ObjectRoute = lazy(() => import('../platform/ObjectRoute').then((m) => ({ default: m.ObjectRoute })));
 const ReportConcern = lazy(() => import('../modules/compliance/ReportConcern').then((m) => ({ default: m.ReportConcern })));
@@ -269,6 +270,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       <WhatWasDone />
       <Writing />
       <FixFirst />
+      <RecordPanels />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}
       {createObject && (!linked || linkedRecord) && <RecordForm object={createObject} open
         defaults={linked ? { [linked.key]: linked.id, ...(linked.key === 'episode_id' && linkedRecord?.member_id ? { member_id: linkedRecord.member_id } : {}) } : undefined}

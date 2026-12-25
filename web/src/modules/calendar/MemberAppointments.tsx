@@ -1,5 +1,6 @@
 // On a member's (or episode's) record: the next appointment at a glance, and every appointment
 // across staff and sites the person may see, with booking from the record.
+import { ListCase, useListCase } from '../members/ListCase';
 import { SessionList } from '../visits/HistoryPage';
 import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -45,18 +46,19 @@ function Tab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   const reschedule = useReschedule();
   const get = useEventActions({ onReschedule: reschedule.open });
   const [which, setWhich] = useState<'upcoming' | 'past'>('upcoming');
-  const { data, isPending, error, refetch } = useAppointments(memberId);
+  const { data, isPending, error, refetch } = useAppointments(memberId); const chosen = useListCase(member ? memberId : undefined); const only = episode ? String(episode.id) : chosen;
   if (!memberId) return <Empty description="No member" />;
   if (isPending) return <Skeleton active />;
   if (error) return <Alert type="error" showIcon title={errorText(error)} action={<Button size="small" onClick={() => void refetch()}>Retry</Button>} />;
-  const rows = (which === 'upcoming' ? data!.upcoming : data!.past).filter((e) => !episode || !e.episode_id || e.episode_id === episode.id);
+  const rows = (which === 'upcoming' ? data!.upcoming : data!.past).filter((e) => !only || !e.episode_id || e.episode_id === only);
   return (
     <div className="cal-member-tab">
+      {member && memberId && <ListCase memberId={memberId} />}
       <Space wrap className="cal-member-tab-head">
         <StatLine items={[{ label: 'completed', value: data!.counts.completed }, { label: 'no-shows', value: data!.counts.no_show, tone: 'warn' as const }, { label: data!.counts.late_cancel ? `canceled (${data!.counts.late_cancel} late)` : 'canceled', value: data!.counts.cancelled }].filter((x) => x.value > 0)} />
         <span className="ss-toolbar-spacer" />
         <Segmented value={which} onChange={(w) => setWhich(w as 'upcoming' | 'past')} options={[{ value: 'upcoming', label: `Upcoming (${data!.upcoming.length})` }, { value: 'past', label: `Past (${data!.past.length})` }]} />
-        {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: episode?.id as string | undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
+        {boot?.permissions.calendar_event.create && <Button type="primary" icon={<PlusOutlined />} onClick={() => host.newEntry({ kind: 'appointment', member_id: memberId, episode_id: only ?? undefined, _memberName: member?._name ?? (episode?._labels as Record<string, string> | undefined)?.member_id } as never)}>Book appointment</Button>}
       </Space>
       <DataTable opens={{ run: (e) => host.showEvent(e) }}
         size="small" rowKey="instance_id" dataSource={rows} pagination={{ pageSize: 20, hideOnSinglePage: true }} scroll={{ x: 720 }}
