@@ -74,9 +74,6 @@ export function SupervisorHome() {
             { key: 'referralsOlder', label: 'Over 90 days', to: '/o/referral', late: true }, { key: 'noStatus', label: 'No status update for more than 31 days', to: '/o/referral', late: true },
           ])}
         </Section>
-        <Section title="Waiting for approval">
-          {waiting([{ key: 'approvals', label: 'Pending approvals', to: '/approvals' }, { key: 'reviews', label: 'Notes and forms to review', to: '/supervision' }, { key: 'cosign', label: 'Notes pending co-signature', to: '/o/note' }])}
-        </Section>
         <Section title="Plan forms on hold">
           {waiting([{ key: 'holds', label: 'Open holds', to: '/o/plan_form' }, { key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }])}
         </Section>

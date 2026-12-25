@@ -7,7 +7,7 @@ import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatClock, zoned } from '../lib/format';
 import type { ReactNode } from 'react';
 import { isCompany, useMeta } from '../lib/meta';
-import { usePrivacy } from '../lib/privacy';
+import { hideName, initialsOf, usePrivacy } from '../lib/privacy';
 import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
@@ -23,20 +23,20 @@ const OVER = ['completed', 'no_show', 'cancelled', 'cancelled_by_member', 'cance
 const pageOf = (a: Visit) => (a.restricted ? `/calendar?date=${zoned(a.start).format('YYYY-MM-DD')}&event=${a.event_id}` : `/appointments/${a.event_id}`);
 const minutes = (a: Visit) => Math.round((Date.parse(a.end) - Date.parse(a.start)) / 60_000);
 
-function VisitRow({ a, next }: { a: Visit; next: boolean }) {
-  const navigate = useNavigate(); const status = a.visit?.outcome ?? a.status; const note = a.note_id ?? a.visit?.note_id; const to = pageOf(a);
+function VisitRow({ a, next, past }: { a: Visit; next: boolean; past: boolean }) {
+  const navigate = useNavigate(); const [privacy] = usePrivacy(); const status = a.visit?.outcome ?? a.status; const note = a.note_id ?? a.visit?.note_id; const to = pageOf(a);
   const going = ['checked_in', 'in_session'].includes(status); const over = OVER.includes(status);
   // One step per row, and only where there is one to take: the row itself opens the visit.
-  const step = status === 'completed' && !note ? 'Write note' : going ? 'Continue' : next ? 'Open visit' : null;
+  const step = status === 'completed' && !note ? 'Write note' : going ? 'Continue' : past ? 'Record visit' : next ? 'Open visit' : null;
   return (
     <li className={`hm-visit${next ? ' is-next' : ''}${over ? ' is-over' : ''}`}>
       <time dateTime={a.start}>{a.all_day ? 'All day' : formatClock(a.start)}</time>
       {a.member ? <Face name={a.member.name} /> : <span className="hm-visit-none" />}
-      <span className="hm-visit-who"><Link to={to}>{a.member?.name ?? a.title ?? 'Appointment'}</Link><small>{[a.member ? a.title : null, a.all_day ? null : `${minutes(a)} min`].filter(Boolean).join(' · ')}</small></span>
+      <span className="hm-visit-who"><Link to={to}>{a.member ? (privacy ? initialsOf(a.member.name) : a.member.name) : a.title ?? 'Appointment'}</Link><small>{[a.member ? (privacy && a.title ? hideName(a.title, a.member.name) : a.title) : null, a.all_day ? null : `${minutes(a)} min`].filter(Boolean).join(' · ')}</small></span>
       <span className="hm-visit-end">
         {status === 'checked_in' && <Status tone="info">Checked in</Status>}{status === 'in_session' && <Status tone="info">In progress</Status>}{status === 'completed' && note && <Status tone="good">Done</Status>}
         {status === 'no_show' && <Status tone="warn">No-show</Status>}{status.startsWith('cancelled') && <Status tone="none">Canceled</Status>}
-        {step && <Button type={next || going ? 'primary' : 'default'} onClick={() => navigate(to)}>{step}</Button>}
+        {step && <Button type={next ? 'primary' : 'default'} onClick={() => navigate(to)}>{step}</Button>}
       </span>
     </li>
   );
@@ -65,9 +65,13 @@ export function WorkHome({ below }: { below?: ReactNode }) {
   const visits = (day.data?.appointments ?? []).filter((a) => !care || a.kind !== 'event' || a.member); const open = visits.filter((a) => !OVER.includes(a.visit?.outcome ?? a.status));
   // The next visit: the one going on, else the first that has not ended.
   const next = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? open.filter((a) => !a.all_day && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0] ?? null;
+  // A visit whose time has passed and that has no result comes before the next one: it is what is still open.
+  const past = (a: Visit) => Boolean(a.member) && !a.all_day && Date.parse(a.end) <= at && !OVER.includes(a.visit?.outcome ?? a.status) && !['checked_in', 'in_session'].includes(a.status);
+  const unrecorded = visits.filter(past); const lead = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? unrecorded[0] ?? next;
   const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late === 0);
   const said = !day.data && schedule ? null : [
-    !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
+    !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
+      : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
     late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
   ].filter(Boolean).join(' ');
   return (
@@ -96,7 +100,7 @@ export function WorkHome({ below }: { below?: ReactNode }) {
         {schedule && (care || day.isPending || Boolean(day.error) || visits.length > 0) && (
           <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
             {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
-              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === next?.id} />)}</ol>
+              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === lead?.id} past={past(a)} />)}</ol>
                 : <Nothing title={`No ${word}s today`} action={<Link to="/calendar"><Button>Open calendar</Button></Link>} />}
           </Panel>
         )}
