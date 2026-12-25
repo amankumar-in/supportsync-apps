@@ -3,7 +3,7 @@
 import { formatDate } from '../../lib/format';
 import { VisitLocation } from './VisitLocation';
 import { count } from '../../lib/format';
-import { SafetyCheckIn } from './SafetyCheckIn';
+import { SafetyCheckIn, useSafetyCheckIn } from './SafetyCheckIn';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { OpenHere } from '../security/RestrictedRecords';
 import { SendConsentButton } from '../consents/SendConsentButton';
@@ -24,7 +24,7 @@ import { CLOSED_STATUSES, isLocked, isRepeating, useCalActions } from './actions
 import { cal, calendarApi, errorText, useCalContext, useEvent } from './api';
 import { cv, cx } from './dyncss';
 import { useNow, useReschedule } from './frontdesk/common';
-import { eventColor, memberName } from './grid/appearance';
+import { eventColor, memberName, visitOpen } from './grid/appearance';
 import { GroupRosterDrawer } from './GroupRoster';
 import { openVisitFor } from '../visits/api';
 import { notSentText } from './not-sent';
@@ -95,6 +95,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   };
   const nowMs = useNow(); const offline = useOffline(); const [keeping, setKeeping] = useState(false);
   const reschedule = useReschedule();
+  const [checkingIn, setCheckingIn] = useState(false);
   const [rosterOpen, setRosterOpen] = useState(false);
   // Fresh copy from the server (series description, labels the list leaves out).
   const { data, error } = useEvent(initial.access === 'details' ? initial.instance_id : null);
@@ -116,6 +117,11 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const locked = isLocked(event);
   const closed = CLOSED_STATUSES.includes(event.status);
 
+  const mayCheckIn = isAppointment && !off && event.can_edit && Boolean(event.id);
+  const safety = useSafetyCheckIn(mayCheckIn && event.access === 'details' ? event.instance_id : null);
+  const person = event.member_id ? memberName(event) : undefined;
+  // The same words as on the calendar for a visit that is over and not closed.
+  const open = visitOpen(event, nowMs);
   const sensitive = useSensitiveTags('calendar_event', event.access === 'details' && isAppointment ? { id: event.id, memberId: event.member_id, tags: event.sensitive_tags } : null, event.can_edit && !event.is_recurring);
 
   if (event.access === 'busy') {
@@ -139,7 +145,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const visitDay = dayOf(event.start_at, tz);
   const notYet = visitDay > todayIn(tz);
   const statusActions = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
-  const primary = statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
+  // A visit that is over is closed next, not checked in.
+  const primary = (open === 'Not closed' ? statusActions.find((a) => a.action === 'complete') : undefined) ?? statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
   // The agency's own statuses that can be reached from here.
   const REACH: Record<string, string> = { scheduled: 'reopen', confirmed: 'confirm', checked_in: 'check_in', in_session: 'start', completed: 'complete', no_show: 'no_show' };
   const ownStatuses = isAppointment && event.can_edit ? (boot?.agency_settings.agency_statuses ?? []).filter((x) => x.active !== false && x.key !== event.agency_status && (x.base === event.status || (boot?.status_from?.[REACH[x.base] ?? '']?.includes(event.status) && !(notYet && ['checked_in', 'in_session', 'completed', 'no_show'].includes(x.base))))) : [];
@@ -147,11 +154,17 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const writable = (boot?.calendars ?? []).filter((c) => c.id !== event.calendar_id && (c.level === 'edit' || c.level === 'manage' || c.is_mine) && c.type !== 'external' && c.type !== 'holiday');
   const guestEmails = (event.attendees ?? []).map((a) => a.email).filter(Boolean) as string[];
 
+  // One step stands in the row. Where the status leads nowhere next, it is the note.
+  const noteStep = isAppointment && event.can_edit && !primary && ['in_session', 'completed'].includes(event.status) && (event.note_id || (can('note.create') && event.member_id)) ? (event.note_id ? 'Open note' : 'Write note') : null;
+  const noteInMenu = isAppointment && event.can_edit && !noteStep && ['in_session', 'completed'].includes(event.status) && (event.note_id || (can('note.create') && event.member_id));
+  const toNote = () => { onClose(); if (event.note_id) navigate(`/notes/${event.note_id}`); else void actions.startNote(event); };
   const more = [
+    ...(noteInMenu ? [{ key: 'note', icon: <FileTextOutlined />, label: event.note_id ? 'Open note' : 'Write note' }] : []),
+    ...(mayCheckIn && safety.data && !(safety.data.started_at && !safety.data.ended_at) ? [{ key: 'safety', icon: <SafetyCertificateOutlined />, label: 'Start safety check-in' }] : []),
     ...(event.can_edit && isAppointment && !locked && !closed ? [{ key: 'reschedule', icon: <ClockCircleOutlined />, label: 'Reschedule' }] : []),
     ...(boot?.permissions.calendar_event.create ? [{ key: 'duplicate', icon: <CopyOutlined />, label: 'Duplicate' }] : []),
     ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
-    ...(statusActions.length + ownStatuses.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: [...statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })), ...ownStatuses.map((x) => ({ key: `own-${x.key}`, label: x.label }))] }] : []),
+    ...(statusActions.length + ownStatuses.length > (primary ? 1 : 0) ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: [...statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })), ...ownStatuses.map((x) => ({ key: `own-${x.key}`, label: x.label }))] }] : []),
     ...(isAppointment && event.member_id && event.can_edit && !closed ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Request confirmation' }] : []),
     ...(here && care?.can_check ? [{ key: 'check-coverage', icon: <SafetyCertificateOutlined />, label: 'Verify eligibility' }] : []),
     ...(here && can('coverage.create') ? [{ key: 'add-coverage', icon: <SafetyCertificateOutlined />, label: 'Add coverage' }] : []),
@@ -167,7 +180,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
   ];
   const onMore = async (key: string) => {
-    if (key === 'sensitive-tag') sensitive.items[0]?.onClick();
+    if (key === 'note') toNote();
+    else if (key === 'safety') setCheckingIn(true);
+    else if (key === 'sensitive-tag') sensitive.items[0]?.onClick();
     else if (key === 'offline') setKeeping(true);
     else if (key === 'offline-drop') { await dropVisit(keptHere!.id); void message.success('Visit removed from this device'); }
     else if (key === 'reschedule') reschedule.open(event);
@@ -243,7 +258,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <span className={cx('cal-details-swatch', cv.color(color))} aria-hidden />
         <div className="cal-details-headtext">
           <Space size={4} wrap className="cal-details-tags">
-            {isAppointment && <StatusTag of={event} />}
+            {isAppointment && (open ? <Tag color="warning">{open}</Tag> : <StatusTag of={event} />)}
             {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
             {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
             {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
@@ -259,8 +274,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             {event.show_as === 'free' && <Tag>Shows as free</Tag>}
           </Space>
           <Typography.Title level={4} className={cx('cal-details-title', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(event.status) && 'is-struck')}>
-            {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {event.title || '(No title)'}
+            {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {person ? (can('member.view') ? <Link to={`/o/member/${event.member_id}`} onClick={onClose}>{person}</Link> : person) : event.title || '(No title)'}
           </Typography.Title>
+          {person && event.title && <Typography.Text className="cal-details-what">{event.title}</Typography.Text>}
           {/* A visit set in another time zone reads in its own zone first, with the viewer's time beside it. */}
           {elsewhere
             ? <><Typography.Text className="cal-details-when">{whenText(event, elsewhere, format)} {zoneLabel(elsewhere, event.start_at)}</Typography.Text><Typography.Text type="secondary" className="cal-details-repeat">Your time: {whenText(event, tz, format)}</Typography.Text></>
@@ -286,13 +302,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
-      {event.can_edit && (primary || (isAppointment && !closed && !locked) || (['in_session', 'completed'].includes(event.status) && isAppointment)) && (
+      {event.can_edit && (primary || noteStep || (isAppointment && !closed && !locked)) && (
         <div className="cal-details-flow">
           {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
-          {statusActions.filter((a) => !a.primary && ['confirm', 'complete', 'no_show'].includes(a.action)).slice(0, 2).map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
-          {['in_session', 'completed'].includes(event.status) && isAppointment && (event.note_id
-            ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-            : can('note.create') && event.member_id && <Button type={event.status === 'completed' ? 'primary' : 'default'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
+          {noteStep && <Button type="primary" onClick={toNote}>{noteStep}</Button>}
           {isAppointment && !closed && !locked && <Button onClick={() => reschedule.open(event)}>Reschedule</Button>}
           {isAppointment && event.member_id && !closed && !locked && <Button onClick={() => actions.cancelEvent(event)}>Cancel</Button>}
         </div>
@@ -300,12 +313,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
-      {isAppointment && !off && event.can_edit && event.id && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
+      {mayCheckIn && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} open={checkingIn} onClose={() => setCheckingIn(false)} />}
 
       <Tabs size="small" className="cal-details-tabs" items={[
         { key: 'details', label: 'Details', children: (<div className="cal-details-body">
         {where}
-        {event.member_id && <MemberRow event={event} onClose={onClose} />}
+        {event.member_id && <MemberRow event={event} />}
         {event.staff_id && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· Booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
         {event.is_group && (
           <Row icon={<TeamOutlined />}>
@@ -437,19 +450,18 @@ function Row({ icon, children }: { icon: ReactNode; children: ReactNode }) {
 }
 
 /** The member, with phone numbers for people allowed to see them. */
-function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void }) {
+function MemberRow({ event }: { event: CalEvent }) {
   const { can } = useMeta();
   const allowed = can('member.view');
   const { data } = useRecord(allowed ? 'member' : '__none__', allowed ? event.member_id ?? undefined : undefined);
-  const name = memberName(event);
   const record = data as Record<string, unknown> | undefined;
   const phones = record ? [record.phone, record.phone_alt].filter(Boolean) as string[] : [];
   const others = (event.member_ids ?? []).filter((m) => m !== event.member_id);
+  if (!phones.length && !others.length) return null;
   return (
-    <Row icon={<UserOutlined />}>
+    <Row icon={<PhoneOutlined />}>
       <div>
-        {name ? <Link to={`/o/member/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">Member (no access to details)</Typography.Text>}
-        {phones.length > 0 && <div className="cal-details-phones">{phones.map((p) => <a key={p} href={`tel:${p}`}><PhoneOutlined /> {formatPhone(p)}</a>)}</div>}
+        {phones.length > 0 && <div className="cal-details-phones">{phones.map((p) => <a key={p} href={`tel:${p}`}>{formatPhone(p)}</a>)}</div>}
         {others.length > 0 && <div className="cal-note">Also: {others.map((m) => event._labels?.members?.[m] ?? 'Member').join(', ')}</div>}
       </div>
     </Row>

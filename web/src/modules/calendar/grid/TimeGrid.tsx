@@ -15,6 +15,7 @@ import { Icon } from '../../../ui/Icon';
 import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
 import type { CalendarInfo, CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
+import { EntryCard } from './EntryCard';
 import { chipDetail, visitOpen, visitTime, eventClasses, eventLabel, eventTitle, type LookContext, entryProps, memberName } from './appearance';
 import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
@@ -77,6 +78,9 @@ function inColumn(event: CalEvent, column: GridColumn, mode: ColumnMode): boolea
   if (mode === 'calendars') return event.calendar_id === column.calendarId;
   return true;
 }
+
+// A card on hover is for a pointer; a finger taps and gets the panel.
+const canHover = typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
 
 export function TimeGrid(props: Props) {
   const { mode, columns, events, holidays, tasks, workingHours, hoursFor, look, hourHeight, rowsPerHour, secondaryTz, quick, quickContent, onQuickClose, onCreate, onOpen, onMove } = props;
@@ -594,8 +598,9 @@ export function TimeGrid(props: Props) {
                     const open = visitOpen(e, now);
                     const said = [e.status === 'no_show' ? 'No-show' : open, visitTime(e, tz, format)].filter(Boolean).join(' · ');
                     return (
+                      <EntryCard key={`${e.instance_id}-${colIndex}`} event={e} tz={tz} format={format} off={Boolean(drag) || !canHover}>
                       <div
-                        key={`${e.instance_id}-${colIndex}`} id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} {...entryProps(e, look)} data-ev={e.instance_id}
+                        id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} data-entry={e.instance_id} data-ev={e.instance_id}
                         className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', pixels < 60 && 'is-oneline', open && 'is-open', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
                         onPointerDown={(ev) => {
                           if (!draggable) return;
@@ -619,6 +624,7 @@ export function TimeGrid(props: Props) {
                           />
                         )}
                       </div>
+                      </EntryCard>
                     );
                   })}
                   {segments[colIndex]!.overflow.map((o) => (

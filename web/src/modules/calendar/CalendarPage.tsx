@@ -31,7 +31,7 @@ import { TimeGrid, type ColumnMode, type CreateRequest, type GridColumn, type Qu
 import { YearView } from './grid/YearView';
 import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
-import { Rail, useListedCalendars } from './Rail';
+import { MiniMonth, Rail, useListedCalendars } from './Rail';
 import { ColorDot, StaffAvatar } from './shared';
 import { zoneName } from './time';
 import { addDays, dayName, dayOf, diffDays, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
@@ -341,6 +341,8 @@ function Calendar() {
 
   // ----- Swipe between ranges on touch screens -----
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
+  const [monthOpen, setMonthOpen] = useState(false);
+  const pull = useRef<{ x: number; y: number } | null>(null);
   const onTouchStart = (e: React.TouchEvent) => { if (e.touches.length === 1) swipe.current = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY, t: Date.now() }; };
   const onTouchEnd = (e: React.TouchEvent) => {
     const s = swipe.current; swipe.current = null;
@@ -525,12 +527,27 @@ function Calendar() {
       )}
       {!nameBar && actsBar && canCreate && createPortal(<Button type="primary" onClick={() => createAt('appointment')}>New appointment</Button>, actsBar)}
       {phone && (shown === 'day' || shown === 'custom') && !searching && (
-        <div className="ds-week cal-week" role="group" aria-label="Week">
-          {weekOf.map((d) => (
-            <button type="button" key={d} className={cx(d === today && 'is-today', d === date && 'is-on')} aria-pressed={d === date} aria-label={longDate(d)} onClick={() => go(view, d)}>
-              <small>{dayName(d, true)}</small><b>{Number(d.slice(8, 10))}</b>
-            </button>
-          ))}
+        // As in Outlook: the week strip pulls down to the month, by its handle or by a finger on the strip.
+        <div className="cal-pull"
+          onTouchStart={(e) => { e.stopPropagation(); pull.current = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY }; }}
+          onTouchEnd={(e) => {
+            e.stopPropagation(); const from = pull.current; pull.current = null; if (!from) return;
+            const dx = e.changedTouches[0]!.clientX - from.x; const dy = e.changedTouches[0]!.clientY - from.y;
+            if (Math.abs(dy) > 30 && Math.abs(dy) > Math.abs(dx)) setMonthOpen(dy > 0);
+            else if (!monthOpen && Math.abs(dx) > 70 && Math.abs(dx) > Math.abs(dy) * 1.8) step(dx < 0 ? 1 : -1);
+          }}>
+          {monthOpen
+            ? <MiniMonth value={date} rangeFirst={date} rangeLast={date} weekStart={settings.week_start} tz={tz} onPick={(d) => { setMonthOpen(false); go(view, d); }} />
+            : (
+              <div className="ds-week cal-week" role="group" aria-label="Week">
+                {weekOf.map((d) => (
+                  <button type="button" key={d} className={cx(d === today && 'is-today', d === date && 'is-on')} aria-pressed={d === date} aria-label={longDate(d)} onClick={() => go(view, d)}>
+                    <small>{dayName(d, true)}</small><b>{Number(d.slice(8, 10))}</b>
+                  </button>
+                ))}
+              </div>
+            )}
+          <button type="button" className="cal-pull-handle" aria-expanded={monthOpen} aria-label={monthOpen ? 'Show the week' : 'Show the month'} onClick={() => setMonthOpen((o) => !o)} />
         </div>
       )}
 

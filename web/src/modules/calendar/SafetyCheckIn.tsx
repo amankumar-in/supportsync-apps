@@ -1,33 +1,35 @@
 // A field worker's safety check-in on a visit: start with the minutes expected, check out when done.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, InputNumber, Modal, Select, Space } from 'antd';
-import { useState } from 'react';
 import { act } from '../../lib/act';
 import { formatClock } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 
 interface View { started_at: string | null; expected_end: string | null; ended_at: string | null; alerted_at: string | null; mine: boolean; supervisor_id: string | null }
 
-export function SafetyCheckIn({ eventId }: { eventId: string }) {
-  const { message } = App.useApp(); const { meta, personName } = useMeta(); const client = useQueryClient(); const [open, setOpen] = useState(false);
+/** Whether a check-in is running is read here too, so that the panel offers to start one only when none is. */
+export const useSafetyCheckIn = (eventId: string | null) => useQuery({ queryKey: ['safety-checkin', eventId], enabled: Boolean(eventId), queryFn: () => act<View>('get_safety_checkin', { event_id: eventId }) });
+
+export function SafetyCheckIn({ eventId, open, onClose }: { eventId: string; open: boolean; onClose: () => void }) {
+  const { message } = App.useApp(); const { meta, personName } = useMeta(); const client = useQueryClient();
   const key = ['safety-checkin', eventId];
-  const q = useQuery({ queryKey: key, queryFn: () => act<View>('get_safety_checkin', { event_id: eventId }) });
+  const q = useSafetyCheckIn(eventId);
   const [form] = Form.useForm<{ minutes: number; backup_id?: string }>();
   const d = q.data; if (!d) return null;
   const running = Boolean(d.started_at && !d.ended_at);
   const run = async (name: string, input: Record<string, unknown>, done: string) => {
-    try { await act(name, { event_id: eventId, ...input }); void message.success(done); setOpen(false); await client.invalidateQueries({ queryKey: key }); }
+    try { await act(name, { event_id: eventId, ...input }); void message.success(done); onClose(); await client.invalidateQueries({ queryKey: key }); }
     catch (e) { void message.error((e as Error).message); }
   };
   return (
-    <div className="cal-details-safety">
-      {running ? (
+    <div className={running ? 'cal-details-safety' : undefined}>
+      {running && (
         <Space wrap>
           <span>Safety check-in until {formatClock(d.expected_end!)}{d.alerted_at ? ', alert sent' : ''}</span>
-          {d.mine && <Button type="primary" onClick={() => void run('end_safety_checkin', {}, 'Checked out')}>Check out safely</Button>}
+          {d.mine && <Button onClick={() => void run('end_safety_checkin', {}, 'Checked out')}>Check out safely</Button>}
         </Space>
-      ) : <Button onClick={() => setOpen(true)}>Start safety check-in</Button>}
-      <Modal open={open} title="Start safety check-in" okText="Start check-in" destroyOnHidden onCancel={() => setOpen(false)}
+      )}
+      <Modal open={open} title="Start safety check-in" okText="Start check-in" destroyOnHidden onCancel={onClose}
         onOk={() => void form.validateFields().then((v) => run('start_safety_checkin', { minutes: v.minutes, backup_id: v.backup_id ?? null }, 'Check-in started'))}>
         <Form form={form} layout="vertical" initialValues={{ minutes: 60 }} preserve={false}>
           <Form.Item name="minutes" label="Expected duration (minutes)" rules={[{ required: true, message: 'Minutes are required.' }]}><InputNumber min={5} max={720} precision={0} className="ss-full" /></Form.Item>
