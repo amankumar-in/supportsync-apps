@@ -1,8 +1,8 @@
 // Documents: the workspace (files and folders), the signing inbox and each signature request (module 09). The public
 // signing page is routed in App.tsx.
 import { Navigate } from 'react-router';
-import { lazy } from '../../lib/ahead';
-import { registerModule } from '../registry';
+import { later, lazy } from '../../lib/ahead';
+import { registerListAction, registerModule } from '../registry';
 
 registerModule({
   routes: [
@@ -17,3 +17,7 @@ registerModule({
     { path: 'documents/signing/:id', element: lazy(() => import('./sign/SignRequestPage').then((m) => ({ default: m.SignRequestPage }))) },
   ],
 });
+
+// Records of these two are made from a file or a template, never by a form of their own (R-290): the list offers that way instead.
+const StartSigning = later(() => import('./sign/StartSigning'), 'StartSigningButton');
+registerListAction('signature_request', () => <StartSigning type="primary">Request signature</StartSigning>);

@@ -102,7 +102,7 @@ export function InboxPage() {
   const programName = useMemo(() => new Map((programs.data?.records ?? []).map((p) => [p.id, p.name])), [programs.data]);
   const closed = inbox.data?.restricted ?? []; const counts = inbox.data && { ...inbox.data.counts, restricted: closed.length };
   // The mailbox is for intake: nobody knows yet which program a message is for. A backup owner sees it while messages wait for them.
-  const emails = useQuery({ queryKey: ['intake', 'emails'], queryFn: () => act<{ emails: unknown[] }>('list_intake_emails'), enabled: !can('intake.mailbox') });
+  const emails = useQuery({ queryKey: ['intake', 'emails'], queryFn: () => act<{ emails: unknown[] }>('list_intake_emails'), enabled: !can('intake.mailbox') && can('referral.edit') });
   const views = VIEWS.filter((v) => (v.key === 'restricted' ? closed.length > 0 || view === 'restricted' : v.key === 'email' ? can('intake.mailbox') || Boolean(emails.data?.emails.length) : true));
   const person = (id: string | null, role: string) => (id
     ? <Tooltip title={`${role}: ${personName(id)}`}><span className="ri-person"><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span className="ri-person-name">{personName(id)}</span></span></Tooltip>

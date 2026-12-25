@@ -139,7 +139,23 @@ export async function accessList(ctx: Ctx, target: Target) {
   const mayShare = ctx.can(target.type === 'file' ? 'document.edit' : 'document_folder.edit') && (item.level === 'manager' || (!item.limited && item.level === 'editor'));
   const links = mayShare ? await query(`select l.id, l.audience, (select coalesce(json_agg(json_build_object('email', g.email, 'opens', g.opens, 'last_opened_at', g.last_opened_at) order by g.email), '[]') from doc_link_guest g where g.link_id = l.id) as guests, kind, title, expires_at, no_download, watermark, password_hash is not null as has_password, opens, uploads, created_at from doc_public_link l where l.agency_id = $1 and target_type = $2 and target_id = $3 and revoked_at is null and expires_at > $4 order by created_at desc`, [ctx.agency.id, target.type, target.id, now()]) : [];
   const requests = mayShare ? await query(`select q.id, q.user_id, u.name, q.note, q.created_at from doc_access_request q join "user" u on u.id = q.user_id where q.agency_id = $1 and q.target_type = $2 and q.target_id = $3 and q.status = 'pending' order by q.created_at`, [ctx.agency.id, target.type, target.id]) : [];
-  return { name: item.name, level: item.level, may_share: mayShare, owner: item.ownerId ? { id: item.ownerId, name: owner?.name ?? 'Unknown' } : null, restricted: target.type === 'folder' ? Boolean(byId.get(target.id)?.restricted) : Boolean(limitedBy), about_member: Boolean(item.memberId), direct, inherited, links, requests };
+  return { also: await alsoOpen(ctx, target, item, limitedBy, byId), name: item.name, level: item.level, may_share: mayShare, owner: item.ownerId ? { id: item.ownerId, name: owner?.name ?? 'Unknown' } : null, restricted: target.type === 'folder' ? Boolean(byId.get(target.id)?.restricted) : Boolean(limitedBy), about_member: Boolean(item.memberId), direct, inherited, links, requests };
+}
+
+/** Who opens it without being named above. A list of grants alone said "only its owner" of a file that every member of staff opens. */
+async function alsoOpen(ctx: Ctx, target: Target, item: { doc?: DocumentRow }, limitedBy: string | null, byId: Map<string, { name: string; parent_id: string | null }>): Promise<string[]> {
+  const doc = item.doc;
+  let top = byId.get(target.type === 'folder' ? target.id : doc?.folder_id ?? '');
+  while (top?.parent_id && byId.get(top.parent_id)) top = byId.get(top.parent_id);
+  const links = doc ? await query<{ object: string }>(`select distinct object from doc_link where agency_id = $1 and document_id = $2`, [ctx.agency.id, doc.id]) : [];
+  if (doc?.sensitive_tags && (doc.sensitive_tags as string[]).length) return ['It is a restricted record. Only people approved for its tag can open it, whatever is listed here.'];
+  if (doc?.member_id || links.some((l) => l.object === 'member')) return ['Staff who can open the member’s record can also open it, because it is part of that record.'];
+  if (links.length) return ['Staff who can open the record it is attached to can also open it.'];
+  if (limitedBy) return [];
+  const [narrowed] = doc?.category ? await query(`select 1 from doc_category_access where agency_id = $1 and category = $2 limit 1`, [ctx.agency.id, doc.category]) : [];
+  if (narrowed) return ['Its category is closed to some staff. Only those allowed for the category can open it.'];
+  const because = top ? `it is in ${top.name}, which is not limited` : 'it is a shared document of the agency';
+  return [`Everybody at ${ctx.agency.name} who can see documents can open ${target.type === 'file' ? 'this' : 'this folder'}, because ${because}.`];
 }
 
 // ---------- Access requests ----------

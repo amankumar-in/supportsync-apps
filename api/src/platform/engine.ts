@@ -265,7 +265,7 @@ async function closedCases(agencyId: string, object: { fields: FieldDef[] }, row
   const links = caseLinks(object).map(([k, table]) => ({ table, ids: [...new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string'))] })).filter((l) => l.ids.length); if (!links.length) return new Set();
   const open = new Set((await Promise.all(links.map((l) => query<{ id: string }>(`select id from ${l.table} where agency_id = $1 and id = any($2::uuid[])`, [agencyId, l.ids])))).flat().map((r) => r.id)); return new Set(links.flatMap((l) => l.ids).filter((x) => !open.has(x)));
 }
-export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.byAnswers && !(ctx.can('phi.sensitive') && !assistantScope()) ? `(case when ${alias}.score_restricted is not true then ${columnExpr(field, alias)} end)` : field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't', whole = false): string {
@@ -491,8 +491,18 @@ export function restrictedSql(ctx: Ctx, def: ObjectDef, sql: { p: (value: unknow
   if (custom) parts.push(`(${custom})`);
   // A role without members (Community Relations) sees no record of one either, whichever list it is in, unless it is their own work.
   if (!ctx.can('member.view') && def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member')) { const me = sql.p(ctx.user.id); parts.push(`(t.member_id is null or t.created_by = ${me} or t.owner_id = ${me}${def.key === 'task' ? ` or t.assignee_id = ${me}` : ''})`); }
+  // Somebody who asked for help is protected like a member before they are one: the same roles see no record about them that is not their own work.
+  if (!ctx.can('member.view') && def.fields.some((f) => f.key === 'lead_id' && f.type === 'lookup' && f.ref === 'lead')) { const me = sql.p(ctx.user.id); parts.push(`(t.lead_id is null or ${ownWork(def.key, me)} or ${partnerLeadSql('t.lead_id')})`); }
   return parts.length ? parts.join(' and ') : null;
 }
+
+/** A lead that is an organization's inquiry, not a person asking for care. Anything else, also a lead the database keeps back, counts as a person. */
+export const partnerLeadSql = (column: string): string => `exists (select 1 from o_lead pl where pl.id = ${column} and pl.type = 'partner')`;
+
+/** A row this person works on: they made or own it, or it names them. */
+const ownWork = (object: string, me: string): string => [`t.created_by = ${me}`, `t.owner_id = ${me}`,
+  ...(object === 'task' ? [`t.assignee_id = ${me}`] : []),
+  ...(object === 'calendar_event' ? [`t.staff_id = ${me}`, `t.organizer_id = ${me}`, `(jsonb_typeof(t.attendees) = 'array' and t.attendees @> jsonb_build_array(jsonb_build_object('user_id', ${me}::text)))`] : [])].join(' or ');
 
 /** Whose records a person reaches by their roles: their own and those of their caseload, their team's, or all. Lists and reports ask here, so that their totals are the same.
  *  `asIf` narrows it to less than the roles allow (the scope of a report); it is never used to widen it. */
@@ -509,6 +519,8 @@ export function accessSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?
 }
 function reachSql(ctx: Ctx, sql: { p: (value: unknown) => string }, def?: Pick<ObjectDef, 'key' | 'fields' | 'ownAccessRule'> & Partial<Pick<ObjectDef, 'memberFrom'>>, alias = 't', asIf?: 'own' | 'team'): string | null {
   const reaches = asIf ?? (def ? reachOf(ctx, def.key) : ctx.role.record_access); const sees = reaches === 'within' && !(def && ctx.within && withinSays(def, ctx.within)) ? 'all' : reaches;
+  // An auditor's programs and days hold for every record about a member, also one with a circle of readers of its own.
+  if (!asIf && ctx.auditor && def && (def.key === 'member' || def.fields.some((f) => f.key === 'member_id' && f.type === 'lookup' && f.ref === 'member' && !f.custom))) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
   if (!asIf && (def?.ownAccessRule || (def && AGENCY_WIDE.has(def.key)))) return null;
   if (!asIf && ctx.auditor) return auditorClause(def, ctx.auditor, (v) => sql.p(v), alias);
   // Asked first without parameters: one that no part of the statement uses makes the database refuse the question.
@@ -1164,7 +1176,7 @@ async function emit(event: RecordEvent) {
  * A question put to a person's own save before anything is written, such as a medication against the member's allergies. It throws to stop the save.
  * What it returns is stored with the record; `after` runs once the record is saved. Imports and the product's own writes are not asked.
  */
-export type SaveCheck = (ctx: Ctx, input: Record<string, unknown>, id: string | null) => Promise<{ values?: Record<string, unknown>; after?: (saved: RecordRow) => Promise<void> } | void>;
+export type SaveCheck = (ctx: Ctx, input: Record<string, unknown>, id: string | null) => Promise<{ values?: Record<string, unknown>; after?: (saved: RecordRow) => Promise<string | void> } | void>;
 const saveChecks = new Map<string, SaveCheck>();
 export const registerSaveCheck = (object: string, check: SaveCheck): void => { saveChecks.set(object, check); };
 
@@ -1498,7 +1510,9 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const event: RecordEvent = { type: result.existing ? 'updated' : 'created', ctx, object: key, record: fresh, previous: result.existing, changes: result.changes };
     if (options.hold) options.hold.push({ ...event, settled: true }); else await emit(event);
   }
-  if (checked?.after && result.changed) await checked.after(result.saved);
+  // What the person who saved is told at once, shown by the form beside "saved".
+  const note = checked?.after && result.changed ? await checked.after(result.saved) : null;
+  if (typeof note === 'string') fresh._note = note;
   if (!options.system) for (const k of hiddenFields(ctx, whole)) { if (whole.fieldMap.get(k)?.custom) delete fresh[k]; else conceal(fresh, [k]); delete (fresh._labels as Record<string, string>)[k]; }
   if ('newer' in result && result.newer) fresh._merged = true;
   return fresh;

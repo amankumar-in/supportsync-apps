@@ -1,5 +1,6 @@
 // The responses to one form: the table with chosen questions as columns, a summary of each question, export, comments, correction and deletion.
 // Precedent: Jotform Tables and REDCap's data exports.
+import { scoreRestricted } from '../clinical/forms.js';
 import { count } from '../../lib/words.js';
 import { saveTagged, tagged } from '../../lib/tagged-pdf.js';
 import { assertExport } from '../../platform/record-rights.js';
@@ -182,7 +183,7 @@ export async function correctResponse(ctx: Ctx, id: string, answers: Answers, re
   const main = def.scoring?.[0] ? evaluation.scores[def.scoring[0].key] : undefined;
   const history = [...((response.history ?? []) as unknown[]).slice(-49), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: current, reason: reason.trim() }];
   const final = finalAnswers(def, next, evaluation);
-  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: final, history, scores: evaluation.scores, total_score: main?.value ?? null, score_band: main?.band ?? null }), { system: true, reason: reason.trim() });
+  const saved = await updateRecord(ctx, 'form_response', id, sys({ answers: final, history, scores: evaluation.scores, total_score: main?.value ?? null, score_band: main?.band ?? null, score_restricted: scoreRestricted(def, evaluation.values) }), { system: true, reason: reason.trim() });
   // The record's own history holds the answers as data. This line says in words which question changed, from what, to what.
   const said = (f: FormField, v: unknown) => (isEmpty(v) ? null : f.sensitive ? 'Restricted' : displayValue(f, v));
   const changed = allFields(def).filter((f) => isInput(f) && JSON.stringify(current[f.key] ?? null) !== JSON.stringify(final[f.key] ?? null));

@@ -13,23 +13,40 @@ import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { assertAdds, atLeast, folderAccess } from './access.js';
-import { addVersion, allFolders, assertRecordAccess, createDocument, findSameName, freeName, logAccess, type DocumentRow } from './files.js';
+import { addVersion, allFolders, assertRecordAccess, createDocument, findSameName, freeName, logAccess, memberOfRecord, type DocumentRow } from './files.js';
 import { librarySettings } from './library-settings.js';
 import { checkFileType, cleanName, discard, keepBlob, tooLarge, type Received } from './storage.js';
 
 export interface UploadOutcome { name: string; status: 'uploaded' | 'new_version' | 'duplicate' | 'skipped' | 'failed'; message?: string; document?: DocumentRow; existing?: { id: string; name: string; version: number } }
 
+/** Everything an upload may say. A word that is not here is refused: left out without a word, it could have decided who may open the file. */
+const UPLOAD_FIELDS = ['folder_id', 'object', 'record_id', 'member_id', 'sensitive', 'unfiled', 'on_duplicate', 'category', 'description', 'tags', 'expires_on', 'document_date', 'source', 'note', 'kind', 'name'];
+
+/** Whose file it is, as the upload says it: a member, another record, or nobody (the agency's own). A half-said owner is refused, never read as "the agency". */
+function ownerOf(fields: Record<string, string>): { object: string; recordId: string } | undefined {
+  const extra = Object.keys(fields).find((key) => !UPLOAD_FIELDS.includes(key));
+  if (extra) throw badRequest(`An upload has no “${extra.slice(0, 40)}”. Nothing was saved.`);
+  for (const key of ['folder_id', 'record_id', 'member_id'] as const) if (fields[key] && !isUuid(fields[key])) throw badRequest(`“${key}” does not name anything. Nothing was saved.`);
+  for (const key of ['sensitive', 'unfiled'] as const) if (fields[key] && !['true', 'false'].includes(fields[key]!)) throw badRequest(`“${key}” is true or false. Nothing was saved.`);
+  if (Boolean(fields.object) !== Boolean(fields.record_id)) throw badRequest('Name both the record and its type. Nothing was saved.');
+  // A record with its member says more than the member alone: the file hangs on the record, once the two are seen to belong together.
+  if (fields.object) return { object: fields.object, recordId: fields.record_id! };
+  return fields.member_id ? { object: 'member', recordId: fields.member_id } : undefined;
+}
+
 /** Checked once before any file of an upload is read into the store: the folder, the record, and the marks asked for. */
 export async function uploadHome(ctx: Ctx, fields: Record<string, string>) {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
-  const folderId = isUuid(fields.folder_id) ? fields.folder_id! : null;
+  const link = ownerOf(fields);
+  const folderId = fields.folder_id || null;
   if (folderId) {
     const folders = await allFolders(ctx.agency.id);
     if (!folders.some((f) => f.id === folderId)) throw badRequest('Choose a folder you can open.');
     assertAdds(ctx, folders, folderId);
   }
-  const link = fields.object && isUuid(fields.record_id) ? { object: fields.object, recordId: fields.record_id! } : undefined;
   if (link) await assertRecordAccess(ctx, link.object, link.recordId);
+  // The record is opened first, so that nobody learns whose a record is that they may not see.
+  if (link && fields.member_id && (await memberOfRecord(ctx, link.object, link.recordId)) !== fields.member_id) throw badRequest('That record is not about that member. Nothing was saved.');
   if (fields.sensitive === 'true' && !ctx.can('phi.sensitive')) throw forbidden('Only people allowed to see sensitive information can mark a document as sensitive.');
   return { folderId, link };
 }

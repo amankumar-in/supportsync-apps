@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { phoneNotes } from '../../lib/phone-note';
 import { count } from '../eligibility/shared';
+import { flagWords } from '../clinical/shared';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -38,8 +39,6 @@ export function ageWords(born: string, today: string, years: number | null) {
   return [months >= 12 && count(Math.floor(months / 12), 'year'), months % 12 > 0 && count(months % 12, 'month'), count(days, 'day')].filter(Boolean).join(', ');
 }
 
-/** A flag a form sets is a short code such as fall_risk. */
-const words = (code: string) => { const t = code.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 /** The member in the top bar while the page is scrolled: name, age and date of birth, allergies, a safety hold, language, plan and program. Nothing of a sensitive case. */
 function KeptMember({ member }: { member: RecordRow }) {
@@ -72,11 +71,11 @@ function About({ member }: { member: RecordRow }) {
   const stage = ep ? label('episode_stage', ep.stage) : null; const speaks = [member.spoken_language && member.spoken_language !== 'english' ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ');
   // Three lines, each of its own kind (athenaOne's chart banner, Attio's record on a phone): who this is, how to reach and talk with them, and what can harm somebody.
   // Only harm is red, in plain words and said once; work that waits stands in the notice under the head, not here.
-  const talk = safety.filter((f) => TALK.includes(f)).map((f) => (label('safety_flag', f) ?? words(f)).toLowerCase());
+  const talk = safety.filter((f) => TALK.includes(f)).map((f) => (label('safety_flag', f) ?? flagWords(f)).toLowerCase());
   const harm = [
     member.safety_hold ? 'Safety hold' : null,
-    ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? words(f)),
-    ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? words(f.flag ?? f.key ?? '')),
+    ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? flagWords(f)),
+    ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
     allergies && allergies.list.length > 0 ? `Allergies: ${allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : null,
   ].filter((x): x is string => Boolean(x));
   const rules = reachRules(member);
@@ -105,8 +104,8 @@ function About({ member }: { member: RecordRow }) {
           <div className="mh-harm">
             <ul>
               {Boolean(member.safety_hold) && <li><b>Safety hold</b>Contact details do not change on the member website while it stands.</li>}
-              {safety.filter((f) => !TALK.includes(f)).map((f) => <li key={f}><b>{label('safety_flag', f) ?? words(f)}</b></li>)}
-              {(chart?.flags ?? []).filter(harms).map((f, i) => <li key={i}><b>{f.label ?? words(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
+              {safety.filter((f) => !TALK.includes(f)).map((f) => <li key={f}><b>{label('safety_flag', f) ?? flagWords(f)}</b></li>)}
+              {(chart?.flags ?? []).filter(harms).map((f, i) => <li key={i}><b>{f.label ?? flagWords(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
               {allergies?.list.map((a, i) => <li key={`a${i}`}><b>{String(a.allergen)}</b>{a.reaction ? String(a.reaction) : 'Allergy'}</li>)}
             </ul>
             {rules && <p>{rules}</p>}
@@ -141,7 +140,7 @@ export function useLookAt(member: RecordRow): Situation[] {
     ...(current?.alerts ?? []).map((a) => ({ tone: 'warn' as const, title: `${a.text}${a.on ? ` ${formatDate(a.on)}` : ''}`, action: <Link to={a.path}><Button size="small">Open</Button></Link> })),
     ...(Number(member.contact_overdue_days) > 0 ? [{ tone: 'warn' as const, title: `Contact ${count(Number(member.contact_overdue_days), 'day')} late` }] : []),
     ...(stay ? [{ tone: 'warn' as const, title: `Hospital follow-up due${stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}` }] : []),
-    ...(chart?.flags ?? []).filter((f) => !harms(f)).map((f) => ({ tone: 'warn' as const, title: f.label ?? words(f.flag ?? f.key ?? ''), why: f.message ?? f.form_name })),
+    ...(chart?.flags ?? []).filter((f) => !harms(f)).map((f) => ({ tone: 'warn' as const, title: f.label ?? flagWords(f.flag ?? f.key ?? ''), why: f.message ?? f.form_name })),
   ];
 }
 

@@ -168,3 +168,8 @@ export interface UndatedCase { episode_id: string; episode_number: string; membe
 export function NoDueDate({ item, bare }: { item: { episode_id: string | null; why?: string; authorization_id?: string | null }; /** Only the reason: the column beside it already says there is no date. */ bare?: boolean }) {
   return <span>{!bare && <><Tag color="gold" variant="outlined">No due date</Tag> </>}{item.authorization_id ? <Link to={`/o/authorization/${item.authorization_id}`}>{item.why}</Link> : <Link to={`/o/episode/${item.episode_id}`}>{item.why}</Link>}</span>;
 }
+
+/** A score with its range as a list says it: “Restricted” once, where the score counts answers this person may not read. */
+export const scoreWords = (total: unknown, band: unknown, none = ''): string => (total === 'Restricted' ? 'Restricted' : total === null || total === undefined ? none : `${String(total)}${band ? ` · ${String(band)}` : ''}`);
+/** A flag a form sets is a short code. A need reads as people say it: "Safety need", not "Need safety". */
+export const flagWords = (code: string): string => { const t = code.replace(/^need_(.+)$/, '$1_need').replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
