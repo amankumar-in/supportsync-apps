@@ -51,7 +51,7 @@ export async function clearanceFor(agencyId: string, userIds: string[], agency?:
   const args = [agencyId, userIds];
   const [people, creds, checks, trainings, overrides] = await Promise.all([
     query<{ user_id: string; role_keys: string[]; own_computer: boolean | null }>(`select m.user_id, array(select unnest(array[r.key, r.based_on]) from role r where r.id = m.role_id union select r.key from staff_role s join role r on r.id = s.role_id where s.agency_id = m.agency_id and s.user_id = m.user_id and (s.starts_on is null or s.starts_on <= $3::date) and (s.ends_on is null or s.ends_on >= $3::date)) as role_keys, p.own_computer from membership m left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null where m.agency_id = $1 and m.user_id = any($2::text[])`, [...args, today]),
-    query<{ user_id: string; type: string; expiry_date: unknown; verification_status: string | null; cleared_to_start: boolean | null }>(`select user_id, type, expiry_date, verification_status, cleared_to_start from o_staff_credential where agency_id = $1 and user_id = any($2::text[]) and deleted_at is null`, args),
+    query<{ user_id: string; type: string; expiry_date: unknown; verification_status: string | null; cleared_to_start: boolean | null; proof: boolean }>(`select user_id, type, expiry_date, verification_status, cleared_to_start, (document_id is not null or coalesce(evidence_note, '') <> '') as proof from o_staff_credential where agency_id = $1 and user_id = any($2::text[]) and deleted_at is null`, args),
     query<{ user_id: string; list: string; result: string; checked_on: unknown }>(`select distinct on (user_id, list) user_id, list, result, checked_on from o_exclusion_screening where agency_id = $1 and user_id = any($2::text[]) and deleted_at is null order by user_id, list, checked_on desc, created_at desc`, args),
     query<{ user_id: string; category: string; expires_on: unknown }>(`select t.user_id, c.category, t.expires_on from o_training_completion t join o_training_course c on c.id = t.course_id and c.agency_id = t.agency_id where t.agency_id = $1 and t.user_id = any($2::text[]) and t.deleted_at is null and t.status = 'verified' and t.passed is not false`, args),
     query<{ user_id: string; item: string; reason: string; ends_on: unknown; by: string }>(`select o.user_id, o.item, o.reason, o.ends_on, u.name as by from o_clearance_override o join "user" u on u.id = o.approved_by where o.agency_id = $1 and o.user_id = any($2::text[]) and o.deleted_at is null and o.ends_on >= $3::date order by o.ends_on`, [...args, today]),
@@ -66,8 +66,10 @@ export async function clearanceFor(agencyId: string, userIds: string[], agency?:
         const good = mine.filter((c) => c.verification_status === 'verified' && (!c.expiry || c.expiry >= today) && (type !== 'background_check' || c.cleared_to_start === true));
         if (good.length) { why = null; until = good.some((c) => !c.expiry) ? null : good.map((c) => c.expiry!).sort().at(-1)!; }
         else if (mine.length) {
+          // The same words as the list of credentials uses for the same record (credentialState in logic.ts).
+          const open = mine.filter((c) => c.verification_status !== 'verified');
           const last = mine.map((c) => c.expiry).filter((x): x is string => Boolean(x) && x! < today).sort().at(-1);
-          why = last ? `Expired ${readableDay(last)}` : mine.some((c) => c.verification_status !== 'verified') ? 'Waiting to be verified' : 'Not cleared to start';
+          why = last ? `Expired ${readableDay(last)}` : open.length ? (open.every((c) => !c.proof && c.verification_status !== 'pending') ? 'Missing proof' : 'Pending verification') : 'Not cleared to start';
         }
       } else if ('list' in def.from) {
         const list = def.from.list; const last = checks.find((c) => c.user_id === person.user_id && c.list === list); const on = dayOf(last?.checked_on);
