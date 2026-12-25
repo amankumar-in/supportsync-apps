@@ -147,7 +147,7 @@ function visibility(ctx: Ctx, params: Params, folders: FolderRow[], options: { v
   else if (!options.viaRecord && reachOf(ctx, 'document') !== 'all') {
     const me = params.p(ctx.user.id);
     // Shared library files (not about a member or another record) are open to everyone who can see documents.
-    const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id))`;
+    const library = `(d.member_id is null and not exists (select 1 from doc_link l where l.document_id = d.id) and not exists (select 1 from o_consent oc where oc.agency_id = d.agency_id and oc.document_id = d.id))`;
     const shared = () => `${sharedFile()} or d.folder_id = any(${params.p(grantedFolderIds(ctx, folders))}::uuid[])`;
     if (reachOf(ctx, 'document') === 'team' && ctx.membership.team_id) {
       where.push(`(${library} or d.owner_id = ${me} or d.created_by = ${me} or d.owner_id in (select user_id from membership where agency_id = ${params.p(ctx.agency.id)} and team_id = ${params.p(ctx.membership.team_id)}) or ${shared()})`);
