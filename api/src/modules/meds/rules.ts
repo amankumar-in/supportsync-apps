@@ -2,6 +2,7 @@
 // Pure, so every rule is tested without a database.
 import { addDays, addMonths, daysBetween, zonedTime } from '../clinical/rules.js';
 import { dayIn } from '../../lib/agency-date.js';
+import { meetsAllergy, sameMedication } from './drug-families.js';
 
 export interface MedSettings {
   on: boolean; programs: string[]; manager_id: string | null;
@@ -116,18 +117,18 @@ export function dosesADay(p: Plan): number {
   return p.repeat === 'weekdays' ? (n * (p.weekdays?.length ?? 0)) / 7 : p.repeat === 'interval' ? n / (p.every_days ?? 1) : p.repeat === 'monthly' ? (n * 12) / 365 : n;
 }
 
-const wordsOf = (s: string) => s.toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !/^(tablets?|capsules?|oral|the|for|and|extended|release|mg|mcg)$/.test(w));
 /** `restricted`: about something restricted, so it is not kept on the order. */
 export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted'; text: string; match_id?: string; restricted?: true }
+/** How an allergy on the chart is told beside a medication. */
+export const allergyText = (a: { allergen: string; reaction: string | null }, why: string) => `Allergy on the chart: ${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}${why ? `. ${why.replace(/\.$/, '')}.` : ''}`;
 /**
- * What the chart itself can tell: an allergy with the same name, or the same medication already ordered. This compares names
- * only. Interaction, dose-range and drug-class checks need a drug database, which is not connected.
+ * What the chart itself can tell: an allergy to the medication or to its family, or the same medication already ordered.
+ * Interactions, conditions and dose ranges need a drug database, which is not connected.
  */
 export function chartWarnings(name: string, allergies: Array<{ allergen: string; reaction: string | null }>, orders: Array<{ name: string; number: string }>): Warning[] {
-  const mine = new Set(wordsOf(name)); const same = (other: string) => wordsOf(other).some((w) => mine.has(w));
   return [
-    ...allergies.filter((a) => same(a.allergen)).map((a) => ({ kind: 'allergy' as const, text: `Allergy on the chart: ${a.allergen}${a.reaction ? ` (${a.reaction})` : ''}` })),
-    ...orders.filter((o) => same(o.name)).map((o) => ({ kind: 'duplicate' as const, text: `Already ordered: ${o.name}, ${o.number}` })),
+    ...allergies.flatMap((a) => { const m = meetsAllergy(name, a.allergen); return m ? [{ kind: 'allergy' as const, text: allergyText(a, m.why) }] : []; }),
+    ...orders.filter((o) => sameMedication(name, o.name)).map((o) => ({ kind: 'duplicate' as const, text: `Already ordered: ${o.name}, ${o.number}` })),
   ];
 }
 

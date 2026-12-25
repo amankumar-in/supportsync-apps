@@ -64,6 +64,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
         about={<About id={String(r.member_id)} name={labelOf(r, 'member_id')} tab="med-record"><span>Medication order {String(r.number)}</span></About>}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}</>} />
       <Notice of={[
+        ...d.allergy_warnings.map((text) => ({ tone: 'warn' as const, title: text })),
         status === 'held' && { tone: 'warn', title: hold?.until ? `On hold until ${formatDateTime(hold.until)}` : 'On hold until someone resumes it', why: hold?.reason },
         paperLate && { tone: 'bad', title: `The signed copy of this order was due ${formatDate(r.signed_copy_due)}.` },
         open && !authorized && { tone: 'bad', title: `The authorization for this medication ended ${formatDate(r.authorization_expires)}.` },
@@ -86,7 +87,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
           <Facts items={[
             ['Reason for the medication', String(r.indication ?? '')], ['Dose', `${amountOf(r.dose_amount, unit)}`], ['Route', words('med_route', r.route)], Boolean(r.strength) && ['Strength', String(r.strength)],
             Boolean(r.units_per_dose) && ['Units taken from the container', String(Number(r.units_per_dose))], Boolean(r.med_class) && ['Medication class', words('med_class', r.med_class)], Boolean(r.controlled_schedule) && ['Controlled substance', words('med_schedule_class', r.controlled_schedule)],
-            ['Route', words('med_method', r.method)], r.two_person === true && ['Second person checks each dose', 'Yes'], ((r.check_before as string[] | null) ?? []).length > 0 && ['Readings before the dose', (r.check_before as string[]).map((x) => words('med_vital', x)).join(', ')], Boolean(r.hold_when) && ['Hold the dose when', String(r.hold_when)],
+            ['How it is given', words('med_method', r.method)], r.two_person === true && ['Second person checks each dose', 'Yes'], ((r.check_before as string[] | null) ?? []).length > 0 && ['Readings before the dose', (r.check_before as string[]).map((x) => words('med_vital', x)).join(', ')], Boolean(r.hold_when) && ['Hold the dose when', String(r.hold_when)],
             prn && Boolean(r.prn_symptoms) && ['Indicated symptoms', String(r.prn_symptoms)], prn && Boolean(r.prn_min_hours) && ['Hours between doses', String(Number(r.prn_min_hours))], prn && Boolean(r.prn_max_doses) && ['Maximum doses in 24 hours', String(Number(r.prn_max_doses))], prn && Boolean(r.prn_ability) && ['Member can request it', words('med_ability', r.prn_ability)], prn && Boolean(r.prn_stop_when) && ['When to stop and call the prescriber', String(r.prn_stop_when)],
             ['Program', labelOf(r, 'program_id')], Boolean(labelOf(r, 'episode_id')) && ['Episode', labelOf(r, 'episode_id')], ['Start', formatDateTime(r.start_at)], Boolean(r.end_at) && ['End', formatDateTime(r.end_at)],
             Boolean(labelOf(r, 'medication_id')) && ['Medication on the list', labelOf(r, 'medication_id')], Boolean(r.sensitive) && ['Restricted', 'Yes'], Boolean(r.notes) && ['Notes', String(r.notes)],

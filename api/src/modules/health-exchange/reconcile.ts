@@ -1,5 +1,6 @@
 // The review of an outside record: each entry beside what the chart has, and one decision for each. Added and updated entries
 // are ordinary chart records made with the reviewer's own permissions; they say where they came from.
+import { assertMedicationsAccepted } from '../meds/safety.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
@@ -96,6 +97,8 @@ export async function decideItems(ctx: Ctx, id: string, decisions: Decision[]) {
   const r = await assertOpenRecord(ctx, id); if (!r.member_id) throw badRequest('Confirm the member first.');
   const items = await itemsOf(ctx, id); const problems: Array<{ item_id: string; message: string }> = []; const doneWithOrder = new Set<string>(); let changed = 0;
   const orders = await matchingOrders(ctx, String(r.member_id), items);
+  const adding = decisions.filter((d) => d.choice === 'add').flatMap((d) => items.filter((i) => i.id === d.item_id && i.kind === 'medication' && i.state === 'open' && (!i.restricted || ctx.can('phi.sensitive'))));
+  await assertMedicationsAccepted(ctx, String(r.member_id), adding.map((i) => String(i.entry.data.name ?? i.entry.name)));
   for (const d of decisions) {
     const i = items.find((x) => x.id === d.item_id); if (!i) throw notFound('Entry'); if (i.restricted && !ctx.can('phi.sensitive')) throw forbidden('This entry is restricted.');
     if (doneWithOrder.has(i.id)) continue;
