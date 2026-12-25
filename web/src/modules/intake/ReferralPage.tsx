@@ -170,7 +170,10 @@ export function ReferralPage() {
       {onward && d.member && <NewReferralDrawer open member={d.member} from={{ referralId: id, reason: r.reason ? String(r.reason) : null }} onClose={() => setOnward(false)} />}
       <Notice of={[
         editable && d.missing.length > 0 && { tone: 'warn', title: `${d.missing.length} required ${d.missing.length === 1 ? 'item is' : 'items are'} missing`, why: 'Each one is marked on its field.' },
-        editable && !d.member && { tone: 'info', title: 'No member is linked yet', why: 'Link one before you accept.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Link member</Button> },
+        // The person was named when the referral was entered: with nobody alike on file one press makes the member, and only a possible match is compared.
+        editable && !d.member && d.matches.length === 0 && Boolean(r.person_first_name && r.person_last_name && r.person_dob) && { tone: 'info', title: 'Nobody on file matches this person', why: 'Create the member before you accept.', action: <Button size="small" disabled={dirty} onClick={() => void act('Member created', () => api(`/api/intake/referrals/${id}/member`, { json: { create: true } }))}>Create member</Button> },
+        editable && !d.member && d.matches.length === 0 && !(r.person_first_name && r.person_last_name && r.person_dob) && { tone: 'info', title: 'No member is linked yet', why: 'Record the first name, last name and date of birth. The member is created from them.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Link member</Button> },
+        editable && !d.member && d.matches.length > 0 && { tone: 'info', title: d.matches.length === 1 ? 'Someone on file may be this person' : `${d.matches.length} people on file may be this person`, why: 'Compare before you accept.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Compare</Button> },
       ]} />
 
       <Columns side={<div className="ri-side">

@@ -31,7 +31,7 @@ import { supervisorsOn } from '../workforce/supervision.js';
 import { memberCandidates } from '../../routes/crm.js';
 import { answersForSql, mainPayerSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { assertAssignable } from '../workforce/checks.js';
-import { isMinor, missingElements } from './elements.js';
+import { ecmReferral, isMinor, missingElements, otherPrograms } from './elements.js';
 import { approvedStaff } from '../../platform/sensitive.js';
 import { restrictedReferrals, whoMayHear } from './restricted.js';
 export { missingElements };
@@ -111,6 +111,7 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
     [ctx.agency.id, records.map((r) => r.source_organization_id).filter(Boolean)])).map((o) => [o.id, o.name]));
   const today = agencyToday(ctx);
   const places = await waitlistPositions(ctx.agency.id);
+  const notEcm = await otherPrograms(query, ctx.agency.id, records.map((r) => r.program_id));
   const rows = records.map((r) => {
     const open = isOpen(r.status);
     const ageHours = hoursSince(r.received_at);
@@ -121,7 +122,7 @@ export async function inbox(ctx: Ctx, input: { view?: View; q?: string; programI
       name: [r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not given', dob: r.person_dob ?? null, member_id: r.member_id ?? null,
       received_at: r.received_at, age_hours: Math.round(ageHours), owner_id: r.owner_id ?? null, backup_owner_id: r.backup_owner_id ?? null,
       acknowledge_by: r.acknowledge_by ?? null, acknowledged_at: r.acknowledged_at ?? null, decision_due: r.decision_due ?? null, opened_at: r.opened_at ?? null,
-      episode_id: r.episode_id ?? null, place: places.get(String(r.id)) ?? null, missing: open ? missingElements(r).length : 0, duplicates: dupes.get(String(r.id)) ?? [], late: ackLate || notOpened, not_opened: notOpened, ack_late: ackLate,
+      episode_id: r.episode_id ?? null, place: places.get(String(r.id)) ?? null, missing: open ? missingElements(r, !notEcm.has(String(r.program_id))).length : 0, duplicates: dupes.get(String(r.id)) ?? [], late: ackLate || notOpened, not_opened: notOpened, ack_late: ackLate,
     };
   });
   const me = ctx.user.id;
@@ -259,7 +260,7 @@ export interface AcceptInput {
 export async function accept(ctx: Ctx, id: string, input: AcceptInput) {
   const r = await referralFor(ctx, id);
   if (!isOpen(r.status)) throw badRequest('This referral is already decided.');
-  const missing = missingElements(r);
+  const missing = missingElements(r, await ecmReferral(query, ctx.agency.id, r));
   if (missing.length) throw badRequest(`Before accepting, record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}. Or ask for the information.`);
   if (!r.service_key && r.program_id && (await query(`select 1 from o_program where id = $1 and agency_id = $2 and type = 'cs'`, [r.program_id, ctx.agency.id])).length) throw badRequest('Service is required. Choose the Community Supports service on the referral first.');
   if (input.otherProgram === 'yes' && !input.otherProgramName?.trim()) throw badRequest('Name the other program.');
@@ -419,7 +420,7 @@ export async function detail(ctx: Ctx, id: string) {
     ackSource: r.acknowledge_by && r.payer_id ? await (async () => { const [p] = await query<{ name: string; days: number | null; ref: string | null }>(`select name, ack_window_days as days, ack_window_ref as ref from o_payer where id = $1 and agency_id = $2`, [r.payer_id, ctx.agency.id]); return p?.days ? `${p.days} days after it was received, ${p.ref ? p.ref : `as set for ${p.name}. Not confirmed`}` : null; })() : null,
     // Who was asked to compare an uncertain match (PROG-047).
     matchAsked: r.member_id ? null : (await query<{ name: string | null }>(`select u.name from o_task t left join "user" u on u.id = t.assignee_id where t.agency_id = $1 and t.referral_id = $2 and t.source_key like $3 and t.status not in ('done', 'cancelled') and t.deleted_at is null limit 1`, [ctx.agency.id, id, `referral:${id}:match:%`]))[0] ?? null, mayDecideMatch: mayDecideMatch(ctx),
-    referral: r, missing: missingElements(r), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
+    referral: r, missing: missingElements(r, await ecmReferral(query, ctx.agency.id, r)), duplicates: dupes, matches: await memberMatches(ctx, r), member: member ? { id: member.id, number: member.number, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status } : null,
     source: source[0] ? { fileId: source[0].file_id, fileNumber: source[0].number, receivedAt: source[0].created_at, row: source[0].row_index + 1, raw: source[0].raw ?? {} } : null,
     planValues: Object.fromEntries(planValues.map((p) => [p.field, p.value])), conflicts, settings: { ...intakeSettings(ctx), notEligibleReport: ((ctx.agency.settings as { eligibility?: { notEligibleReport?: string } } | null)?.eligibility?.notEligibleReport || null) },
     eligibility: member && ctx.can('eligibility_check.view') ? await latestCheck(ctx, String(member.id), r.payer_id) : null, minor: isMinor(r.person_dob), dual: member && isOpen(r.status) ? await dualPlan(query, ctx.agency.id, String(member.id), r.program_id) : null,

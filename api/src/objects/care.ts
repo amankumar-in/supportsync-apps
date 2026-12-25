@@ -20,7 +20,7 @@ import { addDays, dayIn, dayOfValue, todayAt, zoneOf } from '../lib/agency-date.
 import { now } from '../lib/clock.js';
 import { careManaged, outreachGaps, refuseSecondCareManagement, standInFor } from '../modules/casework/care-rules.js';
 import { confirmPopulations, enrollmentGaps } from '../modules/casework/gates.js';
-import { missingElements } from '../modules/intake/elements.js';
+import { ecmReferral, missingElements } from '../modules/intake/elements.js';
 import { checkOwners, checkRecordTag, mayWork, quietTask } from '../modules/intake/restricted.js';
 import { namedSubject } from '../modules/tasks/subject.js';
 import { badRequest, forbidden } from '../lib/errors.js';
@@ -557,7 +557,7 @@ defineObject({
       const status = next.status ?? existing?.status;
       if (status === 'converted' && existing?.status !== 'converted') {
         const merged = { ...(existing ?? {}), ...next } as RecordRow;
-        const missing = missingElements(merged);
+        const missing = missingElements(merged, await ecmReferral(ctx.query, ctx.agencyId, merged));
         if (missing.length) throw badRequest(`The referral cannot be accepted yet. Record: ${missing.map((m) => m.label.toLowerCase()).join(', ')}.`);
         if (!merged.member_id) throw badRequest('The referral cannot be accepted until it is linked to a member. Use “Accept and open the case” on the referral, which creates or finds the member.');
       }
