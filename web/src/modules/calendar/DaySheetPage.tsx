@@ -34,7 +34,7 @@ function DaySheet() {
   usePrintRecord('day_sheet', date);
   const who = params.get('staff') ?? (boot?.me.is_scheduler ? 'all' : 'me');
   const [group, setGroup] = useState<'time' | 'staff'>('time');
-  const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled'>('all');
+  const [filter, setFilter] = useState<'all' | 'waiting' | 'not_arrived' | 'in_session' | 'done' | 'cancelled' | 'rescheduled'>('all');
   const [q, setQ] = useState('');
   const site = params.get('site');
   const phone = usePhone();
@@ -82,21 +82,24 @@ function DaySheet() {
   const day = data?.days[0];
   const all = useMemo(() => (day?.events ?? []).filter((e) => e.kind === 'appointment' || e.kind === 'event').sort((a, b) => a.start_at.localeCompare(b.start_at)), [day]);
   const counts = {
-    total: all.filter((e) => isAppointment(e) && !isCancelled(e)).length,
+    total: all.filter((e) => isAppointment(e) && !isCancelled(e) && e.status !== 'rescheduled').length,
     waiting: all.filter((e) => e.status === 'checked_in').length,
     in_session: all.filter((e) => e.status === 'in_session').length,
     not_arrived: all.filter((e) => ['scheduled', 'confirmed', 'requested'].includes(e.status) && e.kind === 'appointment').length,
     done: all.filter((e) => e.status === 'completed').length,
     no_show: all.filter((e) => e.status === 'no_show').length,
-    cancelled: all.filter((e) => isCancelled(e) || e.status === 'rescheduled').length,
+    cancelled: all.filter((e) => isCancelled(e)).length,
+    rescheduled: all.filter((e) => e.status === 'rescheduled').length,
   };
-  const late = (e: CalEvent) => ['scheduled', 'confirmed'].includes(e.status) && new Date(e.start_at).getTime() < now - 10 * 60_000 && date === today;
+  // Nobody arrives anywhere for a visit at the member's home, so nobody is late for it.
+  const late = (e: CalEvent) => e.location_type !== 'member_home' && ['scheduled', 'confirmed'].includes(e.status) && new Date(e.start_at).getTime() < now - 10 * 60_000 && date === today;
   const shown = all.filter((e) => {
     if (filter === 'waiting' && e.status !== 'checked_in') return false;
     if (filter === 'not_arrived' && !['scheduled', 'confirmed', 'requested'].includes(e.status)) return false;
     if (filter === 'in_session' && e.status !== 'in_session') return false;
     if (filter === 'done' && !['completed', 'no_show'].includes(e.status)) return false;
-    if (filter === 'cancelled' && !(isCancelled(e) || e.status === 'rescheduled')) return false;
+    if (filter === 'cancelled' && !isCancelled(e)) return false;
+    if (filter === 'rescheduled' && e.status !== 'rescheduled') return false;
     if (site && e.site_id !== site) return false;
     if (q.trim()) { const t = q.trim().toLowerCase(); return [e.title, e._labels?.member_id, e._labels?.staff_id, e._labels?.appointment_type_id].some((x) => x?.toLowerCase().includes(t)); }
     return true;
@@ -144,7 +147,7 @@ function DaySheet() {
       </>}
     >
       {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}
-      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled']] as const).map(([key, label, f]) => ({
+      <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled'], ['rescheduled', 'rescheduled', 'rescheduled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
         label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
         hint: f === 'all' ? 'Show all' : 'Show only these', onClick: () => setFilter(filter === f ? 'all' : f),
       }))} />
@@ -179,7 +182,7 @@ function DaySheet() {
           ))}
         </div>
       ) : (
-        <DataTable locale={{ emptyText: 'No appointments' }} opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : late(e) ? 'calf-row-late' : '')} />
+        <DataTable locale={{ emptyText: 'No appointments' }} opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : '')} />
       )}
       {reschedule.dialog}
     </CalPage>

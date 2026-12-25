@@ -12,7 +12,7 @@ import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { visibleNames } from '../../platform/engine.js';
 import { approvedTags, rowOpened } from '../../platform/sensitive.js';
-import { calendarLevel, eventAccess, loadCalendars, personalCalendarIds, schedulingSettings, type CalendarRow, type Level } from './access.js';
+import { calendarLevel, eventAccess, fromVisitor, loadCalendars, personalCalendarIds, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { detectConflicts, merge, workingBlocks, type BusyEvent, type ConflictWarning, type DayOverrides, type HoursBlock, type Interval, type Schedule, type WorkingBlock, LONG_VISIT_HOURS } from './availability.js';
 import type { Attendee, Reminder, RosterEntry } from './event-rules.js';
 import { readableDay } from '../workforce/logic.js';
@@ -359,7 +359,7 @@ export async function busyFor(agencyId: string, agencyTz: string, parties: Parti
       staff_ids: [...staff], resource_ids: [...new Set([...(r.room_id ? [r.room_id] : []), ...(r.resource_ids ?? [])])],
       member_ids: [...new Set([...(r.member_id ? [r.member_id] : []), ...(r.member_ids ?? []), ...(r.roster ?? []).filter((e) => e.status === 'enrolled').map((e) => e.member_id)])],
       kind: r.kind, buffer_before_min: Number(buffer?.buffer_before ?? 0), buffer_after_min: Number(buffer?.buffer_after ?? 0),
-      guard: { restricted: !rowOpened(r), private: r.visibility === 'private' || isDvService(r.group_service), outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0, lead: r.lead_id ?? null,
+      guard: { restricted: !rowOpened(r), private: r.visibility === 'private' || isDvService(r.group_service), outside: Boolean(r.external_source), hasMember: Boolean(r.member_id) || (r.member_ids ?? []).length > 0 || fromVisitor(r), lead: r.lead_id ?? null,
         owners: [...new Set([r.organizer_id, r.staff_id, r.created_by, personal.get(r.calendar_id), ...(r.attendees ?? []).map((a) => a.user_id)].filter((x): x is string => Boolean(x)))] },
     };
   });
@@ -400,7 +400,7 @@ export async function workingFor(agencyId: string, staffIds: string[], from: Dat
 // ---------- Conflicts ----------
 
 export interface Candidate {
-  id?: string | null; seriesId?: string | null;
+  id?: string | null; seriesId?: string | null; /** The series whose visits in these days give way to the dates asked about. */ replaces?: { id: string; from: Date; to: Date | null };
   start: Date; end: Date; all_day?: boolean; kind: string; show_as?: string | null;
   staff_ids: string[]; resource_ids: string[]; member_ids: string[];
   appointment_type_id?: string | null; authorization_id?: string | null; occurrence?: string | null;
@@ -467,7 +467,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   // cannot be overbooked. A visit's units follow the service code's unit rule (one per visit when none is set).
   let unitBudget: { rule: UnitRule; committed: number; booked: number; byDay: Map<string, number> } | null = null;
   const capped = Boolean(auth && [auth.max_per_day, auth.max_per_week, auth.max_per_month].some((x) => x !== null));
-  if (auth && (auth.units_authorized !== null || capped)) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, first.service_code ?? null, list.map((c) => c.id).filter(Boolean) as string[], tz);
+  if (auth && (auth.units_authorized !== null || capped)) unitBudget = await unitsBooked(agencyId, first.authorization_id!, auth, first.service_code ?? null, list.map((c) => c.id).filter((id) => Boolean(id) && id !== first.replaces?.id) as string[], tz, first.replaces);
 
   const appointments = others.filter((o) => o.kind === 'appointment');
   const out: ConflictWarning[] = [];
@@ -609,7 +609,7 @@ export function busyByParty(events: BusyEvent[], ids: string[], pick: (e: BusyEv
 
 type AuthRow = { status: string | null; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; service_code: string | null };
 /** The unit rule of an authorization's code, and the units used and already booked against it, repeating visits expanded. */
-async function unitsBooked(agencyId: string, authorizationId: string, auth: AuthRow, serviceCode: string | null, excludeIds: string[], tz: string): Promise<{ rule: UnitRule; committed: number; booked: number; /** Units billed or booked on each day. */ byDay: Map<string, number> }> {
+async function unitsBooked(agencyId: string, authorizationId: string, auth: AuthRow, serviceCode: string | null, excludeIds: string[], tz: string, replaces?: Candidate['replaces']): Promise<{ rule: UnitRule; committed: number; booked: number; /** Units billed or booked on each day. */ byDay: Map<string, number> }> {
   const code = serviceCode ?? auth.service_code;
   const [codeRow] = code ? await query<{ unit_rule: string | null }>(`select unit_rule from o_service_code where agency_id = $1 and code = $2 and deleted_at is null order by status = 'active' desc limit 1`, [agencyId, code]) : [];
   const rule: UnitRule = isUnitRule(codeRow?.unit_rule) ? codeRow!.unit_rule as UnitRule : 'encounter';
@@ -617,7 +617,8 @@ async function unitsBooked(agencyId: string, authorizationId: string, auth: Auth
   const to = auth.end_date ? new Date(new Date(`${auth.end_date}T00:00:00Z`).getTime() + 2 * 86_400_000) : new Date(now().getTime() + 400 * 86_400_000);
   const rows = await openTags('billing', () => query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and kind = 'appointment' and authorization_id = $2 and not (id = any($3::uuid[]))`, [agencyId, authorizationId, excludeIds]));
   const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
-  const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status))); const byDay = new Map<string, number>(); let booked = 0;
+  const given = (i: (typeof instances)[number]) => Boolean(replaces && !i.exception && i.row.id === replaces.id && i.start >= replaces.from && (!replaces.to || i.start <= replaces.to));
+  const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status)) && !given(i)); const byDay = new Map<string, number>(); let booked = 0;
   for (const i of open) { const units = computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units; booked += units; const d = localDate(new Date(i.start), tz); byDay.set(d, (byDay.get(d) ?? 0) + units); }
   for (const l of await query<{ on: string; units: number }>(`select service_date::text as "on", sum(units)::float as units from o_service_line l where agency_id = $1 and authorization_id = $2 and ${usesUnitsSql('l')} group by 1`, [agencyId, authorizationId])) byDay.set(l.on, (byDay.get(l.on) ?? 0) + l.units);
   return { rule, committed: Number(auth.units_used ?? 0) + booked, booked, byDay };

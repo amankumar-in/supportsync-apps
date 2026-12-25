@@ -153,6 +153,14 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
     try { await api(`/api/messaging/threads/${id}`, { method: 'PATCH', json: body }); if (done) message.success(done); await changed(); }
     catch (e) { message.error(errorText(e)); }
   };
+  // A question that nobody answered is not closed by one press.
+  const closeOrReopen = () => {
+    if (detail?.thread.status === 'closed') return void patch({ status: 'open' }, 'Reopened');
+    const close = () => patch({ status: 'closed' }, 'Closed');
+    const last = detail?.messages.findLast((m) => m.channel !== 'note' && m.channel !== 'event');
+    if (last?.direction !== 'in') return void close();
+    modal.confirm({ title: `${detail!.thread.member_name ?? detail!.thread.person_name ?? 'The other person'} wrote last and has no answer`, content: 'Close the conversation anyway?', okText: 'Close anyway', onOk: close });
+  };
 
   // Mark as read when opened and when new messages arrive.
   useEffect(() => { if (detail) void api(`/api/messaging/threads/${id}/read`, { json: { read: true } }).then(() => refresh()).catch(() => undefined); }, [id, count]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -169,7 +177,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
 
   useImperativeHandle(ref, () => ({
     reply: () => composer.current?.focus(), note: () => composer.current?.focus('note'), assign: () => setAssignOpen(true),
-    close: () => void patch({ status: detail?.thread.status === 'closed' ? 'open' : 'closed' }, detail?.thread.status === 'closed' ? 'Reopened' : 'Closed'),
+    close: closeOrReopen,
     snooze: () => setDialog('snooze'), unread: () => void api(`/api/messaging/threads/${id}/read`, { json: { read: false } }).then(() => { message.success('Marked as unread'); void refresh(); onBack?.(); }),
   }));
 
@@ -274,7 +282,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         <Space size={6} className="msg-conv-actions" wrap>
           {canEdit && <AssignMenu detail={detail} boot={boot} onPatch={patch} open={assignOpen} onOpenChange={setAssignOpen} />}
           {canEdit && (t.snoozed ? <Button onClick={() => void patch({ snoozedUntil: null }, 'Snooze cleared')}>End snooze</Button> : <Tooltip title="Snooze (s)"><Button icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')} aria-label="Snooze" /></Tooltip>)}
-          {canEdit && <Button icon={<CheckOutlined />} aria-label={t.status === 'closed' ? 'Reopen' : 'Close'} onClick={() => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed')}><span className="pg-word">{t.status === 'closed' ? 'Reopen' : 'Close'}</span></Button>}
+          {canEdit && <Button icon={<CheckOutlined />} aria-label={t.status === 'closed' ? 'Reopen' : 'Close'} onClick={closeOrReopen}><span className="pg-word">{t.status === 'closed' ? 'Reopen' : 'Close'}</span></Button>}
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => onMore(key) }}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>
         </Space>
       </header>
