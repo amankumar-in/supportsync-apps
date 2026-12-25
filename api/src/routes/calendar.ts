@@ -449,7 +449,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   });
   app.post('/api/calendar/events/:id/status', async (request) => {
     const ctx = await requireMember(request);
-    const body = z.object({ action: z.enum(STATUS_ACTIONS as [string, ...string[]]), occurrence, reason: z.string().max(100).nullish(), note: z.string().max(1000).nullish(), version: z.string().nullish(), location_id: z.string().uuid().nullish(), contact_confirmed: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ action: z.enum(STATUS_ACTIONS as [string, ...string[]]), occurrence, reason: z.string().max(100).nullish(), note: z.string().max(1000).nullish(), version: z.string().nullish(), location_id: z.string().uuid().nullish(), contact_confirmed: z.boolean().optional(), override_reason: writeOptions.override_reason }).parse(request.body);
     const ref = eventRef(request, body.occurrence);
     return changeStatus(ctx, ref.id, body.action, { ...body, occurrence: ref.occurrence });
   });
