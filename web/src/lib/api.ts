@@ -141,6 +141,12 @@ async function fileOf(path: string, json?: unknown): Promise<{ blob: Blob; name:
   try { return await fetchFile(path, json, way.signal); }
   catch (e) { if (way.signal.aborted) throw new ApiError(0, 'canceled', 'Canceled. No file was downloaded.'); throw e instanceof ApiError ? e : new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.'); } finally { over(); }
 }
+/** The name a download came with. The full name (`filename*`, any letters) goes before the plain stand-in. */
+export function fileNameOf(header: string | null): string | null {
+  const full = /filename\*=UTF-8''([^;]+)/i.exec(header ?? '')?.[1];
+  if (full) { try { return decodeURIComponent(full); } catch { /* a broken name falls back to the plain one */ } }
+  return /filename="([^"]+)"/.exec(header ?? '')?.[1] ?? null;
+}
 async function fetchFile(path: string, json: unknown, signal: AbortSignal): Promise<{ blob: Blob; name: string }> {
   const response = await fetch(`${API_URL}${path}`, { signal, credentials: 'include', method: json === undefined ? 'GET' : 'POST', headers: headers(json !== undefined), ...(json !== undefined ? { body: JSON.stringify(json) } : {}) });
   if (!response.ok) {
@@ -150,6 +156,6 @@ async function fetchFile(path: string, json: unknown, signal: AbortSignal): Prom
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity()) return fetchFile(path, json, signal); throw new ApiError(403, 'not_signed', 'Not downloaded.'); }
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
   }
-  const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? 'download';
+  const name = fileNameOf(response.headers.get('content-disposition')) ?? 'download';
   return { blob: await response.blob(), name };
 }
