@@ -117,9 +117,11 @@ export function MyWork() {
       case 'responses': return { key: `r:${r.id}`, section: key, title: `Verify ${String(r.title)}`, who, when: null, tone: null, tag: null, row: r };
       case 'noContact': {
         // Why the case is listed, in the order of the server's rule: the contact its acuity asks for is late, nobody reached the member yet, an outreach attempt is due, or the month has no signed contact.
-        const days = Number(r.contact_overdue_days); const last = r.last_contact_on ? dayjs(String(r.last_contact_on)).format('MMM D') : null; const month = dayjs(w.monthStart).format('MMMM');
-        const why = days > 0 ? (last ? `Last contact ${last}` : 'No contact yet') : !last ? 'No contact yet' : r.stage === 'outreach' ? `Last reached ${last}` : `Reached ${last}, no signed contact note in ${month}`;
-        return { key: `n:${r.episode_id}`, section: key, title: who ? `${r.stage === 'outreach' ? 'Reach' : 'Contact'} ${who}` : 'Contact the member', who, sub: why, when: days > 0 || !last ? null : r.stage === 'outreach' ? (r.next_attempt_on ? String(r.next_attempt_on) : null) : monthEnd, tone: days > 0 || !last ? 'bad' : null, tag: days > 0 ? `${count(days, 'day')} late` : !last ? 'Not reached yet' : null, row: r };
+        const days = Number(r.contact_overdue_days); const last = r.last_contact_on ? dayjs(String(r.last_contact_on)).format('MMM D') : null;
+        // A member who was reached this month and has no signed note of it does not need a contact: the work is the note. Somebody never reached says so once, at the end of the line.
+        const sign = !(days > 0) && Boolean(last) && r.stage !== 'outreach';
+        const why = days > 0 ? (last ? `Last contact ${last}` : undefined) : !last ? undefined : r.stage === 'outreach' ? `Last reached ${last}` : `Reached ${last}, the note is not signed`;
+        return { key: `n:${r.episode_id}`, section: key, title: sign ? (who ? `Sign the contact note for ${who}` : 'Sign the contact note') : who ? `${r.stage === 'outreach' ? 'Reach' : 'Contact'} ${who}` : 'Contact the member', who, sub: why, when: days > 0 || !last ? null : r.stage === 'outreach' ? (r.next_attempt_on ? String(r.next_attempt_on) : null) : monthEnd, tone: days > 0 || !last ? 'bad' : null, tag: days > 0 ? `${count(days, 'day')} late` : !last ? 'Not reached yet' : null, row: r };
       }
       case 'proxies': return { key: `p:${r.id}`, section: key, title: 'Review representative access', who, sub: 'Access ends', when: String(r.expires_on), tone: 'warn', tag: null, row: r };
       case 'missed': return { key: `m:${r.id}`, section: key, title: `Rebook the ${String(r.title ?? 'appointment').toLowerCase()}`, who, sub: `Missed on ${dayjs(String(r.day)).format('MMM D')}`, when: null, tone: null, tag: null, row: r };

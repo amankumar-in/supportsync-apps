@@ -306,3 +306,6 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-ask.ant-btn { position: fixed; inset: auto var(--ss-16) calc(var(--ss-bottom) + var(--ss-12)) auto; z-index: 89; width: var(--ss-48); height: var(--ss-48); border-color: var(--ss-line); background: var(--ss-surface); box-shadow: var(--ss-shadow); }
 body:has(.fr-ask) .ss-content { padding-bottom: calc(var(--ss-bottom) + var(--ss-48) + var(--ss-24)); }
 body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: none']), .cal-fab, .dx-uploads) .fr-ask { display: none; }
+.fr-ask.ant-btn { transition: translate var(--ant-motion-duration-mid) ease, opacity var(--ant-motion-duration-mid) ease; }
+.fr-ask.is-away.ant-btn { translate: 0 calc(var(--ss-bottom) + var(--ss-48)); opacity: 0; pointer-events: none; }
+@media (prefers-reduced-motion: reduce) { .fr-ask.ant-btn { transition: none; } }

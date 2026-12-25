@@ -2,33 +2,23 @@
 // across staff and sites the person may see, with booking from the record.
 import { SessionList } from '../visits/HistoryPage';
 import { CalendarOutlined, PlusOutlined } from '@ant-design/icons';
-import { Icon } from '../../ui/Icon';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty, Segmented, Skeleton, Space, Typography } from 'antd';
 import { StatLine } from '../clinical/shared';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { cal, errorText, useCalContext } from './api';
 import { useEventActions, useReschedule, RowActions } from './frontdesk/common';
 import { CalHost, useCalHost } from './host';
 import { StatusTag } from './shared';
-import { dayOf, shortDate, timeRange, whenText } from './time';
+import { dayOf, shortDate, timeRange } from './time';
 import type { CalEvent } from './types';
 import { DataTable } from '../../platform/DataTable';
 
 interface Result { next: CalEvent | null; previous: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }
 const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/members/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
 
-export function NextAppointmentBanner({ member }: { member: RecordRow }) {
-  const { can } = useMeta();
-  const { tz, format } = useCalContext();
-  const { data } = useAppointments(can('calendar_event.view') ? String(member.id) : undefined);
-  if (!data?.next) return null;
-  // A plain line, like the other notices of a record: the box it once had weighed more than the lead of the page.
-  return <p className="cal-next-line"><Icon name="calendar" size={16} /><span>Next appointment</span><Link to={`/appointments/${data.next.id}`}>{whenText(data.next, tz, format)}</Link>{data.next._labels?.staff_id ? <span>with {data.next._labels.staff_id}</span> : null}</p>;
-}
 
 export function MemberAppointmentsTab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   return <CalHost><Tab member={member} episode={episode} /></CalHost>;
