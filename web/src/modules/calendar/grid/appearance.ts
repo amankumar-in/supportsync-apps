@@ -2,7 +2,7 @@ import { formatPhone } from '../../../lib/format';
 // How an entry looks on the calendar: its color, the state classes and the words a screen reader hears.
 import { htmlToText } from '../../../lib/richtext';
 import { cv, cx } from '../dyncss';
-import { timeRange, whenText, type TimeFormat } from '../time';
+import { timeOf, timeRange, whenText, type TimeFormat } from '../time';
 import type { AppointmentType, CalEvent, CalendarInfo } from '../types';
 
 export interface LookContext {
@@ -107,6 +107,17 @@ export function chipDetail(event: CalEvent): string | null {
 }
 
 export const chipTime = (event: CalEvent, tz: string, format: TimeFormat) => timeRange(event.start_at, event.end_at, tz, format);
+/** "12:00 to 12:45 PM". */
+export function visitTime(event: CalEvent, tz: string, format: TimeFormat): string {
+  const from = timeOf(event.start_at, tz, format); const to = timeOf(event.end_at, tz, format);
+  return `${from.slice(-2) === to.slice(-2) && format !== '24h' ? from.slice(0, -3) : from} to ${to}`;
+}
+/** What a visit whose time is over still waits for. A visit that is done, or did not take place, waits for nothing. */
+export function visitOpen(event: CalEvent, now: number): 'Not closed' | 'Note missing' | null {
+  if (event.kind !== 'appointment' || event.access !== 'details' || !event.member_id || new Date(event.end_at).getTime() >= now) return null;
+  if (event.status === 'completed') return event.note_id ? null : 'Note missing';
+  return ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(event.status) ? 'Not closed' : null;
+}
 export const descriptionText = (event: CalEvent) => htmlToText(event.description ?? '');
 
 /** What every drawn entry carries: its id (for the right-click menu) and the text shown on hover, which includes the
