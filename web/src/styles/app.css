@@ -854,3 +854,8 @@ main:focus { outline: none; }
 
 /* The question "is it you" takes the place of the dialog that asked for a signature instead of lying on top of it. */
 body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
+
+/* The search button of a field is a sign inside the field, as on every list: one border round both, no square beside it. */
+.ant-input-search.ant-space-compact > .ant-input-affix-wrapper { border-inline-end-width: 0; }
+.ant-input-search.ant-space-compact > .ant-input-search-btn.ant-btn-icon-only { border-inline-start-width: 0; box-shadow: none; background: var(--ant-color-bg-container); border-color: var(--ant-color-border); }
+.ant-input-search.ant-space-compact:focus-within > .ant-input-search-btn.ant-btn-icon-only { border-color: var(--ant-color-primary); }
