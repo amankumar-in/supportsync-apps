@@ -138,7 +138,7 @@ export function TimeSelect({ value, onChange, format, step = 15, from, id, disab
   // wrong and never moves to the next day unseen; only an end that is already past midnight stays there.
   const commit = (raw: string) => { const parsed = parseClock(raw); setText(null); if (parsed !== null) onChange(from !== undefined && value >= 1440 && parsed <= from ? parsed + 1440 : parsed); };
   const pick = (m: number) => { setText(null); onChange(m); };
-  return <AutoComplete id={id} disabled={disabled} aria-label={label} className="cal-time-select" value={text ?? clock(value, format)} options={options} onChange={(v) => setText(v)} onSelect={(_, option) => pick((option as { at: number }).at)} onBlur={() => { if (text !== null) commit(text); }} popupMatchSelectWidth={170} />;
+  return <AutoComplete id={id} disabled={disabled} aria-label={label} className="cal-time-select" value={text ?? clock(value, format)} options={options} onChange={(v) => setText(v)} onSelect={(_, option) => pick((option as { at: number }).at)} onBlur={() => { if (text !== null) commit(text); }} onInputKeyDown={(e) => { if (e.key === 'Enter' && text !== null) commit(text); }} popupMatchSelectWidth={170} />;
 }
 
 export function ZoneSelect({ value, onChange, allowClear, placeholder, id }: { value?: string | null; onChange?: (zone: string | null) => void; allowClear?: boolean; placeholder?: string; id?: string }) {
