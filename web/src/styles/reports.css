@@ -252,7 +252,7 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
 /* Fields that belong together stand side by side, and below each other on a phone. */
 .rp-pair, .rp-three { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 16px; align-items: start; }
 .rp-three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.rp-pair .ant-picker, .rp-three .ant-input-number { width: 100%; }
+.rp-pair .ant-picker, .rp-three .ss-number { width: 100%; }
 .rp-line { display: block; }
 @media (max-width: 600px) { .rp-pair, .rp-three { grid-template-columns: minmax(0, 1fr); } }
 

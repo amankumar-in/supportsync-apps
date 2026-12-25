@@ -4,6 +4,8 @@ html, body, #root { height: 100%; }
 html { scroll-padding-bottom: calc(var(--ss-bottom) + 80px); }
 body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialiased; }
 .ss-app { min-height: 100%; font-family: var(--ant-font-family); color: var(--ant-color-text); background: var(--ant-color-bg-layout); }
+/* The number box (ui/number.tsx) is as narrow as a number; a screen that wants it wider says so. */
+.ss-number { width: 90px; }
 .ss-full { width: 100%; }
 /* What a number box outside a form says is wrong with it (ui/number.tsx). */
 .ss-number-wrong { display: block; color: var(--ant-color-error); font-size: var(--ant-font-size-sm); }
@@ -761,8 +763,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
-.ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) { display: inline; }
-.ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span, small):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
+.ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) { display: inline; }
+.ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span, small):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] small, .ss-stack tbody > tr > td[data-place='value'] .cp-due > * { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td :is(div, span, a, strong):not(.ant-btn *, .ant-tag, .pg-tag) { white-space: normal; text-overflow: clip; }
 .ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
@@ -832,7 +834,7 @@ main:focus { outline: none; }
   body.ss-no-paper::after { content: 'Trainees read records on the screen. Ask your supervisor for a printed copy.'; display: block; padding: var(--ss-24); }
 }
 /* On a phone a small table that keeps its columns still fits: long words break and fields take the width that is left. */
-@media (max-width: 600px) { .ant-table-wrapper:not(.ss-stack) .ant-table-cell { overflow-wrap: anywhere; } .ant-table-wrapper:not(.ss-stack) .ant-table-cell :is(.ant-select, .ant-input-number, .ant-picker) { min-width: 0; max-width: 100%; } .ant-table-wrapper:not(.ss-stack) .ant-checkbox-label { white-space: normal; overflow-wrap: anywhere; } }
+@media (max-width: 600px) { .ant-table-wrapper:not(.ss-stack) .ant-table-cell { overflow-wrap: anywhere; } .ant-table-wrapper:not(.ss-stack) .ant-table-cell :is(.ant-select, .ss-number, .ant-picker) { min-width: 0; max-width: 100%; } .ant-table-wrapper:not(.ss-stack) .ant-checkbox-label { white-space: normal; overflow-wrap: anywhere; } }
 .ss-form-table { overflow-x: auto; margin-block: var(--ss-8); }
 .ss-form-table table { width: 100%; border-collapse: collapse; }
 .ss-form-table :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--ss-line); text-align: start; vertical-align: top; }

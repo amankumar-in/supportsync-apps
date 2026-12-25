@@ -11,7 +11,7 @@
 // 13. A number, date or time that a field does not take stays as typed and is not saved (ui/number.tsx, platform/pickers.tsx).
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
 import { Refused, refuseInDialog } from './refused';
-import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Input as Text, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, Input as Text, type InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
 import { CheckedNumber } from './number';
 import { CheckedText } from './text';
@@ -135,7 +135,7 @@ function useOneApp(): ReturnType<typeof Whole.useApp> {
 export const App = Object.assign(({ children, ...props }: Parameters<typeof Whole>[0]) => <Whole {...props}>{children}<Refused /></Whole>, { useApp: useOneApp }) as unknown as typeof Whole;
 
 /** 5. and 13. Every number box is ui/number.tsx: money shows its thousands, and nothing typed is moved into a range or rounded. */
-const OneNumber = <T extends string | number = string | number>(props: InputNumberProps<T>): ReactElement => <CheckedNumber<T> {...props} box={Numbers} />;
+const OneNumber = <T extends string | number = string | number>(props: InputNumberProps<T>): ReactElement => <CheckedNumber<T> {...props} box={Text} />;
 export const InputNumber = OneNumber as unknown as typeof Numbers;
 
 /** 14. Every text box is ui/text.tsx: a paste is never cut at the limit. */

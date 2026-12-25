@@ -2,8 +2,10 @@
 // is not saved (precedent: the GOV.UK and Epic flowsheet way of validating a measurement). The library's own box would move it to the
 // nearest allowed number, or round it, without a word, and the chart would then hold a measurement nobody took. So the library is
 // never told the limits: this file checks them.
-// The library's box is handed in by ui/antd.tsx: an import of 'antd' here would give our own box back (vite.config.ts, `oneForm`).
-import type { InputNumber as LibraryBox, InputNumberProps } from 'antd';
+// While somebody is in the box, nothing writes into it: it shows the browser's own text. No thousands, cents or value from elsewhere is put in, and
+// nothing is selected, until the box is left. A rewrite that arrives between two keys, on a slow computer, saved another number than the one typed.
+// The library's number box rewrites by design, so this is a plain text box. It is handed in by ui/antd.tsx: an import of 'antd' here would give our own box back (vite.config.ts, `oneForm`).
+import type { Input as LibraryText, InputNumberProps } from 'antd';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type FocusEvent, type Ref } from 'react';
 import { useFieldProblem } from './field-problem';
 import { holdBox } from '../lib/save-gate';
@@ -38,46 +40,62 @@ export function numberProblem(value: number | null, limits: Limits): string | nu
 
 const THOUSANDS = /^-?\d{1,3}(,\d{3})+(\.\d*)?$/;
 /** What was typed, without what may stand around a number. A comma counts only between thousands: "96,8" is not 968. */
-const plain = (text: string | undefined) => {
-  const bare = (text ?? '').replace(/[$%\s]/g, '');
+const plain = (text: string) => {
+  const bare = text.replace(/[$%\s]/g, '');
   return THOUSANDS.test(bare) ? bare.replace(/,/g, '') : bare;
 };
 /** What may still become a number while it is typed: thousands on their way, or a minus sign alone. */
 const UNFINISHED = /^(-|-?\d{1,3}(,\d{3})*,\d{0,2})$/;
+/** The number in a box: null for an empty one, NaN for words that are none. `ours`: the commas in it were put there by the box, so they say nothing. */
+const readOf = (text: string, ours: boolean): number | null => {
+  const bare = plain(ours ? text.replace(/,/g, '') : text);
+  if (bare === '') return null;
+  return /^-?(\d+(\.\d*)?|\.\d+)$/.test(bare) ? Number(bare) : NaN;
+};
 
 type Props<T extends string | number> = InputNumberProps<T> & { ref?: Ref<HTMLInputElement>; 'data-unit'?: string; /** The screen adds these boxes up: while one is wrong it counts nothing, not what stood there before. */ 'data-wrong'?: 'empty' };
 
-export function CheckedNumber<T extends string | number = string | number>({ box: Numbers, ...props }: Props<T> & { box: typeof LibraryBox }) {
-  const { min, max, precision, value, defaultValue, onChange, onBlur, onKeyDown, onPressEnter, onStep, onInput, onPaste, formatter, parser, 'data-unit': unit, 'data-wrong': wrongCounts, ...rest } = props;
+export function CheckedNumber<T extends string | number = string | number>({ box: Text, ...props }: Props<T> & { box: typeof LibraryText }) {
+  const { min, max, precision, step = 1, value, defaultValue, onChange, onBlur, onFocus, onKeyDown, onPressEnter, onStep, onInput, className, controls, keyboard, changeOnWheel, changeOnBlur, stringMode, formatter, parser, 'data-unit': unit, 'data-wrong': wrongCounts, ...rest } = props;
+  void controls; void changeOnWheel; void changeOnBlur; void stringMode; void formatter; void parser;
   const money = props.prefix === '$';
   const [own, setOwn] = useState<T | null>(defaultValue ?? null);
   const at = ('value' in props ? value : own) ?? null;
-  // Outside a form nothing wrong reaches the screen that holds the box, which may save at once: it keeps what stood there before,
-  // and the box shows what was typed (`kept`).
-  const [kept, setKept] = useState<{ v: T | null } | null>(null);
+  // What the person typed. It stays after the box is left only while it is no number that the field takes.
+  const [typed, setTyped] = useState<{ text: string; ours: boolean } | null>(null);
+  // What stood in the box when it was entered. It stays so until the box is left, whatever arrives meanwhile.
+  const [held, setHeld] = useState<string | null>(null);
   const before = useRef<T | null>(at); const told = useRef<T | null>(at);
-  const shown = kept ? kept.v : at;
-  const number = given(shown);
-  // What is typed when it is no number at all, such as "1o1".
-  const [bad, setBad] = useState<string | null>(null);
-  // Emptied while typing, the box stays empty, also where the screen reads an empty box as 0 or 1: the next digits would be put beside that number.
-  const [blank, setBlank] = useState(false);
-  // While somebody types, the box shows exactly what was typed: it puts in no commas and no cents until it is left.
-  const typing = useRef(false); const [unfinished, setUnfinished] = useState(false);
-  // While the box is entered, an amount stands without commas, so that taking out a digit never leaves a comma in the wrong place.
-  const [editing, setEditing] = useState(false);
-  const box = useRef<Element | null>(null);
-  // Taking the commas out writes the box anew, and the browser then drops what Tab had chosen: typing would be put behind the old amount.
-  // Entered by keyboard, the whole number is chosen again. Under the pointer the cursor stays where the person puts it.
-  const pressed = useRef(false);
-  useEffect(() => { const t = box.current; if (!editing || !money || pressed.current || !(t instanceof HTMLInputElement)) return undefined; const next = window.setTimeout(() => { if (document.activeElement === t) t.select(); }, 0); return () => window.clearTimeout(next); }, [editing]); // eslint-disable-line react-hooks/exhaustive-deps
-  // What was typed last. A number that the field does not allow is shown in these words, not tidied: "12.50" where only whole numbers go.
-  const words = useRef<string | null>(null);
-  useEffect(() => { if (at !== told.current) { told.current = at; words.current = null; typing.current = false; setKept(null); setBad(null); } }, [at]);
+  // Outside a form nothing wrong reaches the screen that holds the box, which may save at once: it keeps what stood there before.
+  const [kept, setKept] = useState<{ v: T | null } | null>(null);
+  const inside = useRef(false); const done = useRef(false); const comma = useRef(false);
+  const box = useRef<HTMLInputElement | null>(null);
+
+  const written = (v: T | null) => {
+    if (v === null || v === undefined) return '';
+    const [whole = '', cents] = String(v).split('.');
+    if (!money) return String(v);
+    // Cents are filled in ("12.5" reads "12.50"); more decimals than allowed are left to be seen.
+    const part = precision && (cents?.length ?? 0) < precision ? (cents ?? '').padEnd(precision, '0') : cents;
+    return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`;
+  };
+  const shown = typed ? typed.text : held ?? written(kept ? kept.v : (at as T | null));
+
+  // A value from elsewhere (a reset, a prefill, another record) takes its place in a box nobody is in, or after Enter.
+  useEffect(() => {
+    if (at === told.current) return;
+    told.current = at;
+    if (inside.current && !done.current) return;
+    setTyped(null); setHeld(null); setKept(null);
+  }, [at]);
+
   const limits: Limits = { min, max, precision: precision ?? (money ? 2 : undefined), money, unit: unit ?? (typeof props.suffix === 'string' ? props.suffix : undefined) };
+  const read = typed ? readOf(typed.text, typed.ours) : given(at);
+  const none = typed !== null && Number.isNaN(read);
+  const [unfinished, setUnfinished] = useState(false);
   const problem = props.disabled || props.readOnly ? null
-    : bad !== null && unfinished ? null : bad !== null ? (spanish() ? `“${bad}” no es un número` : `“${bad}” is not a number`)
-      : numberProblem(number, limits);
+    : none ? (unfinished ? null : spanish() ? `“${typed.text}” no es un número` : `“${typed.text}” is not a number`)
+      : numberProblem(read, limits);
   // Outside a form the box says it itself, once the person has left it or pressed Enter; while they type, a half typed number is not wrong yet.
   const [left, setLeft] = useState(false);
   const { id, inForm: field } = useFieldProblem(problem);
@@ -85,65 +103,70 @@ export function CheckedNumber<T extends string | number = string | number>({ box
   useEffect(() => () => holdBox(id, null), [id]);
 
   const tell = (next: T | null) => { if (next === told.current) return; told.current = next; setOwn(() => next); onChange?.(next); };
-  // What the screen holds meanwhile: what stood there before, or nothing where the screen adds the boxes up.
-  const refusedValue = (wrongCounts === 'empty' ? null : before.current) as T | null;
-  const change = (next: T | null) => {
-    if (next !== null) setBlank(false);
-    if (!field && numberProblem(given(next), limits)) { setKept({ v: next }); tell(refusedValue); return; }
-    setKept(null); told.current = next; setOwn(() => next); onChange?.(next);
+  /** Gives the screen what stands in the box. Nothing here touches the box. */
+  const give = (next: number | null) => {
+    if (next !== null && Number.isNaN(next)) {
+      // In a form the field keeps the save from going; outside one the screen is given what stood there before.
+      if (!field) { setKept((was) => was ?? { v: before.current }); tell((wrongCounts === 'empty' ? null : before.current) as T | null); }
+      return;
+    }
+    if (!field && numberProblem(next, limits)) { setKept((was) => was ?? { v: before.current }); tell((wrongCounts === 'empty' ? null : before.current) as T | null); return; }
+    setKept(null); tell(next as T | null);
   };
-  const thousands = (v: T | undefined) => {
-    const [whole = '', typed] = String(v ?? '').split('.');
-    // Cents are filled in once the typing is over ("12.5" reads "12.50"); more decimals than allowed are left to be seen.
-    const part = precision && whole !== '' && (typed?.length ?? 0) < precision ? (typed ?? '').padEnd(precision, '0') : typed;
-    return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`;
+  const type = (text: string) => {
+    const ours = !comma.current && (typed ? typed.ours : (held ?? '').includes(','));
+    done.current = false; setLeft(false); setTyped({ text, ours }); setUnfinished(UNFINISHED.test(text)); give(readOf(text, ours)); onInput?.(text);
+  };
+  const arrow = (way: 1 | -1) => {
+    const low = given(min); const high = given(max); const from = read === null || Number.isNaN(read) ? 0 : read; const by = Number(step);
+    let to = Number((from + way * by).toFixed(Math.max(places(by), places(from))));
+    // The arrows stop at the limit. A number typed beyond it stays where it is.
+    if (low !== null && to < low && from >= low) to = low;
+    if (high !== null && to > high && from <= high) to = high;
+    done.current = false; setTyped({ text: String(to), ours: false }); setUnfinished(false); give(to);
+    if (!numberProblem(to, { min, max, precision })) onStep?.(to as T, { offset: step, type: way > 0 ? 'up' : 'down', emitter: 'keyboard' });
   };
 
   return (
     <>
-      <Numbers<T>
-        {...(rest as InputNumberProps<T>)}
-        value={(blank ? null : shown) as T}
-        aria-valuemin={given(min) ?? undefined} aria-valuemax={given(max) ?? undefined}
+      <Text
+        {...(rest as object)}
+        ref={(x) => { box.current = x?.input ?? null; }}
+        className={className ? `ss-number ${className}` : 'ss-number'}
+        inputMode={props.inputMode ?? 'decimal'} autoComplete="off" spellCheck={false} role="spinbutton"
+        value={shown}
+        aria-valuenow={read === null || Number.isNaN(read) ? undefined : read} aria-valuemin={given(min) ?? undefined} aria-valuemax={given(max) ?? undefined}
         {...(problem && left && !field ? { status: 'error' as const, 'aria-invalid': true } : {})}
-        parser={(parser ?? plain) as never}
-        {...{ formatter: formatter ?? (((v: T | undefined, info?: { userTyping: boolean; input: string }) => {
-          if (typing.current && info) return info.input;
-          if (bad !== null) return bad;
-          if (words.current !== null && v !== undefined && Number(plain(words.current)) === Number(v) && numberProblem(Number(v), limits)) return words.current;
-          const plainly = String(v ?? '');
-          return money ? (editing ? thousands(v).replace(/,/g, '') : thousands(v)) : plainly;
-        }) as never) }}
-        onMouseDown={(e: React.MouseEvent<HTMLInputElement>) => { pressed.current = true; window.addEventListener('mouseup', () => { window.setTimeout(() => { pressed.current = false; }, 0); }, { once: true }); props.onMouseDown?.(e as never); }}
-        changeOnBlur={bad === null && !kept}
-        onChange={change}
-        onInput={(text) => { words.current = text; typing.current = true; setLeft(false); setBlank(text === ''); const read = parser ? '' : plain(text); setUnfinished(UNFINISHED.test(text)); const unread = read !== '' && !Number.isFinite(Number(read)); setBad(unread ? text : null); if (unread && !field) { setKept((was) => was ?? { v: at }); tell(refusedValue); } onInput?.(text); }}
-        onPaste={onPaste}
-        onFocus={(e) => { box.current = e.target; typing.current = false; setEditing(true); if (!kept && bad === null) before.current = at; props.onFocus?.(e); }}
+        onChange={(e) => type(e.target.value)}
+        onBeforeInput={(e: React.FormEvent<HTMLInputElement>) => { if ((e.nativeEvent as InputEvent).data?.includes(',')) comma.current = true; props.onBeforeInput?.(e as never); }}
+        onPaste={(e) => { if (e.clipboardData.getData('text').includes(',')) comma.current = true; props.onPaste?.(e); }}
+        onFocus={(e) => {
+          inside.current = true; done.current = false;
+          if (!typed) { comma.current = false; setHeld(written(kept ? kept.v : (at as T | null))); if (!kept) before.current = at as T | null; }
+          onFocus?.(e);
+        }}
         onBlur={(e: FocusEvent<HTMLInputElement>) => {
-          typing.current = false; setEditing(false); setUnfinished(false); setLeft(true); setBlank(false);
+          inside.current = false; setHeld(null); setUnfinished(false); setLeft(true);
+          if (typed) {
+            const last = readOf(typed.text, typed.ours);
+            // Read once more, and the person's number wins over one that arrived while they were in the box.
+            give(last);
+            if (!numberProblem(last, limits) && !(last !== null && Number.isNaN(last))) setTyped(null);
+          }
           if (!problem || field) onBlur?.(e);
         }}
         onKeyDown={(e: KeyboardEvent<HTMLInputElement>) => {
+          if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && keyboard !== false && !props.disabled && !props.readOnly && !e.altKey && !e.metaKey && !e.ctrlKey) { e.preventDefault(); arrow(e.key === 'ArrowUp' ? 1 : -1); }
           // A letter that does something (a payment reason, "denied") does nothing while the number is wrong.
           if (problem && onKeyDown && e.key.length === 1 && /\p{L}/u.test(e.key) && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); setLeft(true); return; }
-          // Enter must not send off a number while the box holds something that is none.
-          if (e.key === 'Enter' && bad !== null) { e.preventDefault(); e.stopPropagation(); setUnfinished(false); setLeft(true); return; }
-          // Enter ends the typing: the box shows the number as it shows it when left.
-          if (e.key === 'Enter') { typing.current = false; setEditing(false); setLeft(true); }
-          // The library tidies the text when Enter is pressed; a wrong number stays as typed, and the form refuses it.
-          if (problem && e.key === 'Enter') { e.stopPropagation(); setLeft(true); return; }
+          if (e.key === 'Enter') {
+            done.current = true; setLeft(true); setUnfinished(false);
+            // Enter must not send off a number that the field does not take.
+            if (none) e.preventDefault();
+            if (none || problem) { e.stopPropagation(); return; }
+          }
           onKeyDown?.(e);
-        }}
-        onPressEnter={(e) => { if (!problem) onPressEnter?.(e); }}
-        onStep={(next, info) => {
-          typing.current = false; words.current = null;
-          // The arrows stop at the limit. A number typed beyond it stays where it is.
-          let to = Number(next); const low = given(min); const high = given(max);
-          if (low !== null && to < low && (number === null || number >= low)) to = low;
-          if (high !== null && to > high && (number === null || number <= high)) to = high;
-          if (to !== Number(next)) change(to as T);
-          if (!numberProblem(to, { min, max, precision })) onStep?.(to as T, info);
+          if (e.key === 'Enter') onPressEnter?.(e);
         }}
       />
       {problem && left && !field && <span className="ss-number-wrong" role="alert">{problem}</span>}

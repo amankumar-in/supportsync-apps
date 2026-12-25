@@ -73,13 +73,13 @@
 .cl-ff-note { color: var(--ant-color-text-secondary); font-size: 13px; padding: 6px 10px; border-inline-start: 3px solid var(--ant-color-border); background: var(--ant-color-fill-quaternary); border-radius: 4px; }
 .cl-ff-mark { font-size: 12px; color: var(--ant-color-warning-text); background: var(--ant-color-warning-bg); border: 1px solid var(--ant-color-warning-border); border-radius: 4px; padding: 2px 8px; align-self: flex-start; }
 .cl-ff-error { color: var(--ant-color-error-text); font-size: 13px; font-weight: 400; }
-.cl-ff-bad .ant-input, .cl-ff-bad .ant-input-number, .cl-ff-bad .ant-select-selector, .cl-ff-bad .ant-picker { border-color: var(--ant-color-error) !important; }
+.cl-ff-bad .ant-input, .cl-ff-bad .ss-number, .cl-ff-bad .ant-select-selector, .cl-ff-bad .ant-picker { border-color: var(--ant-color-error) !important; }
 .cl-ff-heading.ant-typography { margin: 8px 0 0; }
 .cl-ff-instructions { padding: 10px 12px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius); color: var(--ant-color-text-secondary); white-space: pre-wrap; }
 .cl-ff-pending { padding: 8px 12px; border: 1px dashed var(--ant-color-warning-border); background: var(--ant-color-warning-bg); border-radius: var(--ant-border-radius); color: var(--ant-color-warning-text); }
 .cl-ff-read { min-height: 22px; }
 .cl-form-read .cl-ff-label { font-weight: 400; color: var(--ant-color-text-secondary); font-size: 13px; }
-.cl-number.ant-input-number { width: 100%; max-width: 220px; }
+.cl-number.ss-number { width: 100%; max-width: 220px; }
 .cl-calc { font-size: 18px; font-weight: 600; }
 .cl-choices { display: flex; flex-direction: column; gap: 8px; }
 .cl-choices.ant-radio-group { display: flex; }
