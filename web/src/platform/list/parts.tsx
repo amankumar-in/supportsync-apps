@@ -1,5 +1,6 @@
 // Parts of a record list: groups that fold with their counts and sums, the sums of the whole list, the quick filters, and the state of the list in the address.
 // Precedents: Airtable (groups with a summary in their heading), HubSpot (quick filters), Linear (a link shows the list as it stood).
+import { filterIsComplete } from '../FilterBuilder';
 import { Select, Button } from 'antd';
 import { Children, type HTMLAttributes, type ReactNode } from 'react';
 import { formatMoney, formatNumber } from '../../lib/format';
@@ -46,7 +47,8 @@ const quick = (def: ObjectDef): FieldDef[] => { const state = fieldOf(def, def.s
 export function QuickFilters({ def, filters, match, onChange }: { def: ObjectDef; filters: Filter[]; match: 'and' | 'or'; onChange: (filters: Filter[]) => void }): ReactNode {
   const { meta, picklist, option } = useMeta(); if (match === 'or') return null; const fields = quick(def); const mine = (key: string) => filters.find((f) => f.field === key && f.op === 'in' && Array.isArray(f.value));
   const people = [{ value: 'me', label: 'Me' }, ...meta.people.filter((u) => u.status === 'active' && u.id !== meta.user.id).map((u) => ({ value: u.id, label: u.name }))];
-  const say = (f: Filter) => { const field = fieldOf(def, f.field); if (!field) return null; const v = [f.value].flat(); const words = v.map((x) => (field.type === 'picklist' ? option(field.picklist, String(x))?.label ?? String(x) : field.type === 'user' ? people.find((p) => p.value === x)?.label ?? (x === 'my_team' ? 'My team' : 'Somebody') : field.type === 'boolean' ? (String(x) === 'true' ? 'Yes' : 'No') : null)); return words.every(Boolean) && ['in', 'eq'].includes(f.op) ? `${field.label}: ${words.join(', ')}` : `${field.label}`; };
+  const say = (f: Filter) => { const field = fieldOf(def, f.field); // A filter that is still being filled in says nothing yet.
+    if (!field || !filterIsComplete(f)) return null; const v = [f.value].flat(); const words = v.map((x) => (field.type === 'picklist' ? option(field.picklist, String(x))?.label ?? String(x) : field.type === 'user' ? people.find((p) => p.value === x)?.label ?? (x === 'my_team' ? 'My team' : 'Somebody') : field.type === 'boolean' ? (String(x) === 'true' ? 'Yes' : 'No') : null)); return words.every(Boolean) && ['in', 'eq'].includes(f.op) ? `${field.label}: ${words.join(', ')}` : `${field.label}`; };
   const rest = filters.filter((f) => f.field && !fields.some((x) => mine(x.key) === f) && say(f));
   return (
     <>
