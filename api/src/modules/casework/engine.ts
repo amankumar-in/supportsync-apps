@@ -21,7 +21,7 @@ import { fillFromAnswer } from '../eligibility/apply.js';
 import { awaitingOutreach, hasAgreed } from './engagement.js';
 import { ifMissing, logFailure } from '../../lib/errors.js';
 import { addDays, agencyDay, agencyToday, dayIn } from '../../lib/agency-date.js';
-import { taskLines } from '../../platform/task-lines.js';
+import type { Line } from '../../platform/task-lines.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
@@ -147,8 +147,8 @@ export async function handCase(ctx: Ctx, episode: RecordRow, to: string, note?: 
   if (there) { await updateRecord(ctx, 'task', there.id, { description: [there.description, note].filter(Boolean).join('\n\n') }, { ...SYS, reason: 'Handoff note' }); return; }
   // The handoff is never empty: without a note it says where the case comes from and opens the referral. A restricted case gets no words.
   const from = !note && episode.referral_id && !episode.sensitive_tags ? await getRecord(ctx, 'referral', String(episode.referral_id)).then((r) => (r.sensitive_tags ? null : r)).catch(ifMissing(null)) : null;
-  const facts = from ? taskLines([['Referral', String(from.number ?? '')], from.received_at ? ['Received', dayIn(ctx.agency.timezone, new Date(String(from.received_at)))] : null, from.reason ? ['Reason', String(from.reason)] : null, from.needs ? ['Needs', String(from.needs)] : null, { open: 'Open referral', to: `/referrals/${from.id}` }]) : '';
-  await createTask(ctx, { subject: 'Read the handoff and take on this case', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: String(episode.id), description: note || facts || undefined, source: 'assignment', source_key: key });
+  const facts: Array<Line | null> | null = from ? [['Referral', String(from.number ?? '')], from.received_at ? ['Received', dayIn(ctx.agency.timezone, new Date(String(from.received_at)))] : null, from.reason ? ['Reason', String(from.reason)] : null, from.needs ? ['Needs', String(from.needs)] : null, { open: 'Open referral', to: `/referrals/${from.id}` }] : null;
+  await createTask(ctx, { subject: 'Read the handoff and take on this case', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: String(episode.id), ...(facts ? { lines: facts } : { description: note || undefined }), source: 'assignment', source_key: key });
 }
 
 export async function onReferral(ctx: Ctx, referral: RecordRow, changes: Record<string, { from: unknown; to: unknown }>) {
@@ -335,6 +335,8 @@ export function installCasework(): void {
   onRecordEvent(async (event) => {
     if (event.type === 'deleted') return;
     const { ctx, record, changes } = event;
+    // Who logs a contact or starts a note on a case they were handed has taken it on: the handoff task is finished by that work.
+    if (event.type === 'created' && ['outreach_attempt', 'note'].includes(event.object) && typeof record.episode_id === 'string' && ctx.user?.id) await closeTask(ctx, `episode:${record.episode_id}:acknowledge:${ctx.user.id}`).catch(logFailure('Could not finish the handoff task'));
     switch (event.object) {
       case 'referral': return onReferral(ctx, record, changes);
       case 'episode': return onEpisode(ctx, record, changes, event.type === 'created');
