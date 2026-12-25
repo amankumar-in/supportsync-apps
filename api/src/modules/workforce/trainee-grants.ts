@@ -82,7 +82,7 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
 
 // ----- Sending what a trainee prepared -----
 /** Records that a trainee writes and somebody else sends. */
-const SENDS: Record<string, { subject: (name: string) => string }> = { referral_out: { subject: (n) => `Send outgoing referral ${n}` }, care_plan: { subject: (n) => `Send care plan summary ${n} to the member` }, member: { subject: () => 'Send a health summary' } };
+const SENDS: Record<string, { subject: (name: string) => string }> = { referral_out: { subject: (n) => `Send outgoing referral ${n}` }, care_plan: { subject: (n) => `Send care plan summary ${n} to the member` }, member: { subject: () => 'Send a health summary' }, appointment_request: { subject: (n) => `Answer the appointment request ${n}`.trim() }, calendar_event: { subject: () => 'Answer the appointment request' } };
 export const sendKey = (object: string, id: string) => `trainee_send:${id}:${object}`;
 /** Stops a trainee at the step that leaves the agency, and gives the step to their supervisor. */
 export async function assertMaySend(ctx: Ctx, object: keyof typeof SENDS & string, id: string): Promise<void> {

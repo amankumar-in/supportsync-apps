@@ -1,6 +1,7 @@
 // The appointment requests queue: times asked for on a booking page (held on the calendar as "requested") and appointments
 // asked for in the member app. Staff accept, propose another time or decline. The requester is told in neutral words: the
 // outcome, the time and how to reach the agency. The reason for a decline stays with staff.
+import { assertMaySend } from '../workforce/trainee-grants.js';
 import { timeOf } from '../../lib/agency-date.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
@@ -126,9 +127,14 @@ async function hold(ctx: Ctx, found: Awaited<ReturnType<typeof find>>, i: TimeIn
   return String(made.event!.id);
 }
 
+/** The answer goes to the person who asked, so a trainee's goes through their supervisor. */
+async function answeredBySupervisor(ctx: Ctx, found: Awaited<ReturnType<typeof find>>): Promise<void> {
+  if (found.request) await assertMaySend(ctx, 'appointment_request', found.request.id); else if (found.event) await assertMaySend(ctx, 'calendar_event', found.event.id);
+}
+
 export async function acceptRequest(ctx: Ctx, id: string, i: TimeInput) {
   assertStaff(ctx);
-  const found = await find(ctx, id);
+  const found = await find(ctx, id); await answeredBySupervisor(ctx, found);
   if (found.event && found.event.start_at <= now() && !i.start_at) throw fieldError('start_at', 'The requested time has passed. Choose another time.');
   const eventId = await hold(ctx, found, i, 'scheduled');
   await updateRecord(ctx, 'calendar_event', eventId, { proposed_at: null, proposed_by: null }, { system: true });
@@ -140,7 +146,7 @@ export async function acceptRequest(ctx: Ctx, id: string, i: TimeInput) {
 export async function proposeTime(ctx: Ctx, id: string, i: TimeInput & { start_at: string }) {
   assertStaff(ctx);
   if (new Date(i.start_at) <= now()) throw fieldError('start_at', 'Choose a time in the future.');
-  const found = await find(ctx, id);
+  const found = await find(ctx, id); await answeredBySupervisor(ctx, found);
   const eventId = await hold(ctx, found, i, 'requested');
   await updateRecord(ctx, 'calendar_event', eventId, { proposed_at: now().toISOString(), proposed_by: ctx.user.id }, { system: true, reason: 'Proposed another time to the requester' });
   await close(ctx, found.request, { status: 'proposed', event_id: eventId, answer_note: null });
@@ -150,7 +156,7 @@ export async function proposeTime(ctx: Ctx, id: string, i: TimeInput & { start_a
 
 export async function declineRequest(ctx: Ctx, id: string, i: { reason: string; note?: string }) {
   assertStaff(ctx);
-  const found = await find(ctx, id);
+  const found = await find(ctx, id); await answeredBySupervisor(ctx, found);
   let told: Told;
   if (found.event) {
     await cancelEvent(ctx, found.event.id, { reason: 'booking_request_declined', note: i.note ?? null, cancelled_by: 'agency', notify: false });
