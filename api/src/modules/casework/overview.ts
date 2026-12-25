@@ -25,6 +25,7 @@ import { assessmentWork, lastContact, planWork } from './next-step.js';
 import { asksCoverage, type ProgramRules, rulesFor } from './program-rules.js';
 import { caseProgram } from '../programs/case.js';
 import { amendmentsOf } from './amendments.js';
+import { CRISIS } from '../crisis/rule.js';
 
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -164,7 +165,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
-    next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today), steps,
+    next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today, CRISIS), steps,
     tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {

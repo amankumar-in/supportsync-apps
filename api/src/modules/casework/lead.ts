@@ -31,9 +31,10 @@ async function fromTask(x: Ranked, today: string): Promise<Lead> {
   return { key: late ? 'late_task' : 'task', tone: late ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` : null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null };
 }
 
-/** What leads this member. `episode` is the open case, when there is one. */
-export async function leadFor(ctx: Ctx, memberId: string, episode: RecordRow | null, work: CaseWork | null, today: string): Promise<Lead | null> {
-  const step = episode && work ? await nextStep(ctx, episode, today, work) : null; const same = step ? workOf(step.key) : null; const tasks = await openTasks(ctx, memberId);
+/** What leads this member. `episode` is the open case, when there is one. `shown` names the source of tasks that the page already shows in a line of its own
+    (the red line of a person in danger on the member's page): the lead then names the next other thing. */
+export async function leadFor(ctx: Ctx, memberId: string, episode: RecordRow | null, work: CaseWork | null, today: string, shown?: string): Promise<Lead | null> {
+  const step = episode && work ? await nextStep(ctx, episode, today, work) : null; const same = step ? workOf(step.key) : null; const tasks = (await openTasks(ctx, memberId)).filter((x) => !shown || String(x.task.source ?? '') !== shown);
   const lead: Lead | null = step ? { ...step, due: step.due ?? null } : null; const late = tasks.filter((x) => x.due && x.due < today && !(same && x.work === same));
   const first = (weight: number) => late.find((x) => x.weight === weight); const urgent = first(0); if (urgent) return fromTask(urgent, today);
   // Before enrollment and while a case is closing, the step of the case is what everything else waits for. So is one whose own task is already late.

@@ -137,6 +137,12 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
   .nt .dc-bar { display: none; position: fixed; z-index: 31; top: auto; inset-inline: 0; bottom: max(var(--dc-lift, 0px), calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-16))); margin: 0; padding-inline: var(--ss-8); }
   .nt .dc:focus-within .dc-bar { display: flex; }
 }
-@media (max-width: 600px) { .nt .pl-letter dl.nt-lines { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); margin-bottom: var(--ss-8); } .nt .pl-letter dl.nt-lines > div { display: flex; align-items: baseline; gap: var(--ss-12); } .nt .pl-letter dl.nt-lines > div > dt { flex: none; } .nt .pl-letter dl.nt-lines > div > dd { flex: 1; min-width: 0; } } .nt .pl-letter dl.nt-fold > div:not(:has(.pl-open)) { display: none; } .nt .pl-letter dl.nt-fold:not(:has(.pl-open)) { display: none; }
+@media (max-width: 600px) { .nt .pl-letter dl.nt-lines { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); margin-bottom: var(--ss-8); } .nt .pl-letter dl.nt-lines > div { display: flex; align-items: baseline; gap: var(--ss-12); } .nt .pl-letter dl.nt-lines > div > dt { flex: none; } .nt .pl-letter dl.nt-lines > div > dd { flex: 1; min-width: 0; }
+  .nt .pl-letter dl.nt-fold > div:not(:has(.pl-open)) { display: none; } .nt .pl-letter dl.nt-fold:not(:has(.pl-open)) { display: none; }
+  /* The button at the foot stands on quiet ground of its own, so that no text shines through beside it. */
+  .nt:not(.is-inside) > .pg-head .pg-actions:has(> .nt-foot)::before { content: ''; position: fixed; z-index: 29; inset-inline: 0; bottom: 0; height: calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-32)); background: var(--ss-surface); }
+  /* A hint of two lines keeps its room, so that it never touches the next section. */
+  .nt .dc-part[data-part$=':narrative'] > .is-empty:first-child:last-child { min-height: calc(var(--ss-24) * 2 + var(--ss-8)); }
+}
 /* A narrative that signing still asks for is marked like a missing fact. */
 .nt-no-words .dc-part[data-part$=':narrative'] > .is-empty::before { color: var(--ss-warn); font-weight: 500; }

@@ -575,3 +575,11 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title { padding-inline-end: calc(var(--ss-touch) * 4 + var(--ss-16)); }
   .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title > :is(h1, .pg-name) { min-width: 0; overflow-wrap: anywhere; }
 }
+/* On a phone the sentence of a folded notice has the full width, and "and 1 more" stands under it. A red notice has the same room above its words as under its buttons. */
+@media (max-width: 600px) {
+  .pg-notice-fold, .ss-record.pg-open > .rc-notices .pg-notice-fold { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0 var(--ss-8); padding-block: var(--ss-8); }
+  .pg-notice-fold > span, .ss-record.pg-open > .rc-notices .pg-notice-fold > span { grid-column: 2; grid-row: 2; }
+  .pg-notice-fold > .ss-icon { margin-top: var(--ss-4); }
+  .pg-notice.is-bad li:has(> .pg-notice-do) { row-gap: var(--ss-8); padding-block: var(--ss-12); }
+  .pg-notice.is-bad li > .ss-icon { align-self: start; margin-top: var(--ss-4); }
+}
