@@ -23,7 +23,7 @@
 .cal-reminders { display: grid; gap: 6px; }
 .cal-reminder-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cal-reminder-how.ant-select { width: 140px; }
-.cal-reminder-count.ant-input-number { width: 72px; }
+.cal-reminder-count.ss-number { width: 72px; }
 .cal-reminder-unit.ant-select { width: 104px; }
 .cal-reminder-before { color: var(--ant-color-text-secondary); }
 .cal-hours { display: grid; gap: 0; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }

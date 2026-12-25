@@ -95,7 +95,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
             <Space size={4} wrap>
               {self && i.course.link && <Button size="small" href={i.course.link} target="_blank" rel="noreferrer" onClick={() => void start(i)}>{i.in_progress ? 'Resume' : 'Start'}</Button>}
               {self && i.course.document_id && <Button size="small" onClick={() => { void start(i); void downloadDocument(i.course.document_id!); }}>Course file</Button>}
-              <Button size="small" onClick={() => setRecording({ courseId: i.course.id })}>Record completion</Button>
+              <Button data-saves size="small" onClick={() => setRecording({ courseId: i.course.id })}>Record completion</Button>
               {!self && <MoreActions label={`More for ${i.course.title}`} items={[{ key: 'acc', label: i.accommodation ? 'Edit accommodation' : 'Record accommodation', onClick: () => setArranging(i) }]} />}
             </Space>
           )) },
@@ -116,7 +116,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
             {!d.gate.allowed && d.gate.message ? <Notice of={[{ tone: 'warn', title: d.gate.message }]} /> : null}
             <div className="wf-filters">
               <Typography.Text>{d.items.filter((i) => i.group !== 'completed').length} assigned · {d.hours_total.toLocaleString('en-US', { maximumFractionDigits: 2 })} {d.hours_total === 1 ? 'hour' : 'hours'} completed</Typography.Text>
-              <Button icon={<Icon name="plus" />} onClick={() => setRecording({ external: true })}>Record external training</Button>
+              <Button data-saves icon={<Icon name="plus" />} onClick={() => setRecording({ external: true })}>Record external training</Button>
             </div>
             {grouped.length === 0 ? <Typography.Text type="secondary">No assigned training</Typography.Text> : grouped.map((g) => (
               <section key={g.key} aria-label={g.title}>

@@ -72,7 +72,7 @@ export function Custody({ d }: { d: CaseWorkView }) {
   const { can, option, personName } = useMeta(); const [open, setOpen] = useState<null | 'edit' | 'release'>(null); const stays = d.stays ?? []; const s = stays.find((x) => x.status === 'in_custody') ?? stays[0]; if (!s) return null;
   const inside = s.status === 'in_custody'; const facility = d.facilities.find((f) => f.id === s.facility_id); const edit = can('custody_stay.edit'); const known = (v: unknown) => KNOWN.find((k) => k.value === v)?.label ?? 'Not known';
   return (
-    <div id="custody" className="cs-anchor"><Section title="Custody and release" extra={edit && <span className="pr-row">{inside && <Button size="small" onClick={() => setOpen('release')}>Record release</Button>}<MoreActions label="Custody actions" items={[{ key: 'edit', label: 'Edit custody stay', onClick: () => setOpen('edit') }]} /></span>}>
+    <div id="custody" className="cs-anchor"><Section title="Custody and release" extra={edit && <span className="pr-row">{inside && <Button data-saves size="small" onClick={() => setOpen('release')}>Record release</Button>}<MoreActions label="Custody actions" items={[{ key: 'edit', label: 'Edit custody stay', onClick: () => setOpen('edit') }]} /></span>}>
       <Facts items={[
         ['Status', <Status key="s" tone={inside ? 'warn' : 'none'}>{option('custody_status', s.status)?.label ?? String(s.status)}</Status>],
         ['Facility', <>{String(s.facility_name ?? '')}<small className="pr-sub">{option('custody_facility_type', s.facility_type)?.label}</small></>],

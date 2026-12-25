@@ -191,7 +191,7 @@ function ClaimList() {
       {chosen.length > 0 && (
         <div className="ss-bulk-bar" role="region" aria-label="Actions for selected claims">
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>
-          {canSubmit && drafts.length > 0 && <Button size="small" onClick={() => setApproving(drafts)}>Approve{part(drafts.length)}</Button>}
+          {canSubmit && drafts.length > 0 && <Button data-saves size="small" onClick={() => setApproving(drafts)}>Approve{part(drafts.length)}</Button>}
           {canSubmit && toBatch.length > 0 && <Button size="small" loading={busy === 'batch'} onClick={() => void makeBatches(toBatch)}>Create {new Set(toBatch.map(groupOf)).size > 1 ? 'batches' : 'batch'}{toBatch.length < chosen.length ? ` from ${toBatch.length}` : ''}</Button>}
           {unsent.length > 0 && <Button size="small" loading={busy === 'check'} onClick={() => void recheck(unsent)}>Recheck{part(unsent.length)}</Button>}
           {canSubmit && answered.length > 0 && <Button size="small" loading={busy === 'status'} onClick={() => void askStatus(answered)}>Check status{part(answered.length)}</Button>}

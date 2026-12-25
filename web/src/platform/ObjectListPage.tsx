@@ -432,7 +432,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {!inRecord && wide && !few && filters.length > 0 && <QuickFilters def={def} filters={filters} match={match} onChange={(f) => { setFilters(f); setPage(1); }} />}
       {dirty && urlState && viewId !== 'viewed' && (
         <Space.Compact>
-          {mayChange && !saved?.config.locked && <Button icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
+          {mayChange && !saved?.config.locked && <Button data-saves icon={<Icon name="save" />} onClick={() => void saveView()}>Save view</Button>}
           <Button icon={mayChange && !saved?.config.locked ? undefined : <Icon name="save" />} onClick={() => setViewDialog('new')}>{mayChange && !saved?.config.locked ? 'Save as new view' : 'Save as view'}</Button>
         </Space.Compact>
       )}

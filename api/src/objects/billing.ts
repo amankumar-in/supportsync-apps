@@ -3,6 +3,7 @@
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist, getObject } from '../platform/registry.js';
+import { dayOfValue, stillToCome } from '../lib/agency-date.js';
 import { openFor } from '../modules/platform-console/holdings.js';
 import { guardSetup } from './setup-guard.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
@@ -191,6 +192,13 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // Every way to a charge ends here: by hand, from a note, a visit, a month's time or an import. After the last day of billing there is none; a correction keeps its date.
       if ((!existing || changed(next, existing, ['service_date']).length) && next.service_date) { const date = String(next.service_date).slice(0, 10); const [agency] = await ctx.query<{ id: string; status: string; timezone: string; settings: Record<string, unknown> }>(`select id, status, timezone, settings from agency where id = $1`, [ctx.agencyId]); if (!openFor(agency!, 'billing', date)) throw badRequest('Billing ended for your agency before this date of service.'); }
+      // A charge is for a service that was given: its day, its last day and its times have passed.
+      if (!existing || changed(next, existing, ['service_date', 'service_to', 'start_time', 'end_time']).length) {
+        const [zone] = await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]);
+        for (const [field, day, time] of [['service_date', next.service_date, next.end_time ?? next.start_time], ['service_to', next.service_to, null]] as const) {
+          if (day && stillToCome(zone!.timezone, dayOfValue(zone!.timezone, day)!, time as string | null)) throw fieldError(field, 'This service has not taken place yet. A charge is added after it.');
+        }
+      }
       if (bySystem(next)) return;
       if (!existing) throw badRequest('Create charges from a signed note or the billing screen.');
       if (['on_claim', 'paid', 'denied', 'written_off'].includes(String(existing.status)) || existing.claim_id) {

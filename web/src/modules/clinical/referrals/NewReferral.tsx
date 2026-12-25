@@ -78,7 +78,7 @@ function Panel({ onClose, member, from, draft, onCreated }: { onClose: () => voi
   const categories = (picklist('disclosure_category')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
     <Drawer open size={640} onClose={close} title={draft ? `Send referral ${String(draft.number ?? '')}` : 'New referral'} rootClassName="bl-phone-drawer cr-panel" destroyOnHidden
-      footer={<div className="bl-dialog-foot"><span><Button loading={busy === 'draft'} onClick={() => void save('draft')}>Save draft</Button></span><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={Boolean(refused)} onClick={() => void save('send')}>{byLink ? 'Send link' : 'Record as sent'}</Button></div>}>
+      footer={<div className="bl-dialog-foot"><span><Button data-saves loading={busy === 'draft'} onClick={() => void save('draft')}>Save draft</Button></span><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy === 'send'} disabled={Boolean(refused)} onClick={() => void save('send')}>{byLink ? 'Send link' : 'Record as sent'}</Button></div>}>
       <Form<Values> form={form} layout="vertical" requiredMark="optional" initialValues={initial} className="cr-form">
         <Section title="Need">
           {!draft && !member && <Form.Item name="member_id" label="Member" rules={[required('Member')]}><LookupInput object="member" onPick={() => form.setFieldValue('episode_id', undefined)} /></Form.Item>}

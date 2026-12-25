@@ -53,7 +53,7 @@ function View({ r }: { r: RecordRow }) {
         about={<span className="pg-who"><MemberLink id={String(r.member_id)} name={r._labels?.member_id} /><MemberFacts id={String(r.member_id)} /><span>{String(r.number ?? '')}</span></span>}
         actions={<>{items.length > 0 && <MoreActions items={items} />}
           {draft && edit && <Button type="primary" onClick={() => setAsk('send')}>Complete and send</Button>}
-          {live && edit && <><Button onClick={() => setAsk('follow')}>Record follow-up</Button>{waiting ? <Button type="primary" onClick={() => setAsk({ plan: 'answer' })}>Record plan decision</Button> : <Button type="primary" onClick={() => setAsk('status')}>Record status</Button>}</>}
+          {live && edit && <><Button data-saves onClick={() => setAsk('follow')}>Record follow-up</Button>{waiting ? <Button type="primary" onClick={() => setAsk({ plan: 'answer' })}>Record plan decision</Button> : <Button type="primary" onClick={() => setAsk('status')}>Record status</Button>}</>}
           {closed && can('referral_out.create') && <Button type="primary" onClick={() => setAsk('again')}>Refer again</Button>}</>} />
       {sensitive.dialog}
       <Notice of={[

@@ -6,6 +6,7 @@ import { useParams } from 'react-router';
 import { API_URL } from '../config';
 import { ApiError } from '../lib/api';
 import { formatDate, formatPhone } from '../lib/format';
+import { setPageTitle } from '../lib/title';
 import { PublicFrame } from '../modules/calendar/public/PublicFrame';
 import '../styles/health-exchange.css';
 
@@ -21,7 +22,7 @@ const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Something wen
 const dayOf = (v: string): string | null => { const m = /^\s*(\d{1,2})[/-](\d{1,2})[/-](\d{4})\s*$/.exec(v); if (!m) return null; const iso = `${m[3]}-${m[1]!.padStart(2, '0')}-${m[2]!.padStart(2, '0')}`; const d = new Date(`${iso}T00:00:00Z`); return Number.isNaN(d.getTime()) || d.toISOString().slice(0, 10) !== iso ? null : iso; };
 
 export function SharedRecordPage() {
-  const { slug = '' } = useParams(); const [token, setToken] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const params = useParams(); const slug = params.slug ?? params.token ?? ''; setPageTitle('Shared health summary'); const [token, setToken] = useState<string | null>(null); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const place = useQuery({ queryKey: ['shared-record', slug], queryFn: async () => (await ask(encodeURIComponent(slug))).json() as Promise<{ agency: { name: string; branding?: { logoUrl?: string | null } | null } | string }>, retry: false });
   const view = useQuery({ queryKey: ['shared-record-view', slug, token], queryFn: async () => (await ask(`${encodeURIComponent(slug)}/view`, { token: token! })).json() as Promise<View>, enabled: Boolean(token), retry: false, gcTime: 0, refetchOnWindowFocus: false });
   if (place.isLoading) return <main className="hx-gate"><div className="hx-gate-card"><Skeleton active /></div></main>;
