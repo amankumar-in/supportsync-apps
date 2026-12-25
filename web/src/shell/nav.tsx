@@ -35,7 +35,7 @@ const PROGRAM = ['compliance.manage', 'compliance.legal_hold', 'privacy.access_r
 const AREAS: AreaDef[] = [
   { key: 'home', label: 'Home', icon: 'home', pages: [{ label: 'Home', path: '/', own: true }] },
   { key: 'inbox', label: 'Inbox', icon: 'inbox', pages: [
-    { label: 'Messages', path: '/inbox' }, { label: 'Staff chat', path: '/chat' }, { label: 'Notifications', path: '/notifications' }, { label: 'Broadcasts', path: '/messages/broadcasts', more: true }, { label: 'Messaging metrics', path: '/messages/figures', permission: 'messaging.members', keywords: 'response time opt-out STOP blocked texts report', more: true },
+    { label: 'Messages', path: '/inbox' }, { label: 'Staff chat', path: '/chat', permission: 'feature.chat' }, { label: 'Notifications', path: '/notifications' }, { label: 'Broadcasts', path: '/messages/broadcasts', more: true }, { label: 'Messaging metrics', path: '/messages/figures', permission: 'messaging.members', keywords: 'response time opt-out STOP blocked texts report', more: true },
   ] },
   { key: 'tasks', label: 'Tasks', icon: 'tasks', pages: [{ label: 'Tasks', path: '/tasks', object: 'task', own: true }, { label: 'Approvals', path: '/approvals' }] },
   { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [
