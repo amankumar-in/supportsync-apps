@@ -73,11 +73,11 @@ export function SlotOfferModal({ slot, matches, onClose }: { slot: OpenSlot; mat
             <List
               size="small" dataSource={list}
               renderItem={(m) => (
-                <List.Item actions={can('waitlist_entry.edit') ? [<Button key="book" size="small" loading={busy} onClick={() => void book(m.id)}>Book</Button>] : undefined}>
-                  <Checkbox value={m.id} className="cal-offer-row">
+                <List.Item actions={can('waitlist_entry.edit') && m.entry.member_name ? [<Button key="book" size="small" loading={busy} onClick={() => void book(m.id)}>Book</Button>] : undefined}>
+                  <Checkbox value={m.id} disabled={!m.entry.member_name} className="cal-offer-row">
                     <Space orientation="vertical" size={2}>
-                      <span><strong>{m.entry.member_name ?? 'Member'}</strong> {m.entry.urgency && m.entry.urgency !== 'normal' ? <Tag color={option('priority', m.entry.urgency)?.color ?? 'red'}>{option('priority', m.entry.urgency)?.label ?? m.entry.urgency}</Tag> : null}</span>
-                      <Typography.Text type="secondary">Waiting {m.entry.days_waiting} {m.entry.days_waiting === 1 ? 'day' : 'days'}{m.reasons.length ? ` · ${m.reasons.join(' · ')}` : ''}</Typography.Text>
+                      <span><strong>{m.entry.member_name ?? 'Restricted'}</strong> {m.entry.urgency && m.entry.urgency !== 'normal' ? <Tag color={option('priority', m.entry.urgency)?.color ?? 'red'}>{option('priority', m.entry.urgency)?.label ?? m.entry.urgency}</Tag> : null}</span>
+                      <Typography.Text type="secondary">{m.reasons.length ? m.reasons.join(' · ') : `Waiting ${m.entry.days_waiting} ${m.entry.days_waiting === 1 ? 'day' : 'days'}`}</Typography.Text>
                     </Space>
                   </Checkbox>
                 </List.Item>
