@@ -1,6 +1,7 @@
 // The note as one part: its own page (/notes/:id, NoteEditorPage) and the page of a visit both show it. A draft is written on the paper: goals first, then the words, then the next steps that become tasks at signing. A signed
 // note is the same page, locked, with what was added after signing under it and, for a supervisor, the co-signature. The owner approved its pictures on
 // 2026-12-23. Precedents: Epic NoteWriter (goals first, sign and lock), Google Docs (a page, comments beside it), Notion (values in the text).
+import { OwnHead } from '../../../platform/RecordOffers';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
 import type { Editor as Core } from '@tiptap/react';
 import { App, Button, ConfigProvider, Dropdown, Skeleton } from 'antd';
