@@ -1,5 +1,6 @@
 // One prescription as a record: how it stands, what is in the way, what was written, and the one next step. The prescriber
 // approves and signs here; a controlled substance also asks for the code from their authenticator app.
+import { AllergyLine } from '../meds/AllergyLine';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Skeleton, Typography } from 'antd';
 import { useState } from 'react';
@@ -46,6 +47,7 @@ export function PrescriptionPage() {
     <Page>
       <Head title={name} tab="Prescription" back={back} status={<RxStatus value={r.status} />} about={<span className="pg-who"><Link to={`/o/member/${d.member.id}?tab=chart-health`}>{who}</Link><MemberFacts id={d.member.id} /></span>}
         actions={<><MoreActions items={menu} />{main && <Button type="primary" onClick={main.run}>{main.label}</Button>}</>} />
+      {waiting && (!d.allergies.asked || d.allergies.by_hand) && <div className="md-line"><AllergyLine a={d.allergies} memberId={d.member.id} /></div>}
       <Notice of={[
         r.status === 'error' && { tone: 'bad', title: 'The pharmacy did not receive this prescription.', why: String(r.transmission_error ?? '') },
         d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },

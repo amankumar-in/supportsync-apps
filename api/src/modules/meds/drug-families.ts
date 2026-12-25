@@ -70,6 +70,10 @@ export function meetsAllergy(name: string, allergen: string): { why: string } | 
   return null;
 }
 
+const GENERICS = new Set(Object.values(BRANDS).flatMap((g) => g.split(' ')));
+/** Whether this list knows the name at all: a family, or a generic a brand stands for. What it does not know is compared by its name only. */
+export const knownDrug = (name: string): boolean => { const words = ingredients(name); return familiesOfAllergy(name).length > 0 || words.some((w) => GENERICS.has(w)); };
+
 /** Whether two names are the same medication: the same generics, whatever strength, form or brand. */
 export function sameMedication(a: string, b: string): boolean {
   const x = ingredients(a); const y = ingredients(b);

@@ -1,3 +1,4 @@
+import type { Allergies } from '../meds/AllergyLine';
 import { api, ApiError } from '../../lib/api';
 import type { RecordRow } from '../../lib/types';
 import type { Tone } from '../../ui/Page';
@@ -15,12 +16,12 @@ export interface RxList extends State { rows: RxRow[]; total: number; counts: Re
 export type RequestRow = RecordRow & { prescriber: string; medication: string; can_answer: boolean; can_prepare: boolean };
 export interface Pharmacy { id: string; name: string; city: string | null; zip: string | null; phone: string | null; fax: string | null; open_24_hours: boolean | null; mail_order: boolean | null; specialty: boolean | null }
 export interface FormData extends State {
-  prescribers: Person[]; sites: Person[]; pharmacies: Pharmacy[]; preferred: Array<{ pharmacy_id: string; is_primary: boolean | null }>; medications: RecordRow[];
+  prescribers: Person[]; sites: Person[]; pharmacies: Pharmacy[]; preferred: Array<{ pharmacy_id: string; is_primary: boolean | null }>; medications: RecordRow[]; allergies: Allergies | null;
   weight: { weight_lb: number; on: string } | null; weight_days: number | null; favorites: Array<RecordRow & { body: Record<string, unknown> }>; drug_database: boolean;
 }
 export interface Detail extends State {
   record: RecordRow; member: { id: string; first_name: string; last_name: string; date_of_birth: string | null }; pharmacy: (Pharmacy & { street: string | null; state: string | null }) | null; location: string | null;
-  prescriber: string; prepared_by: string | null; approved_by: string | null; pdmp_checked_by: string | null; warnings: Warning[]; blocked: string | null;
+  prescriber: string; allergies: Allergies; prepared_by: string | null; approved_by: string | null; pdmp_checked_by: string | null; warnings: Warning[]; blocked: string | null;
   events: Array<{ id: string; at: string; label: string; detail: string; user_name: string }>;
   replaces: { id: string; number: string } | null; request: { id: string; number: string } | null; series: Array<{ id: string; number: string; status: string; series_no: number; earliest_fill_on: string | null }>;
   can: Record<'edit' | 'submit' | 'approve' | 'return' | 'cancel' | 'resend' | 'deliver' | 'print' | 'pdmp', boolean>;

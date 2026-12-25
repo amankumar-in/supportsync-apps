@@ -13,6 +13,7 @@ import { DataTable } from '../../platform/DataTable';
 import { Columns, Facts, Head, MoreActions, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import type { OpenStep } from '../compliance/types';
+import { AllergyLine } from './AllergyLine';
 import { DoseDetail } from './DoseDetail';
 import { MedOrderDrawer } from './MedOrderDrawer';
 import { About, MedStatus, stepsOf, Trail, Unread, useFile, useNext } from './parts';
@@ -70,6 +71,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
         open && !authorized && { tone: 'bad', title: `The authorization for this medication ended ${formatDate(r.authorization_expires)}.` },
         (status === 'stopped' || status === 'cancelled') && Boolean(r.stop_reason) && { tone: 'info', title: status === 'stopped' ? 'Stopped' : 'Canceled', why: String(r.stop_reason) },
       ]} />
+      {(!d.allergies.asked || d.allergies.by_hand) && <div className="md-line"><AllergyLine a={d.allergies} memberId={String(r.member_id)} /></div>}
       {todo.above}{sensitive.dialog}
       <Columns side={<>
         {todo.beside}
@@ -86,7 +88,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
           {Boolean(r.instructions) && <p>{String(r.instructions)}</p>}
           <Facts items={[
             ['Reason for the medication', String(r.indication ?? '')], ['Dose', `${amountOf(r.dose_amount, unit)}`], ['Route', words('med_route', r.route)], Boolean(r.strength) && ['Strength', String(r.strength)],
-            Boolean(r.units_per_dose) && ['Units taken from the container', String(Number(r.units_per_dose))], Boolean(r.med_class) && ['Medication class', words('med_class', r.med_class)], Boolean(r.controlled_schedule) && ['Controlled substance', words('med_schedule_class', r.controlled_schedule)],
+            Boolean(r.units_per_dose) && Boolean(r.stock_unit) && ['One dose from the container', amountOf(r.units_per_dose, words('med_unit', r.stock_unit) ?? '')], Boolean(r.med_class) && ['Medication class', words('med_class', r.med_class)], Boolean(r.controlled_schedule) && ['Controlled substance', words('med_schedule_class', r.controlled_schedule)],
             ['How it is given', words('med_method', r.method)], r.two_person === true && ['Second person checks each dose', 'Yes'], ((r.check_before as string[] | null) ?? []).length > 0 && ['Readings before the dose', (r.check_before as string[]).map((x) => words('med_vital', x)).join(', ')], Boolean(r.hold_when) && ['Hold the dose when', String(r.hold_when)],
             prn && Boolean(r.prn_symptoms) && ['Indicated symptoms', String(r.prn_symptoms)], prn && Boolean(r.prn_min_hours) && ['Hours between doses', String(Number(r.prn_min_hours))], prn && Boolean(r.prn_max_doses) && ['Maximum doses in 24 hours', String(Number(r.prn_max_doses))], prn && Boolean(r.prn_ability) && ['Member can request it', words('med_ability', r.prn_ability)], prn && Boolean(r.prn_stop_when) && ['When to stop and call the prescriber', String(r.prn_stop_when)],
             ['Program', labelOf(r, 'program_id')], Boolean(labelOf(r, 'episode_id')) && ['Episode', labelOf(r, 'episode_id')], ['Start', formatDateTime(r.start_at)], Boolean(r.end_at) && ['End', formatDateTime(r.end_at)],
@@ -110,6 +112,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
           {d.doses.length === 0 ? <p className="md-quiet">No doses recorded</p> : <DataTable<Dose> rowKey="id" dataSource={d.doses} opens={{ run: setSeen }} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Dose', 'Given by']} columns={[
             { title: 'Time', render: (_, x) => <b>{formatDateTime(x.at)}</b> },
             { title: 'Dose', render: (_, x) => (x.corrected ? <Status tone="bad">Entered in error</Status> : <MedStatus list="dose_outcome" value={x.outcome} />) },
+            { title: 'Amount', render: (_, x) => (x.amount == null ? null : <span className={Number(x.amount) !== Number(r.dose_amount) ? 'md-bad' : undefined}>{x.dose}{Number(x.amount) !== Number(r.dose_amount) && `, ordered ${amountOf(r.dose_amount, unit)}`}</span>) },
             { title: 'Given by', dataIndex: 'given_by_name' },
             ...(prn ? [{ title: 'Symptoms', dataIndex: 'symptoms' }, { title: 'Effect', render: (_: unknown, x: Dose) => <MedStatus list="dose_effect" value={x.effect} /> }] : [{ title: 'Due', render: (_: unknown, x: Dose) => formatDateTime(x.due_at) }]),
             { title: 'Reason', dataIndex: 'reason' },

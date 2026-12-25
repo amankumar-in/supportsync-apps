@@ -9,7 +9,7 @@ import { HttpError } from '../../lib/errors.js';
 import { getRecord, onRecordEvent, registerSaveCheck } from '../../platform/engine.js';
 import { createTask } from '../clinical/common.js';
 import { continueMatch, RESTRICTED_MATCH, sameOnChart, type Same } from './chart-check.js';
-import { meetsAllergy } from './drug-families.js';
+import { meetsAllergy, knownDrug } from './drug-families.js';
 import { chartWarnings, type Warning } from './rules.js';
 import { medManager } from './settings.js';
 
@@ -18,10 +18,18 @@ export const activeAllergies = (agencyId: string, memberId: string) => query<All
   `select allergen, reaction from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' and no_known_allergies is not true order by allergen`, [agencyId, memberId]);
 
 /** What stands beside a member's name wherever a medication is written or given. */
-export async function allergyLine(ctx: Ctx, memberId: string): Promise<{ text: string; some: boolean }> {
-  const rows = await query<{ allergen: string; reaction: string | null; none: boolean | null }>(`select allergen, reaction, no_known_allergies as none from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, memberId]);
+export interface AllergyLine { text: string; some: boolean; /** Neither an allergy nor "no known allergies" is on the chart. */ asked: boolean; /** What the drug families cannot compare, in one quiet sentence. */ by_hand: string | null }
+export async function allergyLine(ctx: Ctx, memberId: string, medication?: string): Promise<AllergyLine> {
+  const rows = await query<{ allergen: string; reaction: string | null; type: string | null; none: boolean | null }>(`select allergen, reaction, type, no_known_allergies as none from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, memberId]);
   const real = rows.filter((a) => !a.none);
-  return real.length ? { text: `Allergies: ${real.map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : a.allergen)).join(', ')}`, some: true } : { text: rows.length ? 'No known allergies' : 'Allergies not recorded', some: false };
+  return { ...allergyWords(real, rows.length > 0), by_hand: byHand(real, medication) };
+}
+const allergyWords = (real: Array<{ allergen: string; reaction: string | null }>, any: boolean) => ({ some: real.length > 0, asked: any, text: real.length ? `Allergies: ${real.map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : a.allergen)).join(', ')}` : any ? 'No known allergies' : 'Allergies have not been asked yet' });
+/** Food, latex and the like are no drug allergy. Of the rest, silence means "no warning" only for what the families know. */
+export function byHand(allergies: Array<{ allergen: string; type?: string | null; no_known_allergies?: boolean | null }>, medication?: string | string[]): string | null {
+  const drugs = allergies.filter((a) => !a.no_known_allergies && !['food', 'environmental', 'latex'].includes(String(a.type ?? '').toLowerCase()));
+  const unknown = [...drugs.filter((a) => !knownDrug(a.allergen)).map((a) => a.allergen), ...(drugs.length ? [medication ?? []].flat().filter((m) => !knownDrug(m)) : [])];
+  return unknown.length ? `${[...new Set(unknown)].join(', ')}: compare by hand` : null;
 }
 
 /** The allergies on the chart that this medication meets. The caller has opened the member already. */
