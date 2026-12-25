@@ -63,7 +63,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - A date is a column; "overdue" is a red tag on the row, never a tile. An empty list says "No <plural noun>".
 
 ## Records, forms and panels
-- An appointment has no page: its address opens it in the calendar on its day (`?date=&event=`), and its history is a side panel there.
+- An appointment opens in the calendar on its day: a link to one is `/calendar?event=<instance id>` (one date of a repeating one), and `/o/calendar_event/<id>` forwards there when the calendar can show it. Its history is a side panel; "All fields and files" in the panel leads to the record (`?record=1`).
 - A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
   Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
   A type with its own page is named in `PAGES` (`platform/FieldValue.tsx`): `recordPath` then leads every list, link and search there, and `historyItem` and `filesItem` in the page's "More actions" open its audit trail and files in a side panel on that page (`platform/RecordPanels.tsx`).

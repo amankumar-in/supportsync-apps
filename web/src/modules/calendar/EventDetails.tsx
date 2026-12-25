@@ -163,7 +163,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(offline.mayKeep && isAppointment && event.member_id && !closed && nowMs < new Date(event.end_at).getTime() + 86_400_000 && new Date(event.start_at).getTime() < nowMs + 86_400_000 ? [keptHere ? { key: 'offline-drop', icon: <CloudDownloadOutlined />, label: 'Remove from this device' } : { key: 'offline', icon: <CloudDownloadOutlined />, label: 'Make available offline' }] : []),
     ...(can('feature.print') ? [{ key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' }] : []),
     ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
-    ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }] : []),
+    ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }, { key: 'record', icon: <FileTextOutlined />, label: 'All fields and files' }] : []),
     ...sensitive.items.map(({ key, label }) => ({ key, icon: <LockOutlined />, label })),
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
   ];
@@ -194,6 +194,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'ics') window.open(`${API_URL}/api/calendar/events/${encodeURIComponent(event.instance_id)}/ics`, '_blank', 'noopener');
     else if (key === 'print') window.print();
     else if (key === 'history') { onClose(); showRecordPanel({ what: 'history', object: 'calendar_event', id: event.id }); }
+    else if (key === 'record') { onClose(); navigate(`/o/calendar_event/${event.id}?record=1`); }
     else if (key === 'cancel') actions.cancelEvent(event);
   };
 

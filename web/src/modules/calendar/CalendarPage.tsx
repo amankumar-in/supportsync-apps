@@ -1,6 +1,7 @@
 // The calendar. Views: Day, Week, Work week, Custom, Month, Year, Schedule, By staff and By room.
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
+import { zoned } from '../../lib/format';
 import { switchOf } from '../../shell/nav';
 import { useOffline } from '../../lib/offline';
 import { Stopped } from '../../platform/Stopped';
@@ -99,7 +100,7 @@ function Calendar() {
     if (linkedDay || linkedEvent) {
       const rest = new URLSearchParams(search); rest.delete('date'); rest.delete('event');
       navigate(`/calendar/${view}/${isDay(linkedDay ?? undefined) ? linkedDay : date}${rest.toString() ? `?${rest}` : ''}`, { replace: true });
-      if (linkedEvent) fetchEvent(linkedEvent).then((r) => showEvent(r.event)).catch(() => void message.warning('This appointment was deleted or is not shared with you.'));
+      if (linkedEvent) fetchEvent(linkedEvent).then((r) => { showEvent(r.event); if (!isDay(linkedDay ?? undefined)) navigate(`/calendar/${view}/${zoned(r.event.start_at).format('YYYY-MM-DD')}${rest.toString() ? `?${rest}` : ''}`, { replace: true }); }).catch(() => void message.warning('This appointment was deleted or is not shared with you.'));
       return;
     }
     if (!isView(params.view) || !isDay(params.date)) go(view, date, true);

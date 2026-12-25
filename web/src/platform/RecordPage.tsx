@@ -10,6 +10,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime, zoned } from '../lib/format';
+import { useEvent } from '../modules/calendar/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
 import { usePreference } from '../lib/preference';
@@ -102,9 +103,11 @@ function StaffPageOf({ id, children }: { id: string; children: ReactNode }) {
 }
 /** Goes to the calendar with the appointment open. What cannot be loaded stays here and says why. */
 function AppointmentOf({ id, children }: { id: string; children: ReactNode }) {
-  const record = useRecord('calendar_event', id);
-  if (!record.isFetched) return <Page><Skeleton active /></Page>;
-  return record.data?.start_at ? <Navigate to={`/calendar?date=${zoned(String(record.data.start_at)).format('YYYY-MM-DD')}&event=${id}`} replace /> : <>{children}</>;
+  // The calendar's own question: it knows one date of a repeating appointment, and it answers only what its panel can show.
+  const asked = useEvent(id);
+  if (!asked.isFetched) return <Page><Skeleton active /></Page>;
+  const event = asked.data?.event;
+  return event ? <Navigate to={`/calendar?date=${zoned(event.start_at).format('YYYY-MM-DD')}&event=${encodeURIComponent(id)}`} replace /> : <>{children}</>;
 }
 /** Goes to the member of a case. Who may not open the member, or a case without one, stays on the case's own page. */
 function MemberCaseOf({ id, children }: { id: string; children: ReactNode }) {
