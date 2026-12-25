@@ -72,7 +72,7 @@ function BatchList() {
   const columns: NonNullable<TableProps<Batch>['columns']> = [
     { title: 'Payer', key: 'n', render: (_, b) => <Named name={label(b, 'payer_id')} number={[b.number, b.usage_indicator !== 'Production' ? 'test file' : ''].filter(Boolean).join(', ')} /> },
     ...(oneTodo ? [] : [{ title: 'What to do', key: 'e', className: 'ls-wide', render: (_: unknown, b: Batch) => <Cut>{todo(b)}</Cut> }]),
-    ...((tab !== 'problems' && tab !== 'all' && tab !== 'answered') || oneStatus ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <><BatchStatus batch={b} />{phone && <> <Money value={b.total_charge} strong /></>}</> }]),
+    ...((tab !== 'problems' && tab !== 'all' && tab !== 'answered') || (oneStatus && !phone) ? [] : [{ title: 'Status', key: 's', render: (_: unknown, b: Batch) => <><BatchStatus batch={b} />{phone && <> <Money value={b.total_charge} strong /></>}</> }]),
     ...(tab === 'ready' || noAnswers ? [] : [{ title: 'Payer’s answer', key: 'a', render: (_: unknown, b: Batch) => <span className={b.rejected_count ? 'bl-attention' : undefined}>{answers(b)}</span> }]),
     { title: 'Created', key: 'cr', render: (_, b) => <span className="bl-nowrap">{formatDateTime(b.created_at)}</span> },
     ...(tab === 'ready' ? [] : [{ title: 'Sent', key: 'sent', render: (_: unknown, b: Batch) => b.sent_at && <Named name={formatDateTime(b.sent_at)} number={label(b, 'sent_by', '')} /> }]),
