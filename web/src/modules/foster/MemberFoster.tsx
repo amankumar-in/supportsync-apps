@@ -1,6 +1,6 @@
 // Foster care on the member record: where the child lives and has lived, and requests for a home.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Skeleton, Typography } from 'antd';
+import { Button, Skeleton, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../../lib/api';
@@ -30,7 +30,7 @@ export function MemberTab({ member }: { member: RecordRow }) {
   return (
     <>
       <section className="cp-part"><Typography.Title level={5}>Placements</Typography.Title><PlacementHistory rows={q.data.placements} /></section>
-      <section className="cp-part"><Typography.Title level={5}>Placement requests</Typography.Title><DataTable rowKey="id" size="small" dataSource={q.data.requests} opens={{ to: (r) => `${PATHS.foster_request}/${r.id}` }} pagination={false} locale={{ emptyText: 'No placement requests' }} columns={[{ title: 'Number', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusTag list="foster_request_status" value={v} /> }, { title: 'Needed by', dataIndex: 'needed_by', render: (v: string) => formatDate(v) }]} /></section>
+      <section className="cp-part"><div className="cp-bar"><Typography.Title level={5}>Placement requests</Typography.Title><MemberActions member={member} /></div><DataTable rowKey="id" size="small" dataSource={q.data.requests} opens={{ to: (r) => `${PATHS.foster_request}/${r.id}` }} pagination={false} locale={{ emptyText: 'No placement requests' }} columns={[{ title: 'Number', dataIndex: 'number', render: (v: string) => <strong>{v}</strong> }, { title: 'Status', dataIndex: 'status', render: (v: string) => <StatusTag list="foster_request_status" value={v} /> }, { title: 'Needed by', dataIndex: 'needed_by', render: (v: string, r) => <>{formatDate(v)} {['open', 'accepted'].includes(r.status) && v < agencyToday() && <Tag color="red">Overdue</Tag>}</> }]} /></section>
       {can('foster_sibling.view') && <section className="cp-part"><Typography.Title level={5}>Siblings</Typography.Title><ObjectListPage object="foster_sibling" embedded {...by} /></section>}
       {can('foster_hearing.view') && <section className="cp-part"><Typography.Title level={5}>Hearings</Typography.Title><ObjectListPage object="foster_hearing" embedded {...by} /></section>}
     </>

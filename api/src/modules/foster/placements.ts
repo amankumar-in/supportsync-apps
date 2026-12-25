@@ -6,7 +6,7 @@ import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
-import { count } from '../../lib/words.js';
+import { count, usDay } from '../../lib/words.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, pick, text, user } from '../../objects/helpers.js';
@@ -41,7 +41,7 @@ export async function onRequest(ctx: Ctx, r: RecordRow): Promise<void> {
 }
 
 // ---------- Matching ----------
-const strings = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
+export const strings = (v: unknown) => (Array.isArray(v) ? (v as string[]) : []);
 async function childFacts(ctx: Ctx, r: RecordRow): Promise<ChildFacts & { member_id: string; siblings: string[] }> {
   const m = await memberOf(ctx, r.member_id); const needed = day(r.needed_by) ?? agencyToday(ctx);
   const siblings = await query<{ sibling_id: string | null; keep_together: boolean | null }>(`select sibling_id, keep_together from o_foster_sibling where agency_id = $1 and member_id = $2 and deleted_at is null`, [ctx.agency.id, r.member_id]);
@@ -52,7 +52,7 @@ async function childFacts(ctx: Ctx, r: RecordRow): Promise<ChildFacts & { member
 }
 async function homeFacts(ctx: Ctx, r: RecordRow, siblings: string[], only?: string): Promise<HomeFacts[]> {
   const today = agencyToday(ctx);
-  const homes = await query<Record<string, unknown> & { id: string }>(`select h.*, h.on_hold_until::text as on_hold_until, h.update_due::text as update_due from o_foster_home h where h.agency_id = $1 and h.deleted_at is null and ($2::uuid is null or h.id = $2) and h.status in ('applicant','approved','inactive')`, [ctx.agency.id, only ?? null]);
+  const homes = await query<Record<string, unknown> & { id: string }>(`select h.*, h.on_hold_until::text as on_hold_until, h.update_due::text as update_due from o_foster_home h where h.agency_id = $1 and h.deleted_at is null and ($2::uuid is null or h.id = $2) and h.status in ('applicant','submitted','approved','inactive')`, [ctx.agency.id, only ?? null]);
   const placed = await openTags('capacity', () => query<{ home_id: string; member_id: string; status: string }>(`select home_id, member_id, status from o_foster_placement where agency_id = $1 and deleted_at is null and status in ('planned','placed')`, [ctx.agency.id]));
   // A bed another home has said yes to is not open for this child.
   const held = await openTags('capacity', () => query<{ home_id: string }>(`select o.home_id from o_foster_offer o join o_foster_request q on q.id = o.request_id where o.agency_id = $1 and o.deleted_at is null and o.status = 'accepted' and q.status = 'accepted' and q.id <> $2`, [ctx.agency.id, r.id]));
@@ -128,7 +128,7 @@ export const requestSteps: FosterStep[] = [
       const start = String(v.start_on); const today = agencyToday(ctx);
       const [m] = await matchesFor(ctx, { ...r, needed_by: start }, offer.home_id); if (m?.stops.length) throw badRequest(`This home can no longer take the child: ${m.stops.join('; ')}.`);
       await assertApprovedBy(ctx, offer.home_id, start);
-      if (String(v.authority_on) > start && v.authority_later !== true) throw badRequest('The authority date is after the start date. Correct one of them, or tick “The authority was given after the start date”.');
+      if (String(v.authority_on) > start && v.authority_later !== true) throw badRequest('The authority date is after the start date. Correct one of them, or choose Yes for “The authority was given after the start date”.');
       await checkWorker(ctx, String(v.worker_id), r.member_id as string);
       const others = await openTags('capacity', () => query<{ id: string; number: string; start_on: string; end_on: string | null }>(`select id, number, start_on::text as start_on, end_on::text as end_on from o_foster_placement where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'cancelled'`, [ctx.agency.id, r.member_id]));
       const clash = others.find((o) => o.id !== r.from_placement_id && (!o.end_on || o.end_on > start)); if (clash) throw badRequest(`${clash.number} covers this date. End it first, or start the move from that placement.`);
@@ -148,7 +148,7 @@ export const requestSteps: FosterStep[] = [
 ];
 const approvedSince = async (ctx: Ctx, homeId: string | undefined) => (homeId ? (await query<{ on: string | null }>(`select approved_on::text as on from o_foster_home where id = $1 and agency_id = $2`, [homeId, ctx.agency.id]))[0]?.on ?? null : null);
 async function assertApprovedBy(ctx: Ctx, homeId: string, start: string): Promise<void> {
-  const since = await approvedSince(ctx, homeId); if (since && start < since) throw badRequest(`This home was approved on ${since.slice(5, 7)}/${since.slice(8)}/${since.slice(0, 4)}. A placement cannot start before that.`);
+  const since = await approvedSince(ctx, homeId); if (since && start < since) throw badRequest(`This home was approved on ${usDay(since)}. A placement cannot start before that.`);
 }
 async function checkWorker(ctx: Ctx, workerId: string, memberId: string): Promise<void> {
   const s = await fosterSettings(ctx.agency.id);
@@ -157,6 +157,9 @@ async function checkWorker(ctx: Ctx, workerId: string, memberId: string): Promis
 }
 
 // ---------- The start and end of a placement ----------
+const NO_ADDRESS = { street: null, unit: null, city: null, state: null, zip: null, county: null };
+/** Whether the member's address is still the one of this placement's home. */
+const livesThere = async (ctx: Ctx, placementId: string) => (await query(`select 1 from o_foster_placement x join o_foster_home h on h.id = x.home_id join o_member m on m.id = x.member_id where x.id = $1 and x.agency_id = $2 and m.street = h.street and m.zip is not distinct from h.zip`, [placementId, ctx.agency.id])).length > 0;
 /** Starts a placement: ends the one before it, opens the case, lists what is due, and gives nobody new access by itself. */
 async function begin(ctx: Ctx, p: RecordRow, start: string, useAddress: boolean, fromRequest = false): Promise<void> {
   const s = await fosterSettings(ctx.agency.id); const member = await memberOf(ctx, p.member_id); const home = await getRecord(ctx, HOME, String(p.home_id), { system: true });
@@ -166,8 +169,8 @@ async function begin(ctx: Ctx, p: RecordRow, start: string, useAddress: boolean,
   await sysUpdate(ctx, PLACEMENT, p.id, { status: 'placed', start_on: start, ...(fromRequest ? { steps: [line] } : {}) }, 'Placement started');
   await closeTask(ctx, `${PLACEMENT}:${p.id}:start`);
   // After a move the former home's address never stays, also when the new one is not to be used.
-  const former = p.previous_id && !(useAddress && home.street) && (await query(`select 1 from o_foster_placement x join o_foster_home h on h.id = x.home_id join o_member m on m.id = x.member_id where x.id = $1 and x.agency_id = $2 and m.street = h.street and m.zip is not distinct from h.zip`, [p.previous_id, ctx.agency.id])).length;
-  const address = useAddress && home.street ? { street: home.street, unit: home.unit ?? null, city: home.city, state: home.state, zip: home.zip, county: home.county, no_fixed_address: false } : former ? { street: null, unit: null, city: null, state: null, zip: null, county: null } : {};
+  const former = p.previous_id && !(useAddress && home.street) && (await livesThere(ctx, String(p.previous_id)));
+  const address = useAddress && home.street ? { street: home.street, unit: home.unit ?? null, city: home.city, state: home.state, zip: home.zip, county: home.county, no_fixed_address: false } : former ? NO_ADDRESS : {};
   await sysUpdate(ctx, 'member', String(p.member_id), { status: 'active', ...address }, `Placement ${p.number} started`);
   if (p.episode_id) { const [e] = await query<{ stage: string | null }>(`select stage from o_episode where id = $1`, [p.episode_id]); if (['referral', 'outreach', null].includes(e?.stage ?? null)) await sysUpdate(ctx, 'episode', String(p.episode_id), { stage: 'enrolled', enrolled_on: start, benefit_start: start }, `Placement ${p.number} started`); }
   // The resource parents are contacts of the child. They get no authority to sign and no access to the record by being so.
@@ -192,7 +195,7 @@ async function afterEnd(ctx: Ctx, p: RecordRow, end: string): Promise<void> {
   await query(`update o_member_contact set valid_until = $4::date, revoked_on = $4::date, lives_with = false, updated_at = $5, updated_by = $6 where agency_id = $1 and member_id = $2 and deleted_at is null and relationship = 'foster_parent' and revoked_on is null and notes like $3`, [ctx.agency.id, p.member_id, `Resource parent, placement ${p.number}.%`, end, now(), ctx.user.id]);
   // An absence still open ends with the placement.
   await query(`update o_foster_absence set to_on = $3::date, to_at = $3::date::timestamp at time zone $4, updated_at = $5, updated_by = $6 where agency_id = $1 and placement_id = $2 and deleted_at is null and to_at is null`, [ctx.agency.id, p.id, end, ctx.agency.timezone, now(), ctx.user.id]);
-  for (const r of await requirementsOf(ctx.agency.id, 'placement_id', p.id)) if (r.status === 'needed') { await sysUpdate(ctx, 'foster_requirement', r.id, { status: 'not_applicable', note: `The placement ended ${end}.` }, 'Placement ended'); await closeTask(ctx, taskKey(r.id)); }
+  for (const r of await requirementsOf(ctx.agency.id, 'placement_id', p.id)) if (r.status === 'needed') { await sysUpdate(ctx, 'foster_requirement', r.id, { status: 'not_applicable', note: `The placement ended ${usDay(end)}.` }, 'Placement ended'); await closeTask(ctx, taskKey(r.id)); }
 }
 
 export const placementSteps: FosterStep[] = [
@@ -203,7 +206,7 @@ export const placementSteps: FosterStep[] = [
       if (home.status !== 'approved' || missing.length) throw badRequest(missing.length ? `The home is not ready: ${missing.join('; ')}.` : 'The home is not approved.');
       await assertApprovedBy(ctx, String(r.home_id), String(v.start_on));
       const [clash] = await openTags('capacity', () => query<{ number: string }>(`select number from o_foster_placement where agency_id = $1 and member_id = $2 and id <> $3 and id is distinct from $4 and deleted_at is null and status in ('placed','ended') and (end_on is null or end_on > $5::date)`, [ctx.agency.id, r.member_id, r.id, r.previous_id, v.start_on])); if (clash) throw badRequest(`${clash.number} covers this date.`);
-      await begin(ctx, r, String(v.start_on), v.use_address === true); return { note: `Started ${v.start_on}` };
+      await begin(ctx, r, String(v.start_on), v.use_address === true); return { note: `Started ${usDay(String(v.start_on))}` };
     },
   },
   {
@@ -222,9 +225,8 @@ export const placementSteps: FosterStep[] = [
   },
   {
     key: 'end', label: 'End placement', open: (r) => r.status === 'placed',
-    asks: (r, ctx) => [{ ...date('end_on', 'End date', { required: true, ...past }), initial: agencyToday(ctx) }, pick('end_reason', 'Reason', 'foster_end_reason', { required: true }), text('released_to', 'Released to', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), text('released_relationship', 'Relationship', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), ...released([text('released_street', 'Street', { required: true }), text('released_unit', 'Apartment or unit'), text('released_city', 'City', { required: true }), pick('released_state', 'State', 'us_state', { required: true }), text('released_zip', 'ZIP code', { required: true, format: 'zip' }), pick('released_county', 'County', 'county_ca')]), { ...date('representative_told_on', 'Authorized representative told', { required: true, ...past }), initial: day(r.notice_on) }, area('end_note', 'Note')],
+    asks: (r, ctx) => [{ ...date('end_on', 'End date', { required: true, ...past }), initial: agencyToday(ctx) }, { ...pick('end_reason', 'Reason', 'foster_end_reason', { required: true }), choices: ENDS }, text('released_to', 'Released to', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), text('released_relationship', 'Relationship', { required: true, visibleWhen: { field: 'end_reason', in: RELEASED } }), ...released([text('released_street', 'Street', { required: true }), text('released_unit', 'Apartment or unit'), text('released_city', 'City', { required: true }), pick('released_state', 'State', 'us_state', { required: true }), text('released_zip', 'ZIP code', { required: true, format: 'zip' }), pick('released_county', 'County', 'county_ca')]), { ...date('representative_told_on', 'Authorized representative told', { required: true, ...past }), initial: day(r.notice_on) }, area('end_note', 'Note')],
     run: async (ctx, r, v) => {
-      if (v.end_reason === 'moved') throw badRequest('Choose “Move to another home” so the next placement starts on the same day.');
       if (String(v.end_on) < day(r.start_on)!) throw badRequest('End date cannot be before the start date.');
       const [q] = await query<{ number: string }>(`select number from o_foster_request where agency_id = $1 and from_placement_id = $2 and deleted_at is null and status in ('open','accepted')`, [ctx.agency.id, r.id]); if (q) throw badRequest(`Close ${q.number} first. It is searching for the next home.`);
       await afterEnd(ctx, r, String(v.end_on));
@@ -233,12 +235,17 @@ export const placementSteps: FosterStep[] = [
       await task(ctx, PLACEMENT, r, 'case', `Close the foster care case or open a new placement request after ${r.number}`, r.worker_id, await nextBusinessDay(ctx, 3)); if (boss) await notify(ctx, boss, 'A placement ended', 'Open it to see the details.', placementPath(r.id));
       const { released_street: street, released_unit: unit, released_city: city, released_state: state, released_zip: zip, released_county: county, ...facts } = v;
       // The member lives there from the end date on, so letters go there.
+      // Without a new one the former home's address is taken off, as after a move.
+      const left = !street && (await livesThere(ctx, r.id));
+      if (left) await sysUpdate(ctx, 'member', String(r.member_id), NO_ADDRESS, `Placement ${r.number} ended`);
       if (street) await sysUpdate(ctx, 'member', String(r.member_id), { street, unit: unit ?? null, city, state, zip, county: county ?? null, no_fixed_address: false }, `Placement ${r.number} ended`);
       return { patch: { ...facts, ...(street ? { released_address: [street, unit, city, [state, zip].filter(Boolean).join(' ')].filter(Boolean).join(', ') } : {}), status: 'ended' }, note: (v.end_note as string) ?? null };
     },
   },
   { key: 'cancel', label: 'Cancel placement', danger: true, open: (r) => r.status === 'planned', asks: () => [area('end_note', 'Reason', { required: true })], run: async (ctx, r, v) => { await closeTask(ctx, `${PLACEMENT}:${r.id}:start`); return { patch: { status: 'cancelled', end_note: v.end_note }, note: v.end_note as string }; } },
 ];
+/** A move to another home of this agency has a step of its own, so that the next placement starts on the same day. */
+const ENDS = ['reunified', 'relative', 'other_agency', 'adoption', 'guardianship', 'higher_care', 'left_care', 'ran_away', 'detained', 'death', 'other'];
 const RELEASED = ['reunified', 'relative', 'other_agency', 'adoption', 'guardianship', 'higher_care', 'left_care', 'detained', 'other'];
 function released(asks: Ask[]): Ask[] { return asks.map((a) => ({ ...a, visibleWhen: { field: 'end_reason', in: RELEASED } })); }
 

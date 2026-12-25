@@ -3,18 +3,20 @@
 // Homes follow Binti (licensing file and matching); the child's side follows Streamline SmartCare (placement, court, siblings);
 // money follows extendedReach (placement days to a county statement and a family payment).
 // A home's file never names a child, and a child's record never holds the family's file.
-import { An } from '../lib/words.js';
+import { dayIn, todayAt, zoneOf } from '../lib/agency-date.js';
+import { An, usDay } from '../lib/words.js';
+import { ageOn } from '../modules/foster/rules.js';
 import { isSystemWrite } from './clinical.js';
 import { address, addressKeys, area, bool, date, datetime, email, json, money, multi, num, phone, pick, ref, text, user } from './helpers.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
-import { badRequest } from '../lib/errors.js';
+import { badRequest, fieldError } from '../lib/errors.js';
 import type { Ctx } from '../lib/context.js';
 import type { HookContext, ObjectHooks, RecordRow } from '../platform/types.js';
 
 const c = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
 
 // ----- Lists -----
-list('foster_home_status', 'Home status', [c('applicant', 'Applicant', 'blue'), c('approved', 'Approved', 'green'), c('inactive', 'Inactive', 'gold'), c('denied', 'Denied', 'red', true), c('withdrawn', 'Withdrawn', 'default', true), c('surrendered', 'Surrendered', 'default', true), c('forfeited', 'Forfeited', 'orange', true), c('rescinded', 'Rescinded', 'red', true)], true);
+list('foster_home_status', 'Home status', [c('applicant', 'Applicant', 'blue'), c('submitted', 'Waiting for approval', 'gold'), c('approved', 'Approved', 'green'), c('inactive', 'Inactive', 'gold'), c('denied', 'Denied', 'red', true), c('withdrawn', 'Withdrawn', 'default', true), c('surrendered', 'Surrendered', 'default', true), c('forfeited', 'Forfeited', 'orange', true), c('rescinded', 'Rescinded', 'red', true)], true);
 list('foster_home_type', 'Home type', [c('resource_family', 'Resource family'), c('isfc', 'Intensive Services Foster Care (ISFC)'), c('specialized', 'Specialized resource family')], true);
 list('foster_person_role', 'Role in the home', [c('applicant', 'Resource parent'), c('adult', 'Adult living in the home'), c('regular', 'Adult regularly in the home'), c('child', 'Child in the home')], true);
 list('foster_child_of_home', 'Relationship to the family', ['Biological child', 'Adopted child', 'Child under guardianship', 'Child of a minor or nonminor dependent parent', 'Other child']);
@@ -82,7 +84,7 @@ defineObject({
     num('requested_capacity', 'Requested capacity', { min: 1, max: 6 }), num('min_age', 'Youngest age', { min: 0, max: 21 }), num('max_age', 'Oldest age', { min: 0, max: 21 }), multi('genders', 'Accepts', 'foster_gender'), multi('languages', 'Languages spoken', 'language'),
     multi('needs_accepted', 'Care needs accepted', 'foster_need'), num('siblings_max', 'Largest sibling group', { min: 1, max: 6 }), bool('emergency', 'Takes emergency placements'), bool('alternative_care', 'Offers alternative care'), bool('pets', 'Pets in the home'), bool('smokers', 'Smoking in the home'), area('about', 'About the home'),
     date('on_hold_until', 'No placements until'), text('hold_reason', 'Hold reason'),
-    num('capacity', 'Approved capacity', { readOnly: true }), text('capacity_reason', 'Reason for lower capacity', { readOnly: true }), text('dap_reference', 'Documented Alternative Plan', { readOnly: true }), area('conditions', 'Conditions of approval', { readOnly: true }), bool('specific_child', 'Approved for a specific child', { readOnly: true }),
+    num('capacity', 'Approved capacity', { readOnly: true }), text('capacity_reason', 'Reason for a different capacity', { readOnly: true }), text('dap_reference', 'Documented Alternative Plan', { readOnly: true }), area('conditions', 'Conditions of approval', { readOnly: true }), bool('specific_child', 'Approved for a specific child', { readOnly: true }),
     date('approved_on', 'Approval date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), date('update_due', 'Approval update due', { readOnly: true }), date('updated_on', 'Last approval update', { readOnly: true }),
     date('inactive_from', 'Inactive from', { readOnly: true }), date('inactive_until', 'Expected end of inactive status', { readOnly: true }), text('inactive_reason', 'Inactive reason', { readOnly: true }), date('ended_on', 'End date', { readOnly: true }), area('ended_reason', 'End reason', { readOnly: true }),
     text('payee_name', 'Payee name'), json('steps', 'Steps', { readOnly: true }), json('status_log', 'Status log', { readOnly: true }),
@@ -110,7 +112,9 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Person', columns: 2, fields: ['home_id', 'role', 'first_name', 'last_name', 'date_of_birth', 'child_of_home', 'phone', 'email', 'drives', 'lived_elsewhere', 'since', 'left_on'] }],
   listColumns: ['first_name', 'last_name', 'role', 'date_of_birth', 'phone', 'left_on'], ownAccessRule: true, rowFilter: withHome,
-  hooks: { beforeSave: async (ctx, next, existing) => { if (!existing) await assertFosterOn(ctx); if (existing && next.home_id && next.home_id !== existing.home_id) throw badRequest('A person can’t be moved between homes. Add them to the other home instead.'); }, beforeDelete: kept('household member', 'Enter the date they left the home instead.') },
+  hooks: { beforeSave: async (ctx, next, existing) => { if (!existing) await assertFosterOn(ctx); if (existing && next.home_id && next.home_id !== existing.home_id) throw badRequest('A person can’t be moved between homes. Add them to the other home instead.');
+    const role = String(isTrue(next, existing, 'role')); const born = String(isTrue(next, existing, 'date_of_birth') ?? '').slice(0, 10);
+    if (['applicant', 'adult', 'regular'].includes(role) && born && ageOn(born, await todayAt(ctx.query, ctx.agencyId))! < 18) throw fieldError('date_of_birth', role === 'applicant' ? 'A resource parent must be 18 or older. Correct the date of birth or the role.' : 'This person is under 18. Correct the date of birth, or choose Child in the home.'); }, beforeDelete: kept('household member', 'Enter the date they left the home instead.') },
 });
 
 defineObject({
@@ -193,6 +197,10 @@ defineObject({
   ],
   listColumns: ['number', 'member_id', 'urgency', 'status', 'needed_by', 'placing_agency_id', 'worker_id'], defaultSort: { field: 'needed_by', dir: 'asc' },
   hooks: viaSteps('placement request', (r) => ['placed', 'not_placed'].includes(String(r.status)), 'Close it as not placed instead.', async (ctx, next, existing) => {
+    if (next.needed_by !== undefined || next.received_at !== undefined) {
+      const received = dayIn(await zoneOf(ctx.query, ctx.agencyId), new Date(String(isTrue(next, existing, 'received_at'))));
+      if (String(isTrue(next, existing, 'needed_by')).slice(0, 10) < received) throw fieldError('needed_by', `Needed by is before the request was received on ${usDay(received)}. Correct one of the two dates.`);
+    }
     if (existing) return;
     const [open] = await ctx.query<{ number: string }>(`select number from o_foster_request where agency_id = $1 and member_id = $2 and deleted_at is null and status in ('open','accepted') limit 1`, [ctx.agencyId, next.member_id]);
     if (open) throw badRequest(`${open.number} is already open for this member.`);
@@ -295,15 +303,17 @@ defineObject({
   description: 'What a county pays for a placement and what the family receives', nameField: 'name',
   fields: [
     text('name', 'Rate name', { required: true, searchable: true }), pick('home_type', 'Home type', 'foster_home_type'), ref('placing_agency_id', 'Placement agency', 'organization'), text('level_of_care', 'Level of care'), pick('unit', 'Rate per', 'foster_rate_unit', { required: true, default: 'month' }),
-    money('county_amount', 'County pays', { required: true, min: 0 }), money('family_amount', 'Family receives', { required: true, min: 0 }), date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'), text('source', 'Source', { required: true, help: 'The rate letter or contract, with its date.' }), date('confirmed_on', 'Confirmed date', { readOnly: true }), user('confirmed_by', 'Confirmed by', { readOnly: true }),
+    money('county_amount', 'County pays', { required: true, min: 0 }), money('family_amount', 'Family receives', { required: true, min: 0 }), text('family_more_reason', 'Reason the family receives more', { help: 'Only when the family receives more than the county pays.' }), date('effective_from', 'Effective from', { required: true }), date('effective_to', 'Effective to'), text('source', 'Source', { required: true, help: 'The rate letter or contract, with its date.' }), date('confirmed_on', 'Confirmed date', { readOnly: true }), user('confirmed_by', 'Confirmed by', { readOnly: true }), user('amounts_by', 'Amounts entered by', { readOnly: true }),
   ],
-  sections: [{ key: 'main', label: 'Rate', columns: 2, fields: ['name', 'home_type', 'placing_agency_id', 'level_of_care', 'unit', 'county_amount', 'family_amount', 'effective_from', 'effective_to', 'source'] }],
+  sections: [{ key: 'main', label: 'Rate', columns: 2, fields: ['name', 'home_type', 'placing_agency_id', 'level_of_care', 'unit', 'county_amount', 'family_amount', 'family_more_reason', 'effective_from', 'effective_to', 'source'] }],
   listColumns: ['name', 'unit', 'county_amount', 'family_amount', 'effective_from', 'effective_to', 'confirmed_on'], defaultSort: { field: 'effective_from', dir: 'desc' },
   hooks: { beforeSave: async (ctx, next, existing) => {
     if (!existing) await assertFosterOn(ctx);
     const to = isTrue(next, existing, 'effective_to'); if (to && String(to).slice(0, 10) < String(isTrue(next, existing, 'effective_from')).slice(0, 10)) throw badRequest('Effective to cannot be before effective from.');
-    // Changing an amount takes back the confirmation: someone checks the new one against its source.
-    if (existing && !isSystemWrite(next) && ['county_amount', 'family_amount', 'unit', 'effective_from', 'source'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(existing[k] ?? ''))) { next.confirmed_on = null; next.confirmed_by = null; }
+    const more = Math.round((Number(isTrue(next, existing, 'family_amount')) - Number(isTrue(next, existing, 'county_amount'))) * 100) / 100;
+    if (!isSystemWrite(next) && more > 0 && !String(isTrue(next, existing, 'family_more_reason') ?? '').trim()) throw fieldError('family_more_reason', `The family receives $${more.toFixed(2)} more than the county pays. Correct the amounts, or enter the reason.`);
+    // Changing an amount takes back the confirmation: another person checks the new one against its source.
+    if (!isSystemWrite(next) && (!existing || ['county_amount', 'family_amount', 'unit', 'effective_from', 'source'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(existing[k] ?? '')))) { next.confirmed_on = null; next.confirmed_by = null; next.amounts_by = ctx.userId; }
   } },
 });
 
