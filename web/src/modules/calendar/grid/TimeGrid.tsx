@@ -79,6 +79,17 @@ function inColumn(event: CalEvent, column: GridColumn, mode: ColumnMode): boolea
   return true;
 }
 
+// A tap ends before its click. What the tap opens would take that click itself and close again, so it opens with the click.
+function afterTap(run: () => void) {
+  let done = false;
+  const go = (e?: Event) => {
+    if (done) return;
+    done = true; window.removeEventListener('click', go, true); e?.stopPropagation(); e?.preventDefault(); run();
+  };
+  window.addEventListener('click', go, true);
+  window.setTimeout(() => go(), 400);
+}
+
 // A card on hover is for a pointer; a finger taps and gets the panel.
 const canHover = typeof window !== 'undefined' && window.matchMedia('(hover: hover)').matches;
 
@@ -232,23 +243,25 @@ export function TimeGrid(props: Props) {
   const finish = useCallback((cancel: boolean) => {
     stopAutoScroll();
     const d = dragRef.current;
+    const byFinger = start.current?.pointer === 'touch';
     setBoth(null);
     start.current = null;
     if (!d || cancel) return;
+    const act = (run: () => void) => (byFinger && !d.moved ? afterTap(run) : run());
     const column = (i: number) => columns[i]!;
     if (d.kind === 'create') {
       const a = Math.min(d.anchor, d.current); let b = Math.max(d.anchor, d.current);
       if (!d.moved) b = a + 0; // a plain click: the page applies the default length
       const col = column(d.col);
-      onCreate({
+      act(() => onCreate({
         columnKey: col.key, all_day: false,
         start_at: instantAt(col.day, a, tz).toISOString(), end_at: instantAt(col.day, b, tz).toISOString(),
         staff_id: col.staffId ?? undefined, room_id: col.roomId ?? undefined, calendar_id: col.calendarId ?? undefined,
-      });
+      }));
       return;
     }
     if (d.kind === 'move') {
-      if (!d.moved) { onOpen(d.event); return; }
+      if (!d.moved) { act(() => onOpen(d.event)); return; }
       const from = column(d.fromCol); const to = column(d.col);
       const dayShift = mode === 'days' ? diffDays(from.day, to.day) : 0;
       const shift = dayShift * DAY + d.delta;
@@ -271,14 +284,14 @@ export function TimeGrid(props: Props) {
       return;
     }
     if (d.kind === 'resize') {
-      if (!d.moved) { onOpen(d.event); return; }
+      if (!d.moved) { act(() => onOpen(d.event)); return; }
       const col = column(d.col);
       const end = instantAt(col.day, d.end, tz);
       if (end.getTime() !== new Date(d.event.end_at).getTime()) onMove(d.event, { end_at: end.toISOString() }, false);
       return;
     }
     if (d.kind === 'banner') {
-      if (!d.moved) { onOpen(d.event); return; }
+      if (!d.moved) { act(() => onOpen(d.event)); return; }
       const shift = mode === 'days' ? diffDays(column(d.fromDay).day, column(d.toDay).day) : 0;
       const e = d.event;
       const change: Parameters<Props['onMove']>[1] = {};
@@ -310,6 +323,9 @@ export function TimeGrid(props: Props) {
       else if (d.kind === 'move') setBoth({ ...d, col: p.col, delta: snap(p.minute - d.grabMinute), moved: true, copy: ev.altKey });
       else if (d.kind === 'resize') { const startMin = minuteOf(d.event.start_at, tz); const sameDay = dayOf(d.event.start_at, tz) === columns[d.col]!.day; setBoth({ ...d, end: clamp(snap(p.minute), sameDay ? startMin + 15 : 15, DAY), moved: true }); }
     };
+    // An entry picked up by a finger follows it: the page must not scroll under it.
+    const hold = (ev: TouchEvent) => { if (start.current?.pointer === 'touch' && start.current.armed && ev.cancelable) ev.preventDefault(); };
+    window.addEventListener('touchmove', hold, { passive: false });
     const up = () => finish(false);
     const cancel = () => finish(true);
     const key = (ev: KeyboardEvent) => { if (ev.key === 'Escape') finish(true); };
@@ -317,7 +333,7 @@ export function TimeGrid(props: Props) {
     window.addEventListener('pointerup', up);
     window.addEventListener('pointercancel', cancel);
     window.addEventListener('keydown', key);
-    return () => { window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); window.removeEventListener('keydown', key); };
+    return () => { window.removeEventListener('touchmove', hold); window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', cancel); window.removeEventListener('keydown', key); };
   }, [drag, finish, pointAt, bannerDayAt, tz, columns]);
 
   const begin = (ev: React.PointerEvent, next: Drag) => {
