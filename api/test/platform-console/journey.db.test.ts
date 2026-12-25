@@ -189,6 +189,13 @@ describe.skipIf(!url)('from demo request to a working agency', () => {
     const agency = await provision.provisionAgency({ name: visitor.organization, slug: `zztest-live-${tag}`, kind: 'production', packageKey: 'full', packageTo: '2028-01-31', orderReference: 'ZZ-ORDER-1', baaReference: 'ZZ-BAA-1', admin: { name: 'Zztest Admin', email: `admin@zz${tag}.test` }, cells: [{ planId: 'P06', program: 'ECM' }], requestId: request!.id }, operator);
     agencyId = agency.id; made.push(agencyId);
     expect((await one<{ started_on: string }>(`select started_on::text as started_on from ob_project where agency_id = $1`, [agencyId])).started_on).toBe(sold!.started_on);
+    // The plan is the one list: the setup steps it did not hold have joined it, none of them twice, and the agency ticks one (R-053).
+    const view = await projects.projectView({ agencyId }, 'client');
+    expect(view.tasks.filter((x) => x.auto_key?.startsWith('setup:')).map((x) => x.auto_key!.slice(6)).sort()).toEqual(['branding', 'defaults', 'hours', 'layouts', 'names', 'packages', 'payers', 'referral_backup', 'roles', 'security', 'templates']);
+    const names = view.tasks.find((x) => x.auto_key === 'setup:names')!;
+    await projects.changeTask({ agencyId }, names.id, { status: 'done' }, { name: 'Zztest Admin', side: 'client' });
+    expect((await one<{ by: string }>(`select settings->'setup_steps'->'names'->>'by' as by from agency where id = $1`, [agencyId])).by).toBe('Zztest Admin');
+    expect((await projects.projectView({ agencyId }, 'client')).tasks.filter((x) => x.auto_key?.startsWith('setup:'))).toHaveLength(11);
     expect(agency.inviteUrl).toContain('/invite/'); expect(agency.questionnaireUrl).toContain('/questionnaire/');
     expect((await one<{ to: string }>(`select to_address as to from outbox_message where agency_id = $1 and kind = 'staff_invitation'`, [agencyId]).catch(() => one<{ to: string }>(`select "to" from outbox_message where agency_id = $1 and kind = 'staff_invitation'`, [agencyId]))).to).toBe(`admin@zz${tag}.test`);
     expect((await cells.listCells(agencyId))).toHaveLength(1);
