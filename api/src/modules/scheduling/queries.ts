@@ -11,6 +11,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isDvService } from '../programs/services-list.js';
 import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { visitThread } from './one-visit.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { reminderStates } from './reminder-run.js';
 import { calendarLevel, calendarsWithLevels, canManageOthers, isScheduler, eventAccess, loadCalendars, schedulingSettings } from './access.js';
@@ -171,6 +172,7 @@ async function careFacts(ctx: Ctx, row: EventRow) {
   return {
     coverage: ctx.can('eligibility_check.view') ? (check ? { check_id: check.id, status: check.status, active: check.active, headline: check.headline, payer: check.payer, checked_at: (check.run_at ?? check.created_at).toISOString() } : { check_id: null, status: null, active: null, headline: null, payer: null, checked_at: null }) : null,
     can_check: ctx.can('eligibility.run'), consent, needs: await visitNeeds(ctx, row, row.member_id), missed: await missedVisits(ctx.agency, row.member_id), missed_fee: await missedFee(ctx, row), charge: await chargeOf(ctx, row),
+    /** Where the visit stands and when it took place: one answer for the appointment, its note and its charge. */ visit: await visitThread(ctx, row),
   };
 }
 

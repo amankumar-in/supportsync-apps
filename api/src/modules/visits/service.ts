@@ -690,7 +690,7 @@ async function moveAppointment(ctx: Ctx, visit: VisitRow, to: 'in_session' | 'co
     };
     if (!from.includes(row.status)) await settle(await changeStatus(as, id, 'reopen', { occurrence }));
     if (to === 'cancelled') { await settle(await cancelEvent(as, id, { reason: 'other', note: why ?? null, cancelled_by: 'agency', occurrence, scope: 'this', notify: false })); return { followUpTask: false }; }
-    const done = await settle(await changeStatus(as, id, { in_session: 'start', completed: 'complete', no_show: 'no_show' }[to], { occurrence }));
+    const done = await settle(await changeStatus(as, id, { in_session: 'start', completed: 'complete', no_show: 'no_show' }[to], { occurrence, no_note: true, ...(to === 'completed' ? { times: await (await import('./care.js')).sessionTimes((await refreshVisit(visit.id)) ?? visit) } : {}) }));
     return { followUpTask: Boolean(done.follow_up_task_id) };
   } catch (error) { console.error('Video visit: the appointment could not be updated', visit.id, error); return { followUpTask: false }; }
 }
