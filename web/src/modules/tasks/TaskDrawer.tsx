@@ -1,6 +1,8 @@
 // One task: change anything inline, tick and edit a checklist, open subtasks, comment with @mentions, and
 // see its history. A task made by a workflow shows its step: finishing the step (with its outcome and
 // evidence) finishes the task and moves the member's workflow on.
+import { MoreActions } from '../../ui/Page';
+import { useRecordOffers } from '../../platform/RecordOffers';
 import { Presence } from '../../platform/Presence';
 import { TaskWait } from './TaskWait';
 import { TaskCover } from './TaskCover';
@@ -65,6 +67,7 @@ function Estimate({ minutes, save, disabled }: { minutes: number | null; save: (
 }
 
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
+  const offers = useRecordOffers('task', taskId);
   const { meta, picklist, can, personName } = useMeta();
   const def = meta.objects.find((o) => o.key === 'task');
   const { message, modal } = App.useApp();
@@ -200,9 +203,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
     <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
         <Space>
-          <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
-            <Button icon={<Icon name="more" />} aria-label="More actions" />
-          </Dropdown>
+          <MoreActions folded={offers.menu} items={menu!.map((i) => (i && 'label' in i ? { ...i, onClick: () => { const key = String(i.key); if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } } : i))} />
           {editable && (done || fromWorkflow || can('task.complete')) && (
             <Button type={done || safety ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
               {work ? work.label : fromWorkflow ? (step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
@@ -212,6 +213,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
       ) : null}>
       {task.isLoading ? <Skeleton active /> : task.error || !t ? <Unavailable error={task.error} retry={() => void task.refetch()} /> : (
         <div className="tk-detail">
+          {offers.banner}
           {inRun && <div className="tk-run is-inside"><span className="tk-run-at">{run.at + 1} of {run.ids.length}</span><span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button><Button type="text" onClick={() => { stop(); onClose(); }}>End</Button></span></div>}
           {(t.source || t.recurrence) && (
             <div className="tk-detail-head">

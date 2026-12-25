@@ -1,5 +1,6 @@
 // One follow-up item on its own page: what the payer said and where that is put right, the next step, every way forward with its last day,
 // what was sent and decided, the notes, and the facts beside it. Follows the denial detail of the leading claim products.
+import { OwnHead } from '../../platform/RecordOffers';
 import { App, Button, Skeleton, type MenuProps } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -118,7 +119,7 @@ function Item({ item }: { item: WorkItem }) {
   ];
   return (
     <Page>
-      <Head tab="Follow-up item" back={BACK} title={`${words1} ${item.number}`} status={<><PickTag list="work_item_status" value={item.status} />{open && !waiting && <DueSoon date={item.deadline} />}</>}
+      <OwnHead of="work_item" id={item.id} tab="Follow-up item" back={BACK} title={`${words1} ${item.number}`} status={<><PickTag list="work_item_status" value={item.status} />{open && !waiting && <DueSoon date={item.deadline} />}</>}
         about={<span>{item.member_id ? <Link to={paths.record('member', item.member_id)}>{label(item, 'member_id', 'Member')}</Link> : 'No member'}, {label(item, 'payer_id', 'no payer')}, {can('claim.view') ? <Link to={paths.claim(item.claim_id)}>{label(item, 'claim_id', 'claim')}</Link> : label(item, 'claim_id', 'claim')}, <Money value={item.amount} /></span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={situations} />

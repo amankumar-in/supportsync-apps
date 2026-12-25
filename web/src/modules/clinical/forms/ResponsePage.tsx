@@ -3,6 +3,7 @@
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
+import { OwnHead } from '../../../platform/RecordOffers';
 import { LanguageChoice } from '../LanguageChoice';
 import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
@@ -23,7 +24,7 @@ import { FieldValue } from '../../../platform/FieldValue';
 import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
 import { Calls } from '../../../ui/Calls';
-import { Columns, Head, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
+import { Columns, MoreActions, Notice, Nothing, Page, Side, type Situation } from '../../../ui/Page';
 import { TimeChart } from '../../../ui/TimeChart';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act as runAction } from '../../cards/data';
@@ -394,7 +395,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
       <Page className="rs">
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
-        <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
+        <OwnHead of="form_response" id={r.id} title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
           actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
         <Notice of={[penSituation]} />{sensitive.dialog}<Notice of={notices} />

@@ -65,6 +65,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 ## Records, forms and panels
 - A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
   Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
+  On such a page the head is `OwnHead` (`platform/RecordOffers.tsx`), which puts the agency's own buttons and "Ask for approval" in its menu; a panel uses `useRecordOffers`.
 - Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
   names the action. A new record opens with its first part and the parts that hold a required field; the other parts are one line each until opened, and a part with a refused field opens by itself.
   On a phone a field that may stay empty is one line with a plus until it is wanted, and there are no steps. A part's name stands above its fields, short fields stand in pairs, and a form of up to eight fields is one column. A screen adds none of this itself. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
