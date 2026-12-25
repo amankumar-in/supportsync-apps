@@ -258,6 +258,11 @@ async function closedCases(agencyId: string, object: { fields: FieldDef[] }, row
 }
 export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.byAnswers && !(ctx.can('phi.sensitive') && !assistantScope()) ? `(case when ${alias}.score_restricted is not true then ${columnExpr(field, alias)} end)` : field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
+type Cover = (ctx: Ctx, column: string, alias: string) => string;
+const covers = new Map<string, Cover>();
+/** For words that a presenter hides from some people: what a filter, a sort order or a search reads in their place, so that they are not found either. */
+export const registerWordCover = (object: string, field: string, cover: Cover): void => { covers.set(`${object}.${field}`, cover); };
+const covered = (ctx: Ctx, object: string, field: string, column: string, alias: string): string => covers.get(`${object}.${field}`)?.(ctx, column, alias) ?? column;
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't', whole = false): string {
   const col = asked(ctx, object, field, system, alias);
@@ -270,7 +275,7 @@ function asked(ctx: Ctx, object: ResolvedObject, field: FieldDef, system: boolea
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   if (!system && isCovered(field)) throw forbidden(`“${field.label}” is protected, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
-  const col = system ? columnExpr(field, alias) : programColumn(ctx, object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
+  const col = system ? columnExpr(field, alias) : covered(ctx, object.key, field.key, programColumn(ctx, object, field, alias), alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
 }
@@ -601,7 +606,7 @@ const BORN = /^(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(\d{4})-(\d{2})-(\d{2}))$/;
  *  Words in quotes stand together. A phone number is found however it is written, and a date of birth as it is written on a card (03/14/1961). */
 function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<ListOptions, 'memberToo' | 'how'>, sql: Sql): string[] {
   const open = object.fields.filter((f) => !f.sensitive); const searched = open.filter((f) => f.searchable && !f.sealed); const numbers = open.filter((f) => f.searchable && f.sealed === true);
-  const fields = searched.map((f) => `${f.apart ? programColumn(ctx, object, f) : columnExpr(f)}::text`); fields.push(nameExpr(object.base, 't', true));
+  const fields = searched.map((f) => `${covered(ctx, object.key, f.key, f.apart ? programColumn(ctx, object, f) : columnExpr(f), 't')}::text`); fields.push(covered(ctx, object.key, object.base.nameField ?? '', nameExpr(object.base, 't', true), 't'));
   if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r', true)} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
   const phones = open.filter((f) => f.type === 'phone' && !f.custom && (f.searchable || f.key === 'phone')).map((f) => `regexp_replace(coalesce(${columnExpr(f)}, ''), '\\D', '', 'g')`);
   const people = open.filter((f) => ['first_name', 'last_name', 'preferred_name', 'person_first_name', 'person_last_name'].includes(f.key)).map((f) => ({ first: f.key !== 'last_name' && f.key !== 'person_last_name', col: `lower(coalesce(${columnExpr(f)}, ''))` }));

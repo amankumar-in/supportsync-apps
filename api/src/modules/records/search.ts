@@ -1,5 +1,6 @@
 // The search of the whole product and what a person keeps at hand: the words they searched for last, and their favorites.
 // Precedents: Salesforce global search (top results by record type, then a page with one tab for each) and its Favorites; Slack for recent searches.
+import { wordsFindable } from '../tasks/plain-view.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -42,7 +43,8 @@ export async function searchAll(ctx: Ctx, q: string, perType = 6, initials = fal
   const groups: Found[] = await Promise.all(found.slice(0, 40).map(async (g) => {
     // Named the way a drop-down names them: number, member and date of birth tell similar names apart.
     const named = await lookupSearch(ctx, g.object, '', perType, [{ field: 'id', op: 'in', value: g.ids }]);
-    return { object: g.object, label: g.label, total: g.total, results: g.ids.flatMap((id) => named.find((n) => n.id === id) ?? []) };
+    const open = g.object === 'task' ? await wordsFindable(ctx, g.ids) : null;
+    return { object: g.object, label: g.label, total: open ? open.size : g.total, results: g.ids.flatMap((id) => (!open || open.has(id) ? named.find((n) => n.id === id) ?? [] : [])) };
   }));
   const types = new Map((await objectsFor(ctx)).map((o) => [o.key, o]));
   // A record that was moved from another system is also found by the number it had there.

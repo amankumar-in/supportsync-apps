@@ -975,6 +975,13 @@ defineObject({
   defaultSort: { field: 'name', dir: 'asc' },
 });
 
+/** A task of a colleague of the same team or role, or of a queue the person is in. Anything else is somebody else's to change. */
+async function assertTeamTask(ctx: { agencyId: string; userId: string; query: <T>(sql: string, params?: unknown[]) => Promise<T[]> }, task: Record<string, unknown>): Promise<void> {
+  const [near] = await ctx.query(`select 1 where exists (select 1 from membership a join membership b on b.agency_id = a.agency_id and b.user_id = $3 where a.agency_id = $1 and a.user_id = $2 and (a.role_id = b.role_id or a.team_id = b.team_id))
+    or exists (select 1 from o_task_queue q where q.agency_id = $1 and q.id = $4 and q.member_ids ? $2)`, [ctx.agencyId, ctx.userId, task.assignee_id ?? null, task.queue_id ?? null]);
+  if (!near) throw forbidden('This task belongs to somebody outside your team. Ask them, or add a task of your own.');
+}
+
 /** Administrators always may; others only where the agency says so. */
 async function mayDeleteOthers(ctx: { agencyId: string; userId: string; query: <T>(sql: string, params?: unknown[]) => Promise<T[]> }): Promise<boolean> {
   const [row] = await ctx.query<{ settings: { todo?: { deleteOthers?: boolean } }; admin: boolean }>(`select a.settings, 'agency_admin' = any(held_role_keys(a.id, $2)) as admin from agency a left join membership m on m.agency_id = a.id and m.user_id = $2 left join role r on r.id = m.role_id where a.id = $1`, [ctx.agencyId, ctx.userId]);
@@ -1057,6 +1064,7 @@ defineObject({
         if (no) throw badRequest('This person asked not to be contacted. You can’t schedule a call.');
       }
       assertCrisisWords(next, existing);
+      if (existing && !ctx.system && ctx.userId && ctx.userId !== 'system-automation' && !ctx.can('task.edit_others') && existing.assignee_id !== ctx.userId && existing.created_by !== ctx.userId) await assertTeamTask(ctx, existing);
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Cancellation reason is required.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;

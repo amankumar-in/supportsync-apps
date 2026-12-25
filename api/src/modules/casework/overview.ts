@@ -2,6 +2,7 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { CALL_CARE_TEAM } from '../../platform/alarm.js';
 import { blockers, held, type Blocker } from '../billing/blockers.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
@@ -39,12 +40,15 @@ const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().ca
 
 /** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
 const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Record<string, string> | undefined)?.episode_id !== RESTRICTED && (r._labels as Record<string, string> | undefined)?.program_id !== RESTRICTED);
+/** The names of a case's steps say what the care is: a role without clinical records reads only that a step is open. */
+const plain = <T extends { title: string }>(ctx: Ctx, step: T): T => (ctx.can('note.view') || step.title === CALL_CARE_TEAM ? step : { ...step, title: 'Open step of the case' });
+
 /** The same lead as on the member's page (lead.ts), for a page of a list. */
 export async function leadOf(ctx: Ctx, memberId: string): Promise<Lead | null> {
   const episodes = await safe(async () => (await listRecords(ctx, 'episode', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records, [] as RecordRow[]);
   const episode = episodes.find((e) => OPEN_STAGES.includes(String(e.stage ?? 'referral'))) ?? null;
   const lead = await leadFor(ctx, memberId, episode, episode ? { assessment: await assessmentWork(ctx, episode), plan: await planWork(ctx, episode), last: await lastContact(ctx, episode) } : null, agencyToday(ctx));
-  return lead && { ...lead, link: lead.link?.startsWith('#') || !lead.link ? `/o/member/${memberId}` : lead.link };
+  return lead && plain(ctx, { ...lead, link: lead.link?.startsWith('#') || !lead.link ? `/o/member/${memberId}` : lead.link });
 }
 defineAction({
   name: 'list_next_steps', title: 'See the next step of several members', effect: 'read', permission: ['member.view'],
@@ -164,7 +168,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
       last_contact_on: work!.last, next_contact_due: day(episode.next_contact_due), assessment_due: day(episode.assessment_due), care_plan_due: day(episode.care_plan_due), assessment_done: work!.assessment.on, care_plan_done: work!.plan.on, assessment_state: work!.assessment.state, care_plan_state: work!.plan.state, populations: episode.populations ?? [],
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
-    next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today), steps,
+    next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today).then((l) => l && plain(ctx, l)), steps: steps.map((s) => plain(ctx, s)),
     tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {

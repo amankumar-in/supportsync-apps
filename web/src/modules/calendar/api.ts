@@ -111,7 +111,7 @@ export const calendarApi = {
   move: (id: string, body: Record<string, unknown>, extra: WriteExtra = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/move`, { json: { ...body, ...extra } }),
   remove: (id: string, extra: { scope?: string; notify?: boolean } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}${qs({ scope: extra.scope, notify: extra.notify ? 'true' : undefined })}`, { method: 'DELETE' }),
   duplicate: (id: string, body: Record<string, unknown> = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/duplicate`, { json: body }),
-  status: (id: string, action: string, body: { reason?: string | null; note?: string | null; contact_confirmed?: boolean } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/status`, { json: { action, ...body } }),
+  status: (id: string, action: string, body: { reason?: string | null; note?: string | null; contact_confirmed?: boolean; override_reason?: string | null } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/status`, { json: { action, ...body } }),
   cancel: (id: string, body: { reason: string; note?: string | null; cancelled_by: 'member' | 'staff' | 'agency'; scope?: string; notify?: boolean }) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/cancel`, { json: body }),
   reschedule: (id: string, body: Record<string, unknown>) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/reschedule`, { json: body }),
   note: (id: string, memberId?: string) => cal<{ note: { id: string }; created: boolean; event: CalEvent }>(`/api/calendar/events/${enc(id)}/note`, { json: memberId ? { member_id: memberId } : {} }),

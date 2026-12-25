@@ -18,7 +18,7 @@ import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/error
 import { createRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { canManageOthers, isScheduler, publicBaseUrl, schedulingSettings } from './access.js';
-import { readRow, sessionRow } from './actions.js';
+import { membersTaken, readRow, sessionRow } from './actions.js';
 import type { InviteStatus, RosterEntry } from './event-rules.js';
 import { TABLE, type EventRow } from './events.js';
 import { formatWhen, messageLanguage } from './message-language.js';
@@ -148,7 +148,8 @@ export async function registerForClass(ctx: Ctx, id: string, occurrence: string 
   if (refused.length) {
     taskId = await reviewFullGroup(ctx, row, refused.length, capacity);
   }
-  return { added, refused, capacity, task_id: taskId, view: await classView(ctx, row.id) };
+  const taken = (await membersTaken(ctx, row, added)).map((w) => w.message);
+  return { taken,  added, refused, capacity, task_id: taskId, view: await classView(ctx, row.id) };
 }
 
 interface Recipient { member_id: string; name: string; channel: 'sms' | 'email' | null; to: string | null; language: 'en' | 'es'; subject: string | null; text: string | null; send_after: string | null; reason: string | null; invite: InviteStatus | null; /** Only “Please call us”. */ call_us?: boolean }

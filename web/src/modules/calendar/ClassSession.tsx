@@ -53,8 +53,9 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
   const savePlan = () => run('plan', async () => { const values = await form.validateFields(); await done(await cal<ClassView>(`${base}/plan`, { method: 'PUT', json: values })); void message.success('Plan saved'); });
   const register = () => run('register', async () => {
     if (!adding) return;
-    const r = await cal<{ added: string[]; refused: string[]; capacity: number; task_id: string | null; view: ClassView }>(`${base}/register`, { json: { member_ids: [adding] } });
+    const r = await cal<{ taken: string[]; added: string[]; refused: string[]; capacity: number; task_id: string | null; view: ClassView }>(`${base}/register`, { json: { member_ids: [adding] } });
     setAdding(null); await done(r.view);
+    if (r.taken.length) void message.warning(r.taken.join(' '), 8);
     if (r.refused.length) setRefusal({ count: r.refused.length, capacity: r.capacity, task: r.task_id }); else { setRefusal(null); void message.success('Registered'); }
   });
   const openPreview = () => run('preview', async () => { setPreview(await cal<Preview>(`${base}/reminders`)); });
