@@ -480,13 +480,12 @@ describe.skipIf(!url)('scheduling with a database', () => {
     const cut = await actions.updateEvent(admin, id, { start_at: at(11, 13, 0, 5), end_at: at(11, 14, 0, 5) }, { scope: 'following', occurrence: '20270511T100000' });
     const later = String(cut.event!.id);
     const dates = async (row: string) => (await db.query<{ exdates: string[] }>(`select exdates from o_calendar_event where id = $1`, [row]))[0]!.exdates;
-    expect(await dates(later)).toEqual(['20270601T130000', '20270608T130000']);
-    // Two more weeks than the authorization covers: refused with their dates, saved once they are left out.
-    const longer = { rrule: 'FREQ=WEEKLY;COUNT=7' };
-    const refused = await actions.updateEvent(admin, later, longer, { scope: 'all' }).then(() => null, (error) => error.warnings as Array<{ occurrence: string }>);
-    expect(refused!.map((w) => w.occurrence)).toEqual(['20270615T130000', '20270622T130000']);
-    await actions.updateEvent(admin, later, longer, { scope: 'all', skip_occurrences: refused!.map((w) => w.occurrence) });
-    expect(await dates(later)).toHaveLength(4);
+    // Weekly visits stop when the authorization ends, so no later date is part of the series, and none is kept as left out.
+    expect(await dates(later)).toEqual([]);
+    const rule = async () => (await db.query<{ rrule: string }>(`select rrule from o_calendar_event where id = $1`, [later]))[0]!.rrule;
+    expect(await rule()).toContain('UNTIL=20270526');
+    await actions.updateEvent(admin, later, { rrule: 'FREQ=WEEKLY;COUNT=7' }, { scope: 'all' });
+    expect(await rule()).toContain('UNTIL=20270526');
     await actions.deleteEvent(admin, later, { scope: 'all' });
     await actions.deleteEvent(admin, id, { scope: 'all' });
   });
@@ -579,7 +578,9 @@ describe.skipIf(!url)('scheduling with a database', () => {
     await actions.changeStatus(ana, event.id, 'approve');
     const view = await booking.publicAppointmentAction(booked.manage_token as string, 'confirm', {}, '203.0.113.9');
     expect(view).toMatchObject({ status: 'confirmed', confirmed: true, can_cancel: true });
-    expect(JSON.stringify(view)).not.toMatch(/Ana|Caller|Housing/);
+    // A guest reads the first name of whom they will meet, and nothing else of the entry.
+    expect(view).toMatchObject({ staff_name: 'Ana' });
+    expect(JSON.stringify(view)).not.toMatch(/Caller|Housing/);
     expect(await booking.publicAppointmentAction(booked.manage_token as string, 'cancel', { reason: 'Found help elsewhere' }, '203.0.113.9')).toMatchObject({ status: 'cancelled_by_member', can_cancel: false });
     await expect(booking.publicAppointmentView('not-a-real-token-000000000')).rejects.toThrow(/not found/);
     setNow('2027-02-25T18:00:00Z');
@@ -723,7 +724,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // One record: the request on Staff > Time off follows the entry, through the decision, another day, a deletion and undo.
     const request = async () => (await db.query<{ status: string; type: string; day: string; note: string | null; by: string | null }>(`select status, type, start_date::text as day, decision_note as note, decided_by as by from o_time_off_request where agency_id = $1 and calendar_event_id = $2 and deleted_at is null`, [ana.agency.id, off.event!.id]))[0];
     expect(await request()).toMatchObject({ status: 'approved', type: 'personal', day: '2027-03-24', note: 'Enjoy', by: admin.user.id });
-    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-23', end_date: '2027-03-24' })).rejects.toThrow(/already covers/);
+    await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-03-23', end_date: '2027-03-24', time_off_type: 'personal' })).rejects.toThrow(/already covers/);
     await expect(actions.createEvent(anaNow, { kind: 'out_of_office', all_day: true, start_date: '2027-04-02', end_date: '2027-04-02', rrule: 'FREQ=WEEKLY' })).rejects.toThrow(/Time off can’t repeat/);
     const moved = await actions.updateEvent(anaNow, String(off.event!.id), { start_date: '2027-03-31', end_date: '2027-03-31', all_day: true }); expect(moved.event).toMatchObject({ approval_status: 'pending' }); expect(await request()).toMatchObject({ status: 'pending', day: '2027-03-31', note: null });
     const gone = await actions.deleteEvent(anaNow, String(off.event!.id)); expect(await request()).toMatchObject({ status: 'cancelled' }); await actions.undoAction(anaNow, String(gone.undo_id)); expect(await request()).toMatchObject({ status: 'pending' });

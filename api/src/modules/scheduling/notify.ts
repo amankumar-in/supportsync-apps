@@ -72,7 +72,7 @@ export const locationText = (row: EventRow) => (row.location_type === 'telehealt
 /** Emails staff guests and outside guests an invitation, update or cancellation with a calendar file attached. */
 /** What an outside guest is told the entry is: "Appointment" for anything about a member, unless the agency's agreement allows more. */
 export function guestTitle(agency: AgencyRow, row: EventRow): string {
-  const hasMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
+  const hasMember = Boolean(row.member_id) || Boolean(row.lead_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
   const neutral = (hasMember && !outsideDetailAllowed(agency)) || isDvService(row.group_service) || Boolean((row.sensitive_tags as string[] | null)?.length);
   return neutral ? neutralTitle(row) : row.title;
 }
@@ -97,7 +97,7 @@ export async function emailGuests(agency: AgencyRow, actor: { id: string; name: 
   const subjectFor = (title: string) => (what === 'cancelled' ? `Canceled: ${title} (${when.text})` : what === 'updated' ? `Updated: ${title} (${when.text})` : `Invitation: ${title} (${when.text})`);
   // An appointment with a member leaves the agency as "Appointment" and its time: no member, program or service name and no notes,
   // unless the agency has recorded the agreement that allows fuller detail.
-  const hasMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
+  const hasMember = Boolean(row.member_id) || Boolean(row.lead_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0;
   const neutralOutside = hasMember && !outsideDetailAllowed(agency);
   const seeGuests = row.guest_permissions?.see_guests !== false;
   let sent = 0;

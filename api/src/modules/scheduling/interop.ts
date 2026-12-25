@@ -81,7 +81,8 @@ export async function feedIcs(token: string, ip?: string): Promise<string | null
   for (const row of rows) {
     const isPrivate = row.visibility === 'private';
     // A published link needs no sign-in, so a member's appointment is only ever "Appointment" in it, whatever is switched on.
-    const withMember = Boolean(row.member_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0 || isDvService(row.group_service) || Boolean((row.sensitive_tags as string[] | null)?.length);
+    // Somebody who booked online and is not yet a member is named no more than a member is.
+    const withMember = Boolean(row.member_id) || Boolean(row.lead_id) || (row.member_ids ?? []).length > 0 || (row.roster ?? []).length > 0 || isDvService(row.group_service) || Boolean((row.sensitive_tags as string[] | null)?.length);
     const open = details && !isPrivate && !withMember;
     const title = open ? row.title : neutralTitle(row);
     const master = row.series_id ? byId.get(row.series_id) : undefined;
