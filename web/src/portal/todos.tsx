@@ -186,9 +186,10 @@ export function Upload({ todoId, onSent }: { /** None for a file sent from Docum
   const take = async (picked: File | undefined) => { if (!picked) return; setProblem(null); setState('preparing'); setFile(await smallerPhoto(picked)); setState('idle'); };
   const send = async () => {
     if (!file) return setProblem(t.pickFirst);
-    if (!category) return setProblem(t.whatIsIt);
+    // A document that was asked for by name is not asked about again: the care team knows what it is.
+    const kind = category ?? (todoId ? 'other' : null); if (!kind) return setProblem(t.whatIsIt);
     setProblem(null); setState(0);
-    try { await sendInPieces(todoId, file, category, setState); onSent(); }
+    try { await sendInPieces(todoId, file, kind, setState); onSent(); }
     catch (e) {
       // A send that reached us before the connection dropped is already on file: it is not sent twice.
       if ((e as PortalError).status === 409) return onSent();
@@ -214,8 +215,7 @@ export function Upload({ todoId, onSent }: { /** None for a file sent from Docum
           <Button onClick={() => { setFile(null); setState('idle'); }} disabled={typeof state === 'number'}>{t.change}</Button>
         </div>
       )}
-      <p className="pt-label">{t.whatIsIt}</p>
-      <Pick label={t.whatIsIt} value={category} onChange={(v) => { setCategory(v); setProblem(null); }} options={(['id', 'insurance', 'income', 'directive', 'other'] as const).map((v) => ({ value: v, label: t.categories[v] }))} />
+      {!todoId && <><p className="pt-label">{t.whatIsIt}</p><Pick label={t.whatIsIt} value={category} onChange={(v) => { setCategory(v); setProblem(null); }} options={(['id', 'insurance', 'income', 'directive', 'other'] as const).map((v) => ({ value: v, label: t.categories[v] }))} /></>}
       {typeof state === 'number' && <div role="status"><Progress percent={state} showInfo={false} /><p className="pt-quiet">{t.sending(state)}</p></div>}
       {category === 'directive' && <p className="pt-quiet">{t.directiveHelp}</p>}
       {problem && <Alert type="error" showIcon title={problem} />}

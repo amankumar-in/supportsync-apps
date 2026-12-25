@@ -17,6 +17,8 @@ function RuleCard({ title, onRemove, disabled, children }: { title: ReactNode; o
   return <div className="clb-rule-box"><header><b>{title}</b>{!disabled && <Button type="text" icon={<Icon name="trash" />} onClick={onRemove}>Remove</Button>}</header>{children}</div>;
 }
 function Section({ title, onAdd, addLabel, disabled, children, count }: { title: string; onAdd: () => void; addLabel: string; disabled?: boolean; children: ReactNode; count: number }) {
+  // Whoever may only read is not shown a heading with a 0 and nothing under it.
+  if (disabled && count === 0) return null;
   return <Part title={title} count={count} extra={!disabled && <Button icon={<Icon name="plus" />} onClick={onAdd}>{addLabel}</Button>}>{count === 0 ? null : children}</Part>;
 }
 

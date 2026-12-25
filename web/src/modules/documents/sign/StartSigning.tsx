@@ -15,7 +15,7 @@ import { Notice } from '../../../ui/Page';
 import { KIND_LABEL, type Suggestion } from './types';
 import '../../../styles/documents-sign.css';
 
-export interface StartSigningProps { documentId?: string; memberId?: string | null; object?: string; recordId?: string; type?: 'primary' | 'default' | 'text' | 'link'; size?: 'small' | 'middle'; block?: boolean; children?: ReactNode; /** Opened by the screen that holds it, with no button of its own. */ shown?: { open: boolean; onClose: () => void } }
+export interface StartSigningProps { documentId?: string; /** The file's name, said in the window: on a phone the window covers the file it is about. */ documentName?: string; memberId?: string | null; object?: string; recordId?: string; type?: 'primary' | 'default' | 'text' | 'link'; size?: 'small' | 'middle'; block?: boolean; children?: ReactNode; /** Opened by the screen that holds it, with no button of its own. */ shown?: { open: boolean; onClose: () => void } }
 
 const keyOf = (s: Suggestion) => `${s.kind}:${s.contact_id ?? s.user_id ?? s.member_id ?? s.name}`;
 /** One person signs for the member: ticking the member or a helper unticks the other. Staff and others are not touched. */
@@ -34,7 +34,7 @@ const inFolders = (list: Array<Record<string, unknown>>): Choice[] => {
   return !names.length ? list.map(option) : [...names.map((f) => ({ label: f, title: f, options: list.filter((t) => t.folder === f).map(option) })), ...(loose.length ? [{ label: 'No folder', title: 'No folder', options: loose.map(option) }] : [])];
 };
 
-export function StartSigningButton({ documentId, memberId, object, recordId, type = 'default', size = 'middle', block, children, shown }: StartSigningProps) {
+export function StartSigningButton({ documentId, documentName, memberId, object, recordId, type = 'default', size = 'middle', block, children, shown }: StartSigningProps) {
   const { can } = useMeta();
   const { message } = App.useApp();
   const navigate = useNavigate();
@@ -80,7 +80,7 @@ export function StartSigningButton({ documentId, memberId, object, recordId, typ
   return (
     <>
       {!shown && <Button type={type} size={size} block={block} icon={<SignatureOutlined />} onClick={() => setOpen(true)}>{children ?? 'Send for signature'}</Button>}
-      <Modal open={open} title={documentId ? 'Send for signature' : 'Request signature'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
+      <Modal open={open} title={documentId ? (documentName ? `Send “${documentName}” for signature` : 'Send for signature') : 'Request signature'} onCancel={() => setOpen(false)} destroyOnHidden okText="Continue" confirmLoading={busy} onOk={() => void start()}>
         <Notice of={[problem && { tone: 'bad', title: problem }, suggestions.data?.safetyHold && { tone: 'warn', title: 'Safety hold: only the member may sign.' }]} />
         <Form layout="vertical">
           {!documentId && (

@@ -4,7 +4,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Button } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useMeta } from '../../../lib/meta';
-import { formatDate } from '../../../lib/format';
+import { api } from '../../../lib/api';
+import { agencyToday, formatDate } from '../../../lib/format';
 import { Fold, Nothing, Status } from '../../../ui/Page';
 import { Icon } from '../../../ui/Icon';
 import '../../../styles/documents.css';
@@ -23,6 +24,9 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
   const record = { object, id, label };
   const checklist = useChecklist(record);
   const chart = useQuery({ queryKey: [...documentsKey, 'chart', object, id], queryFn: () => act<Chart>('list_record_folders', { object, record_id: id }), enabled: CHARTED.includes(object) && can('document.view') });
+  // What was asked of the member stands here until the file is checked: what, until when, and whether it came.
+  const asked = useQuery({ queryKey: ['member-app', id, 'asked'], queryFn: () => api<{ todos: Array<{ id: string; kind: string; title: string; due_on: string | null; status: string }> }>(`/api/members/${id}/portal`), enabled: object === 'member' && can('document.view') && can('member.view'), retry: false });
+  const requests = (asked.data?.todos ?? []).filter((t) => t.kind === 'upload' && ['open', 'returned', 'call_requested', 'reported'].includes(t.status));
   const [asking, setAsking] = useState<string | null>(null);
   const [folder, setFolder] = useState<string | null>(null);
   if (!can('document.view')) return <Nothing title="Your role can’t open documents" />;
@@ -40,6 +44,19 @@ export function RecordFiles({ object, id, label, category, emptyText }: { object
                 <span><b>{item.label}</b>{item.help ? <small> {item.help}</small> : null}</span>
                 {mayAsk && item.state !== 'present' && <Button size="small" onClick={() => setAsking(item.label)}>Request</Button>}
                 <Status tone={item.state === 'present' ? 'good' : item.state === 'expiring' ? 'warn' : 'bad'}>{item.state === 'present' ? 'On file' : item.state === 'expiring' ? `Expires ${formatDate(item.document?.expires_on)}` : item.state === 'expired' ? `Expired ${formatDate(item.document?.expires_on)}` : 'Missing'}</Status>
+              </li>
+            ))}
+          </ul>
+        </Fold>
+      )}
+      {requests.length > 0 && (
+        <Fold title="Requested from the member" open summary={`${requests.length} open`}>
+          <ul className="dx-checklist">
+            {requests.map((r) => (
+              <li key={r.id}>
+                <Icon name={r.status === 'reported' ? 'ok' : 'clock'} className={r.status === 'reported' ? 'dx-ok' : 'dx-warn'} />
+                <span><b>{r.title}</b>{r.due_on ? <small> Due {formatDate(r.due_on)}</small> : null}</span>
+                <Status tone={r.status === 'reported' ? 'good' : r.due_on && r.due_on < agencyToday() ? 'bad' : 'warn'}>{r.status === 'reported' ? 'Sent, not checked yet' : r.status === 'call_requested' ? 'Asked for a call' : r.status === 'returned' ? 'Returned to the member' : r.due_on && r.due_on < agencyToday() ? 'Late' : 'Waiting for the member'}</Status>
               </li>
             ))}
           </ul>
