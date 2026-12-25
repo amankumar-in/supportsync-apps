@@ -85,10 +85,10 @@
 .vs-who h2, .vs-who > a { grid-column: 1 / -1; margin: 0; }
 .vs-who h2 { font-size: var(--ss-text-place); }
 @media (min-width: 768px) {
-  .vs-page.is-alone .pg-columns { grid-template-columns: minmax(0, 1fr); }
-  .vs-page.is-alone .pg-side { display: none; }
+  .vs-page.is-alone > .pg-columns { grid-template-columns: minmax(0, 1fr); }
+  .vs-page.is-alone > .pg-columns > .pg-side { display: none; }
 }
 /* The person stands from the top of the page, beside the title. */
-@media (min-width: 1221px) { .vs-page:not(.is-alone) .pg-side { margin-top: calc(0px - var(--ss-48) - var(--ss-32)); } }
+@media (min-width: 1221px) { .vs-page:not(.is-alone) > .pg-columns > .pg-side { margin-top: calc(0px - var(--ss-48) - var(--ss-32)); } }
 /* Beside the person on a narrower screen, where a topic comes from stands under it, whole. */
 @media (min-width: 768px) and (max-width: 1220px) { .vs-page .vs-rows .vs-what { display: grid; gap: var(--ss-4); } .vs-page .vs-rows .vs-what small { white-space: normal; } }
