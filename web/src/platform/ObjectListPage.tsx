@@ -1,7 +1,7 @@
 import { DataTable } from './DataTable';
 import { formatNumber } from '../lib/format';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, Dropdown, Grid, Input, Segmented, Select, Space, Switch } from 'antd';
+import { App, Button, Checkbox, Dropdown, Grid, Input, Popover, Segmented, Select, Space, Switch } from 'antd';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import type { SorterResult } from 'antd/es/table/interface';
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -61,7 +61,7 @@ function standardViews(def: ObjectDef, team: boolean): Array<{ id: string; name:
   return views;
 }
 
-function ColumnChooser({ def, columns, pinned, rows, group, onGroup, onChange, onReset }: { /** Columns that stay in sight beside the first one. */ pinned?: { of: string[]; first: string; set: (keys: string[]) => void }; rows?: { size: 'small' | 'middle'; set: (size: 'small' | 'middle') => void }; def: ObjectDef; columns: string[]; group: string | null; /** Left out where the list is short. */ onGroup?: (field: string | null) => void; onChange: (columns: string[]) => void; onReset: () => void }) {
+function ColumnChooser({ away, always, def, columns, pinned, rows, group, onGroup, onChange, onReset }: { /** Columns that stay in sight beside the first one. */ /** Titles of the ticked columns that do not fit this width. */ away?: string[]; /** A column of the list's own, which is always shown. */ always?: string; pinned?: { of: string[]; first: string; set: (keys: string[]) => void }; rows?: { size: 'small' | 'middle'; set: (size: 'small' | 'middle') => void }; def: ObjectDef; columns: string[]; group: string | null; /** Left out where the list is short. */ onGroup?: (field: string | null) => void; onChange: (columns: string[]) => void; onReset: () => void }) {
   const all = [...def.fields.filter((f) => f.type !== 'json'), SYSTEM_FIELDS.owner_id!, SYSTEM_FIELDS.created_at!, SYSTEM_FIELDS.updated_at!, SYSTEM_FIELDS.created_by!];
   const [search, setSearch] = useState('');
   // The shown ones stand first, in the order of the list. The rest follow by name.
@@ -80,11 +80,12 @@ function ColumnChooser({ def, columns, pinned, rows, group, onGroup, onChange, o
     <div className="ss-column-chooser">
       <Input allowClear prefix={<Icon name="search" />} placeholder="Search columns" value={search} onChange={(e) => setSearch(e.target.value)} />
       <div className="ss-column-list">
+        {always && !search && <div className="ss-column-item"><Checkbox checked disabled>{always}</Checkbox></div>}
         {shown.map((field) => {
           const on = columns.includes(field.key);
           return (
             <div className="ss-column-item" key={field.key}>
-              <Checkbox checked={on} onChange={(e) => toggle(field.key, e.target.checked)} disabled={on && columns.length === 1}>{field.label}</Checkbox>
+              <Checkbox checked={on} onChange={(e) => toggle(field.key, e.target.checked)} disabled={on && columns.length === 1}>{field.label}{on && away?.includes(field.label) && <small className="ls-unfit">Not at this width</small>}</Checkbox>
               {on && !search && (
                 <span className="ss-column-move">
                   {pinned && field.key !== pinned.first && <Button size="small" type="text" icon={<Icon name="pin" on={pinned.of.includes(field.key)} />} aria-pressed={pinned.of.includes(field.key)} aria-label={`${pinned.of.includes(field.key) ? 'Unpin' : 'Pin'} ${field.label}`} title={pinned.of.includes(field.key) ? 'Unpin' : 'Pin'} onClick={() => pinned.set(pinned.of.includes(field.key) ? pinned.of.filter((k) => k !== field.key) : [...pinned.of, field.key])} />}
@@ -249,15 +250,17 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const nameOf = (record: RecordRow) => (masked(record.id) && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const origin = useOrigin<RecordRow>(inRecord ? null : originGroup(object), (r) => r._name).map(({ filters: _f, onFilter: _o, ...c }) => ({ ...c, onCell: () => ({ 'data-label': c.title }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement> }));
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
-  const total = data?.total ?? 0; const [massOpen, setMassOpen] = useState(false); const canEdit = can(`${object}.edit`) && !def.addOnly; const undo = useUndo(); const [aside, setAside] = usePreference<boolean>('list_preview'); const [picked, setPicked] = useState<string | null>(null); const roomy = wide && !embedded; const beside = Boolean(aside) && roomy && layout === 'table';
+  const total = data?.total ?? 0; const [massOpen, setMassOpen] = useState(false); const [away, setAway] = useState<string[]>([]); const canEdit = can(`${object}.edit`) && !def.addOnly; const undo = useUndo(); const [aside, setAside] = usePreference<boolean>('list_preview'); const [picked, setPicked] = useState<string | null>(null); const roomy = wide && !embedded; const beside = Boolean(aside) && roomy && layout === 'table';
   const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const inCell = canEdit && wide ? editableFields(def, false) : new Map<string, FieldDef>();
   /** A value, changed in its cell. The stage is moved on the board or the record, which ask for what the stage needs. */
   const cellOf = (field: FieldDef, record: RecordRow) => {
     if (masked(record.id) && PRIVATE.test(field.key) && record[field.key]) return <span className="ss-quiet">Hidden</span>;
     const value = <FieldValue field={field} record={record} compact plain={STANDS.test(field.key) && field.key !== marked} />; if (!inCell.has(field.key) || field.key === def.stageField || record._masked?.includes(field.key) || ['textarea', 'richtext', 'json'].includes(field.type)) return value;
-    const at = `${record.id}:${field.key}`; if (cell === at) return <FieldEditor def={def} field={field} record={record} onClose={() => setCell(null)} />;
-    return <span className="rd-value">{value}<button type="button" className="rd-pencil" aria-label={`Edit ${field.label} of ${record._name || def.label.toLowerCase()}`} onClick={() => (field.key === 'owner_id' ? setOwned(record) : setCell(at))}><Icon name="edit" /></button></span>;
+    const at = `${record.id}:${field.key}`;
+    const shownValue = <span className="rd-value">{value}<button type="button" className="rd-pencil" aria-label={`Edit ${field.label} of ${record._name || def.label.toLowerCase()}`} onClick={() => (field.key === 'owner_id' ? setOwned(record) : setCell(at))}><Icon name="edit" /></button></span>;
+    // The choice opens over its cell: the row and the columns stay where they are.
+    return cell === at ? <Popover open trigger="click" placement="bottomLeft" onOpenChange={(open) => { if (!open) setCell(null); }} content={<div className="ls-cell-edit"><FieldEditor def={def} field={field} record={record} onClose={() => setCell(null)} /></div>}>{shownValue}</Popover> : shownValue;
   };
   const tableColumns: ColumnsType<RecordRow> = inSight.map((key, index) => {
     const field = fieldOf(def, key);
@@ -415,7 +418,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {def.stageField && !embedded && (
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
-      {(wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
+      {(wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<>{roomy && layout === 'table' && <label className="ls-switch">Preview panel<Switch size="small" checked={beside} onChange={(on) => setAside(on)} /></label>}<ColumnChooser away={away} always={own && values && !inRecord ? own.title : undefined} def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} /></>}>
         <Button type="text" icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />
       </Drop>}
       {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}
@@ -436,8 +439,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     </div>;
 
   const rows = data?.records ?? []; const pageChosen = rows.length > 0 && rows.every((r) => selected.includes(r.id));
+  const unseen = selected.filter((id) => !rows.some((r) => r.id === id)).length;
   const bulkBar = selected.length > 0 && (
     <Chosen def={def} ids={selected} names={everyone ?? rows.filter((r) => selected.includes(r.id)).slice(0, 5).map((r) => r._name || 'Untitled')} columns={columns} sort={sort} canEdit={canEdit} canDelete={canDelete} onIds={(ids) => { setSelected(ids); setEveryone(null); }}
+      away={unseen && !everyone ? `${unseen === selected.length ? '' : `${formatNumber(unseen)} `}not on this page` : undefined}
       all={pageChosen && total > selected.length && total <= MOST_CHOSEN ? { total, busy: choosing, run: () => void chooseAll() } : undefined} />
   );
 
@@ -461,7 +466,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           size={rowSize}
           loading={isLoading || (isFetching && !data)}
           dataSource={viewId === 'viewed' && !sort.length && !byGroup ? [...rows].sort((a, b) => seenIds.indexOf(a.id) - seenIds.indexOf(b.id)) : rows}
-          columns={tableColumns}
+          onAway={setAway} columns={tableColumns}
           onChange={onTableChange}
           scroll={{ x: 'max-content' }}
           showSorterTooltip={false}
