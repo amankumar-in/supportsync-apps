@@ -274,8 +274,6 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     { title: 'Name', ...sorted('name'), render: (_, row) => name(row) },
     ...(compact ? [
       { title: 'State', key: 'state', render: file((d) => { const s = state(d); return s ? <Status tone={s.tone}>{s.label}</Status> : null; }) },
-      { title: 'Kind', key: 'kind_label', responsive: ['lg' as const], render: file((d) => option('document_kind', d.kind)?.label) },
-      { title: 'Edition', key: 'edition', responsive: ['xxl' as const], render: file((d) => d.edition) },
       { title: 'Signer', key: 'signer', responsive: ['lg' as const], render: file((d) => d.signers) },
     ] : []),
     { title: 'Category', ...sorted('category'), width: 170, render: (_: unknown, row: BrowserRow) => (row.rowType === 'file' ? (row.category ? option('document_category', row.category)?.label ?? row.category : null) : null) },
@@ -285,7 +283,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       { title: 'Owner', ...sorted('owner_id'), width: 150, render: file((d) => personName(d.owner_id ?? d.created_by)) },
     ]),
     ...(compact ? [] : [{ title: 'Type', ...sorted('kind'), width: 130, render: file((d) => fileTypeLabel(d)) }]),
-    { title: 'Size', ...sorted('size'), width: 90, responsive: [compact ? 'xl' : 'xxl'], render: file((d) => formatBytes(d.size)) },
+    { title: 'Size', ...sorted('size'), width: 90, responsive: ['xxl'], render: file((d) => formatBytes(d.size)) },
     { title: <span className="ss-sr-only">Actions</span>, key: 'actions', width: 48, align: 'right', render: (_, row) => more(row) },
   ];
 
