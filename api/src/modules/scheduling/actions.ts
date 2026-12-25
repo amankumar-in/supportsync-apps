@@ -1244,7 +1244,7 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
     const shown = presented.find((e) => e.instance_id === key) ?? null;
     if (!editable.has(key)) { results.push({ instance_id: key, event: shown, outcome: 'not_allowed', warnings: [] }); continue; }
     const asked = async () => (input.to_staff_id && input.action !== 'cancel'
-      ? await conflictsFor(ctx, [{ ...partiesOf({ ...instance.row, staff_id: input.to_staff_id }), id: instance.row.id, seriesId: instance.seriesId, start: instance.start, end: instance.end, kind: 'appointment', appointment_type_id: instance.row.appointment_type_id, authorization_id: instance.row.authorization_id }]).then((list) => list.filter((w) => !w.ask))
+      ? await conflictsFor(ctx, [{ ...partiesOf({ ...instance.row, staff_id: input.to_staff_id }), id: instance.row.id, seriesId: instance.seriesId, start: instance.start, end: instance.end, kind: 'appointment', travel_minutes_before: Number(instance.row.travel_minutes_before ?? 0), travel_minutes_after: Number(instance.row.travel_minutes_after ?? 0), appointment_type_id: instance.row.appointment_type_id, authorization_id: instance.row.authorization_id }]).then((list) => list.filter((w) => !w.ask))
       : []);
     let warnings = await asked();
     if (input.action === 'preview') { results.push({ instance_id: key, event: shown, outcome: warnings.length ? 'has_warnings' : 'ready', warnings }); continue; }
