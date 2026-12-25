@@ -349,14 +349,14 @@ defineObject({
     date('start_date', 'Start date', { default: '$today' }), num('review_cycle_months', 'Review cycle (months)', { min: 1, max: 36 }), date('review_due', 'Review due date'), date('last_reviewed_on', 'Last review date', { readOnly: true }),
     area('summary', 'Summary'), area('strengths', 'Strengths'), area('barriers', 'Barriers'), area('member_words', 'Member’s words'),
     area('preferences', 'Preferences'), area('culture', 'Culture, language and beliefs'), area('graduation', 'Ready to leave the program when'),
-    json('domains', 'Domains with no identified need', { }),
+    json('domains', 'Domains with no identified need', { }), json('no_need_reasons', 'Why an area has no need', { readOnly: true, ownScreen: true }),
     bool('member_participated', 'Member participated'), pick('participation_method', 'Participation method', 'participation_method'), date('participation_date', 'Participation date'), text('participants', 'Other participants'),
-    datetime('member_signed_at', 'Member signed date', { readOnly: true }), text('member_signer_name', 'Signer name', { readOnly: true }), pick('member_signer_relationship', 'Signer relationship', 'relationship', { readOnly: true }),
+    datetime('member_signed_at', 'Member signed date', { readOnly: true }), date('member_signed_on', 'Date the member signed', { readOnly: true }), ref('member_signature_file_id', 'Signed paper', 'document', { readOnly: true }), text('member_signer_name', 'Signer name', { readOnly: true }), pick('member_signer_relationship', 'Signer relationship', 'relationship', { readOnly: true }),
     pick('member_signature_method', 'Signature method', 'consent_method', { readOnly: true }), text('member_signature_note', 'Signature note', { readOnly: true }), bool('member_declined_signature', 'Member declined signature', { readOnly: true }), pick('member_decline_reason', 'Reason for no signature', 'signature_decline_reason', { readOnly: true }),
     datetime('summary_shared_at', 'Summary shared date', { readOnly: true }), text('summary_shared_how', 'Summary shared method', { readOnly: true }),
     user('author_id', 'Author', { default: '$me', readOnly: true }), datetime('submitted_at', 'Submitted for approval', { readOnly: true }), user('submitted_by', 'Submitted by', { readOnly: true }), user('reviewer_id', 'Approver'),
     datetime('approved_at', 'Approval date', { readOnly: true }), user('approved_by', 'Approved by', { readOnly: true }), text('approver_name', 'Approver name', { readOnly: true }), pick('approved_as', 'Approval signed as', 'signature_meaning', { readOnly: true }), text('approver_credentials', 'Approver credentials', { readOnly: true }),
-    area('approval_comment', 'Approver comment', { readOnly: true }), area('return_comment', 'Return comments', { readOnly: true }), datetime('returned_at', 'Returned date', { readOnly: true }),
+    area('approval_comment', 'Approver comment', { readOnly: true }), area('return_comment', 'Return comments', { readOnly: true }), datetime('returned_at', 'Returned date', { readOnly: true }), user('returned_by', 'Returned by', { readOnly: true }),
     text('started_from', 'Started from', { readOnly: true }), json('snapshot', 'Approved snapshot', { readOnly: true }), json('returned_snapshot', 'Version returned', { readOnly: true }), text('content_hash', 'Approval hash', { readOnly: true }), date('superseded_on', 'Superseded date', { readOnly: true }),
   ],
   sections: [
@@ -378,6 +378,9 @@ defineObject({
       }
       // An area without a need is a mark on the area. Its words, however they were written, become that mark.
       if (next.domains && typeof next.domains === 'object') next.domains = Object.fromEntries(Object.entries(next.domains as Record<string, unknown>).filter(([, v]) => v).map(([area, v]) => { if (!saysNoNeed(v)) throw badRequest('You can only mark an area as having no need. Add needs as goals.'); return [area, 'no_need']; }));
+      // A mark against what the member answered needs its reason, which the care plan page asks for.
+      if (next.domains && !isSystemWrite(next)) { const had = (existing?.domains ?? {}) as Record<string, unknown>; const added = Object.keys(next.domains as object).filter((area) => had[area] !== 'no_need'); const episode = next.episode_id ?? existing?.episode_id; if (added.length && episode) await (await import('../modules/clinical/plan-start.js')).refuseNoNeed(ctx.agencyId, String(episode), existing ? String(existing.id) : null, added); }
+      if (next.participation_date && next.participation_date !== existing?.participation_date && !isSystemWrite(next) && String(next.participation_date).slice(0, 10) > (await agencyToday(ctx))) throw badRequest('The participation date cannot be in the future.');
       if (existing && planLocked(existing.status) && !isSystemWrite(next)) {
         const touched = changed(next, existing, new Set(['reviewer_id']));
         if (touched.length) throw badRequest(existing.status === 'in_review' ? 'This care plan is waiting for approval and cannot be changed until it is approved or returned.' : 'This care plan version is approved and locked. Start a new version to change it.');

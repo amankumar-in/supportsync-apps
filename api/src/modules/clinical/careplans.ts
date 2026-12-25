@@ -9,12 +9,12 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, ifMissing } from '../../lib/errors.js';
+import { badRequest, fieldError, conflict, forbidden, ifMissing } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, onRecordEvent, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { changeLines, type ChangeLine } from '../../platform/readable.js';
-import { assertChecked, assertMaySee, closeReview, closeTask, createTask, logEvent, openReview, settingsOf, signerOf, sysCreate, sysUpdate, todayOf } from './common.js';
+import { assertChecked, assertMaySee, closeReview, closeTask, createTask, logEvent, namedReviewer, openReview, settingsOf, signerOf, supervisorOf, sysCreate, sysUpdate, todayOf } from './common.js';
 import { addDays, addMonths, carePlanDomains, carePlanProblems, clampPercent, diffCarePlans, hashOf, planArea, sameGoal, saysNoNeed, shortGoal, toDay, type PlanItem, type PlanSnapshot } from './rules.js';
 import { rulesOf } from '../casework/program-rules.js';
 import { copyWords, documentKind, openSuggestions, withoutComments, wordsOf } from '../documents/words.js';
@@ -24,7 +24,7 @@ import { afterApproval, workOf } from './plan-work.js';
 type Row = Record<string, unknown>;
 const goalCopy = ['domain', 'problem', 'goal', 'member_words', 'specific', 'measurable', 'achievable', 'relevant', 'time_bound', 'start_date', 'target_date', 'status', 'progress_pct', 'priority', 'strengths', 'barriers', 'objectives', 'core_services', 'diagnosis_id', 'met_on', 'progress_log', 'position', 'owner_id', 'need_status', 'barrier_plans', 'found_in', 'withheld'];
 const actionCopy = ['description', 'responsible_type', 'responsible_user_id', 'responsible_name', 'care_team_member_id', 'service_type', 'frequency', 'duration', 'start_date', 'due_date', 'status', 'completed_on', 'task_id', 'notes', 'position'];
-const planCopy = ['start_date', 'review_cycle_months', 'summary', 'preferences', 'culture', 'graduation', 'strengths', 'barriers', 'member_words', 'domains', 'assessment_id'];
+const planCopy = ['start_date', 'review_cycle_months', 'summary', 'preferences', 'culture', 'graduation', 'strengths', 'barriers', 'member_words', 'domains', 'no_need_reasons', 'assessment_id'];
 
 // The plan is read and written as one document; its goals and actions stay records of their own.
 documentKind('care_plan', {
@@ -37,13 +37,16 @@ const planWords = (ctx: Ctx, plan: Row, goals: Row[], interventions: Row[]) => w
 async function headOf(ctx: Ctx, plan: Row) {
   const [member, [episode], allergies] = await Promise.all([
     getRecord(ctx, 'member', String(plan.member_id)).catch(ifMissing(null)),
-    query<Row>(`select ${programNameSql('p', 'e.member_id', 'e')} as program, e.care_plan_due::text as care_plan_due, e.care_plan_done::text as care_plan_done, y.name as payer, u.name as lead, (select m.credentials from staff_account m where m.agency_id = e.agency_id and m.user_id = e.care_manager_id limit 1) as credentials from o_episode e left join o_program p on p.id = e.program_id left join o_payer y on y.id = e.payer_id left join "user" u on u.id = e.care_manager_id where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, plan.episode_id]),
+    query<Row>(`select ${programNameSql('p', 'e.member_id', 'e')} as program, e.enrolled_on::text as enrolled, e.care_plan_due::text as care_plan_due, e.care_plan_done::text as care_plan_done, y.name as payer, u.name as lead, (select m.credentials from staff_account m where m.agency_id = e.agency_id and m.user_id = e.care_manager_id limit 1) as credentials from o_episode e left join o_program p on p.id = e.program_id left join o_payer y on y.id = e.payer_id left join "user" u on u.id = e.care_manager_id where e.agency_id = $1 and e.id = $2`, [ctx.agency.id, plan.episode_id]),
     ctx.can('allergy.view') ? query<{ allergen: string; no_known_allergies: boolean | null }>(`select allergen, no_known_allergies from o_allergy where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, plan.member_id]) : null,
   ]);
+  // Who gets it when nobody is chosen: the person or role the agency named, else the supervisor.
+  const open = ['draft', 'returned'].includes(String(plan.status)) && ctx.can('care_plan.edit'); const named = open ? await namedReviewer(ctx, { type: 'care_plan', episode_id: String(plan.episode_id) }) : null; const person = open ? named?.user ?? (named?.role ? null : await supervisorOf(ctx, ctx.user.id, String(plan.episode_id))) : null;
+  const [reviewer] = person ? await query<{ name: string }>(`select name from "user" where id = $1`, [person]) : named?.role ? await query<{ name: string }>(`select name from role where agency_id = $1 and id = $2`, [ctx.agency.id, named.role]) : [];
   const list = allergies?.filter((a) => !a.no_known_allergies).map((a) => a.allergen) ?? [];
   return {
     /** The case's first plan is due on this day. The day follows what the plan publishes, or the agency's own setting. */ due: episode?.care_plan_due && !episode.care_plan_done ? String(episode.care_plan_due) : null,
-    agency: ctx.agency.name, program: episode?.program ?? null, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: member?.date_of_birth ?? null, cin: member?.cin ?? null,
+    reviewer: reviewer?.name ?? null, enrolled: episode?.enrolled ? String(episode.enrolled).slice(0, 10) : null, agency: ctx.agency.name, program: episode?.program ?? null, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: member?.date_of_birth ?? null, cin: member?.cin ?? null,
     payer: episode?.payer ?? null, language: (member?.spoken_language as string | null | undefined) ?? null, interpreter: Boolean(member?.interpreter_needed), lead: episode?.lead ? `${String(episode.lead)}${episode.credentials ? `, ${String(episode.credentials)}` : ''}` : null,
     allergies: allergies ? (list.length ? list.join(', ') : allergies.length ? 'No known allergies' : 'Not recorded') : null,
   };
@@ -102,11 +105,16 @@ const stepProblems = (goals: Row[], actions: Row[]): string[] => goals.filter((g
 function snapshotOf(plan: Row, goals: Row[], interventions: Row[]): PlanSnapshot {
   const lineageOfGoal = new Map(goals.map((g) => [String(g.id), String(g.lineage_id ?? g.id)]));
   return {
-    plan: Object.fromEntries(['start_date', 'review_cycle_months', 'summary', 'preferences', 'culture', 'graduation', 'strengths', 'barriers', 'member_words', 'domains', 'participation_method', 'participants', 'member_participated', 'participation_date'].map((k) => [k, plan[k] ?? null])),
+    plan: Object.fromEntries(['start_date', 'review_cycle_months', 'summary', 'preferences', 'culture', 'graduation', 'strengths', 'barriers', 'member_words', 'domains', 'no_need_reasons', 'participation_method', 'participants', 'member_participated', 'participation_date'].map((k) => [k, plan[k] ?? null])),
     goals: goals.map((g) => ({ ...Object.fromEntries(goalCopy.filter((k) => k !== 'progress_log' && k !== 'position').map((k) => [k, g[k] ?? null])), lineage_id: String(g.lineage_id ?? g.id) })) as PlanItem[],
     interventions: interventions.map((i) => ({ ...Object.fromEntries(actionCopy.filter((k) => !['task_id', 'position', 'notes'].includes(k)).map((k) => [k, i[k] ?? null])), lineage_id: String(i.lineage_id ?? i.id), goal_lineage_id: lineageOfGoal.get(String(i.goal_id)) ?? null })) as PlanItem[],
   };
 }
+
+/** The areas marked "No need" although an answer shows one, for the author before sending and for the approver. */
+const noNeedOf = async (ctx: Ctx, plan: Row, goals: Row[], areas: boolean) => (areas ? (await import('./plan-start.js')).againstNoNeed(ctx, String(plan.episode_id), goals.map((g) => String(g.domain))) : []);
+const unexplained = (plan: Row, against: Awaited<ReturnType<typeof noNeedOf>>): string[] => against.filter((a) => a.findings.length && (plan.domains as Row | null)?.[a.domain] === 'no_need' && !((plan.no_need_reasons ?? {}) as Record<string, Row>)[a.domain]?.reason)
+  .map((a) => `${a.label} is marked “No need identified”, but ${a.findings[0]!.label} shows a need. Add a goal, or undo the mark and give the reason.`);
 
 const undecided = (n: number): string[] => (n ? [n === 1 ? 'Accept or reject the open suggestion.' : `Accept or reject the ${n} open suggestions.`] : []);
 
@@ -131,14 +139,14 @@ export async function getCarePlan(ctx: Ctx, id: string) {
   const noNeed = (plan.domains ?? {}) as Record<string, string>;
   const covered = new Set(goals.map((g) => planArea(g.domain)));
   const areas = await asksAreas(ctx, plan.episode_id);
-  const today = todayOf(ctx);
+  const today = todayOf(ctx); const against = await noNeedOf(ctx, plan, goals, areas); const reasons = (plan.no_need_reasons ?? {}) as Row;
   const [work, words, head, [copy]] = await Promise.all([workOf(ctx, plan, goals), planWords(ctx, plan, goals, interventions), headOf(ctx, plan), plan.approved_at && ctx.can('document.view') ? query<{ id: string }>(`select c.document_id::text as id from record_copy c join o_document d on d.id = c.document_id and d.deleted_at is null where c.agency_id = $1 and c.object = 'care_plan' and c.record_id = $2 order by d.created_at desc limit 1`, [ctx.agency.id, id]) : []]);
   return {
     read_at: readAt, ecm: areas, plan, team, versions, words, head, /** The fixed copy that was filed at approval. */ copy_id: copy?.id ?? null, funds: work.funds, levels: settingsOf(ctx).carePlanLevels,
     goals: goals.map((g): Row & { interventions: Row[]; notes: Row[]; tasks: Row[]; referrals: Row[]; steps_to_review: boolean } => ({ ...g, tasks: work.tasks.filter((t) => t.goal_id === g.id), referrals: work.referrals.filter((r) => r.lineage === String(g.lineage_id ?? g.id)), steps_to_review: stepsToReview(g, interventions), interventions: interventions.filter((i) => i.goal_id === g.id), notes: goalNotes.filter((n) => n.lineage === String(g.lineage_id ?? g.id)) })),
     // Each state care plan area has a goal or a recorded "no need identified".
-    domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing' })).filter((d) => areas || d.state !== 'missing'),
-    problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...stepProblems(goals, interventions), ...carePlanProblems(snapshot, areas), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...undecided(openSuggestions(words))] : [],
+    domainCoverage: carePlanDomains.map(([key, label]) => ({ key, label, state: covered.has(key) ? 'goal' : noNeed[key] === 'no_need' ? 'no_need' : 'missing', findings: against.find((a) => a.domain === key)?.findings ?? [], ruled_out: against.find((a) => a.domain === key)?.ruled_out ?? false, reason: noNeed[key] === 'no_need' ? (reasons[key] ?? null) as { reason: string; by_name: string; on: string } | null : null })).filter((d) => areas || d.state !== 'missing'),
+    problems: ['draft', 'returned'].includes(String(plan.status)) ? [...(settingsOf(ctx).carePlanRequiresAssessment ? [(await assessmentOf(ctx, { id: plan.episode_id, member_id: plan.member_id })).missing].filter((x): x is string => Boolean(x)) : []), ...stepProblems(goals, interventions), ...carePlanProblems(snapshot, areas), ...unexplained(plan, against), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...undecided(openSuggestions(words))] : [],
     review: { due: plan.review_due ?? null, overdue: Boolean(plan.review_due && String(plan.review_due) < today && plan.status === 'active') },
     locked: !['draft', 'returned'].includes(String(plan.status)),
     can: { edit: ['draft', 'returned'].includes(String(plan.status)) && ctx.can('care_plan.edit'), approve: plan.status === 'in_review' && ctx.can('notes.cosign') && plan.author_id !== ctx.user.id && plan.submitted_by !== ctx.user.id },
@@ -236,7 +244,7 @@ export async function submitCarePlan(ctx: Ctx, planId: string, reviewerId?: stri
   await refuseOthersPen(ctx, 'care_plan', planId);
   const { goals, interventions } = await children(ctx, planId);
   const areas = await asksAreas(ctx, plan.episode_id);
-  const problems = [...carePlanProblems(snapshotOf(plan, goals, interventions), areas), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...stepProblems(goals, interventions), ...undecided(openSuggestions(await planWords(ctx, plan, goals, interventions)))];
+  const problems = [...carePlanProblems(snapshotOf(plan, goals, interventions), areas), ...unexplained(plan, await noNeedOf(ctx, plan, goals, areas)), ...(await goalProblems(ctx, goals, areas, plan.episode_id)), ...stepProblems(goals, interventions), ...undecided(openSuggestions(await planWords(ctx, plan, goals, interventions)))];
   if (settingsOf(ctx).carePlanRequiresAssessment) { const a = await assessmentOf(ctx, await getRecord(ctx, 'episode', String(plan.episode_id), { system: true })); if (a.missing) problems.unshift(a.missing); else if (a.id && !plan.assessment_id) await sysUpdate(ctx, 'care_plan', planId, { assessment_id: a.id }); }
   if (problems.length) throw badRequest(`Before sending for approval: ${problems.join(' ')}`);
   if (plan.member_participated === null || plan.member_participated === undefined) throw badRequest('Record whether the member took part in making this plan.');
@@ -288,14 +296,16 @@ export async function returnCarePlan(ctx: Ctx, planId: string, comment: string) 
   if (comment.trim().length < 3) throw badRequest('Enter what needs to change.');
   // The version as it was sent back, so that the reviewer later sees what the author changed.
   const { goals, interventions } = await children(ctx, planId);
-  await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), return_comment: comment.trim(), returned_snapshot: snapshotOf(plan, goals, interventions) });
+  await sysUpdate(ctx, 'care_plan', planId, { status: 'returned', returned_at: now().toISOString(), returned_by: ctx.user.id, return_comment: comment.trim(), returned_snapshot: snapshotOf(plan, goals, interventions) });
   await closeReview(ctx, 'care_plan', planId, 'care_plan', 'returned', comment);
+  // The plan goes back to its author: the reviewer's open window no longer holds it.
+  await query(`delete from writing_pen where agency_id = $1 and object = 'care_plan' and record_id = $2 and user_id = $3`, [ctx.agency.id, planId, ctx.user.id]);
   await createTask(ctx, { subject: `Care plan returned for changes: ${plan.number}`, description: comment.trim(), assignee_id: String(plan.submitted_by ?? plan.author_id), member_id: String(plan.member_id), episode_id: String(plan.episode_id), type: 'review', priority: 'high', source: 'Review', source_key: `care_plan_return:${planId}` });
   return getCarePlan(ctx, planId);
 }
 
 /** The member's signature on the plan, or that they declined. Recorded by staff; kept apart from the supervisor's approval. */
-export async function recordMemberSignature(ctx: Ctx, planId: string, input: { signerName?: string; relationship?: string | null; method?: string; declined?: boolean; reason?: string | null; note?: string | null }) {
+export async function recordMemberSignature(ctx: Ctx, planId: string, input: { signerName?: string; relationship?: string | null; method?: string; declined?: boolean; reason?: string | null; note?: string | null; /** The day the paper was signed or the words were spoken; it may lie before today. */ signedOn?: string | null; fileId?: string | null }) {
   assertCan(ctx, 'care_plan.edit');
   const plan = await getRecord(ctx, 'care_plan', planId);
   if (['superseded', 'closed'].includes(String(plan.status))) throw badRequest('This version of the plan is no longer current.');
@@ -306,7 +316,9 @@ export async function recordMemberSignature(ctx: Ctx, planId: string, input: { s
     if (!input.signerName?.trim()) throw badRequest('Enter the name of the person who signed.');
     // An electronic signature is given by the signer on their own page (record-signature.ts), never typed for them here.
     if (!['written', 'verbal'].includes(String(input.method))) throw badRequest('Choose how it was signed. For an electronic signature, use Ask for signature.');
-    await sysUpdate(ctx, 'care_plan', planId, { member_signed_at: now().toISOString(), member_signer_name: input.signerName.trim(), member_signer_relationship: input.relationship ?? null, member_signature_method: input.method, member_signature_note: input.note ?? null, member_declined_signature: false, member_decline_reason: null });
+    if (!input.signedOn) throw fieldError('signedOn', 'Date signed is required.'); if (input.signedOn > todayOf(ctx)) throw fieldError('signedOn', 'The date signed cannot be in the future.');
+    if (input.fileId && (await getRecord(ctx, 'document', input.fileId)).member_id !== plan.member_id) throw fieldError('fileId', 'Choose a file of this member.');
+    await sysUpdate(ctx, 'care_plan', planId, { member_signed_at: now().toISOString(), member_signed_on: input.signedOn, member_signature_file_id: input.fileId ?? null, member_signer_name: input.signerName.trim(), member_signer_relationship: input.relationship ?? null, member_signature_method: input.method, member_signature_note: input.note ?? null, member_declined_signature: false, member_decline_reason: null });
   }
   return getCarePlan(ctx, planId);
 }

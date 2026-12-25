@@ -48,7 +48,7 @@ export async function afterApproval(ctx: Ctx, plan: RecordRow): Promise<void> {
   for (const a of actions) {
     // One to-do for one action, whichever version of the plan it stands in.
     if ((await query(`select 1 from portal_todo where agency_id = $1 and source_key = $2 and status <> 'cancelled'`, [ctx.agency.id, actionKey(a.lineage)])).length) continue;
-    await createTodo(ctx, String(plan.member_id), { kind: 'confirm', title: spanish ? 'De su plan de atención' : 'From your care plan', question: `${String(a.description)}${a.frequency ? ` (${String(a.frequency).toLowerCase()})` : ''}`, due_on: toDay(a.due_date), source_key: actionKey(a.lineage) });
+    await createTodo(ctx, String(plan.member_id), { kind: 'confirm', title: spanish ? 'De su plan de atención' : 'From your care plan', question: `${String(a.description)}${a.frequency ? ` (${String(a.frequency).toLowerCase()})` : ''}`, due_on: toDay(a.due_date), episode_id: String(plan.episode_id), source_key: actionKey(a.lineage) });
   }
 }
 /** The action as it stands in the plan in effect, or in the draft when there is none. */

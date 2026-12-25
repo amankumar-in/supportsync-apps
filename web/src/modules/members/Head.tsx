@@ -53,6 +53,18 @@ function KeptMember({ member }: { member: RecordRow }) {
   );
 }
 
+interface Warning { flag?: string; key?: string; label?: string; message?: string; form_name?: string; severity?: string }
+/** About somebody's safety, by its name as well: a warning that came without its weight is not a light one. */
+const isDanger = (f: Warning) => f.severity === 'critical' || f.severity === 'high' || /suicid|harm_to_others|safety|abuse/.test(f.flag ?? f.key ?? '');
+const warningWords = (f: Warning) => f.label ?? flagWords(f.flag ?? f.key ?? '');
+/** What is dangerous always stands, first and in red. */
+const Dangers = ({ flags }: { flags: Warning[] | undefined }) => (flags ?? []).filter(isDanger).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className="is-alert" tabIndex={0}><Icon name="warning" />{warningWords(f)}</span></Tooltip>);
+/** The others: two of them, and how many more. */
+function OtherWarnings({ flags }: { flags: Warning[] | undefined }) {
+  const all = (flags ?? []).filter((f) => !isDanger(f)); const rest = all.slice(2);
+  return <>{all.slice(0, 2).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className="is-warn" tabIndex={0}><Icon name="warning" />{warningWords(f)}</span></Tooltip>)}{rest.length > 0 && <Tooltip title={rest.map(warningWords).join(', ')}><span className="is-warn" tabIndex={0} aria-label={`More warnings: ${rest.map(warningWords).join(', ')}`}>+{rest.length}</span></Tooltip>}</>;
+}
+
 function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
@@ -68,6 +80,9 @@ function About({ member }: { member: RecordRow }) {
   return (
     <span className="pg-who" role="group" aria-label="Member summary">
       <KeptMember member={member} />
+      {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
+      {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? flagWords(f)}</span>)}
+      <Dangers flags={chart?.flags} />
       {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${ageWords(String(member.date_of_birth), agencyToday(), age)}`}</span> : <span>No date of birth</span>}
       {Boolean(member.number) && <span>{String(member.number)}</span>}
       {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
@@ -76,10 +91,8 @@ function About({ member }: { member: RecordRow }) {
         : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Number(member.contact_overdue_days) > 0 && <span className="is-alert">Contact {count(Number(member.contact_overdue_days), 'day')} overdue</span>}
       {current?.alerts?.map((a) => <span key={a.text} className="is-warn"><Icon name="warning" /><Link to={a.path}>{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link></span>)}
-      {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
       {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
-      {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? flagWords(f)}</span>)}
-      {(chart?.flags ?? []).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={f.severity === 'critical' || f.severity === 'high' ? 'is-alert' : 'is-warn'} tabIndex={0}><Icon name="warning" />{f.label ?? flagWords(f.flag ?? f.key ?? '')}</span></Tooltip>)}
+      <OtherWarnings flags={chart?.flags} />
       {stay && <span className="is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
       {Boolean(member.interpreter_needed || (member.spoken_language && member.spoken_language !== 'english')) && <span>{[member.spoken_language ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ') || 'Interpreter needed'}</span>}
       {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reading language: {label('language', member.written_language)}</span>}
@@ -102,6 +115,7 @@ export function MemberFacts({ id }: { id: string }) {
       {born && <span>Born {formatDate(born)}, {age}</span>}
       {a && <span className={a.list.length ? 'is-alert' : undefined}>{a.list.length ? `Allergies: ${a.list.slice(0, 2).map((x) => String(x.allergen)).join(', ')}${a.list.length > 2 ? ` and ${a.list.length - 2} more` : ''}` : a.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
       {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
+      <Dangers flags={chart?.flags} />
       {alerts.map((n) => <span key={n.id} className="is-alert"><Icon name="warning" />{n.text}</span>)}
       <MemberSummary member={member} />
     </span>

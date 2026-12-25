@@ -664,6 +664,7 @@ export function carePlanProblems(snapshot: PlanSnapshot, areas = true): string[]
     const name = shortGoal(goal.goal) || 'A goal';
     if (!String(goal.goal ?? '').trim()) problems.push('Every goal needs a goal statement.');
     if (areas && !(Array.isArray(goal.core_services) && goal.core_services.length) && !['met', 'discontinued'].includes(String(goal.status))) problems.push(`“${name}”: choose at least one ECM core service.`);
+    if (goal.target_date && snapshot.plan.start_date && !['met', 'discontinued'].includes(String(goal.status)) && toDay(goal.target_date)! < toDay(snapshot.plan.start_date)!) problems.push(`“${name}”: its target date is before the plan starts.`);
     if (!goal.domain) problems.push(`“${name}”: choose the area of need.`);
     if (!snapshot.interventions.some((i) => i.goal_lineage_id === goal.lineage_id) && !['met', 'discontinued'].includes(String(goal.status))) problems.push(`“${name}”: add at least one action.`);
   }

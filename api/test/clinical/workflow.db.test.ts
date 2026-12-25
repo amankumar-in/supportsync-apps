@@ -594,7 +594,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect((await error(() => engine.updateRecord(manager, 'care_plan_goal', goalId, { goal: 'Changed' }))).message).toMatch(/approved and locked/);
       expect((await error(() => engine.createRecord(manager, 'care_plan_goal', { care_plan_id: planId, domain: 'food', goal: 'New goal' }))).message).toMatch(/approved and locked/);
       await engine.updateRecord(manager, 'care_plan_goal', goalId, { progress_pct: 10, status: 'in_progress' }); // progress on an approved plan is allowed
-      const signed = await careplans.recordMemberSignature(manager, planId, { signerName: 'Alex Zztest', method: 'written' });
+      const signed = await careplans.recordMemberSignature(manager, planId, { signerName: 'Alex Zztest', method: 'written', signedOn: (await import('../../src/lib/clock.js')).now().toISOString().slice(0, 10) });
       expect(signed.plan.member_signer_name).toBe('Alex Zztest');
       expect(signed.plan.approved_by).toBe(supervisor.user.id); // approval and member signature are separate facts
     });

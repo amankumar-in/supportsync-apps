@@ -15,6 +15,7 @@ import { getAssessmentSource } from '../../planforms/api';
 import { errorText, useClinicalSettings, useRefreshClinical } from '../api';
 import { MemberFacts } from '../../members/Head';
 import { LoadError, MemberLink, usePickLabel } from '../shared';
+import { askStart, startsFarBefore } from './Editors';
 import { cleanGoal, GoalFields, type GoalDraft } from './GoalFields';
 import { GoalSteps } from './GoalSteps';
 import { queryRows } from './data';
@@ -35,7 +36,7 @@ export function StartPlanPage() {
 }
 
 function Start({ episode, planId }: { episode: RecordRow; planId: string | null }) {
-  const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const label = usePickLabel(); const [form] = Form.useForm(); const [edit] = Form.useForm(); const settings = useClinicalSettings(); const ai = useAiButtons(); const aiOn = useAiSettings().data?.drafts.care_plan === true;
+  const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const label = usePickLabel(); const [form] = Form.useForm(); const [edit] = Form.useForm(); const settings = useClinicalSettings(); const ai = useAiButtons(); const aiOn = useAiSettings().data?.drafts.care_plan === true;
   const memberId = String(episode.member_id); const [chosen, setFrom] = useState<From | null>(planId ? 'template' : null); const [busy, setBusy] = useState(false); const [proposal, setProposal] = useState<Proposal | null>(null); const [goals, setGoals] = useState<Proposed[]>([]); const [keep, setKeep] = useState<string[]>([]); const [editing, setEditing] = useState<Proposed | null>(null); const [error, setError] = useState<string | null>(null);
   const assessments = useQuery({ queryKey: ['records', 'form_response', 'signed-assessments', memberId], queryFn: () => queryRows<RecordRow>('form_response', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'category', op: 'eq', value: 'assessment' }, { field: 'status', op: 'in', value: ['signed', 'amended'] }], sort: [{ field: 'signed_at', dir: 'desc' }] }) });
   const usable = (assessments.data ?? []).filter((a) => !a.episode_id || a.episode_id === episode.id); const planForm = useQuery({ queryKey: ['assessment-source', 'episode', episode.id], queryFn: () => getAssessmentSource({ episodeId: String(episode.id) }) }); const ownForm = planForm.data?.source === 'plan';
@@ -43,11 +44,11 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
   const needs = settings.data?.settings.carePlanRequiresAssessment !== false; const signed = ownForm ? Boolean(planForm.data?.done) : usable.length > 0; const missing = !planId && needs && !signed; const from: From = chosen ?? (signed ? 'assessment' : 'template'); const ready = !settings.isLoading && !assessments.isLoading && !planForm.isLoading && !sets.isLoading;
   const show = (p: Proposal) => { setProposal(p); setGoals(p.goals); setKeep(p.goals.map((g) => g.key)); };
   const next = async () => {
-    const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setError(null);
+    const v = await form.validateFields().catch(() => null); if (!v) return; const enrolled = episode.enrolled_on ? String(episode.enrolled_on).slice(0, 10) : null; if (enrolled && startsFarBefore(v.start_date, enrolled) && !(await askStart(modal, v.start_date, enrolled))) return; setBusy(true); setError(null);
     try { if (from === 'blank') await make([], [], null); else show(await act<Proposal>('propose_care_plan', { episode_id: episode.id, from, assessment_id: v.assessment_id ?? null, template_id: from === 'template' ? v.template_id : null })); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const make = async (list: Proposed[], noNeed: string[], started: string | null) => {
-    const v = form.getFieldsValue(true); const r = await act<{ care_plan_id: string }>('start_care_plan', { episode_id: episode.id, care_plan_id: planId, assessment_id: v.assessment_id ?? null, start_date: v.start_date || null, review_cycle_months: v.review_cycle_months ?? null, started_from: started, goals: list.map((g) => ({ ...cleanGoal(g), found_in: g.sources.filter((x) => x.kind === 'assessment').map((x) => ({ label: x.label, quote: x.quote ?? null, path: x.path ?? null })), steps_for: g.steps_for ?? null })), no_need: noNeed });
+    const v = form.getFieldsValue(true); const r = await act<{ care_plan_id: string }>('start_care_plan', { episode_id: episode.id, care_plan_id: planId, assessment_id: v.assessment_id ?? null, start_date: v.start_date || null, review_cycle_months: v.review_cycle_months ?? null, started_from: started, goals: list.map((g) => ({ ...cleanGoal(g), found_in: g.sources.filter((x) => x.kind === 'assessment' || x.kind === 'screening').map((x) => ({ label: x.label, quote: x.quote ?? null, path: x.path ?? null })), steps_for: g.steps_for ?? null })), no_need: noNeed });
     refresh(); void message.success(planId ? 'Goals added' : 'Draft care plan created'); navigate(`/care-plans/${r.care_plan_id}`, { replace: true });
   };
   const finish = async () => { setBusy(true); setError(null); try { await make(goals.filter((g) => keep.includes(g.key)), proposal!.no_need.map((n) => n.domain), proposal!.made_from); } catch (e) { setError(errorText(e)); } finally { setBusy(false); } };
@@ -83,7 +84,7 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
             <div className="ai-change"><div><strong>{g.text}</strong> <span className="pl-none">{label('care_domain', g.domain)}</span></div>
               {g.problem && <p>Need: {g.problem}</p>}{g.measurable && <p className="ai-more">Measure: {g.measurable}</p>}
               <p className="ai-more">{[g.objectives.length ? `${g.objectives.length} ${g.objectives.length === 1 ? 'objective' : 'objectives'}` : '', g.interventions.length ? `${g.interventions.length} ${g.interventions.length === 1 ? 'action' : 'actions'}` : ''].filter(Boolean).join(', ')}</p>
-              {g.sources.map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}</p>)}</div>
+              {g.sources.map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}{s.quote && proposal.from !== 'ai' && !g.problem?.includes(s.quote) && `: ${s.quote}`}</p>)}</div>
             <div className="cl-row">{g.steps_for && <Button size="small" onClick={() => setStepping(g)}>Review steps</Button>}<Button size="small" onClick={() => open(g)}>Edit</Button></div>
           </li>))}</ul>
         {proposal.no_need.length > 0 && <><Typography.Title level={5} className="clp-form-title">No need identified</Typography.Title><Typography.Paragraph>{proposal.no_need.map((n) => n.label).join(', ')}</Typography.Paragraph></>}

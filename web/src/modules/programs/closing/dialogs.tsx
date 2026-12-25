@@ -28,7 +28,7 @@ export function DecideDialog({ d, onClose }: P) {
 }
 
 function ReasonFields({ d }: { d: View }) {
-  const form = Form.useFormInstance(); const code = Form.useWatch('dhcsReason', form); const loop = Form.useWatch('loopReason', form); const r = d.reasons.dhcs.find((x) => x.code === code); const against = code === d.closing!.dhcs_reason ? d.contradictions : []; const other = r?.label === 'Other';
+  const form = Form.useFormInstance(); const code = Form.useWatch('dhcsReason', form); const loop = Form.useWatch('loopReason', form); const r = d.reasons.dhcs.find((x) => x.code === code); const against = code === d.closing?.dhcs_reason ? d.contradictions : []; const other = r?.label === 'Other';
   return (
     <>
       <Form.Item name="dhcsReason" label="Reason services end" rules={need('Reason')} extra={r?.safety ? 'A supervisor reviews a safety closure. Only people who may read restricted notes see the details.' : d.reasons.dhcsSource}><Select placeholder="Select" showSearch={searchBox(d.reasons.dhcs.length)} options={d.reasons.dhcs.map((x) => ({ value: x.code, label: coded(x) }))} /></Form.Item>
@@ -36,6 +36,19 @@ function ReasonFields({ d }: { d: View }) {
       <Form.Item name="detail" label={against.length ? 'Explain the difference' : 'Details'} rules={against.length ? words('Explanation') : other ? need('Details') : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={1000} /></Form.Item>
       {d.reasons.loopOpen && <Form.Item name="loopReason" label="Reason for the closed-loop referral" rules={need('Reason for the closed-loop referral')} extra={r?.loop && loop !== r.loop ? <>Usual choice: {loopLabel(d, r.loop)}. <Button type="link" size="small" onClick={() => form.setFieldValue('loopReason', r.loop)}>Use it</Button></> : 'Goes to the health plan with the referral status.'}><Select placeholder="Select" options={d.reasons.loop.map((x) => ({ value: x.code, label: coded(x) }))} /></Form.Item>}
     </>
+  );
+}
+/** The member moved, lost coverage, cannot be reached or died: nothing has to be reviewed first. What happened and the reason start the closing at once. */
+export function EndDialog({ d, onClose }: P) {
+  return (
+    <Ask wide title="Close the case" ok="Start closing" done="Closing started" onClose={onClose} run={async (v) => {
+      const made = d.closing?.status === 'review' ? d.closing : await api<{ id: string }>(`/api/episodes/${d.episode.id}/closing`, { json: {} });
+      await api(`/api/closings/${made.id}/decide`, { json: { decision: 'discontinue', reason: v.reason } });
+      await api(`/api/closings/${made.id}/reasons`, { json: { dhcsReason: v.dhcsReason, detail: v.detail || null, loopReason: v.loopReason ?? null } });
+    }}>
+      <Form.Item name="reason" label="What happened" rules={words('What happened')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} maxLength={2000} /></Form.Item>
+      <ReasonFields d={d} />
+    </Ask>
   );
 }
 /** What the reviewer approved is about to change. */
@@ -78,13 +91,13 @@ export function HandoffDialog({ d, onClose }: P) {
   return <Ask wide title="Handoff" ok="Save handoff" done="Handoff saved" onClose={onClose} initial={{ disposition: d.episode.disposition ?? undefined, receivingService: c.receiving_service ?? '', levelOfCare: c.level_of_care ?? '', note: c.handoff_note ?? '', endDate: c.end_date ?? undefined }} run={(v) => at(d, 'handoff', { disposition: v.disposition || null, receivingService: v.receivingService || null, levelOfCare: v.levelOfCare || null, note: v.note || null, endDate: v.endDate })}><HandoffFields d={d} /></Ask>;
 }
 
-export function TaskDialog({ d, task, action, onClose }: P & { task: Task; action: 'reassign' | 'cancel' }) {
-  const off = action === 'cancel';
+export function TaskDialog({ d, task, action, onClose }: P & { task: Task; action: 'reassign' | 'cancel' | 'done' }) {
+  const off = action === 'cancel'; const did = action === 'done'; const title = off ? 'Cancel task' : did ? 'Complete task' : 'Reassign task';
   return (
-    <Ask title={off ? 'Cancel task' : 'Reassign task'} ok={off ? 'Cancel task' : 'Reassign task'} done={off ? 'Task canceled' : 'Task reassigned'} onClose={onClose} run={(v) => at(d, `tasks/${task.id}`, { action, to: v.to ?? null, reason: v.reason || null })}>
+    <Ask title={title} ok={title} done={off ? 'Task canceled' : did ? 'Task done' : 'Task reassigned'} onClose={onClose} run={(v) => at(d, `tasks/${task.id}`, { action, to: v.to ?? null, reason: v.reason || null })}>
       <p className="pr-lead">{task.subject}</p>
-      {!off && <Form.Item name="to" label="Assign to" rules={need('Assign to')}><UserInput /></Form.Item>}
-      <Form.Item name="reason" label={off ? 'Reason' : 'Note'} rules={off ? words('Reason', 5) : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
+      {action === 'reassign' && <Form.Item name="to" label="Assign to" rules={need('Assign to')}><UserInput /></Form.Item>}
+      <Form.Item name="reason" label={off ? 'Reason' : did ? 'What was done' : 'Note'} rules={off ? words('Reason', 5) : did ? words('What was done', 3) : []}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
     </Ask>
   );
 }

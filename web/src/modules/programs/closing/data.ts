@@ -7,7 +7,7 @@ export interface Closing {
   discussed: boolean | null; discussed_on: string | null; discussion_note: string | null; no_discussion_reason: string | null;
   receiving_service: string | null; level_of_care: string | null; handoff_note: string | null;
   task_outcomes: Record<string, { action: string; reason?: string | null; by: string }>; referral_outcomes: Record<string, { action: string; reason?: string | null; by: string }>;
-  end_date: string | null; short_notice_reason: string | null; review_status: string | null; review_requested_by: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_comment: string | null;
+  end_date: string | null; short_notice_reason: string | null; review_status: string | null; review_requested_by: string | null; reasons_by: string | null; discussion_by: string | null; end_date_by: string | null; reviewed_by_name: string | null; reviewed_at: string | null; review_comment: string | null;
   plan_response: string | null; plan_response_on: string | null; plan_response_source: string | null; plan_response_note: string | null; plan_response_by_name: string | null; no_response_reason: string | null;
   closed_at: string | null; closed_by_name: string | null;
 }

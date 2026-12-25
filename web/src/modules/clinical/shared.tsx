@@ -172,4 +172,4 @@ export function NoDueDate({ item, bare }: { item: { episode_id: string | null; w
 /** A score with its range as a list says it: “Restricted” once, where the score counts answers this person may not read. */
 export const scoreWords = (total: unknown, band: unknown, none = ''): string => (total === 'Restricted' ? 'Restricted' : total === null || total === undefined ? none : `${String(total)}${band ? ` · ${String(band)}` : ''}`);
 /** A flag a form sets is a short code. A need reads as people say it: "Safety need", not "Need safety". */
-export const flagWords = (code: string): string => { const t = code.replace(/^need_(.+)$/, '$1_need').replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
+export const flagWords = (code: string): string => { const t = code.replace(/^need_(.+)$/, '$1_need').replace(/_/g, ' ').replace(/\b(ltss|adl|iadl|sud|ed)\b/gi, (m) => m.toUpperCase()).replace(/\bfollow up$/, 'follow-up'); return t.charAt(0).toUpperCase() + t.slice(1); };
