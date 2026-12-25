@@ -86,13 +86,17 @@
 .ri-filters-closed ~ .ss-sort { margin-top: calc(-1 * (var(--ant-control-height) + var(--ant-margin-sm))); margin-bottom: var(--ant-margin-sm); pointer-events: none; }
 .ri-filters-closed ~ .ss-sort > * { pointer-events: auto; }
 .ri-filters-closed .ri-timing { margin-left: 0; }
-/* The inbox on a phone (after Linear's list on a phone): a search line without a box, then filter, timing and sort as plain words on one line. */
+/* The inbox on a phone (after Linear's phone list and our Members list): the bar names the view, one search line with Filter and sort, rows of two lines: who, and under it what the referral lacks; at the right how it stands and how long it waits. */
+.ri-need, .ri-age { display: none; }
+.ri-layout { display: block; }
+.ri-filters { display: grid; gap: var(--ss-8); width: min(18rem, calc(100vw - var(--ss-32) - var(--ss-24))); margin: 0; }
+.ri-filters .ri-filter { width: 100%; }
 @media (max-width: 600px) {
-  .ri-toolbar { margin-bottom: 0; }
   .ri-main { padding: 0; border: 0; border-radius: 0; background: none; }
-  .ri-search .ant-btn { border-color: transparent !important; background: none !important; box-shadow: none !important; }
-  .ri-search :is(.ant-input-affix-wrapper, .ant-input-outlined, .ant-input-search-button, .ant-input-group-addon .ant-btn) { border-color: transparent; background: none; box-shadow: none; }
-  .ri-search .ant-input-affix-wrapper, .ri-search .ant-input-outlined { padding-inline-start: 0; }
-  .ri-filters-closed .ant-btn, .ri-filters-closed ~ .ss-sort .ant-btn { padding-inline: 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
-  .ri-filters-closed { gap: var(--ss-16); }
+  .ri-page .ss-short .ri-small, .ri-page .ss-short tbody > tr > td[data-place='under'] { display: none; }
+  .ri-page .ss-short .ri-need { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; font-weight: 400; }
+  .ri-page .ss-short .ri-need.is-late { color: var(--ss-bad); }
+  .ri-page .ss-short td[data-place='right'] { display: grid; justify-items: end; gap: 2px; }
+  .ri-page .ss-short .ri-age { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+  .ri-page .ss-short .ri-age.ri-late { color: var(--ss-bad); }
 }
