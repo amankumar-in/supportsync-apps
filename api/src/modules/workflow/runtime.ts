@@ -1262,6 +1262,13 @@ export class Run {
       row.status = 'skipped'; row.skip_reason = `Removed in version ${target.version}`; row.completed_at = now(); row.completed_via = 'migration';
       await this.save(row);
     }
+    // An open task takes the words of the new version; what a rule added behind them (how many charges wait) stays.
+    for (const [key, row] of this.rows) {
+      const [was, next] = [this.def.steps.get(key), target.steps.get(key)]; if (!row.task_id || !isOpen(row) || !was || !next || taskSubject(was) === taskSubject(next)) continue;
+      const [old, name] = [await this.taskName(was, row), await this.taskName(next, row)]; const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task || ['done', 'cancelled'].includes(String(task.status))) continue;
+      const patch: Record<string, unknown> = {}; for (const field of ['subject', 'description']) { const text = String(task[field] ?? ''); if (text.startsWith(old)) patch[field] = `${name}${text.slice(old.length)}`.slice(0, field === 'subject' ? 255 : undefined); }
+      if (Object.keys(patch).length) await updateRecord(this.ctx, 'task', row.task_id, patch, { system: true, quiet: true, reason: `The step has other words in version ${target.version}` });
+    }
     const from = this.inst.version;
     this.inst.version_id = target.id; this.inst.version = target.version;
     await this.saveInstance();
