@@ -111,6 +111,17 @@ export function frequency(o: Plan & { prn_symptoms?: string | null; prn_min_hour
   const days = o.repeat === 'weekdays' ? `every ${joined([...(o.weekdays ?? [])].sort().map((d) => WEEKDAYS[d]!))}` : o.repeat === 'interval' ? (o.every_days === 1 ? 'every day' : `every ${o.every_days} days`) : o.repeat === 'monthly' ? `on day ${o.month_day} of each month` : 'every day';
   return `${days} at ${times}`;
 }
+const DIAS: Record<string, string> = { Sunday: 'domingo', Monday: 'lunes', Tuesday: 'martes', Wednesday: 'miércoles', Thursday: 'jueves', Friday: 'viernes', Saturday: 'sábado' };
+/** The words of `frequency` in Spanish, for the member website: only what that function writes itself. Words somebody typed stay as typed. */
+export function frequencyInSpanish(text: string): string {
+  const y = (list: string) => list.replace(/ and /g, ' y ');
+  const at = (times: string) => `${/^1:/.test(times) && !/ and |,/.test(times) ? 'a la' : 'a las'} ${y(times)}`;
+  if (text === 'one time') return 'una vez';
+  const prn = /^as needed for (.*)\. At least (\S+) hours between doses, no more than (\S+) in 24 hours$/.exec(text); if (prn) return `según sea necesario para ${prn[1]}. Al menos ${prn[2]} horas entre dosis, no más de ${prn[3]} en 24 horas`;
+  const m = /^(every day|every (\d+) days|every ((?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday)(?:(?:, | and )(?:Sunday|Monday|Tuesday|Wednesday|Thursday|Friday|Saturday))*)|on day (\d+) of each month) at ((?:\d{1,2}:\d{2} [AP]M)(?:(?:, | and )\d{1,2}:\d{2} [AP]M)*)$/.exec(text); if (!m) return text;
+  const days = m[2] ? `cada ${m[2]} días` : m[3] ? `cada ${y(m[3].replace(/[A-Z][a-z]+day/g, (d) => DIAS[d] ?? d))}` : m[4] ? `el día ${m[4]} de cada mes` : 'todos los días';
+  return `${days} ${at(m[5]!)}`;
+}
 /** The sentence of directions, built from the parts of the order. */
 /** A dose written by weight says nothing about what to take out of the container, so the order also says how many tablets or milliliters it is. */
 export const MEASURED = ['mg', 'mcg'];
