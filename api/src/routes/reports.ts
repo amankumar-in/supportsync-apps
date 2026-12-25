@@ -21,7 +21,7 @@ import { query } from '../db/client.js';
 import { env } from '../env.js';
 import { now } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, type Ctx } from '../lib/context.js';
-import { badRequest, fieldError, forbidden, notFound } from '../lib/errors.js';
+import { badRequest, fieldError, forbidden, logFailure, notFound } from '../lib/errors.js';
 import { audit } from '../platform/audit.js';
 import { isEcmSql } from '../modules/casework/program-rules.js';
 import { CONTENT_TYPES } from '../modules/reports/export.js';
@@ -457,7 +457,18 @@ export async function reportRoutes(app: FastifyInstance) {
     const queued = board?.library_key === 'home_biller' && ctx.can('claim.view') && [ctx.role.key, ctx.role.based_on].includes('billing_specialist');
     const again = queued ? new Set((await query<{ id: string }>(`select id::text from report where agency_id = $1 and library_key = 'unbilled_charges'`, [ctx.agency.id])).map((r) => r.id)) : null;
     const widgets = closeUp(seen?.widgets ?? [], (w) => w.kind !== 'tasks' && w.definition?.object !== 'task' && !(again && (again.has(w.reportId ?? '') || ['Charges ready to bill', 'Charges on hold'].includes(w.title ?? ''))));
-    return { dashboard: board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false, run_as_name: await nameOf(ctx, board.run_as) } : null, chosen, canBuild: ctx.can('reports.build') };
+    const dashboard = board && seen && widgets.length ? { ...board, definition: { ...seen, widgets }, canChange: false, run_as_name: await nameOf(ctx, board.run_as) } : null;
+    // The figures come with the page, so that Home asks once and not once for every widget. One that fails here is asked for again by itself and says why.
+    const answers: Record<string, unknown> = {};
+    // A supervisor who pinned nothing reads the supervisor's figures instead, so these are not worked out.
+    if (dashboard && !(ctx.role.key === 'supervisor' && !chosen)) {
+      const ask = { filters: seen!.filters ?? {}, compare: seen!.compare ?? null };
+      await Promise.all(widgets.filter((w) => w.kind === 'metric' || w.kind === 'report').map(async (w) => {
+        const stored = ((board!.definition as DashboardDefinition).widgets ?? []).find((x) => x.id === w.id);
+        if (stored && (stored.reportId || stored.definition)) await runWidget(ctx, stored, ask, board).then((a) => { answers[w.id] = a; }, logFailure('A figure of Home'));
+      }));
+    }
+    return { dashboard, answers, chosen, canBuild: ctx.can('reports.build') };
   });
   app.post('/api/dashboards/home', async (request) => {
     const ctx = await requireMember(request);

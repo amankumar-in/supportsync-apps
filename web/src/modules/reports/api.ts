@@ -129,10 +129,12 @@ export interface WidgetAnswer { title: string; description: string | null; defin
 /** Widgets whose kept answer the reader asked to read again. */
 let readAgain = 0;
 export const askAgain = () => { readAgain = Date.now(); };
+type WidgetAsk = { filters: DashboardFilters; compare?: 'previous' | 'year' | null };
+export const widgetRunKey = (widget: WidgetSpec, board: { id: string } | null, ask: WidgetAsk) => ['reports', 'run', 'widget', board?.id ?? null, board ? widget.id : null, widget, ask];
 /** One widget: the saved one of a dashboard, or the one that is being made. */
 export function useWidgetRun(widget: WidgetSpec, board: { id: string } | null, ask: { filters: DashboardFilters; compare?: 'previous' | 'year' | null }, enabled = true) {
   return useQuery({
-    queryKey: ['reports', 'run', 'widget', board?.id ?? null, board ? widget.id : null, widget, ask],
+    queryKey: widgetRunKey(widget, board, ask),
     queryFn: () => api<WidgetAnswer>('/api/dashboards/run-widget', { json: { ...(board ? { dashboardId: board.id, widgetId: widget.id } : { widget }), ...ask, ...(Date.now() - readAgain < 10_000 ? { fresh: true } : {}) } }),
     enabled: enabled && Boolean(widget.reportId || widget.definition), placeholderData: keepPreviousData, retry: false,
   });

@@ -185,7 +185,9 @@ export function DashboardView({ dashboard, embedded, onChanged, back, menu, extr
           {widgets.filter((w) => !['metric', 'report'].includes(w.kind)).map((w) => <div key={w.id} className="ss-dash-stack-item is-figure">{tile(w)}</div>)}
           {widgets.some((w) => w.kind === 'report') && <Section title="Reports"><ul className="rp-counts">{widgets.filter((w) => w.kind === 'report').map((w) => <li key={w.id}><button type="button" className="rp-counts-open" onClick={() => setLarge(w)}><WidgetTitle widget={w} reading={reading} /><Icon name="right" size={16} /></button></li>)}</ul></Section>}
         </div>
-        : phone ? <div className="ss-dash-stack">{widgets.map((w) => <div key={w.id} className={`ss-dash-stack-item ss-dash-h-${Math.min(w.h, 8)}${w.kind === 'metric' ? ' is-figure' : ''}`}>{tile(w)}</div>)}</div> : (
+        : phone ? <div className="ss-dash-stack">{widgets.map((w) => <div key={w.id} className={`ss-dash-stack-item ss-dash-h-${Math.min(w.h, 8)}${w.kind === 'metric' ? ' is-figure' : ''}`}>{tile(w)}</div>)}</div>
+        // On Home a figure takes only the height it needs: no grid of fixed rows, so a short chart leaves no gap and an empty one is one line.
+        : embedded && !editing && !full ? <div className="rp-flow">{widgets.map((w) => <div key={w.id} className={`rp-span-${w.w}`}>{tile(w)}</div>)}</div> : (
           <div ref={containerRef} className="ss-dash-grid">
             {mounted && (
               <ReactGridLayout width={width} layout={widgets.map((w) => ({ i: w.id, x: w.x, y: w.y, w: w.w, h: w.h, minW: 2, minH: 2 }))} gridConfig={{ cols: 12, rowHeight: ROW_HEIGHT, margin: [GUTTER, MARGIN], containerPadding: [0, 0] }} dragConfig={{ enabled: editing, handle: '.ss-widget-head' }} resizeConfig={{ enabled: editing }}
