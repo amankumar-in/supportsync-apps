@@ -52,7 +52,7 @@ const AREAS: Record<string, { domain: string; name: string; goal: (a: Row) => st
   functional: { domain: 'ltss', name: 'Daily living', goal: (a) => (yes(a.ihss) ? 'stay_home' : 'ihss') }, social: { domain: 'social_supports', name: 'Social supports', goal: () => 'connections' }, caregiver: { domain: 'caregiver', name: 'Caregiver', goal: () => 'caregiver' }, safety: { domain: 'safety', name: 'Safety', goal: () => 'safety_home' },
 };
 const yes = (v: unknown) => v === true || v === 'yes'; const no = (v: unknown) => v === false || v === 'no';
-interface Assessed { answers: Row; label: string; path: string; mayRead: boolean; /** May read restricted answers too. */ reads: boolean; /** Words for the AI, without the parts only people with access to sensitive information read. */ text: string }
+interface Assessed { answers: Row; label: string; path: string; mayRead: boolean; /** May read restricted answers too. */ reads: boolean; /** The whole form is restricted. */ closed?: boolean; /** Words for the AI, without the parts only people with access to sensitive information read. */ text: string }
 /** The member's assessment: the plan's own form once it is final, where the plan has one, else the agency's signed assessment. */
 async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Promise<Assessed | null> {
   if ((await assessmentSource(ctx.agency.id, { episodeId: String(episode.id) })).source === 'plan') {
@@ -61,22 +61,25 @@ async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Pro
   }
   const [a] = await query<{ id: string }>(`select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and status in ('signed', 'amended') and deleted_at is null and (episode_id = $3 or episode_id is null) ${id ? 'and id = $4' : ''} order by signed_at desc limit 1`, id ? [ctx.agency.id, episode.member_id, episode.id, id] : [ctx.agency.id, episode.member_id, episode.id]);
   if (!a) return null; const r = await getRecord(ctx, 'form_response', a.id); const answers = (r.answers ?? {}) as Row;
-  return { answers, label: `Assessment signed ${longDay(new Date(String(r.signed_at)), ctx.agency.timezone)}`, path: `/forms/responses/${r.id}`, mayRead: ctx.can('phi.sensitive') || r.sensitive !== true, reads: readsAnswers(ctx), text: Object.entries(answers).filter(([k, v]) => typeof v === 'string' && v.length > 3 && !SENSITIVE.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('\n') };
+  return { answers, label: `Assessment signed ${longDay(new Date(String(r.signed_at)), ctx.agency.timezone)}`, path: `/forms/responses/${r.id}`, mayRead: ctx.can('phi.sensitive') || r.sensitive !== true, closed: r.sensitive === true, reads: readsAnswers(ctx), text: Object.entries(answers).filter(([k, v]) => typeof v === 'string' && v.length > 3 && !SENSITIVE.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('\n') };
 }
 const longDay = (v: unknown, zone = 'America/Los_Angeles') => new Date(`${v instanceof Date || /T/.test(String(v)) ? dayIn(zone, new Date(v as string)) : toDay(v)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 
 /** Pure, so it can be tested: the needs of an assessment and of the newest screenings as goals, and the areas it found no need in. A "No" beside an answer that shows the need does not rule the need out. */
-export function goalsFromAssessment(answers: Row, about: { label: string; path: string | null; mayRead: boolean; reads?: boolean }, screened: Finding[] = []): Pick<Proposal, 'goals' | 'no_need'> {
+export function goalsFromAssessment(answers: Row, about: { label: string; path: string | null; mayRead: boolean; reads?: boolean; closed?: boolean }, screened: Finding[] = []): Pick<Proposal, 'goals' | 'no_need'> {
   const goals: Proposed[] = []; const none = new Map<string, string>(); const shown = evidenceIn(answers);
   for (const [area, m] of Object.entries(AREAS)) {
     const said = shown.filter((e) => e.area === area); const other = screened.filter((f) => f.area === area && !(f.path === about.path && said.length)); const need = yes(answers[`${area}_need`]);
     if (!need && !said.length && !other.length) { if (no(answers[`${area}_need`]) && areaName.has(m.domain)) none.set(m.domain, `${about.label}: ${m.name}, no need`); continue; }
     const summary = String(answers[`${area}_summary`] ?? '').trim(); const label = `${about.label}: ${m.name}`; const quoteOf = (e: { words: string; restricted?: boolean }) => (about.mayRead && (about.reads || !e.restricted) ? e.words : null);
     const from = (crisis: boolean): Source[] => [...said.filter((e) => Boolean(e.crisis) === crisis).map((e): Source => ({ kind: 'assessment', label, quote: quoteOf(e), path: about.path })), ...other.filter((f) => Boolean(f.crisis) === crisis).map((f): Source => ({ kind: 'screening', label: f.label, quote: f.quote, path: f.path }))];
-    const add = (key: string, id: string, sources: Source[], own: string) => { const base = LIBRARY_GOALS.find((g) => g.key === key)!; goals.push({ ...fromLibrary(base), domain: m.domain, problem: own || [...new Set(sources.map((x) => x.quote).filter(Boolean))].join('. ') || base.problem || null, key: id, sources }); };
+    // The problem is saved on the plan, where everybody who opens, prints or copies it reads it. So it never holds a restricted answer or the finding of a screening, and it is the
+    // same sentence for whoever may not read them: the quote stands only beside the goal, for who may.
+    const closed = (crisis: boolean) => about.closed === true || other.some((f) => Boolean(f.crisis) === crisis) || said.some((e) => Boolean(e.crisis) === crisis && e.restricted);
+    const add = (key: string, id: string, sources: Source[], own: string, hides: boolean) => { const base = LIBRARY_GOALS.find((g) => g.key === key)!; goals.push({ ...fromLibrary(base), domain: m.domain, problem: hides || !(own || sources.some((x) => x.quote)) ? (sources.some((x) => x.kind === 'assessment') ? 'An answer in the assessment shows this need.' : 'A screening shows this need.') : own || [...new Set(sources.map((x) => x.quote).filter(Boolean))].join('. '), key: id, sources }); };
     // Thoughts of suicide need a safety plan; care for mental health is a goal of its own.
-    const crisis = from(true); if (crisis.length) add('safety_plan', `a_${area}_safety`, crisis, '');
-    const rest = from(false); if (need || rest.length) add(m.goal(answers), `a_${area}`, need ? [{ kind: 'assessment', label, quote: about.mayRead ? summary || null : null, path: about.path }, ...rest] : rest, about.mayRead ? summary : '');
+    const crisis = from(true); if (crisis.length) add('safety_plan', `a_${area}_safety`, crisis, '', closed(true));
+    const rest = from(false); if (need || rest.length) add(m.goal(answers), `a_${area}`, need ? [{ kind: 'assessment', label, quote: about.mayRead ? summary || null : null, path: about.path }, ...rest] : rest, about.mayRead ? summary : '', closed(false) || SENSITIVE.test(`${area}_summary`));
   }
   for (const g of goals) none.delete(planArea(g.domain)); return { goals, no_need: [...none].map(([domain, source]) => ({ domain, label: areaName.get(domain)!, source })) };
 }
