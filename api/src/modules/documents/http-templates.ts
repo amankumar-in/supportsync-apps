@@ -30,9 +30,11 @@ export async function templateRoutes(app: FastifyInstance) {
   app.post('/api/documents/templates/preview', async (request) => {
     const ctx = await requireMember(request);
     assertCan(ctx, 'document_template.view');
-    const body = subject.extend({ body: z.string().max(200_000), sample: z.boolean().optional() }).parse(request.body);
-    const p = await previewText(ctx, body.body, await toSubject(ctx, body), body.sample);
-    return { ...p, missing: await fieldNames(ctx, p.missing), held: await Promise.all(p.held.map(async (h) => ({ ...h, field: (await fieldNames(ctx, [h.field]))[0]! }))) };
+    const body = subject.extend({ body: z.string().max(200_000), sample: z.boolean().optional(), marked: z.boolean().optional() }).parse(request.body);
+    const p = await previewText(ctx, body.body, await toSubject(ctx, body), body.sample, body.marked);
+    // A gap is marked with the name of what belongs there.
+    let text = p.text; for (const path of new Set([...p.text.matchAll(/\[\[([^\]]+)\]\]/g)].map((m) => m[1]!))) text = text.replaceAll(`[[${path}]]`, `[${(await fieldNames(ctx, [path]))[0]}]`);
+    return { ...p, text, missing: await fieldNames(ctx, p.missing), held: await Promise.all(p.held.map(async (h) => ({ ...h, field: (await fieldNames(ctx, [h.field]))[0]! }))) };
   });
 
   app.post('/api/documents/templates/preview-pdf', async (request, reply) => {
@@ -63,9 +65,9 @@ export async function templateRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/documents/templates/:id/generate', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = subject.extend({ folder_id: z.string().uuid().nullable().optional(), name: z.string().max(160).optional(), sensitive: z.boolean().optional(), without_held: z.boolean().optional() }).parse(request.body ?? {});
+    const body = subject.extend({ folder_id: z.string().uuid().nullable().optional(), name: z.string().max(160).optional(), sensitive: z.boolean().optional(), without_held: z.boolean().optional(), text: z.string().max(200_000).optional() }).parse(request.body ?? {});
     reply.code(201);
-    return generateLetter(ctx, request.params.id, { ...await toSubject(ctx, body), folderId: body.folder_id ?? null, name: body.name, sensitive: body.sensitive, withoutHeld: body.without_held });
+    return generateLetter(ctx, request.params.id, { ...await toSubject(ctx, body), folderId: body.folder_id ?? null, name: body.name, sensitive: body.sensitive, withoutHeld: body.without_held, text: body.text });
   });
 
   // ----- PDF forms -----
