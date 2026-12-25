@@ -118,9 +118,10 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     can('authorization.view') && ep.stage !== 'referral' && { key: 'auth', label: 'Authorization', value: <Link to={to('case-authorization')}>{!service ? 'None' : service.end_date && ['approved', 'partial'].includes(service.status) ? `Until ${formatDate(service.end_date)}` : label('auth_status', service.status)}</Link>, note: service?.units_authorized ? `${service.units_used ?? 0} of ${service.units_authorized} units used` : undefined },
   ];
   const facts = now.filter((x): x is Exclude<typeof x, false | null | undefined> => Boolean(x));
-  const coming = [...steps.map((s) => ({ key: `s-${s.title}`, what: <span>{s.title}</span>, who: s.owner_id ? personName(s.owner_id) : 'Workflow step', due: s.due_date })), ...tasks.map((t) => ({ key: t.id, what: <Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>, who: t.assignee_id ? personName(t.assignee_id) : 'Unassigned', due: t.due_date }))]
+  const coming = [...steps.map((s) => ({ key: `s-${s.title}`, what: <span>{s.title}</span>, who: s.owner_id ? personName(s.owner_id) : 'Workflow step', due: s.due_date, now: false })), ...tasks.map((t) => ({ key: t.id, what: <Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>, who: t.assignee_id ? personName(t.assignee_id) : 'Unassigned', due: t.due_date, now: t.now ?? t.source === 'Safety check' }))]
     // By day: what is late, then today, then later; what has no day comes last.
-    .sort((x, y) => String(x.due ?? '9').localeCompare(String(y.due ?? '9')));
+    // A person who may be in danger comes before everything, also before what is late.
+    .sort((x, y) => Number(y.now) - Number(x.now) || String(x.due ?? '9').localeCompare(String(y.due ?? '9')));
   return (
     <div className="ov">
       {d.lead && <Panel tone="next"><NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} /></Panel>}
@@ -131,7 +132,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       <VisitPrepared memberId={d.member.id} short />
       <Panel title="Late or next" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {coming.length === 0 ? <p className="ov-none">{d.lead ? 'Nothing else is open' : 'No open tasks'}</p> : (
-          <ul className="ov-rows">{coming.slice(0, 3).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span>{r.due && <span className={`ov-date ${dueWords(r.due, d.today).look}`}>{dueWords(r.due, d.today).words}</span>}</li>)}</ul>
+          <ul className="ov-rows">{coming.slice(0, 3).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span>{r.now ? <span className="ov-date is-late">Now</span> : r.due && <span className={`ov-date ${dueWords(r.due, d.today).look}`}>{dueWords(r.due, d.today).words}</span>}</li>)}</ul>
         )}
         {d.tasks.total > 0 && <Link className={coming.length > 3 ? 'ov-all' : 'ov-all is-phone'} to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
       </Panel>

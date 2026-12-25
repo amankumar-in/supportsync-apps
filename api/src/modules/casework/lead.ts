@@ -10,8 +10,9 @@ import { ifMissing } from '../../lib/errors.js';
 import { listRecords } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { nextStep, type NextStep, type Work } from './next-step.js';
+import { CRISIS } from '../crisis/rule.js';
 
-export type Lead = NextStep & { due: string | null; /** The member's name when the title may repeat it, for a screen that hides names. */ name?: string | null };
+export type Lead = NextStep & { due: string | null; /** The task of a person who may be in danger: it is said in red, with "Now" in place of its day. */ now?: boolean; /** The member's name when the title may repeat it, for a screen that hides names. */ name?: string | null };
 export interface CaseWork { assessment: Work & { planName: string | null }; plan: Work; last: string | null }
 
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
@@ -27,8 +28,8 @@ async function openTasks(ctx: Ctx, memberId: string): Promise<Ranked[]> {
   return tasks.map((task) => { const step = of.get(String(task.id)); return { task, due: day(task.due_date), work: step?.work ?? null, weight: ['urgent', 'high'].includes(String(task.priority)) ? 0 : step && (step.work === 'was_sent' || (step.kind === 'decision' && !step.work)) ? 2 : String(task.source_key ?? '').startsWith('blocker:') ? 2 : 1 }; });
 }
 async function fromTask(x: Ranked, today: string): Promise<Lead> {
-  const t = x.task; const late = Boolean(x.due && x.due < today); const [who] = late && t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
-  return { key: late ? 'late_task' : 'task', tone: late ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` : null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null };
+  const t = x.task; const now = String(t.source ?? '') === CRISIS; const late = Boolean(x.due && x.due < today); const [who] = late && t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
+  return { key: late ? 'late_task' : 'task', ...(now ? { now } : {}), tone: late || now ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` : null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null };
 }
 
 /** What leads this member. `episode` is the open case, when there is one. `shown` names the source of tasks that the page already shows in a line of its own

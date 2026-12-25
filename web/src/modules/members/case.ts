@@ -13,7 +13,7 @@ export interface Overview {
   /** The one next step, worked out by the server from the records (casework/next-step.ts). */
   lead: { key: string; tone: 'bad' | 'warn' | 'good' | 'here'; title: string; detail: string | null; link: string | null; action: string | null; rule?: string; /** The day it is due, the same one the Members list shows. */ due?: string | null } | null;
   steps: Array<{ title: string; owner_id: string | null; due_date: string | null }>;
-  tasks: { rows: Array<{ id: string; subject: string; due_date: string | null; assignee_id: string | null; priority: string | null }>; total: number };
+  tasks: { rows: Array<{ id: string; subject: string; due_date: string | null; assignee_id: string | null; priority: string | null; /** Somebody may be in danger: first, red, "Now". */ now?: boolean; source?: string | null }>; total: number };
   consent: { ascmi: { id: string; status: string; signed_on: string | null; expires_on: string | null; type: string } | null; releases: number };
   authorizations: { service: null | { id: string; number: string; status: string; start_date: string | null; end_date: string | null; units_authorized: number | null; units_used: number | null; plan_reference: string | null }; outreach: null | { id: string; number: string; status: string; start_date: string | null; end_date: string | null; plan_reference: string | null } };
   coverage: { active: boolean | null; run_at: string; payer: string | null } | null;

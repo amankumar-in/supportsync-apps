@@ -7,7 +7,7 @@ import { dueWords } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { hideName, usePrivacy } from '../../lib/privacy';
 
-interface Step { title: string; tone: string; link: string | null; due: string | null; name: string | null }
+interface Step { title: string; tone: string; link: string | null; due: string | null; name: string | null; now?: boolean }
 
 export function useNextStep(ids: string[]) {
   const [privacy] = usePrivacy(); const { can } = useMeta(); const on = can('member.view');
@@ -19,7 +19,7 @@ export function useNextStep(ids: string[]) {
     const t = steps.data.steps[id]; if (!t) return null;
     const due = dueWords(t.due, steps.data.today); const late = t.tone === 'bad' || due.look === 'is-late';
     const title = privacy && t.name ? hideName(t.title, t.name) : t.title;
-    const words = <><span title={title}>{title}</span>{(due.words || late) && <small>{due.words || 'Late'}</small>}</>;
+    const words = <><span title={title}>{title}</span>{(due.words || late) && <small>{t.now ? 'Now' : due.words || 'Late'}</small>}</>;
     const look = `ls-next${late ? ' is-late' : due.look ? ` ${due.look}` : ''}`;
     return t.link ? <Link to={t.link} className={look}>{words}</Link> : <span className={look}>{words}</span>;
   };

@@ -7,6 +7,7 @@ import { useCoverageSituations } from '../eligibility/MemberCoverage';
 import { Link, useSearchParams } from 'react-router';
 import { Button } from 'antd';
 import { useCase, useHolds } from './case';
+import { useOpenCrisis } from '../crisis/CrisisMark';
 import { useLookAt } from './Head';
 
 export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRow }) {
@@ -17,6 +18,6 @@ export function MemberNotice({ def, member }: { def: ObjectDef; member: RecordRo
   const [asked] = useSearchParams(); const onLead = ['overview', ''].includes(asked.get('tab') ?? ''); const step = useCase(member.id).data?.lead?.link ?? null; const lead = onLead ? step : null;
   const holds = useHolds(member).filter((h) => h.kind !== 'Care team' && !(h.task_id && lead === `/tasks?task=${h.task_id}`)).map((h) => ({ tone: 'warn' as const, title: h.reason.replace(/\.$/, ''), why: [h.kind, h.owner].filter(Boolean).join(', '), action: h.link ? <Link to={h.link}><Button size="small">Open</Button></Link> : undefined }));
   // What can harm somebody stands in the head, once; how to reach the member safely opens from there.
-  const look = useLookAt(member);
-  return <><Notice of={[...coverage.of, ...holds, ...look, duplicates.situation]} />{coverage.window}{duplicates.window}</>;
+  const look = useLookAt(member); const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
+  return <><Notice of={[...coverage.of, ...holds, ...look, duplicates.situation]} others={danger} />{coverage.window}{duplicates.window}</>;
 }

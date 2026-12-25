@@ -24,6 +24,7 @@ import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
 import { MemberSummary } from './MemberSummary';
 import { allergyName, allergyWords } from '../../lib/allergy-words';
+import { useOpenCrisis } from '../crisis/CrisisMark';
 
 /** Full years on a day. */
 export const yearsOld = (born: string, today: string) => Number(today.slice(0, 4)) - Number(born.slice(0, 4)) - (today.slice(5, 10) < born.slice(5, 10) ? 1 : 0);
@@ -62,6 +63,7 @@ const harms = (f: { severity?: string | null }) => f.severity === 'critical' || 
 
 function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
+  const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
@@ -75,7 +77,8 @@ function About({ member }: { member: RecordRow }) {
   // Only harm is red, in plain words and said once; work that waits stands in the notice under the head, not here.
   const talk = safety.filter((f) => TALK.includes(f)).map((f) => (label('safety_flag', f) ?? words(f)).toLowerCase());
   const harm = [
-    member.safety_hold ? 'Safety hold' : null,
+    // While the red line of a person in danger stands, the safety hold is said inside it: one warning above the tabs, not two.
+    member.safety_hold && !danger ? 'Safety hold' : null,
     ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? words(f)),
     ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? words(f.flag ?? f.key ?? '')),
     allergies && allergies.list.length > 0 ? `Allergies: ${allergyWords(allergies.list)}` : null,

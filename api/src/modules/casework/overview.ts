@@ -54,7 +54,7 @@ defineAction({
   run: async (ctx, input) => {
     const steps: Record<string, { title: string; tone: string; link: string | null; due: string | null; name: string | null } | null> = {}; const ids = [...new Set(input.member_ids)];
     // A few at a time: each member asks several questions.
-    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null } : null; }));
+    for (let i = 0; i < ids.length; i += 8) await Promise.all(ids.slice(i, i + 8).map(async (id) => { const lead = await safe(() => leadOf(ctx, id), null); steps[id] = lead ? { title: lead.title, tone: lead.tone, link: lead.link, due: lead.due, name: lead.name ?? null, ...(lead.now ? { now: true } : {}) } : null; }));
     return { today: agencyToday(ctx), steps };
   },
 });
@@ -168,7 +168,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     } : null,
     stages: STAGES.map((s) => ({ ...s, state: !stage ? 'todo' : s.key === stage ? 'current' : STAGES.findIndex((x) => x.key === s.key) < STAGES.findIndex((x) => x.key === stage) ? 'done' : 'todo' })),
     next, lead: await leadFor(ctx, memberId, episode && OPEN_STAGES.includes(String(stage)) ? episode : null, work, today, CRISIS), steps,
-    tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority })), total: tasks.total },
+    tasks: { rows: tasks.records.map((t) => ({ id: String(t.id), subject: t.subject, due_date: day(t.due_date), assignee_id: t.assignee_id ?? null, priority: t.priority, now: String(t.source ?? '') === CRISIS })), total: tasks.total },
     consent: { ascmi: ascmi ? { id: String(ascmi.id), status: ascmi.status, signed_on: day(ascmi.signed_on), expires_on: day(ascmi.expires_on), type: ascmi.type } : null, releases: releases.length },
     authorizations: {
       service: service ? { id: String(service.id), number: service.number, status: service.status, start_date: day(service.start_date), end_date: day(service.end_date), units_authorized: service.units_authorized ?? null, units_used: service.units_used ?? null, plan_reference: service.plan_reference ?? null } : null,

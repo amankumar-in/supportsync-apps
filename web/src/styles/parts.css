@@ -583,3 +583,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice.is-bad li:has(> .pg-notice-do) { row-gap: var(--ss-8); padding-block: var(--ss-12); }
   .pg-notice.is-bad li > .ss-icon { align-self: start; margin-top: var(--ss-4); }
 }
+/* Behind a line of danger the other notices are one quiet line, "2 other notices". What can harm somebody is said in red inside the red block. */
+.pg-notice-fold.is-others > span { color: var(--ss-ink); font-weight: 500; }
+.pg-notice .pg-notice-harm { color: var(--ss-bad); }
+@media (max-width: 600px) { .pg-notice-fold.is-others > span, .ss-record.pg-open > .rc-notices .pg-notice-fold.is-others > span { grid-row: 1; } }
