@@ -7,12 +7,14 @@
 // 4. What was filled in is checked when the field is left. A field left empty is only named when the form is saved.
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
+// 13. A number that a field does not allow stays as typed and is not saved (ui/number.tsx).
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
 import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
+import { CheckedNumber, NumberField } from './number';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
-import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 // 8. A dialog or panel in which something was typed and not saved asks before Escape, the cross or a press beside it closes it. A screen that asks by itself is asked once.
 
 import { SAVED } from '../lib/refresh';
@@ -80,9 +82,16 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
     </Library>
   );
 }
-/** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left. */
+/** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left.
+ *  13. A field with a number box in it also refuses what the box says is not allowed, when it is left and when the form is saved. */
 function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
-  return <Library.Item<Values> {...rest} rules={rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? (waitsForSave(r as never) as typeof r) : r))} />;
+  const boxes = useRef(new Map<string, string | null>()); const counted = useRef(false); const [counts, setCounts] = useState(false);
+  const report = useCallback((id: string, problem: string | null | undefined) => { if (problem === undefined) boxes.current.delete(id); else { boxes.current.set(id, problem); if (!counted.current) { counted.current = true; setCounts(true); } } }, []);
+  const own = rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? (waitsForSave(r as never) as typeof r) : r));
+  const named = rest.name !== undefined;
+  const allowed = { validateTrigger: 'onBlur', validator: () => { const wrong = [...boxes.current.values()].find(Boolean); return wrong ? Promise.reject(new Error(wrong)) : Promise.resolve(); } };
+  const item = <Library.Item<Values> {...rest} rules={named && counts ? [...(own ?? []), allowed] : own} />;
+  return named ? <NumberField.Provider value={report}>{item}</NumberField.Provider> : item;
 }
 const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
 export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;
@@ -104,12 +113,8 @@ function useOneApp(): ReturnType<typeof Whole.useApp> {
 }
 export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
 
-/** Money is any number box with a dollar sign. */
-function OneNumber<T extends string | number = string | number>(props: InputNumberProps<T> & { ref?: Ref<HTMLInputElement> }) {
-  const plain = (text: string | undefined) => (text ?? '').replace(/[$,%\s]/g, '') as T;
-  if (props.formatter || props.parser) return <Numbers<T> {...(props as object)} />;
-  return <Numbers<T> parser={plain as never} {...(props.prefix === '$' ? { formatter: ((v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`; }) as never } : {})} {...(props as object)} />;
-}
+/** 5. and 13. Every number box is ui/number.tsx: money shows its thousands, and nothing typed is moved into a range or rounded. */
+const OneNumber = <T extends string | number = string | number>(props: InputNumberProps<T>): ReactElement => <CheckedNumber<T> {...props} box={Numbers} />;
 export const InputNumber = OneNumber as unknown as typeof Numbers;
 
 /** 9. A message that fills a page has a heading like any page. */

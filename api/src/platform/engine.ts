@@ -987,7 +987,7 @@ export function normalizePhone(value: string): string | null {
 
 interface FieldIssue { path: string; message: string }
 
-async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: unknown, issues: FieldIssue[], existingValue: unknown, q: typeof query): Promise<unknown> {
+async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: unknown, issues: FieldIssue[], existingValue: unknown, q: typeof query, byTheProduct = false): Promise<unknown> {
   const fail = (message: string) => { issues.push({ path: field.key, message: `${field.label}: ${message}` }); return undefined; };
   if (raw === undefined) return undefined;
   if (raw === null || raw === '' || (Array.isArray(raw) && raw.length === 0 && field.type !== 'json')) return field.type === 'multipicklist' || field.type === 'tags' ? [] : null;
@@ -1018,11 +1018,18 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
       return value;
     }
     case 'number': case 'currency': case 'percent': {
-      const value = typeof raw === 'number' ? raw : Number(String(raw).replace(/[$,%\s]/g, ''));
+      // Nothing is moved into the range or rounded without a word: what is not allowed is refused. A comma counts only between thousands.
+      const bare = typeof raw === 'number' ? '' : String(raw).replace(/[$%\s]/g, '');
+      const value = typeof raw === 'number' ? raw : Number(/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(bare) ? bare.replace(/,/g, '') : bare);
       if (!Number.isFinite(value)) return fail('enter a number.');
       if (field.min !== undefined && value < field.min) return fail(`enter ${field.min} or more.`);
       if (field.max !== undefined && value > field.max) return fail(`enter ${field.max} or less.`);
-      return field.type === 'currency' ? Math.round(value * 100) / 100 : value;
+      // Cents for money, the field's own count for a number. A value the product works out itself is rounded as before.
+      const places = field.type === 'currency' ? 2 : field.readOnly ? undefined : field.decimals;
+      if (places === undefined) return value;
+      const rounded = Math.round(value * 10 ** places) / 10 ** places;
+      if (!byTheProduct && Math.abs(rounded - value) > 1e-9) return fail(places === 0 ? 'enter a whole number.' : `use at most ${places} decimal places.`);
+      return rounded;
     }
     case 'date': {
       const value = String(raw).slice(0, 10);
@@ -1315,7 +1322,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
         // People who cannot see a sensitive value cannot overwrite it either (their form holds the masked text).
         if (existing) continue;
       }
-      const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q);
+      const value = await coerce(ctx, object, field, raw, issues, currentValue(field), q, options.system);
       if (value === undefined) continue;
       const empty = value === null || (Array.isArray(value) && value.length === 0);
       if (empty && field.required && !options.incomplete && asked(field)) { issues.push({ path: field.key, message: isRequired(field.label) }); continue; }
