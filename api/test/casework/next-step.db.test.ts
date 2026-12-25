@@ -93,6 +93,12 @@ describe.skipIf(!url)('the next step of a case', () => {
     const first = (await lead()).lead; expect(first).toMatchObject({ key: 'assessment_none', due: soon(10), who: 'ZZTEST Ben Care', task_id: task.id }); expect(first!.detail).toContain(`Due ${usDays(soon(10))}. The assessment is due by ${usDays(soon(30))}`);
     // Somebody moves the day of the task by hand: that day counts everywhere.
     await engine.updateRecord(ctx, 'task', String(task.id), { due_date: soon(4) }); expect((await lead()).lead).toMatchObject({ due: soon(4) });
+    // A day after the plan's last day is held at that day, so that no place hides a missed deadline. The window of the task says why, and a case whose day moves closer takes its task along.
+    const dueOf = async () => (await db.query<{ due: string }>(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where id = $1`, [task.id]))[0]!.due; const { runAction } = await import('../../src/platform/actions.js'); const { limitsOnFile } = await import('../../src/modules/tasks/limit-keeping.js');
+    await engine.updateRecord(ctx, 'task', String(task.id), { due_date: soon(45) }); expect(await dueOf()).toBe(soon(30)); expect(await runAction(ctx, 'show_task_limit', { task_id: task.id })).toMatchObject({ date: soon(30), words: expect.stringMatching(/limit is /) });
+    await engine.updateRecord(ctx, 'episode', String(episode.id), { assessment_due: soon(20) }, SYS); await expect.poll(dueOf).toBe(soon(20));
+    const free = await engine.createRecord(ctx, 'task', { subject: 'ZZTEST Call the landlord', member_id: member.id, episode_id: episode.id, status: 'open', due_date: soon(60) }); expect(free.due_date).toBe(soon(60)); expect(await runAction(ctx, 'show_task_limit', { task_id: free.id })).toMatchObject({ date: null, words: null });
+    await db.query(`update o_task set due_date = $2 where id = $1`, [task.id, soon(50)]); await limitsOnFile(); expect(await dueOf()).toBe(soon(20));
     await db.query(`update o_task set due_date = $2 where id = $1`, [task.id, '2020-01-02']); expect((await lead()).lead).toMatchObject({ key: 'assessment_none', due: '2020-01-02', tone: 'bad' });
     const all = await compareDays(ctx); expect(all.differences).toEqual([]); expect(all.seen).toBeGreaterThan(5);
   });

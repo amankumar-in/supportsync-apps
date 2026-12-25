@@ -4,6 +4,7 @@
 import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
+import { OF_THE_CASE } from '../tasks/limit.js';
 import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
 import { namedSubject, unnamedSubject } from '../tasks/subject.js';
 import { targetDate, UNVERIFIED } from '../tasks/defaults.js';
@@ -712,10 +713,11 @@ export class Run {
   }
   /** The task of a step follows the date of the case ("Care plan due"): the agency's own target never stands past it, also after the date of the case moved. */
   private async keepWithin(row: StepRow, def: StepDef): Promise<void> {
-    if (!def.task?.noLaterThan || !row.task_id || row.due_date || !isOpen(row)) return; const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); if (!last) return;
+    if (!def.task?.noLaterThan || !row.task_id || !isOpen(row)) return; const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); if (!last) return;
     const [task] = await query<{ due: string | null; basis: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due, due_date_basis as basis from o_task where id = $1 and status not in ('done', 'cancelled')`, [row.task_id]);
-    // A date that a person set has no basis and stays.
-    if (task && task.due !== last && ((task.basis === OF_THE_CASE) || (task.basis?.startsWith('Agency target') && (!task.due || task.due > last)))) await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE });
+    // A date that a person set has no basis and stays, unless it was held back at this same limit (tasks/limit.ts).
+    if (row.due_date && task?.basis !== OF_THE_CASE) return;
+    if (task && task.due !== last && ((task.basis === OF_THE_CASE) || (task.basis?.startsWith('Agency target') && (!task.due || task.due > last)))) { if (row.due_date) { row.due_date = last; await this.save(row); } await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE }); }
   }
   private async renameAs(row: StepRow, def: StepDef, work: 'was_sent' | 'not_sent'): Promise<void> {
     const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
@@ -1500,7 +1502,6 @@ const inEveryWord = <T,>(value: T, say: (text: string) => string): T => (typeof 
 /** Fields that hold when something was decided. */
 const DECIDED = ['decided_at', 'decision_on', 'decided_on'];
 
-const OF_THE_CASE = 'Due date of the case';
 /** The day of a date or a moment kept with a record. */
 const dayOf = (v: unknown): string | null => (v ? /^\d{4}-\d{2}-\d{2}/.exec(v instanceof Date ? v.toISOString() : String(v))?.[0] ?? null : null);
 
