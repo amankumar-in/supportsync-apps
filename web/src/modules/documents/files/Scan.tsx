@@ -1,5 +1,6 @@
 // Scanning with the camera: several pages, the paper's edges found in the picture, four corners to drag when the guess is
 // off, and one PDF. Everything happens in the browser; the photos as taken are kept with the scan.
+import { restrictedHeader } from '../../../lib/restricted';
 import { App, Button, Input, Modal } from 'antd';
 import { useEffect, useRef, useState, type PointerEvent } from 'react';
 import { API_URL } from '../../../config';
@@ -87,7 +88,7 @@ export function ScanDialog({ target, unfiled, onClose }: { target: UploadTarget;
       if (unfiled) form.append('unfiled', 'true');
       for (const [i, shot] of shots.entries()) { form.append(`original${i + 1}`, await jpeg(shot.photo), `original${i + 1}.jpg`); form.append(`page${i + 1}`, await jpeg(flatten(shot.photo, shot.corners)), `page${i + 1}.jpg`); }
       const id = activeAgency.get();
-      const response = await fetch(`${API_URL}/api/documents/scan`, { method: 'POST', credentials: 'include', headers: id ? { 'x-agency-id': id } : {}, body: form });
+      const response = await fetch(`${API_URL}/api/documents/scan`, { method: 'POST', credentials: 'include', headers: { ...(id ? { 'x-agency-id': id } : {}), ...restrictedHeader() }, body: form });
       const body = await response.json().catch(() => null);
       if (!response.ok) throw new Error(body?.message ?? 'The scan could not be saved.');
       void message.success('Scan saved');

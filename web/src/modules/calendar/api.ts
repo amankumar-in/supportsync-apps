@@ -1,4 +1,5 @@
 // Calls to /api/calendar/*. The contract is docs/api/calendar.md.
+import { restrictedHeader } from '../../lib/restricted';
 import { keepTyped } from '../../lib/typed';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
@@ -20,7 +21,7 @@ export async function cal<T>(path: string, init: { method?: string; json?: unkno
   try {
     response = await fetch(`${API_URL}${path}`, {
       credentials: 'include', method: init.method ?? (init.json !== undefined ? 'POST' : 'GET'), signal: init.signal,
-      headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(agency ? { 'x-agency-id': agency } : {}), ...activityHeader() },
+      headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(agency ? { 'x-agency-id': agency } : {}), ...activityHeader(), ...restrictedHeader() },
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
     });
   } catch (error) {

@@ -1,5 +1,6 @@
 // The reply box. The channel picker says why a channel cannot be used; the preview shows the exact
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
+import { restrictedHeader } from '../../lib/restricted';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { AiWords, type Ask } from './AiWords';
 import { useQuery } from '@tanstack/react-query';
@@ -43,7 +44,7 @@ export function ChecksList({ checks }: { checks: Check[] }) {
 async function showPictures(r: SendResult): Promise<SendResult> {
   if (!r.outside?.html) return r; let html = r.outside.html;
   for (const [, id] of html.matchAll(/src="cid:([0-9a-f-]{36})"/gi)) {
-    const data = await fetch(fileUrl(id!), { credentials: 'include' }).then((x) => (x.ok ? x.blob() : null)).then((b) => (b ? new Promise<string>((ok) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.readAsDataURL(b); }) : null)).catch(() => null);
+    const data = await fetch(fileUrl(id!), { credentials: 'include', headers: restrictedHeader() }).then((x) => (x.ok ? x.blob() : null)).then((b) => (b ? new Promise<string>((ok) => { const f = new FileReader(); f.onload = () => ok(String(f.result)); f.readAsDataURL(b); }) : null)).catch(() => null);
     if (data) html = html.replaceAll(`cid:${id}`, data);
   }
   return { ...r, outside: { ...r.outside, html } };
