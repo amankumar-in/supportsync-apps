@@ -277,7 +277,7 @@ export function bookingSlots(input: BookingSlotInput): number[] {
 
 export type ConflictCode =
   | 'staff_double_booked' | 'room_double_booked' | 'member_double_booked' | 'outside_working_hours' | 'time_off' | 'holiday'
-  | 'buffer' | 'daily_limit' | 'weekly_limit' | 'room_over_capacity' | 'authorization' | 'type_not_allowed' | 'notice' | 'credential' | 'block_limit' | 'agency_rule';
+  | 'buffer' | 'daily_limit' | 'weekly_limit' | 'room_over_capacity' | 'authorization' | 'type_not_allowed' | 'notice' | 'credential' | 'block_limit' | 'agency_rule' | 'long_visit';
 
 export interface ConflictWarning {
   code: ConflictCode;
@@ -291,7 +291,12 @@ export interface ConflictWarning {
   occurrence?: string;
   /** The agency's rule refuses this; no reason overrides it. */
   blocking?: boolean;
+  /** Only a question, so that a slip is noticed: whoever may save the entry may answer yes, and nothing is kept as an override. */
+  ask?: boolean;
 }
+
+/** A visit longer than this is asked about: it is nearly always a wrong time or a wrong end date. */
+export const LONG_VISIT_HOURS = 8;
 
 export interface BusyEvent extends Interval {
   id: string; title: string;
@@ -299,7 +304,7 @@ export interface BusyEvent extends Interval {
   /** out_of_office blocks are reported as time off instead of a double booking. */
   kind: string;
   /** Who may be told this entry's own title in a conflict message: its owners. Everyone else gets a neutral name. */
-  guard?: { private: boolean; outside: boolean; owners: string[]; hasMember: boolean };
+  guard?: { restricted?: boolean; private: boolean; outside: boolean; owners: string[]; hasMember: boolean };
   buffer_before_min?: number; buffer_after_min?: number;
 }
 

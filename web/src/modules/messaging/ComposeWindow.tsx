@@ -2,6 +2,7 @@
 // minimized or enlarged while the inbox stays usable. Pick who it is for, the channel (each one says why it cannot
 // be used), write or insert a template, attach files and send. The conversation is created when the message goes;
 // a message the rules refuse leaves no empty conversation behind. Rules run again on the server when sending.
+import { Link } from 'react-router';
 import { CloseOutlined, CompressOutlined, ExpandOutlined, MinusOutlined, SendOutlined, SettingOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Dropdown, Input, Radio, Segmented, Select, Space, Switch, Tag, Tooltip, Typography } from 'antd';
@@ -158,6 +159,9 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           )}
           {options.length > 0 && !options.some((o) => o.available) && (
             <p className="msg-channel-why"><StopOutlined /> {firstReason(options.find((o) => !o.available)?.reasons)}</p>
+          )}
+          {outside && !template && option?.ownWords && !secure && recipient && (
+            <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {recipient.object === 'member' && <Link to={`/o/member/${recipient.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
           )}
           {outside && option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one.</span></div>}
           {outside && option?.note && option.holdUntil && <div className="msg-hint msg-hint-info"><span>{option.note}</span></div>}

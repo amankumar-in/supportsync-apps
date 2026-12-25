@@ -5,7 +5,7 @@ import { useMemo } from 'react';
 import { cx } from '../dyncss';
 import { addDays, dayNumber, dayOf, daysInMonth, longDate, minuteOf, monthName, clock, today as todayIn, weekday, weekdayName, type Day } from '../time';
 import type { CalEvent, Holiday } from '../types';
-import { eventClasses, type LookContext } from './appearance';
+import { eventClasses, eventTitle, type LookContext } from './appearance';
 
 interface Props {
   year: number;
@@ -50,7 +50,7 @@ export function YearView({ year, weekStart, events, holidays, look, onOpen, onDa
                 <button type="button" className={cx('cal-yv-item', eventClasses(e, look))} onClick={() => onOpen(e)}>
                   <span className="cal-mv-dot" aria-hidden />
                   <span className="cal-yv-time">{e.all_day ? 'All day' : clock(minuteOf(e.start_at, tz), format, true)}</span>
-                  <span className="cal-yv-title">{e.title || '(No title)'}</span>
+                  <span className="cal-yv-title">{eventTitle(e)}</span>
                 </button>
               </li>
             ))}

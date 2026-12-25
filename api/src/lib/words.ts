@@ -40,3 +40,6 @@ export const An = (noun: string): string => `A${an(noun).slice(1)}`;
 /** The names a setting has in code, as words for a history line: `['idleMinutes', 'require_mfa']` reads “idle minutes, require MFA”. */
 export const settingWords = (keys: string[]): string => keys.map((k) => k.replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()
   .replace(/\b(ai|mfa|sms|phi|pdf|ehr|id|url|otp|pin)\b/g, (w) => w.toUpperCase())).join(', ');
+
+/** “Walter G.”: a member's name where there is room for little, as on a calendar entry. The same is in web/src/modules/calendar/grid/appearance.ts. */
+export const shortName = (name: string): string => { const [last, first] = name.split(','); const words = (first ? `${first} ${last}` : name).trim().split(/\s+/); return words.length > 1 ? `${words.slice(0, -1).join(' ')} ${words.at(-1)![0]}.` : name; };

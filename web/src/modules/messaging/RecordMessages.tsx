@@ -1,5 +1,6 @@
 // The "Messages" tab on a member, lead, contact, organization, referral or claim: conversations linked
 // to the record, what each channel allows, and every attempt that was stopped, with the reason.
+import { useSearchParams } from 'react-router';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Drawer, Grid, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
@@ -27,6 +28,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
   const rowOpens = useRowOpens<Thread>();
   const { can, picklist } = useMeta(); const outcome = (v: string) => picklist('outreach_outcome')?.options.find((o) => o.value === v)?.label ?? 'Not recorded';
   const screens = Grid.useBreakpoint();
+  const [params, setParams] = useSearchParams();
   const isPerson = PEOPLE.includes(def.key);
   const { data: boot } = useBootstrap();
   const refresh = useRefreshMessaging();
@@ -61,7 +63,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
         {def.key === 'member' && can('conversation.create') && can('disclosure.create') && <Button onClick={() => setSumming(true)}>Secure summary</Button>}
         {isPerson && can('conversation.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>New conversation</Button>}
       </div>
-      <Tabs size="small" items={[
+      <Tabs size="small" activeKey={params.get('msg') ?? 'conversations'} onChange={(k) => setParams((p) => { p.set('msg', k); return p; }, { replace: true })} items={[
         { key: 'conversations', label: `Conversations${threads.length ? ` (${threads.length})` : ''}`, children: conversations },
         ...(isPerson ? [
           { key: 'permissions', label: 'Permissions', children: <ContactPermissions object={def.key} id={record.id} canEdit={can('conversation.edit')} onChanged={() => void refresh()} /> },

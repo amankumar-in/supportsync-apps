@@ -339,7 +339,7 @@ const CONTENT_CHECKS = new Set(['wording', 'details', 'agency_name', 'length', '
 /** For each channel: can a message go to this person right now, and if not, why (in plain words). */
 export async function channelOptions(agency: AgencyRow, thread: ThreadRow, participant: ParticipantRow | null) {
   const person = participant?.ref_object && participant.ref_id ? await loadPerson(agency.id, participant.ref_object, participant.ref_id) : null;
-  const out: Array<{ channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: Date | null; simulated: boolean }> = [];
+  const out: Array<{ channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: Date | null; simulated: boolean; /** Why words of the writer's own do not go this way, while an approved template would. */ ownWords: string | null }> = [];
   // Only what could ever reach this person is offered: the member website is for members and helpers, and an address typed by hand is a phone number or an email, not both.
   const fits = (channel: 'secure' | 'sms' | 'email') => (person ? channel !== 'secure' || ['member', 'helper', 'staff'].includes(person.kind) : !participant || Boolean(channel === 'sms' ? participant.phone : channel === 'email' && participant.email));
   for (const channel of (['secure', 'sms', 'email'] as const).filter(fits)) {
@@ -351,9 +351,11 @@ export async function channelOptions(agency: AgencyRow, thread: ThreadRow, parti
     out.push({
       channel, label: channel === 'secure' ? 'Secure message' : channel === 'sms' ? 'Text message' : 'Email', available: blocking.length === 0, reasons: blocking,
       note: hold?.message ?? (status && status.mode === 'simulator' ? status.message : null), address: built.address, holdUntil: hold ? built.decision.sendAt : null, simulated: status?.mode === 'simulator',
+      // Said before anything is typed, not after Send.
+      ownWords: blocking.length ? null : await ownWordsProblem(agency, thread, person, channel, built.address),
     });
   }
-  out.push({ channel: 'note', label: 'Internal note', available: true, reasons: [], note: 'Only staff see notes.', address: null, holdUntil: null, simulated: false });
+  out.push({ channel: 'note', label: 'Internal note', available: true, reasons: [], note: 'Only staff see notes.', address: null, holdUntil: null, simulated: false, ownWords: null });
   return { options: out, person: person ? { object: person.object, id: person.id, name: person.name, language: person.language, safetyHold: person.safetyHold, memberId: person.memberId, memberName: person.memberName, kind: person.kind } : null };
 }
 
@@ -474,8 +476,23 @@ export async function assignRules(agencyId: string): Promise<AssignRule[]> {
   return query<AssignRule>(`select id, name, active, position, "when", "then" from msg_rule where agency_id = $1 order by position, created_at`, [agencyId]);
 }
 
+/** Ordinary email is not encrypted: our own words or files go by it only after the person heard that and still wanted it. */
+async function heardAboutEmail(agencyId: string, person: Person, address: string): Promise<boolean> {
+  return (await query(`select 1 from msg_agreement where agency_id = $1 and person_object = $2 and person_id = $3 and channel = 'email' and address = $4 and ended_at is null and how in ('told', 'paper', 'consent_form') limit 1`, [agencyId, person.object, person.id, address])).length > 0;
+}
+const emailWordsProblem = (person: Person) => `Ordinary email is not encrypted. Before ${person.firstName} gets your own words or files by it, tell them that and record that they still want it, on their Messages tab under Permissions. Or send a secure email or a secure message.`;
+const SENSITIVE_TEXT = 'A text with your own words is not sent from a sensitive conversation. Call, or send a secure message.';
+const sensitiveThread = (thread: ThreadRow | null) => Boolean(thread?.sensitive || (thread as { sensitive_tags?: string[] | null } | null)?.sensitive_tags?.length);
+
+async function ownWordsProblem(agency: AgencyRow, thread: ThreadRow | null, person: Person | null, channel: 'secure' | 'sms' | 'email', address: string | null): Promise<string | null> {
+  if (!person || (person.kind !== 'member' && person.kind !== 'helper')) return null;
+  if (channel === 'sms' && messagingSettings(agency).freeTextSms) return sensitiveThread(thread) ? SENSITIVE_TEXT : (await typedTextProblem(agency, person))[0] ?? null;
+  if (channel === 'email' && address && !await heardAboutEmail(agency.id, person, address)) return emailWordsProblem(person);
+  return null;
+}
+
 async function typedTextProblem(agency: AgencyRow, person: Person): Promise<string[]> {
-  if (person.kind === 'member') return (await detailsAllowed(agency, person.id)) ? [] : [`Before a text in your own words, ${person.firstName} has to hear that texts are not encrypted and still want them. Record it under Details and permissions, or use an approved template.`];
+  if (person.kind === 'member') return (await detailsAllowed(agency, person.id)) ? [] : [`Before a text in your own words, ${person.firstName} has to hear that texts are not encrypted and still want them. Record it on their Messages tab under Permissions, or use an approved template.`];
   const told = await query(`select 1 from msg_agreement where agency_id = $1 and person_object = 'member_contact' and person_id = $2 and channel = 'sms' and ended_at is null and how in ('told', 'paper', 'consent_form', 'website') limit 1`, [agency.id, person.id]);
   return told.length ? [] : [`Before a text in your own words, record that ${person.firstName} agreed to texts that are not encrypted.`];
 }
@@ -887,17 +904,16 @@ export async function sendMessage(ctx: Ctx, threadId: string, input: SendInputBo
   const built = await decide(ctx.agency, { person, participant, channel: input.channel, purpose, body: made ? '' : body, subject: made ? null : subject, fromApprovedTemplate, typed, otherLanguage: usedFallbackLanguage, wordingNote, urgentReason: input.urgentReason, signature, at, answer, doc, signatureDoc, copies: copies.length > 0 });
   // Words a person typed go by text to a member or helper only after they agreed to texts that are not encrypted, and never from a sensitive conversation (COMM-110).
   const typedText = input.channel === 'sms' && typed && !fromApprovedTemplate && purpose === 'operational' && (person?.kind === 'member' || person?.kind === 'helper');
-  const typedReasons = !typedText || !messagingSettings(ctx.agency).freeTextSms ? [] : thread.sensitive || (thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length ? ['A text with your own words is not sent from a sensitive conversation. Call, or send a secure message.']
+  const typedReasons = !typedText || !messagingSettings(ctx.agency).freeTextSms ? [] : sensitiveThread(thread) ? [SENSITIVE_TEXT]
     : await typedTextProblem(ctx.agency, person!);
-  // Ordinary email is not encrypted: words of our own, or files, go by it only after the person heard that and still wanted it. A secure email keeps both on our page.
-  const plainMail = input.channel === 'email' && !secure && (typed || files.length > 0) && (person?.kind === 'member' || person?.kind === 'helper') && built.address
-    ? await query(`select 1 from msg_agreement where agency_id = $1 and person_object = $2 and person_id = $3 and channel = 'email' and address = $4 and ended_at is null and how in ('told', 'paper', 'consent_form') limit 1`, [ctx.agency.id, person.object, person.id, built.address])
-    : null;
-  if (plainMail && !plainMail.length) typedReasons.push(`Ordinary email is not encrypted. Before ${person!.firstName} gets your own words or files by it, tell them that and record that they still want it, under Details and permissions. Or send a secure email or a secure message.`);
+  const plainMail = input.channel === 'email' && !secure && (typed || files.length > 0) && (person?.kind === 'member' || person?.kind === 'helper') && built.address;
+  if (plainMail && !await heardAboutEmail(ctx.agency.id, person, built.address!)) typedReasons.push(emailWordsProblem(person));
   const copyReasons = [...typedReasons, ...cc.problems, ...bcc.problems, ...(copies.length && (purpose === 'sensitive' || purpose === 'secure_prompt') ? ['This email is only a notification, so it can’t have Cc recipients. Remove them.'] : [...(await copyProblems(ctx.agency, copies, { purpose, body, subject, about: aboutMember(thread, person), toAddress: built.address })).values()])];
   if (made && built.outside) built.outside = { subject: made.outside.subject, body: made.outside.body };
-  const reasons = [...built.decision.reasons, ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];
   const blocked = built.decision.outcome === 'block' || Boolean(built.connectionReason) || copyReasons.length > 0;
+  // What stops a message is said; that it would also have waited until morning is not, or the writer believes it goes out.
+  const waitsOnly = built.decision.outcome === 'hold' && blocked;
+  const reasons = [...(waitsOnly ? [] : built.decision.reasons), ...(built.connectionReason ? [built.connectionReason] : []), ...copyReasons];
   const scheduled = input.scheduledAt ? new Date(input.scheduledAt) : null;
   if (scheduled && (Number.isNaN(scheduled.getTime()) || scheduled.getTime() < at.getTime() - 60_000)) throw badRequest('Choose a time in the future.');
   if (input.dryRun) return { outcome: 'preview', message: null, reasons, checks: built.decision.checks, outside: built.outside, sendAt: built.decision.sendAt, simulated: input.channel !== 'secure' && (await channelOf(ctx.agency.id, input.channel as 'sms' | 'email')).mode === 'simulator', missing, usedFallbackLanguage };

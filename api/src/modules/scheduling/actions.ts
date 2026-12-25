@@ -188,9 +188,17 @@ function enforceWarnings(ctx: Ctx, warnings: ConflictWarning[], options: WriteOp
   if (warnings.some((w) => w.blocking)) throw new ScheduleConflict(warnings);
   const reason = options.override_reason?.trim();
   if (!reason) throw new ScheduleConflict(warnings);
+  // A question (an unusually long visit) is answered by saying yes. It needs no right to override.
+  if (warnings.every((w) => w.ask)) return;
   if (warnings.some((w) => w.code === 'authorization') && !ctx.can('scheduling.override_authorization')) throw forbidden('Your role does not allow you to book past an authorization. Ask a supervisor.');
   if (options.under_way && warnings.every((w) => ABOUT_TIME.has(w.code))) return;
   if (!canOverrideConflicts(ctx)) throw forbidden('Your role does not allow scheduling over these warnings. Pick another time or ask a supervisor.');
+}
+
+/** A visit that keeps the length it had was asked about when it got it, so it is not asked again. */
+function keptLength(warnings: ConflictWarning[], after: EventRow, before: EventRow): ConflictWarning[] {
+  const length = (e: EventRow) => e.end_at.getTime() - e.start_at.getTime();
+  return length(after) === length(before) ? warnings.filter((w) => !w.ask) : warnings;
 }
 
 /** True when a change would move an entry in time or give it to another person, room or member. */
@@ -366,9 +374,10 @@ export async function createEvent(ctx: Ctx, input: Record<string, unknown>, opti
   if (data.attendees !== undefined) data.attendees = await applyAutoDecline(ctx, normalizeAttendees(data.attendees), probe.start_at, probe.end_at);
   const warnings = options.check_conflicts === false ? [] : await conflictsFor(ctx, candidatesOf(ctx, probe));
   enforceWarnings(ctx, warnings, options);
-  if (warnings.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+  const over = warnings.filter((w) => !w.ask);
+  if (over.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
 
-  const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: warnings.length ? `Scheduled over ${warnings.length === 1 ? 'a warning' : `${count(warnings.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined });
+  const saved = await createRecord(ctx, 'calendar_event', data, { system: true, reason: over.length ? `Scheduled over ${over.length === 1 ? 'a warning' : `${count(over.length, 'warning')}`}: ${options.override_reason!.trim()}` : undefined });
   const undo = new UndoLog(ctx);
   undo.created(saved.id); await logAll(ctx, chosen, saved.id);
   const row = (await freshRow(ctx.agency.id, saved.id))!;
@@ -439,9 +448,10 @@ async function plainUpdate(ctx: Ctx, row: EventRow, patch: Record<string, unknow
   let warnings: ConflictWarning[] = [];
   if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in data)) {
     warnings = await conflictsFor(ctx, candidatesOf(ctx, after, { excludeId: row.id, seriesId: conflictOptions.seriesId ?? (row.rrule ? row.id : null) }));
+    warnings = keptLength(warnings, after, row);
     enforceWarnings(ctx, warnings, options);
     // The note on the entry describes the current time and people: an earlier override no longer applies once nothing conflicts.
-    if (warnings.length) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+    if (warnings.some((w) => !w.ask)) Object.assign(data, { conflict_override_reason: options.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
     else if (row.conflict_override_reason) Object.assign(data, { conflict_override_reason: null, conflict_override_by: null });
   }
   await undo.touch(row.id);
@@ -647,7 +657,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
       const virtualTail = merged(ctx, null, tailData).row;
       virtualTail.id = t.master.id;
       const preview = merged(ctx, virtualTail, shiftSeriesPatch(ctx, virtualTail, t.key, patch)).row;
-      if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in patch)) enforceWarnings(ctx, await conflictsFor(ctx, candidatesOf(ctx, preview, { seriesId: t.master.id })), options);
+      if (options.check_conflicts !== false && CONFLICT_FIELDS.some((k) => k in patch)) enforceWarnings(ctx, keptLength(await conflictsFor(ctx, candidatesOf(ctx, preview, { seriesId: t.master.id })), preview, t.master), options);
 
       await undo.touch(t.master.id);
       await save(ctx, t.master.id, { rrule: split.head, exdates: (t.master.exdates ?? []).filter((k) => k < t.key!) });
@@ -883,9 +893,9 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   // A booking made online keeps what the visitor gave and their own link: it opens the new time, and reminders go on.
   if (old.booked_online) Object.assign(data, { booking_answers: old.booking_answers ?? null, confirm_token: old.confirm_token ?? null });
   const probe = merged(ctx, null, data).row;
-  const warnings = await conflictsFor(ctx, candidatesOf(ctx, probe, { excludeId: old.id }));
+  const warnings = keptLength(await conflictsFor(ctx, candidatesOf(ctx, probe, { excludeId: old.id })), probe, old);
   enforceWarnings(ctx, warnings, { override_reason: input.override_reason });
-  if (warnings.length) Object.assign(data, { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+  if (warnings.some((w) => !w.ask)) Object.assign(data, { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
   const created = await createRecord(ctx, 'calendar_event', data, { system: true, reason: input.reason ? `Rescheduled: ${input.reason}` : 'Rescheduled' });
   undo.created(created.id);
   await undo.touch(old.id);
@@ -1132,7 +1142,7 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
     const shown = presented.find((e) => e.instance_id === key) ?? null;
     if (!editable.has(key)) { results.push({ instance_id: key, event: shown, outcome: 'not_allowed', warnings: [] }); continue; }
     const warnings = input.to_staff_id && input.action !== 'cancel'
-      ? await conflictsFor(ctx, [{ ...partiesOf({ ...instance.row, staff_id: input.to_staff_id }), id: instance.row.id, seriesId: instance.seriesId, start: instance.start, end: instance.end, kind: 'appointment', appointment_type_id: instance.row.appointment_type_id, authorization_id: instance.row.authorization_id }])
+      ? await conflictsFor(ctx, [{ ...partiesOf({ ...instance.row, staff_id: input.to_staff_id }), id: instance.row.id, seriesId: instance.seriesId, start: instance.start, end: instance.end, kind: 'appointment', appointment_type_id: instance.row.appointment_type_id, authorization_id: instance.row.authorization_id }]).then((list) => list.filter((w) => !w.ask))
       : [];
     if (input.action === 'preview') { results.push({ instance_id: key, event: shown, outcome: warnings.length ? 'has_warnings' : 'ready', warnings }); continue; }
     try {
