@@ -117,7 +117,7 @@ function Visit({ id }: { id: string }) {
   const summary = ended && draft.data?.member_summary && v.can.host && held ? <MemberSummary visitId={id} spanish={v.member?.language === 'spanish'} canMake={!draft.data.stops.length} /> : null;
 
   // Before any call or visit: the member's safety instructions are named first, on every kind of visit.
-  const hold = v.member?.safetyHold ? <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <Link to={`/o/member/${v.member.id}?group=record`}>Safety instructions</Link> }]} /> : null;
+  const hold = v.member?.safetyHold ? <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <Link to={`/o/member/${v.member.id}?tab=record`}>Safety instructions</Link> }]} /> : null;
   if (ended) return <Page>{head}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
   const waiting = v.seats.filter((s) => s.state === 'waiting'); const live = v.status === 'open';
   return (

@@ -1,5 +1,5 @@
 // The day sheet: everyone's appointments for a day, for the front desk and supervisors. Who has
-// arrived and how long they have waited, who is in session, who has not been seen yet, and one-click
+// arrived and how long they have waited, whose visit is in progress, who has not been seen yet, and one-click
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
 import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
