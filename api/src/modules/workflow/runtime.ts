@@ -542,7 +542,7 @@ export class Run {
     if (last && (last.type === 'waits_for_closing' || (row.status === 'in_progress' && ['awaiting_outcome', 'awaiting_evidence'].includes(last.type)))) await this.createTask(row, def);
   }
   /** While a case is being closed, its workflow asks for nothing but the closing itself: otherwise each finished step would bring the next one and the closing would never be ready. */
-  private async waitsForClosing(def: StepDef): Promise<boolean> {
+  async waitsForClosing(def: StepDef): Promise<boolean> {
     if (this.inst.subject_object !== 'episode' || worksOnClosing(def)) return false;
     return (await this.context()).subject?.stage === 'closing';
   }
@@ -1402,7 +1402,7 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
       if (choosing) {
         row.task_id = null;
         await query(`update wf_step set task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
-        await run.log('task_cancelled', stepKey, { message: 'The task was canceled. The decision still needs an answer.' });
+        await run.log(await run.waitsForClosing(def) ? 'waits_for_closing' : 'task_cancelled', stepKey, { message: 'The task was canceled. The decision still needs an answer.' });
       } else await run.complete(row, def, { via: 'task', actor: event.actor, skip: `Task canceled by ${event.actor.name}` });
     }
   });
