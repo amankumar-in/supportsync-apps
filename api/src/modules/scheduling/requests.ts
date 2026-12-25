@@ -63,13 +63,18 @@ export async function listRequests(ctx: Ctx) {
     `select r.id, r.member_id, r.reason, r.preferred, r.status, r.event_id, r.created_at, r.asked_by, r.answer_note, m.first_name || ' ' || m.last_name as member_name, m.phone
        from o_appointment_request r join o_member m on m.id = r.member_id and m.deleted_at is null where r.agency_id = $1 and r.deleted_at is null and r.status in ('open', 'proposed') order by r.created_at`, [ctx.agency.id]) : [];
   const seen = await visibleMembers(ctx, asked.map((a) => a.member_id));
-  const out = shown.filter((e) => !e.request_id).map((e) => ({
+  // How to reach the person before deciding. A lead's number only for who may see leads; the engine decides which of them.
+  const booked = shown.filter((e) => !e.request_id);
+  const leadIds = ctx.can('lead.view') ? [...await visibleIds(ctx, 'lead', booked.flatMap((e) => (e.lead_id ? [String(e.lead_id)] : [])))] : [];
+  const phones = new Map((leadIds.length ? await query<{ id: string; phone: string | null }>(`select id, phone from o_lead where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, leadIds]) : []).map((l) => [l.id, l.phone]));
+  const reach = (e: Record<string, unknown>) => [phones.get(String(e.lead_id)), ...((e.attendees as Array<{ type: string; email?: string }> | undefined) ?? []).filter((a) => a.type === 'guest').map((a) => a.email)].filter(Boolean).join(' · ') || null;
+  const out = booked.map((e) => ({
     id: String(e.id), source: 'booking_page' as const, event: e, member_id: (e.member_id as string | null) ?? null, name: null as string | null, reason: null as string | null, preferred: null as string | null, answer_note: null as string | null,
-    requested_at: e.created_at, proposed: Boolean(e.proposed_at),
+    requested_at: e.created_at, proposed: Boolean(e.proposed_at), contact: reach(e),
   }));
   for (const a of asked.filter((x) => seen.has(x.member_id))) {
     const event = shown.find((e) => e.id === a.event_id) ?? null;
-    out.push({ id: a.id, source: 'member_app' as never, event: event as never, member_id: a.member_id, name: a.member_name, reason: a.reason, preferred: a.preferred, answer_note: a.answer_note, requested_at: a.created_at.toISOString(), proposed: a.status === 'proposed' });
+    out.push({ id: a.id, source: 'member_app' as never, event: event as never, member_id: a.member_id, name: a.member_name, reason: a.reason, preferred: a.preferred, answer_note: a.answer_note, requested_at: a.created_at.toISOString(), proposed: a.status === 'proposed', contact: a.phone });
   }
   return { requests: out.sort((a, b) => Number(a.proposed) - Number(b.proposed) || timeOf(a.requested_at) - timeOf(b.requested_at)) };
 }
