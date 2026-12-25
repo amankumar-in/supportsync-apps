@@ -352,7 +352,7 @@ async function closeFile(ctx: Ctx, id: string, tags: string[]): Promise<void> {
 }
 
 /** The member a record is about, so a file linked to an episode or referral also shows on the member. */
-async function memberOf(ctx: Ctx, object: string, recordId: string): Promise<string | null> {
+export async function memberOfRecord(ctx: Ctx, object: string, recordId: string): Promise<string | null> {
   if (object === 'member') return recordId;
   if (COMPLIANCE_RECORDS.includes(object)) return null;
   const def = getObject(object);
@@ -376,7 +376,7 @@ export async function assertSubject(ctx: Ctx, s: { memberId?: string | null; epi
 export async function createDocument(ctx: Ctx, input: NewDocument): Promise<DocumentRow> {
   const name = cleanName(input.name);
   let memberId = input.memberId ?? null;
-  for (const link of input.links ?? []) memberId ??= await memberOf(ctx, link.object, link.recordId);
+  for (const link of input.links ?? []) memberId ??= await memberOfRecord(ctx, link.object, link.recordId);
   const record = await createRecord(ctx, 'document', internal({
     name, folder_id: input.folderId ?? null, category: input.category ?? null, description: input.description ?? null, tags: input.tags ?? [],
     sensitive: Boolean(input.sensitive), expires_on: input.expiresOn ?? null, document_date: input.documentDate ?? null, member_id: memberId,
@@ -544,7 +544,7 @@ export async function linkDocument(ctx: Ctx, id: string, object: string, recordI
   await query(`insert into doc_link (agency_id, document_id, object, record_id, created_by, created_at) values ($1,$2,$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, id, object, recordId, ctx.user.id, now()]);
   // A file on a tagged record is as closed as the record, also when it was filed first.
   const had = (doc.sensitive_tags as string[] | null | undefined) ?? []; const tags = new Set([...had, ...(await tagsOfLinks(ctx, [{ object, recordId }]))]); if (tags.size > had.length) await closeFile(ctx, id, [...tags]);
-  const memberId = await memberOf(ctx, object, recordId);
+  const memberId = await memberOfRecord(ctx, object, recordId);
   if (memberId && !doc.member_id) await openTags('inherit', () => query(`update o_document set member_id = $2 where id = $1 and agency_id = $3`, [id, memberId, ctx.agency.id]));
   await logAccess(ctx, doc, 'link', `Attached to ${an(getObject(object)!.label.toLowerCase())}`);
 }
