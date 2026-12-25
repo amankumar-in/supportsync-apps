@@ -85,6 +85,10 @@ describe.skipIf(!url)('foster care', () => {
     await expect(pl.askHome(worker, r.id, homeA, 'ok')).rejects.toThrow(/supervisor/i); await expect(pl.askHome(boss, r.id, homeA, null)).rejects.toThrow(/Reason/);
     await pl.askHome(boss, r.id, homeA, 'The dog stays outside.'); const [offer] = await pl.offersOf(worker, r.id); await pl.answerOffer(worker, offer!.id, { status: 'accepted', decline_reason: null, note: null });
     day('2026-10-05');
+    // No day before the home was approved, and an authority given after the start is said on purpose.
+    const early = { start_on: '2026-09-30', worker_id: worker.user.id, authority: 'court_order', authority_on: '2026-09-29', representative: 'ZZTEST County', use_address: true };
+    await expect(step(worker, 'foster_request', r.id, 'place', early)).rejects.toThrow(/approved on 10\/01\/2026/);
+    await expect(step(worker, 'foster_request', r.id, 'place', { ...early, start_on: '2026-10-04', authority_on: '2026-10-05' })).rejects.toThrow(/after the start date/);
     const { go } = await step(worker, 'foster_request', r.id, 'place', { start_on: '2026-10-05', worker_id: worker.user.id, authority: 'court_order', authority_on: '2026-10-04', representative: 'ZZTEST County', use_address: true }); placementA = go!.split('/').pop()!;
     expect(await get('foster_placement', placementA)).toMatchObject({ status: 'placed', home_id: homeA }); expect(await get('foster_request', r.id)).toMatchObject({ status: 'placed' });
     const [episode] = await db.query<{ stage: string }>(`select stage from o_episode where member_id = $1`, [child]); expect(episode!.stage).toBe('enrolled');

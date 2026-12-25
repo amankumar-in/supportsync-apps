@@ -20,15 +20,15 @@ import { openTags } from '../../db/scope.js';
 
 export const STATEMENT = 'foster_statement';
 export type Kind = 'county' | 'family';
-export interface Line { placement_id: string; placement: string; member_id: string; member: string; case_number: string | null; home_id: string; home: string; month: string; from: string; to: string; days: number; unpaid: number; undecided: number; rate_id: string | null; rate: string | null; unit: string | null; rate_amount: number | null; amount: number; problem: string | null; adjustment: boolean }
+export interface Line { placement_id: string; placement: string; member_id: string; member: string; case_number: string | null; home_id: string; home: string; month: string; from: string; to: string; days: number; unpaid: number; undecided: number; rate_id: string | null; rate: string | null; unit: string | null; rate_amount: number | null; amount: number; problem: string | null; adjustment: boolean; note?: string | null }
 const pays = (ctx: Ctx) => { if (!ctx.can('foster.pay')) throw forbidden('Your role cannot manage placement payments.'); };
 const cents = (n: number) => Math.round(n * 100) / 100;
 
-interface Placed { id: string; number: string; member_id: string; member: string; home_id: string; home: string; home_type: string; start_on: string; end_on: string | null; placing_agency_id: string | null; organization: string | null; external_id: string | null; level_of_care: string | null; rate_id: string | null }
+interface Placed { id: string; number: string; member_id: string; member: string; home_id: string; home: string; home_type: string; start_on: string; end_on: string | null; placing_agency_id: string | null; organization: string | null; external_id: string | null; level_of_care: string | null; rate_id: string | null; approved_on: string | null }
 interface Rate extends RateRow { name: string; unit: string; county_amount: number; family_amount: number }
 
 async function facts(ctx: Ctx, from: string, to: string) {
-  const placements = await openTags('billing', () => query<Placed>(`select p.id, p.number, p.member_id, m.number as member, p.home_id, h.name as home, h.home_type, p.start_on::text as start_on, p.end_on::text as end_on, p.placing_agency_id, o.name as organization, p.external_id, p.level_of_care, p.rate_id
+  const placements = await openTags('billing', () => query<Placed>(`select p.id, p.number, p.member_id, m.number as member, p.home_id, h.name as home, h.home_type, p.start_on::text as start_on, p.end_on::text as end_on, p.placing_agency_id, o.name as organization, p.external_id, p.level_of_care, p.rate_id, h.approved_on::text as approved_on
       from o_foster_placement p join o_foster_home h on h.id = p.home_id join o_member m on m.id = p.member_id left join o_organization o on o.id = p.placing_agency_id
      where p.agency_id = $1 and p.deleted_at is null and p.status in ('placed','ended') and p.start_on <= $3::date and (p.end_on is null or p.end_on > $2::date) order by p.start_on, p.number`, [ctx.agency.id, from, to]));
   const absences = await query<{ placement_id: string; from_on: string; to_on: string | null; paid: string }>(`select placement_id, from_on::text as from_on, to_on::text as to_on, paid from o_foster_absence where agency_id = $1 and deleted_at is null and from_on <= $3::date and (to_on is null or to_on >= $2::date)`, [ctx.agency.id, from, to]);
@@ -38,14 +38,18 @@ async function facts(ctx: Ctx, from: string, to: string) {
 /** The lines of one placement in one month. A rate that changes during the month makes a second line. */
 function linesOf(p: Placed, f: Awaited<ReturnType<typeof facts>>, from: string, to: string, kind: Kind): Line[] {
   const base = { placement_id: p.id, placement: p.number, member_id: p.member_id, member: p.member, case_number: p.external_id, home_id: p.home_id, home: p.home, month: from.slice(0, 7), adjustment: false };
-  const first = p.start_on > from ? p.start_on : from; const last = p.end_on && addDays(p.end_on, -1) < to ? addDays(p.end_on, -1) : to;
+  // No day before the home was approved is paid, whatever date the placement carries.
+  const since = p.approved_on && p.approved_on > p.start_on ? p.approved_on : p.start_on; const early = since > from ? placementDays({ start_on: p.start_on, end_on: p.end_on && p.end_on < since ? p.end_on : since }, [], from, to).days : 0;
+  const note = early && since !== p.start_on ? `${count(early, 'day')} before the home was approved on ${us(since)} ${early === 1 ? 'is' : 'are'} not paid.` : null;
+  const first = since > from ? since : from; const last = p.end_on && addDays(p.end_on, -1) < to ? addDays(p.end_on, -1) : to;
   const parts: Array<{ from: string; to: string; rate: Rate | 'several' | 'outside' | null }> = [];
   for (let d = first; d <= last; d = addDays(d, 1)) { const rate = pickRate(f.rates, p, d); const open = parts.at(-1); if (open && open.rate === rate) open.to = d; else parts.push({ from: d, to: d, rate }); }
   const away = f.absences.filter((a) => a.placement_id === p.id);
-  return parts.map((part) => {
+  if (!parts.length && note) return [{ ...base, from: first > to ? from : first, to, days: 0, unpaid: early, undecided: 0, rate_id: null, rate: null, unit: null, rate_amount: null, amount: 0, problem: null, note }];
+  return parts.map((part, i) => {
     const n = placementDays(p, away, part.from, part.to); const rate = typeof part.rate === 'string' ? null : part.rate; const amount = rate ? (kind === 'county' ? rate.county_amount : rate.family_amount) : null;
     const problem = part.rate === 'several' ? 'More than one rate fits. Choose the rate on the placement.' : part.rate === 'outside' ? `The rate “${f.rates.find((r) => r.id === p.rate_id)?.name}” chosen on the placement is not in effect from ${us(part.from)} to ${us(part.to)}. Change the rate on the placement or its dates.` : !rate ? 'No rate is in effect.' : !rate.confirmed_on ? `The rate “${rate.name}” is not confirmed.` : n.undecided ? `Decide whether ${count(n.undecided, 'absence day is', 'absence days are')} paid.` : null;
-    return { ...base, from: part.from, to: part.to, ...n, rate_id: rate?.id ?? null, rate: rate?.name ?? null, unit: rate?.unit ?? null, rate_amount: amount, amount: amount === null ? 0 : amountFor({ unit: rate!.unit, amount }, n.days, daysIn(from, to)), problem };
+    return { ...base, from: part.from, to: part.to, ...n, rate_id: rate?.id ?? null, rate: rate?.name ?? null, unit: rate?.unit ?? null, rate_amount: amount, amount: amount === null ? 0 : amountFor({ unit: rate!.unit, amount }, n.days, daysIn(from, to)), problem, note: i === 0 ? note : null };
   });
 }
 
@@ -90,7 +94,7 @@ async function file(ctx: Ctx, r: RecordRow): Promise<void> {
   const lines = (r.lines as Line[]) ?? []; const payer = await getRecord(ctx, r.kind === 'county' ? 'organization' : 'foster_home', String(r.kind === 'county' ? r.organization_id : r.home_id), { system: true });
   const title = r.kind === 'county' ? 'Placement statement' : 'Resource family payment statement';
   const body = [`# ${title}`, '', `Number: ${r.number}`, `${r.kind === 'county' ? 'To' : 'Payee'}: ${r.kind === 'county' ? payer.name : payer.payee_name || payer.name}`, `Period: ${us(day(r.period_from)!)} to ${us(day(r.period_to)!)}`, '',
-    ...lines.map((l) => `- ${l.adjustment ? `Adjustment for ${l.month}: ` : ''}${l.placement}${r.kind === 'county' && l.case_number ? `, case ${l.case_number}` : ''}, ${us(l.from)} to ${us(l.to)}, ${count(l.days, 'day')}${l.rate_amount === null ? '' : ` at ${usd(l.rate_amount)} per ${l.unit}`}: ${usd(l.amount)}`), '', `Total: ${usd(Number(r.total))}`].join('\n');
+    ...lines.map((l) => `- ${l.adjustment ? `Adjustment for ${l.month}: ` : ''}${l.placement}${r.kind === 'county' && l.case_number ? `, case ${l.case_number}` : ''}, ${us(l.from)} to ${us(l.to)}, ${count(l.days, 'day')}${l.rate_amount === null ? '' : ` at ${usd(l.rate_amount)} per ${l.unit}`}: ${usd(l.amount)}${l.note ? `. ${l.note}` : ''}`), '', `Total: ${usd(Number(r.total))}`].join('\n');
   await createDocumentFromBuffer(ctx, await textToPdf({ title, body, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency), footer: String(r.number) }), { name: `${title} ${r.number}.pdf`, mime: 'application/pdf', kind: 'generated', source: 'template', documentDate: agencyToday(ctx), links: [{ object: STATEMENT, recordId: r.id }], text: body });
 }
 
