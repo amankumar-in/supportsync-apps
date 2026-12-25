@@ -16,5 +16,8 @@ authorizations, visits, notes, assessments and care plans. Dates count back from
 itself when started on a later day. Every record is made by the app's own step for it (`api/src/scripts/demo/`), on a clock that
 walks from about ten weeks ago to now. Nothing is sent anywhere.
 
+A filled copy is saved in `DEMO_COPY` (in the project's shared folder, `one-app/copy`, when there is one) and restored from there
+in about a minute, when it was filled the same day by the same filling code.
+
 `--fresh` fills it again. `--fill` only fills. `DEMO_DATABASE_URL`, `API_PORT`, `WEB_PORT`, `PG_PORT` and `DEMO_DIR` change where it runs.
 Never point it at a live site: it refuses a database that is not on this computer.
