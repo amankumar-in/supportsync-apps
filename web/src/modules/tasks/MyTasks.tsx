@@ -10,6 +10,8 @@ import dayjs from 'dayjs';
 import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
+import { DateInput } from '../../platform/FieldInput';
+import { useSize } from '../../ui/size';
 import { listEvery } from '../../lib/records';
 import { BulkBar } from './BulkBar';
 import { byOwn, groupFields, groupTasks, type Group, type GroupField } from './grouping';
@@ -38,8 +40,10 @@ const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, 
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
 export function MyTasks({ layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay }: { layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
-  const { meta, option, object } = useMeta();
-  const { message, modal } = App.useApp();
+  const { meta, option, object, can } = useMeta();
+  const { message, modal } = App.useApp(); const phone = useSize() === 'phone';
+  // Overdue has one way to give all of its tasks a new day (after Todoist's Overdue, Reschedule).
+  const [moving, setMoving] = useState<TaskRow[] | null>(null); const [newDay, setNewDay] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const actions = useTaskActions(onOpen);
   const me = meta.user.id;
   const board = useQuery({ queryKey: ['tasks', 'my', show], queryFn: () => api<Board>(`/api/tasks/my?show=${show}`), refetchInterval: 60_000 });
@@ -102,6 +106,14 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   }, [tasks.data, board.data, sort, filter, show]);
   useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
+  const reschedule = async () => {
+    if (!moving || !newDay) return; setBusy(true);
+    const results = await Promise.allSettled(moving.map((t) => api(`/api/o/task/${t.id}`, { method: 'PATCH', json: { due_date: newDay } })));
+    const failed = results.flatMap((r) => (r.status === 'rejected' ? [r.reason instanceof Error ? r.reason.message : 'Could not save.'] : [])); const moved = moving.length - failed.length;
+    setBusy(false); setMoving(null); void board.refetch(); void tasks.refetch();
+    if (!failed.length) void message.success(moved === 1 ? '1 task rescheduled' : `${moved} tasks rescheduled`);
+    else void message.warning(`${moved} rescheduled, ${failed.length} not changed: ${[...new Set(failed)].slice(0, 3).join(' ')}`, 8);
+  };
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;
   const sections = board.data!.sections;
@@ -278,6 +290,11 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   return (
     <div className="tk-list tk-list-my">
       {bar}{cut}
+      {moving && (
+        <Modal open title={`Reschedule ${moving.length === 1 ? '1 overdue task' : `${moving.length} overdue tasks`}`} okText="Reschedule" okButtonProps={{ disabled: !newDay, loading: busy }} onCancel={() => setMoving(null)} onOk={() => void reschedule()}>
+          <label className="tk-resched-day"><span>New due date</span><DateInput value={newDay ?? undefined} onChange={(v) => setNewDay(v ?? null)} min={today} aria-label="New due date" /></label>
+        </Modal>
+      )}
       {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
       {ordered.map((s) => {
         const list = bySection.get(s.id) ?? [];
@@ -289,6 +306,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
               <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => toggle(s.id)}>
                 <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className={s.id === SAFETY ? 'tk-section-name is-bad' : 'tk-section-name'}>{s.name}</span> <span className="tk-group-count">{list.length}</span>
               </button>
+              {phone && s.id === OVERDUE && can('task.edit') && list.length > 0 && <Button type="link" size="small" className="tk-resched" onClick={() => { setNewDay(null); setMoving(list); }}>Reschedule</Button>}
               {!fixed(s.id) && <Dropdown trigger={['click']} menu={sectionMenu(s)}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`Section options for ${s.name}`} /></Dropdown>}
             </div>
             {!closed && (

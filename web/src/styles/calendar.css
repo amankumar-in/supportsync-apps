@@ -713,3 +713,5 @@
 .ds-said { margin: var(--ss-12) 0 var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ds-none { margin: var(--ss-24) 0; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) { .cal-subpage.ds-phone.ss-page { padding-inline: var(--ss-pad); } }
+/* Day sheet on a phone (after Jobber's schedule): the month is the title, then Day or List, then the week. */
+.ds-as { margin: var(--ss-4) 0 var(--ss-8); }
