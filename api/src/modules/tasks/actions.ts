@@ -11,6 +11,7 @@ import { ifMissing } from '../../lib/errors.js';
 import { getDocument, linkDocument } from '../documents/files.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closedLink } from './access.js';
+import './limit-keeping.js';
 import './overdue.js';
 
 const KEPT = ['subject', 'short', 'about', 'type', 'priority', 'member_id', 'episode_id', 'referral_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'queue_id', 'labels', 'estimate_minutes'];

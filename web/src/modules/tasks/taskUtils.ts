@@ -1,5 +1,6 @@
 // Small helpers for the task list: due-date groups, ordering, where a task came from,
 // and the repeat rules (the same format the server reads, see api/src/modules/tasks/recurrence.ts).
+import dayjs from 'dayjs';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { agencyToday } from '../../lib/format';
@@ -153,3 +154,5 @@ export function useOff(on?: string | null) {
   const away = new Set(data?.off);
   return (id: string, label: string) => (away.has(id) ? `${label} · Off ${day === today ? 'today' : 'that day'}` : label);
 }
+/** What a list says after somebody chose a due date. The server holds a task to the last day that a plan or a rule sets. */
+export const saidDue = (saved: string | null, chosen: string) => `${saved && saved.slice(0, 10) < chosen ? 'Held at the last day allowed: ' : 'Due '}${dayjs(saved ?? chosen).format('ddd, MMM D')}`;

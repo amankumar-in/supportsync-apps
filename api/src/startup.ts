@@ -54,6 +54,7 @@ import { tagsCatchUp } from './modules/security/sensitive-records.js';
 import { endAskedTasks } from './modules/casework/authorization.js';
 import { nameWorkflowTasks } from './modules/workflow/task-names.js';
 import { joinComments } from './modules/documents/comments.js';
+import { limitsOnFile } from './modules/tasks/limit-keeping.js';
 import { joinSameWork } from './modules/tasks/same-work.js';
 import { joinOwnFunds } from './modules/time/funding.js';
 import { countBroadcasts } from './modules/messaging/broadcast.js';
@@ -145,6 +146,8 @@ export const START_STEPS: StartStep[] = [
   { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork, later: 'Two tasks for the same work, as before' },
   // After the workflows named theirs.
   { key: 'task_short_words', failed: 'Open tasks could not be given their short words', run: () => onceFor('task_short_words', ['modules/tasks/on-file', 'modules/tasks/earlier-sentences'], shortWordsOnFile), later: 'The full sentence of such a task, as before' },
+  // After the same work is joined: a task that stands after the last day of its case comes forward to it.
+  { key: 'task_limits', failed: 'Tasks due after the last day of their case could not be corrected', run: limitsOnFile, later: 'A task that is due after the last day of its case, as before' },
   // After the facts, because a check reads them.
   { key: 'blockers', failed: 'Held charges could not be sorted by what holds them', run: sortBlockers },
   // The diagnosis codes that ship with the product, once per edition.
