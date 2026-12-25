@@ -29,6 +29,8 @@ export function StagePath({ def, record, canEdit }: { def: ObjectDef; record: Re
         label={field.label} at={at}
         items={steps.map((step) => ({
           key: step.value,
+          // A stage the record never stood in is not drawn as passed.
+          skipped: Boolean(history.data?.steps.length) && step.value !== '__closed' && !history.data!.steps.some((s) => s.stage === step.value),
           label: step.value === '__closed' && closed.length > 1 && may
             ? <Dropdown trigger={['click']} menu={{ items: closed.map((o) => ({ key: o.value, label: o.label, onClick: () => move(record, o) })) }}><button type="button" className="pg-stage-more">{step.label}<Icon name="down" size={12} /></button></Dropdown>
             : step.label,

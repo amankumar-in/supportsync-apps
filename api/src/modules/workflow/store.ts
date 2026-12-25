@@ -130,6 +130,9 @@ export function systemCtxFor(agency: AgencyRow): Ctx {
   };
 }
 
+/** For what SupportSync ships into an agency: the history names us, not whoever happened to open the page first. */
+export function asShipped(ctx: Ctx): Ctx { const system = systemCtxFor(ctx.agency); return { ...system, user: { ...system.user, name: 'SupportSync, shipped' } }; }
+
 export async function systemCtx(agencyId: string): Promise<Ctx> {
   const agency = await loadAgency(agencyId);
   if (!agency) throw new Error(`Agency ${agencyId} not found`);

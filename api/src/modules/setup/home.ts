@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { query, queryAs } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { type Ctx, requireMember } from '../../lib/context.js';
-import { forbidden } from '../../lib/errors.js';
+import { forbidden, badRequest } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
@@ -60,6 +60,7 @@ defineAction({
   input: z.object({ step: z.enum(STEPS.map((s) => s.key) as [string, ...string[]]).describe('The step, from show_setup_steps'), done: z.boolean().describe('false: open it again') }),
   run: async (ctx, i) => {
     admins(ctx); const s = STEPS.find((x) => x.key === i.step)!; if (!ctx.can(s.permission)) throw forbidden();
+    if (i.done && i.step === 'profile' && lacks(ctx).length) throw badRequest(`Agency profile still misses: ${lacks(ctx).join(', ')}.`);
     const next = { ...marks(ctx) }; if (i.done) next[i.step] = { by: ctx.user.name, at: now().toISOString() }; else delete next[i.step];
     await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'), '{setup_steps}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]); ctx.agency.settings = { ...ctx.agency.settings, setup_steps: next }; invalidateAgencySetup(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `${i.done ? 'Marked as done' : 'Opened again'}: setup step ${s.label}`, ip: ctx.ip }); return setupSteps(ctx);

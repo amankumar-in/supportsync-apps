@@ -3,11 +3,14 @@
 import { query, queryAs } from '../../../db/client.js';
 import { now } from '../../../lib/clock.js';
 import type { SessionUser } from '../../../lib/context.js';
-import { badRequest, notFound } from '../../../lib/errors.js';
+import { badRequest, logFailure, notFound } from '../../../lib/errors.js';
+import { inAgency } from '../../../db/scope.js';
+import { createRecord } from '../../../platform/engine.js';
+import { systemCtx } from '../../workflow/store.js';
 import { registerDdl } from '../../../platform/ddl.js';
 import { audit } from '../../../platform/audit.js';
 import { consoleAudit, type ConsoleAuditEntry, type Operator } from '../access.js';
-import { PLANS, PROGRAMS, STATEWIDE_COMPONENTS, planById, programByKey } from '../registry.js';
+import { PLANS, PROGRAMS, STATEWIDE_COMPONENTS, planById, planNamed, programByKey } from '../registry.js';
 import { platformInfo } from '../tenant-info.js';
 import { researchDefault, type KnownForm, type PlanResearch, type ResearchStatus } from './defaults.js';
 import { cellIsLive, STATUS_LABEL, type Approval, type GoLiveStatus } from './golive-rules.js';
@@ -204,7 +207,7 @@ export async function getCell(id: string, agencyId?: string): Promise<CellView> 
  * Opens a cell for an agency. Idempotent. A new cell always starts at level 0, whatever was bought.
  * "All plans", "all programs", wildcards and IDs that are not in the plan or program list are refused.
  */
-export async function openCell(input: { agencyId: string; planId: string; program: string; operator: Operator | null; /** The administrator who added it, when the agency did. */ member?: { user: SessionUser; ip: string } | null }): Promise<{ id: string; created: boolean }> {
+export async function openCell(input: { agencyId: string; planId: string; program: string; operator: Operator | null; /** The administrator who added it, when the agency did. */ member?: { user: SessionUser; ip: string } | null; /** False when the agency gets its example records, which bring their own. */ prepare?: boolean }): Promise<{ id: string; created: boolean }> {
   const who = input.operator ?? input.member ?? null;
   const refusal = cellRefusal(input.planId, input.program, PLANS, PROGRAMS);
   if (refusal) throw badRequest(refusal);
@@ -218,9 +221,22 @@ export async function openCell(input: { agencyId: string; planId: string; progra
   const label = `${planById(input.planId)!.shortName} × ${programByKey(input.program)!.name}`;
   await query(`insert into pc_cell_history (cell_id, agency_id, at, from_level, to_level, reason, by_id, by_name) values ($1,$2,$3,null,0,$4,$5,$6)`, [made.id, input.agencyId, now(), 'Added at level 0.', who?.user.id ?? null, who?.user.name ?? 'System']);
   await recordChange(who, { action: 'cell.open', area: 'readiness', agencyId: input.agencyId, target: made.id, summary: `${label} added at readiness level 0.`, after: { planId: input.planId, program: input.program, level: 0 }, agencySummary: `${input.member ? 'Added' : 'SupportSync added'} ${label} at readiness level 0. You can work manually starting today.` }, Boolean(input.member));
+  if (input.prepare !== false) await preparePayerAndProgram(input.agencyId, input.planId, input.program).catch(logFailure('A payer and program could not be prepared'));
   // The level is computed straight away: it rises only as far as what is already true allows.
   await syncLevels(await cellRows(`where c.id = $1`, [made.id]), input.operator, 'First calculation for the new combination.');
   return { id: made.id, created: true };
+}
+
+/** A health plan and program added for an agency stand in its own lists as payer and program, so that nobody types them again. What is on file is left as it is. */
+async function preparePayerAndProgram(agencyId: string, planId: string, program: string): Promise<void> {
+  const plan = planById(planId)!; const entry = programByKey(program)!;
+  await inAgency(agencyId, async () => {
+    const ctx = await systemCtx(agencyId);
+    const payers = await query<{ name: string; short_name: string | null }>(`select name, short_name from o_payer where agency_id = $1 and deleted_at is null`, [agencyId]);
+    if (!payers.some((p) => planNamed(p.name, p.short_name) === planId)) await createRecord(ctx, 'payer', { name: plan.name, short_name: plan.shortName, type: 'medi_cal_mcp' }, { system: true });
+    const [has] = await query(`select 1 from o_program where agency_id = $1 and type = $2 and deleted_at is null limit 1`, [agencyId, entry.recordType]);
+    if (!has) await createRecord(ctx, 'program', { name: entry.name, type: entry.recordType }, { system: true });
+  });
 }
 
 /** Records or withdraws one fact of a cell. "Confirmed" is accepted only with the document reference of the written confirmation. */

@@ -3,7 +3,7 @@
 // sign in. Steps the product can see for itself (a BAA on file, staff added, two-factor on) complete on their own.
 import { button, hello, mailIn } from '../../messaging/mail.js';
 import { randomBytes } from 'node:crypto';
-import { query, transaction } from '../../../db/client.js';
+import { query, queryAs, transaction } from '../../../db/client.js';
 import { enterAgency, inAgency } from '../../../db/scope.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { now } from '../../../lib/clock.js';
@@ -60,6 +60,7 @@ export async function startProject(input: { agencyId: string; startOn?: string |
   const start = input.startOn || dayIn(DEFAULT_ZONE);
   const last = Math.max(1, ...template.flatMap((s) => s.tasks.map((x) => x.day)));
   // With a go-live date agreed, the steps are spread over the time there is instead of the template's own length.
+  if (input.targetOn && input.targetOn < start) throw badRequest('The go-live date cannot be before the start date.');
   const due = (day: number) => {
     if (!input.targetOn || input.targetOn <= start) return addBusinessDays(start, day, calendar);
     const total = Math.round((Date.parse(input.targetOn) - Date.parse(start)) / 86_400_000);
@@ -146,6 +147,8 @@ export async function projectView(where: { agencyId?: string; token?: string }, 
   const needs = (await (await import('../../workforce/clearance.js')).agencyClearance(project.agency_id)).required;
   await query(`update ob_task set description = $2 where project_id = $1 and auto_key = 'clearance' and description is distinct from $2`, [project.id, `Required here: ${needs.join(', ')}. Change the list under Staff settings.`]);
   const tasks = await tasksOf(project.id);
+  // Inside the agency SupportSync's own people are not among its users, so the contact's name is asked for by itself.
+  if (!project.owner_name && project.owner_id) project.owner_name = (await queryAs<{ name: string }>('sign-in', `select name from "user" where id = $1`, [project.owner_id]))[0]?.name ?? null;
   const notes = await query<{ id: string; task_id: string | null; at: Date; by_name: string; side: Side; internal: boolean; body: string }>(`select id, task_id, at, by_name, side, internal, body from ob_note where project_id = $1 and ($2 or not internal) order by at desc limit 300`, [project.id, side === 'supportsync']);
   return { project: present(project, tasks), tasks, notes, handover: side === 'supportsync' ? (project as { handover?: unknown }).handover ?? null : null, link: side === 'supportsync' && project.token ? `${publicBaseUrl()}/onboarding/${project.token}` : null };
 }

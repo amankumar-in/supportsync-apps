@@ -141,7 +141,7 @@ async function assertInboxes(ctx: Ctx, ids: Array<string | null>): Promise<void>
 
 // ---------- First-time content for an agency ----------
 
-const STARTER_TEMPLATES: Array<{ name: string; channel: string; purpose: Purpose; folder: string; shortcut: string; subject?: string; body: string; es?: string; approved: boolean }> = [
+export const STARTER_TEMPLATES: Array<{ name: string; channel: string; purpose: Purpose; folder: string; shortcut: string; subject?: string; body: string; es?: string; approved: boolean }> = [
   { name: 'Please call us', channel: 'sms', purpose: 'operational', folder: 'follow_up', shortcut: 'call', approved: true, body: 'Hi {{person.preferred_name|there}}, please call us at {{agency.phone}} when you have a moment.', es: 'Hola {{person.preferred_name|}}, por favor llámenos al {{agency.phone}} cuando pueda.' },
   { name: 'We tried to reach you', channel: 'sms', purpose: 'operational', folder: 'outreach', shortcut: 'tried', approved: true, body: 'Hi {{person.preferred_name|there}}, we tried to reach you today. Call us at {{agency.phone}}.', es: 'Hola {{person.preferred_name|}}, hoy intentamos comunicarnos con usted. Llámenos al {{agency.phone}}.' },
   { name: 'New secure message', channel: 'sms', purpose: 'secure_prompt', folder: 'general', shortcut: 'secure', approved: true, body: 'You have a new secure message {{link.secure}}', es: 'Tiene un nuevo mensaje seguro {{link.secure}}' },

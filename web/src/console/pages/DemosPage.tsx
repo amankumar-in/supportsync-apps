@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { activeAgency } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatPhone } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { SlotPicker, type Slot } from '../../platform/SlotPicker';
 import { slotWords } from '../../platform/slot-words';
@@ -17,7 +17,7 @@ import { useSave } from '../useSave';
 import '../../styles/demos.css';
 
 interface Demo { id: string; status: string; start: string; end: string; host_id: string | null; host: string | null; type: string | null; video: boolean; online: boolean; organization: string | null; name: string | null; email: string | null; phone: string | null; answers: Array<{ label: string; value: string }>; lead_id: string | null; opportunity_id: string | null; opportunity: string | null; stage: string | null; reason: string | null }
-interface Message { id: string; at: string; kind: 'demo' | 'message'; subject: string; text: string | null; name: string | null; organization: string | null; email: string | null; phone: string | null; job_title: string | null; days: string[]; times: string[]; wanted: string | null; lead_id: string; opportunity_id: string | null; answered_at: string | null; answered_by: string | null }
+interface Message { id: string; at: string; kind: 'demo' | 'message'; subject: string; text: string | null; name: string | null; organization: string | null; email: string | null; phone: string | null; first_name: string | null; last_name: string | null; job_title: string | null; days: string[]; times: string[]; wanted: string | null; lead_id: string; opportunity_id: string | null; answered_at: string | null; answered_by: string | null }
 interface Data { time_zone: string; waiting: number; demos: Demo[]; messages: Message[]; people: Array<{ id: string; name: string }>; reasons: Array<{ value: string; label: string }>; types: Array<{ id: string; name: string; default_duration: number }> }
 type Who = { first_name?: string; last_name?: string; email?: string; phone?: string; organization?: string; message_id?: string };
 
@@ -129,7 +129,7 @@ function DemoDrawer({ demo, data, toSales, onClose }: { demo: Demo; data: Data; 
             { key: 'with', label: 'With', children: demo.host ?? 'Nobody' },
             { key: 'name', label: 'Contact', children: demo.name ?? 'Not recorded' },
             { key: 'email', label: 'Email', children: demo.email ? <a href={`mailto:${demo.email}`}>{demo.email}</a> : 'Not recorded' },
-            { key: 'phone', label: 'Phone', children: demo.phone ?? 'Not recorded' },
+            { key: 'phone', label: 'Phone', children: demo.phone ? formatPhone(demo.phone) : 'Not recorded' },
             ...demo.answers.map((a) => ({ key: a.label, label: a.label, children: a.value })),
             ...(demo.reason ? [{ key: 'why', label: 'Cancellation note', children: demo.reason }] : []),
           ]} />
@@ -174,8 +174,7 @@ function MoveDemo({ demo, tz, busy, onBack, onMove }: { demo: Demo; tz: string; 
 
 function MessageDrawer({ message, toSales, onBook, onClose }: { message: Message; toSales: (path: string) => Promise<void>; onBook: (who: Who) => void; onClose: () => void }) {
   const { save, busy, problem } = useSave();
-  const [first, ...rest] = (message.name ?? '').split(' ');
-  const who: Who = { first_name: first, last_name: rest.join(' '), email: message.email ?? '', phone: message.phone ?? '', organization: message.organization ?? '', message_id: message.answered_at ? undefined : message.id };
+  const who: Who = { first_name: message.first_name ?? '', last_name: message.last_name ?? '', email: message.email ?? '', phone: message.phone ?? '', organization: message.organization ?? '', message_id: message.answered_at ? undefined : message.id };
   return (
     <Drawer open size={640} title={message.organization ?? message.name ?? 'Message'} onClose={onClose}>
       <Problem error={problem} />
@@ -190,7 +189,7 @@ function MessageDrawer({ message, toSales, onBook, onClose }: { message: Message
         { key: 'name', label: 'Contact', children: message.name ?? 'Not recorded' },
         { key: 'title', label: 'Job title', children: message.job_title ?? 'Not recorded' },
         { key: 'email', label: 'Email', children: message.email ? <a href={`mailto:${message.email}`}>{message.email}</a> : 'Not recorded' },
-        { key: 'phone', label: 'Phone', children: message.phone ?? 'Not recorded' },
+        { key: 'phone', label: 'Phone', children: message.phone ? formatPhone(message.phone) : 'Not recorded' },
         ...(message.wanted ? [{ key: 'wanted', label: 'Time they tried to book', children: formatDateTime(message.wanted) }] : []),
         { key: 'at', label: 'Received', children: formatDateTime(message.at) },
       ]} />

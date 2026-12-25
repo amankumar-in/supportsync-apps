@@ -6,7 +6,7 @@ import { api, ApiError } from '../lib/api';
 import { signIn } from '../lib/sign-in';
 import { AuthLayout } from './AuthLayout';
 
-interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean }
+interface Invite { email: string; name: string; agency: string; role: string; hasAccount: boolean; first?: boolean }
 
 export function AcceptInvitePage() {
   const { token } = useParams();
@@ -47,7 +47,7 @@ export function AcceptInvitePage() {
       <p className="ss-auth-lede">Role: <strong>{data.role}</strong>. Sign-in email: <strong>{data.email}</strong>.</p>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       <Form layout="vertical" size="large" className="ss-auth-form" onFinish={submit} initialValues={{ name: data.name }} requiredMark={false}>
-        <Form.Item label="Enrollment code" name="code" extra="Your administrator gives you this code." rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>
+        <Form.Item label="Enrollment code" name="code" extra={data.first ? 'SupportSync gives you this code by phone.' : 'Your administrator gives you this code.'} rules={[{ required: true, message: 'Enrollment code is required.' }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={10} /></Form.Item>
         {!data.hasAccount && (
           <>
             <Form.Item label="Name" name="name" rules={[{ required: true, message: 'Name is required.' }]}><Input autoComplete="name" /></Form.Item>
