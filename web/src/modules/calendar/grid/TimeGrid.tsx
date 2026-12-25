@@ -13,7 +13,7 @@ import { cv, cx } from '../dyncss';
 import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
 import type { CalendarInfo, CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
-import { chipDetail, chipTime, eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
+import { chipDetail, chipTime, eventClasses, eventLabel, eventTitle, type LookContext, entryProps, memberName } from './appearance';
 import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
 export interface GridColumn {
@@ -85,6 +85,8 @@ export function TimeGrid(props: Props) {
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [allDayOpen, setAllDayOpen] = useState(false);
+  // The day's tasks stand as a count until asked for: the top of the day belongs to the appointments.
+  const [tasksOpen, setTasksOpen] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const today = todayIn(tz);
   useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), 30_000); return () => window.clearInterval(t); }, []);
@@ -137,7 +139,7 @@ export function TimeGrid(props: Props) {
     }
     const items: BannerItem[] = [
       ...holidays.map((holiday) => ({ kind: 'holiday' as const, holiday })),
-      ...[...events, ...tasks.filter((t) => t.all_day)].filter((e) => !isTimedOnGrid(e)).map((event) => ({ kind: 'event' as const, event })),
+      ...[...events, ...(tasksOpen ? tasks.filter((t) => t.all_day) : [])].filter((e) => !isTimedOnGrid(e)).map((event) => ({ kind: 'event' as const, event })),
     ];
     const range = (item: BannerItem) => {
       if (item.kind === 'holiday') return { first: diffDays(firstDay, item.holiday.start_date), last: diffDays(firstDay, item.holiday.end_date) };
@@ -151,7 +153,9 @@ export function TimeGrid(props: Props) {
       return { first: a < columnDays[0]! ? -1 : first, last: b > columnDays[columnDays.length - 1]! ? columnDays.length : last, clipFirst: first, clipLast: last };
     };
     return packBanners(items, range, columns.length, (x, y) => (x.kind === 'holiday' ? -1 : y.kind === 'holiday' ? 1 : 0));
-  }, [mode, events, tasks, holidays, columns, firstDay, columnDays, tz]);
+  }, [mode, events, tasks, tasksOpen, holidays, columns, firstDay, columnDays, tz]);
+  const taskCounts = useMemo(() => (mode === 'days' ? columns.map((c) => tasks.filter((t) => t.all_day && (t.start_date ?? dayOf(t.start_at, tz)) === c.day).length) : columns.map(() => 0)), [mode, columns, tasks, tz]);
+  const hasTasks = taskCounts.some((n) => n > 0);
   const bannerRows = banners.reduce((max, b) => Math.max(max, b.row + 1), 0);
   const maxCollapsed = 3;
   const collapsed = !allDayOpen && bannerRows > maxCollapsed;
@@ -172,10 +176,11 @@ export function TimeGrid(props: Props) {
     const keepMinute = scrolledFor.current ? (el.scrollTop + el.clientHeight / 2) / (hourHeight / 60) : null;
     scrolledFor.current = key;
     const showsToday = columns.some((c) => c.day === today);
-    // Open on the hour before now (or 7 am), so an hour label and the first entries are not cut off.
-    const minute = keepMinute ?? (showsToday ? Math.max(0, Math.floor((minuteOf(Date.now(), tz) - 90) / 60) * 60 - 10) : 7 * 60 - 10);
+    // Open where the day begins: half an hour before the first appointment in sight (today's when today is shown), else 8 am.
+    const starts = events.filter((e) => e.kind === 'appointment' && isTimedOnGrid(e) && columns.some((c) => c.day === dayOf(e.start_at, tz) && (!showsToday || c.day === today))).map((e) => minuteOf(e.start_at, tz));
+    const minute = keepMinute ?? Math.max(0, (starts.length ? Math.min(...starts) - 30 : 8 * 60) - 10);
     el.scrollTop = keepMinute !== null ? Math.max(0, minute * (hourHeight / 60) - el.clientHeight / 2) : minute * (hourHeight / 60);
-  }, [columns, firstDay, hourHeight, today, tz]);
+  }, [columns, firstDay, hourHeight, today, tz, events]);
 
   // ----- Geometry -----
   const pointAt = useCallback((clientX: number, clientY: number) => {
@@ -439,8 +444,8 @@ export function TimeGrid(props: Props) {
     if (mode === 'days') {
       return (
         <div key={column.key} className={cx('cal-tg-colhead', isToday && 'is-today')} >
-          <span className="cal-tg-dayname">{dayName(column.day, true).toUpperCase()}</span>
           <button type="button" className="cal-tg-daynum" onClick={() => props.onDayClick?.(column.day)} aria-label={`Open ${dayName(column.day)} ${column.day} in Day view`}>{dayNumber(column.day)}</button>
+          <span className="cal-tg-dayname">{dayName(column.day, colWidth < 130)}</span>
           {props.showWeekNumbers && index === 0 && <span className="cal-tg-weeknum">W{weekNumber(column.day)}</span>}
         </div>
       );
@@ -483,21 +488,21 @@ export function TimeGrid(props: Props) {
         <div className="cal-tg-colheads">{columns.map(header)}</div>
       </div>
 
-      <div className={cx('cal-tg-allday', bannerRows === 0 && 'is-empty')}>
+      <div className={cx('cal-tg-allday', bannerRows === 0 && !hasTasks && 'is-empty')}>
         <div className="cal-tg-corner cal-tg-allday-label">
           {bannerRows > maxCollapsed && (
             <button type="button" className="cal-tg-expand" onClick={() => setAllDayOpen((v) => !v)} aria-expanded={allDayOpen} aria-label={allDayOpen ? 'Show fewer all-day entries' : 'Show all all-day entries'}>{allDayOpen ? '▴' : '▾'}</button>
           )}
         </div>
         <div
-          ref={bannerRef} className={cx('cal-tg-banners', cv.num('brows', Math.max(1, collapsed ? maxCollapsed : bannerRows)))}
+          ref={bannerRef} className={cx('cal-tg-banners', cv.num('brows', Math.max(1, (collapsed ? maxCollapsed : bannerRows) + (hasTasks ? 1 : 0))))}
           onDoubleClick={(ev) => {
-            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner')) return;
+            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner, .cal-tg-tasks')) return;
             const c = columns[bannerDayAt(ev.clientX)]!;
             onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, calendar_id: c.calendarId ?? undefined, room_id: c.roomId ?? undefined });
           }}
           onClick={(ev) => {
-            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner, .cal-tg-more')) return;
+            if (!(ev.currentTarget as HTMLElement).contains(ev.target as Node) || (ev.target as HTMLElement).closest('.cal-banner, .cal-tg-more, .cal-tg-tasks')) return;
             const c = columns[bannerDayAt(ev.clientX)]!;
             onCreate({ columnKey: c.key, all_day: true, start_date: c.day, end_date: c.day, start_at: instantAt(c.day, 0, tz).toISOString(), end_at: instantAt(addDays(c.day, 1), 0, tz).toISOString(), staff_id: c.staffId ?? undefined, calendar_id: c.calendarId ?? undefined, room_id: c.roomId ?? undefined });
           }}
@@ -529,6 +534,11 @@ export function TimeGrid(props: Props) {
               </div>
             );
           })}
+          {taskCounts.map((n, i) => (n > 0 ? (
+            <button type="button" key={`tasks-${columns[i]!.key}`} className={cx('cal-tg-tasks', cv.col(i + 1), cv.row((collapsed ? maxCollapsed : bannerRows) + 1))} aria-expanded={tasksOpen} onClick={() => setTasksOpen((v) => !v)}>
+              {n} {n === 1 ? 'task' : 'tasks'} <span aria-hidden>{tasksOpen ? '▴' : '▾'}</span>
+            </button>
+          ) : null))}
           {collapsed && hiddenPerColumn.map((n, i) => (n > 0 ? (
             <button type="button" key={`more-${i}`} className={cx('cal-tg-more', cv.col(i + 1), cv.row(maxCollapsed))} onClick={() => setAllDayOpen(true)}>{n} more</button>
           ) : null))}
@@ -571,12 +581,15 @@ export function TimeGrid(props: Props) {
                     const end = resizing ? drag.end : p.end;
                     const length = end - p.start;
                     const pixels = (length * hourHeight) / 60;
-                    const short = pixels < 34;
+                    const short = pixels < 40;
                     const detail = chipDetail(e);
+                    const person = e.access === 'details' ? memberName(e) : null;
+                    const what = person ? e.title || '' : null;
+                    const past = new Date(e.end_at).getTime() < now;
                     return (
                       <div
                         key={`${e.instance_id}-${colIndex}`} id={`ev-${e.instance_id}`} role="button" tabIndex={0} aria-label={eventLabel(e, look)} {...entryProps(e, look)} data-ev={e.instance_id}
-                        className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', pixels < 60 && 'is-oneline', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
+                        className={cx('cal-ev', eventClasses(e, look), cv.top(p.start), cv.dur(length), cv.left(p.left), cv.width(p.width), cv.z(p.lane + 1), short && 'is-short', pixels < 60 && 'is-oneline', past && 'is-past', moving && !drag.copy && 'is-moving', draggable && 'is-draggable', p.clippedStart && 'clip-start', p.clippedEnd && 'clip-end')}
                         onPointerDown={(ev) => {
                           if (!draggable) return;
                           if ((ev.target as HTMLElement).closest('.cal-ev-resize')) return;
@@ -587,9 +600,10 @@ export function TimeGrid(props: Props) {
                         onKeyDown={(ev) => onEventKey(ev, e)}
                         onFocus={() => props.onFocusEvent?.(e)}
                       >
-                        <span className="cal-ev-title">{eventIcon(e)} {eventTitle(e)}{short && <span className="cal-ev-time-inline">, {clock(minuteOf(e.start_at, tz), format, true)}</span>}</span>
-                        {!short && <span className="cal-ev-time">{chipTime(e, tz, format)}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
-                        {!short && pixels >= 64 && detail && <span className="cal-ev-detail">{detail}</span>}
+                        <span className="cal-ev-title">{eventIcon(e)} <b>{person ?? eventTitle(e)}</b>{short && what ? <span className="cal-ev-what"> {what}</span> : null}</span>
+                        {!short && what && pixels >= 40 && <span className="cal-ev-detail">{e.status === 'no_show' ? 'No-show · ' : ''}{what}</span>}
+                        {!short && pixels >= 58 && <span className="cal-ev-time">{chipTime(e, tz, format)}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
+                        {!short && pixels >= 76 && detail && <span className="cal-ev-detail">{detail}</span>}
                         {draggable && !p.clippedEnd && (
                           <span
                             className="cal-ev-resize" aria-hidden
