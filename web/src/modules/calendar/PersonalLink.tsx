@@ -1,7 +1,7 @@
 // A booking link for one person: it works once, and the meeting it books stands on that person's record.
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, InputNumber, Modal, Select, Skeleton } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatDate } from '../../lib/format';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -17,6 +17,7 @@ export function PersonalLink({ page, person, onClose }: { /** Left out: chosen h
   const { can } = useMeta(); const { message } = App.useApp(); const [kind, setKind] = useState<Kind>(person?.object ?? 'member'); const [personId, setPersonId] = useState<string | null>(person?.id ?? null);
   const [days, setDays] = useState(14); const [from, setFrom] = useState<string | null>(null); const [to, setTo] = useState<string | null>(null); const [pageId, setPageId] = useState<string | null>(page?.id ?? null); const [link, setLink] = useState<{ url: string; expires_at: string } | null>(null); const [error, setError] = useState<string | null>(null); const [busy, setBusy] = useState(false);
   const pages = useQuery({ queryKey: ['cal', 'booking-pages'], queryFn: () => cal<{ pages: Page[] }>('/api/calendar/booking-pages'), enabled: !page }); const open = (pages.data?.pages ?? []).filter((p) => p.active !== false); const chosen = pageId ?? (open.length === 1 ? open[0]!.id : null);
+  useEffect(() => setError(null), [personId, pageId]);
   const make = async () => {
     if (!chosen) { setError('Choose a booking page.'); return; } if (!personId) { setError(`Choose a ${kind}.`); return; }
     setBusy(true); setError(null); try { setLink(await cal(`/api/calendar/booking-pages/${chosen}/link`, { json: { [`${kind}_id`]: personId, expires_in_days: days, from, to } })); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }

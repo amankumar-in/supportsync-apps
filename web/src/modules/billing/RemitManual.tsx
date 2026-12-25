@@ -1,7 +1,7 @@
 // A paper or portal remittance typed in: the payment, then what the payer decided on each charge. In the Paid box a letter does the usual step
 // (precedent: line posting in athenaCollector and Tebra): C writes the rest down under the contract, D, I and P make it the member's share, X denies.
 import { App, AutoComplete, Button, Form, Input, InputNumber, Select, Skeleton, Tooltip } from 'antd';
-import { useRef, useState, type KeyboardEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';
 import { DateInput, LookupInput, PicklistInput } from '../../platform/FieldInput';
@@ -76,6 +76,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
   const [claims, setClaims] = useState<ClaimDraft[]>([]); const [adding, setAdding] = useState(false); const [busy, setBusy] = useState<'save' | 'post' | null>(null); const [error, setError] = useState<string | null>(null);
   const setClaim = (id: string, change: (c: ClaimDraft) => ClaimDraft) => setClaims((all) => all.map((c) => (c.claimId === id ? change(c) : c))); const setLine = (claimId: string, lineId: string, changes: Partial<LineDraft>) => setClaim(claimId, (c) => ({ ...c, lines: c.lines.map((l) => (l.id === lineId ? { ...l, error: undefined, ...changes } : l)) })); const changeLine = (claimId: string, lineId: string, changes: Partial<LineDraft>) => { setError(null); setLine(claimId, lineId, changes); };
 
+  useEffect(() => setError(null), [claims]);
   const addClaim = async (id: string) => {
     if (claims.some((c) => c.claimId === id)) { message.info('This claim is already added'); return; } setAdding(true); setError(null);
     try {

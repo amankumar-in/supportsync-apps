@@ -148,6 +148,8 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
   const [guestEmail, setGuestEmail] = useState('');
   const dirty = JSON.stringify(v) !== JSON.stringify(initial);
   const set = useCallback(<K extends keyof Values>(key: K, value: Values[K]) => setV((old) => ({ ...old, [key]: value })), []);
+  // A message about what was typed goes as soon as something is changed: it may no longer be true.
+  useEffect(() => setError(null), [v]);
   const patch = useCallback((p: Partial<Values>) => setV((old) => ({ ...old, ...p })), []);
   const titleRef = useRef<HTMLInputElement>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -243,7 +245,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
           ? calendarApi.update(event.instance_id, changed, { ...extra, scope, version: event.version, notify, ...(notifyNote ? { notify_note: notifyNote } as never : {}) })
           : calendarApi.create(body, { ...extra, notify })),
         done: event ? 'Saved' : `${KINDS.find((k) => k.value === v.kind)?.label ?? 'Entry'} saved`,
-        canSkip: !event && Boolean(v.rrule),
+        canSkip: Boolean(v.rrule) && (!event || scope !== 'this'),
       });
       if (result) onClose();
       else setError('Not saved. Check the message above.');
@@ -444,7 +446,7 @@ function EditorForm({ initial, event, duplicateOf, startTab, memberLabel, onClos
               {seriesCheck.data?.fit && <Typography.Text type={seriesCheck.data.fit.stopped_by ? 'warning' : 'secondary'} className="cal-note">{seriesCheck.data.fit.text}{seriesCheck.data.fit.stopped_by && seriesCheck.data.fit.last_day ? <> <Button type="link" size="small" className="cal-link-button" onClick={() => { const r = parseRule(v.rrule); if (r) set('rrule', buildRule({ ...r, ends: 'until', until: seriesCheck.data!.fit!.last_day, count: null } as Rule)); }}>End on {shortDate(seriesCheck.data.fit.last_day, true)}</Button></> : null}</Typography.Text>}
               <Space wrap>
                 <Checkbox checked={v.skip_holidays} onChange={(e) => set('skip_holidays', e.target.checked)}>Skip agency holidays</Checkbox>
-                {isAppt && v.authorization_id && <Checkbox checked={v.cap_to_authorization} onChange={(e) => set('cap_to_authorization', e.target.checked)}>End when the authorization ends</Checkbox>}
+                {!event && isAppt && v.authorization_id && <Checkbox checked={v.cap_to_authorization} onChange={(e) => set('cap_to_authorization', e.target.checked)}>End when the authorization ends</Checkbox>}
               </Space>
             </div>
           )}

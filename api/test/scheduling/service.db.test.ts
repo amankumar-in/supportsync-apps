@@ -483,6 +483,43 @@ describe.skipIf(!url)('scheduling with a database', () => {
     await db.query(`delete from o_calendar_event where id = $1`, [c.event!.id]);
   });
 
+  it('lets a series be changed without counting its own visits against the authorization a second time', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Series Plan', payer_id: 'ZZ009', type: 'medi_cal_mcp' });
+    const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-05-01', end_date: '2027-07-31', units_authorized: 4, service_code: 'G9008' });
+    const made = await actions.createEvent(admin, { kind: 'appointment', title: 'Series visit', member_id: memberId, authorization_id: auth.id, start_at: at(4, 10, 0, 5), end_at: at(4, 11, 0, 5), rrule: 'FREQ=WEEKLY;COUNT=4' }, { override_reason: undefined });
+    const id = String(made.event!.id);
+    const warned = (run: Promise<unknown>) => run.then(() => [], (error) => ((error?.warnings ?? [error.message]) as any[]).map((w) => w.message ?? w));
+    // One visit has its own row, then the rest of the series is changed, moved, and at last all of it.
+    expect(await warned(actions.updateEvent(admin, id, { description: 'ZZTEST bring the form' }, { scope: 'this', occurrence: '20270518T100000' }))).toEqual([]);
+    const cut = await actions.updateEvent(admin, id, { title: 'Series visit, later part', start_at: at(11, 13, 0, 5), end_at: at(11, 14, 0, 5), authorization_id: auth.id }, { scope: 'following', occurrence: '20270511T100000' });
+    const later = String(cut.event!.id);
+    expect(await warned(actions.updateEvent(admin, later, { start_at: at(11, 14, 0, 5), end_at: at(11, 15, 0, 5) }, { scope: 'all', occurrence: '20270511T130000' }))).toEqual([]);
+    // What does not fit is still refused: a fifth visit.
+    expect(await warned(actions.updateEvent(admin, later, { rrule: 'FREQ=WEEKLY;COUNT=4' }, { scope: 'all' }))).toEqual([expect.stringContaining('Not enough units left')]);
+    await actions.deleteEvent(admin, later, { scope: 'all' });
+    await actions.deleteEvent(admin, id, { scope: 'all' });
+  });
+
+  it('keeps the dates left out of a series when its later visits are changed, and can leave out more', async () => {
+    const payer = await make('payer', { name: 'ZZTEST Short Plan', payer_id: 'ZZ010', type: 'medi_cal_mcp' });
+    const auth = await make('authorization', { member_id: memberId, payer_id: payer.id, status: 'approved', start_date: '2027-05-01', end_date: '2027-05-26', units_authorized: 20, service_code: 'G9008' });
+    const past = ['20270601T100000', '20270608T100000'];
+    const made = await actions.createEvent(admin, { kind: 'appointment', title: 'Short series', member_id: memberId, authorization_id: auth.id, start_at: at(4, 10, 0, 5), end_at: at(4, 11, 0, 5), rrule: 'FREQ=WEEKLY;COUNT=6' }, { skip_occurrences: past });
+    const id = String(made.event!.id);
+    const cut = await actions.updateEvent(admin, id, { start_at: at(11, 13, 0, 5), end_at: at(11, 14, 0, 5) }, { scope: 'following', occurrence: '20270511T100000' });
+    const later = String(cut.event!.id);
+    const dates = async (row: string) => (await db.query<{ exdates: string[] }>(`select exdates from o_calendar_event where id = $1`, [row]))[0]!.exdates;
+    expect(await dates(later)).toEqual(['20270601T130000', '20270608T130000']);
+    // Two more weeks than the authorization covers: refused with their dates, saved once they are left out.
+    const longer = { rrule: 'FREQ=WEEKLY;COUNT=7' };
+    const refused = await actions.updateEvent(admin, later, longer, { scope: 'all' }).then(() => null, (error) => error.warnings as Array<{ occurrence: string }>);
+    expect(refused!.map((w) => w.occurrence)).toEqual(['20270615T130000', '20270622T130000']);
+    await actions.updateEvent(admin, later, longer, { scope: 'all', skip_occurrences: refused!.map((w) => w.occurrence) });
+    expect(await dates(later)).toHaveLength(4);
+    await actions.deleteEvent(admin, later, { scope: 'all' });
+    await actions.deleteEvent(admin, id, { scope: 'all' });
+  });
+
   it('reschedules by keeping the old appointment as history, and suggests waitlist members for the freed time', async () => {
     await make('waitlist_entry', { member_id: memberId, appointment_type_id: typeId, preferred_days: ['thu'], urgency: 'high' });
     const visit = await actions.createEvent(ana, { kind: 'appointment', title: 'Follow-up', member_id: memberId, appointment_type_id: typeId, start_at: at(11, 13), end_at: at(11, 14) });
