@@ -188,7 +188,7 @@
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-head-main > .pg-head-words { display: contents; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-title { align-items: center; min-height: var(--ss-touch); padding-inline-end: calc(var(--ss-sign) * 3 + var(--ss-4)); }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .pg-head-words > :not(.pg-title) { grid-column: 1 / -1; }
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions .ant-btn { width: var(--ss-sign); }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head > .pg-actions .ant-btn:has(> .ant-btn-icon) { width: var(--ss-sign); }
   /* The head of a member takes a quarter of the first screen (after Attio's record on a phone): the name, one line with the case and the age,
      one row of facts that slides out under the edge, and what waits as one line. */
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head { padding-bottom: 0; }
