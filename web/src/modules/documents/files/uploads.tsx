@@ -8,6 +8,7 @@ import { api } from '../../../lib/api';
 import { Icon } from '../../../ui/Icon';
 import { errorText, sendInParts, type UploadFields, type UploadResult } from '../api';
 import { count, useRefreshDocuments } from './data';
+import { WhoseFiles } from './WhoseFiles';
 
 export interface UploadTarget { folderId?: string | null; record?: { object: string; id: string }; category?: string | null; /** Lands in the unfiled queue. */ unfiled?: boolean; label: string }
 type Status = 'waiting' | 'uploading' | 'paused' | 'done' | 'failed' | 'duplicate' | 'skipped' | 'cancelled';
@@ -101,21 +102,34 @@ export function UploadProvider({ children }: { children: ReactNode }) {
 
   const drop = (item: Item) => { if (item.upload) void api(`/api/documents/uploads/${item.upload}`, { method: 'DELETE' }).catch(() => undefined /* The server removes it after a day. */); };
 
-  const add = useCallback((files: File[] | FileList, target: UploadTarget) => {
-    const list = Array.from(files);
-    if (!list.length) return;
+  const [asking, setAsking] = useState<{ files: File[]; folderId: string | null; then: (members: Array<string | null> | null) => void } | null>(null);
+  /** Files for a record, or for the queue of unfiled ones, have an owner or will get one. Any other is asked about first. */
+  const owned = (target: UploadTarget) => Boolean(target.record || target.unfiled);
+  const owner = (target: UploadTarget, member: string | null): UploadTarget => (member ? { ...target, record: { object: 'member', id: member } } : target);
+
+  const queue = useCallback((list: Array<{ file: File; target: UploadTarget }>) => {
     setCollapsed(false);
-    const fresh = list.map((file) => ({ key: `u${++counter}`, file, target, status: 'waiting' as Status, percent: 0 }));
+    const fresh = list.map(({ file, target }) => ({ key: `u${++counter}`, file, target, status: 'waiting' as Status, percent: 0 }));
     itemsRef.current = [...itemsRef.current, ...fresh];
     setItems(itemsRef.current);
     setTimeout(pump, 0);
   }, [pump]);
+
+  const add = useCallback((files: File[] | FileList, target: UploadTarget) => {
+    const list = Array.from(files);
+    if (!list.length) return;
+    if (owned(target)) { queue(list.map((file) => ({ file, target }))); return; }
+    setAsking({ files: list, folderId: target.folderId ?? null, then: (members) => { if (members) queue(list.map((file, i) => ({ file, target: owner(target, members[i]!) }))); } });
+  }, [queue]);
 
   const addEntries = useCallback(async (dataItems: DataTransferItemList, target: UploadTarget) => {
     const found = await readEntries(dataItems);
     if (!found.length) return;
     // Folders inside a record's documents are not kept: a record's files have no folders of their own.
     if (target.record || found.every((f) => !f.dir.length)) { add(found.map((f) => f.file), target); return; }
+    // Asked once for everything dropped, before any folder is made.
+    const members = owned(target) ? null : await new Promise<Array<string | null> | null>((resolve) => setAsking({ files: found.map((f) => f.file), folderId: target.folderId ?? null, then: resolve }));
+    if (!owned(target) && !members) return;
     const made = new Map<string, string | null>([['', target.folderId ?? null]]);
     const folderFor = async (dir: string[]): Promise<string | null> => {
       const key = dir.join('/');
@@ -131,14 +145,13 @@ export function UploadProvider({ children }: { children: ReactNode }) {
         return parent;
       }
     };
-    const groups = new Map<string, File[]>();
-    for (const f of found) groups.set(f.dir.join('/'), [...(groups.get(f.dir.join('/')) ?? []), f.file]);
-    for (const [dir, files] of groups) {
-      const folderId = await folderFor(dir ? dir.split('/') : []);
-      add(files, { ...target, folderId, label: dir || target.label });
+    for (const [i, f] of found.entries()) {
+      const folderId = await folderFor(f.dir);
+      const into = { ...target, folderId, label: f.dir.join('/') || target.label };
+      queue([{ file: f.file, target: members ? owner(into, members[i]!) : into }]);
     }
     void refresh();
-  }, [add, message, refresh]);
+  }, [add, queue, message, refresh]);
 
   const answer = (item: Item, choice: 'new_version' | 'keep_both' | 'skip') => {
     if (choice === 'skip') { drop(item); patch(item.key, { status: 'skipped', message: 'Skipped' }); return; }
@@ -162,6 +175,7 @@ export function UploadProvider({ children }: { children: ReactNode }) {
   return (
     <UploadContext.Provider value={value}>
       {children}
+      {asking && <WhoseFiles files={asking.files} folderId={asking.folderId} onCancel={() => { asking.then(null); setAsking(null); }} onDone={(members) => { asking.then(members); setAsking(null); }} />}
       {items.length > 0 && (
         <section className="dx-uploads" aria-label="Uploads" aria-live="polite">
           <header className="dx-uploads-head">

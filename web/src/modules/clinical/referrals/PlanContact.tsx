@@ -22,7 +22,7 @@ const DUTY: Record<PlanDuty['state'], [Tone, string]> = { done: ['good', 'Receiv
 export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'Health plan' }: { duties: PlanDuty[]; lines: PlanLine[]; confirmed: boolean; notice?: { how: string | null; confirmed: boolean } | null; onAsk?: (ask: PlanAsk) => void; title?: string }) {
   const label = usePickLabel(); const source = duties[0]?.source;
   return (
-    <Section title={title} extra={onAsk && <span className="bl-row"><MoreActions label="Record contact with the plan" items={[{ key: 'n', label: 'Record notice', onClick: () => onAsk('notice') }]}><Button onClick={() => onAsk('inquiry')}>Record inquiry</Button><Button onClick={() => onAsk('answer')}>Record decision</Button></MoreActions></span>}>
+    <Section title={title} extra={onAsk && <span className="bl-row"><MoreActions label="Record contact with the plan" items={[{ key: 'n', label: 'Record notice', onClick: () => onAsk('notice') }]}><Button data-saves onClick={() => onAsk('inquiry')}>Record inquiry</Button><Button data-saves onClick={() => onAsk('answer')}>Record decision</Button></MoreActions></span>}>
       {duties.length > 0 && <ul className="cr-lines">{duties.map((d) => <li key={d.key}><div><b>{d.label}</b><small>{d.note}</small></div><span className="cr-when">{d.due && d.state !== 'done' && `Expected from the plan by ${formatDate(d.due)}`}</span><Status tone={DUTY[d.state][0]}>{DUTY[d.state][1]}</Status></li>)}</ul>}
       {lines.length > 0 && <ul className="cr-lines">{lines.map((l) => (
         <li key={l.id}>
@@ -30,7 +30,7 @@ export function PlanSteps({ duties, lines, confirmed, notice, onAsk, title = 'He
             <small>{[l.closure_reason && label('referral_loop_closure', l.closure_reason), l.source, methodOf(l.method), l.note, l.kind === 'authorization' && l.received_on && l.received_on !== l.on_date && `received ${formatDate(l.received_on)}`, l.kind === 'authorization' && `recorded by ${l.by_name}`].filter(Boolean).join(', ')}</small>
             {l.answer && <small>Answer {formatDate(l.answered_on)}: {l.answer}</small>}</div>
           <span className="cr-when">{formatDate(l.on_date)}</span>
-          {l.document_id && <ProofLink id={l.document_id} label="File" />}{l.kind === 'inquiry' && !l.answered_on && onAsk && <Button size="small" onClick={() => onAsk({ inquiry: l })}>Record answer</Button>}
+          {l.document_id && <ProofLink id={l.document_id} label="File" />}{l.kind === 'inquiry' && !l.answered_on && onAsk && <Button data-saves size="small" onClick={() => onAsk({ inquiry: l })}>Record answer</Button>}
         </li>
       ))}</ul>}
       {source && <p className="cr-source">Source: {source}. {confirmed ? 'Business days follow the plan’s own holiday list.' : 'Business days follow the agency’s calendar. The plan’s holidays are not confirmed.'}{notice && !notice.confirmed && ' How the plan sends closure notices is not confirmed.'}{notice?.confirmed && notice.how && ` Closure notices come by ${notice.how}.`}</p>}

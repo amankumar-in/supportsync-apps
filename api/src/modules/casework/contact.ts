@@ -7,7 +7,7 @@ import { addDays, agencyDay, agencyToday, dayIn, todayAt } from '../../lib/agenc
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { fieldError } from '../../platform/actions.js';
 import { picklistOptions } from '../../platform/engine.js';
@@ -132,7 +132,7 @@ export async function logContact(ctx: Ctx, memberId: string, input: ContactInput
   if (!options.system && !ctx.can('outreach_attempt.create')) throw forbidden('Your role cannot log contact attempts.');
   const member = await getRecord(ctx, 'member', memberId, { system: options.system });
   const at = input.attemptedAt ? new Date(input.attemptedAt) : now();
-  if (Number.isNaN(at.getTime()) || at.getTime() > now().getTime() + 5 * 60_000) throw badRequest('The time of the attempt cannot be in the future.');
+  if (Number.isNaN(at.getTime()) || isAhead(at)) throw badRequest('The time of the attempt cannot be in the future.');
   if (input.nextAttemptOn && input.nextAttemptOn < dayIn(ctx.agency.timezone, at)) throw badRequest('The next attempt cannot be before this one.');
   if (input.method === 'mass') throw badRequest('A mass mailing or bulk text is not an attempt to reach one member. Send it from Broadcasts.');
   // An outcome the agency added is kept under its own name and counts as the built-in one it was added as (COMM-224).

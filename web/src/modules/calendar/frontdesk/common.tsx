@@ -166,6 +166,8 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
   const [notify, setNotify] = useState(false);
   const [askedBy, setAskedBy] = useState<string | undefined>(event.member_id ? undefined : 'staff');
   const [busy, setBusy] = useState(false);
+  // The button stays on while something required is missing, and says what on a press.
+  const [asked, setAsked] = useState(false);
   const reasons = (picklist('appointment_reschedule_reason')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const start = instantAt(day, minute, tz);
   const same = start.getTime() === new Date(event.start_at).getTime() && staff === (event.staff_id ?? null);
@@ -186,7 +188,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
   return (
     <Modal
       open centered width={440} destroyOnHidden title={proposing ? 'Propose another time' : 'Reschedule appointment'} okText={proposing ? 'Propose time' : 'Reschedule'}
-      okButtonProps={{ disabled: same || !askedBy, loading: busy }} cancelText="Cancel" onOk={() => void submit()} onCancel={onClose}
+      okButtonProps={{ disabled: same, loading: busy }} cancelText="Cancel" onOk={() => { if (askedBy) { void submit(); return; } setAsked(true); document.getElementById('calf-resched-asked')?.scrollIntoView({ block: 'center' }); }} onCancel={onClose}
     >
       <Typography.Paragraph type="secondary" className="ss-tight">
         {event._labels?.member_id ?? event.title} · Current: {shortDate(dayOf(event.start_at, tz))}, {timeRange(event.start_at, event.end_at, tz, format)}
@@ -200,7 +202,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
           {same ? 'No change' : `New time: ${shortDate(day)}, ${timeOf(start, tz, format)} – ${timeOf(new Date(start.getTime() + length * 60_000), tz, format)} (${durationText(length)})`}
         </Typography.Paragraph>
         {boot?.me.can_manage_others !== false && <Form.Item required label="Staff" htmlFor="calf-resched-staff"><StaffSelect id="calf-resched-staff" value={staff} onChange={(v: string | null) => setStaff(v)} allowClear={false} /></Form.Item>}
-        {event.member_id && <Form.Item required label="Asked by"><Segmented aria-label="Asked by" value={askedBy ?? ''} onChange={(v) => setAskedBy(String(v))} options={(picklist('appointment_rescheduled_by')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
+        {event.member_id && <Form.Item required id="calf-resched-asked" label={<span>Asked by <Typography.Text type="secondary">(required)</Typography.Text></span>} {...(asked && !askedBy ? { validateStatus: 'error' as const, help: 'Asked by is required.' } : {})}><Segmented aria-label="Asked by" value={askedBy ?? ''} onChange={(v) => setAskedBy(String(v))} options={(picklist('appointment_rescheduled_by')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
         <Form.Item label="Reason" htmlFor="calf-resched-reason"><Select id="calf-resched-reason" allowClear placeholder="Select reason" value={reason} onChange={setReason} options={reasons} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
         {event.member_id && <Checkbox checked={notify} onChange={(e) => setNotify(e.target.checked)}>Notify member</Checkbox>}
         {event.member_id && <Typography.Paragraph type="secondary" className="cal-note">A notice goes out only if the member agreed to this kind of contact.</Typography.Paragraph>}

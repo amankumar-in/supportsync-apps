@@ -100,7 +100,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const local = useFormEvaluation(def, answers, { ctx, lang });
   const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null), [local, view.evaluation, answers, r.status, r.scores]);
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
-  const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.value !== null);
+  const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.restricted || x.value !== null);
   const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);
   const title = tr(def.title, lang) || r.form_name;
 
@@ -325,7 +325,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
         action: openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}><Button type="primary" danger>Open the follow-up task</Button></Link> : !view.crisisProtocol && can('setup.customize') ? <Link to="/setup/screening"><Button>Add the crisis protocol</Button></Link> : undefined }
       : { tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
-    drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button onClick={() => confirm(stillCarried)}>Confirm all</Button> },
+    drafting && stillCarried.length > 0 && { tone: 'warn', title: `${answers_(stillCarried.length)} carried from ${extra.carried!.from}`, action: <Button data-saves onClick={() => confirm(stillCarried)}>Confirm all</Button> },
     waiting && { tone: 'warn', title: 'Waiting for signature', action: extra.signature_request_id ? <><Button type="link" onClick={() => void navigate(`/documents/signing/${extra.signature_request_id}`)}>Open request</Button></> : undefined },
     extra.signature_status === 'declined' && { tone: 'bad', title: 'The signature was declined' },
     view.watermark && { tone: 'info', title: practice ? 'Practice only, not for referral' : view.watermark, why: 'Do not refer anyone from the result until the plan has designated your agency to use this tool.' },
@@ -544,7 +544,7 @@ function LevelBlock({ responseId, held, levels, onDone }: { responseId: string; 
         <div><dt>Clinician’s level</dt><dd>{held.chosen ? `${held.chosen} · ${held.by_name ?? ''} · ${formatDate(held.at)}` : 'Not recorded'}</dd></div>
         {held.reason && <div><dt>Reason</dt><dd>{held.reason}</dd></div>}
       </dl>
-      {can('notes.sign') && <Button onClick={() => { setLevel(held.chosen ?? held.recommended); setReason(held.reason ?? ''); setOpen(true); }}>Record level of care</Button>}
+      {can('notes.sign') && <Button data-saves onClick={() => { setLevel(held.chosen ?? held.recommended); setReason(held.reason ?? ''); setOpen(true); }}>Record level of care</Button>}
       <Modal open={open} title="Record level of care" okText="Record level of care" okButtonProps={{ disabled: !level || (differs && !reason.trim()) }} onCancel={() => setOpen(false)} destroyOnHidden
         onOk={async () => { try { await runAction('record_level_of_care', { response_id: responseId, level, reason: differs ? reason : undefined }); setOpen(false); onDone(); } catch (e) { void message.error(errorText(e)); } }}>
         <Space orientation="vertical" className="ss-full">

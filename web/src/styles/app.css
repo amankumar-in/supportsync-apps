@@ -4,7 +4,14 @@ html, body, #root { height: 100%; }
 html { scroll-padding-bottom: calc(var(--ss-bottom) + 80px); }
 body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialiased; }
 .ss-app { min-height: 100%; font-family: var(--ant-font-family); color: var(--ant-color-text); background: var(--ant-color-bg-layout); }
+/* The number box (ui/number.tsx) is as narrow as a number; a screen that wants it wider says so. */
+.ss-number { width: 90px; }
+/* A unit or a currency sign never pushes the number out of sight: the box grows until six digits can be read beside it, whatever width a screen gave it. */
+.ant-input-affix-wrapper.ss-number.ss-number { min-width: min-content; max-width: 100%; }
+.ant-input-affix-wrapper.ss-number > input.ant-input { min-width: 6ch; }
 .ss-full { width: 100%; }
+/* What a number box outside a form says is wrong with it (ui/number.tsx). */
+.ss-number-wrong { display: block; color: var(--ant-color-error); font-size: var(--ant-font-size-sm); }
 .ss-num { font-variant-numeric: tabular-nums; }
 .ss-duration { display: flex; gap: var(--ss-8); }
 .ss-duration > * { flex: 1; min-width: 0; }
@@ -21,6 +28,10 @@ body { margin: 0; font-family: var(--ss-font); -webkit-font-smoothing: antialias
 .ss-empty { color: var(--ant-color-text-tertiary); }
 .ss-phone-note { color: var(--ss-bad); font-weight: 600; }
 .ss-field-note { color: var(--ss-warn); font-weight: 600; }
+.ss-did-you-mean { padding: 0; height: auto; font-weight: 600; vertical-align: baseline; }
+.ss-reasons { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ant-margin-sm); }
+.ss-reasons li { display: grid; gap: var(--ant-margin-xxs); }
+.ss-reasons small { color: var(--ant-color-text-secondary); }
 .ss-gap-bottom { margin-bottom: 16px; }
 .ss-gap-top { margin-top: 16px; }
 .ss-prewrap { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -690,7 +701,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-picker-dropdown { animation: ss-picker-wait 0.35s step-end; }
   .ss-date-open { display: grid; place-items: center; width: 44px; height: 44px; margin: -8px -11px -8px 0; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); pointer-events: auto; cursor: pointer; }
   .ant-picker .ant-picker-suffix:has(.ss-date-open) { pointer-events: auto; }
-  .ant-picker-dropdown { position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; padding: 0 !important; /* Above a window opened from a second drawer (1200). */ z-index: 1300 !important; }
+  .ant-picker-dropdown { position: fixed !important; inset: auto 0 0 0 !important; width: 100% !important; padding: 0 !important; /* Above every window and drawer, at any depth (the highest asks 2300); under the screen lock. */ z-index: 2400 !important; }
   .ant-picker-dropdown .ant-picker-panel-container { width: 100%; border-radius: 14px 14px 0 0; box-shadow: 0 -8px 32px rgba(11, 31, 58, 0.18); padding-bottom: env(safe-area-inset-bottom); }
   .ant-picker-dropdown :is(.ant-picker-panel-layout, .ant-picker-panel, .ant-picker-date-panel, .ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel, .ant-picker-quarter-panel, .ant-picker-week-panel) { width: 100%; }
   .ant-picker-dropdown :is(.ant-picker-month-panel, .ant-picker-year-panel, .ant-picker-decade-panel) .ant-picker-content { width: 100%; }
@@ -760,8 +771,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
-.ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) { display: inline; }
-.ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span, small):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ant-input-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
+.ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) { display: inline; }
+.ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span, small):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] small, .ss-stack tbody > tr > td[data-place='value'] .cp-due > * { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td :is(div, span, a, strong):not(.ant-btn *, .ant-tag, .pg-tag) { white-space: normal; text-overflow: clip; }
 .ss-stack tbody > tr > td[data-place='act'] { margin-inline-start: auto; }
@@ -831,7 +842,7 @@ main:focus { outline: none; }
   body.ss-no-paper::after { content: 'Trainees read records on the screen. Ask your supervisor for a printed copy.'; display: block; padding: var(--ss-24); }
 }
 /* On a phone a small table that keeps its columns still fits: long words break and fields take the width that is left. */
-@media (max-width: 600px) { .ant-table-wrapper:not(.ss-stack) .ant-table-cell { overflow-wrap: anywhere; } .ant-table-wrapper:not(.ss-stack) .ant-table-cell :is(.ant-select, .ant-input-number, .ant-picker) { min-width: 0; max-width: 100%; } .ant-table-wrapper:not(.ss-stack) .ant-checkbox-label { white-space: normal; overflow-wrap: anywhere; } }
+@media (max-width: 600px) { .ant-table-wrapper:not(.ss-stack) .ant-table-cell { overflow-wrap: anywhere; } .ant-table-wrapper:not(.ss-stack) .ant-table-cell :is(.ant-select, .ss-number, .ant-picker) { min-width: 0; max-width: 100%; } .ant-table-wrapper:not(.ss-stack) .ant-checkbox-label { white-space: normal; overflow-wrap: anywhere; } }
 .ss-form-table { overflow-x: auto; margin-block: var(--ss-8); }
 .ss-form-table table { width: 100%; border-collapse: collapse; }
 .ss-form-table :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--ss-line); text-align: start; vertical-align: top; }

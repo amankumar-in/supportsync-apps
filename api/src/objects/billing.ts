@@ -1,10 +1,13 @@
 // Billing: who bills, contracts and rates, charges that come from signed notes, claims, what the
 // payer answered, payments and the follow-up work on rejections and denials.
+import { isSystemWrite } from './clinical.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist, getObject } from '../platform/registry.js';
+import { dayOfValue, stillToCome } from '../lib/agency-date.js';
 import { openFor } from '../modules/platform-console/holdings.js';
 import { guardSetup } from './setup-guard.js';
+import { rewritten } from '../platform/signed.js';
 import { address, addressKeys, area, bool, date, datetime, json, money, multi, num, phone, pick, ref, tags, text, time, user } from './helpers.js';
 
 const o = (value: string, label: string, color?: string, closed?: boolean) => ({ value, label, color, closed });
@@ -191,6 +194,13 @@ defineObject({
     beforeSave: async (ctx, next, existing) => {
       // Every way to a charge ends here: by hand, from a note, a visit, a month's time or an import. After the last day of billing there is none; a correction keeps its date.
       if ((!existing || changed(next, existing, ['service_date']).length) && next.service_date) { const date = String(next.service_date).slice(0, 10); const [agency] = await ctx.query<{ id: string; status: string; timezone: string; settings: Record<string, unknown> }>(`select id, status, timezone, settings from agency where id = $1`, [ctx.agencyId]); if (!openFor(agency!, 'billing', date)) throw badRequest('Billing ended for your agency before this date of service.'); }
+      // A charge is for a service that was given: its day, its last day and its times have passed.
+      if (!existing || changed(next, existing, ['service_date', 'service_to', 'start_time', 'end_time']).length) {
+        const [zone] = await ctx.query<{ timezone: string }>(`select timezone from agency where id = $1`, [ctx.agencyId]);
+        for (const [field, day, time] of [['service_date', next.service_date, next.end_time ?? next.start_time], ['service_to', next.service_to, null]] as const) {
+          if (day && stillToCome(zone!.timezone, dayOfValue(zone!.timezone, day)!, time as string | null)) throw fieldError(field, 'This service has not taken place yet. A charge is added after it.');
+        }
+      }
       if (bySystem(next)) return;
       if (!existing) throw badRequest('Create charges from a signed note or the billing screen.');
       if (['on_claim', 'paid', 'denied', 'written_off'].includes(String(existing.status)) || existing.claim_id) {
@@ -860,7 +870,8 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Advance Beneficiary Notice', columns: 3, fields: ['number', 'member_id', 'service_code', 'service_description', 'reason', 'estimated_cost', 'option_chosen', 'given_on', 'signed_on', 'signed_by', 'valid_until', 'document_id', 'recorded_by', 'notes'] }],
   listColumns: ['number', 'member_id', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until'],
-  hooks: { beforeSave: (ctx, next, existing) => {
+  hooks: { beforeDelete: (_ctx, raw) => { if (raw.signed_on) throw badRequest('Signed notices can’t be deleted. Record a new notice.'); }, beforeSave: (ctx, next, existing) => {
+    if (existing?.signed_on && !isSystemWrite(next) && rewritten(next, existing, (k) => ['notes', 'owner_id', 'sensitive_tags', 'recorded_by'].includes(k), ['document_id', 'valid_until']).length) throw badRequest('This notice is signed and cannot be changed. Record a new notice.');
     const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
     if (v('signed_on') && String(v('signed_on')) < String(v('given_on'))) throw badRequest('The notice cannot be signed before it was given.');
     if (v('signed_on') && !v('signed_by')) throw badRequest('Enter who signed: the member, or their representative’s name.');
@@ -923,7 +934,7 @@ const INSTEAD: Record<string, string> = {
   overpayment_case: 'Overpayments can’t be deleted. Close it with a reason.', edi_file: 'Payer files can’t be changed or deleted.', billing_change: 'Billing setup changes can’t be deleted. Withdraw the change.', charge_batch: 'Charge batches can’t be deleted. Void the charges instead.',
   claim_status_inquiry: 'Claim status checks can’t be deleted.', authorization_request: 'Authorization requests can’t be deleted.', bank_deposit: 'Deposits can’t be deleted. Unmatch the deposit instead.', billing_route: 'Routes can’t be deleted. Retire the route instead.', billing_period: 'Billing months can’t be deleted. Reopen the month instead.',
   member_receipt: 'Receipts can’t be deleted. Void the receipt instead.', till_count: 'Till counts can’t be deleted.', member_statement: 'Statements can’t be deleted. Void the statement instead.', processor_transaction: 'Card and bank payments can’t be deleted. Refund the payment instead.', payment_plan: 'Payment plans can’t be deleted. Stop the plan instead.',
-  member_refund: 'Refunds can’t be deleted. Decline or cancel the refund.', sliding_fee_grant: 'Sliding fees can’t be deleted. End the fee instead.', abn_notice: 'Signed notices can’t be deleted.', payment_batch: 'Payment batches can’t be deleted.', payment_batch_item: 'Take the payment out of its open batch instead.',
+  member_refund: 'Refunds can’t be deleted. Decline or cancel the refund.', sliding_fee_grant: 'Sliding fees can’t be deleted. End the fee instead.', abn_notice: 'Signed notices can’t be deleted. Record a new notice.', payment_batch: 'Payment batches can’t be deleted.', payment_batch_item: 'Take the payment out of its open batch instead.',
   payer_contract: 'Contracts can’t be deleted because charges depend on them. Add an end date instead.',
 };
 for (const [key, sentence] of Object.entries(INSTEAD)) getObject(key)!.neverDeleted = sentence;

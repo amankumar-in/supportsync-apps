@@ -17,7 +17,7 @@ import { agencySetup } from '../workflow/store.js';
 import { credentialGate } from '../workforce/checks.js';
 import { continueMatch } from './chart-check.js';
 import { acknowledgeAllergies, allergyLine, allergyWarnings, goOn, medicationWarnings } from './safety.js';
-import { amountText, directions, frequency, planProblem, type Hold, type MedSettings, type Plan, type Warning } from './rules.js';
+import { amountText, directions, frequency, MEASURED, planProblem, type Hold, type MedSettings, type Plan, type Warning } from './rules.js';
 import { assertMedsOn, mayDo, medManager } from './settings.js';
 
 export const MED_ORDER = 'med_order';
@@ -42,7 +42,7 @@ export async function checkMedication(ctx: Ctx, memberId: string, name: string, 
 }
 
 export interface OrderInput {
-  member_id: string; program_id: string; medication_id?: string | null; replaces_id?: string | null; name: string; strength?: string | null; route: string; dose_amount: number; dose_unit: string; units_per_dose?: number | null; instructions?: string | null; indication: string;
+  member_id: string; program_id: string; medication_id?: string | null; replaces_id?: string | null; name: string; strength?: string | null; route: string; dose_amount: number; dose_unit: string; units_per_dose?: number | null; stock_unit?: string | null; instructions?: string | null; indication: string;
   schedule: 'scheduled' | 'prn' | 'once'; times?: string[] | null; repeat?: string | null; weekdays?: number[] | null; every_days?: number | null; month_day?: number | null; start_at: string; end_at?: string | null;
   prn_symptoms?: string | null; prn_min_hours?: number | null; prn_max_doses?: number | null; prn_ability?: string | null; prn_stop_when?: string | null;
   method: string; med_class?: string | null; controlled_schedule?: string | null; two_person?: boolean; check_before?: string[] | null; hold_when?: string | null;
@@ -77,13 +77,16 @@ export async function createMedOrder(ctx: Ctx, input: OrderInput): Promise<Recor
     if (input.authorization_expires && input.authorization_expires < today) throw badRequest('This authorization has expired.');
   }
   const warnings = await checkMedication(ctx, member.id, input.name, input); const open = warnings.filter((w) => !w.restricted);
+  const measured = MEASURED.includes(input.dose_unit);
+  if (measured && !(Number(input.units_per_dose) > 0 && input.stock_unit && !MEASURED.includes(input.stock_unit))) throw badRequest('Say how much is taken from the container for one dose, for example 1 capsule.');
+  const stock = measured ? await label(ctx, 'med_unit', input.stock_unit!, 'Counted in') : null;
   const reason = goOn(ctx, warnings, input.override_reason);
   const [unit, route] = [await label(ctx, 'med_unit', input.dose_unit, 'Dose unit'), await label(ctx, 'med_route', input.route, 'Route')];
   const prescriberName = staff ? (await query<{ name: string }>(`select name from "user" where id = $1`, [input.prescriber_id]))[0]!.name : input.prescriber_name!.trim();
   const [episode] = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and closed_on is null and stage <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, member.id, input.program_id]);
   const status = staff ? 'unsigned' : s.second_check ? 'unchecked' : 'active';
   const order = await sysCreate(ctx, MED_ORDER, {
-    ...input, name: input.name.trim(), units_per_dose: input.units_per_dose ?? input.dose_amount, episode_id: episode?.id ?? null, prescriber_id: staff ? input.prescriber_id : null, prescriber_name: prescriberName, directions: directions({ ...plan, ...input } as Parameters<typeof directions>[0], unit, route),
+    ...input, name: input.name.trim(), units_per_dose: measured ? input.units_per_dose : input.dose_amount, stock_unit: measured ? input.stock_unit : null, episode_id: episode?.id ?? null, prescriber_id: staff ? input.prescriber_id : null, prescriber_name: prescriberName, directions: directions({ ...plan, ...input } as Parameters<typeof directions>[0], unit, route, stock ? amountText(Number(input.units_per_dose), stock) : undefined),
     signed_copy_due: input.origin === 'phone' && s.phone_sign_days ? addDays(input.ordered_on, s.phone_sign_days) : null, warnings: open, override_reason: open.length ? reason : null, holds: [], entered_by: ctx.user.id, status, steps: [], sensitive: input.sensitive === true || member.is_minor_consent === true,
   });
   // What is restricted stays out of the order, which more people read than the person who wrote it.
@@ -126,8 +129,8 @@ const past = { max: 0 } as const;
 /** What a signature or a second check is put on: the order in one line, for whom, and what the chart says against it. */
 async function read(ctx: Ctx, r: RecordRow, then: string): Promise<string> {
   const [member] = await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, r.member_id]);
-  const [allergies, warnings] = [await allergyLine(ctx, String(r.member_id)), await allergyWarnings(ctx, String(r.member_id), String(r.name))];
-  return [`${[r.name, r.strength].filter(Boolean).join(' ')}: ${String(r.directions ?? '')}`, `For: ${String(r.indication ?? '')}`, `Member: ${member?.name ?? ''}`, allergies.text, ...warnings.map((w) => `Warning: ${w.text}`), '', then].join('\n');
+  const [allergies, warnings] = [await allergyLine(ctx, String(r.member_id), String(r.name)), await allergyWarnings(ctx, String(r.member_id), String(r.name))];
+  return [`${[r.name, r.strength].filter(Boolean).join(' ')}: ${String(r.directions ?? '')}`, `For: ${String(r.indication ?? '')}`, `Member: ${member?.name ?? ''}`, allergies.asked ? allergies.text : `${allergies.text}. Record them on the member’s health record.`, ...(allergies.by_hand ? [allergies.by_hand] : []), ...warnings.map((w) => `Warning: ${w.text}`), '', then].join('\n');
 }
 const canCheck = (ctx: Ctx, r: RecordRow) => r.entered_by !== ctx.user.id && (ctx.can('meds.give') || ctx.can('meds.manage'));
 export const medSteps: MedStep[] = [

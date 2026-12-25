@@ -3,7 +3,7 @@
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { getRecord, listRecords, visibleIds } from '../../platform/engine.js';
@@ -13,7 +13,7 @@ import { closeTask, createTask, sysCreate, sysUpdate } from '../clinical/common.
 import { day, iso, MED_ORDER, planOf } from './med-orders.js';
 import { amountText, chartWarnings, doseState, dueTimes, isTaken, NEEDS_REASON, nextPrn, outsideWindow, prnProblem } from './rules.js';
 import { assertMedsOn, medManager } from './settings.js';
-import { acknowledgeAllergies } from './safety.js';
+import { acknowledgeAllergies, byHand } from './safety.js';
 import { askSecond, checkSecond, closeIfEmpty, gives, moveStock, SUPPLY } from './supply.js';
 
 export const DOSE = 'med_dose';
@@ -25,7 +25,7 @@ const prnRule = (o: Record<string, unknown>) => ({ min_hours: Number(o.prn_min_h
 /** Containers a dose of this order can come from: the member's own, then the agency's stock of the same medication. */
 export const containersFor = (ctx: Ctx, o: Record<string, unknown>) => query<{ id: string; number: string; name: string; strength: string | null; on_hand: string; unit: string; expires_on: string | null; storage: string | null; member_id: string | null }>(
   `select id, number, name, strength, on_hand, unit, expires_on::text as expires_on, storage, member_id from o_med_supply where agency_id = $1 and program_id = $2 and deleted_at is null and status = 'stored' and on_hand > 0 and unit = $3
-     and ((member_id = $4 and (order_id = $5 or order_id = $6 or lower(name) = lower($7))) or (member_id is null and lower(name) = lower($7))) order by member_id nulls last, expires_on nulls last`, [ctx.agency.id, o.program_id, o.dose_unit, o.member_id, o.id, o.replaces_id ?? null, o.name]);
+     and ((member_id = $4 and (order_id = $5 or order_id = $6 or lower(name) = lower($7))) or (member_id is null and lower(name) = lower($7))) order by member_id nulls last, expires_on nulls last`, [ctx.agency.id, o.program_id, o.stock_unit ?? o.dose_unit, o.member_id, o.id, o.replaces_id ?? null, o.name]);
 
 export interface DoseInput {
   order_id: string; due_at?: string | null; outcome: string; at?: string | null; amount?: number | null; site?: string | null; reason?: string | null; notified?: string | null; observed?: string | null; symptoms?: string | null; prescriber_called_at?: string | null; prescriber_directions?: string | null;
@@ -34,7 +34,7 @@ export interface DoseInput {
 export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow> {
   gives(ctx); const o = await getRecord(ctx, MED_ORDER, input.order_id); const s = await assertMedsOn(ctx, o.program_id); const tz = ctx.agency.timezone; const at = input.at ? new Date(input.at) : now(); const today = agencyToday(ctx);
   if (!PUT_ON_RECORD.includes(String(o.status))) throw badRequest('This order has not been confirmed yet.');
-  if (at.getTime() > now().getTime() + 60_000) throw badRequest('Time cannot be in the future.');
+  if (isAhead(at)) throw badRequest('Time cannot be in the future.');
   const taken = isTaken(input.outcome); const plan = planOf(o); const prn = o.schedule === 'prn'; const family = o.method === 'family'; const paper = input.paper === true;
   if (taken && paper !== (input.outcome === 'caregiver')) throw badRequest(paper ? 'A dose from a paper log must have been given by a caregiver.' : 'Record a caregiver’s doses from the paper log.');
   if (family && taken && !['caregiver', 'away_taken'].includes(input.outcome)) throw badRequest('This medication is given at home. Record it from the paper log.');
@@ -137,7 +137,7 @@ export async function correctDose(ctx: Ctx, id: string, reason: string): Promise
 }
 
 // ----- The pass -----
-export const DOSE_COLUMNS = `d.id, d.order_id, d.due_at, d.at, d.outcome, d.given_by_name, d.dose, d.site, d.reason, d.notified, d.observed, d.symptoms, d.follow_up_at, d.effect, d.effect_note, d.effect_at, d.late_entry, d.paper, d.witness_status, d.created_at, d.given_by, (select name from "user" u where u.id = d.witness_id) as witness`;
+export const DOSE_COLUMNS = `d.id, d.order_id, d.due_at, d.at, d.outcome, d.given_by_name, d.dose, d.amount, d.site, d.reason, d.notified, d.observed, d.symptoms, d.follow_up_at, d.effect, d.effect_note, d.effect_at, d.late_entry, d.paper, d.witness_status, d.created_at, d.given_by, (select name from "user" u where u.id = d.witness_id) as witness`;
 export async function ordersFor(ctx: Ctx, filters: Array<{ field: string; op: 'eq' | 'in'; value: unknown }>): Promise<RecordRow[]> {
   const rows: RecordRow[] = [];
   for (let page = 1; ; page++) { const got = await listRecords(ctx, MED_ORDER, { filters, page, pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] }); rows.push(...got.records); if (got.records.length < 200) return rows; }
@@ -159,7 +159,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
   const ids = orders.map((o) => o.id); const people = [...new Set(orders.map((o) => String(o.member_id)))];
   const doses = await query<Record<string, unknown> & { order_id: string; due_at: Date | null; at: Date; outcome: string; follow_up_at: Date | null; effect: string | null }>(`select ${DOSE_COLUMNS} from o_med_dose d where d.agency_id = $1 and d.order_id = any($2::uuid[]) and d.deleted_at is null and d.corrected is not true and (agency_day($1, coalesce(d.due_at, d.at)) between ($3::date - 2) and $4::date)`, [ctx.agency.id, ids, input.day, until]);
   const members = await query<{ id: string; name: string; number: string; date_of_birth: string | null }>(`select id, trim(concat_ws(' ', coalesce(nullif(preferred_name, ''), first_name), last_name)) as name, number, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, people]);
-  const allergies = await query<{ member_id: string; allergen: string; reaction: string | null; no_known_allergies: boolean | null }>(`select member_id, allergen, reaction, no_known_allergies from o_allergy where agency_id = $1 and member_id = any($2::uuid[]) and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, people]);
+  const allergies = await query<{ member_id: string; allergen: string; reaction: string | null; type: string | null; no_known_allergies: boolean | null }>(`select member_id, allergen, reaction, type, no_known_allergies from o_allergy where agency_id = $1 and member_id = any($2::uuid[]) and deleted_at is null and status = 'active' order by allergen`, [ctx.agency.id, people]);
   const isToday = input.day === agencyToday(ctx);
   const out = members.map((m) => {
     const mine = orders.filter((o) => o.member_id === m.id); const scheduled = []; const prn = [];
@@ -168,7 +168,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
       if (o.schedule === 'prn') {
         if (o.status !== 'active' && !own.some((d) => dayIn(tz, d.at) === input.day)) continue;
         const next = nextPrn(prnRule(o), own.filter((d) => isTaken(d.outcome)).map((d) => new Date(d.at)), at);
-        prn.push({ order: o, open: isToday && o.status === 'active', next: next?.toISOString() ?? null, doses: own.filter((d) => dayIn(tz, d.at) === input.day), last: own.filter((d) => isTaken(d.outcome)).map((d) => new Date(d.at).toISOString()).sort().at(-1) ?? null }); continue;
+        prn.push({ order: o, open: isToday && o.status === 'active', next: next?.toISOString() ?? null, doses: own.filter((d) => dayIn(tz, d.at) === input.day).sort((a, b) => new Date(a.at).getTime() - new Date(b.at).getTime()), last: own.filter((d) => isTaken(d.outcome)).map((d) => new Date(d.at).toISOString()).sort().at(-1) ?? null }); continue;
       }
       for (const d of dueTimes(planOf(o), input.day, input.day, tz)) { const done = own.find((x) => x.due_at && new Date(x.due_at).getTime() === d.at.getTime()); scheduled.push({ order: o, due_at: d.at.toISOString(), held: d.held, state: done ? 'recorded' : d.held ? 'held' : /* Someone at home gives it: never late or due for staff, who copy the paper log. */ o.method === 'family' ? 'home' : doseState(d.at, at, s), dose: done ?? null }); }
     }
@@ -176,7 +176,7 @@ export async function pass(ctx: Ctx, input: { day: string; program_id: string | 
     scheduled.sort((a, b) => a.due_at.localeCompare(b.due_at) || String(a.order.name).localeCompare(String(b.order.name)));
     const follow = doses.filter((d) => d.follow_up_at && !d.effect && mine.some((o) => o.id === d.order_id)).map((d) => ({ dose: d, order: mine.find((o) => o.id === d.order_id)!, state: new Date(d.follow_up_at!) <= at ? 'due' : 'later' }));
     const known = allergies.filter((a) => a.member_id === m.id);
-    return { ...m, allergies: known.filter((a) => !a.no_known_allergies).map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : String(a.allergen))), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
+    return { ...m, allergies_by_hand: byHand(known, [...scheduled, ...prn].map((x) => String((x as { order: RecordRow }).order.name))), allergies: known.filter((a) => !a.no_known_allergies).map((a) => (a.reaction ? `${a.allergen} (${a.reaction})` : String(a.allergen))), no_known_allergies: known.some((a) => a.no_known_allergies), scheduled, prn, follow_ups: follow, overdue: scheduled.filter((x) => x.state === 'overdue').length, due: scheduled.filter((x) => x.state === 'due').length, later: scheduled.filter((x) => x.state === 'later').length, checks: follow.filter((f) => f.state === 'due').length };
   }).filter((m) => m.scheduled.length || m.prn.length || m.follow_ups.length);
   out.sort((a, b) => Number(b.overdue > 0) - Number(a.overdue > 0) || Number(b.due > 0) - Number(a.due > 0) || a.name.localeCompare(b.name));
   return { settings: s, members: out, restricted };

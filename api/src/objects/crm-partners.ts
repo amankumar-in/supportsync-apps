@@ -1,4 +1,5 @@
 // What belongs to a partner besides people and deals: questions that need an answer, and gifts or other things of value.
+import { isSystemWrite } from './clinical.js';
 import { waitInQueue } from '../modules/crm/queues.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
@@ -62,7 +63,7 @@ defineObject({
         const [may] = await ctx.query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and held_role_keys(m.agency_id, m.user_id) && array['agency_admin', 'privacy_officer']`, [ctx.agencyId, ctx.userId]);
         if (!may && !ctx.system) throw fieldError('status', 'An agency admin or the privacy officer reviews this.');
         next.reviewed_by = ctx.userId; next.reviewed_on = await todayAt(ctx.query as Parameters<typeof todayAt>[0], ctx.agencyId);
-      } else if (existing.status === 'reviewed' && !ctx.system && ['description', 'direction', 'value', 'given_on', 'organization_id'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(existing[k] ?? ''))) throw badRequest('This entry was reviewed. Add a new one instead of changing it.');
+      } else if (existing.status === 'reviewed' && !isSystemWrite(next) && ['description', 'direction', 'value', 'given_on', 'organization_id'].some((k) => next[k] !== undefined && String(next[k] ?? '') !== String(existing[k] ?? ''))) throw badRequest('This entry was reviewed. Add a new one instead of changing it.');
     },
     beforeDelete: () => { throw badRequest('You can’t delete a gift. Correct it or explain it in the review note.'); },
   },

@@ -5,7 +5,7 @@
 //
 // A moment (timestamptz, Date, ISO text with a time) has a day only in a time zone: use dayIn or agencyDay.
 // A plain date column is already a day ("YYYY-MM-DD" text): slice it, never convert it.
-import { now } from './clock.js';
+import { now, nowMs } from './clock.js';
 
 export const DEFAULT_ZONE = 'America/Los_Angeles';
 
@@ -33,6 +33,13 @@ export function addDays(day: string, days: number): string {
 
 type WithAgency = { agency: { timezone?: string | null } };
 /** Today at the agency. */
+/** Whether a day, with its clock time where one is given, still lies ahead on the agency's clock. A few minutes between clocks are allowed. */
+export function stillToCome(zone: string | null | undefined, day: string, time?: string | null): boolean {
+  if (!time) return day > dayIn(zone);
+  const later = nowMs() + 5 * 60_000;
+  const clock = new Intl.DateTimeFormat('en-GB', { timeZone: zone || DEFAULT_ZONE, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(later);
+  return `${day} ${String(time).slice(0, 5)}` > `${dayIn(zone, later)} ${clock}`;
+}
 export const agencyToday = (ctx: WithAgency): string => dayIn(ctx.agency.timezone);
 /** The agency's day of a stored value: a moment is converted, a plain date is returned as it is. */
 export function agencyDay(ctx: WithAgency, value: unknown): string | null {

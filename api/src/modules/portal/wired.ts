@@ -11,10 +11,10 @@ import { openTags } from '../../db/scope.js';
 import { tagsSql } from '../../platform/sensitive.js';
 import { now } from '../../lib/clock.js';
 import { isUuid } from '../../lib/context.js';
-import { badRequest, conflict, HttpError } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, fits } from '../../lib/errors.js';
 import { updateRecord } from '../../platform/engine.js';
 import { createDocument } from '../documents/files.js';
-import { held } from '../documents/esign.js';
+import { held, record } from '../documents/esign.js';
 import { activeSigners, newToken, type SignerStatus } from '../documents/signing.js';
 import { acceptedType, cleanName, keepBlob, readBlob, type Received } from '../documents/storage.js';
 import { agencyHas } from '../platform-console/entitlements.js';
@@ -185,7 +185,7 @@ export async function requestAppointment(view: View, input: { reason: string | n
   await assertAllowed(view, { scope: 'appointments' }, 'appointment');
   const { openRequest: ask } = await import('../scheduling/requests.js');
   await ask(portalCtx(view.agency, view.self ? 'Member (member website)' : `${view.actorName} (entered by proxy, member website)`, view.ip, view.member.care_manager_id), {
-    member_id: view.member.id, reason: input.reason?.trim().slice(0, 500) || null, preferred: input.when?.trim().slice(0, 300) || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
+    member_id: view.member.id, reason: fits(input.reason?.trim() ?? '', 500, 'reason') || null, preferred: fits(input.when?.trim() ?? '', 300, 'when') || null, asked_by: view.self ? 'The member' : `${view.actorName} (helper)`,
     tell: view.member.care_manager_id ?? view.member.backup_care_manager_id ?? null });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'appointment_requested', detail: {} });
   return { ok: true, message: 'Your care team will contact you to set a time.' };
@@ -314,6 +314,8 @@ export async function openToSign(view: View, signerId: string) {
   if (view.viewer.kind === 'member' && view.account) await query(`update sig_signer s set identity_check = 'password', stepup_user = $3, identity_verified_at = null from o_signature_request r where s.id = $1 and s.agency_id = $2 and r.id = s.request_id and r.category in ('consent', 'release') and s.identity_check not in ('access_code', 'phone_code', 'sso', 'id_check')`, [line.id, view.agency.id, view.account.user_id]);
   const { token, hash } = newToken();
   await query(`update sig_signer set token_hash = $2, token_expires_at = $3, in_person_host = null, visit_id = null, identity_attempts = 0, status = case when status = 'waiting' then 'sent' else status end where id = $1 and agency_id = $4`, [line.id, hash, new Date(now().getTime() + 30 * 60_000), view.agency.id]);
+  // The certificate says how the person got to the document.
+  await record(view.agency.id, line.request_id, line.id, 'portal_opened', { by_name: view.actorName, ip: view.ip });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'sign_opened', detail: { request: line.request_id, signer: line.id } });
   return { path: `/my/sign/${token}` };
 }

@@ -11,9 +11,7 @@ import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { verifyAuditChain } from '../../platform/audit-chain.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
-import { agencyObjects, getRecord } from '../../platform/engine.js';
-import { withoutAddresses } from '../../platform/confidential-address.js';
-import { changesFor } from '../../platform/fields.js';
+import { getRecord } from '../../platform/engine.js';
 import { changeLines } from '../../platform/readable.js';
 import { getObject } from '../../platform/registry.js';
 import { settingsFor } from '../compliance/settings.js';
@@ -67,10 +65,8 @@ export async function auditLogRoutes(app: FastifyInstance): Promise<void> {
       query<{ count: number }>(`select count(*)::int as count from audit_log where ${where}`, params),
       query<{ at: Date; intact: boolean }>(`select at, intact from audit_check where agency_id = $1 order by at desc limit 1`, [ctx.agency.id]),
     ]);
-    const types = new Map((await agencyObjects(ctx.agency.id)).map((o) => [o.key, o]));
-    const entries = await withoutAddresses(ctx.agency.id, types, found, (e) => ({ object: e.object, id: e.record_id }));
-    const lines = await changeLines(ctx, entries.map((e) => ({ object: e.object, changes: changesFor(ctx, types.get(e.object ?? ''), e.changes) })));
-    return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })), total: count[0]?.count ?? 0, page, pageSize, check: check[0] ?? null };
+    const lines = await changeLines(ctx, found.map((e) => ({ object: e.object, record_id: e.record_id, changes: e.changes })));
+    return { entries: found.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })), total: count[0]?.count ?? 0, page, pageSize, check: check[0] ?? null };
   });
 
   app.post('/api/audit/export', async (request, reply) => {

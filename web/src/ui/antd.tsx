@@ -7,12 +7,18 @@
 // 4. What was filled in is checked when the field is left. A field left empty is only named when the form is saved.
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
+// 14. A text longer than its field takes is kept whole and not saved (ui/text.tsx).
+// 13. A number, date or time that a field does not take stays as typed and is not saved (ui/number.tsx, platform/pickers.tsx).
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
-import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { Refused, refuseInDialog } from './refused';
+import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, Input as Text, type InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
+import { CheckedNumber } from './number';
+import { CheckedText } from './text';
+import { FieldProblem } from './field-problem';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
-import { isValidElement, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
+import { isValidElement, useCallback, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode, type Ref } from 'react';
 // 8. A dialog or panel in which something was typed and not saved asks before Escape, the cross or a press beside it closes it. A screen that asks by itself is asked once.
 
 import { SAVED } from '../lib/refresh';
@@ -37,13 +43,28 @@ function listenTo(form: FormInstance, refused: () => void): () => void {
   set.add(refused); return () => { set.delete(refused); };
 }
 
-function Summary({ wrong, form }: { wrong: Wrong[]; form: FormInstance }) {
+/** The box of a field, and whether it stands in a part of the page that is folded away. */
+const boxOf = (formName: string, name: Name) => document.getElementById([formName, ...name].join('_'));
+const folded = (box: Element | null) => Boolean(box?.closest('.ant-collapse-item:not(.ant-collapse-item-active), details:not([open])'));
+/** A sentence that does not say which field it is about gets the field's label in front of it. */
+function said(formName: string, w: Wrong): string {
+  const label = document.querySelector(`label[for="${[formName, ...w.name].join('_')}"]`)?.textContent?.replace(/\s*\((optional|opcional)\)$/i, '').trim();
+  return !label || w.text.toLowerCase().includes(label.toLowerCase()) ? w.text : `${label}: ${w.text}`;
+}
+/** Opens what the field is folded in, then goes to it. */
+function goTo(form: FormInstance, formName: string, name: Name) {
+  let at = boxOf(formName, name); let opened = false;
+  while (at) { if (at.matches('details:not([open])')) { (at as HTMLDetailsElement).open = true; opened = true; } else if (at.matches('.ant-collapse-item:not(.ant-collapse-item-active)')) { at.querySelector<HTMLElement>(':scope > .ant-collapse-header')?.click(); opened = true; } at = at.parentElement; }
+  window.setTimeout(() => form.scrollToField(name as never, { block: 'center', focus: true } as never), opened ? 300 : 0);
+}
+
+function Summary({ wrong, form, formName }: { wrong: Wrong[]; form: FormInstance; formName: string }) {
   const box = useRef<HTMLElement>(null); const spanish = document.documentElement.lang === 'es';
   useEffect(() => { const t = window.setTimeout(() => { box.current?.scrollIntoView({ block: 'center' }); box.current?.focus({ preventScroll: true }); }, 60); return () => window.clearTimeout(t); }, []);
   return (
     <section ref={box} className="ss-wrong" role="alert" tabIndex={-1}>
       <b>{wrong.length === 1 ? (spanish ? 'Revise 1 respuesta' : '1 field needs attention') : spanish ? `Revise ${wrong.length} respuestas` : `${wrong.length} fields need attention`}</b>
-      <ul>{wrong.map((w) => <li key={w.name.join('.')}><button type="button" onClick={() => form.scrollToField(w.name as never, { block: 'center', focus: true } as never)}>{w.text}</button></li>)}</ul>
+      <ul>{wrong.map((w) => <li key={w.name.join('.')}><button type="button" onClick={() => goTo(form, formName, w.name)}>{said(formName, w)}</button></li>)}</ul>
     </section>
   );
 }
@@ -51,7 +72,7 @@ function Summary({ wrong, form }: { wrong: Wrong[]; form: FormInstance }) {
 function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFieldsChange, onFinishFailed, ...rest }: FormProps<Values> & { ref?: Ref<FormInstance<Values>> }): ReactElement {
   const [own] = useState(() => `form-${++made}`); const [form] = Library.useForm<Values>(given); const [wrong, setWrong] = useState<Wrong[]>([]); const shown = useRef(wrong); const [told, setTold] = useState(0);
   const put = (next: Wrong[]) => { if (JSON.stringify(next) !== JSON.stringify(shown.current)) { shown.current = next; setWrong(next); } };
-  const refused = () => { const all = wrongIn(form as FormInstance); put(all.length > 1 ? all : []); if (all.length > 1) setTold((n) => n + 1); }; const hear = useRef(refused); useEffect(() => { hear.current = refused; });
+  const refused = () => { const all = wrongIn(form as FormInstance); const list = all.length > 1 || all.some((w) => folded(boxOf(String(name ?? own), w.name))); put(list ? all : []); if (list) setTold((n) => n + 1); }; const hear = useRef(refused); useEffect(() => { hear.current = refused; });
   useEffect(() => listenTo(form as FormInstance, () => hear.current()), [form]);
   const changed: FormProps<Values>['onValuesChange'] = (values, all) => {
     // A field with rules of its own is checked right after this, and says again what is still wrong.
@@ -74,15 +95,22 @@ function OneForm<Values = unknown>({ name, form: given, onValuesChange, onFields
     <Library<Values> validateTrigger={TRIGGERS} {...props} name={name ?? own} form={form} onValuesChange={changed}
       onFieldsChange={(some, all) => { if (shown.current.length) put(wrongIn(form as FormInstance)); onFieldsChange?.(some, all); }}
       onFinishFailed={(e) => { hear.current(); onFinishFailed?.(e); }}>
-      {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} />}
+      {wrong.length > 0 && <Summary key={told} wrong={wrong} form={form as FormInstance} formName={String(name ?? own)} />}
       {back && <p className="ss-kept" role="status"><span>{document.documentElement.lang === 'es' ? 'Se recuperó lo que había escrito.' : 'Your unsaved changes were restored.'}</span><button type="button" onClick={() => { fill(back); setBack(null); }}>{document.documentElement.lang === 'es' ? 'Borrar' : 'Clear'}</button></p>}
       {children}
     </Library>
   );
 }
-/** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left. */
+/** "Required" waits for the save, or for a value that is taken out again; every other rule also speaks when the field is left.
+ *  13. A field with a number box or a picker in it also refuses what the box says it did not take, when it is left and when the form is saved. */
 function OneItem<Values = unknown>({ rules, ...rest }: FormItemProps<Values>) {
-  return <Library.Item<Values> {...rest} rules={rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? (waitsForSave(r as never) as typeof r) : r))} />;
+  const boxes = useRef(new Map<string, string | null>()); const counted = useRef(false); const [counts, setCounts] = useState(false);
+  const report = useCallback((id: string, problem: string | null | undefined) => { if (problem === undefined) boxes.current.delete(id); else { boxes.current.set(id, problem); if (!counted.current) { counted.current = true; setCounts(true); } } }, []);
+  const own = rules?.map((r) => (typeof r === 'object' && r.required && !r.validateTrigger && !rest.validateTrigger ? (waitsForSave(r as never) as typeof r) : r));
+  const named = rest.name !== undefined;
+  const allowed = { validateTrigger: 'onBlur', validator: () => { const wrong = [...boxes.current.values()].find(Boolean); return wrong ? Promise.reject(new Error(wrong)) : Promise.resolve(); } };
+  const item = <Library.Item<Values> {...rest} rules={named && counts ? [...(own ?? []), allowed] : own} />;
+  return named ? <FieldProblem.Provider value={report}>{item}</FieldProblem.Provider> : item;
 }
 const Item = Object.assign(OneItem, { useStatus: Library.Item.useStatus }) as unknown as typeof Library.Item;
 export const Form = Object.assign(OneForm, { Item, List: Library.List, ErrorList: Library.ErrorList, Provider: Library.Provider, useForm: Library.useForm, useFormInstance: Library.useFormInstance, useWatch: Library.useWatch }) as unknown as typeof Library;
@@ -94,7 +122,9 @@ function useOneApp(): ReturnType<typeof Whole.useApp> {
     const error = ((said: unknown, ...rest: unknown[]) => {
       const content = typeof said === 'object' && said !== null && 'content' in said ? (said as { content: ReactNode }).content : (said as ReactNode); if (isValidElement(content) && rest.length) return (message.error as (...a: unknown[]) => unknown)(said, ...rest);
       const key = typeof said === 'object' && said !== null && 'key' in said && (said as { key?: string }).key ? String((said as { key?: string }).key) : `error-${String(typeof content === 'string' ? content : '')}`;
-      notification.error({ key, title: content, duration: 0, role: 'alert' }); return Object.assign(() => notification.destroy(key), { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
+      const line = () => notification.error({ key, title: content, duration: 0, role: 'alert' });
+      const inside = refuseInDialog(key, content, line); if (!inside) line();
+      return Object.assign(() => { inside?.(); notification.destroy(key); }, { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
     }) as unknown as typeof message.error;
     // Enter never deletes: the button that cannot be taken back is not the one in focus.
     // The person has just said that it may go, so a screen that asks the same does not ask again.
@@ -102,15 +132,15 @@ function useOneApp(): ReturnType<typeof Whole.useApp> {
     return { ...app, message: { ...message, error }, modal: { ...modal, confirm } };
   }, [app, message, modal, notification]);
 }
-export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
+export const App = Object.assign(({ children, ...props }: Parameters<typeof Whole>[0]) => <Whole {...props}>{children}<Refused /></Whole>, { useApp: useOneApp }) as unknown as typeof Whole;
 
-/** Money is any number box with a dollar sign. */
-function OneNumber<T extends string | number = string | number>(props: InputNumberProps<T> & { ref?: Ref<HTMLInputElement> }) {
-  const plain = (text: string | undefined) => (text ?? '').replace(/[$,%\s]/g, '') as T;
-  if (props.formatter || props.parser) return <Numbers<T> {...(props as object)} />;
-  return <Numbers<T> parser={plain as never} {...(props.prefix === '$' ? { formatter: ((v: T | undefined) => { const [whole = '', part] = String(v ?? '').split('.'); return `${whole.replace(/\B(?=(\d{3})+(?!\d))/g, ',')}${part === undefined ? '' : `.${part}`}`; }) as never } : {})} {...(props as object)} />;
-}
+/** 5. and 13. Every number box is ui/number.tsx: money shows its thousands, and nothing typed is moved into a range or rounded. */
+const OneNumber = <T extends string | number = string | number>(props: InputNumberProps<T>): ReactElement => <CheckedNumber<T> {...props} box={Text} />;
 export const InputNumber = OneNumber as unknown as typeof Numbers;
+
+/** 14. Every text box is ui/text.tsx: a paste is never cut at the limit. */
+const counted = (box: unknown) => { const One = (props: Record<string, unknown>) => <CheckedText {...props} box={box as never} />; return One; };
+export const Input = Object.assign(counted(Text), Text, { TextArea: counted(Text.TextArea), Search: counted(Text.Search) }) as unknown as typeof Text;
 
 /** 9. A message that fills a page has a heading like any page. */
 const OneResult = ({ title, ...rest }: ResultProps): ReactElement => <Told {...rest} title={title ? <PageMessageTitle>{title}</PageMessageTitle> : undefined} />;
@@ -154,12 +184,29 @@ function useFocusBack(open: boolean | undefined) {
   const back = useRef(from); useEffect(() => { back.current = from; });
   useEffect(() => () => { const e = back.current; window.setTimeout(() => { if (e instanceof HTMLElement && e.isConnected && (!document.activeElement || document.activeElement === document.body)) e.focus({ preventScroll: true }); }, 0); }, []);
 }
+/* A window that a key press opens takes the focus while that press is still going on, and the rest of the press would then press whatever holds the focus: the
+ * cross, Cancel or OK. A window could so be opened and closed, or confirmed, by one Enter. The press ends where it was made. */
+let pressing: KeyboardEvent | null = null; let byKey = false;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', (e) => { pressing = e; byKey = true; }, true);
+  window.addEventListener('pointerdown', () => { byKey = false; }, true);
+  window.addEventListener('focusin', (e) => {
+    const key = pressing; if (!key?.eventPhase || (key.key !== 'Enter' && key.key !== ' ')) return;
+    const into = (e.target as Element).closest?.('[role=dialog]'); if (into && !into.contains(key.target as Node)) key.preventDefault();
+  }, true);
+}
+const FIRST_FIELD = ['input:not([type=hidden])', 'textarea', '[contenteditable=true]'].map((f) => `.ant-modal-body ${f}:not([disabled]):not([readonly])`).join(', ');
+
 /** These keep what is typed by themselves, or ask in their own way. */
 const OWN_WAY = /ss-asks/;
 function OneModal(props: ModalProps): ReactElement {
   const { note, ask } = useTyped(props.open); const { children, onCancel, afterOpenChange } = props; useFocusBack(props.open);
-  // Not the cross: whoever presses Enter after opening it would close it again.
-  const opened = (open: boolean) => { const at = document.activeElement; const box = at?.closest<HTMLElement>('[role=dialog]'); if (open && box && at?.classList.contains('ant-modal-close')) { box.tabIndex = -1; box.focus({ preventScroll: true }); } afterOpenChange?.(open); };
+  // Never the cross: whoever presses Enter after opening it would close it again. With the keyboard the first field takes the focus; a finger gets no keyboard unasked.
+  const opened = (open: boolean) => {
+    const at = document.activeElement; const box = at?.closest<HTMLElement>('[role=dialog]');
+    if (open && box && (at === box || at?.classList.contains('ant-modal-close'))) { const field = byKey ? box.querySelector<HTMLElement>(FIRST_FIELD) : null; if (field) field.focus({ preventScroll: true }); else { box.tabIndex = -1; box.focus({ preventScroll: true }); } }
+    afterOpenChange?.(open);
+  };
   // The button "Cancel" says what it does; Escape, the cross and a press beside the dialog happen by mistake.
   const cancel: ModalProps['onCancel'] = onCancel && ((e) => { const button = (e.target as HTMLElement | null)?.closest?.('.ant-modal-footer'); if (button || OWN_WAY.test(props.className ?? '')) onCancel(e); else ask(() => onCancel(e)); });
   return <Box {...props} afterOpenChange={opened} onCancel={cancel}><div className="ss-contents" onInputCapture={note}>{children}</div></Box>;

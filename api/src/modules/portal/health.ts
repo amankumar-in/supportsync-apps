@@ -72,17 +72,18 @@ export async function health(view: View) {
   };
 }
 
-/** Totals of the assessments the agency chose to show, newest last in each history. Restricted forms follow the same rule as other records. */
+/** Totals of the assessments the agency chose to show, newest last in each history. Restricted forms follow the same rule as other records, and a score made from restricted answers is for the member only, not for a helper. */
 const titleOf = (r: { form_name: string; titles: Record<string, string> | null }, lang: string) => (lang === 'es' && r.titles?.es) || r.form_name;
 
-async function releasedScores(view: View, rules: Awaited<ReturnType<typeof episodeRules>>) {
+export async function releasedScores(view: View, rules: Awaited<ReturnType<typeof episodeRules>>) {
   const chosen = view.settings.score_forms ?? [];
   if (!chosen.length) return [];
   const rows = await query<{ id: string; form_id: string; form_name: string; titles: Record<string, string> | null; total_score: string; day: string; sensitive: boolean | null; episode_id: string | null }>(
     `select id, form_id, form_name, total_score, coalesce(administered_on::date, agency_day(agency_id, coalesce(completed_at, created_at)))::text as day, sensitive, episode_id,
             (select v.definition -> 'title' from o_form_version v where v.id = o_form_response.form_version_id and v.agency_id = o_form_response.agency_id) as titles from o_form_response
-      where agency_id = $1 and member_id = $2 and form_id = any($3::uuid[]) and deleted_at is null and status in ('completed', 'signed', 'amended') and total_score is not null and coalesce(practice_mode, false) = false order by day, created_at`,
-    [view.agency.id, view.member.id, chosen.map((c) => c.form_id)]);
+      where agency_id = $1 and member_id = $2 and form_id = any($3::uuid[]) and deleted_at is null and status in ('completed', 'signed', 'amended') and total_score is not null and coalesce(practice_mode, false) = false
+        and ($4 or score_restricted is not true) order by day, created_at`,
+    [view.agency.id, view.member.id, chosen.map((c) => c.form_id), view.self]);
   const mine = seen(view, rows).filter((r) => rules.see('health', r.episode_id));
   const approved = spanishApproved(view.settings);
   return chosen.flatMap((c) => {

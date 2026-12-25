@@ -35,7 +35,7 @@ const PROGRAM = ['compliance.manage', 'compliance.legal_hold', 'privacy.access_r
 const AREAS: AreaDef[] = [
   { key: 'home', label: 'Home', icon: 'home', pages: [{ label: 'Home', path: '/', own: true }] },
   { key: 'inbox', label: 'Inbox', icon: 'inbox', pages: [
-    { label: 'Messages', path: '/inbox' }, { label: 'Staff chat', path: '/chat' }, { label: 'Notifications', path: '/notifications' }, { label: 'Broadcasts', path: '/messages/broadcasts', more: true }, { label: 'Messaging metrics', path: '/messages/figures', permission: 'messaging.members', keywords: 'response time opt-out STOP blocked texts report', more: true },
+    { label: 'Messages', path: '/inbox' }, { label: 'Staff chat', path: '/chat', permission: 'feature.chat' }, { label: 'Notifications', path: '/notifications' }, { label: 'Broadcasts', path: '/messages/broadcasts', more: true }, { label: 'Messaging metrics', path: '/messages/figures', permission: 'messaging.members', keywords: 'response time opt-out STOP blocked texts report', more: true },
   ] },
   { key: 'tasks', label: 'Tasks', icon: 'tasks', pages: [{ label: 'Tasks', path: '/tasks', object: 'task', own: true }, { label: 'Approvals', path: '/approvals' }] },
   { key: 'calendar', label: 'Calendar', icon: 'calendar', pages: [
@@ -137,6 +137,9 @@ const norm = (p: string) => (p.startsWith('/') ? p : `/${p}`);
 const routed = (path: string) => moduleRoutes().some((r) => { const rp = norm(r.path); return rp === path || (rp.endsWith('/*') && (path === rp.slice(0, -2) || path.startsWith(rp.slice(0, -1)))); });
 
 /** Resolves a page to a path the person may open, or null. */
+/** Pages about the whole agency: an outside auditor, who reads approved programs and dates, has none of them. */
+const AGENCY_PAGES = /^\/(chat|exchange|billing\/files|funding|workforce(?!\/credentials))(\/|$)/;
+
 function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) => boolean, off: string[] = []): NavPage | null {
   const about = page.object ?? (typeof page.permission === 'string' && page.permission.endsWith('.view') ? page.permission.slice(0, -5) : ''); if (off.includes(about) || (page.path && off.includes(page.path))) return null;
   const def = page.object ? objects.find((o) => o.key === page.object) : undefined;
@@ -147,6 +150,7 @@ function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) 
   if (path && path !== '/' && !path.startsWith('/o/') && !routed(path.split('?')[0]!)) path = undefined;
   if (!path && def) path = def.route && routed(def.route.split('?')[0]!) ? def.route : `/o/${def.key}`;
   if (!path) return null;
+  if (AGENCY_PAGES.test(path) && !can('feature.agency_pages')) return null;
   const registered = moduleNav().find((n) => n.path === path);
   if (registered?.permission && !can(registered.permission)) return null;
   return { key: path, label: w(page.label), path, keywords: page.keywords, own: page.own, more: page.more };

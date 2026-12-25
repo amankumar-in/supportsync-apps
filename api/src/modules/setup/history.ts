@@ -11,7 +11,7 @@ import { AGENCY_WIDE } from '../../platform/agency-wide.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { agencyObjects, agencyPicklists } from '../../platform/engine.js';
-import { changesFor } from '../../platform/fields.js';
+import { readableChanges } from '../../platform/change-gate.js';
 import { getObject } from '../../platform/registry.js';
 import { permissionOfKind, restoreSetup, setupItem, withoutSecrets, type SetupChangeRow, type SetupState } from '../../platform/setup-history.js';
 import { settingIsOwn } from './settings-history.js';
@@ -60,12 +60,14 @@ async function source(ctx: Ctx, f: HistoryFilter): Promise<{ sql: string; params
 async function reader(ctx: Ctx): Promise<(r: Row) => Promise<HistoryEntry>> {
   const [objects, lists] = await Promise.all([agencyObjects(ctx.agency.id), agencyPicklists(ctx.agency.id)]); const types = new Map(objects.map((o) => [o.key, o])); const labels = new Map(lists.map((l) => [l.key, new Map(l.options.map((o) => [o.value, o.label]))]));
   const trailLines = (r: Row): ChangeLine[] => {
-    if (r.action === 'create') return []; const type = r.action === 'setup' ? undefined : types.get(r.kind); const fields = new Map((type?.fields ?? []).map((f) => [f.key, f])); const seen = (r.action === 'setup' ? r.changes : changesFor(ctx, type, r.changes)) ?? {};
+    if (r.action === 'create') return []; const type = r.action === 'setup' ? undefined : types.get(r.kind); const fields = new Map((type?.fields ?? []).map((f) => [f.key, f])); const seen = (r.action === 'setup' ? r.changes : r.changes) ?? {};
     const word = (key: string, v: unknown) => { const list = labels.get(fields.get(key)?.picklist ?? ''); return !list ? v : Array.isArray(v) ? v.map((x) => list.get(String(x)) ?? x) : typeof v === 'string' ? list.get(v) ?? v : v; };
     const half = (side: 'from' | 'to') => withoutSecrets(Object.fromEntries(Object.entries(seen).map(([k, c]) => [k, word(k, c?.[side])]))) as Record<string, unknown>;
     return plainLines(half('from'), half('to'), type ? (k) => fields.get(k)?.label ?? 'Details' : undefined);
   };
-  return async (r) => {
+  return async (r0) => {
+    // Records of setup (programs, plans, contracts) hide values too: what changed in them follows the same rule.
+    const r = r0.changes && r0.action !== 'setup' ? (await readableChanges(ctx, [r0], (x) => ({ object: x.kind, id: x.item })))[0]! : r0;
     const versioned = !r.action; const comes = COMES_AND_GOES.has(r.kind); const lines = versioned ? await changeWords(ctx, r.kind, r.item, r.before, r.after) : trailLines(r);
     const what = r.source === 'restore' || r.action === 'restore' ? 'restored' : r.action === 'delete' || (versioned && comes && !r.after) ? 'deleted' : r.action === 'create' || (versioned && comes && !r.before) ? 'added' : 'changed';
     const may = versioned && Boolean(setupItem(r.kind)?.apply) && !(r.kind === SETTINGS && settingIsOwn(r.item)) && ctx.can(permissionOfKind(r.kind)); const possible = (s: SetupState) => may && (s !== null || !['role', 'team'].includes(r.kind)) && !(r.kind === 'picklist' && s === null && r.item.startsWith('custom.'));

@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { openTags } from '../db/scope.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
+import { rewritten } from '../platform/signed.js';
 import { defineObject, definePicklist as list } from '../platform/registry.js';
 import type { HookContext } from '../platform/types.js';
 import { authorityFor, helperProblem, type HelperFacts, type MemberFacts } from '../modules/documents/who-signs.js';
@@ -33,6 +34,10 @@ async function agencyFacts(ctx: HookContext): Promise<{ timezone: string; settin
   const rows = await ctx.query<{ timezone: string; settings: Record<string, unknown> }>(`select timezone, settings from agency where id = $1`, [ctx.agencyId]);
   return { timezone: rows[0]?.timezone ?? 'America/Los_Angeles', settings: resolveClinicalSettings(rows[0]?.settings) };
 }
+const AFTER_SIGNING = new Set(['ended_on', 'ended_reason', 'superseded_on', 'superseded_by_id', 'guardianship_changed_on', 'reminder_on', 'reminder_task_id', 'notes', 'owner_id', 'sensitive_tags']);
+
+const SENT_WITH = new Set(['member_id', 'episode_id', 'service', 'service_detail', 'organization_id', 'organization_name', 'reason', 'what_was_sent', 'shared_kinds']);
+
 const changed = (next: Record<string, unknown>, existing: Record<string, unknown>, allowed: Set<string>) =>
   Object.keys(next).filter((k) => !allowed.has(k) && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null));
 
@@ -227,7 +232,7 @@ defineObject({
     pick('fill_source', 'Completed by', 'form_fill_source', { default: 'staff' }), pick('answer_source', 'Answers given', 'form_answer_source'), json('carried', 'Carried forward', { readOnly: true, ownScreen: true }),
     pick('signature_status', 'Signature status', 'form_signature_status', { readOnly: true }), text('signature_request_id', 'Signature request', { readOnly: true }), json('sud_offer', 'Substance use referral', { readOnly: true }), date('administered_on', 'Date administered', { default: '$today' }), date('due_date', 'Due date'),
     json('answers', 'Answers', { ownScreen: true, sealed: 'whole' }), json('restricted_by', 'Sensitive answers typed by', { ownScreen: true, readOnly: true }), json('scores', 'Scores', { readOnly: true }), json('alerts', 'Alerts', { readOnly: true }), tags('flags', 'Flags', { readOnly: true }),
-    text('outcome', 'Result', { readOnly: true }), num('total_score', 'Total score', { readOnly: true }), text('score_band', 'Score interpretation', { readOnly: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
+    text('outcome', 'Result', { readOnly: true, byAnswers: true }), num('total_score', 'Total score', { readOnly: true, byAnswers: true }), text('score_band', 'Score interpretation', { readOnly: true, byAnswers: true }), bool('score_restricted', 'Score from restricted answers', { readOnly: true, ownScreen: true }), text('stop_reason', 'Stop reason', { readOnly: true }),
     bool('practice_mode', 'Practice mode', { readOnly: true }),
     bool('verified', 'Verified', { readOnly: true }), user('verified_by', 'Verified by', { readOnly: true }), datetime('verified_at', 'Verified date', { readOnly: true }),
     json('writeback', 'Written back', { readOnly: true }), json('unanswered', 'Questions without an answer', { readOnly: true, ownScreen: true }),
@@ -249,6 +254,7 @@ defineObject({
   listColumns: ['number', 'form_name', 'member_id', 'status', 'total_score', 'score_band', 'administered_on', 'completed_by'],
   defaultSort: { field: 'administered_on', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (['completed', 'signed', 'amended'].includes(String(raw.status))) throw badRequest('Completed forms are part of the legal record and can’t be deleted. Add an amendment, or remove an unsigned one from its results with a reason.'); },
     beforeSave: (_ctx, next, existing) => {
       if (existing && existing.status !== 'draft' && !isSystemWrite(next)) {
         const touched = changed(next, existing, new Set(['next_due', 'note_id', 'due_date']));
@@ -363,6 +369,7 @@ defineObject({
   related: [{ object: 'care_plan_goal', field: 'care_plan_id', label: 'Goals' }, { object: 'care_plan_intervention', field: 'care_plan_id', label: 'Actions' }],
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.approved_at || ['active', 'superseded', 'closed'].includes(String(raw.status))) throw badRequest('Approved care plans are part of the legal record and can’t be deleted. Make a new version or close the plan.'); },
     beforeSave: async (ctx, next, existing) => {
       if (!existing && !isSystemWrite(next)) {
         // One plan per episode at a time, whichever screen creates it. A change to an approved plan is a new version.
@@ -571,7 +578,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('kind', 'Type', 'diagnosis_kind', { default: 'diagnosis' }),
     text('code', 'ICD-10 code', { format: 'icd10', searchable: true }), text('snomed_code', 'SNOMED CT code', { maxLength: 18, help: 'If known, for example from an outside record.' }), text('description', 'Description', { required: true, searchable: true }),
     pick('status', 'Status', 'diagnosis_status', { default: 'active', required: true }), bool('is_primary', 'Primary diagnosis'), num('rank', 'Claim order', { min: 1, max: 12 }),
-    date('onset_date', 'Onset date'), date('diagnosed_on', 'Diagnosis date'), date('resolved_date', 'Resolved date'), text('diagnosed_by', 'Diagnosed by'), pick('source', 'Source', 'med_source'),
+    date('onset_date', 'Onset date', { dates: 'not_future' }), date('diagnosed_on', 'Diagnosis date', { dates: 'not_future' }), date('resolved_date', 'Resolved date', { dates: 'not_future' }), text('diagnosed_by', 'Diagnosed by'), pick('source', 'Source', 'med_source'),
     bool('sensitive', 'Restricted', { }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Problem or diagnosis', columns: 2, fields: ['member_id', 'episode_id', 'kind', 'code', 'snomed_code', 'description', 'status', 'is_primary', 'rank', 'onset_date', 'diagnosed_on', 'resolved_date', 'diagnosed_by', 'source', 'sensitive', 'notes'] }],
@@ -597,14 +604,14 @@ defineObject({
   description: 'Medication list',
   nameTemplate: '{name} {dose}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('name', 'Medication', { required: true, searchable: true }), text('dose', 'Dose'), pick('route', 'Route', 'med_route'), text('frequency', 'Frequency'),
+    ref('member_id', 'Member', 'member', { required: true }), text('name', 'Medication', { required: true, searchable: true, drugName: 'drug' }), text('dose', 'Dose'), pick('route', 'Route', 'med_route'), text('frequency', 'Frequency'),
     bool('as_needed', 'As needed'), text('indication', 'Indication'), pick('obtained', 'Prescribed or bought', 'med_obtained'), text('prescriber', 'Prescriber'), text('pharmacy', 'Pharmacy'),
     date('start_date', 'Start date'), date('stop_date', 'Stop date'), text('stop_reason', 'Stop reason'), pick('status', 'Status', 'med_status', { default: 'active', required: true }),
     pick('adherence', 'Adherence', 'med_adherence'), pick('source', 'Source', 'med_source', { required: true, default: 'member' }), date('last_verified_on', 'Last verified date'),
     text('rxnorm_code', 'RxNorm code', { maxLength: 20 }), bool('controlled', 'Controlled substance'), bool('sensitive', 'Restricted'), text('erx_reference', 'E-prescribing reference', { readOnly: true }), area('notes', 'Notes'),
     bool('long_acting', 'Long-acting injection'), num('injection_every_days', 'Injection every (days)', { min: 1, max: 400 }), date('injection_last_on', 'Last injection date'), date('injection_next_on', 'Next injection due'),
     // What the chart said against this medication when somebody entered it, and why they entered it all the same (modules/meds/safety.ts).
-    json('warnings', 'Warnings when entered', { readOnly: true }), text('override_reason', 'Reason for entering it despite a warning', { readOnly: true, maxLength: 500 }), text('override_by', 'Reason given by', { readOnly: true }),
+    json('warnings', 'Warnings when entered', { readOnly: true }), text('override_reason', 'Reason for entering it despite a warning', { readOnly: true, maxLength: 500 }), text('override_by', 'Reason given by', { readOnly: true }), datetime('override_at', 'Reason given on', { readOnly: true }),
   ],
   sections: [{ key: 'main', label: 'Medication', columns: 2, fields: ['member_id', 'name', 'dose', 'route', 'frequency', 'as_needed', 'indication', 'obtained', 'prescriber', 'pharmacy', 'start_date', 'stop_date', 'stop_reason', 'status', 'adherence', 'source', 'last_verified_on', 'rxnorm_code', 'controlled', 'sensitive', 'long_acting', 'injection_every_days', 'injection_last_on', 'injection_next_on', 'notes', 'override_reason', 'override_by'] }],
   listColumns: ['name', 'dose', 'frequency', 'prescriber', 'status', 'adherence', 'start_date', 'source'],
@@ -629,7 +636,7 @@ defineObject({
   description: 'Medication reconciliation',
   nameTemplate: 'Medication review {performed_on}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('transition_event_id', 'Transition event', 'transition_event'), date('performed_on', 'Date performed', { required: true, default: '$today' }), user('performed_by', 'Performed by', { default: '$me' }),
+    ref('member_id', 'Member', 'member', { required: true }), ref('transition_event_id', 'Transition event', 'transition_event'), date('performed_on', 'Date performed', { required: true, default: '$today', dates: 'not_future' }), user('performed_by', 'Performed by', { default: '$me' }),
     multi('sources', 'Sources', 'med_source'), json('items', 'Medications and decisions'), area('discrepancies', 'Discrepancies'), area('actions', 'Actions taken'),
     bool('prescriber_notified', 'Prescriber notified'), date('prescriber_notified_on', 'Prescriber notified date'), bool('member_has_list', 'Member has updated list'), bool('no_medications', 'Takes no medication', { readOnly: true }),
     datetime('completed_at', 'Completion date', { readOnly: true }), text('completed_by_name', 'Completed by', { readOnly: true }),
@@ -644,8 +651,8 @@ defineObject({
   description: 'Allergies and adverse reactions',
   nameField: 'allergen',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('allergen', 'Allergen', { required: true, searchable: true }), pick('type', 'Type', 'allergy_type'), text('reaction', 'Reaction'),
-    pick('severity', 'Severity', 'allergy_severity', { default: 'unknown' }), pick('status', 'Status', 'allergy_status', { default: 'active', required: true }), date('onset_date', 'Onset date'),
+    ref('member_id', 'Member', 'member', { required: true }), text('allergen', 'Allergen', { required: true, searchable: true, drugName: 'allergy' }), pick('type', 'Type', 'allergy_type'), text('reaction', 'Reaction'),
+    pick('severity', 'Severity', 'allergy_severity', { default: 'unknown' }), pick('status', 'Status', 'allergy_status', { default: 'active', required: true }), date('onset_date', 'Onset date', { dates: 'not_future' }),
     pick('source', 'Source', 'med_source', { default: 'member' }), bool('no_known_allergies', 'No known allergies', { }), user('reviewed_by', 'Reviewed by', { readOnly: true }), date('reviewed_on', 'Review date', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Allergy', columns: 2, fields: ['member_id', 'allergen', 'type', 'reaction', 'severity', 'status', 'onset_date', 'source', 'no_known_allergies', 'reviewed_by', 'reviewed_on', 'notes'] }],
@@ -658,7 +665,7 @@ defineObject({
   description: 'Vital signs',
   nameTemplate: 'Vitals {taken_at}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), datetime('taken_at', 'Date taken', { required: true, default: '$now' }), user('taken_by', 'Taken by', { default: '$me' }), pick('source', 'Source', 'med_source'),
+    ref('member_id', 'Member', 'member', { required: true }), datetime('taken_at', 'Date taken', { required: true, default: '$now', dates: 'not_future' }), user('taken_by', 'Taken by', { default: '$me' }), pick('source', 'Source', 'med_source'),
     num('height_in', 'Height (in)', { min: 5, max: 108 }), num('weight_lb', 'Weight (lb)', { min: 1, max: 1500 }), num('bmi', 'BMI', { readOnly: true }),
     num('systolic', 'Systolic', { min: 30, max: 300 }), num('diastolic', 'Diastolic', { min: 10, max: 200 }), num('pulse', 'Pulse (bpm)', { min: 10, max: 300 }),
     num('respirations', 'Respirations (per minute)', { min: 2, max: 100 }), num('temperature_f', 'Temperature (°F)', { min: 80, max: 115 }), num('oxygen_saturation', 'Oxygen saturation (%)', { min: 30, max: 100 }),
@@ -682,7 +689,7 @@ defineObject({
   description: 'Immunizations',
   nameTemplate: '{vaccine}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('vaccine', 'Vaccine', { required: true, searchable: true }), text('cvx_code', 'CVX code', { maxLength: 10 }), date('given_on', 'Date given'),
+    ref('member_id', 'Member', 'member', { required: true }), text('vaccine', 'Vaccine', { required: true, searchable: true }), text('cvx_code', 'CVX code', { maxLength: 10 }), date('given_on', 'Date given', { dates: 'not_future' }),
     pick('status', 'Status', 'immunization_status', { default: 'reported', required: true }), text('dose_number', 'Dose number'), text('lot_number', 'Lot number'), text('site', 'Body site in words'), text('administered_by', 'Administered by'),
     text('ndc_code', 'NDC', { maxLength: 14 }), text('maker_code', 'Manufacturer code (MVX)', { maxLength: 5 }), date('expires_on', 'Expiration date'), num('amount', 'Dose amount', { min: 0 }), pick('amount_unit', 'Dose unit', 'vaccine_unit', { default: 'mL' }), pick('route', 'Route', 'vaccine_route'), pick('body_site', 'Body site', 'vaccine_body_site'), pick('eligibility', 'Vaccine eligibility', 'vaccine_eligibility'), date('vis_given_on', 'Information statement given'),
     user('given_by', 'Given by'), user('ordered_by', 'Ordered by'), ref('site_id', 'Site', 'site'), pick('declined_by', 'Declined by', 'vaccine_declined_by'),
@@ -833,7 +840,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('test_name', 'Test name', { required: true, searchable: true }), text('loinc_code', 'LOINC code', { maxLength: 20 }),
     text('value', 'Result', { required: true }), text('unit', 'Unit'), text('reference_range', 'Reference range'), pick('flag', 'Flag', 'lab_flag', { default: 'unknown' }),
-    date('collected_on', 'Collection date'), date('resulted_on', 'Result date'), text('ordering_provider', 'Ordering provider'), text('lab_name', 'Laboratory'), pick('source', 'Source', 'med_source', { default: 'other' }),
+    date('collected_on', 'Collection date', { dates: 'not_future' }), date('resulted_on', 'Result date', { dates: 'not_future' }), text('ordering_provider', 'Ordering provider'), text('lab_name', 'Laboratory'), pick('source', 'Source', 'med_source', { default: 'other' }),
     user('entered_by', 'Entered by', { default: '$me', readOnly: true }), bool('sensitive', 'Restricted', { }), area('notes', 'Notes'),
     // Set when the result answers an order: who reviewed it, whether the member can see it, and the result that replaced it.
     ref('order_id', 'Order', 'clinical_order', { readOnly: true }), pick('result_status', 'Result status', 'result_status', { default: 'final' }), pick('review', 'Review', 'result_review', { readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Reviewed', { readOnly: true }), text('review_comment', 'Review comment', { readOnly: true }),
@@ -915,6 +922,7 @@ defineObject({
   listColumns: ['number', 'member_id', 'type', 'status', 'signed_on', 'expires_on', 'method', 'collected_by'],
   defaultSort: { field: 'signed_on', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.signed_on) throw badRequest('Signed consents are part of the legal record and can’t be deleted. Record a revocation.'); },
     beforeSave: async (ctx, next, existing) => {
       const value = <T>(key: string) => (next[key] !== undefined ? next[key] : existing?.[key]) as T;
       const type = String(value('type') ?? '');
@@ -934,9 +942,8 @@ defineObject({
       const declined = value<boolean>('declined') === true;
       if (signedOn && signedOn > today) throw badRequest('The date signed cannot be in the future.');
       if (existing?.signed_on && !isSystemWrite(next)) {
-        // What the member signed is never edited afterwards. A change of choices is a new form.
-        const frozen = ['type', 'signer_contact_id', 'child_treatment', 'consent_basis', 'choices', 'signed_on', 'signers', 'method', 'contact_choice', 'criteria', 'categories', 'recipient_name', 'recipient_organization_id'];
-        const touched = frozen.filter((k) => next[k] !== undefined && JSON.stringify(next[k] ?? null) !== JSON.stringify(existing[k] ?? null) && !(k === 'signed_on' && toDay(next[k]) === toDay(existing[k])));
+        // What the member signed is never edited afterwards, nor the words about it. Only what happens to it later is added: a revocation, an end, a note.
+        const touched = rewritten(next, existing, (k) => k.startsWith('revocation_') || AFTER_SIGNING.has(k), ['episode_id', 'document_id', 'document_ref', 'document_sha256', 'recording_ref']);
         if (touched.length) throw badRequest('A signed consent cannot be changed. To change the choices, record a new form; to end it, record a revocation.');
       }
       const members = memberId ? await ctx.query<{ date_of_birth: string | null; is_minor_consent?: boolean | null }>(`select date_of_birth, is_minor_consent from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agencyId]) : [];
@@ -1040,7 +1047,7 @@ defineObject({
     pick('purpose', 'Purpose', 'disclosure_purpose', { required: true }), text('purpose_detail', 'Purpose details'), multi('categories', 'Information categories', 'disclosure_category', { required: true }),
     area('description', 'Description', { required: true }), pick('route', 'Submission method', 'share_route'), pick('legal_basis', 'Legal basis', 'disclosure_basis', { required: true }),
     ref('consent_id', 'Consent', 'consent'), area('basis_detail', 'Basis detail', { readOnly: true }), json('check_result', 'Sharing check result', { readOnly: true }),
-    datetime('disclosed_at', 'Date and time', { required: true, default: '$now' }), user('disclosed_by', 'Disclosed by', { default: '$me', readOnly: true }),
+    datetime('disclosed_at', 'Date and time', { required: true, default: '$now', dates: 'not_future' }), user('disclosed_by', 'Disclosed by', { default: '$me', readOnly: true }),
     ref('referral_out_id', 'Referral', 'referral_out'), text('document_ref', 'Document'), json('files', 'Files sent', { readOnly: true }), ref('route_id', 'Confirmed address or number', 'partner_route', { readOnly: true }), pick('delivery', 'Delivery', 'disclosure_delivery', { readOnly: true }), date('delivery_on', 'Delivery date', { readOnly: true }), user('delivery_by', 'Delivery recorded by', { readOnly: true }), area('delivery_note', 'Delivery comments', { readOnly: true }), bool('part2_notice', 'Part 2 notice sent with it', { readOnly: true }),
     ref('corrects_id', 'Corrects', 'disclosure', { readOnly: true }), area('correction', 'Correction', { readOnly: true }), bool('voided', 'Entered in error', { readOnly: true }),
     date('suspended_until', 'Not shown to the member until', { readOnly: true }), text('suspended_for', 'Requested by agency', { readOnly: true }), pick('suspended_form', 'Request', 'delay_form', { readOnly: true }), date('suspended_stated_on', 'Request date', { readOnly: true }),
@@ -1092,12 +1099,18 @@ defineObject({
   listColumns: ['number', 'member_id', 'service', 'organization_name', 'sent_on', 'status', 'loop_status', 'follow_up_date', 'follow_up_owner_id'],
   defaultSort: { field: 'sent_on', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.sent_on) throw badRequest('Sent referrals are part of the legal record and can’t be deleted. Close the referral.'); },
     beforeSave: async (ctx, next, existing) => {
       const value = (key: string) => (next[key] !== undefined ? next[key] : existing?.[key]);
       // How and when it was sent is written only by the step that checks the route, the agreement and what may be shared (modules/clinical/referrals.ts). Any other way of making one leaves a draft.
-      if (!ctx.system && !isSystemWrite(next)) for (const key of ['sent_on', 'sent_by', 'route', 'route_id', 'external_network', 'external_reference', 'consent_basis', 'consent_id'] as const) {
+      if (!isSystemWrite(next) && (!ctx.system || existing?.sent_on)) for (const key of ['sent_on', 'sent_by', 'route', 'route_id', 'external_network', 'external_reference', 'consent_basis', 'consent_id'] as const) {
         const [was, will] = [existing?.[key] ?? (key === 'consent_basis' ? 'none' : null), next[key]]; const same = key === 'sent_on' ? toDay(was) === toDay(will) : (will ?? null) === was; if (will === undefined || same) continue;
         if (existing?.sent_on || key === 'sent_on') throw fieldError(key, existing?.sent_on ? 'How a referral was sent cannot be changed afterward.' : 'Send the draft from the referral, so that the route and the member’s consent are checked.');
+      }
+      // Nor is what was sent: the words and the recipient stay as they left.
+      if (existing?.sent_on && !isSystemWrite(next)) {
+        const touched = rewritten(next, existing, (k) => !SENT_WITH.has(k));
+        if (touched.length) throw fieldError(touched[0]!, 'This referral has been sent. What was sent cannot be changed.');
       }
       if (!existing && !next.organization_name && next.organization_id) {
         const rows = await ctx.query<{ name: string }>(`select name from o_organization where id = $1 and agency_id = $2`, [next.organization_id, ctx.agencyId]);
@@ -1170,6 +1183,7 @@ defineObject({
   listColumns: ['number', 'session_date', 'supervisor_id', 'supervisee_id', 'format', 'duration_minutes', 'signed_at'],
   defaultSort: { field: 'session_date', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.signed_at) throw badRequest('A signed supervision session is part of the record and can’t be deleted.'); },
     beforeSave: async (ctx, next, existing) => {
       if (existing?.signed_at && !isSystemWrite(next) && changed(next, existing, new Set(['next_session_on'])).length) throw badRequest('This supervision note is signed and locked.');
       // A note says what took place: a session on a later day has not been held. Imports keep what a prior system had.

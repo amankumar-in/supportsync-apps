@@ -81,7 +81,7 @@ function ReviewChart({ chart, view, onClose, onDone }: { chart: Chart; view: Vie
   };
   const close = () => (dirty ? modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }) : onClose());
   return (
-    <Drawer open size={640} title={chart.member} className="ss-form-drawer" onClose={close} footer={<div className="ss-drawer-footer"><Button onClick={close}>{locked ? 'Close' : 'Cancel'}</Button>{!locked && <><Button loading={busy === 'draft'} onClick={() => void save(false)}>Save and finish later</Button><Button type="primary" loading={busy === 'done'} onClick={() => void save(true)}>Finish chart</Button></>}</div>}>
+    <Drawer open size={640} title={chart.member} className="ss-form-drawer" onClose={close} footer={<div className="ss-drawer-footer"><Button onClick={close}>{locked ? 'Close' : 'Cancel'}</Button>{!locked && <><Button data-saves loading={busy === 'draft'} onClick={() => void save(false)}>Save and finish later</Button><Button type="primary" loading={busy === 'done'} onClick={() => void save(true)}>Finish chart</Button></>}</div>}>
       <p className="cp-quiet"><Link to={recordPath('episode', chart.episode_id!)} target="_blank">{chart.episode}</Link>{chart.program ? `, ${chart.program}` : ''}{chart.staff ? `, ${chart.staff}` : ''}</p>
       {chart.own && <p>You lead this Episode, so another person must review it.</p>}{chart.reviewed_at && <p className="cp-quiet">Reviewed by {chart.reviewed_by_name}, {formatDateTime(chart.reviewed_at)}</p>}
       <Form form={form} layout="vertical" disabled={locked} initialValues={{ answers: chart.answers, findings: chart.findings ?? undefined }} onValuesChange={() => setDirty(true)}>
