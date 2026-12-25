@@ -494,3 +494,17 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-conversation > .pg-notice li { flex-wrap: wrap; }
 .msg-conversation > .pg-notice li > div:first-of-type { flex: 1 1 calc(100% - 28px); }
 @media (min-width: 601px) { .msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; } }
+
+/* The conversation row, the same on every size: the face, then name and time, subject, last message and how it stands. */
+.msg-row-button { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--ss-12); align-items: start; }
+.msg-row-text { display: grid; gap: 2px; min-width: 0; }
+.msg-row-state, .msg-row-owner { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.msg-row-state.is-late { color: var(--ss-bad); font-weight: 500; }
+.msg-row-state.is-soon { color: var(--ant-color-warning-text); }
+.msg-row-tags { column-gap: var(--ss-8); }
+/* On a phone the list stands straight on the page: no lines between rows, the tools in one line as on every list. */
+.msg-inbox-phone .msg-list-pane { border: 0; }
+.msg-inbox-phone .msg-list-head { padding: var(--ss-4) var(--ss-16) 0; border: 0; }
+.msg-inbox-phone .msg-row { border: 0; }
+.msg-inbox-phone .msg-row-button { padding: var(--ss-12) var(--ss-16); }
+.msg-inbox-phone .msg-row-check { padding: var(--ss-12) 0 0 var(--ss-16); }
