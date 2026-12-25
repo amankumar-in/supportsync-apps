@@ -7,7 +7,7 @@ import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { agencyToday, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
@@ -35,11 +35,12 @@ export function OnboardingPage() {
   const runs = useWorkforce<{ runs: Run[] }>('checklists');
   const [starting, setStarting] = useState(false);
   const manage = can('workforce.manage');
+  const [params, setParams] = useSearchParams();
   return (
     <StaffPageFrame title="Onboarding" actions={manage ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>Start checklist</Button> : undefined}>
       <Loading query={runs}>
         {(d) => (
-          <Tabs onChange={() => refresh()} items={[
+          <Tabs activeKey={params.get('tab') ?? 'runs'} onChange={(tab) => { setParams(tab === 'runs' ? {} : { tab }, { replace: true }); refresh(); }} items={[
             { key: 'runs', label: 'Checklists', children: <RunsTable runs={d.runs} /> },
             ...(can('staff_checklist_template.view') ? [{ key: 'templates', label: 'Templates', children: <Templates /> }] : []),
           ]} />

@@ -178,7 +178,7 @@ export function InboxPage() {
           <label className="ri-field"><span>Backup owner</span><UserInput members value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
         </Space>
       </Modal>
-      <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new' }} title="New referral" onSaved={(r) => { setCreating(false); if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); void refresh(); } else navigate(`/referrals/${String(r.id)}`); }} />
+      <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new', ...(programs.data?.records.length === 1 ? { program_id: programs.data.records[0]!.id } : {}) }} title="New referral" onSaved={(r) => { setCreating(false); if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); void refresh(); } else navigate(`/referrals/${String(r.id)}`); }} />
     </div>
   );
 }
