@@ -24,7 +24,7 @@ import { badRequest, HttpError, notFound } from '../../lib/errors.js';
 import { createRecord, getRecord, listRecords, updateRecord } from '../../platform/engine.js';
 import { getObject, getPicklist } from '../../platform/registry.js';
 import type { RecordRow } from '../../platform/types.js';
-import { build270, validate270, type Build270Input } from './build270.js';
+import { build270, setupGaps, validate270, type Build270Input } from './build270.js';
 import { cinWarning } from '../../lib/cin.js';
 import { eligibilityAsker } from '../billing/claim-identity.js';
 import { type OnFile, comparable, compareResults, statusLabels, type ComparableResult, type EligibilityChange } from './changes.js';
@@ -248,7 +248,7 @@ export async function prepare(ctx: Ctx, input: RunInput): Promise<Prepared> {
   // A Medicare check goes out only for an NPI registered for it on the approved route (ELIG-139).
   if (medicare && transport !== 'manual' && transport !== 'simulator') {
     const { sendingRoute, registeredNpis } = await import('../billing/route-register.js'); const route = await sendingRoute(ctx, String(payer.id), 'eligibility');
-    if (!route || !registeredNpis(route).includes(askingNpi)) throw badRequest(`NPI ${askingNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`);
+    if (!route || !registeredNpis(route).includes(askingNpi)) throw byHand(`NPI ${askingNpi || '(none)'} is not registered for Medicare checks. Add it to ${route ? `route ${route.number}` : 'the eligibility route'} in Billing setup, under Routes, and have it approved.`, ROUTES);
   }
   const providerName = str(provider?.legal_name) || str(ctx.agency.legal_name) || ctx.agency.name;
 
@@ -346,19 +346,23 @@ async function turn(key: string, perMinute: number, sleep: (ms: number) => Promi
   const gap = 60_000 / perMinute; const at = now().getTime(); const mine = Math.max(at, (turns.get(key) ?? 0) + gap); turns.set(key, mine); if (mine > at) await sleep(mine - at);
 }
 
+/** The payer cannot be asked on the line now. The screen offers a check by hand with this reason, and the way to what is missing for whoever may change it. */
+const byHand = (message: string, setup?: { to: string; label: string; may: string }) => Object.assign(new HttpError(409, 'manual_check', message), setup ? { details: { setup } } : {});
+const ROUTES = { to: '/billing/setup/routes', label: 'Open the routes', may: 'payer_contract.view' };
+
 /** Everything that must be true before a payer is asked on the line about this person. Gives back the approved route, or null where the built-in stand-in answers. */
 export async function mayAsk(ctx: Ctx, payer: Row, transport: TransportName, settings: EligibilitySettings, memberId: string): Promise<RecordRow | null> {
   const payerName = str(payer.short_name) || str(payer.name); let route: RecordRow | null = null;
   if (transport === 'manual') {
-    throw new HttpError(409, 'manual_check', `${payerName} has no electronic check. Check eligibility on the payer’s portal${str(payer.provider_portal_url) ? ` (${str(payer.provider_portal_url)})` : ''} and record the result.`);
+    throw byHand(`${payerName} has no electronic check. Check eligibility on the payer’s portal${str(payer.provider_portal_url) ? ` (${str(payer.provider_portal_url)})` : ''} and record the result.`);
   }
   // A real agency asks a payer electronically only over a route that was approved with its evidence (ELIG-020, ELIG-021).
   if (transport !== 'simulator' && !settings.simulatorAllowed) {
     const { sendingRoute, routeTakes } = await import('../billing/route-register.js'); route = await sendingRoute(ctx, String(payer.id), 'eligibility');
-    if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw new HttpError(409, 'manual_check', `No electronic eligibility connection is approved for ${payerName}. Set it up under Billing setup > Routes, or check with the payer and record the result.`);
-    if (!routeTakes(route, 'real_time', str(payer.type))) throw new HttpError(409, 'manual_check', `Route ${str(route.number)} is approved for batch files only. Run a batch, or check with the payer and record the result.`);
+    if (!route || !['direct_edi', 'clearinghouse'].includes(str(route.route_type))) throw byHand(`No electronic eligibility connection is approved for ${payerName}. Set it up under Billing setup > Routes, or check with the payer and record the result.`, ROUTES);
+    if (!routeTakes(route, 'real_time', str(payer.type))) throw byHand(`Route ${str(route.number)} is approved for batch files only. Run a batch, or check with the payer and record the result.`);
   }
-  if (transport !== 'simulator') { const gate = await sendGate(ctx.agency, { what: 'eligibility', payerId: String(payer.id) }); if (gate.go !== 'real') throw new HttpError(409, 'manual_check', gate.message ?? 'Nothing was sent.'); }
+  if (transport !== 'simulator') { const gate = await sendGate(ctx.agency, { what: 'eligibility', payerId: String(payer.id) }); if (gate.go !== 'real') throw byHand(gate.message ?? 'Nothing was sent.'); }
   if (transport !== 'simulator') await beforeLeaving(ctx.agency.id, 'eligibility', transport === 'stedi' ? { service: 'clearinghouse', provider: 'stedi' } : undefined);
   if (transport !== 'simulator' && !(await served(ctx.agency.id, memberId))) throw badRequest('Eligibility can be checked only for people with a referral, case, appointment, or service at your agency.');
   return route;
@@ -374,6 +378,9 @@ export async function runCheck(ctx: Ctx, input: RunInput, deps: ServiceDeps = {}
   const route = await mayAsk(ctx, payer, transport, settings, String(member.id));
   const practice = prepared.request.usage === 'T' && transport !== 'simulator';
   const startedAt = now();
+  // What is missing in the setup stops every check with this payer, not the member's: the person goes on by hand.
+  const gaps = setupGaps(prepared.request); const first = gaps[0];
+  if (first) throw byHand(`${payerName} can’t be asked electronically yet. ${gaps.map((g) => g.message).join(' ')}`, first.on === 'payer' ? { to: `/o/payer/${String(payer.id)}?edit=1&field=${first.field}`, label: 'Open the payer', may: 'payer.edit' } : { to: '/billing/setup/providers', label: 'Open the billing provider', may: 'billing_provider.edit' });
   const problems = validate270({ ...prepared.request, controlNumber: 1, referenceId: 'CHECK', at: startedAt });
   if (problems.length) throw badRequest(problems.join(' '));
 
@@ -805,7 +812,7 @@ export async function processBatch(ctx: Ctx, batchId: string, deps: ServiceDeps 
           const manual = error instanceof HttpError && error.code === 'manual_check';
           const expected = error instanceof HttpError && error.statusCode < 500;
           next.state = expected ? 'skipped' : 'failed';
-          next.message = expected ? (manual ? 'No electronic check for this payer.' : (error as Error).message) : 'Couldn’t check this member.';
+          next.message = expected ? (manual && !(error as { details?: unknown }).details ? 'No electronic check for this payer.' : (error as Error).message) : 'Couldn’t check this member.';
           if (expected) counts.skipped = 1; else { counts.failed = 1; console.error('Eligibility batch item failed', batchId, error); }
         }
         items[index] = next;

@@ -12,7 +12,7 @@ import { RecordForm } from '../../platform/RecordForm';
 import { searchBox } from '../../ui/Choose';
 import { Columns, Fold, Folds, Nothing, Notice, Side } from '../../ui/Page';
 import { recheck, runCheck, useCheck, useEligibilityOptions, useEligibilityRefresh, useMemberHistory } from './data';
-import { ManualCheckForm } from './ManualCheckForm';
+import { ManualCheckForm, refusalOf, type Refusal } from './ManualCheckForm';
 import { MemberTimeline } from './MemberTimeline';
 import { CoveredOn } from './Questions';
 import { ResultCard } from './ResultCard';
@@ -24,7 +24,7 @@ import { AskAdmin } from '../../platform/denied';
 export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?: string | null; onOpenCheck: (id: string) => void }) {
   const { can } = useMeta(); const { message } = App.useApp(); const refresh = useEligibilityRefresh(); const options = useEligibilityOptions();
   const [memberId, setMemberId] = useState<string | null>(initialMemberId ?? null); const [coverageId, setCoverageId] = useState<string | null>(null); const [payerId, setPayerId] = useState<string | null>(null); const [serviceDate, setServiceDate] = useState<string | null>(null); const [through, setThrough] = useState<string | null>(null); const [serviceTypes, setServiceTypes] = useState<string[] | null>(null);
-  const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [result, setResult] = useState<CheckResult | null>(null); const [manualOpen, setManualOpen] = useState(false); const [addCoverage, setAddCoverage] = useState(false); const resultRef = useRef<HTMLDivElement>(null);
+  const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const [result, setResult] = useState<CheckResult | null>(null); const [manualOpen, setManualOpen] = useState(false); const [refusal, setRefusal] = useState<Refusal | null>(null); const [addCoverage, setAddCoverage] = useState(false); const resultRef = useRef<HTMLDivElement>(null);
   const member = useRecord('member', memberId ?? undefined); const history = useMemberHistory(memberId); const date = serviceDate ?? options.data?.today ?? ''; const coverages = history.data?.coverage ?? []; const chosen = coverages.find((c) => c.id === coverageId) ?? null;
   const payers = options.data?.payers ?? []; const payer = payers.find((p) => p.id === (chosen?.payer_id ?? payerId)) ?? null; const types = serviceTypes ?? options.data?.settings.defaultServiceTypes ?? []; const canRun = can('eligibility.run'); const memberName = String(member.data?._name ?? '');
   const defaults = useMemo(() => ({ member_id: memberId }), [memberId]); const defaultLabels = useMemo(() => ({ member_id: memberName }), [memberName]);
@@ -39,9 +39,9 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
   const pendingId = result?.check.status === 'pending' ? result.check.id : null; const live = useCheck(pendingId); const shown: CheckResult | null = live.data && pendingId ? { ...result!, ...live.data, taskId: live.data.check.task_id } : result;
   const show = (next: CheckResult) => { setResult(next); refresh();  window.setTimeout(() => resultRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 100); };
   const run = async () => {
-    setProblem(null); if (!memberId) { setProblem('Member is required.'); return; } if (payer?.manual) { setManualOpen(true); return; } setBusy(true);
+    setProblem(null); if (!memberId) { setProblem('Member is required.'); return; } setRefusal(null); if (payer?.manual) { setManualOpen(true); return; } setBusy(true);
     try { show(await runCheck({ memberId, coverageId: chosen?.id ?? undefined, payerId: chosen ? undefined : payerId ?? undefined, serviceDate: date || undefined, serviceDateTo: through || undefined, serviceTypes: types.length ? types : undefined })); }
-    catch (error) { if (error instanceof ApiError && error.code === 'manual_check') setManualOpen(true); else setProblem(errorText(error, 'The check did not run.')); } finally { setBusy(false); }
+    catch (error) { if (error instanceof ApiError && error.code === 'manual_check') { setRefusal(refusalOf(error)); setManualOpen(true); } else setProblem(errorText(error, 'The check did not run.')); } finally { setBusy(false); }
   };
   const again = async () => { if (!result) return; setBusy(true); try { show(await recheck(result.check.id)); } catch (error) { message.error(errorText(error, 'The check did not run.')); } finally { setBusy(false); } };
 
@@ -72,7 +72,7 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
         {!payer?.manual && <Form.Item label="Through" htmlFor="elig-through" extra="Only to ask about a range of dates."><DateInput id="elig-through" value={through || undefined} onChange={(next) => { setThrough(next); setResult(null); }} /></Form.Item>}
         {!payer?.manual && <Form.Item label="Service type" htmlFor="elig-types"><Select id="elig-types" mode="multiple" maxCount={20} maxTagCount="responsive" showSearch={{ optionFilterProp: 'label' }} placeholder="Health benefit plan coverage" value={types} onChange={(next) => { setServiceTypes(next); setResult(null); }} options={(options.data?.serviceTypes ?? []).map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>}
         {/* While the answer to this question stands below, asking again is the answer's own button. */}
-        {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button></Form.Item>}
+        {(!shown || payer?.manual) && <Form.Item className="elig-go"><Button type={shown ? 'default' : 'primary'} htmlType="submit" loading={busy} disabled={!canRun || !memberId}>{label}</Button>{!payer?.manual && memberId && (chosen || payerId) && can('eligibility.evidence') && <Button type="text" disabled={busy} onClick={() => { setRefusal(null); setManualOpen(true); }}>Record manual check</Button>}</Form.Item>}
       </Form>
       <div ref={resultRef}>{shown ? <ResultCard data={shown} justAsked={result?.duplicate} onRecheck={() => void again()} rechecking={busy} onOpenCheck={onOpenCheck} /> : busy ? <Skeleton active paragraph={{ rows: 6 }} /> : null}</div>
       {options.data?.simulator && !payer?.manual && !shown && (
@@ -80,7 +80,7 @@ export function CheckPanel({ initialMemberId, onOpenCheck }: { initialMemberId?:
           <DataTable opens={null} size="middle" pagination={false} rowKey="scenario" dataSource={options.data.simulator.guide} columns={[{ title: 'Answer', dataIndex: 'label', render: (v: string) => <strong>{v}</strong> }, { title: 'Member ID ends with', dataIndex: 'memberIdEnding' }, { title: 'Last name contains', dataIndex: 'lastNameContains' }]} />
         </Fold></Folds>
       )}
-      {memberId && <ManualCheckForm open={manualOpen} onClose={() => setManualOpen(false)} memberId={memberId} memberName={memberName} coverageId={chosen?.id} payer={payer} serviceDate={date} onSaved={(saved) => show(saved)} />}
+      {memberId && <ManualCheckForm open={manualOpen} onClose={() => setManualOpen(false)} memberId={memberId} memberName={memberName} coverageId={chosen?.id} payer={payer} serviceDate={date} why={refusal} onSaved={(saved) => show(saved)} />}
       {memberId && <RecordForm object="coverage" open={addCoverage} onClose={() => setAddCoverage(false)} defaults={defaults} defaultLabels={defaultLabels} onSaved={() => refresh()} />}
     </Columns>
   );

@@ -11,6 +11,11 @@ import type { StepDef, WorkflowBody } from './types.js';
 /** The subject of a step's task, before the plan and the program are filled in. A question of the agency's own without a subject is asked as it stands. */
 export const taskSubject = (def: Pick<StepDef, 'title' | 'kind' | 'task'>): string => def.task?.subject?.trim() || (def.kind === 'decision' ? `Answer: ${def.title}` : def.title);
 
+/** The step that ends when a case has a lead and a backup. While only the backup is missing, its task asks for that and not for a care manager who is already there. */
+export const NAME_BACKUP = 'Name a backup care manager';
+export const asksForTeam = (def: Pick<StepDef, 'completion'>): boolean => { const said = JSON.stringify(def.completion.field ?? null); return said.includes('"subject.care_manager_id"') && said.includes('"subject.backup_care_manager_id"'); };
+export const backupLeft = (def: Pick<StepDef, 'completion'>, subject: Record<string, unknown> | null): boolean => Boolean(subject?.care_manager_id && !subject.backup_care_manager_id && asksForTeam(def));
+
 /** What the task of a question says about it: the question itself, and how it is answered. */
 export function askingLine(def: StepDef): string | null {
   if (def.kind !== 'decision' && !def.exclusive) return null;

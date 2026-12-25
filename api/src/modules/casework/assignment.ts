@@ -13,6 +13,7 @@ import { createTask } from '../clinical/common.js';
 import { isActive, loadStaff } from '../workforce/service.js';
 import { caseCounts, NO_CASES } from '../workforce/caseloads.js';
 import { assertMayHandOver } from '../workforce/handover.js';
+import { handCase } from './engine.js';
 import { clearanceFor, notClearedWords } from '../workforce/clearance.js';
 
 async function candidates(ctx: Ctx, programId: string | null) {
@@ -69,7 +70,8 @@ defineAction({
         for (const t of tasks) await updateRecord(ctx, 'task', t.id, { assignee_id: i.user_id }, { system: true, reason: `The case moved to ${chosen.name}` });
         moved = tasks.length;
       }
-      if (i.user_id !== ctx.user.id) await createTask(ctx, { subject: 'Read the handoff and take on this case', assignee_id: i.user_id, due_date: agencyToday(ctx), member_id: String(episode.member_id), episode_id: episode.id, description: note || undefined, source: 'assignment', source_key: `episode:${episode.id}:acknowledge:${i.user_id}` });
+      // The save itself made the task (`onEpisode`); the note joins it.
+      await handCase(ctx, episode, i.user_id, note);
     }
     return { moved, name: chosen.name };
   },
