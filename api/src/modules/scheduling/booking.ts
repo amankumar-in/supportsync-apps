@@ -81,7 +81,7 @@ interface TypeRow { allowed_rooms?: string[] | null; id: string; name: string; n
  * the entry belongs to; the database needs a real person to hang timeline entries on.
  */
 export function systemCtx(agency: AgencyRow, name: string, ip = '', responsibleUserId?: string | null): Ctx {
-  return { user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: new Set(), can: () => false, ip, userAgent: 'public' };
+  return { from: name, user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: new Set(), can: () => false, ip, userAgent: 'public' };
 }
 
 async function agencyBySlug(slug: string): Promise<AgencyRow> {

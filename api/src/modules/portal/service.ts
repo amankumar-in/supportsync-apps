@@ -209,7 +209,7 @@ export interface AccountRow {
 /** A stand-in "who did it" for record changes made from the member app. The history shows the name given here. */
 export function portalCtx(agency: AgencyRow, name: string, ip = '', responsibleUserId?: string | null, permissions: string[] = []): Ctx {
   const set = new Set(permissions);
-  return { user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: set, can: (p) => set.has(p), ip, userAgent: 'member website' };
+  return { from: name, user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: set, can: (p) => set.has(p), ip, userAgent: 'member website' };
 }
 
 export async function logEvent(entry: { agencyId: string; memberId?: string | null; accountId?: string | null; actorKind: 'member' | 'helper' | 'staff' | 'system'; actorName?: string | null; action: string; detail?: Record<string, unknown> }): Promise<void> {

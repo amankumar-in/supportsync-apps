@@ -19,6 +19,8 @@ import { carryCampaigns } from './campaigns.js';
 import { carryAttempts } from './contact-log.js';
 import { mappedValues, type Target } from './field-map.js';
 import { knownPerson, onlyMissing } from './inquiries.js';
+import { bringAlong, bringToPartner, endLeadWork } from './moves.js';
+import '../../platform/made-by.js';
 
 export const convertInput = z.object({
   mode: z.enum(['member', 'partner']),
@@ -152,6 +154,8 @@ async function converted(ctx: Ctx, leadId: string, body: Input): Promise<Record<
   if (found && (found.hidden || body.unsureIds?.length)) await askSupervisor(ctx, kind, String(result.memberId ?? result.organizationId));
   if (result.contactId) await carryCampaigns(ctx, lead.id, result.contactId);
   const attempts = result.memberId && !result.words ? await carryAttempts(ctx, lead.id, result.memberId, result.referralId!) : [];
+  await endLeadWork(ctx, lead.id);
+  if (result.memberId) await bringAlong(ctx, 'lead', lead.id, result.memberId); else await bringToPartner(ctx, lead.id, { organizationId: result.organizationId!, contactId: result.contactId, opportunityId: result.opportunityId });
   // The lead's timeline and files travel with it, so nothing said before conversion is lost.
   // About a restricted program they go to the referral, which is as closed as they are; and the lead closes with it, with all that belongs to it.
   if (result.restricted) { const { tagsFollow } = await import('../security/sensitive-records.js'); const [r] = await openTags('inherit', () => query<{ tags: string[] }>(`select sensitive_tags as tags from o_referral where agency_id = $1 and id = $2`, [ctx.agency.id, result.referralId])); await tagsFollow(ctx, 'lead', { id: lead.id }, [...new Set([...((lead.sensitive_tags as string[] | null) ?? []), ...(r?.tags ?? [])])]); }

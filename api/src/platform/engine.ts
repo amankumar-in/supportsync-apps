@@ -27,7 +27,7 @@ import { inAgency, openAlso, openedFor, openTags, openedTags, scopeNow } from '.
 import { now } from '../lib/clock.js';
 import { assistantScope } from '../modules/assistant/scope.js';
 import type { Ctx } from '../lib/context.js';
-import { isUuid, personId, refusal } from '../lib/context.js';
+import { FROM, isUuid, makerId, personId, refusal } from '../lib/context.js';
 import { isText, mayBeNumber, sealedAs, sealedFilter } from './sealed-fields.js';
 import { apartRows, apartSql } from './confidential-address.js';
 import { fieldError, badRequest, conflict, forbidden, HttpError, notFound } from '../lib/errors.js';
@@ -763,6 +763,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   if (userIds.size) {
     const users = await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...userIds]]);
     for (const u of users) names.set(u.id, u.name);
+    for (const id of userIds) if (id.startsWith(FROM)) names.set(id, id.slice(FROM.length));
     // What a system saved through the API carries the name of its key.
     const keys = [...userIds].filter((id) => id.startsWith('api:')).map((id) => id.slice(4)).filter(isUuid);
     if (keys.length) for (const k of await query<{ id: string; name: string }>(`select id, name from api_key where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, keys])) names.set(`api:${k.id}`, `${k.name} (API)`);
@@ -1477,7 +1478,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     if (!existing) {
       if (def.numberPrefix) columns.number = await nextNumber(q, ctx.agency.id, def);
       const keys = Object.keys(columns);
-      const params: unknown[] = [ctx.agency.id, JSON.stringify(custom), at, ctx.user.id];
+      const params: unknown[] = [ctx.agency.id, JSON.stringify(custom), at, makerId(ctx)];
       const placeholders = keys.map((k) => { params.push(stored(k)); return `$${params.length}`; });
       const rows = await q<RecordRow>(
         `insert into ${table} (agency_id, custom, created_at, created_by, updated_at, updated_by${keys.map((k) => `, "${k}"`).join('')})
@@ -1488,7 +1489,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     } else {
       const keys = Object.keys(columns);
       if (!keys.length && !customChanged) return { saved: existing, existing, changes: {}, changed: false };
-      const params: unknown[] = [id, ctx.agency.id, at, ctx.user.id];
+      const params: unknown[] = [id, ctx.agency.id, at, makerId(ctx)];
       const sets = keys.map((k) => { params.push(stored(k)); return `"${k}" = $${params.length}`; });
       if (customChanged) { params.push(JSON.stringify(custom)); sets.push(`custom = $${params.length}`); }
       const rows = await q<RecordRow>(`update ${table} set updated_at = $3, updated_by = $4, ${sets.join(', ')} where id = $1 and agency_id = $2 returning *`, params);
@@ -1498,7 +1499,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     const nameRows = await q<{ name: string | null }>(`select ${nameExpr(def, 't', true)} as name from ${table} t where t.id = $1`, [saved.id]);
     const label = nameRows[0]?.name ?? '';
     await audit(
-      { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? changes : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
+      { agencyId: ctx.agency.id, userId: ctx.from ? null : ctx.user.id, userName: ctx.from ?? ctx.user.name, action: existing ? 'update' : 'create', object: key, recordId: saved.id, recordLabel: label, changes: existing ? changes : null, reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent },
       q,
     );
     for (const memberId of new Set(chosen)) await logChosen(ctx, memberId, key, saved.id, q);
@@ -1508,7 +1509,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
       const name = (v: unknown) => options_.find((o) => o.value === v)?.label ?? String(v ?? 'none');
       await q(
         `insert into activity (agency_id, object, record_id, type, subject, meta, occurred_at, user_id, created_at, updated_at) values ($1,$2,$3,'stage_change',$4,$5,$6,$7,$6,$6)`,
-        [ctx.agency.id, key, saved.id, `${object.fieldMap.get(def.stageField)!.label} changed from ${name(changes[def.stageField]!.from)} to ${name(changes[def.stageField]!.to)}`, JSON.stringify(changes[def.stageField]), at, personId(ctx)],
+        [ctx.agency.id, key, saved.id, `${object.fieldMap.get(def.stageField)!.label} changed from ${name(changes[def.stageField]!.from)} to ${name(changes[def.stageField]!.to)}`, JSON.stringify(changes[def.stageField]), at, ctx.from ? null : personId(ctx)],
       );
     }
     if (def.hooks?.afterSave && !options.skipHooks) await def.hooks.afterSave(hookCtx, saved, existing);
