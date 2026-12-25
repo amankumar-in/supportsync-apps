@@ -536,6 +536,14 @@ function assertObjectPermission(ctx: Ctx, object: ResolvedObject, action: 'view'
 
 // ---------- Reading ----------
 
+/** A list on a screen may carry a filter that is still being filled in. Whatever acts on the list (a send, a group, an audience)
+ *  may not: left out, it would reach everybody the filter was meant to narrow. */
+export async function assertFilterValues(ctx: Ctx, object: string, filters: Array<{ field: string; op: string; value?: unknown }>): Promise<void> {
+  const empty = (v: unknown): boolean => v === undefined || v === null || v === '' || (Array.isArray(v) && v.every(empty));
+  const bad = filters.find((f) => f.op !== 'is_empty' && f.op !== 'is_not_empty' && empty(f.value));
+  if (bad) throw fieldError('filters', `The filter on ${(await resolveObject(ctx.agency.id, object)).fieldMap.get(bad.field)?.label ?? bad.field} has no value. Enter one or remove the filter.`);
+}
+
 export interface ListOptions {
   q?: string;
   /** The words may also be the name of the record's member: a picker of records that are named by a number. */

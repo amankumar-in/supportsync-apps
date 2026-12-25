@@ -7,6 +7,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { conflict, fieldError, notFound } from '../../lib/errors.js';
+import { every } from '../../lib/jobs.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { recordSetupChange, registerSetupItem } from '../../platform/setup-history.js';
@@ -54,9 +55,9 @@ export async function sortFailures(agencyId: string): Promise<number> {
   for (const [user, n] of tell) await notifyMany(agencyId, [user], { event: 'integration.failed', kind: 'integration', title: n === 1 ? 'A send failed' : `${n} sends failed`, body: 'You own it. Send it again or by another way, then mark it handled.', link: '/admin/integrations?tab=failed' });
   return made;
 }
-let timer: NodeJS.Timeout | null = null;
+let started = false;
 export function startFailureSorting(log: { error: (o: object, m: string) => void }): void {
-  if (timer) return; timer = setInterval(() => void (async () => { for (const a of await query<{ id: string }>(`select id from agency where status = 'active'`)) await inAgency(a.id, () => sortFailures(a.id)); })().catch((e: Error) => log.error({ error: e.message }, 'Sorting failed sends failed')), 5 * 60_000); timer.unref();
+  if (started) return; started = true; every(() => (async () => { for (const a of await query<{ id: string }>(`select id from agency where status = 'active'`)) await inAgency(a.id, () => sortFailures(a.id)); })().catch((e: Error) => log.error({ error: e.message }, 'Sorting failed sends failed')), 5 * 60_000);
 }
 
 const mayAll = (ctx: Ctx) => ctx.can('setup.integrations');

@@ -17,7 +17,7 @@ import { enterAgency, enterTagsBy, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, logFailure } from '../../lib/errors.js';
-import { createRecord, mayPutMembers, updateRecord } from '../../platform/engine.js';
+import { createRecord, mayPutMembers, onRecordEvent, updateRecord } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { ensurePersonalCalendar, titleOutside, publicBaseUrl, schedulingSettings } from './access.js';
 import { blockAllows, bookingSlots, workingBlocks, type HoursBlock, type Interval, type WeeklyHours } from './availability.js';
@@ -647,7 +647,7 @@ export async function offerSlot(ctx: Ctx, entryIds: string[], slot: OfferSlot, c
     const pseudo = { id: null, start_at: start, end_at: end, all_day: false, confirm_token: null, location_type: slot.location_type ?? null, address: null } as unknown as EventRow;
     // A member who has an account signs in before the time is shown (PORT-141).
     const [account] = await query(`select 1 from portal_account where agency_id = $1 and member_id = $2 and kind = 'member' and status = 'active'`, [ctx.agency.id, entry.member_id]);
-    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: account ? memberLink(ctx.agency, '/appointments') : `${publicBaseUrl()}/offer/${token}`, notAfter: start });
+    const sent = await messageMember(ctx.agency, pseudo, entry.member_id, 'slot_offer', { channel, link: account ? memberLink(ctx.agency, '/appointments') : `${publicBaseUrl()}/offer/${token}`, notAfter: start, offer: token });
     if (!sent.queued) { results.push({ waitlist_entry_id: entry.id, offered: false, reason: sent.reason }); continue; }
     await query(`insert into calendar_slot_offer (agency_id, token, waitlist_entry_id, member_id, slot_key, start_at, end_at, staff_id, appointment_type_id, calendar_id, details, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`,
       [ctx.agency.id, token, entry.id, entry.member_id, slotKey, start, end, slot.staff_id, slot.appointment_type_id ?? null, slot.calendar_id ?? null, JSON.stringify({ site_id: slot.site_id ?? null, location_type: slot.location_type ?? null }), ctx.user.id, now()]);
@@ -719,6 +719,37 @@ export async function publicAcceptOffer(token: string, ip: string) {
   const [fresh] = await query<OfferRow>(`select * from calendar_slot_offer where id = $1`, [offer.id]);
   return offerView(fresh!, agency);
 }
+
+/** Takes back the text or email of an offer that is still waiting to leave. */
+const takeBackOffer = async (offer: OfferRow) => (await query(`update outbox_message set status = 'cancelled' where agency_id = $1 and kind = 'member_slot_offer' and meta ->> 'offer' = $2 and status = 'queued' returning id`, [offer.agency_id, offer.token])).length > 0;
+
+// An offer is only good while the time is free. What staff book closes it, and a message still waiting does not leave.
+onRecordEvent(async ({ type, ctx, object, record, changes }) => {
+  // Staff booked from the list, or took the member off it: nothing is left to accept.
+  if (object === 'waitlist_entry' && changes.status && ['booked', 'removed'].includes(String(record.status))) {
+    await ensureSchedulingTables();
+    const open = await query<OfferRow>(`update calendar_slot_offer set status = 'withdrawn', answered_at = $3 where agency_id = $1 and waitlist_entry_id = $2 and status = 'offered' returning *`, [ctx.agency.id, record.id, now()]);
+    for (const offer of open) await takeBackOffer(offer);
+    return;
+  }
+  if (object !== 'calendar_event' || record.kind !== 'appointment' || !record.start_at || !record.end_at) return;
+  if (type !== 'created' && !(type === 'updated' && (changes.start_at || changes.end_at || changes.staff_id || changes.member_id))) return;
+  // Accepting an offer settles the others itself.
+  if (record.confirmed_via === 'waitlist offer' || String(record.status).startsWith('cancelled')) return;
+  await ensureSchedulingTables();
+  const start = new Date(String(record.start_at)); const end = new Date(String(record.end_at));
+  const open = await query<OfferRow>(`select * from calendar_slot_offer where agency_id = $1 and status = 'offered' and start_at < $2 and end_at > $3 and (member_id = $4 or staff_id = $5)`, [ctx.agency.id, end, start, record.member_id ?? null, record.staff_id ?? null]);
+  for (const offer of open) {
+    const theirs = offer.member_id === record.member_id;
+    // Their own appointment at that very time: the offer page tells them they have it.
+    const has = theirs && offer.start_at.getTime() === start.getTime();
+    await query(`update calendar_slot_offer set status = $2, answered_at = $3, event_id = $4 where id = $1`, [offer.id, has ? 'accepted' : theirs ? 'withdrawn' : 'filled', now(), has ? record.id : null]);
+    const waiting = await takeBackOffer(offer);
+    await updateRecord(ctx, 'waitlist_entry', offer.waitlist_entry_id, has ? { status: 'booked', booked_event_id: record.id } : { status: 'waiting' }, { system: true }).catch(logFailure('Updating the waitlist after a booking'));
+    // Somebody else got the time and this member has already read the offer.
+    if (!theirs && !waiting) await messageMember(ctx.agency, (await freshRow(ctx.agency.id, record.id))!, offer.member_id, 'slot_filled', { start: offer.start_at, notAfter: offer.start_at });
+  }
+});
 
 /** Asks the member to confirm an appointment, by text or email, with their personal link. */
 export async function requestConfirmation(ctx: Ctx, row: EventRow, channel?: 'sms' | 'email') {

@@ -1,5 +1,6 @@
 // Staff chat: channels and direct messages on the left, the conversation on the right, a thread panel for replies. A member is named by a link
 // to the record, which shows the name only to people who may open it. Precedent: Microsoft Teams chats and channels (without calls and meetings).
+import { useStickToEnd } from '../../lib/stick-to-end';
 import { Stopped } from '../../platform/Stopped';
 import { Presence } from '../../platform/Presence';
 import { ArrowLeftOutlined, BellOutlined, CommentOutlined, DeleteOutlined, EditOutlined, IdcardOutlined, LockOutlined, MoreOutlined, NumberOutlined, PaperClipOutlined, PlusOutlined, SearchOutlined, SendOutlined, SmileOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
@@ -173,6 +174,7 @@ function Stream({ channel, parentId, around, me, onThread, onLatest }: { channel
   const atEnd = useRef(true);
   const mine = messages[messages.length - 1]?.user_id === me;
   useEffect(() => { if (!around && (atEnd.current || mine)) scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [lastId, channelId, around, mine]);
+  useStickToEnd(scroller, channelId, messages.length, Boolean(around));
   // Read once it is in front of the person, replies too: the channel keeps counting while anything is new.
   const unread = channel.unread + channel.mentions;
   useEffect(() => { if (lastId && !parentId && document.visibilityState === 'visible') void api(`/api/chat/channels/${channelId}/read`, { json: {} }).then(() => { if (unread) void client.invalidateQueries({ queryKey: ['chat', 'channels'] }); }).catch(() => undefined); }, [lastId, unread, channelId, parentId, client]);

@@ -11,3 +11,6 @@
 .ss-lock-other.ant-btn { margin-top: var(--ss-16); padding: 0; }
 /* Nothing of a locked page goes on paper. */
 @media print { .ss-is-locked body > *:not(.ss-lock) { display: none !important; } }
+/* A new version starts: one quiet line at the bottom, above everything that stands there. */
+.ss-updating { position: fixed; inset: auto 0 calc(var(--ss-bottom) + var(--ss-16)); z-index: 4000; display: flex; justify-content: center; pointer-events: none; }
+.ss-updating > span { display: inline-flex; align-items: center; gap: var(--ss-8); padding: var(--ss-8) var(--ss-16); border-radius: var(--ss-24); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); color: var(--ant-color-text-secondary); }

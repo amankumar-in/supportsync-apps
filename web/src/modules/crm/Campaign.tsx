@@ -32,7 +32,7 @@ function AddPeople({ campaign, onClose }: { campaign: RecordRow; onClose: () => 
   const [object, setObject] = useState<PersonObject>(kinds[0] ?? 'contact'); const [by, setBy] = useState<'name' | 'filter'>('name'); const [status, setStatus] = useState('added'); const [picked, setPicked] = useState<Array<{ id: string; name: string }>>([]);
   const [filters, setFilters] = useState<Filter[]>([]); const [match, setMatch] = useState<'and' | 'or'>('and'); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null); const ready = useDeferredValue(filters).filter(filterIsComplete);
   const found = useQuery({ queryKey: ['campaign-find', object, ready, match], enabled: by === 'filter' && ready.length > 0, queryFn: () => listRecords(object, { filters: ready, match, pageSize: 1 }) }); const n = found.data?.total;
-  const plural = (known(object)?.plural ?? '').toLowerCase(); const named = useRef(''); const empty = by === 'name' ? !picked.length : !ready.length || !n;
+  const plural = (known(object)?.plural ?? '').toLowerCase(); const named = useRef(''); const empty = by === 'name' ? !picked.length : !ready.length || !n || !filters.every(filterIsComplete);
   const save = async () => {
     setBusy(true); setProblem(null);
     try { const r = await act<Added>('add_campaign_people', { campaign_id: campaign.id, object, status, ...(by === 'name' ? { ids: picked.map((p) => p.id) } : { filters: ready, match }) }); message.success(said(r)); refresh(); onClose(); }
@@ -50,7 +50,7 @@ function AddPeople({ campaign, onClose }: { campaign: RecordRow; onClose: () => 
             {picked.length > 0 && <ul className="crm-q crm-gap">{picked.map((p) => <li key={p.id}><span className="crm-q-open"><b>{p.name}</b></span><Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${p.name}`} onClick={() => setPicked((all) => all.filter((x) => x.id !== p.id))} /></li>)}</ul>}
           </Form.Item>
         ) : (
-          <Form.Item required label="Filters" extra={ready.length > 0 && n === 0 ? `No ${plural} found` : undefined}><div className="ss-filters-inline"><FilterBuilder object={object} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} /></div></Form.Item>
+          <Form.Item required label="Filters" extra={!filters.every(filterIsComplete) ? 'Enter a value for each filter, or remove it.' : ready.length > 0 && n === 0 ? `No ${plural} found` : undefined}><div className="ss-filters-inline"><FilterBuilder object={object} filters={filters} match={match} onChange={(f, m) => { setFilters(f); setMatch(m); }} /></div></Form.Item>
         )}
         <Form.Item required label="Status"><Select aria-label="Status" className="ss-full" value={status} onChange={setStatus} options={statuses} /></Form.Item>
       </Form>
