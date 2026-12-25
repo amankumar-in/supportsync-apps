@@ -6,6 +6,7 @@ import type { Editor as Core } from '@tiptap/react';
 import { App, Button, ConfigProvider, Dropdown, Skeleton } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { agencyNow } from '../../../lib/agencyTime';
 import { agencyToday, formatClock, formatDate, formatDateTime } from '../../../lib/format';
 import { useWayBack } from '../../../lib/way-back';
 import { OwnFields } from '../OwnFields';
@@ -67,6 +68,10 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const problems = useMemo<Problem[]>(() => {
     const list: Problem[] = []; const add = (message: string, go?: () => void, rule?: string) => list.push({ message, go, rule }); if (!draft) return list;
     if (!note.type) add('Note type is required.', () => press('nt-type')); if (!note.service_date) add('Date of service is required.', () => press('nt-date')); if (!note.contact_method) add('Contact method is required.', () => press('nt-method'));
+    // The server refuses these too (scheduling/one-visit.ts): a visit that lies ahead is said here, before the password.
+    const now = agencyNow(meta.agency.timezone); const on = String(note.service_date ?? '').slice(0, 10); const until = String(note.end_time ?? note.start_time ?? '').slice(0, 5);
+    if (on > now.format('YYYY-MM-DD')) add(`The date of service is ${formatDate(on)}, which is still ahead. A note is signed after the contact has taken place.`, () => press('nt-date'));
+    else if (on === now.format('YYYY-MM-DD') && until > now.add(5, 'minute').format('HH:mm')) add('The time of the contact is still ahead. Enter when it took place.', () => press('nt-time'));
     if (template) for (const e of evaluation?.errors ?? []) { const inWords = document.querySelector(`[data-part="${partKey(id, `content.${e.field}`)}"]`); add(e.message, () => (inWords ? toPart(core, partKey(id, `content.${e.field}`)) : focusFormField('note', e.field))); }
     const wrote = [note.narrative, note.shared_section].some((v) => typeof v === 'string' && v.trim()) || Object.values(content).some((v) => v !== null && v !== '' && !(Array.isArray(v) && !v.length));
     if (!wrote && !(template && evaluation?.errors.length)) add('Narrative is required.', () => (template ? undefined : toPart(core, partKey(id, 'narrative'))));
@@ -84,7 +89,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
       for (const r of view.rules.required) if (!has[r.key] && !(r.key === 'method' && !note.contact_method) && !((r.key === 'start_end' || r.key === 'duration') && timeAsked) && !(r.key === 'duration' && lacksSpan)) add(`${r.label} is required.`, GO[r.key]); }
     for (const s of note.copied_fields?.sections ?? []) if (!s.confirmed) add(`Confirm what was copied into ${s.label}.`, () => see(document.querySelector('.nt-copied')), 'note.copied');
     if (note.sensitive && !note.restriction_reason) add('Restriction reason is required.', () => setOpen('privacy'), 'note.restriction'); return list;
-  }, [note, template, evaluation, content, draft, id, core, view.rules.required]);
+  }, [note, template, evaluation, content, draft, id, core, view.rules.required, meta.agency.timezone]);
   const needed = useMemo(() => new Set(edit ? [...(!note.service_date ? ['service_date'] : []), ...(!note.contact_method ? ['contact_method'] : []), ...(note.billable && !note.duration_minutes && !(note.start_time && note.end_time) || (view.rules.required.some((r) => r.key === 'start_end') && !(note.start_time && note.end_time)) ? ['time'] : []), ...(view.rules.required.some((r) => r.key === 'core_service') && !note.core_services?.length ? ['core_services'] : []), ...(view.rules.required.some((r) => r.key === 'place') && !note.place_of_service ? ['place_of_service'] : [])] : []), [edit, note, view.rules.required]);
 
   const [params, setParams] = useSearchParams(); const wanted = params.get('field') ?? '';
