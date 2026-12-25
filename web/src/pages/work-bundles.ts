@@ -1,6 +1,7 @@
 // What stands as one line in "Waiting for you": the same work for several members, and several pieces of work of one member.
 // Precedents: Linear's grouped issues and Front's bundled conversations: a count on the line, the pieces one press away.
-export interface Bundle<T> { key: string; title: string; member: string | null; items: T[] }
+/** `members` is set where the title does not say how many they are. */
+export interface Bundle<T> { key: string; title: string; member: string | null; members?: number; items: T[] }
 export type Line<T> = T | Bundle<T>;
 export const isBundle = <T>(line: Line<T>): line is Bundle<T> => 'items' in (line as object);
 
@@ -21,7 +22,8 @@ export function bundle<T extends Piece>(rows: T[]): Array<Line<T>> {
     const list = shared.get(work(i));
     if (list) {
       if (done.has(work(i))) continue; done.add(work(i)); const n = new Set(list.map(memberOf)).size;
-      out.push({ key: `w:${work(i)}`, title: i.who && i.title.includes(i.who) ? i.title.split(i.who).join(`${n} members`) : `${i.title}, ${n} members`, member: null, items: list }); continue;
+      const named = Boolean(i.who && i.title.includes(i.who));
+      out.push({ key: `w:${work(i)}`, title: named ? i.title.split(i.who!).join(`${n} members`) : i.title, member: null, members: named ? undefined : n, items: list }); continue;
     }
     const m = memberOf(i); const mine = m && i.who ? theirs.get(m)! : null;
     if (!mine || mine.length < 2) { out.push(i); continue; }

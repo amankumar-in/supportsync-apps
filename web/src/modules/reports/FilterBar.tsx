@@ -1,5 +1,6 @@
 // The filters over a report or a dashboard. Only the ones that the records behind it have are offered.
-import { Select, type SelectProps } from 'antd';
+import { Button, Popover, Select, type SelectProps } from 'antd';
+import type { ReactNode } from 'react';
 import dayjs from 'dayjs';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyDay, agencyToday } from '../../lib/format';
@@ -11,7 +12,7 @@ const CATEGORY = 'category:';
 type Dimension = FilterDimension;
 const SCOPES: Array<{ value: Scope; label: string }> = [{ value: 'all', label: 'All records' }, { value: 'team', label: 'My team’s records' }, { value: 'mine', label: 'My records' }];
 /** `only`: the field each filter works on; one without a field is left out. `usual`: what stands instead of "All time" when the report has a period of its own. */
-export function DashboardFilterBar({ value, onChange, only, usual = 'All time', scope, people }: { /** What the filter for people is called here. */ people?: 'provider'; /** Whose records the report starts with. Left out where nobody chooses it. */ scope?: Scope; value: DashboardFilters; onChange: (next: DashboardFilters) => void; only?: Partial<Record<Dimension, string | null>>; usual?: string }) {
+export function DashboardFilterBar({ value, onChange, only, usual = 'All time', scope, people, compact, more }: { /** On Home: the period stands, the rest is behind one button. */ compact?: boolean; /** Another choice that belongs with them. */ more?: ReactNode; /** What the filter for people is called here. */ people?: 'provider'; /** Whose records the report starts with. Left out where nobody chooses it. */ scope?: Scope; value: DashboardFilters; onChange: (next: DashboardFilters) => void; only?: Partial<Record<Dimension, string | null>>; usual?: string }) {
   const options = useFilterOptions(); const custom = Array.isArray(value.date); const range = custom ? (value.date as [string | null, string | null]) : [null, null]; const has = (d: Dimension) => !only || Boolean(only[d]);
   const set = (patch: DashboardFilters) => onChange({ ...value, ...patch });
   const pick = (list: Array<{ id: string; name: string }> | undefined) => (list ?? []).map((item) => ({ value: item.id, label: item.name }));
@@ -20,6 +21,19 @@ export function DashboardFilterBar({ value, onChange, only, usual = 'All time', 
   const payerOptions: SelectProps<string[]>['options'] = categories.length ? [{ label: 'Categories', options: categories }, { label: 'Payers', options: payers }] : payers;
   const several = (key: 'program' | 'careManager' | 'site', label: string, list: Array<{ value: string; label: string }>) => has(key) && list.length > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder={label} aria-label={label} value={value[key] ?? []} onChange={(v) => set({ [key]: v })} options={list} showSearch={{ optionFilterProp: 'label' }} />;
   if (only && !Object.values(only).some(Boolean) && !scope) return null;
+  const rest = (
+    <>
+      {several('program', 'Program', pick(options.data?.programs))}
+      {has('payer') && payers.length > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Payer" aria-label="Payer" value={[...(value.payerCategory ?? []).map((c) => CATEGORY + c), ...(value.payer ?? [])]}
+        onChange={(v: string[]) => { const chosen = v.filter((x) => x.startsWith(CATEGORY)).map((x) => x.slice(CATEGORY.length)); set({ payer: v.filter((x) => !x.startsWith(CATEGORY)), payerCategory: chosen.length ? chosen : undefined }); }}
+        options={payerOptions} showSearch={{ optionFilterProp: 'label' }} />}
+      {several('careManager', people === 'provider' ? 'Provider' : 'Care manager', [{ value: 'me', label: 'Me' }, ...pick(options.data?.people)])}
+      {has('careManager') && (options.data?.teams.length ?? 0) > 0 && <Select className="ss-dash-filter" allowClear placeholder="Team" aria-label="Team" value={value.team ?? undefined} onChange={(team) => set({ team: team ?? null })} showSearch={searchBox(options.data!.teams.length)} options={pick(options.data?.teams)} />}
+      {(options.data?.sites?.length ?? 0) > 1 && several('site', 'Site', pick(options.data?.sites))}
+      {scope && <Select className="ss-dash-filter" aria-label="Whose records" value={value.scope ?? scope} options={SCOPES.filter((s) => s.value !== 'team' || options.data?.team)} onChange={(next: Scope) => set({ scope: next === scope ? undefined : next })} />}
+    </>
+  );
+  const chosen = [value.program?.length, value.payer?.length || value.payerCategory?.length, value.careManager?.length, value.team, value.site?.length].filter(Boolean).length;
   return (
     <div className="ss-dash-filters" role="group" aria-label="Filters">
       {has('date') && (
@@ -31,14 +45,7 @@ export function DashboardFilterBar({ value, onChange, only, usual = 'All time', 
         <DatePicker.RangePicker className="ss-dash-filter-wide" allowEmpty={[true, true]} format={DATE_FORMATS} aria-label="Dates" value={[range[0] ? dayjs(range[0]) : null, range[1] ? dayjs(range[1]) : null]}
           onChange={(next) => set({ date: [next?.[0]?.format('YYYY-MM-DD') ?? null, next?.[1]?.format('YYYY-MM-DD') ?? null] })} />
       )}
-      {several('program', 'Program', pick(options.data?.programs))}
-      {has('payer') && payers.length > 0 && <Select className="ss-dash-filter" mode="multiple" allowClear maxTagCount="responsive" placeholder="Payer" aria-label="Payer" value={[...(value.payerCategory ?? []).map((c) => CATEGORY + c), ...(value.payer ?? [])]}
-        onChange={(v: string[]) => { const chosen = v.filter((x) => x.startsWith(CATEGORY)).map((x) => x.slice(CATEGORY.length)); set({ payer: v.filter((x) => !x.startsWith(CATEGORY)), payerCategory: chosen.length ? chosen : undefined }); }}
-        options={payerOptions} showSearch={{ optionFilterProp: 'label' }} />}
-      {several('careManager', people === 'provider' ? 'Provider' : 'Care manager', [{ value: 'me', label: 'Me' }, ...pick(options.data?.people)])}
-      {has('careManager') && (options.data?.teams.length ?? 0) > 0 && <Select className="ss-dash-filter" allowClear placeholder="Team" aria-label="Team" value={value.team ?? undefined} onChange={(team) => set({ team: team ?? null })} showSearch={searchBox(options.data!.teams.length)} options={pick(options.data?.teams)} />}
-      {(options.data?.sites?.length ?? 0) > 1 && several('site', 'Site', pick(options.data?.sites))}
-      {scope && <Select className="ss-dash-filter" aria-label="Whose records" value={value.scope ?? scope} options={SCOPES.filter((s) => s.value !== 'team' || options.data?.team)} onChange={(next: Scope) => set({ scope: next === scope ? undefined : next })} />}
+      {compact ? <Popover trigger="click" placement="bottomLeft" content={<div className="ss-dash-filters rp-more">{rest}{more}</div>}><Button>{chosen ? `Filters (${chosen})` : 'Filters'}</Button></Popover> : <>{rest}{more}</>}
     </div>
   );
 }
