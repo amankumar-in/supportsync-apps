@@ -309,7 +309,7 @@ export function ReviewQueue() {
         <div className="cl-ask">
           <Typography.Text type="secondary">{reassign?.item.summary}</Typography.Text>
           <label className="cl-ask-label" htmlFor="cls-reassign">New reviewer</label>
-          <UserInput reviewers id="cls-reassign" value={reassign?.reviewerId ?? undefined} onChange={(v) => setReassign((r) => (r ? { ...r, reviewerId: (v as string) ?? null } : r))} />
+          <UserInput reviewers={{ episode: reassign?.item.episode_id }} id="cls-reassign" value={reassign?.reviewerId ?? undefined} onChange={(v) => setReassign((r) => (r ? { ...r, reviewerId: (v as string) ?? null } : r))} />
         </div>
       </Modal>
     </div>

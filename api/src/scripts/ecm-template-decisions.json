@@ -359,6 +359,42 @@
    "task": {
     "create": true,
     "subject": "Request authorization from {{vars.plan}}"
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "authorization.status",
+       "op": "in",
+       "value": [
+        "submitted",
+        "pended",
+        "approved",
+        "partial",
+        "denied"
+       ]
+      }
+     ]
+    },
+    "note": "Completes when an authorization for the episode is recorded as sent, or when checked off with the confirmation.",
+    "fieldAgain": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "authorization.status",
+       "op": "in",
+       "value": [
+        "submitted",
+        "pended",
+        "approved",
+        "partial"
+       ]
+      }
+     ]
+    }
    }
   },
   "e_d1": {
@@ -448,10 +484,82 @@
    }
   },
   "e_denrec": {
+   "title": "What follows the denial?",
+   "description": "The denial is on record, and nothing already documented is deleted. Decide with the member and the supervisor: a new request with what was missing, support with the member’s appeal, or the end of services. While an appeal is open, leave this open.",
+   "kind": "decision",
+   "role": "lead_care_manager",
+   "ownArrows": true,
    "task": {
     "create": true,
-    "subject": "Record the denial with its date and reason"
-   }
+    "subject": "Authorization denied: decide the next step with the member"
+   },
+   "next": [
+    {
+     "to": "e_rec",
+     "label": "The plan approved after all",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "authorization.status",
+        "op": "in",
+        "value": [
+         "approved",
+         "partial"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "e_req",
+     "label": "Send a new request",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "authorization.status",
+        "op": "in",
+        "value": [
+         "submitted",
+         "pended"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "n_reason",
+     "label": "Services end",
+     "kind": "flow",
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "subject.closure_reason",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "subject.stage",
+        "op": "in",
+        "value": [
+         "closing",
+         "closed"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "asks": true,
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides."
+   },
+   "conversionNote": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides."
   },
   "e_rec": {
    "task": {
@@ -917,6 +1025,42 @@
    "task": {
     "create": true,
     "subject": "Send the renewal request to {{vars.plan}}"
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "renewal.status",
+       "op": "in",
+       "value": [
+        "submitted",
+        "pended",
+        "approved",
+        "partial",
+        "denied"
+       ]
+      }
+     ]
+    },
+    "note": "Completes when the renewal authorization is recorded as sent, or when checked off with the confirmation.",
+    "fieldAgain": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "renewal.status",
+       "op": "in",
+       "value": [
+        "submitted",
+        "pended",
+        "approved",
+        "partial"
+       ]
+      }
+     ]
+    }
    }
   },
   "l_dec": {
@@ -932,9 +1076,85 @@
    }
   },
   "l_norec": {
+   "title": "What follows the denial of the renewal?",
+   "description": "The denial is on record, and nothing already documented is deleted. Decide with the member and the supervisor: a new request with what was missing, support with the member’s appeal, or the end of services. While an appeal is open, leave this open.",
+   "kind": "decision",
+   "role": "lead_care_manager",
+   "ownArrows": true,
    "task": {
     "create": true,
-    "subject": "Record the denial of the renewal and answer it or start closing"
+    "subject": "Renewal denied: decide the next step with the member"
+   },
+   "next": [
+    {
+     "to": "l_rec",
+     "label": "The plan approved after all",
+     "kind": "flow",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "renewal.status",
+        "op": "in",
+        "value": [
+         "approved",
+         "partial"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "l_submit",
+     "label": "Send a new request",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "renewal.status",
+        "op": "in",
+        "value": [
+         "submitted",
+         "pended"
+        ]
+       }
+      ]
+     }
+    },
+    {
+     "to": "n_reason",
+     "label": "Services end",
+     "kind": "flow",
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "subject.closure_reason",
+        "op": "is_not_empty"
+       },
+       {
+        "field": "subject.stage",
+        "op": "in",
+        "value": [
+         "closing",
+         "closed"
+        ]
+       }
+      ]
+     }
+    }
+   ],
+   "asks": true,
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides."
+   },
+   "conversionNote": "Asked after the plan’s denial. A new request or an approval on file answers it; otherwise a person decides.",
+   "open": {
+    "label": "Open the authorization",
+    "path": "/o/member/{member}#authorization"
    }
   },
   "m_rec": {
@@ -1076,7 +1296,27 @@
    "task": {
     "create": true,
     "subject": "Plan the handoff and settle the open tasks"
-   }
+   },
+   "completion": {
+    "mode": "field_value",
+    "field": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "closure_review.status",
+       "op": "in",
+       "value": [
+        "pending",
+        "approved"
+       ]
+      }
+     ]
+    },
+    "note": "Completes when the closing is sent to its reviewer.",
+    "allowManual": true,
+    "orByPerson": true
+   },
+   "conversionNote": "Completes when the closing is sent to its reviewer."
   },
   "n_sup": {
    "task": {
