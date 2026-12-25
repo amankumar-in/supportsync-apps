@@ -166,7 +166,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       // Documents get the file browser (upload, preview, versions), scoped to this record.
       children: rel.object === 'document'
         ? <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} />
-        : <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
+        : <ObjectListPage object={rel.object} embedded meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
     };
   });
 
