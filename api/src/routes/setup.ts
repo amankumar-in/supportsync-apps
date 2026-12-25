@@ -4,6 +4,7 @@ import { hasRole } from '../platform/by-role.js';
 import { assertClean } from '../modules/documents/storage.js';
 import { typedKey } from '../lib/typed-key.js';
 import { settingWords } from '../lib/words.js';
+import { reminderWho } from '../modules/casework/reminder-who.js';
 import { NOTICE_FILTERS, noticeList, unreadNotices } from '../modules/messaging/notice-list.js';
 import { auditLogRoutes } from '../modules/security/audit-log.js';
 import { handOverLink } from '../auth/held-link.js';
@@ -352,7 +353,7 @@ export async function setupRoutes(app: FastifyInstance) {
   app.get('/api/notifications', async (request) => {
     const ctx = await requireMember(request);
     const q = z.object({ filter: z.enum(NOTICE_FILTERS).default('all') }).parse(request.query); const { items, unread } = await noticeList(ctx, { filter: q.filter, size: 100 });
-    return { items, unread: q.filter === 'all' ? unread : await unreadNotices(ctx) };
+    return { items: await reminderWho(ctx, items), unread: q.filter === 'all' ? unread : await unreadNotices(ctx) };
   });
   app.post('/api/notifications/read', async (request) => {
     const ctx = await requireMember(request);

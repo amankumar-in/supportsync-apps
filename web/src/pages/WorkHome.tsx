@@ -58,7 +58,7 @@ function FirstDays() {
 }
 
 /** Home of every role: the day, then one list of what waits. `below` holds what only some roles read, such as the supervisor's figures. */
-export function WorkHome({ below }: { below?: ReactNode }) {
+export function WorkHome({ below, beside }: { below?: ReactNode; beside?: ReactNode }) {
   const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const unread = useUnread(); const [privacy, setPrivacy] = usePrivacy();
   const steps = useSetupSteps(seesSetup(can)); const setup = steps.data && steps.data.done < steps.data.total ? steps.data : null;
   const at = day.dataUpdatedAt || zoned().valueOf(); const hour = zoned().hour();
@@ -73,26 +73,29 @@ export function WorkHome({ below }: { below?: ReactNode }) {
   // Who looks after other people's work reads today and the days ahead even when both are empty.
   const overseer = ['supervisor', 'executive_director'].includes(meta.role.based_on ?? meta.role.key); const agency = useAgencyWorst();
   const quiet = useNothingWaiting(); const booked = Boolean(work.data?.week.length);
-  const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late === 0);
+  // Nothing today and nothing ahead is one line with one way to the calendar, never two parts.
+  const empty = Boolean(schedule && day.data && !day.error && work.data && !visits.length && !booked);
+  const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late?.total === 0);
   const said = !day.data && schedule ? null : [
-    quiet && !booked && !visits.length && agency === null ? 'Nothing is waiting for you and nothing is booked.' : null,
+    quiet && !booked && !visits.length && !agency ? 'Nothing is waiting for you and nothing is booked.' : null,
     quiet && !booked && !visits.length ? null : !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
       : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
   ].filter(Boolean).join(' ');
-  const saidLate = !day.data && schedule ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (agency === null && (booked || visits.length) ? 'Nothing is waiting for you.' : null)
-    : late === null ? null : late === 0 ? (agency ? null : 'Nothing is late.') : late === 1 ? '1 thing is late.' : `${late} things are late.`;
+  const saidLate = !day.data && schedule ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (!agency && (booked || visits.length) ? 'Nothing is waiting for you.' : null)
+    : late === null ? null : late.total === 0 && agency ? null : late.words;
   return (
     <Page open className="hm-page">
       <header className="hm-hello">
         <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
-        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said === null ? '\u00a0' : <>{said}{said && saidLate ? ' ' : ''}{late && !unread.failed && !quiet ? <b>{saidLate}</b> : saidLate}{agency && <> <b>{agency}</b></>}</>}</p>
+        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said === null ? '\u00a0' : <>{said}{said && saidLate ? ' ' : ''}{late?.total && !unread.failed && !quiet ? <Link to="/?waiting=late" className="hm-late">{saidLate}</Link> : saidLate}{agency?.late && <> <b>{agency.late}</b></>}{agency?.rest && ` ${agency.rest}`}</>}</p>
         <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
         <label className="hm-switch" title="For a screen that others can see"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Names as initials</span></label>
       </header>
       <MyDanger />
       <Columns side={(
         <>
-          {schedule && (booked || overseer) && <Panel title="Coming days" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
+          <AgencyTotals part="agency" />
+          {schedule && booked && <Panel title="Coming days" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
           {w && (w.caseload > 0 || (w.backup > 0 && !overseer)) && (
             <Panel title="Your members">
               <dl className="hm-facts">
@@ -102,11 +105,14 @@ export function WorkHome({ below }: { below?: ReactNode }) {
               </dl>
             </Panel>
           )}
+          {beside}
         </>
       )}>
-        <AgencyTotals />
+        <AgencyTotals part="attention" />
         {setup && <HomeSteps answer={setup} />}
-        {schedule && (care || overseer || day.isPending || Boolean(day.error) || visits.length > 0) && (
+        {empty && !first && (care || overseer) ? (
+          <Panel title={care ? 'Visits' : 'Calendar'} extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}><p className="dy-none">No {word}s today or in the coming days</p></Panel>
+        ) : schedule && (care || overseer || day.isPending || Boolean(day.error) || visits.length > 0) && (
           <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
             {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
               : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === lead?.id} past={past(a)} />)}</ol>

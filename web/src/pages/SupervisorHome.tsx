@@ -25,12 +25,20 @@ const SOURCES: Record<string, string> = { LAW: 'Law', DHCS: 'DHCS', PLAN: 'Healt
 const KEPT = 'ss-supervisor-scope';
 const kept = (): { scope: 'team' | 'all'; program: string | null; site: string | null } => { try { const v = JSON.parse(localStorage.getItem(KEPT) ?? '{}') as { scope?: string; program?: string | null; site?: string | null }; return { scope: v.scope === 'all' ? 'all' : 'team', program: v.program ?? null, site: v.site ?? null }; } catch { return { scope: 'team', program: null, site: null }; } };
 
-export function SupervisorHome() {
-  const { personName, option, can } = useMeta();
+/** Whose cases are counted: chosen on the Cases panel, and every figure under it follows. */
+export function useSupervisorChoice() {
   const [choice, setChoice] = useState(kept); const choose = (next: Partial<ReturnType<typeof kept>>) => { const v = { ...choice, ...next }; setChoice(v); try { localStorage.setItem(KEPT, JSON.stringify(v)); } catch { /* private window */ } };
+  return { choice, choose };
+}
+type Chosen = ReturnType<typeof useSupervisorChoice>;
+
+/** `part` "cases" stands beside what waits for the supervisor; "rest" under both. */
+export function SupervisorHome({ part, choice, choose }: Chosen & { part: 'cases' | 'rest' }) {
+  const { personName, option, can } = useMeta();
   const work = useMyWork();
   const q = useQuery({ queryKey: ['home', 'supervisor', choice.scope, choice.program, choice.site], queryFn: () => api<Data>(`/api/home/supervisor?scope=${choice.scope}${choice.program ? `&program=${choice.program}` : ''}${choice.site ? `&site=${choice.site}` : ''}`), refetchInterval: 120_000, placeholderData: (before) => before });
-  if (q.isPending) return <Skeleton active paragraph={{ rows: 10 }} />;
+  if (q.isPending) return <Skeleton active paragraph={{ rows: part === 'cases' ? 6 : 10 }} />;
+  if ((q.error || !q.data) && part === 'rest') return null;
   if (q.error || !q.data) return <Nothing title="Dashboard could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;
   /** Work that waits is listed only where there is some. */
@@ -47,8 +55,7 @@ export function SupervisorHome() {
   );
   const rejected = d.rejected.map((r): Line => ({ key: `rejected:${r.cause}`, label: r.cause ? option('denial_root_cause', r.cause)?.label ?? r.cause : 'No cause recorded', n: r.n, ...(can('work_item.view') ? { to: '/billing/follow-up' } : {}) }));
   const file = d.returnFile; const contacts = (w: Data['workload'][number]) => (w.enrolled ? (w.contacts / w.enrolled).toFixed(1) : '');
-  return (
-    <>
+  if (part === 'cases') return (
       <Section
         title="Cases" className="hm-figures"
         extra={<span className="hm-scope">
@@ -70,6 +77,9 @@ export function SupervisorHome() {
         {/* Quality gaps beside deadlines and stalled cases (TELE-210). The quality pages show what this person's role may see. */}
         {can('reports.view') && can('member.view') && <p className="hm-more"><Link to="/reports/quality">Care gaps by measure</Link></p>}
       </Section>
+  );
+  return (
+    <>
       <div className="hm-two hm-below">
         <Section title="Open referrals">
           {lines([

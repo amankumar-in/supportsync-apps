@@ -2,7 +2,8 @@
 // Precedent: the overview of Stripe's and Mercury's Home: a few figures, each opening what it is made of.
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Skeleton } from 'antd';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../lib/api';
 import { formatNumber } from '../lib/format';
 import { useMeta } from '../lib/meta';
@@ -19,18 +20,19 @@ const useTotals = () => {
 const PRESSING = ['late', 'unpaid'];
 const counted = (t: Total | undefined) => (!t ? null : t.value ? formatNumber(t.value) : t.under ? `Under ${t.under}` : null);
 
-/** The director's greeting names what is worst in the agency. Null for everybody else and where nothing presses; '' while it is not known. */
-export function useAgencyWorst(): string | null {
-  const { director, q } = useTotals(); if (!director) return null; if (!q.data) return '';
+/** The director's greeting names what is worst in the agency: what is late, in red, then what is not paid. Null for everybody else and where nothing presses; '' in `late` while it is not known. */
+export function useAgencyWorst(): { late: string; rest: string } | null {
+  const { director, q } = useTotals(); if (!director) return null; if (!q.data) return { late: '', rest: '' };
   const late = counted(q.data.totals.find((t) => t.key === 'late')); const unpaid = counted(q.data.totals.find((t) => t.key === 'unpaid'));
-  const words = [late && `${late} tasks in the agency are late.`, unpaid && `${unpaid} claims are not paid.`].filter(Boolean).join(' ');
-  return words || null;
+  return late || unpaid ? { late: late ? `${late} tasks in the agency are late.` : '', rest: unpaid ? `${unpaid} claims are not paid.` : '' } : null;
 }
 
-export function AgencyTotals() {
-  const { director, q } = useTotals();
+/** What presses (`part` "attention"), with the way to all of it, or the rest of the agency's figures. */
+export function AgencyTotals({ part }: { part: 'attention' | 'agency' }) {
+  const { can } = useMeta(); const { director, q } = useTotals();
   const [open, setOpen] = useState<string | null>(null);
   if (!director) return null;
+  if (part === 'agency' && (q.isPending || q.error || !q.data)) return null;
   if (q.isPending) return <Panel title="Your agency"><Skeleton active title={false} paragraph={{ rows: 6 }} /></Panel>;
   if (q.error || !q.data) return <Panel title="Your agency"><Alert type="error" showIcon title="The totals could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Try again</Button>} /></Panel>;
   const row = (t: Total) => (
@@ -50,10 +52,13 @@ export function AgencyTotals() {
     </div>
   );
   const pressing = q.data.totals.filter((t) => PRESSING.includes(t.key) && t.value !== 0);
+  if (part === 'agency') return <Panel title="Your agency" flush>{q.data.totals.filter((t) => !pressing.includes(t)).map(row)}</Panel>;
+  if (!pressing.length) return null;
+  const all = [pressing.some((t) => t.key === 'late') && can('task.view') ? { to: '/tasks', label: 'All tasks' } : null, pressing.some((t) => t.key === 'unpaid') && can('claim.view') ? { to: '/billing/claims', label: 'All claims' } : null].filter((x) => x !== null);
   return (
-    <>
-      {pressing.length > 0 && <Panel title="Needs attention" flush>{pressing.map(row)}</Panel>}
-      <Panel title="Your agency" flush>{q.data.totals.filter((t) => !pressing.includes(t)).map(row)}</Panel>
-    </>
+    <Panel title="Needs attention" flush>
+      {pressing.map(row)}
+      {all.length > 0 && <p className="mw-all">{all.map((x, i) => <Fragment key={x.to}>{i > 0 && ' · '}<Link to={x.to}>{x.label}</Link></Fragment>)}</p>}
+    </Panel>
   );
 }

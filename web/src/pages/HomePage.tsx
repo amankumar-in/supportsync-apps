@@ -8,13 +8,13 @@ import { useMeta } from '../lib/meta';
 import { OnboardingHomeLine } from '../modules/onboarding/HomeCard';
 import { widgetRunKey, type SavedDashboard, type WidgetAnswer } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
-import { SupervisorHome } from './SupervisorHome';
+import { SupervisorHome, useSupervisorChoice } from './SupervisorHome';
 import { WorkHome } from './WorkHome';
 import '../styles/home.css';
 
 export function HomePage() {
   const { meta, can } = useMeta(); const canReports = can('reports.view');
-  const client = useQueryClient();
+  const client = useQueryClient(); const chosen = useSupervisorChoice();
   const home = useQuery({
     queryKey: ['reports', 'home-dashboard'], enabled: canReports, retry: false,
     queryFn: async () => {
@@ -30,10 +30,10 @@ export function HomePage() {
     <>
       {canReports && home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
       {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
-      {supervisor && !home.isLoading && <div className="hm-figures"><SupervisorHome /></div>}
+      {supervisor && !home.isLoading && <div className="hm-figures"><SupervisorHome part="rest" {...chosen} /></div>}
       {dashboard && <div className="hm-figures"><DashboardView dashboard={dashboard} embedded extraActions={<Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>} onChanged={() => void home.refetch()} /></div>}
       {can('setup.agency') && <OnboardingHomeLine />}
     </>
   );
-  return <WorkHome below={below} />;
+  return <WorkHome below={below} beside={supervisor && !home.isLoading && <SupervisorHome part="cases" {...chosen} />} />;
 }

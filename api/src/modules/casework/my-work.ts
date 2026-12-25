@@ -42,6 +42,20 @@ async function weekOf(ctx: Ctx, weekStart: string): Promise<Array<Record<string,
     return { id: i.row.id, title: open ? i.row.title : i.row.kind === 'appointment' ? 'Restricted appointment' : 'Restricted entry', start_at: i.start, end_at: i.end, member_id: who ? i.row.member_id : null, kind: i.row.kind, status: i.row.status, first_name: who?.first_name ?? null, last_name: who?.last_name ?? null }; });
 }
 
+/** A task about an overdue records request or grievance holds only its number. Whoever may open that item reads here whose it is. */
+async function nameRequests(ctx: Ctx, tasks: Array<Record<string, unknown>>) {
+  for (const object of ['records_request', 'grievance'] as const) {
+    const idOf = (t: Record<string, unknown>) => { const [kind, id] = String(t.source_key ?? '').split(':'); return kind === object && !t.member_id ? id : undefined; };
+    const ids = tasks.map(idOf).filter((id): id is string => Boolean(id));
+    if (!ids.length || !ctx.can(`${object}.view`) || !ctx.can('member.view')) continue;
+    const seen = await visibleIds(ctx, object, ids); if (!seen.size) continue;
+    const rows = await query<{ id: string; member_id: string; first_name: string; last_name: string }>(
+      `select r.id, m.id as member_id, coalesce(m.preferred_name, m.first_name) as first_name, m.last_name from o_${object} r join o_member m on m.id = r.member_id and m.agency_id = r.agency_id where r.agency_id = $1 and r.id = any($2::uuid[])`, [ctx.agency.id, [...seen]]);
+    const members = await visibleIds(ctx, 'member', rows.map((r) => r.member_id));
+    for (const t of tasks) { const r = rows.find((x) => x.id === idOf(t) && members.has(x.member_id)); if (r) Object.assign(t, { first_name: r.first_name, last_name: r.last_name }); }
+  }
+}
+
 /** Every list is whole: the page shows its first lines, and its count is that of all of them. */
 export async function myWork(ctx: Ctx) {
   const today = dayIn(ctx.agency.timezone, now());
@@ -59,7 +73,7 @@ export async function myWork(ctx: Ctx) {
 
   const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts, missed, proxies] = await Promise.all([
     query<Record<string, unknown>>(
-      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name,
+      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.source_key, t.member_id, t.episode_id, m.first_name, m.last_name,
               concat_ws(' ', r.person_first_name, r.person_last_name, r.referrer_name, l.first_name, l.last_name, c.first_name, c.last_name) as linked_names
          from o_task t left join o_member m on m.id = t.member_id left join o_referral r on r.id = t.referral_id and r.agency_id = t.agency_id
               left join o_lead l on l.id = t.lead_id and l.agency_id = t.agency_id left join o_contact c on c.id = t.contact_id and c.agency_id = t.agency_id
@@ -137,13 +151,14 @@ export async function myWork(ctx: Ctx) {
   const counted = await openOnly('episode', enrolled, 'episode_id');
   // A step of a workflow and the task that asks for it are one piece of work: it stands with the tasks, and says which deadline it has.
   const due = await openOnly('task', tasks); const steps = await openOnly('episode', clocks, 'episode_id'); const step = new Map(steps.filter((c) => c.task_id).map((c) => [c.task_id, c]));
+  await nameRequests(ctx, due as Array<Record<string, unknown>>);
   return {
     today, monthStart, weekStart,
     encounters: counted.length ? { members: counted.length, average: Math.round((counted.reduce((sum, r) => sum + Number(r.contacts), 0) / counted.length) * 10) / 10 } : null,
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
     sections: {
       // Of the linked people's names only the words already in the subject go out, for “Names as initials”.
-      tasks: (due as Array<Record<string, unknown>>).map(({ linked_names, ...row }) => { const t: Record<string, unknown> = { ...row, named: wordsFound(String(row.subject), linked_names) }; const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
+      tasks: (due as Array<Record<string, unknown>>).map(({ linked_names, source_key, ...row }) => { const t: Record<string, unknown> = { ...row, named: wordsFound(String(row.subject), linked_names) }; const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
       noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
       missed: await openOnly('calendar_event', missed), proxies: await openOnly('member', proxies, 'member_id'),
     },

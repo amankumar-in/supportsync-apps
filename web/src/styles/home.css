@@ -92,7 +92,7 @@
 .hm-hello .hm-switch { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 0; border: 0; font-size: var(--ss-text-small); }
 /* On a phone an empty part is its heading and one line, and the next part follows. */
 @media (max-width: 600px) { .hm-page .pg-panel .dy-none { padding-block: var(--ss-4) 0; } .hm-page .pg-columns, .hm-page .pg-main, .hm-page .pg-side { row-gap: var(--ss-8); } }
-@media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; margin-top: var(--ss-12); } }
+@media (max-width: 600px) { .hm-hello { grid-template-columns: minmax(0, 1fr) auto; } .hm-hello h1 { grid-column: 1 / -1; } .hm-hello .hm-switch { grid-column: 2; grid-row: 2; align-self: start; margin: 0; } }
 .mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }
 /* What is late is said in the color of late work. */
 .hm-hello p b { color: var(--ss-bad); font-weight: 500; }
@@ -100,8 +100,16 @@
 /* Home never cuts words: a long line wraps. */
 .hm-page :is(.dy-what > *, .hm-visit-who > *, .mw-day > span) { overflow: visible; white-space: normal; }
 .hm-page .hm-bad { color: var(--ss-bad); }
-:root .hm-page .mw-item.hm-figure > button { grid-template-columns: minmax(0, 1fr) auto 12px; }
 .hm-facts dt small { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .hm-more { margin: var(--ss-12) 0 0; }
-/* The kinds of work wrap: none is cut off at the side of a phone. */
-@media (max-width: 767px) { .hm-page .ant-segmented-group { flex-wrap: wrap; } }
+/* On a phone the kinds of work stay in one row that scrolls, and the switch stands beside the day's sentence: the first late items are on the first screen. */
+@media (max-width: 767px) { .hm-page .pg-panel > header .ant-segmented { max-width: 100%; overflow-x: auto; scrollbar-width: none; } }
+/* A number stands beside its words, not at the far side of the sheet. */
+:root .hm-page .mw-item.hm-figure > button { grid-template-columns: fit-content(70%) auto minmax(12px, max-content); justify-content: start; }
+.hm-page .hm-figure .hm-facts > div { justify-content: flex-start; }
+
+/* Figures beside the list stand one under another. */
+.pg-side .hm-counts { grid-template-columns: minmax(0, 1fr); }
+.pg-side .hm-figures { margin-top: 0; }
+.hm-hello p a.hm-late { color: var(--ss-bad); font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.mw-place { min-width: 0; scroll-margin-top: var(--ss-64, 64px); }
