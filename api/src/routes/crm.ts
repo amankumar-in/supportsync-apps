@@ -178,7 +178,10 @@ export async function crmRoutes(app: FastifyInstance) {
       [ctx.agency.id, def.key, request.params.id],
     );
     const different = await notSameAs(ctx.agency.id, def.key, request.params.id);
-    return { supported: true, candidates: (await duplicatesFor(ctx, def.key, raw, request.params.id)).candidates.filter((c) => !different.has(c.id)), merges };
+    // A lead may already be a member: said on the lead, not only when somebody converts it. Only by facts that say who somebody is, and only a member this person may open is named.
+    const onFile = def.key === 'lead' && raw.status !== 'converted' && ctx.can('member.view') ? (await memberCandidates(ctx, raw)).filter((c) => identifies(c.reasons)) : [];
+    const member = onFile.length ? onFile.filter((c) => c.open).map((c) => ({ id: c.id, name: c.name }))[0] ?? { id: null, name: null } : null;
+    return { supported: true, candidates: (await duplicatesFor(ctx, def.key, raw, request.params.id)).candidates.filter((c) => !different.has(c.id)), merges, member };
   });
 
   /**
