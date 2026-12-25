@@ -129,6 +129,9 @@ export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: IconNa
   { key: 'accounts', label: 'Connected accounts', icon: 'plugs' },
 ];
 
+/** An outside auditor reads and does nothing else, so the settings for calendars, messages and writing are not theirs: the server refuses them. */
+export const settingsFor = (meta: { auditor?: boolean }) => SETTINGS_SECTIONS.filter((s) => !meta.auditor || ['profile', 'security', 'spelling', 'region', 'appearance'].includes(s.key));
+
 export interface NavPage { key: string; label: string; path: string; keywords?: string; own?: true; more?: true }
 export interface NavArea { key: string; label: string; icon: IconName; path: string; pages: NavPage[]; prefixes: string[] }
 export interface AdminGroup { key: string; label: string; icon: IconName; description: string; pages: NavPage[]; prefixes: string[] }
