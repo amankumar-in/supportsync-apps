@@ -29,7 +29,7 @@ const useWords = () => { const { object } = useMeta(); return (of: Of, n = 2) =>
 
 export function GroupsPage() {
   const { can, option, object } = useMeta(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [making, setMaking] = useState(false); const many = GROUPED.filter((o) => can(`${o}.view`)).length > 1;
-  const create = <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>;
+  const create = GROUPED.some((o) => can(`${o}.edit`)) ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button> : null;
   return (
     <Page>
       <Head title="Groups" actions={data && data.length > 0 && create} />
@@ -74,12 +74,12 @@ export function GroupDialog({ group, of: given, memberIds, onClose, onSaved }: {
 
 /** Adds records chosen elsewhere (a list, a quality measure) to a group, or starts one with them. */
 export function AddToGroup({ ids, of = 'member', onClose }: { ids: string[]; of?: Of; onClose: (done: boolean) => void }) {
-  const words = useWords(); const { data } = useGroups(of); const { message } = App.useApp(); const client = useQueryClient(); const [picked, setPicked] = useState<string>(); const [making, setMaking] = useState(false); const [busy, setBusy] = useState(false);
+  const { can } = useMeta(); const words = useWords(); const { data } = useGroups(of); const { message } = App.useApp(); const client = useQueryClient(); const [picked, setPicked] = useState<string>(); const [making, setMaking] = useState(false); const [busy, setBusy] = useState(false);
   if (making) return <GroupDialog of={of} memberIds={ids} onClose={() => onClose(false)} onSaved={() => { void message.success('Group saved'); onClose(true); }} />;
   const save = async () => { if (!picked) return; setBusy(true); try { const r = await act<{ added: number }>('change_group_members', { group_id: picked, add: ids }); void message.success(`${r.added} added`); void client.invalidateQueries({ queryKey: ['member-groups'] }); onClose(true); } catch (e) { void message.error(errorText(e)); setBusy(false); } }; const mine = (data ?? []).filter((g) => g.kind === 'picked');
   return (
     <Modal open title={`Add ${ids.length} ${words(of, ids.length)} to a group`} okText="Add to group" okButtonProps={{ loading: busy, disabled: !picked }} onOk={() => void save()} onCancel={() => onClose(false)} width={480} destroyOnHidden>
-      <Form layout="vertical"><Form.Item label="Group" required><Select showSearch={searchBox(mine.length)} value={picked} onChange={setPicked} options={mine.map((g) => ({ value: g.id, label: g.name }))} notFoundContent="No groups" /></Form.Item><Button icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button></Form>
+      <Form layout="vertical"><Form.Item label="Group" required><Select showSearch={searchBox(mine.length)} value={picked} onChange={setPicked} options={mine.map((g) => ({ value: g.id, label: g.name }))} notFoundContent="No groups" /></Form.Item>{GROUPED.some((o) => can(`${o}.edit`)) && <Button icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>}</Form>
     </Modal>
   );
 }
