@@ -46,6 +46,8 @@
 
 /* What appears by itself takes a line of its own under the top bar (ui/Notices.tsx): it never lies over the page. Its transition is short, never "none": a closed notice is taken out when the transition ends. */
 .ss-content { --ss-top: calc(var(--ss-bar) + var(--ss-notices, 0px)); }
+.ss-refused { display: flex; gap: var(--ss-8); align-items: flex-start; margin-block: var(--ss-12); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ant-color-error-border); border-radius: var(--ss-radius); background: var(--ant-color-error-bg); color: var(--ss-text); }
+.ant-drawer-section .ss-refused-place { padding-inline: var(--ss-12); }
 .ss-notices-place { position: sticky; top: var(--ss-bar); z-index: 99; flex: none; }
 body > .ss-notices { position: fixed; inset: 0 0 auto; z-index: 2050; }
 /* The button that leads to what is missing stays within reach over an open form. */

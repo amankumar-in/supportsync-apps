@@ -536,8 +536,7 @@ defineObject({
         }
         // Without intake staff or supervisors the administrators hold it, so that a referral always has an owner and, where a second person works here, a backup.
         if (!next.owner_id || !next.backup_owner_id) { const admins = await holdersOf(ctx.agencyId, 'agency_admin'); next.owner_id ??= (fit(admins)[0] ?? admins[0])?.user_id ?? null; next.backup_owner_id ??= fit(admins).find((a) => a.user_id !== next.owner_id)?.user_id ?? null; }
-        // A person cannot save an ECM referral that nobody stands behind (PROG-043). One that arrives by itself is kept, and an administrator is asked for a backup below.
-        if (!ctx.system && next.program_id && (!next.owner_id || !next.backup_owner_id) && (await ctx.query(`select 1 from o_program p where p.id = $1 and p.agency_id = $2 and ${(await import('../modules/casework/program-rules.js')).isEcmSql('p')}`, [next.program_id, ctx.agencyId])).length) throw fieldError(next.owner_id ? 'backup_owner_id' : 'owner_id', `${next.owner_id ? 'Backup owner' : 'Owner'} is required. No second person is set up to work on referrals.`);
+        // Where nobody else can stand behind it, it is saved without a backup and an administrator is asked for one (PROG-043, modules/programs/case.ts).
         if (!next.acknowledge_by && next.payer_id) {
           const [payer] = await ctx.query<{ days: number | null }>(`select ack_window_days as days from o_payer where id = $1`, [next.payer_id]);
           if (payer?.days) next.acknowledge_by = addDays(dayIn(await zoneOf(ctx.query, ctx.agencyId), at), payer.days);

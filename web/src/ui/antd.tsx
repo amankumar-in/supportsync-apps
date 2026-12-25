@@ -10,6 +10,7 @@
 // 14. A text longer than its field takes is kept whole and not saved (ui/text.tsx).
 // 13. A number, date or time that a field does not take stays as typed and is not saved (ui/number.tsx, platform/pickers.tsx).
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
+import { Refused, refuseInDialog } from './refused';
 import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Input as Text, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
 import { CheckedNumber } from './number';
@@ -121,7 +122,9 @@ function useOneApp(): ReturnType<typeof Whole.useApp> {
     const error = ((said: unknown, ...rest: unknown[]) => {
       const content = typeof said === 'object' && said !== null && 'content' in said ? (said as { content: ReactNode }).content : (said as ReactNode); if (isValidElement(content) && rest.length) return (message.error as (...a: unknown[]) => unknown)(said, ...rest);
       const key = typeof said === 'object' && said !== null && 'key' in said && (said as { key?: string }).key ? String((said as { key?: string }).key) : `error-${String(typeof content === 'string' ? content : '')}`;
-      notification.error({ key, title: content, duration: 0, role: 'alert' }); return Object.assign(() => notification.destroy(key), { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
+      const line = () => notification.error({ key, title: content, duration: 0, role: 'alert' });
+      const inside = refuseInDialog(key, content, line); if (!inside) line();
+      return Object.assign(() => { inside?.(); notification.destroy(key); }, { then: (done?: (v: boolean) => unknown) => Promise.resolve(true).then(done) });
     }) as unknown as typeof message.error;
     // Enter never deletes: the button that cannot be taken back is not the one in focus.
     // The person has just said that it may go, so a screen that asks the same does not ask again.
@@ -129,7 +132,7 @@ function useOneApp(): ReturnType<typeof Whole.useApp> {
     return { ...app, message: { ...message, error }, modal: { ...modal, confirm } };
   }, [app, message, modal, notification]);
 }
-export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole {...props} />, { useApp: useOneApp }) as unknown as typeof Whole;
+export const App = Object.assign(({ children, ...props }: Parameters<typeof Whole>[0]) => <Whole {...props}>{children}<Refused /></Whole>, { useApp: useOneApp }) as unknown as typeof Whole;
 
 /** 5. and 13. Every number box is ui/number.tsx: money shows its thousands, and nothing typed is moved into a range or rounded. */
 const OneNumber = <T extends string | number = string | number>(props: InputNumberProps<T>): ReactElement => <CheckedNumber<T> {...props} box={Numbers} />;
