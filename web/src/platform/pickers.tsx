@@ -36,13 +36,16 @@ function useEntered() {
   const box = useRef<HTMLInputElement | null>(null);
   return { box, enter: (e: { target: EventTarget | null }) => { if (e.target instanceof HTMLInputElement) box.current = e.target; } };
 }
-const halfDate = (text: string, showTime: boolean) => (showTime && dayjs(text, DATE_FORMATS, true).isValid() ? `“${text}” has no time. Type the date and the time, such as ${text} 9:30 AM.`
-  : `“${text}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.`);
+const spanish = () => document.documentElement.lang === 'es';
+/** The reasons in the reader's language, as the number box says its range. */
+const say = (english: string, inSpanish: string) => (spanish() ? inSpanish : english);
+const halfDate = (text: string, showTime: boolean) => (showTime && dayjs(text, DATE_FORMATS, true).isValid() ? say(`“${text}” has no time. Type the date and the time, such as ${text} 9:30 AM.`, `“${text}” no tiene hora. Escriba la fecha y la hora, por ejemplo ${text} 9:30 AM.`)
+  : say(`“${text}” is not a full date. Type the month, day and full year, such as ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 or 01312026'}.`, `“${text}” no es una fecha completa. Escriba el mes, el día y el año completo, por ejemplo ${showTime ? '01/31/2026 9:30 AM' : '01/31/2026 o 01312026'}.`));
 /** A month and a day without a year. Where the field takes days ahead, the nearest such day is meant; a date that lies in the past by its nature is never guessed. */
-const noYear = (text: string) => `“${text}” has no year. Add the year, such as ${text}${/\d[-/]\d/.test(text) ? '/' : ', '}1990.`;
+const noYear = (text: string) => { const such = `${text}${/\d[-/]\d/.test(text) ? '/' : ', '}1990`; return say(`“${text}” has no year. Add the year, such as ${such}.`, `“${text}” no tiene año. Agregue el año, por ejemplo ${such}.`); };
 /** A way of showing that has no year gets one for a day of another year. Strings only: with a function the library lets nobody type. */
 const shownAs = (shapes: string[], ...days: Array<Dayjs | null | undefined>) => (days.some((d) => d && d.year() !== wallNow()().year()) ? shapes.map((f) => (/Y/.test(f) ? f : `${f}, YYYY`)) : shapes);
-const halfTime = (text: string) => `“${text}” is not a full time. Type it with AM or PM, such as 9:30 AM.`;
+const halfTime = (text: string) => say(`“${text}” is not a full time. Type it with AM or PM, such as 9:30 AM.`, `“${text}” no es una hora completa. Escríbala con AM o PM, por ejemplo 9:30 AM.`);
 
 /** What is wrong with what was typed: kept until the box is left with something that is taken, told to the form around it, and gone when the value changes from elsewhere. */
 function useNotTaken(value: unknown) {
@@ -126,7 +129,8 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
   const take = (next: Dayjs | null) => { keep(next); onChange?.(next, next ? next.format(formats[0]) : ''); };
   // A moment that already happened: one that lies ahead is refused, also a time typed alone just after midnight.
   const within = (d: Dayjs) => !disabledDate?.(d, { type: 'date' }) && !(minDate && d.isBefore(minDate as Dayjs, 'day')) && !(maxDate && d.isAfter(maxDate as Dayjs, 'day'));
-  const bound = (d: Dayjs) => (minDate && d.isBefore(minDate as Dayjs, 'day') ? `Choose ${(minDate as Dayjs).format('MMM D, YYYY')} or later.` : maxDate && d.isAfter(maxDate as Dayjs, 'day') ? `Choose ${(maxDate as Dayjs).format('MMM D, YYYY')} or earlier.` : 'This date can’t be chosen here.');
+  const dayWords = (d: Dayjs) => (spanish() ? d.toDate().toLocaleDateString('es-US', { day: 'numeric', month: 'short', year: 'numeric' }) : d.format('MMM D, YYYY'));
+  const bound = (d: Dayjs) => (minDate && d.isBefore(minDate as Dayjs, 'day') ? say(`Choose ${dayWords(minDate as Dayjs)} or later.`, `Elija el ${dayWords(minDate as Dayjs)} o después.`) : maxDate && d.isAfter(maxDate as Dayjs, 'day') ? say(`Choose ${dayWords(maxDate as Dayjs)} or earlier.`, `Elija el ${dayWords(maxDate as Dayjs)} o antes.`) : say('This date can’t be chosen here.', 'Esta fecha no se puede elegir aquí.'));
   const refused = (d: Dayjs) => tooLate?.(d) ?? (within(d) ? null : refusal?.(d) ?? bound(d));
   // A date in the past by its nature takes no day in the coming week.
   const ahead = () => [1, 2, 3, 4, 5, 6, 7].some((n) => !refused(wallNow()().add(n, 'day')));
@@ -136,7 +140,7 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
   const hand = (box: HTMLInputElement): boolean => {
     const text = draft.of(box); if (text === undefined || rest.disabled || rest.inputReadOnly) return true;
     if (!text) {
-      if (value && rest.allowClear === false) { not.set('Enter a date.', box); return false; }
+      if (value && rest.allowClear === false) { not.set(say('Enter a date.', 'Escriba una fecha.'), box); return false; }
       draft.drop(box); not.set(null); if (value) take(null); return true;
     }
     const typed = read(text); if (!typed) { not.set(unread(text), box); return false; }
@@ -203,8 +207,8 @@ function DateRange({ format, onBlur, onFocus, onChange, value: given, disabledDa
     if (!draft.any()) return; const boxes = [...root.querySelectorAll('input')]; const said = [0, 1].map((n) => draft.of(boxes[n] ?? null));
     const bad = said.findIndex((t) => Boolean(t && !read(t))); if (bad >= 0) { not.set(unread(said[bad]!), boxes[bad]); return; }
     let pair = said.map((t, n) => (t === undefined ? now[n]! : t ? read(t) : null)) as Pair;
-    const out = pair.findIndex((d, n) => said[n] !== undefined && d && disabledDate?.(d, { type: 'date' })); if (out >= 0) { not.set('This date can’t be chosen here.', boxes[out]); return; }
-    const missing = pair.findIndex((d, n) => !d && !empty[n]); if (missing >= 0 && (pair.some(Boolean) || now.some(Boolean))) { not.set('Enter both dates.', boxes[missing]); return; }
+    const out = pair.findIndex((d, n) => said[n] !== undefined && d && disabledDate?.(d, { type: 'date' })); if (out >= 0) { not.set(say('This date can’t be chosen here.', 'Esta fecha no se puede elegir aquí.'), boxes[out]); return; }
+    const missing = pair.findIndex((d, n) => !d && !empty[n]); if (missing >= 0 && (pair.some(Boolean) || now.some(Boolean))) { not.set(say('Enter both dates.', 'Escriba las dos fechas.'), boxes[missing]); return; }
     if (pair[0] && pair[1] && pair[0].isAfter(pair[1], 'day')) pair = [pair[1], pair[0]];
     if (same(pair[0], now[0], 'day') && same(pair[1], now[1], 'day')) { draft.clear(); not.set(null); return; }
     take(pair);
@@ -214,7 +218,7 @@ function DateRange({ format, onBlur, onFocus, onChange, value: given, disabledDa
     draft.cancel(e); if ((e.key !== 'Tab' && e.key !== 'Enter') || !(e.target instanceof HTMLInputElement)) return; const text = draft.of(e.target); if (text === undefined) return;
     const typed = text ? read(text) : null;
     // Text that is no date is said at once, and Tab still goes on to the other end.
-    const said = text && !typed ? unread(text) : typed && disabledDate?.(typed, { type: 'date' }) ? 'This date can’t be chosen here.' : !text && now.some(Boolean) && !empty.some(Boolean) ? 'Enter both dates.' : null;
+    const said = text && !typed ? unread(text) : typed && disabledDate?.(typed, { type: 'date' }) ? say('This date can’t be chosen here.', 'Esta fecha no se puede elegir aquí.') : !text && now.some(Boolean) && !empty.some(Boolean) ? say('Enter both dates.', 'Escriba las dos fechas.') : null;
     if (!said) return; not.set(said, e.target); if (e.key === 'Enter') { e.stopPropagation(); e.preventDefault(); shut.shut(); }
   };
   // Both ends taken out: the period is taken out, there and then. Where the field is left from differs too much to wait for it.
@@ -239,7 +243,7 @@ export function TimePicker({ format, onBlur, onFocus, onChange, value: given, st
   const hand = (box: HTMLInputElement): boolean => {
     const text = draft.of(box); if (text === undefined || rest.disabled || rest.inputReadOnly) return true;
     if (!text) {
-      if (value && rest.allowClear === false) { not.set('Enter a time.', box); return false; }
+      if (value && rest.allowClear === false) { not.set(say('Enter a time.', 'Escriba una hora.'), box); return false; }
       draft.drop(box); not.set(null); if (value) take(null); return true;
     }
     const typed = typedDate(text, formats); if (!typed) { not.set(halfTime(text), box); return false; }
