@@ -254,6 +254,7 @@ defineObject({
   listColumns: ['number', 'form_name', 'member_id', 'status', 'total_score', 'score_band', 'administered_on', 'completed_by'],
   defaultSort: { field: 'administered_on', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (['completed', 'signed', 'amended'].includes(String(raw.status))) throw badRequest('Completed forms are part of the legal record and can’t be deleted. Add an amendment, or remove an unsigned one from its results with a reason.'); },
     beforeSave: (_ctx, next, existing) => {
       if (existing && existing.status !== 'draft' && !isSystemWrite(next)) {
         const touched = changed(next, existing, new Set(['next_due', 'note_id', 'due_date']));
@@ -368,6 +369,7 @@ defineObject({
   related: [{ object: 'care_plan_goal', field: 'care_plan_id', label: 'Goals' }, { object: 'care_plan_intervention', field: 'care_plan_id', label: 'Actions' }],
   defaultSort: { field: 'created_at', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.approved_at || ['active', 'superseded', 'closed'].includes(String(raw.status))) throw badRequest('Approved care plans are part of the legal record and can’t be deleted. Make a new version or close the plan.'); },
     beforeSave: async (ctx, next, existing) => {
       if (!existing && !isSystemWrite(next)) {
         // One plan per episode at a time, whichever screen creates it. A change to an approved plan is a new version.
@@ -920,6 +922,7 @@ defineObject({
   listColumns: ['number', 'member_id', 'type', 'status', 'signed_on', 'expires_on', 'method', 'collected_by'],
   defaultSort: { field: 'signed_on', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.signed_on) throw badRequest('Signed consents are part of the legal record and can’t be deleted. Record a revocation.'); },
     beforeSave: async (ctx, next, existing) => {
       const value = <T>(key: string) => (next[key] !== undefined ? next[key] : existing?.[key]) as T;
       const type = String(value('type') ?? '');
@@ -1096,15 +1099,16 @@ defineObject({
   listColumns: ['number', 'member_id', 'service', 'organization_name', 'sent_on', 'status', 'loop_status', 'follow_up_date', 'follow_up_owner_id'],
   defaultSort: { field: 'sent_on', dir: 'desc' },
   hooks: {
+    beforeDelete: (_ctx, raw) => { if (raw.sent_on) throw badRequest('Sent referrals are part of the legal record and can’t be deleted. Close the referral.'); },
     beforeSave: async (ctx, next, existing) => {
       const value = (key: string) => (next[key] !== undefined ? next[key] : existing?.[key]);
       // How and when it was sent is written only by the step that checks the route, the agreement and what may be shared (modules/clinical/referrals.ts). Any other way of making one leaves a draft.
-      if (!ctx.system && !isSystemWrite(next)) for (const key of ['sent_on', 'sent_by', 'route', 'route_id', 'external_network', 'external_reference', 'consent_basis', 'consent_id'] as const) {
+      if (!isSystemWrite(next) && (!ctx.system || existing?.sent_on)) for (const key of ['sent_on', 'sent_by', 'route', 'route_id', 'external_network', 'external_reference', 'consent_basis', 'consent_id'] as const) {
         const [was, will] = [existing?.[key] ?? (key === 'consent_basis' ? 'none' : null), next[key]]; const same = key === 'sent_on' ? toDay(was) === toDay(will) : (will ?? null) === was; if (will === undefined || same) continue;
         if (existing?.sent_on || key === 'sent_on') throw fieldError(key, existing?.sent_on ? 'How a referral was sent cannot be changed afterward.' : 'Send the draft from the referral, so that the route and the member’s consent are checked.');
       }
       // Nor is what was sent: the words and the recipient stay as they left.
-      if (existing?.sent_on && !ctx.system && !isSystemWrite(next)) {
+      if (existing?.sent_on && !isSystemWrite(next)) {
         const touched = rewritten(next, existing, (k) => !SENT_WITH.has(k));
         if (touched.length) throw fieldError(touched[0]!, 'This referral has been sent. What was sent cannot be changed.');
       }

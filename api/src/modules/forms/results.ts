@@ -197,7 +197,8 @@ export async function deleteResponse(ctx: Ctx, id: string, reason: string) {
   const response = await getRecord(ctx, 'form_response', id);
   if (['signed', 'amended'].includes(String(response.status)) || response.signature_status === 'signed') throw badRequest('A signed form cannot be deleted.');
   if (reason.trim().length < 3) throw fieldError('reason', 'Reason is required.');
-  await deleteRecord(ctx, 'form_response', id, { reason: reason.trim() });
+  // This is the way that exists for an unsigned one: the general deletion refuses every completed form.
+  await deleteRecord(ctx, 'form_response', id, { reason: reason.trim(), skipHooks: true });
   return { deleted: true };
 }
 

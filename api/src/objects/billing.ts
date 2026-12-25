@@ -1,5 +1,6 @@
 // Billing: who bills, contracts and rates, charges that come from signed notes, claims, what the
 // payer answered, payments and the follow-up work on rejections and denials.
+import { isSystemWrite } from './clinical.js';
 import { now } from '../lib/clock.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist, getObject } from '../platform/registry.js';
@@ -869,8 +870,8 @@ defineObject({
   ],
   sections: [{ key: 'main', label: 'Advance Beneficiary Notice', columns: 3, fields: ['number', 'member_id', 'service_code', 'service_description', 'reason', 'estimated_cost', 'option_chosen', 'given_on', 'signed_on', 'signed_by', 'valid_until', 'document_id', 'recorded_by', 'notes'] }],
   listColumns: ['number', 'member_id', 'service_code', 'service_description', 'option_chosen', 'given_on', 'signed_on', 'valid_until'],
-  hooks: { beforeSave: (ctx, next, existing) => {
-    if (existing?.signed_on && !ctx.system && rewritten(next, existing, (k) => ['notes', 'owner_id', 'sensitive_tags', 'recorded_by'].includes(k), ['document_id', 'valid_until']).length) throw badRequest('This notice is signed and cannot be changed. Record a new notice.');
+  hooks: { beforeDelete: (_ctx, raw) => { if (raw.signed_on) throw badRequest('Signed notices can’t be deleted. Record a new notice.'); }, beforeSave: (ctx, next, existing) => {
+    if (existing?.signed_on && !isSystemWrite(next) && rewritten(next, existing, (k) => ['notes', 'owner_id', 'sensitive_tags', 'recorded_by'].includes(k), ['document_id', 'valid_until']).length) throw badRequest('This notice is signed and cannot be changed. Record a new notice.');
     const v = (k: string) => (next[k] !== undefined ? next[k] : existing?.[k]);
     if (v('signed_on') && String(v('signed_on')) < String(v('given_on'))) throw badRequest('The notice cannot be signed before it was given.');
     if (v('signed_on') && !v('signed_by')) throw badRequest('Enter who signed: the member, or their representative’s name.');
@@ -933,7 +934,7 @@ const INSTEAD: Record<string, string> = {
   overpayment_case: 'Overpayments can’t be deleted. Close it with a reason.', edi_file: 'Payer files can’t be changed or deleted.', billing_change: 'Billing setup changes can’t be deleted. Withdraw the change.', charge_batch: 'Charge batches can’t be deleted. Void the charges instead.',
   claim_status_inquiry: 'Claim status checks can’t be deleted.', authorization_request: 'Authorization requests can’t be deleted.', bank_deposit: 'Deposits can’t be deleted. Unmatch the deposit instead.', billing_route: 'Routes can’t be deleted. Retire the route instead.', billing_period: 'Billing months can’t be deleted. Reopen the month instead.',
   member_receipt: 'Receipts can’t be deleted. Void the receipt instead.', till_count: 'Till counts can’t be deleted.', member_statement: 'Statements can’t be deleted. Void the statement instead.', processor_transaction: 'Card and bank payments can’t be deleted. Refund the payment instead.', payment_plan: 'Payment plans can’t be deleted. Stop the plan instead.',
-  member_refund: 'Refunds can’t be deleted. Decline or cancel the refund.', sliding_fee_grant: 'Sliding fees can’t be deleted. End the fee instead.', abn_notice: 'Signed notices can’t be deleted.', payment_batch: 'Payment batches can’t be deleted.', payment_batch_item: 'Take the payment out of its open batch instead.',
+  member_refund: 'Refunds can’t be deleted. Decline or cancel the refund.', sliding_fee_grant: 'Sliding fees can’t be deleted. End the fee instead.', abn_notice: 'Signed notices can’t be deleted. Record a new notice.', payment_batch: 'Payment batches can’t be deleted.', payment_batch_item: 'Take the payment out of its open batch instead.',
   payer_contract: 'Contracts can’t be deleted because charges depend on them. Add an end date instead.',
 };
 for (const [key, sentence] of Object.entries(INSTEAD)) getObject(key)!.neverDeleted = sentence;

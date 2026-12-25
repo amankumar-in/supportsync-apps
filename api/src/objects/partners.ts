@@ -1,5 +1,6 @@
 // The partner network: the agreements that allow member information to be sent to an organization, and the routes a referral may take to it.
 // Agreements used to be two dates on the organization; those stay there as a copy of the agreements on file, for lists and older reports (modules/partners/agreements.ts).
+import { isSystemWrite } from './clinical.js';
 import { badRequest, fieldError } from '../lib/errors.js';
 import { defineObject, definePicklist } from '../platform/registry.js';
 import { rewritten } from '../platform/signed.js';
@@ -23,8 +24,8 @@ defineObject({
   listColumns: ['organization_id', 'type', 'signed_on', 'expires_on', 'ended_on'],
   defaultSort: { field: 'expires_on', dir: 'asc' },
   // The agreement was signed as it stands. Later it can be ended or annotated, and an empty field filled.
-  hooks: { beforeSave: (ctx, next, existing) => {
-    if (existing?.signed_on && !ctx.system && rewritten(next, existing, (k) => ['ended_on', 'notes', 'owner_id', 'sensitive_tags'].includes(k), ['title', 'starts_on', 'expires_on', 'document_id']).length) throw badRequest('This agreement is signed and cannot be changed. End it and record the new one.');
+  hooks: { beforeDelete: (_ctx, raw) => { if (raw.signed_on) throw badRequest('Signed agreements are part of the legal record and can’t be deleted. End the agreement.'); }, beforeSave: (ctx, next, existing) => {
+    if (existing?.signed_on && !isSystemWrite(next) && rewritten(next, existing, (k) => ['ended_on', 'notes', 'owner_id', 'sensitive_tags'].includes(k), ['title', 'starts_on', 'expires_on', 'document_id']).length) throw badRequest('This agreement is signed and cannot be changed. End it and record the new one.');
   } },
 });
 

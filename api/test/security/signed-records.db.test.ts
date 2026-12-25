@@ -52,4 +52,41 @@ describe.skipIf(!url)('signed and sent records stay as they are', () => {
     const sent = await make('referral_out', { member_id: member, organization_id: org.id, service: 'other', reason: 'ZZTEST reason', sent_on: today });
     await expect(engine.updateRecord(admin, 'referral_out', sent.id, { reason: 'Changed' })).rejects.toThrow(/has been sent/);
   });
+
+  it('refuses a change by a rule, which saves as the system, to every signed or sent kind', async () => {
+    const today = (await import('../../src/lib/agency-date.js')).agencyToday(admin);
+    const org = await make('organization', { name: 'ZZTEST Rule partner' });
+    const records: Array<[string, string, Record<string, unknown>]> = [
+      ['consent', (await make('consent', { member_id: member, type: 'services', title: 'Services 2' })).id, { title: 'By a rule' }],
+      ['referral_out', (await make('referral_out', { member_id: member, organization_id: org.id, service: 'other', reason: 'ZZTEST reason', sent_on: today })).id, { reason: 'By a rule' }],
+      ['abn_notice', (await make('abn_notice', { member_id: member, service_description: 'ZZTEST visit', reason: 'ZZTEST limit', option_chosen: '1', given_on: today, signed_on: today, signed_by: 'ZZTEST Policy' })).id, { reason: 'By a rule' }],
+      ['partner_agreement', (await make('partner_agreement', { organization_id: org.id, type: 'mou', title: 'ZZTEST rule terms', signed_on: today })).id, { title: 'By a rule' }],
+    ];
+    await db.query(`update o_consent set signed_on = $2, method = 'written', status = 'active' where id = $1`, [records[0]![1], today]);
+    for (const [object, id, patch] of records) await expect(engine.updateRecord(admin, object, id, patch, { system: true }), object).rejects.toThrow(/signed|sent/i);
+  });
+
+  it('refuses to delete what is signed, sent, approved or completed, for every kind, and still deletes a draft', async () => {
+    const today = (await import('../../src/lib/agency-date.js')).agencyToday(admin);
+    const org = await make('organization', { name: 'ZZTEST Delete partner' });
+    const consent = (await make('consent', { member_id: member, type: 'services', title: 'Services 3' })).id;
+    const draft = (await make('consent', { member_id: member, type: 'services', title: 'Draft' })).id;
+    const referral = (await make('referral_out', { member_id: member, organization_id: org.id, service: 'other', reason: 'ZZTEST reason', sent_on: today })).id;
+    const notice = (await make('abn_notice', { member_id: member, service_description: 'ZZTEST visit', reason: 'ZZTEST limit', option_chosen: '1', given_on: today, signed_on: today, signed_by: 'ZZTEST Policy' })).id;
+    const agreement = (await make('partner_agreement', { organization_id: org.id, type: 'mou', title: 'ZZTEST delete terms', signed_on: today })).id;
+    const program = (await make('program', { name: 'ZZTEST program', type: 'ecm' })).id; const payer = (await make('payer', { name: 'ZZTEST Plan', type: 'medi_cal_mcp' })).id;
+    const episode = (await make('episode', { member_id: member, program_id: program, payer_id: payer, stage: 'enrolled', enrolled_on: today })).id;
+    const plan = (await make('care_plan', { member_id: member, episode_id: episode, title: 'ZZTEST plan' })).id;
+    const definition = (await make('form_definition', { key: 'zztest_delete_form', name: 'ZZTEST form', category: 'assessment' })).id;
+    const form = (await make('form_response', { member_id: member, episode_id: episode, form_id: definition })).id;
+    await db.query(`update o_consent set signed_on = $2, status = 'active' where id = $1`, [consent, today]);
+    await db.query(`update o_care_plan set status = 'active' where id = $1`, [plan]);
+    await db.query(`update o_form_response set status = 'completed' where id = $1`, [form]);
+    for (const [object, id] of [['consent', consent], ['referral_out', referral], ['abn_notice', notice], ['partner_agreement', agreement], ['care_plan', plan], ['form_response', form]] as const) {
+      await expect(engine.deleteRecord(admin, object, id), object).rejects.toThrow(/can.t be deleted/);
+      // Also for a rule.
+      await expect(engine.deleteRecord(admin, object, id, { system: true }), object).rejects.toThrow(/can.t be deleted/);
+    }
+    await engine.deleteRecord(admin, 'consent', draft);
+  });
 });
