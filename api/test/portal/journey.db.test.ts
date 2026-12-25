@@ -610,12 +610,14 @@ describe.skipIf(!url)('member app journey', () => {
 
   it('makes one follow-up for a to-do that passes its due date, however often the check runs', async () => {
     const portal = await import('../../src/modules/portal/service.js');
-    const late = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'Your new phone number', question: 'What is your new phone number?', due_on: '2020-01-02' })).json().id as string;
+    const late = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'Your new phone number', question: 'What is your new phone number?' })).json().id as string;
+    // Staff cannot give a to-do a date that is past, so the date is moved back to stand for the days that went by.
+    await db.query(`update portal_todo set due_on = '2020-01-02' where id = $1`, [late]);
     const future = (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'answer', title: 'Later question', question: 'Anything else?', due_on: '2099-01-02' })).json().id as string;
     await portal.flagOverdueTodos(); await portal.flagOverdueTodos();
     const tasks = await db.query<{ subject: string; description: string }>(`select subject, description from o_task where source_key = $1`, [`todo_overdue:${late}`]);
     expect(tasks).toHaveLength(1);
-    expect(tasks[0]!.subject).toBe('Reach Mila Zztestportal about the overdue to-do “Your new phone number”');
+    expect(tasks[0]!.subject).toBe('Reach Mimi Zztestportal about the overdue to-do “Your new phone number”');
     expect(tasks[0]!.description).toMatch(/It was due .*not a no/s);
     expect(await db.query(`select 1 from o_task where source_key = $1`, [`todo_overdue:${future}`])).toHaveLength(0);
     // The to-do itself stays open: no reply is never turned into a decline.
@@ -656,7 +658,7 @@ describe.skipIf(!url)('member app journey', () => {
     expect((await call('GET', `/api/portal/todos/${rsvp}`, member)).json()).toMatchObject({ status: 'reported', sent: { choice: 'change', text: 'Can I come at noon?' } });
     expect((await call('GET', '/api/portal/home', member)).json().sent.map((t: { id: string }) => t.id)).toContain(rsvp);
     const [task] = await db.query<{ subject: string }>(`select subject from o_task where source_key = $1`, [`todo:${rsvp}:change`]);
-    expect(task!.subject).toBe('Change what Mila Zztestportal asked to change: “Cooking class on Friday”');
+    expect(task!.subject).toBe('Change what Mimi Zztestportal asked to change: “Cooking class on Friday”');
 
     const call1 = await make({ kind: 'answer', title: 'Your ride', question: 'Who drives you?' });
     await call('POST', `/api/portal/todos/${call1}/call-me`, member, {});
@@ -680,8 +682,9 @@ describe.skipIf(!url)('member app journey', () => {
 
     // A paper about a sensitive Episode is stored as private as the Episode, and one about another Episode is not.
     const record = async (object: string, values: Record<string, unknown>) => { const r = await call('POST', `/api/o/${object}`, staff, values); expect(r.statusCode, r.body).toBeLessThan(300); return r.json().id as string; };
-    const program = await record('program', { name: 'ZZTEST Private care', type: 'ecm' });
     for (const sensitive of [true, false]) {
+      // A member has one open case in a program.
+      const program = await record('program', { name: `ZZTEST ${sensitive ? 'Private' : 'Other'} care`, type: sensitive ? 'ecm' : 'cs' });
       const episode = await record('episode', { member_id: memberId, program_id: program, stage: 'outreach', sensitive });
       const todo = await make({ kind: 'upload', title: `A paper, sensitive ${sensitive}`, episode_id: episode });
       expect((await app.inject({ method: 'POST', url: `/api/portal/todos/${todo}/upload`, headers: { ...member, 'content-type': `multipart/form-data; boundary=${boundary}` }, payload: file('id') })).statusCode).toBe(200);
@@ -890,8 +893,10 @@ describe.skipIf(!url)('member app journey', () => {
     const engine = await import('../../src/platform/engine.js'); const { systemCtx } = await import('../../src/modules/workflow/store.js');
     const [a] = await db.query<{ agency_id: string }>(`select agency_id from o_member where id = $1`, [memberId]); const ctx = await systemCtx(a!.agency_id);
     const program = await engine.createRecord(ctx, 'program', { name: 'ZZTEST ECM helpers', type: 'ecm' }, { system: true });
-    const episode = async (more: Record<string, unknown>) => (await engine.createRecord(ctx, 'episode', { member_id: memberId, program_id: program.id, ...more }, { system: true })).id;
-    const open = await episode({}); const private_ = await episode({ sensitive: true });
+    // A member has one open case in a program, so the sensitive one is in another program.
+    const other = await engine.createRecord(ctx, 'program', { name: 'ZZTEST Community Supports helpers', type: 'cs' }, { system: true });
+    const episode = async (programId: string, more: Record<string, unknown>) => (await engine.createRecord(ctx, 'episode', { member_id: memberId, program_id: programId, ...more }, { system: true })).id;
+    const open = await episode(program.id, {}); const private_ = await episode(other.id, { sensitive: true });
     const about = async (title: string, episode_id: string) => (await call('POST', `/api/members/${memberId}/portal/todos`, staff, { kind: 'review', title, detail: 'Something to read.', episode_id })).json() as { notice: { helpers?: unknown[] } };
     expect((await about('Read the open one', open)).notice.helpers).toHaveLength(1);
     expect((await about('Read the private one', private_)).notice.helpers).toBeUndefined();
@@ -904,7 +909,8 @@ describe.skipIf(!url)('member app journey', () => {
     const forms = async (who: Record<string, string>) => JSON.stringify((await call('GET', '/api/portal/home', who)).json());
     expect(await forms(nora)).toContain('ZZTEST open form'); expect(await forms(nora)).not.toContain('ZZTEST restricted form');
     expect(await forms(member)).toContain('ZZTEST restricted form');
-    await db.query(`update portal_grant set episodes = $2 where contact_id = $1`, [contact, [await episode({})]]);
+    const third = await engine.createRecord(ctx, 'program', { name: 'ZZTEST Doula helpers', type: 'doula' }, { system: true });
+    await db.query(`update portal_grant set episodes = $2 where contact_id = $1`, [contact, [await episode(third.id, {})]]);
     expect(JSON.stringify((await call('GET', '/api/portal/home', nora)).json())).not.toContain('Read the open one');
   });
 

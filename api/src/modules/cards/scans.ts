@@ -7,7 +7,7 @@ import { agencyToday } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -180,6 +180,19 @@ async function decided(ctx: Ctx, scan: ScanRow, status: 'saved' | 'discarded', s
   await closeTask(ctx, cardTaskKey(scan.id));
 }
 
+/** The coverage a card belongs to, changed or added with what the card says. */
+async function coverageFrom(ctx: Ctx, memberId: string, coverageId: string | null | undefined, values: Record<string, unknown>): Promise<RecordRow> {
+  if (coverageId) {
+    const existing = await getRecord(ctx, 'coverage', coverageId, { audit: false });
+    if (existing.member_id !== memberId) throw fieldError('coverage_id', 'This coverage belongs to a different member.');
+    if (!ctx.can('coverage.edit')) throw forbidden();
+    return Object.keys(values).length ? updateRecord(ctx, 'coverage', existing.id, values, { decided: true, reason: 'From the insurance card' }) : existing;
+  }
+  if (!values.payer_id) throw fieldError('payer_id', 'Payer is required.');
+  const [last] = await query<{ rank: number | null }>(`select max(rank)::int as rank from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active'`, [ctx.agency.id, memberId]);
+  return createRecord(ctx, 'coverage', { ...values, member_id: memberId, rank: Math.min(5, (last?.rank ?? 0) + 1) }, { decided: true, reason: 'From the insurance card' });
+}
+
 export interface InsuranceValues { payer_id?: string; plan_name?: string; member_number_text?: string; group_number?: string; subscriber_name?: string; effective_date?: string; rx_bin?: string; rx_pcn?: string; rx_group?: string }
 /** Saves the values a person accepted to a coverage, and files the photos on it. Values that were not accepted are left as they were. */
 export async function saveInsuranceCard(ctx: Ctx, input: { scan_id: string; member_id?: string; coverage_id?: string | null; values: InsuranceValues; member_values?: { cin?: string; mbi?: string } }): Promise<{ member_id: string; coverage: RecordRow; check_eligibility: boolean }> {
@@ -190,19 +203,13 @@ export async function saveInsuranceCard(ctx: Ctx, input: { scan_id: string; memb
   if (!memberId) throw fieldError('member_id', 'Select the member this card belongs to.');
   await getRecord(ctx, 'member', memberId, { audit: false });
   const values: Record<string, unknown> = Object.fromEntries(Object.entries(input.values).filter(([, v]) => v !== undefined && v !== ''));
-  let coverage: RecordRow;
-  if (input.coverage_id) {
-    const existing = await getRecord(ctx, 'coverage', input.coverage_id, { audit: false });
-    if (existing.member_id !== memberId) throw fieldError('coverage_id', 'This coverage belongs to a different member.');
-    if (!ctx.can('coverage.edit')) throw forbidden();
-    coverage = Object.keys(values).length ? await updateRecord(ctx, 'coverage', existing.id, values, { decided: true, reason: 'From the insurance card' }) : existing;
-  } else {
-    if (!values.payer_id) throw fieldError('payer_id', 'Payer is required.');
-    const [last] = await query<{ rank: number | null }>(`select max(rank)::int as rank from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active'`, [ctx.agency.id, memberId]);
-    coverage = await createRecord(ctx, 'coverage', { ...values, member_id: memberId, rank: Math.min(5, (last?.rank ?? 0) + 1) }, { decided: true, reason: 'From the insurance card' });
-  }
   const own = Object.fromEntries(Object.entries(input.member_values ?? {}).filter(([, v]) => v));
-  if (Object.keys(own).length) await updateRecord(ctx, 'member', memberId, own, { decided: true, reason: 'From the insurance card' });
+  // The coverage and the member's own numbers are saved together: a refused number leaves the coverage as it was.
+  let coverage = await atOnce(async (): Promise<RecordRow> => {
+    const kept = await coverageFrom(ctx, memberId, input.coverage_id, values);
+    if (Object.keys(own).length) await updateRecord(ctx, 'member', memberId, own, { decided: true, reason: 'From the insurance card' });
+    return kept;
+  });
   const [payer] = await query<{ name: string }>(`select coalesce(short_name, name) as name from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, coverage.payer_id]);
   const files = await fileCards(ctx, scan, memberId, `${payer?.name ?? 'Insurance'} card`, [{ object: 'coverage', recordId: coverage.id }, { object: 'member', recordId: memberId }]);
   coverage = await updateRecord(ctx, 'coverage', coverage.id, { card_front_id: files.front.id, card_back_id: files.back?.id ?? null, card_taken_on: agencyToday(ctx) }, { system: true, reason: 'Insurance card photo' });

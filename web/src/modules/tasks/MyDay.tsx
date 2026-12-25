@@ -24,7 +24,7 @@ const clock = (at: string) => formatClock(at).replace(/ [AP]M$/, '');
 function AppointmentLine({ a }: { a: Appointment }) {
   const navigate = useNavigate();
   const join = async () => navigate(`/visits/${a.visit?.id ?? (await openVisitFor(a.id)).id}`);
-  const event = a.restricted ? `/calendar?date=${zoned(a.start).format('YYYY-MM-DD')}&event=${a.event_id}` : `/o/calendar_event/${a.event_id}`; const status = a.visit?.outcome ?? a.status; const video = a.kind === 'video_visit';
+  const event = `/calendar?date=${zoned(a.start).format('YYYY-MM-DD')}&event=${a.event_id}`; const status = a.visit?.outcome ?? a.status; const video = a.kind === 'video_visit';
   return (
     <li className={`dy-line${['completed', 'cancelled', 'no_show'].includes(status) ? ' is-done' : ''}`}>
       <span className="dy-time">{a.all_day ? 'All day' : <>{clock(a.start)}<small>{formatClock(a.end)}</small></>}</span>

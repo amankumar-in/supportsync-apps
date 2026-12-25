@@ -102,7 +102,7 @@ export async function portalSuperbill(view: View, dates: { from: string; to: str
 async function posterFor(view: View): Promise<Ctx> {
   const [poster] = await query<{ user_id: string }>(`select m.user_id from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.status = 'active' and (held_permissions(m.agency_id, m.user_id) @> array['billing.post']::text[] or held_permissions(m.agency_id, m.user_id) @> array['*']::text[]) order by m.created_at limit 1`, [view.agency.id]);
   const ctx = poster ? await ctxForUser(view.agency.id, poster.user_id) : null;
-  if (!ctx) throw badRequest(view.lang === 'es' ? 'El pago en línea no está disponible ahora. Llame a la oficina.' : 'Online payment is not available right now. Please call the office.'); return ctx;
+  if (!ctx) throw badRequest(view.lang === 'es' ? 'El pago en línea no está disponible ahora. Llame a la oficina.' : 'Online payment is not available right now. Please call the office.'); return { ...ctx, from: view.self ? 'Member (member website)' : 'Helper (member website)' };
 }
 const who = (view: View) => (view.self ? 'By the member on the member website' : `By ${view.actorName}, who helps the member, on the member website`);
 

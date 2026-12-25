@@ -69,6 +69,8 @@ export interface Ctx {
   window?: string;
   /** The reason the person gave for going on in spite of a medication warning (modules/meds/safety.ts). */
   goAhead?: string;
+  /** Something happened without this person: a booking page, the member website, a calendar feed. `user` is only whose work it becomes, and the record says that it came from here. */
+  from?: string;
 }
 
 /** What works outside the agency's access hours: reading the hours and giving the reason. */
@@ -195,6 +197,10 @@ export function assertCan(ctx: Ctx, permission: string): void {
 export const mayStill = (ctx: Ctx, permission: string): boolean => ctx.can(permission) || ['read_only', 'not_in_package', 'suspended'].includes(ctx.withheld?.get(permission)?.code ?? '');
 /** The person doing this, or nobody when it is the system's own work. */
 export const personId = (ctx: Ctx): string | null => (['system', 'system-automation'].includes(ctx.user.id) || ctx.api ? null : ctx.user.id);
+
+/** Who a record says it was made by: the person, or where it came from when nobody of the staff did anything. A name of a helper is not kept in it. */
+export const FROM = 'from:';
+export const makerId = (ctx: Ctx): string => (ctx.from ? `${FROM}${/^(?!Member).*member website\)$/.test(ctx.from) ? 'Helper (member website)' : ctx.from}` : ctx.user.id);
 
 export async function requirePlatformAdmin(request: FastifyRequest): Promise<SessionUser> {
   const user = await requireUser(request);

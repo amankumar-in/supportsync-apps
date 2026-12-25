@@ -18,7 +18,7 @@ export interface FieldDef {
   people?: string[];
   key: string; label: string; type: FieldType; required?: boolean; picklist?: string; ref?: string; help?: string; placeholder?: string; drugName?: 'drug' | 'allergy';
   sensitive?: boolean; /** Known only once the record exists: left out of the form for a new one. */ later?: boolean; /** Stored encrypted: found by the whole number only (true), or only by whether it is there. */ sealed?: true | 'whole' | 'file'; offByDefault?: boolean; readOnly?: boolean; /** Read-only on the agency's page. */ locked?: boolean; ownControl?: boolean; default?: unknown; maxLength?: number; min?: number; max?: number; format?: string;
-  visibleWhen?: { field: string; in: unknown[] }; underAge?: { field: string; years: number }; requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean }>; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
+  visibleWhen?: { field: string; in: unknown[] }; underAge?: { field: string; years: number }; requiredWhen?: Array<{ field: string; in?: unknown[]; set?: boolean; /** Once another value than the one on file is typed there. */ changed?: 'edit' | 'new' }>; custom?: boolean; searchable?: boolean; unique?: boolean; purpose?: LookupPurpose;
   /** Settings of the agency's own fields (api/src/platform/types.ts says what each means). */
   decimals?: number; pattern?: string; dates?: 'not_future' | 'not_past'; after?: string; dependsOn?: { field: string; map: Record<string, string[]> }; offers?: { key: string; from: string }; display?: 'rating' | 'duration' | 'masked' | 'address' | 'file'; patternMessage?: string; kind?: string; formula?: string; rollup?: object; problem?: string;
 }
@@ -35,6 +35,8 @@ export interface Picklist { key: string; label: string; locked: boolean; options
 export interface Person { id: string; name: string; email: string; image: string | null; title: string | null; credentials: string | null; status: string; team_id: string | null; /** The role's name as the agency sees it. */ role: string; /** The role's fixed key; an agency's own role has its own key. */ role_key?: string; role_system?: boolean; /** Cannot be given members yet (staff clearance). */ not_cleared?: boolean; /** May review and co-sign other people’s work. */ cosigns?: boolean; /** Reviews from outside: no staff chat. */ outside_auditor?: boolean }
 export interface Meta {
   /** An outside auditor nobody has approved: nothing is open yet. */
+  /** An outside auditor: reads the approved records and nothing else. */
+  auditor?: boolean;
   auditorWaiting?: boolean;
   /** Reads and changes nothing (an outside auditor, support). */
   readsOnly?: boolean;

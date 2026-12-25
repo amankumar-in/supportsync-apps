@@ -209,7 +209,7 @@ export interface AccountRow {
 /** A stand-in "who did it" for record changes made from the member app. The history shows the name given here. */
 export function portalCtx(agency: AgencyRow, name: string, ip = '', responsibleUserId?: string | null, permissions: string[] = []): Ctx {
   const set = new Set(permissions);
-  return { user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: set, can: (p) => set.has(p), ip, userAgent: 'member website' };
+  return { from: name, user: { id: responsibleUserId || 'system', name, email: '' }, agency, membership: { id: '', role_id: '', team_id: null, title: null, credentials: null, preferences: {} }, role: { id: '', key: 'system', name, record_access: 'all' }, permissions: set, can: (p) => set.has(p), ip, userAgent: 'member website' };
 }
 
 export async function logEvent(entry: { agencyId: string; memberId?: string | null; accountId?: string | null; actorKind: 'member' | 'helper' | 'staff' | 'system'; actorName?: string | null; action: string; detail?: Record<string, unknown> }): Promise<void> {
@@ -978,7 +978,7 @@ export async function faceOf(slug: string | null) {
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
 /** Before sign-in the pages name nobody unless the agency chooses to (PORT-040), and give the help line the agency set (PORT-237). */
-const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null }) };
+const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || messagingSettings(agency).helpPhone || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null }) };
 
 /** The free language help an agency offers, on a page before the sign-in: without its name where it keeps that back. */
 function noticeBefore(agency: AgencyRow): string | null { const text = messagingSettings(agency).languageNotice; return text && (portalSettings(agency).name_before_sign_in === true || !text.toLowerCase().includes(agency.name.toLowerCase())) ? text : null; }

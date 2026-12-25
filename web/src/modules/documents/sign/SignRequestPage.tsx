@@ -28,7 +28,7 @@ import '../../../styles/documents-sign.css';
 import { OrRestricted } from '../../../modules/security/RestrictedRecords';
 
 const stateOf = (s: Signer, open: boolean, paper: boolean): [Tone, string] => (s.status === 'skipped' ? ['none', 'Not needed'] : open && paper ? ['warn', 'Paper only'] : !open && s.status !== 'signed' && s.status !== 'declined' ? ['none', 'Not signed'] : s.status === 'signed' ? ['good', s.role === 'editor' ? 'Passed on' : s.role === 'approver' ? 'Approved' : s.role === 'viewer' ? 'Read' : 'Signed'] : s.status === 'declined' ? ['bad', 'Declined']
-  : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'Not sent']
+  : s.role === 'copy' ? ['none', 'Gets a copy'] : s.wants_paper_at ? ['warn', 'Wants paper'] : s.locked ? ['bad', 'Link locked'] : s.not_sent ? ['warn', 'No message sent']
     : s.status === 'viewed' ? ['info', 'Opened'] : open && s.not_before && s.status === 'waiting' && !s.active ? ['none', `Asked on ${formatDate(s.not_before)}`] : s.active ? ['info', s.role === 'editor' ? 'Editing' : 'Waiting'] : ['none', 'Waiting for earlier signers']);
 
 /** Why each way of sending was refused, one line each. */
@@ -72,7 +72,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const { request, signers } = detail;
   const treatment = (request as { child_treatment?: { answer: boolean; from: string; name: string } | null }).child_treatment;
   const { can, option, personName, meta } = useMeta();
-  const { message } = App.useApp();
+  const { message, modal } = App.useApp();
   const navigate = useNavigate();
   const manage = can('signature_request.edit') || can('signature_request.create');
   const open = ['sent', 'viewed', 'partly_signed'].includes(request.status);
@@ -98,6 +98,8 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   const mine = signers.find((s) => s.kind === 'staff' && s.role !== 'editor' && s.user_id === meta.user.id && s.status !== 'signed' && s.active);
 
   const run = async (key: string, action: () => Promise<void>) => { setBusy(key); try { await action(); } catch (e) { message.error(errorText(e)); } finally { setBusy(null); } };
+  // The device changes hands: the screen leaves this page and locks for staff, so it is said first.
+  const askHandOver = (s: { id: string; name: string }) => modal.confirm({ title: `Hand this device to ${s.name}?`, content: 'The screen opens the document for them to read and sign, and is locked for staff. Your password or signing PIN brings you back.', okText: 'Hand over', onOk: () => run('here', async () => { handOver((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) });
   const post = <T,>(path: string, json: unknown = {}) => api<T>(`/api/esign/requests/${request.id}${path}`, { json });
   const ask = (next: Asking) => { setText(''); setWay(null); setTried(false); setTo(null); verbalForm.resetFields(); setAsking(next); };
   const red = (empty: boolean, words: string) => (tried && empty ? { validateStatus: 'error' as const, help: words } : {});
@@ -110,7 +112,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
     ...(s.not_before && s.status === 'waiting' && !s.active ? [{ key: 'now', label: 'Ask now', onClick: () => void run('now', async () => { await post(`/signers/${s.id}/ask-now`); done(`${s.name} was asked`); }) }] : []),
     ...(s.active && s.kind !== 'staff' && detail.paper_only.includes(s.id) ? [{ key: 'paper', label: 'Record paper signature', onClick: () => ask({ kind: 'paper', signer: s }) }] : []),
     ...(s.active && s.kind !== 'staff' && !detail.paper_only.includes(s.id) ? [
-      { key: 'here', label: 'Sign in person', onClick: () => void run('here', async () => { handOver((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) },
+      { key: 'here', label: 'Sign in person', onClick: () => askHandOver(s) },
       ...(s.role !== 'in_person' ? [{ key: 'link', label: s.email || s.phone ? 'Send a new link' : 'Get a new link', onClick: () => void run('link', async () => { setLinks([{ ...(await post<LinkResult>(`/signers/${s.id}/link`)), name: s.name }]); onChanged(); }) }] : []),
       ...(s.kind === 'member' || s.kind === 'helper' ? [{ key: 'explain', label: 'Record explanation', onClick: () => ask({ kind: 'explain', signer: s }) }] : []),
       ...(request.verbal_allowed ? [{ key: 'verbal', label: 'Record verbal consent', onClick: () => ask({ kind: 'verbal', signer: s }) }] : []),
@@ -140,7 +142,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
 
   return (
     <Page className="sg-page">
-      <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signature requests' }} status={nothingWent ? <Status tone="warn">Not sent</Status> : <RequestStatus value={request.status} />}
+      <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signature requests' }} status={nothingWent ? <Status tone="warn">Waiting, no message sent</Status> : <RequestStatus value={request.status} />}
         about={<>{[request.number, request.progress].filter(Boolean).join(' · ')}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>{request._labels?.member_id ?? 'Member'}</Link></> : null}</>}
         actions={<>
           <MoreActions items={menu} />
@@ -149,7 +151,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             : request.signed_document_id ? <Button type="primary" onClick={() => void navigate(`/documents?doc=${request.signed_document_id}`)}>Open signed copy</Button>
               : nothingWent && manage && first ? <>
                 {first.kind === 'member' && request.member_id && /agreed to text/i.test(first.not_sent ?? '') && <Button data-saves onClick={() => void navigate(`/o/member/${request.member_id}?tab=messages`)}>Get text agreement</Button>}
-                <Button type="primary" loading={busy === 'here'} onClick={() => void run('here', async () => { handOver((await post<{ url: string }>(`/signers/${first.id}/in-person`)).url); })}>Sign in person</Button>
+                <Button type="primary" loading={busy === 'here'} onClick={() => askHandOver(first)}>Sign in person</Button>
               </>
               : open && manage && !nothingWent && !waiting.some((s) => detail.paper_only.includes(s.id)) ? <Button data-saves loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}
         </>} />
@@ -165,7 +167,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
       <Columns side={(
         <Side title="Details">
           <Facts items={[
-            ['Sent', request.sent_at && !noMessage ? formatDateTime(request.sent_at) : 'Not sent'],
+            ['Sent', request.sent_at && !noMessage ? formatDateTime(request.sent_at) : request.sent_at ? 'No message sent' : 'Not sent'],
             ['Sender', request.owner_id ? personName(request.owner_id) : 'SupportSync'],
             open && ['Expires', request.expires_at ? formatDateTime(request.expires_at) : 'No expiry'],
             request.completed_at && ['Completed', formatDateTime(request.completed_at)],

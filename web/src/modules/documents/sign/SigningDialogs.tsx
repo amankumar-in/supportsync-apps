@@ -79,7 +79,7 @@ export function SendManyDrawer({ templateId, onClose }: { templateId?: string; o
   const [tried, setTried] = useState(false);
   const [done, setDone] = useState<Sent | null>(null);
   const templates = useQuery({ queryKey: ['sign-templates'], queryFn: () => api<ListResult>('/api/o/document_template/query', { json: { filters: [{ field: 'status', op: 'eq', value: 'active' }], pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }) });
-  const signable = (templates.data?.records ?? []).filter((t) => t.kind === 'signable' || t.kind === 'letter');
+  const signable = (templates.data?.records ?? []).filter((t) => (t.kind === 'signable' || t.kind === 'letter') && !(members.length && t.consent_type));
   const count = members.length + people(list).length;
   const send = async () => {
     if (!template || (!count && !group)) { setTried(true); return; }

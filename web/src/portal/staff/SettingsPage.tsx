@@ -4,7 +4,7 @@ import { Head, Page, Section } from '../../ui/Page';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Tabs, Tag, Typography } from 'antd';
 import { useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { Link, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { act } from '../../modules/cards/data';
 import { DataTable } from '../../platform/DataTable';
@@ -119,7 +119,7 @@ export function MemberAppSettingsPage() {
           { key: 'sign', label: 'Sign-in and safety', forceRender: true, children: <>
           <Section title="Before sign-in">
           <Form.Item name="name_before_sign_in" valuePropName="checked" extra="When off, pages before sign-in say only “Member website”."><Checkbox>Show our name and logo before sign-in</Checkbox></Form.Item>
-          <Form.Item name="help_line" label="Help line before sign-in" extra="Without a number here, the agency’s main number is shown."><Input maxLength={30} /></Form.Item>
+          <Form.Item name="help_line" label="Help line before sign-in" extra={<>Without a number here, the number for help under <Link to="/setup/messaging?tab=rules">Texting and email</Link> is shown.</>}><Input maxLength={30} /></Form.Item>
           </Section>
           <Section title="Sign-in">
           <Form.Item name="second_step" valuePropName="checked"><Checkbox>Require a code by text after the password</Checkbox></Form.Item>

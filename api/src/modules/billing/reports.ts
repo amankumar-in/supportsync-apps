@@ -73,10 +73,10 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
   // One charge or claim can sit in several queues (on hold and near its deadline; denied and with money open). The total counts it once.
   const [stake] = await q<{ total: number }>(ctx, `select (
       (select coalesce(sum(coalesce(charge, expected, 0)), 0) from o_service_line where agency_id = $1 and deleted_at is null and claim_id is null
-          and (status = 'held' or (status in ('ready', 'encounter_only') and filing_deadline <= ($2::date + ${WARN}))))
-      + ${openOn(`(c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and ${late('$4', '$5')}) or (c.status = 'adjudicated' and c.balance > 0.005)
+          and status in ('held', 'ready', 'encounter_only'))
+      + ${openOn(`(c.status in ('draft', 'approved', 'rejected') or (c.status in ('submitted', 'accepted') and ${late('$2', '$3')}) or (c.status = 'adjudicated' and c.balance > 0.005)
             or exists (select 1 from o_work_item w where w.claim_id = c.id and w.deleted_at is null and w.status in ('open', 'working', 'resubmitted', 'appealed')))`)}
-    )::float as total`, [day, s.filingWarnDays, at, s.noResponseDays]);
+    )::float as total`, [at, s.noResponseDays]);
   const row = (key: string, stage: WorkQueue['stage'], label: string, about: string, owner: string, r: { count: number; amount: number; oldest: string | null; due_soon?: number; overdue?: number }, extra: Partial<WorkQueue> = {}): WorkQueue =>
     ({ key, stage, label, about, owner, count: r.count, amount: round2(r.amount), oldest: r.oldest, dueSoon: r.due_soon ?? 0, overdue: r.overdue ?? 0, ...extra });
   return {

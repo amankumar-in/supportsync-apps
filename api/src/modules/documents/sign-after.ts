@@ -171,7 +171,7 @@ export async function publicQuestion(token: string, question: string, ip: string
   const [row] = await query<{ id: string }>(`insert into sig_question (agency_id, request_id, signer_id, question, asked_at) values ($1,$2,$3,$4,$5) returning id`, [agency.id, request.id, signer.id, words, now()]);
   await record(agency.id, request.id, signer.id, 'question_asked', { ip });
   const assignee = (request.owner_id as string | null) ?? request.created_by;
-  await createTask(await systemCtx(agency.id, assignee), { subject: 'Answer a signer’s question', lines: [['Signature request', String(request.number)], words], type: 'follow_up', due_date: todayIn(agency.timezone), assignee_id: assignee, member_id: request.member_id, episode_id: request.episode_id, source: 'Signing page', source_key: `sign_question:${row!.id}`, });
+  await createTask({ ...(await systemCtx(agency.id, assignee)), from: 'Signing page' }, { subject: 'Answer a signer’s question', lines: [['Signature request', String(request.number)], words], type: 'follow_up', due_date: todayIn(agency.timezone), assignee_id: assignee, member_id: request.member_id, episode_id: request.episode_id, source: 'Signing page', source_key: `sign_question:${row!.id}`, });
   await tellSender(request, 'A signer asked a question', `Request ${request.number}`, 'action');
   return { ok: true };
 }

@@ -11,11 +11,12 @@ import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
+import { inOwnWords } from '../../platform/engine.js';
 
 export const LEVELS = ['view', 'edit', 'manage'] as const;
 export type FolderLevel = (typeof LEVELS)[number];
 export interface FolderAccess { everyone?: FolderLevel; roles?: Record<string, FolderLevel>; teams?: Record<string, FolderLevel>; users?: Record<string, FolderLevel> }
-export interface FolderRow { id: string; name: string; parent_id: string | null; position: number; owner_id: string | null; access: FolderAccess | null; wider: FolderAccess | null; created_by: string | null }
+export interface FolderRow { id: string; name: string; parent_id: string | null; position: number; owner_id: string | null; access: FolderAccess | null; wider: FolderAccess | null; created_by: string | null; library_key?: string | null }
 
 export const FOLDER_DDL = [
   `alter table report_folder add column if not exists owner_id text`, `alter table report_folder add column if not exists access jsonb`,
@@ -42,7 +43,7 @@ export function folderOpenSql(ctx: Ctx, params: unknown[], alias: string): strin
      where fo.id = ${alias}.folder_id and fo.agency_id = ${alias}.agency_id and case when fo.owner_id is not null then fo.owner_id = ${user} else ${all} or x.a is null or x.a ? 'everyone' or x.a->'roles' ?| ${role} or x.a->'users' ? ${user} or x.a->'teams' ? ${team} end))`;
 }
 
-const SELECT = `select f.id, f.name, f.parent_id, f.position, f.owner_id, f.access, p.access as wider, f.created_by from report_folder f left join report_folder p on p.id = f.parent_id and p.agency_id = f.agency_id where f.agency_id = $1`;
+const SELECT = `select f.id, f.name, f.parent_id, f.position, f.owner_id, f.access, p.access as wider, f.created_by, f.library_key from report_folder f left join report_folder p on p.id = f.parent_id and p.agency_id = f.agency_id where f.agency_id = $1`;
 async function folderRow(ctx: Ctx, id: string): Promise<FolderRow | undefined> { return isUuid(id) ? (await query<FolderRow>(`${SELECT} and f.id = $2`, [ctx.agency.id, id]))[0] : undefined; }
 /** The level on the folder an item stands in; without a folder nothing is limited. */
 export async function folderLevelOf(ctx: Ctx, folderId: string | null): Promise<FolderLevel | null> { if (!folderId) return 'manage'; const row = await folderRow(ctx, folderId); return row ? levelIn(ctx, row) : 'manage'; }
@@ -52,7 +53,9 @@ export interface FolderView { id: string; name: string; parent_id: string | null
 export async function listFolders(ctx: Ctx): Promise<FolderView[]> {
   if (ctx.can('reports.build')) await query(`insert into report_folder (agency_id, name, position, owner_id, created_by, created_at) values ($1, $2, -1, $3, $3, $4) on conflict do nothing`, [ctx.agency.id, PRIVATE_NAME, ctx.user.id, now()]);
   const rows = await query<FolderRow>(`${SELECT} order by f.owner_id is null, f.position, lower(f.name)`, [ctx.agency.id]);
-  return rows.flatMap((f) => { const level = levelIn(ctx, f); return level ? [{ id: f.id, name: f.name, parent_id: f.parent_id, position: f.position, private: Boolean(f.owner_id), limited: Boolean(f.access ?? f.wider), level, ...(level === 'manage' ? { access: f.access } : {}) }] : []; });
+  const folders = rows.flatMap((f) => { const level = levelIn(ctx, f); return level ? [{ id: f.id, name: f.name, standard: f.name === f.library_key, parent_id: f.parent_id, position: f.position, private: Boolean(f.owner_id), limited: Boolean(f.access ?? f.wider), level, ...(level === 'manage' ? { access: f.access } : {}) }] : []; });
+  // A folder that still has the name it came with says it in the agency's own words.
+  return Promise.all(folders.map(async ({ standard, ...f }) => (standard ? { ...f, name: await inOwnWords(ctx.agency.id, f.name) } : f)));
 }
 
 /** The folder something is put into. What stands in a private folder is for its owner alone. */

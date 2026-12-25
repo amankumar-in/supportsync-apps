@@ -15,11 +15,13 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { act as actions } from '../../lib/act';
 import { api } from '../../lib/api';
+import { fillAround, savedNow, typedIn } from '../../lib/fill-around';
 import { formatDate, formatDateTime, formatPhone, fromNow } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { CreateDocument } from '../documents/files/CreateDocument';
 import type { RecordRow } from '../../lib/types';
 import { DateInput, FieldInput, LookupInput, UserInput } from '../../platform/FieldInput';
+import { AddInPlace } from '../../platform/RecordForm';
 import { ActivityTimeline } from '../../platform/ActivityTimeline';
 import { RecordHistory } from '../../platform/RecordPage';
 import { FieldValue } from '../../platform/FieldValue';
@@ -72,7 +74,7 @@ const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', '
 export function ReferralPage() {
   const { id = '' } = useParams();
   const { message } = App.useApp();
-  const { object, field, option, personName, can, picklist } = useMeta();
+  const { object, field, option, personName, can, picklist, meta } = useMeta();
   const navigate = useNavigate();
   const client = useQueryClient();
   const def = object('referral');
@@ -95,7 +97,7 @@ export function ReferralPage() {
   const [busy, setBusy] = useState(false);
 
   const r = q.data?.referral;
-  useEffect(() => { if (r) { form.setFieldsValue(r); setDirty(false); } }, [r, form]);
+  useEffect(() => { if (r) { fillAround(form, r, String(r.id)); setDirty(form.isFieldsTouched()); } }, [r, form]);
   const editable = Boolean(r && !CLOSED.includes(String(r.status)) && can('referral.edit'));
   const accepted = Boolean(r && r.status === 'converted' && can('referral.edit'));
   const missing = useMemo(() => new Set((q.data?.missing ?? []).map((m) => m.key)), [q.data]);
@@ -117,7 +119,7 @@ export function ReferralPage() {
       const values = form.getFieldsValue(true) as Record<string, unknown>;
       const patch = Object.fromEntries(SECTIONS.flatMap((s) => s.fields).filter((k) => values[k] !== r[k]).map((k) => [k, values[k] ?? null]));
       if (Object.keys(patch).length) await api(`/api/o/referral/${id}`, { method: 'PATCH', json: patch });
-      message.success('Saved'); setDirty(false); await refresh();
+      message.success('Saved'); setDirty(false); savedNow(form); await refresh();
     } catch (e) { message.error((e as Error).message); } finally { setSaving(false); }
   };
   const firstOpen = () => Math.max(0, STEPS.findIndex((x) => d.missing.some((m) => x.sections.includes(m.section))));
@@ -133,6 +135,7 @@ export function ReferralPage() {
     r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
     r.status === 'declined' && r.decline_reason ? `Decline reason: ${String(r.decline_reason)}` : ''].filter(Boolean).join(' · ');
   const items = editable ? [
+    !r.acknowledged_at && r.owner_id === meta?.user.id && ['new', 'in_review'].includes(String(r.status)) && { key: 'claim', label: 'Acknowledge', onClick: () => void act('Acknowledged', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
     { key: 'guided', label: step === null ? 'Guided intake' : 'Show the whole referral', onClick: () => goStep(step === null ? firstOpen() : null) },
@@ -162,7 +165,7 @@ export function ReferralPage() {
           {Boolean(r.episode_id) && (r.sensitive_tags ? <Button type="primary" onClick={() => navigate(`/o/member/${String(r.member_id)}`)}>Open member</Button> : <Button type="primary" onClick={() => navigate(`/o/episode/${String(r.episode_id)}`)}>Open episode</Button>)}
         </>} />
       {sensitive.dialog}
-      {reading && <ReadText referralId={id} onClose={() => setReading(false)} onUse={(values) => { form.setFieldsValue(values); setDirty(true); }} />}
+      {reading && <ReadText referralId={id} onClose={() => setReading(false)} onUse={(values) => { typedIn(form, values); setDirty(true); }} />}
       {letter && d.member && <CreateDocument record={{ object: 'referral', id }} onClose={() => setLetter(false)} />}
       {onward && d.member && <NewReferralDrawer open member={d.member} from={{ referralId: id, reason: r.reason ? String(r.reason) : null }} onClose={() => setOnward(false)} />}
       <Notice of={[
@@ -219,7 +222,7 @@ export function ReferralPage() {
         {r.direction !== 'out' && step === null && <StatusHistory referralId={id} memberId={d.member?.id ?? null} />}
         {step === null && Boolean(r.service_key) && <RequestServices referralId={id} />}
         {dialog === 'services' && <AddServices referralId={id} service={String(r.service_key)} services={services} onClose={() => setDialog(null)} />}
-        <Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
+        <AddInPlace><Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
             return (
@@ -256,7 +259,7 @@ export function ReferralPage() {
               <Typography.Text type="secondary">Unsaved changes</Typography.Text>
             </div>
           )}
-        </Form>
+        </Form></AddInPlace>
         {r.direction !== 'out' && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
         {r.direction !== 'out' && (step === null || step === 2) && Boolean(r.program_id) && <ProgramCriteria referralId={id} programId={String(r.program_id)} editable={editable} />}
         {step === null && can('document.view') && (

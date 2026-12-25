@@ -23,6 +23,7 @@ import { audit } from '../platform/audit.js';
 import { createRecord, deleteRecord, invalidateAgencySetup, openSql, updateRecord } from '../platform/engine.js';
 import { atLeast, calendarLevel, calendarsWithLevels, canManageOthers, canOverrideConflicts, ensurePersonalCalendar, isScheduler, requireCalendar, schedulingSettings, STATUS_BASES } from '../modules/scheduling/access.js';
 import { visitSettings } from '../modules/visits/settings.js';
+import { lockStaffHere } from '../modules/documents/handover.js';
 import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
 import { feedbackPage, giveFeedback } from '../modules/scheduling/feedback.js';
 import { checkedRules, keyedStatuses, renameStatuses } from '../modules/scheduling/status-config.js';
@@ -174,7 +175,6 @@ export async function calendarRoutes(app: FastifyInstance) {
       participation_evidence_required: z.boolean(), missed_alert_count: z.number().int().min(1).max(50).nullable(), missed_alert_days: z.number().int().min(1).max(730).nullable(), no_show_fee: z.number().min(0).max(1000).nullable(), late_cancel_fee: z.number().min(0).max(1000).nullable(),
       agency_statuses: z.array(z.object({ key: z.string().max(60).optional(), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().default(null), base: z.enum(STATUS_BASES), active: z.boolean().default(true) })).max(30),
       week_start: z.union([z.literal(0), z.literal(1), z.literal(6)]), type_color_style: z.enum(['fill', 'outline']), offer_expires_hours: z.number().min(1).max(720).nullable(), feed_refresh_minutes: z.number().int().min(15).max(1440), sync_minutes: z.number().int().min(2).max(60), search_scope: z.enum(['own', 'team', 'agency']), feedback_after_visit: z.boolean(), check_in_details: z.boolean(),
-      contact_from: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/), contact_to: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
       status_rules: z.record(z.string(), z.array(z.string()).max(10)), status_labels: z.array(z.object({ value: z.string().max(40), label: z.string().trim().min(1, 'Status name is required.').max(60), color: z.string().max(20).nullable().optional() })).max(12),
     }).partial().parse(request.body);
     // More than the neutral default may leave the product only with the agreement that covers it on record, with who recorded it and when.
@@ -787,7 +787,12 @@ export async function calendarRoutes(app: FastifyInstance) {
     limit(request, 'booking-code', 6, 10 * 60_000);
     return publicBookingCode(request.params.agency, request.params.slug, z.object({ email: z.string().max(200).optional(), phone: z.string().max(30).optional(), ok_text: z.boolean().optional(), language: z.string().max(20).optional(), website: z.string().max(200).optional() }).parse(request.body));
   });
-  app.get<{ Params: { token: string } }>('/api/public/check-in/:token', async (request) => { limit(request, 'check-in-read', 60, 60_000); return checkInPage(request.params.token); });
+  app.get<{ Params: { token: string } }>('/api/public/check-in/:token', async (request) => { limit(request, 'check-in-read', 60, 60_000);
+    const { agency_id, ...page } = await checkInPage(request.params.token);
+    // A front desk tablet on which staff are signed in: their sign-in does nothing from here on until the password is entered again, as with a handed-over form.
+    await lockStaffHere(request, agency_id);
+    return page;
+  });
   app.post<{ Params: { token: string } }>('/api/public/check-in/:token', async (request) => {
     limit(request, 'check-in', 40, 10 * 60_000);
     return checkInHere(request.params.token, z.object({ last_name: z.string().min(1).max(80), date_of_birth: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).parse(request.body), request.ip);

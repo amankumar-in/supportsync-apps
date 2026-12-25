@@ -41,7 +41,7 @@ import { ensureFirstOperator } from './modules/platform-console/first-operator.j
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
 import { grantFromServer, removeFromServer } from './modules/platform-console/server-operator.js';
 import { demoHoursFromServer } from './modules/platform-console/server-demo-hours.js';
-import { clearAutoClose } from './modules/messaging/settings.js';
+import { clearAutoClose, joinMessageHours } from './modules/messaging/settings.js';
 import { moveNumbers } from './modules/messaging/numbers.js';
 import { moveReminderWords } from './modules/scheduling/member-words.js';
 import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';
@@ -75,6 +75,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'restricted_scores', failed: 'Scores made from restricted answers could not be marked', run: markRestrictedScores },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },
+  { key: 'message_hours', failed: 'The two settings of message hours could not be joined', run: joinMessageHours },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },
@@ -144,7 +145,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'own_funds', failed: 'The agency’s own funds, listed twice, could not be joined', run: joinOwnFunds },
   { key: 'broadcast_counts', failed: 'Older broadcasts could not be counted again', run: countBroadcasts },
   // Before the same work is joined, because a workflow may close or open tasks here.
-  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: () => onceFor('workflow_task_names', ['modules/workflow/task-names', 'modules/workflow/runtime', 'modules/workflow/runtime-approval', 'modules/workflow/definitions', 'modules/workflow/templates/cencal-ecm.json', 'modules/tasks/same-work'], nameWorkflowTasks), later: 'Tasks in the words of the edition before; each case is brought up in one step of its own' },
+  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: () => onceFor('workflow_task_names', ['modules/workflow/task-names', 'modules/workflow/runtime', 'modules/workflow/runtime-approval', 'modules/workflow/definitions', 'modules/workflow/templates/cencal-ecm.json', 'modules/workflow/templates/index', 'modules/tasks/same-work'], nameWorkflowTasks), later: 'Tasks in the words of the edition before; each case is brought up in one step of its own' },
   { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork, later: 'Two tasks for the same work, as before' },
   // After the facts, because a check reads them.
   { key: 'blockers', failed: 'Held charges could not be sorted by what holds them', run: sortBlockers },

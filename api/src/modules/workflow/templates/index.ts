@@ -8,7 +8,7 @@ const manual: Completion = { mode: 'manual', allowManual: true };
 
 interface Draft {
   key: string; phase: string; title: string; description: string; kind?: StepDef['kind']; lane?: string; role?: string; completion?: Completion; next?: Array<Partial<Branch> & { to: string }>;
-  ends?: StepDef['ends']; deadline?: StepDef['deadline']; citation?: string; exclusive?: boolean; /** What its task is called, when the title is a question. */ subject?: string;
+  ends?: StepDef['ends']; deadline?: StepDef['deadline']; citation?: string; exclusive?: boolean; /** The page where the step is worked. */ open?: { label: string; path: string }; /** What its task is called, when the title is a question. */ subject?: string;
 }
 
 /** Skeleton steps are a starting outline: every one is marked "to verify" until the agency confirms it against its own contract. */
@@ -16,6 +16,7 @@ function outline(drafts: Draft[], sourceNote: string): StepDef[] {
   return drafts.map((d, index) => ({
     key: d.key, phase: d.phase, title: d.title, description: d.description, kind: d.kind ?? 'action', lane: d.lane ?? 'agency', ...(d.role ? { role: d.role } : {}),
     completion: d.completion ?? (d.kind === 'milestone' ? { mode: 'auto' } : manual),
+    ...(d.open ? { guidance: { open: d.open } } : {}),
     ...(d.deadline ? { deadline: d.deadline } : {}), ...(d.exclusive ? { exclusive: true } : {}), ...(d.subject ? { task: { create: true, subject: d.subject } } : {}),
     source: { labels: ['TV'], confirmed: false, citations: [{ label: 'TV', text: d.citation ?? sourceNote }], sources: [], openItems: ['Confirm this step against the agency’s contract and the plan’s current instructions.'] },
     next: (d.next ?? []).map((b) => ({ kind: 'flow' as const, ...b })),
@@ -44,10 +45,10 @@ const csHousingNavigation: WorkflowBody = {
     { key: 'close', n: 5, title: 'Follow-up and closure', mode: 'once', entry: ['cs_outcome'], summary: 'Placement or an unresolved need leads to a review for housing deposits or tenancy services, a financial check and closure.' },
   ],
   steps: outline([
-    { key: 'cs_receive', phase: 'receive', role: 'intake', title: 'Record the referral and who sent it', description: 'Record the outside reference number, owner, sender and purpose. Opening a notice does not approve anything and sends nothing out.', next: [{ to: 'cs_verify' }] },
-    { key: 'cs_verify', phase: 'receive', role: 'intake', title: 'Check plan membership, service criteria and exclusions', description: 'Check each one independently and keep the dated evidence. A plan listing a service is a lead, not permission.', next: [{ to: 'cs_qualify' }] },
+    { key: 'cs_receive', phase: 'receive', role: 'intake', title: 'Record the referral and who sent it', description: 'Record the outside reference number, owner, sender and purpose. Opening a notice does not approve anything and sends nothing out.', completion: { mode: 'field_value', allowManual: true, orByPerson: true, field: all({ field: 'subject.referral_id', op: 'is_not_empty' }) }, next: [{ to: 'cs_verify' }] },
+    { key: 'cs_verify', phase: 'receive', role: 'intake', title: 'Check plan membership, service criteria and exclusions', description: 'Check each one independently and keep the dated evidence. A plan listing a service is a lead, not permission.', completion: { mode: 'field_value', allowManual: true, orByPerson: true, field: all({ field: 'subject.eligibility_verified_on', op: 'is_not_empty' }, { field: 'subject.exclusion_screened_on', op: 'is_not_empty' }) }, next: [{ to: 'cs_qualify' }] },
     { key: 'cs_qualify', phase: 'receive', role: 'lead_care_manager', kind: 'decision', title: 'Does the member qualify?', subject: 'Decide whether the member qualifies for {{vars.program}}', description: 'Housing risk, the member’s own goal and location.', next: [{ to: 'cs_consent', label: 'Yes' }, { to: 'cs_close', label: 'No' }] },
-    { key: 'cs_consent', phase: 'packet', role: 'lead_care_manager', title: 'Record consent', description: 'Method, scope, who gave it and on what authority, when, and the evidence. Taking part and sharing information are separate permissions.', next: [{ to: 'cs_packet' }] },
+    { key: 'cs_consent', phase: 'packet', role: 'lead_care_manager', title: 'Record consent', description: 'Method, scope, who gave it and on what authority, when, and the evidence. Taking part and sharing information are separate permissions.', completion: { mode: 'field_value', allowManual: true, orByPerson: true, field: all({ field: 'subject.consent_status', op: 'eq', value: 'signed' }) }, next: [{ to: 'cs_packet' }] },
     { key: 'cs_packet', phase: 'packet', role: 'lead_care_manager', kind: 'document', title: 'Assemble the packet', description: 'Housing assessment, housing search plan and consent.', next: [{ to: 'cs_auth_request' }] },
     { key: 'cs_auth_request', phase: 'authorization', role: 'lead_care_manager', title: 'Ask the plan to authorize the service', description: 'Send the request the way the plan accepts and record the confirmation.', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'authorization.status', op: 'in', value: ['submitted', 'pended', 'approved', 'partial', 'denied'] }) }, next: [{ to: 'cs_auth_decision' }] },
     { key: 'cs_auth_decision', phase: 'authorization', lane: 'plan', role: 'lead_care_manager', kind: 'decision', title: 'Plan decision: approved?', subject: 'Record {{vars.plan}}’s decision on the authorization request', description: 'Recorded from the plan’s own record: approved, more information needed, or denied.',
@@ -57,7 +58,7 @@ const csHousingNavigation: WorkflowBody = {
     { key: 'cs_handoff', phase: 'close', role: 'lead_care_manager', title: 'Review for housing deposits or tenancy services', description: 'Each further service is its own episode with its own authorization.', next: [{ to: 'cs_financial' }] },
     { key: 'cs_review', phase: 'close', role: 'supervisor', title: 'Review the unresolved need', description: 'Decide the next support and who owns it.', next: [{ to: 'cs_financial' }] },
     { key: 'cs_financial', phase: 'close', role: 'biller', title: 'Financial check', description: 'Match service dates to recorded contacts. No duplicate coordination with other case management.', next: [{ to: 'cs_close' }] },
-    { key: 'cs_close', phase: 'close', role: 'lead_care_manager', title: 'Record the outcome and close the service', description: 'Record why the service ended and report it to the plan the way the plan asks.', next: [{ to: 'cs_end' }] },
+    { key: 'cs_close', phase: 'close', role: 'lead_care_manager', title: 'Record the outcome and close the service', open: { label: 'Open the closing page', path: '/closing/{episode}' }, description: 'Record why the service ended and report it to the plan the way the plan asks.', completion: { mode: 'field_value', field: all({ field: 'subject.stage', op: 'eq', value: 'closed' }) }, next: [{ to: 'cs_end' }] },
     { key: 'cs_end', phase: 'close', kind: 'milestone', lane: 'system', title: 'Service closed', description: 'The housing navigation service has ended.', ends: 'instance' },
   ], csSource),
   clocks: [],
@@ -80,14 +81,16 @@ const referralToEnrollment: WorkflowBody = {
   ],
   steps: outline([
     { key: 'r_received', phase: 'receive', kind: 'milestone', lane: 'system', title: 'Referral received', description: 'The referral is kept exactly as it arrived.', next: [{ to: 'r_acknowledge' }] },
-    { key: 'r_acknowledge', phase: 'receive', role: 'intake', title: 'Acknowledge the referral', description: 'Let the referrer know it arrived and who is handling it.', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.acknowledged_at', op: 'is_not_empty' }) }, deadline: { clock: 'acknowledge_referral' }, next: [{ to: 'r_identity' }] },
+    { key: 'r_acknowledge', phase: 'receive', role: 'intake', title: 'Acknowledge the referral', description: 'Let the referrer know it arrived and who is handling it.', completion: { mode: 'field_value', allowManual: true, orByPerson: true, field: all({ field: 'subject.acknowledged_at', op: 'is_not_empty' }) }, deadline: { clock: 'acknowledge_referral' }, next: [{ to: 'r_identity' }] },
     { key: 'r_identity', phase: 'review', role: 'intake', title: 'Find or create the member record', description: 'Search for an existing record before creating a new one. Records are never merged automatically.', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.member_id', op: 'is_not_empty' }) }, next: [{ to: 'r_eligibility' }] },
-    { key: 'r_eligibility', phase: 'review', role: 'intake', title: 'Check eligibility and keep the evidence', description: 'Record what was checked, when, by whom and the result.', next: [{ to: 'r_decide' }] },
+    { key: 'r_eligibility', phase: 'review', role: 'intake', title: 'Check eligibility and keep the evidence', description: 'Record what was checked, when, by whom and the result.',
+      // A check on file finishes it, or a person says that it is done. Once the referral is accepted the case asks for the check (casework/care-rules.ts, `askForCoverage`), so it is never asked for twice.
+      completion: { mode: 'record_event', allowManual: true, orByPerson: true, event: { object: 'eligibility_check', on: 'created', link: 'member' }, proof: { when: all({ field: 'subject.status', op: 'in', value: ['converted', 'declined', 'duplicate'] }), skipTo: 'r_decide' } }, next: [{ to: 'r_decide' }] },
     { key: 'r_decide', phase: 'decide', role: 'supervisor', kind: 'decision', title: 'Accept the referral?', subject: 'Accept or decline the referral', description: 'Accept and open an episode, or decline with a reason.',
       next: [{ to: 'r_open', label: 'Accept', when: all({ field: 'subject.status', op: 'eq', value: 'converted' }) }, { to: 'r_decline', label: 'Decline', when: all({ field: 'subject.status', op: 'in', value: ['declined', 'duplicate'] }) }] },
     { key: 'r_open', phase: 'decide', role: 'intake', title: 'Open the episode and assign a care manager', description: 'One episode for this member in this program, with an owner.', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.episode_id', op: 'is_not_empty' }) }, next: [{ to: 'r_loop' }] },
     { key: 'r_decline', phase: 'decide', role: 'intake', title: 'Record why the referral was declined', description: 'Keep the reason on the referral.', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.decline_reason', op: 'is_not_empty' }) }, next: [{ to: 'r_loop' }] },
-    { key: 'r_loop', phase: 'decide', role: 'intake', title: 'Tell the referrer the outcome', description: 'Close the loop with the person or organization that referred.', completion: { mode: 'field_value', allowManual: true, field: all({ field: 'subject.loop_status', op: 'is_not_empty' }) }, next: [{ to: 'r_end' }] },
+    { key: 'r_loop', phase: 'decide', role: 'intake', title: 'Tell the referrer the outcome', description: 'Close the loop with the person or organization that referred.', completion: { mode: 'field_value', allowManual: true, orByPerson: true, field: all({ field: 'subject.loop_status', op: 'is_not_empty' }) }, next: [{ to: 'r_end' }] },
     { key: 'r_end', phase: 'decide', kind: 'milestone', lane: 'system', title: 'Referral complete', description: 'Decided and the loop is closed.', ends: 'instance' },
   ], 'A general outline for any program. Add the plan’s own steps, forms and deadlines.'),
   clocks: [{ key: 'acknowledge_referral', name: 'Acknowledge a referral', amount: null, unit: 'business_days', direction: 'after', anchor: { type: 'date_field', path: 'subject.received_at' }, label: 'AGENCY', text: 'Not set. Enter the number of days your agency or the plan allows.', confirmed: false }],
@@ -99,8 +102,8 @@ const referralToEnrollment: WorkflowBody = {
 
 export const templates: WorkflowTemplate[] = [
   cencalEcm as unknown as WorkflowTemplate,
-  { key: 'cs_housing_navigation', name: 'Community Supports: Housing Transition Navigation', subject: 'episode', programType: 'cs', version: '0.2 outline', status: 'skeleton', description: 'A starting outline for housing transition navigation: receive and verify, consent and packet, authorization, navigation services, follow-up and closure. Every step is marked “to verify”.', body: csHousingNavigation },
-  { key: 'referral_to_enrollment', name: 'Referral to enrollment', subject: 'referral', version: '0.2 outline', status: 'skeleton', description: 'A general flow for any program: acknowledge the referral, match the person, check eligibility, accept or decline, and close the loop with the referrer.', body: referralToEnrollment },
+  { key: 'cs_housing_navigation', name: 'Community Supports: Housing Transition Navigation', subject: 'episode', programType: 'cs', version: '0.4 outline', status: 'skeleton', description: 'A starting outline for housing transition navigation: receive and verify, consent and packet, authorization, navigation services, follow-up and closure. Every step is marked “to verify”.', body: csHousingNavigation },
+  { key: 'referral_to_enrollment', name: 'Referral to enrollment', subject: 'referral', version: '0.4 outline', status: 'skeleton', description: 'A general flow for any program: acknowledge the referral, match the person, check eligibility, accept or decline, and close the loop with the referrer.', body: referralToEnrollment },
 ];
 
 export const getTemplate = (key: string) => templates.find((t) => t.key === key);

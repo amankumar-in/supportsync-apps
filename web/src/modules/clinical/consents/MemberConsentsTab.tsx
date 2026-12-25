@@ -1,6 +1,6 @@
 // Consents and disclosures on the member chart: the ASCMI panel, the agency's checklist, the consent ledger,
 // recording, revoking and ending a consent, the "Can we share this?" check and the disclosure log.
-import { Section, Status } from '../../../ui/Page';
+import { Notice, Section, Status } from '../../../ui/Page';
 import { CheckCircleFilled, CloseCircleFilled, ExclamationCircleFilled, MinusCircleOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Drawer, Form, Input, Modal, Radio, Tag, Tooltip, Typography } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -312,6 +312,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
             <ConsentBasisPanel memberId={panel.member.id} />
             <div className="cl-no-print"><AscmiCard panel={panel} today={today} canCreate={canCreate} canSend={canSend} onRecord={() => (canSend ? setSending({ type: 'ascmi_ab133' }) : setWizard({ type: 'ascmi_ab133' }))} onOpen={setOpenId} /></div>
 
+            {(panel.plain ?? []).length > 0 && <div className="cl-no-print"><Notice of={(panel.plain ?? []).map((p) => ({ tone: 'warn' as const, title: `${p.name} was signed${p.signed_on ? ` on ${formatDate(p.signed_on)}` : ''} without its choices (${p.number})`, why: 'It was sent as a plain paper to sign, so its questions were not asked and no consent is on record. Ask again with the consent form.', action: canCreate && canSend ? <Button size="small" onClick={() => setSending({ type: p.type })}>Ask again</Button> : undefined }))} /></div>}
             <Section className="cl-no-print" title="Consent checklist">
               {panel.checklist.length === 0 ? <div className="clc-pad"><Blank>No checklist</Blank></div> : (
                 <ul className="clc-checklist">

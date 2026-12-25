@@ -1,5 +1,6 @@
 import { registerPrintMarks } from './platform/print-marks.js';
 import { onlyAsking } from './lib/ask-first.js';
+import { ScheduleConflict, scheduleConflictBody } from './modules/scheduling/actions.js';
 import { registerDoor } from './modules/crisis/door.js';
 import { freshSpanish, spanishHeader } from './modules/languages/review.js';
 import { keepSeen } from './modules/portal/service.js';
@@ -103,6 +104,8 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   watchTraffic(app); registerPrintMarks(app); registerAuditOfRequests(app, (request) => scopes.get(request));
   app.setErrorHandler((error, request, reply) => {
     const errorIn = (headers: Record<string, unknown>, sentence: string) => withOwnWords(knownWords(request.ownAgency), sentenceIn(headers, sentence), true);
+    // A calendar entry saved from anywhere (the calendar, the general record save, the API) answers with its warnings.
+    if (error instanceof ScheduleConflict) return reply.code(409).send({ ...scheduleConflictBody(error), message: `${error.warnings.map((w) => w.message).join(' ')} To give a reason and save anyway, save it from the calendar.` });
     if (error instanceof HttpError) {
       void noteRefusal(request, error).catch(logFailure('A refusal could not be written to the audit trail'));
       const fields = (error as HttpError & { fields?: unknown }).fields;

@@ -31,7 +31,7 @@ export async function ensureEpisode(ctx: Ctx, memberId: string, workerId: string
   const s = await fosterSettings(ctx.agency.id); if (!s.program_id) throw badRequest('Foster care has no program. Turn foster care on again in Admin.');
   const [open] = await query<{ id: string }>(`select e.id from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and p.type = 'foster' and coalesce(e.stage, 'referral') <> 'closed' order by e.created_at desc limit 1`, [ctx.agency.id, memberId]);
   if (open) return open.id;
-  return (await sysCreate(ctx, 'episode', { member_id: memberId, program_id: s.program_id, stage: 'referral', care_manager_id: workerId })).id;
+  const made = await sysCreate(ctx, 'episode', { member_id: memberId, program_id: s.program_id, stage: 'referral', care_manager_id: workerId }); await (await import('../casework/engine.js')).handCase(ctx, made, workerId); return made.id;
 }
 
 export async function onRequest(ctx: Ctx, r: RecordRow): Promise<void> {

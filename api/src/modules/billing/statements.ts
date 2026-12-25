@@ -37,6 +37,8 @@ export interface StatementContent {
   payments: Array<{ date: string; description: string; amount: number }>;
   aging: Record<AgingBucket, number>; aging_words: Record<AgingBucket, string>;
   owes: number; credit: number; balance: number; message: string; payment_options: string;
+  /** The ledger entries this statement listed, so that the next one lists none of them again; and whether it was asked for with the plan's reasons. */
+  entry_ids?: string[]; with_reasons?: boolean;
 }
 
 /** The message for a statement: the oldest age bucket that has money in it and a message of its own; otherwise the default. */
@@ -52,9 +54,14 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   const account = await memberAccount(ctx, memberId);
   const member = await get(ctx, 'member', memberId);
   const day = today(ctx);
-  const [last] = await rows(ctx, 'member_statement', `t.member_id = $2 and t.status = 'sent'`, [memberId], 'order by t.statement_date desc, t.created_at desc limit 1');
+  const sent = await rows(ctx, 'member_statement', `t.member_id = $2 and t.status = 'sent'`, [memberId], 'order by t.statement_date desc, coalesce(t.sent_at, t.created_at) desc, t.created_at desc');
+  const last = sent[0];
   const from = last ? String(isoDate(last.statement_date)) : null;
-  const entries = await rows(ctx, 'billing_transaction', `t.member_id = $2 and t.status = 'posted' and t.type in ('patient_payment', 'member_credit', 'refund') and ($3::date is null or t.posted_on >= $3)`, [memberId, from], 'order by t.posted_on asc, t.created_at asc');
+  // Each entry stands on one statement only: what an earlier statement listed is left out by its ID, also on the same day. A statement from before
+  // the IDs were kept listed what was on file when it was made.
+  const listed = sent.flatMap((s) => (s.content as StatementContent | null)?.entry_ids ?? []);
+  const old = sent.find((s) => !(s.content as StatementContent | null)?.entry_ids);
+  const entries = await rows(ctx, 'billing_transaction', `t.member_id = $2 and t.status = 'posted' and t.type in ('patient_payment', 'member_credit', 'refund') and not (t.id = any($3::uuid[])) and ($4::timestamptz is null or t.created_at > $4)`, [memberId, listed, old ? old.created_at : null], 'order by t.posted_on asc, t.created_at asc');
   // The charges shown: every one the member still owes on, and any that a payment listed below went to, so the two tables agree.
   const net = new Map<string, number>();
   for (const e of entries) { const to = e.service_line_id ?? e.opening_id; if (to) net.set(String(to), round2((net.get(String(to)) ?? 0) + n(e.amount))); }
@@ -65,13 +72,17 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
   const reasons = options.withReasons && owing.length ? await rows(ctx, 'billing_transaction', `t.service_line_id = any($2::uuid[]) and t.status = 'posted' and t.type in ('patient_responsibility', 'adjustment', 'other_adjustment', 'denial') and t.reason_code is not null`, [owing.map((l) => l.id)]) : [];
   // Money in from the member, one line per receipt or movement; credit moved between a charge and the account nets to nothing and is left out.
   const refunds = new Set((entries.some((e) => e.reference) ? await rows(ctx, 'member_refund', 't.member_id = $2', [memberId]) : []).map((r) => String(r.number)));
+  const voided = new Set((entries.some((e) => e.reference && e.reverses_id) ? await rows(ctx, 'member_receipt', `t.member_id = $2 and t.status = 'voided'`, [memberId]) : []).map((r) => String(r.number)));
   const byRef = new Map<string, { date: string; description: string; amount: number }>();
   for (const e of entries) {
-    const key = String(e.reference ?? (e.type === 'refund' ? e.id : 'moved'));
+    const ref = String(e.reference ?? (e.type === 'refund' ? e.id : 'moved'));
+    // A voided payment is a line of its own, so the payment and its taking back are both read, and the lines add up to the balance.
+    const back = Boolean(e.reference) && Boolean(e.reverses_id) && voided.has(ref) && !refunds.has(ref);
+    const key = back ? `${ref}:voided` : ref;
     const cur = byRef.get(key) ?? { date: String(isoDate(e.posted_on)), description: '', amount: 0 };
     cur.amount = round2(cur.amount + n(e.amount));
     // A refund is posted against the member's credit under the refund's number; a receipt that was voided after the last statement comes back as a minus.
-    cur.description = e.type === 'refund' || refunds.has(key) ? `Refund to you${e.reference ? `, ${e.reference}` : ''}` : !e.reference ? 'Credit moved' : cur.amount < 0 ? `Payment reversed, receipt ${e.reference}` : `Payment received, receipt ${e.reference}`;
+    cur.description = e.type === 'refund' || refunds.has(ref) ? `Refund to you${e.reference ? `, ${e.reference}` : ''}` : !e.reference ? 'Credit moved' : back ? `Payment voided, receipt ${e.reference}` : cur.amount < 0 ? `Payment reversed, receipt ${e.reference}` : `Payment received, receipt ${e.reference}`;
     byRef.set(key, cur);
   }
   // Where the envelope goes, and to whom (guarantor.ts).
@@ -90,7 +101,16 @@ export async function buildStatement(ctx: Ctx, memberId: string, options: { mess
     payments: [...byRef.values()].filter((p) => Math.abs(p.amount) > 0.005),
     aging: account.aging, aging_words: BUCKET_WORDS, owes: account.owes, credit: account.unapplied_credit, balance: account.balance,
     message: options.message?.trim() || messageFor(settings, account.aging), payment_options: settings.paymentOptions.trim(),
+    entry_ids: entries.map((e) => String(e.id)), with_reasons: Boolean(options.withReasons),
   };
+}
+
+/** A statement that waits is no paper yet: it is made again from the account as it stands, with the message and the reasons it was asked for. One that was sent never changes. */
+async function asItStands(ctx: Ctx, statement: Row): Promise<StatementContent> {
+  const was = statement.content as StatementContent;
+  if (statement.status !== 'ready') return was;
+  const own = was.message && was.message !== messageFor(memberBillingSettings(ctx), was.aging) ? was.message : null;
+  return buildStatement(ctx, String(statement.member_id), { message: own, withReasons: was.with_reasons ?? was.charges.some((c) => c.reasons.length > 0) });
 }
 
 interface Skip { member_id: string; name: string; reason: string }
@@ -140,7 +160,11 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
   if (statement.status === 'cancelled') throw badRequest('A canceled statement cannot be sent.');
   const member = await get(ctx, 'member', String(statement.member_id));
   if (member.statement_hold) throw badRequest(`Statements are held for this member${member.statement_hold_reason ? ` (${member.statement_hold_reason})` : ''}. Remove the hold on the member’s record first.`);
-  const content = statement.content as StatementContent;
+  const content = await asItStands(ctx, statement);
+  if (statement.status === 'ready' && content.balance <= 0.005) throw badRequest('Nothing is owed on this account anymore, so there is nothing to send. Cancel this statement.');
+  const was = n(statement.balance);
+  const remade = statement.status === 'ready' ? { content, balance: content.balance, previous_balance: content.previous_balance, statement_date: content.statement_date, period_from: content.activity_from, message: content.message.slice(0, 600) } : {};
+  const changed = statement.status === 'ready' && Math.abs(was - content.balance) > 0.005 ? `Made again before sending: the balance was $${was.toFixed(2)} when it was made and is $${content.balance.toFixed(2)} now.` : null;
   let reference: string | null = null; let note: string | null = null;
   if (how === 'print' || how === 'mail_vendor') {
     if (!content.mail_to) throw badRequest(content.mail_note ?? 'No mailing address is on file.');
@@ -167,8 +191,8 @@ export async function deliverStatement(ctx: Ctx, id: string, how: DeliveryHow, i
     reference = answer.messageId; note = answer.waits;
   }
   if (how === 'portal') note = 'Shown on the member website.';
-  const deliveries = [...((statement.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, reference, note }];
-  return update(ctx, 'member_statement', id, { status: 'sent', sent_at: statement.sent_at ?? now().toISOString(), deliveries }, `Statement sent (${how.replace('_', ' ')})`);
+  const deliveries = [...((statement.deliveries as Row[] | null) ?? []), { how, at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, reference, note: [note, changed].filter(Boolean).join(' ') || null }];
+  return update(ctx, 'member_statement', id, { ...remade, status: 'sent', sent_at: statement.sent_at ?? now().toISOString(), deliveries }, `Statement sent (${how.replace('_', ' ')})`);
 }
 
 export async function cancelStatement(ctx: Ctx, id: string, reason: string): Promise<RecordRow> {
@@ -196,11 +220,14 @@ export async function listStatements(ctx: Ctx, filter: { memberId?: string | nul
   const ids = [...new Set(list.map((s) => String(s.member_id)))];
   const members = ids.length ? await query<{ id: string; name: string; number: string; statement_hold: boolean | null }>(`select id, concat_ws(', ', last_name, first_name) as name, number, statement_hold from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
   const history = ids.length ? await query<{ member_id: string; sent: number; last_sent: string | null }>(`select member_id, count(*)::int as sent, to_char(max(statement_date), 'YYYY-MM-DD') as last_sent from o_member_statement where agency_id = $1 and deleted_at is null and status = 'sent' and member_id = any($2::uuid[]) group by member_id`, [ctx.agency.id, ids]) : [];
+  // A waiting statement shows what it would say today.
+  const standing = new Map<string, number>();
+  for (const id of new Set(list.filter((s) => s.status === 'ready').map((s) => String(s.member_id)))) standing.set(id, (await memberAccount(ctx, id)).balance);
   return {
     can_send: canSend(ctx),
     statements: list.map((s) => {
       const m = members.find((x) => x.id === s.member_id); const h = history.find((x) => x.member_id === s.member_id);
-      return { id: s.id, number: s.number, member_id: s.member_id, member_name: m?.name ?? '', member_number: m?.number ?? '', statement_date: isoDate(s.statement_date), balance: n(s.balance), status: s.status, sent_at: s.sent_at ?? null, deliveries: s.deliveries ?? [], message: s.message ?? '', run_id: s.run_id ?? null, cancel_reason: s.cancel_reason ?? null, statement_hold: Boolean(m?.statement_hold), total_sent: h?.sent ?? 0, last_sent: h?.last_sent ?? null };
+      return { id: s.id, number: s.number, member_id: s.member_id, member_name: m?.name ?? '', member_number: m?.number ?? '', statement_date: isoDate(s.statement_date), balance: s.status === 'ready' ? (standing.get(String(s.member_id)) ?? n(s.balance)) : n(s.balance), status: s.status, sent_at: s.sent_at ?? null, deliveries: s.deliveries ?? [], message: s.message ?? '', run_id: s.run_id ?? null, cancel_reason: s.cancel_reason ?? null, statement_hold: Boolean(m?.statement_hold), total_sent: h?.sent ?? 0, last_sent: h?.last_sent ?? null };
     }),
   };
 }
@@ -208,7 +235,7 @@ export async function listStatements(ctx: Ctx, filter: { memberId?: string | nul
 export async function getStatement(ctx: Ctx, id: string) {
   if (!canSee(ctx)) throw forbidden('Your role does not include member accounts.');
   const s = await get(ctx, 'member_statement', id);
-  return { id: s.id, member_id: s.member_id, fax_connected: faxAdapter().connected, number: s.number, status: s.status, statement_date: isoDate(s.statement_date), deliveries: s.deliveries ?? [], content: s.content as StatementContent, can_send: canSend(ctx) };
+  return { id: s.id, member_id: s.member_id, fax_connected: faxAdapter().connected, number: s.number, status: s.status, statement_date: s.status === 'ready' ? today(ctx) : isoDate(s.statement_date), deliveries: s.deliveries ?? [], content: await asItStands(ctx, s), can_send: canSend(ctx) };
 }
 
 /** Holds or releases statements for one member, and the "never email" choice. */
@@ -230,8 +257,9 @@ export async function mailFile(ctx: Ctx, statementIds: string[]): Promise<{ file
   for (const id of statementIds) {
     const s = await find(ctx, 'member_statement', id);
     if (!s || s.status === 'cancelled') continue;
-    const c = s.content as StatementContent;
+    const c = await asItStands(ctx, s);
     const member = await get(ctx, 'member', String(s.member_id));
+    if (s.status === 'ready' && c.balance <= 0.005) { leftOut.push({ number: String(s.number), reason: 'Nothing is owed on this account anymore.' }); continue; }
     if (member.statement_hold) { leftOut.push({ number: String(s.number), reason: 'Statements are held for this member.' }); continue; }
     const why = c.mail_to ? await movedSince(ctx, member, c) : c.mail_note ?? 'No mailing address.'; if (!c.mail_to || why) { leftOut.push({ number: String(s.number), reason: why ?? 'No mailing address.' }); continue; }
     out.push([s.number, ...[0, 1, 2, 3].map((k) => c.mail_to!.lines[k] ?? ''), c.statement_date, c.balance.toFixed(2)].map(cell).join(','));

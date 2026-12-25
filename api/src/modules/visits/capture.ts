@@ -15,6 +15,7 @@ import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { audit } from '../../platform/audit.js';
 import type { SensitiveTag } from '../../platform/sensitive.js';
+import { pointsToSigner } from '../documents/who-signs.js';
 import { consentInForce, withClosedConsents } from '../clinical/consents.js';
 import { ageOn, consentStatus, toDay } from '../clinical/rules.js';
 import { allForms, draftAllowed, wordingProblem } from '../consents/forms.js';
@@ -90,11 +91,11 @@ async function basisStop(agency: AgencyRow, m: Person, today: string): Promise<S
   if (!dob) return { key: 'basis', text: 'The member’s date of birth is not on file, so it is not known who may agree to recording.', to: `/o/member/${m.id}` };
   const minor = ageOn(dob, today) < 18;
   if (minor && m.is_minor_consent) return null; // a service the minor may consent to alone; the sensitive mark decides about recording
-  const helpers = await query<{ is_guardian: boolean | null; may_sign: boolean | null; authority_basis: string | null; authority_verified_on: string | null; valid_until: string | null; revoked_on: string | null }>(
-    `select is_guardian, may_sign, authority_basis, authority_verified_on::text, valid_until::text, revoked_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [agency.id, m.id]);
-  const live = helpers.filter((h) => (!h.revoked_on || h.revoked_on > today) && (!h.valid_until || h.valid_until >= today));
-  if (!minor && !live.some((h) => h.is_guardian)) return null;
-  if (!live.some((h) => h.may_sign && h.authority_basis?.trim() && h.authority_verified_on)) return { key: 'basis', text: `${minor ? 'The member is under 18' : 'The member has a legal guardian'}, and no representative with checked authority to sign is on file.`, to: `/o/member/${m.id}?tab=contacts` };
+  const helpers = await query<{ relationship: string | null; is_guardian: boolean | null; may_sign: boolean | null; authority_basis: string | null; authority_verified_on: string | null; valid_until: string | null; revoked_on: string | null }>(
+    `select relationship, is_guardian, may_sign, authority_basis, authority_verified_on::text, valid_until::text, revoked_on::text from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null`, [agency.id, m.id]);
+  const named = helpers.filter((h) => !h.revoked_on || h.revoked_on > today); const live = named.filter((h) => !h.valid_until || h.valid_until >= today);
+  if (!minor && !named.some(pointsToSigner)) return null;
+  if (!live.some((h) => h.may_sign && h.authority_basis?.trim() && h.authority_verified_on)) return { key: 'basis', text: `${minor ? 'The member is under 18' : 'Somebody on file may decide for the member'}, and no representative with checked authority to sign is on file.`, to: `/o/member/${m.id}?tab=contacts` };
   if (!(await consentInForce(agency.id, m.id, 'recording', today))) return { key: 'basis', text: 'The representative’s consent to recording is not on file.', to };
   return null;
 }

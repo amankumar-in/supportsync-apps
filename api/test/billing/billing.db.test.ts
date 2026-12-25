@@ -7,7 +7,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Ctx } from '../../src/lib/context.js';
 import type { RecordRow } from '../../src/platform/types.js';
-import { ack277, ack999 } from './samples.js';
+import { ack277, ack999, counted } from './samples.js';
 
 const url = process.env.TEST_DATABASE_URL;
 const SYSTEM = Symbol.for('supportsync.system_write');
@@ -79,11 +79,11 @@ describe.skipIf(!url)('billing with a database', () => {
     await claims.transmitBatch(approver, batch.id);
     return { ...m, lineId: line!.id, claimId: claim.id, batch, number: String(claim.number), lineNumber: String(line!.number) };
   };
-  const remit = (trace: string, total: number, body: string[], plb: string[] = []) => [
+  const remit = (trace: string, total: number, body: string[], plb: string[] = []) => counted([
     'ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000101*0*T*:~', 'GS*HP*953865941*ZZTESTSENDER*20261218*0900*101*X*005010X221A1~', 'ST*835*0001~',
     `BPR*I*${total}*C*ACH*CCP*01*999999992*DA*123456*1953865941**01*999988880*DA*98765*20261218~`, `TRN*1*${trace}*1953865941~`, 'DTM*405*20261217~', 'N1*PR*ZZTEST HEALTH PLAN~', 'REF*2U*95386~', 'N1*PE*ZZTEST COMMUNITY CARE*XX*1234567893~', 'LX*1~',
     ...body, ...plb, 'SE*0*0001~', 'GE*1*101~', 'IEA*1*000000101~',
-  ].join('\n');
+  ].join('\n'));
 
   beforeAll(async () => {
     Object.assign(process.env, { DATABASE_URL: url, BETTER_AUTH_SECRET: 'test-only-secret-0123456789-0123456789', BETTER_AUTH_URL: 'http://localhost:3100', NODE_ENV: 'test', DISABLE_JOBS: 'true' });
@@ -718,10 +718,10 @@ describe.skipIf(!url)('billing with a database', () => {
 
   it('keeps a clearinghouse acknowledgment apart from the payer’s', async () => {
     const s = await sentClaim();
-    const ack = (source: string) => ['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000301*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*301*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
+    const ack = (source: string) => counted(['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000301*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*301*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
       'HL*1**20*1~', source, 'TRN*1*ZZBATCH~', 'DTP*050*D8*20261218~', 'DTP*009*D8*20261218~', 'HL*2*1*21*1~', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER~', 'TRN*2*ZZ1~', 'STC*A1:19*20261218*WQ*75~', 'QTY*90*1~', 'AMT*YU*75~',
       'HL*3*2*19*1~', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893~', 'HL*4*3*PT~', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A~', `TRN*2*${s.number}~`, 'STC*A2:20*20261218*WQ*75~', 'DTP*472*RD8*20261103-20261103~',
-      'SE*19*0001~', 'GE*1*301~', 'IEA*1*000000301~'].join('\n');
+      'SE*19*0001~', 'GE*1*301~', 'IEA*1*000000301~'].join('\n'));
     const before = (await read('claim', s.claimId)).status;
     await inbound.importEdi(ctx, ack('NM1*AY*2*ZZTEST CLEARINGHOUSE*****46*ZZCH01~'));
     const [sub] = await sql(`select clearinghouse_ack_result, ack_277_at from o_claim_submission where claim_id = $1`, [s.claimId]);
@@ -734,10 +734,10 @@ describe.skipIf(!url)('billing with a database', () => {
   it('closes a rejection when the corrected claim is accepted for processing', async () => {
     const s = await sentClaim();
     const [sub] = await sql(`select set_control, group_control from o_claim_submission where claim_id = $1`, [s.claimId]);
-    const ack = (accepted: boolean, control: string) => ['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000201*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*201*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
+    const ack = (accepted: boolean, control: string) => counted(['ISA*00*          *00*          *ZZ*953865941      *ZZ*ZZTESTSENDER   *261218*0900*^*00501*000000201*0*T*:~', 'GS*HN*953865941*ZZTESTSENDER*20261218*0900*201*X*005010X214~', 'ST*277*0001*005010X214~', 'BHT*0085*08*ZZ1*20261218*0900*TH~',
       'HL*1**20*1~', 'NM1*PR*2*ZZTEST HEALTH PLAN*****PI*95386~', 'TRN*1*ZZBATCH~', 'DTP*050*D8*20261218~', 'DTP*009*D8*20261218~', 'HL*2*1*21*1~', 'NM1*41*2*ZZTEST COMMUNITY CARE*****46*ZZTESTSENDER~', 'TRN*2*ZZ1~', 'STC*A1:19*20261218*WQ*75~', 'QTY*90*1~', 'AMT*YU*75~',
       'HL*3*2*19*1~', 'NM1*85*2*ZZTEST COMMUNITY CARE*****XX*1234567893~', 'HL*4*3*PT~', 'NM1*QC*1*ZZTEST*ALMA****MI*90000001A~', `TRN*2*${s.number}~`, accepted ? `STC*A2:20*20261218*WQ*75~` : 'STC*A7:164*20261218*U*75~', `REF*1K*${control}~`, 'DTP*472*RD8*20261103-20261103~',
-      'SE*20*0001~', 'GE*1*201~', 'IEA*1*000000201~'].join('\n');
+      'SE*20*0001~', 'GE*1*201~', 'IEA*1*000000201~'].join('\n'));
     await inbound.importEdi(ctx, ack(false, 'PCN-R0'));
     expect((await read('claim', s.claimId)).status).toBe('rejected');
     const [rej] = await sql(`select id, status from o_work_item where claim_id = $1 and type = 'rejection'`, [s.claimId]);
@@ -1333,7 +1333,10 @@ describe.skipIf(!url)('billing with a database', () => {
     await expect(mb.markSelfPay(ctx, a.id, { financialClass: 'sliding_fee', amount: 30, reason: 'ZZTEST' })).rejects.toThrow(/does not bill members for sliding fee/);
     await expect(mb.setCopay(ctx, a.id, 15)).rejects.toThrow(/commercial plan cost sharing/);
     await expect(mb.markSelfPay(ctx, mediLine.id, { financialClass: 'self_pay', reason: 'ZZTEST' })).rejects.toThrow(/Medi-Cal/);
-    const selfPay = await mb.markSelfPay(ctx, a.id, { financialClass: 'self_pay', amount: 80, reason: 'ZZTEST the plan does not cover this service' });
+    // A plan covers the date and was not asked: only somebody who says so bills the member, and until then the charge stays as it was.
+    const past = { financialClass: 'self_pay' as const, amount: 80, reason: 'ZZTEST the plan does not cover this service' };
+    await expect(mb.markSelfPay(ctx, a.id, past)).rejects.toThrow(/no claim went to it/); expect((await read('service_line', a.id)).self_pay).not.toBe(true);
+    const selfPay = await mb.markSelfPay(ctx, a.id, { ...past, anyway: true });
     expect(selfPay).toMatchObject({ status: 'member_bill', self_pay: true });
     expect(n2(selfPay.charge)).toBe(80);
     // A self-pay charge never reaches a claim.
@@ -1386,7 +1389,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect((await mb.detachPayment(ctx, b.id, 10, 'ZZTEST the plan paid in full')).credit).toBe(10);
     await mb.setCopay(ctx, b.id, 0);
     const c = await visit('2026-11-19');
-    await mb.markSelfPay(ctx, c.id, { financialClass: 'sliding_fee', amount: 25, reason: 'ZZTEST sliding fee, income on file' });
+    await mb.markSelfPay(ctx, c.id, { financialClass: 'sliding_fee', amount: 25, reason: 'ZZTEST sliding fee, income on file', anyway: true });
     await expect(mb.applyCredit(ctx, m.id, c.id, 30)).rejects.toThrow(/of credit/);
     expect((await mb.applyCredit(ctx, m.id, c.id, 10)).credit).toBe(0);
     expect(await mb.memberAccount(ctx, m.id)).toMatchObject({ owes: 15, unapplied_credit: 0 });
@@ -1430,7 +1433,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(run.due).toHaveLength(0);
     expect(run.skipped[0]!.reason).toMatch(/below the smallest balance/);
     const d = await visit('2026-11-20');
-    await mb.markSelfPay(ctx, d.id, { financialClass: 'self_pay', amount: 60, reason: 'ZZTEST not covered' });
+    await mb.markSelfPay(ctx, d.id, { financialClass: 'self_pay', amount: 60, reason: 'ZZTEST not covered', anyway: true });
     const preview = await stm.buildStatement(ctx, m.id, {});
     expect(preview).toMatchObject({ owes: 65, balance: 65, payment_options: 'ZZTEST pay at the office' });
     expect(preview.mail_to!.lines[1]).toBe('5 Sample Rd');
@@ -1848,6 +1851,12 @@ describe.skipIf(!url)('billing with a database', () => {
     const noSource = await record('PATCH', `payer_contract/${contract.id}`, { correction_days: 77 });
     expect(noSource.status).toBe(400);
     expect(noSource.body.message).toContain('source document');
+    // A refused save writes nothing at all and names the field, also when other fields of the same form could have been saved.
+    for (const [path, plain, guarded, field] of [[`payer_contract/${contract.id}`, { notes: 'ZZTEST must not stay' }, { correction_days: 77 }, '_source'], [`payer/${payer.id}`, { notes: 'ZZTEST must not stay' }, { timely_filing_days: 77 }, 'change_source'], [`billing_provider/${provider.id}`, { phone: '8055550177' }, { taxonomy: '261QR0405X' }, 'change_source']] as const) {
+      const [object, id] = path.split('/') as [string, string]; const before = await read(object, id); const refused = await record('PATCH', path, { ...plain, ...guarded });
+      expect([path, refused.status, refused.body.fields?.[0]?.path]).toEqual([path, 400, field]);
+      const after = await read(object, id); for (const k of [...Object.keys(plain), ...Object.keys(guarded)]) expect([path, k, after[k] ?? null]).toEqual([path, k, before[k] ?? null]);
+    }
     const terms = await record('PATCH', `payer_contract/${contract.id}`, { correction_days: 77, notes: 'ZZTEST note saved at once', _source: 'ZZTEST contract, page 9', _effective_date: '2027-01-01' });
     expect(terms.status).toBe(202);
     expect(terms.body._pending).toContain('Sent for approval as change BC-');

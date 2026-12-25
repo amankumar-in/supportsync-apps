@@ -170,6 +170,13 @@ export async function collect(ctx: Ctx, connectionId: string): Promise<Array<{ n
     const kind = text.startsWith('ISA') ? inboundKind(text) : null;
     let result = 'Held for review';
     try {
+      // A file cut off on the way is refused as a whole, and billing is told.
+      const { x12Incomplete } = await import('../billing/x12.js'); const cut = text.startsWith('ISA') ? x12Incomplete(text) : null;
+      if (cut) {
+        const { billingOwner } = await import('../billing/visit-link.js'); const { createTask } = await import('../clinical/common.js'); const { dayIn } = await import('../../lib/agency-date.js'); const owner = await billingOwner(ctx);
+        if (owner) await createTask(ctx, { subject: `Ask the payer to send ${f.name} again`.slice(0, 240), description: cut, assignee_id: owner, due_date: dayIn(ctx.agency.timezone, now()), priority: 'high', source: 'Billing', source_key: `edi_cut:${createHash('sha256').update(f.data).digest('hex')}:ask` });
+        throw new Error(cut);
+      }
       // Eligibility answers and their acknowledgments belong to the eligibility batch they answer.
       const { takeEligibilityFile } = await import('../eligibility/batch-files.js');
       const eligibility = text.startsWith('ISA') && connection.payer_id ? await takeEligibilityFile(ctx, text, { fileName: f.name, payerId: String(connection.payer_id), route: String(connection.route ?? 'sftp') }) : null;

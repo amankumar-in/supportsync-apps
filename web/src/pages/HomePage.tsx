@@ -6,7 +6,7 @@ import { Alert, Button, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { Link, Navigate } from 'react-router';
 import { api } from '../lib/api';
-import { agencyToday, formatClock, formatNumber } from '../lib/format';
+import { agencyToday, formatClock, formatNumber, zoned } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
 import { MyDanger } from '../modules/crisis/CrisisMark';
 import { DraftsCard } from '../modules/ai/Drafts';
@@ -33,7 +33,7 @@ function TodayLead({ day, at }: { day: Day; at: number }) {
   const nLate = Math.max(late.length, day.counts?.tasks_overdue ?? 0); const nDue = Math.max(due.length, day.counts?.tasks_due ?? 0);
   if (nLate) return <Lead icon="late" tone="bad" title={nLate === 1 ? '1 task is late' : `${formatNumber(nLate)} tasks are late`} actions={<Link to="/tasks?due=overdue"><Button type="primary">Open late tasks</Button></Link>}>{some(late.map((t) => t.subject), nLate)}.{nDue > 0 && ` ${formatNumber(nDue)} more ${nDue === 1 ? 'is' : 'are'} due today.`}</Lead>;
   if (nDue) return <Lead icon="clock" tone="warn" title={nDue === 1 ? '1 task is due today' : `${formatNumber(nDue)} tasks are due today`} actions={<Link to="/tasks"><Button type="primary">Open tasks</Button></Link>}>{some(due.map((t) => t.subject), nDue)}.</Lead>;
-  if (next) return <Lead icon="calendar" tone="here" title={`${next.member?.name ?? next.title}, ${formatClock(next.start)}`} actions={<Link to={`/o/calendar_event/${next.event_id}`}><Button type="primary">Open appointment</Button></Link>}>{next.member ? `Next appointment: ${next.title}.` : 'Next appointment.'} No tasks due.</Lead>;
+  if (next) return <Lead icon="calendar" tone="here" title={`${next.member?.name ?? next.title}, ${formatClock(next.start)}`} actions={<Link to={`/calendar?date=${zoned(next.start).format('YYYY-MM-DD')}&event=${next.event_id}`}><Button type="primary">Open appointment</Button></Link>}>{next.member ? `Next appointment: ${next.title}.` : 'Next appointment.'} No tasks due.</Lead>;
   return null;
 }
 

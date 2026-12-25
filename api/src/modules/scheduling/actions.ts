@@ -13,13 +13,13 @@ import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, deleteRecord, getRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
 import { matchWaitlist, type ConflictWarning, type WaitlistMatch } from './availability.js';
 import { normalizeAttendees, normalizeEvent, occurrenceKeyPattern, type Attendee, type RosterEntry } from './event-rules.js';
-import { INACTIVE_STATUSES, asInstance, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, oneBookingAtATime, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
+import { ANSWERED, INACTIVE_STATUSES, ONE_DATE, asInstance, dayOfSeries, firstKey, conflictsFor, expandRows, findOccurrence, freshRow, loadEventRow, loadRows, oneBookingAtATime, overrideKey, parseInstanceId, partiesOf, presentAll, TABLE, tzOf, type Candidate, type EventRow, type Instance } from './events.js';
 import { emailBooker, emailGuests, eventLink, formatWhen, messageMember, notifyUsers } from './notify.js';
 import { titleOutside } from './access.js';
 import { assertGroupService, groupLimit } from '../programs/groups.js';
@@ -30,6 +30,7 @@ import { afterMissedVisit, assertVisitBilling, payersOn } from './visit-rules.js
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal } from './tz.js';
 import { approvalFor, assertFreeDays, followCalendar } from '../workforce/time-off.js';
 import { calledNameSql } from '../../platform/member-name.js';
+import { registerDoor } from '../../platform/front-doors.js';
 
 export class ScheduleConflict extends Error {
   constructor(public warnings: ConflictWarning[]) { super('This time has scheduling warnings.'); }
@@ -84,6 +85,8 @@ function copyFields(row: EventRow, extraExclude: string[] = []): Record<string, 
     const value = row[field.key];
     if (value !== null && value !== undefined) out[field.key] = plain(value);
   }
+  // A copy taken from a series is another date: nobody answered it and nobody has come to it.
+  if (row.rrule && ANSWERED.includes(String(out.status ?? ''))) out.status = 'scheduled';
   return out;
 }
 
@@ -525,6 +528,8 @@ export async function materialize(ctx: Ctx, master: EventRow, key: string, undo:
   const tz = tzOf(master, ctx.agency.timezone);
   const data = { ...copyFields(master), series_id: master.id, original_start: occurrence.start.toISOString(), start_at: occurrence.start.toISOString(), end_at: occurrence.end.toISOString(), ics_uid: master.ics_uid, confirmation_status: 'not_requested' } as Record<string, unknown>;
   if (master.all_day) Object.assign(data, { start_date: localDate(occurrence.start, tz), end_date: localDate(occurrence.end.getTime() - 1, tz) });
+  // The first date is the one that was answered or attended, so its own entry takes that along.
+  if (key === firstKey(master, ctx.agency.timezone)) Object.assign(data, { status: master.status }, Object.fromEntries(ONE_DATE.flatMap((k) => (master[k as keyof EventRow] == null ? [] : [[k, plain(master[k as keyof EventRow])]]))));
   const saved = await createRecord(ctx, 'calendar_event', data, { system: true });
   undo.created(saved.id);
   return (await freshRow(ctx.agency.id, saved.id))!;
@@ -557,7 +562,7 @@ export async function readRow(ctx: Ctx, id: string, occurrence?: string | null):
     const found = findOccurrence(t.row, t.key, ctx.agency.timezone);
     if (!found) throw notFound('That occurrence of the repeating entry');
     const [own] = await query<EventRow>(`select * from ${TABLE} where agency_id = $1 and deleted_at is null and series_id = $2 and original_start = $3`, [ctx.agency.id, t.row.id, found.start]);
-    return own ? { row: own, master: t.row, start: own.start_at, end: own.end_at, own: true } : { row: t.row, master: t.row, start: found.start, end: found.end, own: false };
+    return own ? { row: own, master: t.row, start: own.start_at, end: own.end_at, own: true } : { row: dayOfSeries(t.row, t.key, ctx.agency.timezone), master: t.row, start: found.start, end: found.end, own: false };
   }
   return { row: t.row, master: t.master, start: t.row.start_at, end: t.row.end_at, own: true };
 }
@@ -1022,7 +1027,7 @@ export async function startNote(ctx: Ctx, id: string, input: { occurrence?: stri
   const access = eventAccess(ctx, level, row);
   if (access.see !== 'details') throw notFound('Calendar entry');
   if (row.kind !== 'appointment') throw badRequest('A note can be started only from an appointment.');
-  if (row.status !== 'completed') throw badRequest('Mark the appointment as completed first, then start the note.');
+  if (row.status !== 'completed' && row.status !== 'in_session') throw badRequest('Start the session or complete the appointment first, then write the note.');
   const roster = row.roster ?? [];
   const memberId = input.member_id ?? row.member_id;
   if (!memberId) throw badRequest(row.is_group ? 'Choose which group member the note is for.' : 'This appointment has no member, so no note can be written.');
@@ -1297,3 +1302,19 @@ export async function waitlistMatches(ctx: Ctx, slot: { start: Date; end: Date; 
   });
 }
 
+// An entry saved from a general screen, by the assistant or through the API is booked like one made in the calendar: the same
+// checks for conflicts and rights, the same invitations, recalls and follow-up tasks.
+registerDoor('calendar_event', {
+  create: async (ctx, values) => {
+    const { _reason, ...input } = values;
+    const made = await createEvent(ctx, input, { override_reason: typeof _reason === 'string' ? _reason : null });
+    return getRecord(ctx, 'calendar_event', parseInstanceId(String(made.event!.id)).id);
+  },
+  update: async (ctx, id, patch, options) => {
+    // A status has steps of its own, with what follows each: it is changed on the appointment.
+    if ('status' in patch && patch.status !== (await getRecord(ctx, 'calendar_event', id)).status) throw fieldError('status', 'Change the status on the appointment in the calendar.');
+    const { status: _same, ...rest } = patch;
+    await updateEvent(ctx, id, rest, { version: options.version ?? null, override_reason: options.reason ?? null });
+    return getRecord(ctx, 'calendar_event', id);
+  },
+});

@@ -119,7 +119,9 @@ await query(`update o_claim_submission set created_at = '2026-11-03T17:00:00Z' w
 const subs = await query<{ claim_id: string; set_control: string }>(`select claim_id, set_control from o_claim_submission where batch_record_id = $1`, [batch.id]);
 const numbers = new Map((await query<{ id: string; number: string }>(`select id, number from o_claim where id = any($1::uuid[])`, [october.map((c) => c.id)])).map((r) => [r.id, r.number]));
 const d = '20261105';
-const env = (kind: string, version: string, body: string[]) => [`ISA*00*          *00*          *ZZ*ZZTESTPLAN     *ZZ*ZZTESTSENDER   *261105*0900*^*00501*000000901*0*P*:~`, `GS*${kind}*ZZTESTPLAN*ZZTESTSENDER*${d}*0900*901*X*${version}~`, ...body, 'GE*1*901~', 'IEA*1*000000901~'].join('\n');
+// The number of lines a transaction has, from ST to SE: a file that states another number is refused.
+const counted = (lines: string[]) => lines.map((l) => l.startsWith('SE*') ? `SE*${lines.filter((x) => !/^(ISA|GS|GE|IEA)\*/.test(x)).length}*0001~` : l);
+const env = (kind: string, version: string, body: string[]) => [`ISA*00*          *00*          *ZZ*ZZTESTPLAN     *ZZ*ZZTESTSENDER   *261105*0900*^*00501*000000901*0*P*:~`, `GS*${kind}*ZZTESTPLAN*ZZTESTSENDER*${d}*0900*901*X*${version}~`, ...counted(body), 'GE*1*901~', 'IEA*1*000000901~'].join('\n');
 await importEdi(prep, env('FA', '005010X231A1', ['ST*999*0001*005010X231A1~', `AK1*HC*${batch.group_control}*005010X222A1~`, ...subs.flatMap((s) => [`AK2*837*${s.set_control}*005010X222A1~`, 'IK5*A~']), `AK9*A*${subs.length}*${subs.length}*${subs.length}~`, `SE*${3 + subs.length * 2}*0001~`]));
 await importEdi(prep, env('HN', '005010X214', ['ST*277*0001*005010X214~', `BHT*0085*08*ZZ1*${d}*0900*TH~`, 'HL*1**20*1~', 'NM1*PR*2*ZZTEST COMMUNITY HEALTH PLAN*****PI*ZZTEST1~', 'TRN*1*ZZBATCH~', `DTP*050*D8*${d}~`, `DTP*009*D8*${d}~`, 'HL*2*1*21*1~', 'NM1*41*2*HARBOR COMMUNITY CARE*****46*ZZTESTSENDER~', 'TRN*2*ZZ1~', `STC*A1:19*${d}*WQ*0~`, 'HL*3*2*19*1~', 'NM1*85*2*HARBOR COMMUNITY CARE*****XX*1234567893~',
   ...october.flatMap((c, i) => [`HL*${4 + i}*3*PT~`, 'NM1*QC*1*ZZTEST*MEMBER****MI*97000000~', `TRN*2*${numbers.get(c.id)}~`, `STC*A2:20*${d}*WQ*0~`, `REF*1K*ZZPCN${1000 + i}~`, 'DTP*472*RD8*20261001-20261031~']), 'SE*40*0001~']));
@@ -144,9 +146,9 @@ for (const [k, c] of paidClaims.entries()) {
   body.push(`CLP*${numbers.get(c.id)}*${k === 2 ? 4 : 1}*${billed}*${paid}*0*MC*ZZPCN${1000 + october.findIndex((x) => x.id === c.id)}*11*1~`, 'NM1*QC*1*ZZTEST*MEMBER****MI*97000000~', ...svc);
 }
 total = Math.round(total * 100) / 100;
-const remit = await importEdi(prep, [`ISA*00*          *00*          *ZZ*ZZTESTPLAN     *ZZ*ZZTESTSENDER   *261201*0900*^*00501*000000902*0*P*:~`, 'GS*HP*ZZTESTPLAN*ZZTESTSENDER*20261201*0900*902*X*005010X221A1~', 'ST*835*0001~',
+const remit = await importEdi(prep, counted([`ISA*00*          *00*          *ZZ*ZZTESTPLAN     *ZZ*ZZTESTSENDER   *261201*0900*^*00501*000000902*0*P*:~`, 'GS*HP*ZZTESTPLAN*ZZTESTSENDER*20261201*0900*902*X*005010X221A1~', 'ST*835*0001~',
   `BPR*I*${total}*C*ACH*CCP*01*999999992*DA*123456*1953865941**01*999988880*DA*98765*20261201~`, 'TRN*1*ZZTESTEFT0001*1953865941~', 'DTM*405*20261130~', 'N1*PR*ZZTEST COMMUNITY HEALTH PLAN~', 'REF*2U*ZZTEST1~', 'N1*PE*HARBOR COMMUNITY CARE SERVICES*XX*1234567893~', 'LX*1~',
-  ...body, `SE*${body.length + 10}*0001~`, 'GE*1*902~', 'IEA*1*000000902~'].join('\n'), { fileName: 'ZZTEST-835-demo.txt' });
+  ...body, `SE*${body.length + 10}*0001~`, 'GE*1*902~', 'IEA*1*000000902~']).join('\n'), { fileName: 'ZZTEST-835-demo.txt' });
 const remitId = (remit.summary.remittances as Array<{ remittanceId: string }> | undefined)?.[0]?.remittanceId;
 if (remitId) await recordDeposit(prep, remitId, { date: '2026-12-02', amount: total, reference: 'ZZTEST-BANK-1' });
 

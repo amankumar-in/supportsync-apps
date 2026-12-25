@@ -49,7 +49,7 @@ defineObject({
   listColumns: ['user_id', 'period_start', 'period_end', 'status', 'regular_minutes', 'overtime_minutes', 'double_minutes', 'approved_by'], defaultSort: { field: 'period_start', dir: 'desc' }, rowFilter: ownOrTeam, hooks: through('the time card'),
 });
 defineObject({
-  key: 'staff_time', label: 'Staff time', plural: 'Staff time', group: 'workforce', icon: 'pie-chart', hidden: true, noClone: true, dateField: 'date', route: '/workforce/time', ownAccessRule: true,
+  key: 'staff_time', label: 'Staff time', plural: 'Staff time', items: 'Staff time entries', group: 'workforce', icon: 'pie-chart', hidden: true, noClone: true, dateField: 'date', route: '/workforce/time', ownAccessRule: true,
   description: 'Hours by activity and funding source', nameTemplate: '{date} {activity}',
   fields: [
     user('user_id', 'Staff member', { required: true }), date('date', 'Date', { required: true }), pick('activity', 'Activity', 'staff_activity', { required: true }), num('minutes', 'Minutes', { required: true }), ref('funding_source_id', 'Funding source', 'funding_source', { required: true }),

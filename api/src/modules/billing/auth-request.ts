@@ -13,7 +13,7 @@ import { noSimulator } from '../platform-console/tenant-info.js';
 import type { RecordRow } from '../../platform/types.js';
 import { envelope } from './claims.js';
 import { create, find, get, isoDate, logBilling, rows, today, update, type Row } from './store.js';
-import { clean, controlNumber, digits, pad, parseX12, seg, ymd } from './x12.js';
+import { clean, controlNumber, digits, pad, parseX12, seg, x12Incomplete, ymd } from './x12.js';
 
 export interface AuthRequestInput { authorizationId: string; units: number; startDate: string; endDate: string; serviceCode?: string | null; diagnosis?: string | null; note?: string | null }
 
@@ -147,6 +147,7 @@ export async function requestAuthorization(ctx: Ctx, input: AuthRequestInput): P
 
 /** Applies a plan's 278 answer to the request it answers (found by the trace number) and to its authorization. */
 export async function applyAnswer278(ctx: Ctx, response: string, options: { note?: string | null } = {}): Promise<{ request: RecordRow; authorization: RecordRow; summary: string }> {
+  const cut = x12Incomplete(response); if (cut) throw badRequest(cut);
   const answer = parse278(response);
   if (!answer.trace) throw badRequest('The response has no trace number, so it can\'t be matched to a request.');
   // What was sent is kept encrypted, so the database cannot look inside it.

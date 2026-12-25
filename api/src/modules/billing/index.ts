@@ -14,7 +14,7 @@ import './claim-invoice.js';
 import './charge-work.js';
 import './coding-releases.js';
 import './retro-changes.js';
-import { every } from '../../lib/jobs.js';
+import { every, once } from '../../lib/jobs.js';
 
 let started = false;
 export function startBilling(): void {
@@ -23,6 +23,7 @@ export function startBilling(): void {
   onRecordEvent((event) => onBillingRecordEvent(event));
   // Scheduled batch eligibility for unbilled charges (agencies that switched it on). One server at a time, by database lock.
   if (process.env.NODE_ENV !== 'test' && !['1', 'true', 'yes', 'on'].includes(String(process.env.DISABLE_JOBS ?? '').toLowerCase())) {
+    once(() => { void runBillingJobs(); }, 60_000);
     every(() => { void runBillingJobs(); }, 30 * 60_000);
   }
 }
@@ -35,6 +36,8 @@ async function runBillingJobs(): Promise<void> {
     await onOneServer('billing', async () => {
       const agencies = await query<{ id: string }>(`select id from agency where coalesce(settings->'billing'->>'unbilledEligibility', 'off') <> 'off' and ${moduleOn('id', 'eligibility')}`);
       for (const a of agencies) await inAgency(a.id, async () => runScheduledUnbilledEligibility(await systemCtx(a.id)));
+      const { refusedFileClaims } = await import('./inbound.js');
+      for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => refusedFileClaims(await systemCtx(a.id))).catch((e: Error) => console.error('Claims of refused files could not be returned', a.id, e.name));
       const { runChargeUpkeep } = await import('./charge-work.js');
       for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => runChargeUpkeep(await systemCtx(a.id))).catch((e: Error) => console.error('Charge upkeep failed', a.id, e));
       const { runStatusChecks } = await import('./status-inquiry.js');

@@ -202,7 +202,7 @@ defineObject({
 // ----- What a staff member holds that belongs to the agency (WORK-012). It is on the list of what to return when they leave. -----
 list('wf_equipment_type', 'Equipment type', ['Laptop', 'Phone', 'Tablet', 'Keys', 'Badge', 'Vehicle', 'Other']);
 defineObject({
-  key: 'staff_equipment', label: 'Equipment', plural: 'Equipment', group: 'workforce', icon: 'laptop', hidden: true, everyoneViews: true, writePermission: 'workforce.manage', dateField: 'issued_on',
+  key: 'staff_equipment', label: 'Equipment', plural: 'Equipment', items: 'Equipment items', group: 'workforce', icon: 'laptop', hidden: true, everyoneViews: true, writePermission: 'workforce.manage', dateField: 'issued_on',
   description: 'Equipment issued to a staff member',
   nameField: 'name',
   fields: [

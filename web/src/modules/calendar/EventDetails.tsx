@@ -293,9 +293,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <div className="cal-details-flow">
           {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
           {statusActions.filter((a) => !a.primary && ['confirm', 'complete', 'no_show'].includes(a.action)).slice(0, 2).map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
-          {event.status === 'completed' && (event.note_id
+          {(event.status === 'completed' || event.status === 'in_session') && isAppointment && (event.note_id
             ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-            : can('note.create') && <Button type="primary" icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
+            : can('note.create') && <Button type={primary ? 'default' : 'primary'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
         </div>
       )}
 
@@ -362,7 +362,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <Typography.Text type="secondary" className="cal-details-meta">
           {event.created_at ? (event.booked_online
             ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
-            : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
+            : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${event.created_by.startsWith('from:') ? event.created_by.slice(5) : staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
         </Typography.Text>
       </div>
       {reschedule.dialog}

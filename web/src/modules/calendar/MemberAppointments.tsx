@@ -21,11 +21,17 @@ interface Result { next: CalEvent | null; previous: CalEvent | null; upcoming: C
 const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/members/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
 
 export function NextAppointmentBanner({ member }: { member: RecordRow }) {
+  return <CalHost><Banner member={member} /></CalHost>;
+}
+
+function Banner({ member }: { member: RecordRow }) {
   const { can } = useMeta();
+  const host = useCalHost();
   const { tz, format } = useCalContext();
   const { data } = useAppointments(can('calendar_event.view') ? String(member.id) : undefined);
   if (!data?.next) return null;
-  return <Alert type="info" showIcon icon={<CalendarOutlined />} className="cal-next-banner" title={<span>Next appointment: <strong>{whenText(data.next, tz, format)}</strong>{data.next._labels?.staff_id ? ` with ${data.next._labels.staff_id}` : ''}</span>} />;
+  const next = data.next;
+  return <Alert type="info" showIcon icon={<CalendarOutlined />} className="cal-next-banner" action={<Button size="small" onClick={() => host.showEvent(next)}>Open</Button>} title={<span>Next appointment: <strong>{whenText(data.next, tz, format)}</strong>{data.next._labels?.staff_id ? ` with ${data.next._labels.staff_id}` : ''}</span>} />;
 }
 
 export function MemberAppointmentsTab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {

@@ -1,10 +1,11 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { caseNeeds } from './case-needs.js';
 import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
-import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
+import { earlier, REFERRAL_STEP, taskToAdopt, workOfStep } from '../tasks/same-work.js';
 import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
@@ -16,15 +17,15 @@ import { sameState } from '../../platform/setup-history.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { isUuid } from '../../lib/context.js';
-import { badRequest, forbidden, notFound, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, forbidden, needs, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
-import { createRecord, getRecord, listRecords, nameExpr, relativeRange, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, listRecords, nameExpr, registerSaveCheck, relativeRange, updateRecord } from '../../platform/engine.js';
 import { opensRecord } from '../../platform/opens.js';
 import { getObject } from '../../platform/registry.js';
 import type { Filter, RecordRow } from '../../platform/types.js';
 import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } from './actions.js';
 import { getTemplate } from './templates/index.js';
-import { askingLine, caseNames, nobodyYet, oldSubjects, planInWords, renamedNobody, taskSubject } from './task-names.js';
+import { askingLine, asksForTeam, backupLeft, caseNames, NAME_BACKUP, nobodyYet, oldSubjects, planInWords, renamedNobody, taskSubject } from './task-names.js';
 import { fieldName, valueName } from './words.js';
 import { rulesOn } from '../programs/rules.js';
 import { addCalendarDays, calendarDaysBetween, dateInZone, WEEKENDS_ONLY } from './calendar.js';
@@ -33,6 +34,7 @@ import { computeDeadline, resolveClock, startOfDayInZone } from './deadlines.js'
 import { CLOCK_KEYS } from '../casework/due-dates.js';
 import { agencyPeople, agencySetup, isSystem, notify, SYSTEM_USER_ID, SYSTEM_USER_NAME, systemCtx, type AgencySetup, type Person } from './store.js';
 import type { Action, Anchor, Branch, ConditionGroup, EventMatch, PhaseDef, StepDef, StepStatus, WorkflowBody } from './types.js';
+import { worksOnClosing } from './types.js';
 
 // ---------- Rows ----------
 
@@ -214,6 +216,7 @@ export class Run {
     }
     // What the plan and the program of the case ask for (Rules tab of the program), such as whether staff may use a screening tool.
     if (this.def.aliases.has('plan_rules') && subject?.program_id) related.plan_rules = Object.fromEntries((await rulesOn(query, inst.agency_id, String(subject.program_id), subject.payer_id ? String(subject.payer_id) : null, options.today!)).map((r) => [r.key, r.value]));
+    if (this.def.aliases.has('case_needs') && subject && inst.subject_object === 'episode') related.case_needs = await caseNeeds(inst.agency_id, { id: String(subject.id), member_id: subject.member_id }, options.today!);
     if (this.def.aliases.has('owner') && subject?.owner_id) related.owner = (await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [subject.owner_id]))[0] ?? null;
     const scope: Scope = { record: subject ?? {}, related, vars: { clock: {} } };
     this.loaded = { scope, options, relatedObjects, subject };
@@ -477,6 +480,7 @@ export class Run {
     await this.save(row);
     await this.keepName(row, def);
     await this.log('step_available', def.key, { title: def.title, owner: row.owner_id, due: row.due_date, iteration: row.iteration });
+    if (await this.passNotNeeded(row, def)) return;
     // A step the records already answer completes straight away and never needs a task.
     if (await this.tryComplete(row, def, null)) return;
     if (await this.settleApproval(row, def)) return;
@@ -531,6 +535,17 @@ export class Run {
   /** Which rules made a task: they stay the ones it was made under, whatever is published later (PROG-005, PROG-006). */
   private versionName(): string { return `${this.def.name}, version ${this.def.version}`; }
 
+  /** A step whose task was marked done before its answer or proof was there gets its task back: without one nobody is asked and the case stands still. */
+  async keepTask(row: StepRow, def: StepDef): Promise<void> {
+    if (!isOpen(row) || row.status === 'blocked' || row.task_id || !this.needsTask(def) || await this.waitsForClosing(def)) return;
+    const [last] = await query<{ type: string }>(`select type from wf_event where instance_id = $1 and step_key = $2 order by id desc limit 1`, [this.inst.id, row.step_key]);
+    if (last && (last.type === 'waits_for_closing' || (row.status === 'in_progress' && ['awaiting_outcome', 'awaiting_evidence'].includes(last.type)))) await this.createTask(row, def);
+  }
+  /** While a case is being closed, its workflow asks for nothing but the closing itself: otherwise each finished step would bring the next one and the closing would never be ready. */
+  async waitsForClosing(def: StepDef): Promise<boolean> {
+    if (this.inst.subject_object !== 'episode' || worksOnClosing(def)) return false;
+    return (await this.context()).subject?.stage === 'closing';
+  }
   private needsTask(def: StepDef): boolean {
     // The test of a draft walks the steps; it makes no work for anybody.
     return !rehearsing() && !def.informational && !def.routine && Boolean(def.role) && !['auto', 'timer'].includes(def.completion.mode) && def.task?.create !== false;
@@ -540,7 +555,7 @@ export class Run {
   async planWords(): Promise<(text: string) => string> { if (!this.def.writtenFor) return (text) => text; const { subject } = await this.context(); const { plan } = await caseNames(subject); return (text) => planInWords(text, this.def.writtenFor!, plan); }
 
   /** What a person reads: the subject of the step's task, with the plan and the program of this case. */
-  async taskName(def: StepDef, row?: StepRow): Promise<string> { const { scope, options } = await this.context(); return (await this.planWords())(render((row?.work === 'to_send' && def.task?.unsent) || (row?.work === 'was_sent' && def.task?.wasSent) || taskSubject(def), scope, options)).replace(/\s+/g, ' ').trim().slice(0, 255); }
+  async taskName(def: StepDef, row?: StepRow, asSet = false): Promise<string> { const { scope, options, subject } = await this.context(); if (!asSet && backupLeft(def, subject)) return NAME_BACKUP; return (await this.planWords())(render((row?.work === 'to_send' && def.task?.unsent) || (row?.work === 'was_sent' && def.task?.wasSent) || taskSubject(def), scope, options)).replace(/\s+/g, ' ').trim().slice(0, 255); }
 
   /** The name is kept beside the title, for lists and notices that are asked without opening the workflow. */
   private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def, row); await query(`update wf_step set task_name = $2 where id = $1 and task_name is distinct from $2`, [row.id, named === def.title ? null : named]); return named; }
@@ -567,10 +582,12 @@ export class Run {
   private async createTask(row: StepRow, def: StepDef): Promise<void> {
     const { subject } = await this.context();
     if (!subject) return;
+    if (await this.waitsForClosing(def)) { await this.log('waits_for_closing', row.step_key, { message: 'The case is being closed. This step gets its task only if the closing is stopped.' }); return; }
     // A step without a deadline only notes which step led to it: that is no deadline, and nothing about it is unverified.
     const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
     const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = await this.taskName(def, row); const say = await this.planWords();
+    if (!row.owner_id && backupLeft(def, subject)) { row.owner_id = await this.staffsCase(subject); if (row.owner_id) row.owner_note = null; }
     const lines = [quiet ? named : null, def.description ? say(def.description) : null];
     if (row.work !== 'to_send') { const ask = askingLine(def); lines.push(ask && say(ask)); }
     if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
@@ -597,7 +614,7 @@ export class Run {
       row.task_id = task.id;
       await this.save(row);
       // Charges that wait for an authorization are told on this task from now on, not on one of their own.
-      if (work?.startsWith('authorization') && subject.payer_id) await (await import('../billing/blockers.js')).syncBlockers(this.ctx, [`authorization:${this.inst.subject_id}:${String(subject.payer_id)}`]);
+      if ((work?.startsWith('authorization') || def.key === REFERRAL_STEP) && subject.payer_id) await (await import('../billing/blockers.js')).syncBlockers(this.ctx, [`authorization:${this.inst.subject_id}:${String(subject.payer_id)}`]);
     } catch (error) {
       await this.log('task_failed', def.key, { message: error instanceof Error ? error.message : String(error) });
     }
@@ -691,7 +708,7 @@ export class Run {
     if (last?.type === 'step_reopened' && last.actor_id && last.actor_id !== SYSTEM_USER_ID) return null;
     if (row.iteration > 1) {
       const fields = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? fields(c) : [c.field])); const started = this.phaseState(row.phase_key).startedAt; const since = Math.max(last ? new Date(last.at).getTime() : 0, started ? new Date(started).getTime() : 0);
-      const others = [...new Set(fields(proof.when).map((f) => f.split('.')[0]!))].filter((h) => !['subject', 'record', 'member', 'plan_rules'].includes(h));
+      const others = [...new Set(fields(proof.when).map((f) => f.split('.')[0]!))].filter((h) => !['subject', 'record', 'member', 'plan_rules', 'case_needs'].includes(h));
       if (others.some((h) => { const made = scope.related?.[h]?.created_at; return !made || new Date(made instanceof Date ? made : String(made)).getTime() < since; }) && last) return null;
     }
     const on = proof.on ? dayOf(readPath(scope, proof.on)) : null; const at = on ? new Date(Math.min(startOfDayInZone(on, this.ctx.agency.timezone).getTime() + 12 * 3600_000, now().getTime())) : null;
@@ -710,6 +727,18 @@ export class Run {
     const [task] = await query<{ due: string | null; basis: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due, due_date_basis as basis from o_task where id = $1 and status not in ('done', 'cancelled')`, [row.task_id]);
     // A date that a person set has no basis and stays.
     if (task && task.due !== last && ((task.basis === OF_THE_CASE) || task.basis?.startsWith('Agency target'))) await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE });
+  }
+  /** The case has a lead now and only the backup is missing: the task says so, and goes from the new lead back to whoever staffs the case. */
+  private async askForBackup(row: StepRow, def: StepDef): Promise<void> {
+    if (!row.task_id || !isOpen(row) || !asksForTeam(def)) return; const { subject } = await this.context(); if (!backupLeft(def, subject)) return;
+    const before = await this.taskName(def, row, true); const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task) return;
+    const patch: Record<string, unknown> = {}; if (task.subject === before) patch.subject = await this.keepName(row, def); const about = String(task.description ?? ''); if (about.startsWith(before)) patch.description = `${NAME_BACKUP}${about.slice(before.length)}`;
+    if (Object.keys(patch).length) await this.syncTask(row, patch);
+  }
+  /** Who staffs a case that has no supervisor on file: the person who handled its referral. Never the lead, who was just given the case. */
+  private async staffsCase(subject: Record<string, unknown>): Promise<string | null> {
+    const [r] = subject.referral_id ? await query<{ id: string | null }>(`select r.owner_id as id from o_referral r join membership m on m.agency_id = r.agency_id and m.user_id = r.owner_id and m.status = 'active' where r.agency_id = $1 and r.id = $2`, [this.inst.agency_id, subject.referral_id]) : [];
+    return r?.id && r.id !== subject.care_manager_id && (await this.opensSubject(r.id)) ? r.id : null;
   }
   private async renameAs(row: StepRow, def: StepDef, work: 'was_sent' | 'not_sent'): Promise<void> {
     const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
@@ -826,9 +855,27 @@ export class Run {
     return false;
   }
 
+  /** Whether this case has no use for the step (`needed`). Work already done on it stays. */
+  async notNeeded(def: StepDef): Promise<boolean> { if (!def.needed) return false; const { scope, options } = await this.context(); return !evaluate(def.needed.when, scope, options); }
+  private async passNotNeeded(row: StepRow, def: StepDef): Promise<boolean> {
+    if (!isOpen(row) || !(await this.notNeeded(def))) return false;
+    await this.complete(row, def, { via: 'record', actor: systemActor, skip: def.needed!.because }); return true;
+  }
+
+  /** A step that was passed because this case had no use for it comes back when a record says that it has (`needed.again`): a conservator is entered after the consent step. */
+  private async bringBackNeeded(): Promise<void> {
+    if (['closing', 'closed'].includes(String((await this.context()).subject?.stage))) return;
+    for (const row of [...this.rows.values()]) {
+      const def = this.def.steps.get(row.step_key); if (!def?.needed?.again || row.status !== 'skipped' || row.skip_reason !== def.needed.because || await this.notNeeded(def)) continue;
+      await this.log('step_reopened', def.key, { reason: 'The records of the case now ask for this step.', title: def.title, was: row.status });
+      await this.activate(def.key, { key: null, iteration: row.iteration, edge: 'loop_back' });
+    }
+  }
+
   private async passOvertakenStep(): Promise<boolean> {
     for (const row of this.rows.values()) {
       const def = this.def.steps.get(row.step_key);
+      if (def && await this.passNotNeeded(row, def)) return true;
       if (!def?.passable || !isOpen(row) || row.status === 'blocked') continue;
       const toward = await this.recordedAfter(row, def);
       if (!toward) continue;
@@ -994,7 +1041,10 @@ export class Run {
     this.invalidate();
     const { scope, options, subject } = await this.context();
     if (!subject) { await this.finish('cancelled', 'The record this workflow was about no longer exists.'); return; }
+    // A referral gets its member while its workflow runs: from then on it hears of the member's records.
+    if (!this.inst.member_id && typeof subject.member_id === 'string') { this.inst.member_id = subject.member_id; await query(`update wf_instance set member_id = $2 where id = $1`, [this.inst.id, subject.member_id]); }
     if (event) await this.checkPhaseTriggers(event);
+    await this.bringBackNeeded();
     const peopleChanged = Boolean(event && event.object === this.inst.subject_object && event.record.id === this.inst.subject_id && Object.keys(event.changes).some((k) => k === 'owner_id' || getObject(event.object)?.fields.find((f) => f.key === k)?.type === 'user'));
     for (const row of [...this.rows.values()]) {
       if (!isOpen(row)) continue;
@@ -1016,10 +1066,13 @@ export class Run {
         }
       }
       if (dirty) await this.save(row);
-      if (!(await this.tryComplete(row, def, event)) && approval) await this.settleApproval(row, def, event);
+      if (await this.tryComplete(row, def, event)) continue;
+      if (approval) await this.settleApproval(row, def, event); else await this.keepTask(row, def);
     }
     await this.followRecords(event);
-    for (const row of this.rows.values()) { const def = this.def.steps.get(row.step_key); if (!def) continue; await this.askIfSent(row, def); await this.keepWithin(row, def); }
+    // A closed case has no open steps, wherever its workflow stood.
+    if (this.inst.subject_object === 'episode' && subject.stage === 'closed') { await this.finish('completed', null); return; }
+    for (const row of this.rows.values()) { const def = this.def.steps.get(row.step_key); if (!def) continue; await this.askIfSent(row, def); await this.keepWithin(row, def); await this.askForBackup(row, def); }
   }
 
   private async checkPhaseTriggers(event: WorkflowEvent): Promise<void> {
@@ -1086,10 +1139,7 @@ export class Run {
     if (row.status === 'done' || row.status === 'skipped') throw badRequest('This step is already finished.');
     if (row.status === 'not_started' && !override) throw badRequest('This step is not ready yet. Earlier steps come first.');
     if (row.status === 'blocked' && !override) throw badRequest(row.blocked_reason ?? 'This step is blocked.');
-    if (!canTick(def) && !override) {
-      const how = typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : '';
-      throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step completes automatically when it’s on record.${how} A supervisor can override it with a reason.`);
-    }
+    if (!canTick(def) && !override) throw badRequest(def.completion.mode === 'timer' ? 'This step completes by itself when its date arrives.' : `This step ${provedHow(def)} A supervisor can override it with a reason.`);
     // An answer the records can check must agree with them: "Approved? Yes" needs the approved authorization on file.
     if ((def.kind === 'decision' || def.exclusive) && input.outcome && !override) {
       const branch = def.next.find((b) => b.kind !== 'reference' && b.label === input.outcome);
@@ -1242,6 +1292,13 @@ export class Run {
       row.status = 'skipped'; row.skip_reason = `Removed in version ${target.version}`; row.completed_at = now(); row.completed_via = 'migration';
       await this.save(row);
     }
+    // An open task takes the words of the new version; what a rule added behind them (how many charges wait) stays.
+    for (const [key, row] of this.rows) {
+      const [was, next] = [this.def.steps.get(key), target.steps.get(key)]; if (!row.task_id || !isOpen(row) || !was || !next || taskSubject(was) === taskSubject(next)) continue;
+      const [old, name] = [await this.taskName(was, row), await this.taskName(next, row)]; const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task || ['done', 'cancelled'].includes(String(task.status))) continue;
+      const patch: Record<string, unknown> = {}; for (const field of ['subject', 'description']) { const text = String(task[field] ?? ''); if (text.startsWith(old)) patch[field] = `${name}${text.slice(old.length)}`.slice(0, field === 'subject' ? 255 : undefined); }
+      if (Object.keys(patch).length) await updateRecord(this.ctx, 'task', row.task_id, patch, { system: true, quiet: true, reason: `The step has other words in version ${target.version}` });
+    }
     const from = this.inst.version;
     this.inst.version_id = target.id; this.inst.version = target.version;
     await this.saveInstance();
@@ -1265,6 +1322,9 @@ export function canTick(def: StepDef): boolean {
   if (['auto', 'timer'].includes(def.completion.mode)) return false;
   return Boolean(def.completion.allowManual) && Boolean(def.evidence?.some((e) => e.required));
 }
+
+/** How a step that no person ticks is finished, said to somebody who tries. */
+const provedHow = (def: StepDef): string => { const note = def.guidance?.conversionNote ?? def.completion.note; return `completes automatically when it’s on record.${typeof note === 'string' ? ` ${note}` : ''}`; };
 
 export interface WorkflowEvent {
   type: 'created' | 'updated' | 'deleted' | 'restored';
@@ -1354,24 +1414,40 @@ async function syncFromTask(event: WorkflowEvent): Promise<void> {
         row.status = 'in_progress';
         await query(`update wf_step set status = 'in_progress', task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
         row.task_id = null;
-        await run.log('awaiting_outcome', stepKey, { message: 'The task was marked done but the decision still needs an answer on the workflow.' });
+        await run.log('awaiting_outcome', stepKey, { message: 'The task was marked done but the decision still needs an answer on the workflow.' }); await run.keepTask(row, def);
       } else if (missing.length) {
         row.status = 'in_progress';
         await query(`update wf_step set status = 'in_progress', task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
         row.task_id = null;
-        await run.log('awaiting_evidence', stepKey, { message: `The task was marked done but the step still needs: ${missing.map((e) => e.label).join('; ')}.` });
+        await run.log('awaiting_evidence', stepKey, { message: `The task was marked done but the step still needs: ${missing.map((e) => e.label).join('; ')}.` }); await run.keepTask(row, def);
       } else await run.complete(row, def, { via: 'task', actor: event.actor });
     } else if (status.to === 'cancelled') {
       const choosing = def.kind === 'decision' || def.exclusive;
       if (choosing) {
         row.task_id = null;
         await query(`update wf_step set task_id = null, updated_at = $2 where id = $1`, [row.id, now()]);
-        await run.log('task_cancelled', stepKey, { message: 'The task was canceled. The decision still needs an answer.' });
+        await run.log(await run.waitsForClosing(def) ? 'waits_for_closing' : 'task_cancelled', stepKey, { message: 'The task was canceled. The decision still needs an answer.' });
       } else await run.complete(row, def, { via: 'task', actor: event.actor, skip: `Task canceled by ${event.actor.name}` });
     }
   });
   if (als.getStore()) defer(work); else await work();
 }
+
+/** What a step needs before the task of it can be marked done: an answer to its question, or its proof. Said to the person who marks it, with the way to the step. */
+registerSaveCheck('task', async (ctx, input, id) => {
+  if (!id || input.status !== 'done') return undefined;
+  const [at] = await query<{ instance_id: string; step_key: string }>(`select s.instance_id, s.step_key from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' where s.agency_id = $1 and s.task_id = $2 and s.status in ('available', 'in_progress') limit 1`, [ctx.agency.id, id]);
+  if (!at || als.getStore()?.active.has(at.instance_id)) return undefined;
+  const wants = await withInstance(at.instance_id, actorOf(ctx), async (run) => {
+    const def = run.def.steps.get(at.step_key); if (!def) return null; const { scope, options } = await run.context();
+    if ((def.kind === 'decision' || def.exclusive) && chooseBranches(def, scope, null, options).waiting) return 'Choose the answer on the step. The task is then done by itself.';
+    const missing = (def.evidence ?? []).filter((e) => e.required).map((e) => e.label); if (missing.length) return `Add to the step first: ${missing.join('; ')}. The task is then done by itself.`;
+    // What a record proves is done by that record: a tick with nothing on file would say that the assessment is there.
+    return canTick(def) ? null : `This task ${provedHow(def)} If it will not be done, cancel it with a reason.`;
+  });
+  if (wants) throw needs(wants, { to: `/tasks?task=${id}`, label: 'Open task' });
+  return undefined;
+});
 
 // ---------- Starting ----------
 
@@ -1553,7 +1629,9 @@ export async function progress(run: Run, definition: { name: string; published_v
   const rows = [...run.rows.values()];
   const names = await userNames(rows.flatMap((r) => [r.owner_id, r.completed_by]));
   const targets = await taskTargets(rows);
-  const views = new Map(rows.map((row) => { const def = run.def.steps.get(row.step_key); return [row.step_key, def ? stepView(run, row, def, names, today, false, targets) : null] as const; }));
+  // A step that this case does not need is not on its list, unless somebody did it.
+  const unneeded = new Set<string>(); for (const row of rows) { const def = run.def.steps.get(row.step_key); if (def?.needed && ['not_started', 'skipped'].includes(row.status) && await run.notNeeded(def)) unneeded.add(row.step_key); }
+  const views = new Map(rows.filter((row) => !unneeded.has(row.step_key)).map((row) => { const def = run.def.steps.get(row.step_key); return [row.step_key, def ? stepView(run, row, def, names, today, false, targets) : null] as const; }));
   const phases = run.body.phases.map((phase) => {
     const steps = run.body.steps.filter((s) => s.phase === phase.key).map((s) => views.get(s.key)).filter((v): v is NonNullable<typeof v> => Boolean(v));
     const counted = steps.filter((s) => !s.informational);

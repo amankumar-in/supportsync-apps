@@ -149,6 +149,15 @@ export interface ExpandResult { instances: Instance[]; skippedHolidays: Array<{ 
  * expanded in its own time zone; removed dates and occurrences that were changed on their own
  * (stored as separate rows that point back to the series) replace the generated ones.
  */
+/** What a person answered or did on one date. A series keeps it on its first date, the date it happened to; every other date waits for its own. */
+export const ONE_DATE = ['confirmation_status', 'confirmation_requested_at', 'confirmed_at', 'confirmed_via', 'contact_confirmed_at', 'contact_confirmed_by', 'checked_in_at', 'checked_in_by', 'started_at', 'completed_at', 'note_id', 'no_show_reason', 'location_start', 'location_end'] as const;
+export const ANSWERED = ['confirmed', 'checked_in', 'in_session', 'completed', 'no_show'];
+export const firstKey = (series: EventRow, agencyTz: string) => localKey(toLocal(series.start_at, tzOf(series, agencyTz)));
+export function dayOfSeries(series: EventRow, key: string, agencyTz: string): EventRow {
+  if (!series.rrule || key === firstKey(series, agencyTz)) return series;
+  return { ...series, ...Object.fromEntries(ONE_DATE.map((k) => [k, null])), status: ANSWERED.includes(series.status) ? 'scheduled' : series.status };
+}
+
 export async function expandRows(agencyId: string, rows: EventRow[], from: Date, to: Date, agencyTz: string, options: { perSeriesLimit?: number } = {}): Promise<ExpandResult> {
   const masters = rows.filter((r) => r.rrule);
   const replaced = new Map<string, Set<string>>();
@@ -187,7 +196,7 @@ export async function expandRows(agencyId: string, rows: EventRow[], from: Date,
         const date = localKey(occ.local).slice(0, 8).replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3');
         if (closed.has(date)) { skippedHolidays.push({ series_id: row.id, date, holiday: closed.get(date)! }); continue; }
       }
-      instances.push({ row, start: occ.start, end, key: occ.key, seriesId: row.id, exception: false });
+      instances.push({ row: dayOfSeries(row, occ.key, agencyTz), start: occ.start, end, key: occ.key, seriesId: row.id, exception: false });
     }
   }
   instances.sort((a, b) => a.start.getTime() - b.start.getTime() || a.end.getTime() - b.end.getTime());
@@ -651,6 +660,14 @@ async function unitsBooked(agencyId: string, authorizationId: string, auth: Auth
   const { instances } = await expandRows(agencyId, rows, from, to, tz, { perSeriesLimit: 500 });
   const given = (i: (typeof instances)[number]) => Boolean(replaces && !i.exception && i.row.id === replaces.id && i.start >= replaces.from && (!replaces.to || i.start <= replaces.to));
   const open = instances.filter((i) => ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'].includes(String(i.row.status)) && !given(i)); const byDay = new Map<string, number>(); let booked = 0;
+  // A visit that took place stays held until its note is signed or its charge is made: from then on the charge counts it. Never free in between.
+  const done = instances.filter((i) => i.row.status === 'completed' && i.row.billable !== false && !given(i));
+  if (done.length) {
+    const waiting = new Set((await openTags('billing', () => query<{ id: string }>(`select e.id from ${TABLE} e where e.agency_id = $1 and e.id = any($2::uuid[]) and not coalesce(e.self_pay, false)
+       and not exists (select 1 from o_service_line l where l.agency_id = e.agency_id and l.deleted_at is null and (l.calendar_event_id = e.id or (l.calendar_event_id is null and l.authorization_id = e.authorization_id and l.member_id = e.member_id and l.service_date = (e.start_at at time zone $3)::date)))
+       and not exists (select 1 from o_note n where n.agency_id = e.agency_id and n.deleted_at is null and n.signed_at is not null and coalesce(n.status, '') not in ('entered_in_error', 'superseded') and (n.appointment_id = e.id::text or (n.appointment_id is null and n.member_id = e.member_id and n.service_date = (e.start_at at time zone $3)::date)))`, [agencyId, done.map((i) => i.row.id), tz]))).map((r) => r.id));
+    open.push(...done.filter((i) => waiting.has(i.row.id)));
+  }
   for (const i of open) { const units = computeUnits(rule, Math.round((new Date(i.end).getTime() - new Date(i.start).getTime()) / 60000)).units; booked += units; const d = localDate(new Date(i.start), tz); byDay.set(d, (byDay.get(d) ?? 0) + units); }
   for (const l of await query<{ on: string; units: number }>(`select service_date::text as "on", sum(units)::float as units from o_service_line l where agency_id = $1 and authorization_id = $2 and ${usesUnitsSql('l')} group by 1`, [agencyId, authorizationId])) byDay.set(l.on, (byDay.get(l.on) ?? 0) + l.units);
   return { rule, committed: Number(auth.units_used ?? 0) + booked, booked, byDay };

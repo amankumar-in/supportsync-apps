@@ -47,8 +47,11 @@ defineAction({
       return { status: 'restored', episode_id: t.from_episode_id };
     }
     if (!i.effective_on) throw fieldError('effective_on', 'Effective date is required.'); if (i.effective_on < today) throw fieldError('effective_on', 'The effective date can’t be in the past.');
-    await updateRecord(ctx, 'care_transfer', t.id, { status: 'accepted', decided_on: today, decision_reference: i.reference, effective_on: i.effective_on }, SYS); await closeTask(ctx, taskKey(t.id));
-    return i.effective_on === today ? { status: 'done', episode_id: await switchPrograms(ctx, t.id) } : { status: 'accepted', effective_on: i.effective_on };
+    // An answer that takes effect today moves the case at once. When the case cannot move, the answer is not recorded either.
+    return atOnce(async () => {
+      await updateRecord(ctx, 'care_transfer', t.id, { status: 'accepted', decided_on: today, decision_reference: i.reference, effective_on: i.effective_on }, SYS); await closeTask(ctx, taskKey(t.id));
+      return i.effective_on === today ? { status: 'done', episode_id: await switchPrograms(ctx, t.id) } : { status: 'accepted', effective_on: i.effective_on };
+    });
   },
 });
 
@@ -60,6 +63,8 @@ export async function switchPrograms(ctx: Ctx, transferId: string): Promise<stri
     const why = `Transferred with ${String(t.number)}`;
     await updateRecord(ctx, 'episode', e.id, { stage: 'closed', closure_reason: codeFor(p?.type, isEcmType(p?.type) ? 'lower_level' : 'referred') ?? codeFor(p?.type, 'other'), closed_on: on, benefit_end: e.enrolled_on ? on : null, closure_notes: `${why}. ${String(t.decision_reference ?? '')}`.trim() }, { ...SYS, reason: why });
     const next: RecordRow = await createRecord(ctx, 'episode', { member_id: e.member_id, program_id: t.to_program_id, payer_id: e.payer_id, site_id: e.site_id, prior_episode_id: e.id, care_manager_id: t.owner_user_id, backup_care_manager_id: e.backup_care_manager_id ?? null, supervisor_id: e.supervisor_id ?? null, stage: 'referral', engagement_status: 'pending' }, { ...SYS, reason: why });
+    // Somebody new leads the case in the other program: they are told as with any case.
+    if (t.owner_user_id && t.owner_user_id !== e.care_manager_id) await (await import('../casework/engine.js')).handCase(ctx, next, String(t.owner_user_id));
     await updateRecord(ctx, 'care_transfer', transferId, { status: 'done', to_episode_id: next.id }, SYS); return next.id;
   });
 }

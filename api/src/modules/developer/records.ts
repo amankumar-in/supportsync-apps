@@ -15,6 +15,7 @@ import { hideRates } from '../billing/rates-hidden.js';
 import { hideRestricted } from '../billing/restricted.js';
 import { offered, type Offered } from './catalog.js';
 import type { Caller } from './keys.js';
+import { createFromOutside, updateFromOutside } from '../../platform/front-doors.js';
 
 /** Fields of a record type in the API. Parts that only their own screen can hide, and whole files, never leave here. */
 export const fieldsOf = (o: ResolvedObject): FieldDef[] => o.fields.filter((f) => !f.ownScreen && !f.wholeFile && f.key !== 'sensitive_tags' && f.key !== o.base.restrictedField);
@@ -73,9 +74,9 @@ export async function add(c: Caller, key: string, given: Record<string, unknown>
       if (!b.record_id) throw conflict('The first request with this Idempotency-Key is still being worked on. Ask again in a moment.'); return { record: await one(c, key, b.record_id), repeated: true };
     }
   }
-  try { const saved = await createRecord(c.ctx, key, sent, { reason: 'API' }); if (once !== undefined) await query(`update api_once set record_id = $3 where key_id = $1 and token = $2`, [c.key.id, once, saved.id]); return { record: (await shape(c, o, [saved]))[0]!, repeated: false }; }
+  try { const saved = await createFromOutside(c.ctx, key, sent, { reason: 'API' }); if (once !== undefined) await query(`update api_once set record_id = $3 where key_id = $1 and token = $2`, [c.key.id, once, saved.id]); return { record: (await shape(c, o, [saved]))[0]!, repeated: false }; }
   catch (e) { if (once !== undefined) await query(`delete from api_once where key_id = $1 and token = $2 and record_id is null`, [c.key.id, once]); throw e; }
 }
 export async function change(c: Caller, key: string, id: string, given: Record<string, unknown>, version: string | undefined): Promise<ApiRecord> {
-  const { object: o } = await typeFor(c, key, 'write'); if (!isUuid(id)) throw notFound(o.label); return (await shape(c, o, [await updateRecord(c.ctx, key, id, values(o, given), { version, reason: 'API' })]))[0]!;
+  const { object: o } = await typeFor(c, key, 'write'); if (!isUuid(id)) throw notFound(o.label); return (await shape(c, o, [await updateFromOutside(c.ctx, key, id, values(o, given), { version, reason: 'API' })]))[0]!;
 }

@@ -4,13 +4,14 @@ import { SafetyCertificateOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Descriptions, Form, Input, Modal, Radio, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { api } from '../../lib/api';
+import { api, ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { UserInput } from '../../platform/FieldInput';
 import { ScanCardButton } from '../cards/ScanCardButton';
-import { runCheck } from '../eligibility/data';
+import { runCheck, useEligibilityOptions } from '../eligibility/data';
+import { ManualCheckForm, refusalOf, type Refusal } from '../eligibility/ManualCheckForm';
 
 const CARE_ROLES = ['care_manager', 'clinician', 'trainee', 'supervisor'];
 interface Answers { otherProgram: 'no' | 'yes' | 'later'; otherProgramName?: string; careManagerId?: string; backupCareManagerId?: string; eligibilityReason?: string; dualConfirmed?: string }
@@ -30,10 +31,11 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, dual,
   const [saving, setSaving] = useState(false);
   const [checking, setChecking] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [byHand, setByHand] = useState<Refusal | null>(null); const payers = useEligibilityOptions();
   const check = async () => {
     if (!member) return;
     setChecking(true); setProblem(null);
-    try { await runCheck({ memberId: member.id }); onChecked(); } catch (e) { setProblem((e as Error).message); } finally { setChecking(false); }
+    try { await runCheck({ memberId: member.id }); onChecked(); } catch (e) { if (e instanceof ApiError && e.code === 'manual_check') setByHand(refusalOf(e)); else setProblem((e as Error).message); } finally { setChecking(false); }
   };
   const save = async (answers: Answers) => {
     setSaving(true); setProblem(null);
@@ -43,7 +45,7 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, dual,
       onAccepted(saved.episode_id ? String(saved.episode_id) : null, saved.member_id ? String(saved.member_id) : member?.id ?? null);
     } catch (e) { setProblem((e as Error).message); } finally { setSaving(false); }
   };
-  return (
+  return (<>
     <Modal title="Accept referral" open={open} onCancel={onClose} okText="Accept referral" confirmLoading={saving} onOk={() => form.submit()} width={640} destroyOnHidden>
       <Descriptions size="small" column={1} className="ss-gap-bottom" items={[
         { key: 'member', label: 'Member', children: member ? <span>{member.name} · {member.number}</span> : 'New member' },
@@ -72,5 +74,6 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, dual,
       </Form>
       {problem && <Alert type="error" showIcon title={problem} />}
     </Modal>
-  );
+    {member && <ManualCheckForm open={open && byHand !== null} onClose={() => setByHand(null)} memberId={member.id} memberName={member.name} payer={payers.data?.payers.find((p) => p.id === referral.payer_id) ?? null} why={byHand} onSaved={onChecked} />}
+  </>);
 }

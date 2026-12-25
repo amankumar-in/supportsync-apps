@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 26;
+const TEMPLATE_REVISION = 27;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -144,9 +144,9 @@ const parsed: Record<string, Partial<ClockDef> & { key: string; name: string }> 
   'e_period:0': { key: 'authorization_period_initial', name: 'Initial authorization period', amount: 12, unit: 'months', anchor: { type: 'date_field', path: 'authorization.start_date' }, party: 'plan' },
   'e_period:1': { key: 'outreach_authorization_period', name: 'Outreach authorization period', amount: 6, unit: 'weeks', anchor: { type: 'date_field', path: 'authorization.start_date' }, party: 'plan' },
   'e_period:2': { key: 'authorization_expiry_alert', name: 'Alert before the authorization ends', amount: 30, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'authorization.end_date' }, leadTimes: [30, 14, 7] },
-  'f_task:0': { key: 'assessment_due', name: 'Assessment (Form C) due', amount: 30, unit: 'calendar_days', anchor: { type: 'named', name: 'authorization_decision' } },
+  'f_task:0': { key: 'assessment_due', name: 'Assessment due', amount: 30, unit: 'calendar_days', anchor: { type: 'named', name: 'authorization_decision' } },
   'f_task:1': { key: 'assessment_form_h_due', name: 'Assessment (Form H) timing', amount: null, unit: 'calendar_days', anchor: null },
-  'g_timer:0': { key: 'care_plan_due', name: 'Care plan (Form D) due', amount: 60, unit: 'calendar_days', anchor: { type: 'named', name: 'authorization_decision' } },
+  'g_timer:0': { key: 'care_plan_due', name: 'Care plan due', amount: 60, unit: 'calendar_days', anchor: { type: 'named', name: 'authorization_decision' } },
   'i_timer:0': { key: 'referral_loop_stale', name: 'Referral loop is stale', amount: 31, unit: 'calendar_days', anchor: { type: 'step_available' } },
   'j_over:0': { key: 'overpayment_return', name: 'Return an overpayment', amount: 60, unit: 'calendar_days', anchor: { type: 'step_available' } },
   'l_start:0': { key: 'reauthorization_alert', name: 'Alert before the authorization ends (renewal)', amount: 30, unit: 'calendar_days', direction: 'before', anchor: { type: 'date_field', path: 'authorization.end_date' }, leadTimes: [30, 14, 7] },

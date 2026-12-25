@@ -10,6 +10,7 @@ import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js'
 import { clockSources } from './due-dates.js';
 import { contactSource } from './engine.js';
 import { ifMissing } from '../../lib/errors.js';
+import { addressLacks } from '../../lib/address.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { count, longDay, usDays } from '../../lib/words.js';
 import { authSettings } from './auth-use.js';
@@ -136,6 +137,12 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   else if (coverage && episode && stage !== 'closed' && episode.payer_id && coverage.payer_id && coverage.payer_id !== episode.payer_id) covered('Plan not verified: the latest eligibility check was with another payer than the case’s health plan.');
   // What the plan is billed on must be known: who it is and how old the member is (PROG-050). Care goes on; the task names who settles it.
   if (episode && stage !== 'closed') for (const gap of await unknownFacts(query, ctx.agency.id, episode)) holds.push({ kind: gap.kind, reason: gap.reason, link: gap.key === 'plan' ? `/o/episode/${String(episode.id)}?edit=1` : `/o/member/${memberId}?edit=1` });
+  // A started address that lacks a part holds every claim. It is named here and never filled in by guessing.
+  const closedTo = (member._masked ?? []) as string[];
+  if (episode && stage !== 'closed' && !['street', 'city', 'state', 'zip'].some((k) => closedTo.includes(k))) {
+    const lacks = addressLacks(member as Record<string, unknown>);
+    if (lacks.length) holds.push({ kind: 'Address', reason: `The address has no ${lacks.join(', no ')}. Claims need it.`, link: `/o/member/${memberId}?edit=1&field=${lacks[0] === 'ZIP code' ? 'zip' : lacks[0]}` });
+  }
   // Only a case that an insurer pays for waits for a coverage answer.
   if (!coverage && (!episode || await asksCoverage(query, ctx.agency.id, await rulesFor(query, ctx.agency.id, episode.program_id), episode.payer_id))) covered('Plan not verified: coverage has not been checked.');
   if (episode && ['outreach', 'enrolled'].includes(String(stage)) && !episode.backup_care_manager_id && careManaged(await rulesFor(query, ctx.agency.id, episode.program_id))) holds.push({ kind: 'Care team', reason: 'No backup care manager.', link: `/o/episode/${String(episode.id)}?edit=1` });

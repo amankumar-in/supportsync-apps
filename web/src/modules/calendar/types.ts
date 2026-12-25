@@ -85,7 +85,7 @@ export interface AgencyStatus { key: string; label: string; color: string | null
 export interface AgencySchedulingSettings {
   participation_evidence_required?: boolean; missed_alert_count?: number | null; missed_alert_days?: number | null; no_show_fee?: number | null; late_cancel_fee?: number | null;
   agency_statuses?: AgencyStatus[]; status_rules?: Record<string, string[]>; status_labels?: Array<{ value: string; label: string; color?: string | null }>;
-  week_start?: 0 | 1 | 6; type_color_style?: 'fill' | 'outline'; offer_expires_hours?: number | null; feed_refresh_minutes?: number; sync_minutes?: number; feedback_after_visit?: boolean; check_in_details?: boolean; search_scope?: 'own' | 'team' | 'agency'; contact_from?: string; contact_to?: string;
+  week_start?: 0 | 1 | 6; type_color_style?: 'fill' | 'outline'; offer_expires_hours?: number | null; feed_refresh_minutes?: number; sync_minutes?: number; feedback_after_visit?: boolean; check_in_details?: boolean; search_scope?: 'own' | 'team' | 'agency';
   map_links?: boolean; late_cancel_hours: number; time_off_needs_approval: boolean; follow_up_task_on_no_show: boolean; follow_up_task_on_late_cancel: boolean; missing_note_days: number; locked_statuses?: string[]; room_double_booking?: 'block' | 'warn'; credential_rule?: 'off' | 'warn' | 'block'; note_without_appointment?: boolean;
   notify_member: { created: boolean; changed: boolean; cancelled: boolean }; member_reminders: Reminder[];
   not_confirmed: string[];

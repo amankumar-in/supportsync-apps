@@ -273,6 +273,12 @@ export async function upgradeFromTemplate(agencyId: string, definitionId: string
   // A draft opened and never changed (same body as the published version) is not an edit.
   await query(`delete from wf_definition_version d using wf_definition_version p where d.definition_id = $1 and d.status = 'draft' and p.definition_id = $1 and p.status = 'published' and d.body = p.body`, [definitionId]);
   const versions = await query<{ status: string; notes: string | null }>(`select status, notes from wf_definition_version where definition_id = $1`, [definitionId]);
+  // A copy that was never put in use and never changed is simply the newest one. A changed draft has lost its note (`notesAfter`).
+  if (!definition.published_version && versions.length === 1 && FROM_TEMPLATE.test(versions[0]!.notes ?? '')) {
+    const newest = `Updated to the template “${template.name}” (${template.version}).`; await saveDraft(agencyId, definitionId, actor, template.body, newest, true);
+    await query(`update wf_definition_version set notes = $2 where definition_id = $1 and status = 'draft'`, [definitionId, newest]); await query(`update wf_definition set template_version = $2, updated_at = $3 where id = $1`, [definitionId, template.version, now()]);
+    return { upgraded: true, applied: 0 };
+  }
   if (versions.some((v) => v.status === 'draft')) return { upgraded: false, reason: 'draft' };
   if (versions.some((v) => !FROM_TEMPLATE.test(v.notes ?? ''))) return { upgraded: false, reason: 'edited' };
   const note = `Updated to the template “${template.name}” (${template.version}).`;

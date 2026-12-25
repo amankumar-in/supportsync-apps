@@ -3,7 +3,18 @@
 // Every timer that reaches the database goes through here; test/platform/jobs.test.ts refuses one of its own.
 import { endsAsking } from './ask-first.js';
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
 export interface Job { stop(): void }
+
+// Which work a job began, for what is told about it (lib/job-notices.ts).
+const inJob = new AsyncLocalStorage<boolean>();
+export const fromJob = (): boolean => inJob.getStore() === true;
+export const outsideJob = <T>(run: () => T): T => inJob.run(false, run);
+export const asJob = <T>(run: () => T): T => inJob.run(true, run);
+const atStop: Array<() => Promise<unknown>> = [];
+/** Runs when the server leaves, after the running work. */
+export const onStop = (run: () => Promise<unknown>): void => { atStop.push(run); };
 interface Held { start(): void; /** Runs the work once, without its timer. */ run(): unknown }
 
 let running = false;
@@ -17,7 +28,7 @@ function job(run: () => unknown, set: () => NodeJS.Timeout, clear: (t: NodeJS.Ti
 }
 
 /** Notes work that has begun, so that a server that leaves can let it finish. */
-const work = (run: () => unknown) => { const one = Promise.resolve(run()).catch(() => undefined).finally(() => working.delete(one)); working.add(one); };
+const work = (run: () => unknown) => { const one = Promise.resolve(asJob(run)).catch(() => undefined).finally(() => working.delete(one)); working.add(one); };
 
 /** Runs again and again, counted from the start of the jobs. */
 export const every = (run: () => unknown, ms: number): Job => job(run, () => setInterval(() => work(run), ms), clearInterval);
@@ -30,7 +41,7 @@ export function startJobs(): void {
 }
 
 /** The server leaves: nothing new begins, and what runs is given the time to finish. The next server takes up the rest. */
-export async function stopJobs(): Promise<void> { running = false; for (const halt of [...going]) halt(); await Promise.allSettled([...working]); }
+export async function stopJobs(): Promise<void> { running = false; for (const halt of [...going]) halt(); await Promise.allSettled([...working]); await Promise.allSettled(atStop.map((run) => run())); }
 
 /** Waits, and keeps no server alive by it. */
 export const pause = (ms: number) => new Promise<void>((done) => { setTimeout(done, ms).unref(); });

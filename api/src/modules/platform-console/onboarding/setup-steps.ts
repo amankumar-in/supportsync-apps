@@ -9,7 +9,7 @@ import { systemCtx } from '../../workflow/store.js';
 const SAME: Record<string, string> = { identity: 'profile', site: 'sites', staff: 'staff', program: 'programs', workflow: 'automation' };
 /** The other steps of Admin, worded as steps of a plan, and the step of the plan that each stands beside. */
 const JOINS: Record<string, { title: string; beside: string }> = {
-  hours: { title: 'Set business hours and holidays', beside: 'site' }, branding: { title: 'Add the logo, color and letterhead', beside: 'site' },
+  hours: { title: 'Set office hours and holidays', beside: 'site' }, branding: { title: 'Add the logo, color and letterhead', beside: 'site' },
   packages: { title: 'Install starter packages', beside: 'site' }, payers: { title: 'Add health plans and other payers', beside: 'contract' },
   referral_backup: { title: 'Have two people who can work referrals', beside: 'staff' }, roles: { title: 'Review roles and permissions', beside: 'staff' },
   security: { title: 'Set sign-in and session rules', beside: 'staff' }, names: { title: 'Choose the names for members, cases and staff', beside: 'site' },

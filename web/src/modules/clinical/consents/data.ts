@@ -21,6 +21,7 @@ export interface ConsentPanel {
   member: { id: string; name: string; date_of_birth: string | null; minor: boolean | null; turns18On: string | null; under_own_age: boolean; adult_age: number; own_age: number };
   ascmi: AscmiPanel;
   checklist: Array<{ type: string; status: string; consentId: string | null; signedOn: string | null; expiresOn: string | null }>;
+  /** Consent forms signed as a plain paper: no choices were asked, so no consent is on record. */ plain?: Array<{ type: string; name: string; number: string; signed_on: string | null }>;
   consents: ConsentRow[]; /** Consents about the whole member whose words closed them with a restricted case: only that there is one, and its dates. */ restricted?: Array<{ status: string; signed_on: string | null; declined_on: string | null; expires_on: string | null; ended_on: string | null }>;
   medications?: Array<{ id: string; medication: string; authorization: string; on: string | null; expires: string | null; order_status: string; state: 'active' | 'expired' | 'stopped'; document_id: string | null }>;
   /** Every two programs with an open case, and the basis on which they share. */ programs?: Array<{ a: { id: string; name: string }; b: { id: string; name: string }; basis: string | null; detail: string | null; by: string | null; at: string | null }>;

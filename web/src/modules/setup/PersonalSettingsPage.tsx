@@ -11,7 +11,7 @@ import { api, ApiError } from '../../lib/api';
 import { useAppearance } from '../../lib/appearance';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
-import { SETTINGS_SECTIONS } from '../../shell/nav';
+import { settingsFor } from '../../shell/nav';
 import { SigningPinCard } from '../security/SigningPinCard';
 import { DevicesCard } from './DevicesCard';
 import { PasskeysCard, useMySignIn } from './PasskeysCard';
@@ -28,7 +28,8 @@ const TextPhrases = lazy(() => import('../clinical/notes/TextPhrases').then((m) 
 
 export function PersonalSettingsPage() {
   const { section } = useParams();
-  const current = SETTINGS_SECTIONS.find((s) => s.key === section);
+  const { meta } = useMeta();
+  const current = settingsFor(meta).find((s) => s.key === section);
   if (!current) return <Navigate to="/settings/profile" replace />;
   return (
     <div className="ss-page ss-settings">

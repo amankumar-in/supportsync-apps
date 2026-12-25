@@ -1,6 +1,7 @@
 // Tables behind workflows, automation rules and approvals, and the small helpers every part of the
 // module shares: the system actor, an agency's business calendar and settings, people lookups.
 // Like platform/ddl.ts this only ever adds tables, columns and indexes.
+import { hold } from '../../lib/job-notices.js';
 import { forget, query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
@@ -253,6 +254,8 @@ export async function notify(agencyId: string, userId: string | null | undefined
   if (!userId || userId === SYSTEM_USER_ID) return false;
   const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [agencyId, userId]);
   if (!member.length) return false;
+  const name = input.link?.startsWith('/billing/follow-up') ? 'follow-up' : 'case';
+  if (hold({ agencyId, userId, kind: name, title: input.title, body: input.body, link: input.link, words: (n) => (name === 'case' ? `${n} case steps need your attention` : `${n} payer follow-ups need your attention`), send: () => notify(agencyId, userId, input), sum: (title, body, link) => notify(agencyId, userId, { kind: input.kind, title, body, link }) })) return true;
   await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,$3,$4,$5,$6,$7)`, [agencyId, userId, input.kind ?? 'info', input.title.slice(0, 300), input.body ?? null, input.link ?? null, now()]);
   return true;
 }

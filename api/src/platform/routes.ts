@@ -49,6 +49,7 @@ import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
 import { getObject } from './registry.js';
 import type { Ctx } from '../lib/context.js';
 import type { RecordRow } from './types.js';
+import { createFromOutside, updateFromOutside } from './front-doors.js';
 
 export const filterSchema = z.object({ field: z.string(), op: z.string(), value: z.unknown().optional() });
 /** Filters in brackets, up to three deep. */
@@ -111,7 +112,10 @@ const activitySchema = z.object({
 export async function addActivity(ctx: Ctx, object: string, id: string, input: unknown) {
   const record = await getRecord(ctx, object, id);
   if (!ctx.can(`${object}.edit`)) throw forbidden();
-  const body = activitySchema.parse(input); const note = body.rich ? readNote(body.rich) : null; if (note) body.body = note.text; if (body.meta) { const { rich: _r, files: _f, mentions: _m, ...meta } = body.meta; body.meta = meta; }
+  const body = activitySchema.parse(input);
+  // A contact with a member is an attempt to reach them: one log, read by the outreach count, the clocks and billing.
+  if (object === 'member' && ['call', 'email', 'sms', 'meeting', 'visit'].includes(body.type)) throw fieldError('type', 'A call, text, email or visit with a member is recorded with Log contact on the member, so that it counts.');
+  const note = body.rich ? readNote(body.rich) : null; if (note) body.body = note.text; if (body.meta) { const { rich: _r, files: _f, mentions: _m, ...meta } = body.meta; body.meta = meta; }
   if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome && !body.files?.length) throw badRequest('Write something first.');
   if (body.occurredAt && isAhead(body.occurredAt)) throw fieldError('occurredAt', 'Date and time cannot be in the future.');
   const parent = body.parent_id ? await parentOf(ctx, body.parent_id, object, record.id) : null;
@@ -166,6 +170,7 @@ export async function platformRoutes(app: FastifyInstance) {
       notCleared: ctx.notCleared ?? null,
       /** Times in which staff worked on paper: what took place then and was saved later says so. */
       outages: await recentOutages(ctx.agency.id),
+      ...(ctx.auditor ? { auditor: true } : {}),
       ...(waiting ? { auditorWaiting: true } : {}),
       /** An outside auditor or our own support only reads: no screen offers them a step that changes. */
       ...(ctx.auditor || ctx.support ? { readsOnly: true } : {}),
@@ -284,7 +289,7 @@ export async function platformRoutes(app: FastifyInstance) {
     for (const id of body.ids) {
       try {
         if (body.action === 'delete') await deleteRecord(ctx, request.params.object, id);
-        else { await refuseLocked(ctx, request.params.object, body.patch ?? {}, id); await updateRecord(ctx, request.params.object, id, body.patch ?? {}); }
+        else { await refuseLocked(ctx, request.params.object, body.patch ?? {}, id); await updateFromOutside(ctx, request.params.object, id, body.patch ?? {}); }
         results.push({ id, ok: true });
       } catch (error) {
         results.push({ id, ok: false, message: (error as Error).message });
@@ -298,7 +303,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
     await refuseLocked(ctx, request.params.object, body); reply.code(201);
-    return createRecord(ctx, request.params.object, body);
+    return createFromOutside(ctx, request.params.object, body);
   });
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
@@ -320,7 +325,7 @@ export async function platformRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     const { _version, _reason, _was, ...patch } = z.record(z.string(), z.unknown()).parse(request.body ?? {});
     await refuseLocked(ctx, request.params.object, patch, request.params.id);
-    return updateRecord(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined, was: _was && typeof _was === 'object' ? _was as Record<string, unknown> : undefined });
+    return updateFromOutside(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined, was: _was && typeof _was === 'object' ? _was as Record<string, unknown> : undefined });
   });
 
   /** What is wrong with the one field that was just left, by the same rules as the save. Nothing is saved, and nothing is said about the others. */

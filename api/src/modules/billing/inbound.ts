@@ -2,6 +2,7 @@
 // (each claim accepted for processing or rejected) and the 835 (payment). Every file is kept as
 // received; the same file is never applied twice.
 import { dayIn } from '../../lib/agency-date.js';
+import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict } from '../../lib/errors.js';
@@ -12,15 +13,33 @@ import { parse835 } from './edi835.js';
 import { importRemit, openWorkItem, settleFollowUp } from './posting.js';
 import { create, find, get, logBilling, n, rows, sha256, today, update, type Row } from './store.js';
 import { countAnswers } from './batch-work.js';
-import { parseX12 } from './x12.js';
+import { parseX12, x12Incomplete } from './x12.js';
 
 const SENT = ['submitted', 'accepted'];
+const REFUSED = ['R', 'M', 'W', 'X'];
+const WITH_FILE = 'Nothing is known to be wrong with this claim: the payer refused the whole file. Return it to draft, approve it and add it to a new batch.';
 
-export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA' | 'Payer', codes: string, text: string, suggestion = 'The claim was rejected before the payer processed it. Return it to draft, fix the problem in the message, approve it, and add it to a new batch.'): Promise<RecordRow | null> {
+/** The payer refused the file, so every claim in it goes back to billing as work to do, also those the answer does not name. */
+async function refuseWithFile(ctx: Ctx, submission: Row, status: string, words: string) {
+  const text = `The payer did not accept the file, so it took none of its claims: ${words}.`;
+  await update(ctx, 'claim_submission', submission.id, { ack_999_at: now().toISOString(), ack_999_result: words.slice(0, 250), status: 'rejected', errors: text });
+  await rejectClaim(ctx, submission, '999', status, text, WITH_FILE, true);
+}
+
+/** Claims of a file that was refused earlier and that still read “Sent”. */
+export async function refusedFileClaims(ctx: Ctx): Promise<number> {
+  const found = await query<{ id: string; result: string }>(
+    `select s.id, b.ack_999_result as result from o_claim_submission s join o_billing_batch b on b.id = s.batch_record_id and b.agency_id = s.agency_id join o_claim c on c.id = s.claim_id and c.agency_id = s.agency_id
+      where s.agency_id = $1 and s.deleted_at is null and c.deleted_at is null and s.route = 'edi_837p' and s.status in ('transmitted', 'received') and c.status = 'submitted' and b.status = 'rejected' and b.ack_999_result like 'Rejected%'`, [ctx.agency.id]);
+  for (const f of found) await refuseWithFile(ctx, await get(ctx, 'claim_submission', f.id), 'R', f.result);
+  return found.length;
+}
+
+export async function rejectClaim(ctx: Ctx, submission: Row, source: '999' | '277CA' | 'Payer', codes: string, text: string, suggestion = 'The claim was rejected before the payer processed it. Return it to draft, fix the problem in the message, approve it, and add it to a new batch.', /** Refused with its file, not for anything on the claim: it may go again unchanged. */ withFile = false): Promise<RecordRow | null> {
   const claim = await get(ctx, 'claim', submission.claim_id);
   // A claim the payer has already processed is not pushed back by a late or repeated acknowledgment.
   if (['adjudicated', 'closed', 'voided', 'superseded'].includes(String(claim.status))) return null;
-  const { contentOf } = await import('./claims.js'); await update(ctx, 'claim', claim.id, { status: 'rejected', rejected_content: claim.snapshot ? contentOf(claim.snapshot) : null }, `${source} rejection`);
+  const { contentOf } = await import('./claims.js'); await update(ctx, 'claim', claim.id, { status: 'rejected', rejected_content: !withFile && claim.snapshot ? contentOf(claim.snapshot) : null }, `${source} rejection`);
   const contract = await find(ctx, 'payer_contract', claim.contract_id);
   return openWorkItem(ctx, {
     type: 'rejection', claim, lineId: null, remittanceLineId: null, submissionId: submission.id, codes, text, rootCause: 'missing_information',
@@ -39,10 +58,13 @@ async function apply999(ctx: Ctx, acks: Ack999[]) {
     if (!submissions.length) { exceptions.push(`No file on record has group control number ${ack.groupControl}. Nothing was changed.`); continue; }
     const touched = new Set<string>();
     const answered = new Set<string>();
+    const refused = REFUSED.includes(ack.groupStatus);
     for (const set of ack.sets) {
       const mine = submissions.filter((s) => String(s.set_control) === set.control || Number(s.set_control) === Number(set.control));
       if (!mine.length) { exceptions.push(`Transaction ${set.control} in group ${ack.groupControl} does not match a claim on record.`); continue; }
       for (const s of mine) {
+        // In a refused file a transaction without an error of its own is refused with the rest, below.
+        if (refused && set.accepted && s.status !== 'test') continue;
         answered.add(s.id);
         if (s.status === 'test') {
           // Acknowledgment of a test file: kept on the submission, nothing else changes.
@@ -56,28 +78,29 @@ async function apply999(ctx: Ctx, acks: Ack999[]) {
         const errors = reasons.length > 0; const text = errors ? reasonText(reasons) : set.statusText;
         await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: set.statusText.slice(0, 250), status: set.accepted ? (s.status === 'accepted' ? 'accepted' : 'received') : 'rejected', errors: set.accepted && !errors ? s.errors ?? null : text.slice(0, 5000), ...(errors ? { rejection: reasons } : {}) });
         if (!set.accepted) await rejectClaim(ctx, s, '999', set.errors.map((e) => `${e.segmentId}:${e.code}`).join(', ') || set.status, text);
+        // The latest answer counts: a transaction refused earlier and accepted now is sent again.
+        else if (s.status === 'rejected' && (await get(ctx, 'claim', s.claim_id)).status === 'rejected') { await update(ctx, 'claim', s.claim_id, { status: 'submitted', rejected_content: null }, 'Accepted in a later 999'); await settleFollowUp(ctx, await get(ctx, 'claim', s.claim_id), null, 'The file was accepted in a later answer (999)', ['rejection']); }
         if (s.batch_record_id) touched.add(s.batch_record_id);
         results.push({ claimId: s.claim_id, batchId: s.batch_record_id, setControl: set.control, accepted: set.accepted, message: text });
       }
     }
-    // A group accepted as a whole answers for every transaction it did not list one by one.
-    if (ack.groupAccepted) {
+    // A group accepted, as a whole or in part, answers for every transaction it did not list; a refused one refuses them all.
+    if (ack.groupAccepted || ack.groupStatus === 'P') {
       for (const s of submissions.filter((x) => !answered.has(x.id) && x.status === 'transmitted')) {
         await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: ack.groupStatusText.slice(0, 250), status: 'received' });
         if (s.batch_record_id) touched.add(s.batch_record_id);
         results.push({ claimId: s.claim_id, batchId: s.batch_record_id, setControl: s.set_control, accepted: true, message: ack.groupStatusText });
       }
-    } else if (!ack.sets.length) {
-      for (const s of submissions.filter((x) => ['transmitted', 'drafted'].includes(x.status))) {
-        await update(ctx, 'claim_submission', s.id, { ack_999_at: now().toISOString(), ack_999_result: ack.groupStatusText.slice(0, 250), status: 'rejected', errors: ack.groupStatusText });
-        await rejectClaim(ctx, s, '999', ack.groupStatus, `The whole file was not accepted: ${ack.groupStatusText}.`);
+    } else if (refused) {
+      for (const s of submissions.filter((x) => !answered.has(x.id) && ['transmitted', 'drafted', 'received'].includes(x.status))) {
+        await refuseWithFile(ctx, s, ack.groupStatus, ack.groupStatusText);
         if (s.batch_record_id) touched.add(s.batch_record_id);
-        results.push({ claimId: s.claim_id, batchId: s.batch_record_id, setControl: s.set_control, accepted: false, message: ack.groupStatusText });
+        results.push({ claimId: s.claim_id, batchId: s.batch_record_id, setControl: s.set_control, accepted: false, message: `Refused with the whole file: ${ack.groupStatusText}` });
       }
     }
     for (const batchId of touched) {
       const b = await get(ctx, 'billing_batch', batchId);
-      await update(ctx, 'billing_batch', batchId, { ack_999_result: `${b.status === 'test_sent' ? 'Test file: ' : ''}${ack.groupStatusText} (${ack.acceptedCount} of ${ack.received} accepted)`.slice(0, 250), status: b.status === 'test_sent' ? 'test_sent' : ack.groupStatus === 'R' ? 'rejected' : 'acknowledged' });
+      await update(ctx, 'billing_batch', batchId, { ack_999_result: `${b.status === 'test_sent' ? 'Test file: ' : ''}${ack.groupStatusText} (${ack.acceptedCount} of ${ack.received} accepted)`.slice(0, 250), status: b.status === 'test_sent' ? 'test_sent' : refused ? 'rejected' : 'acknowledged' });
     }
   }
   return { results, exceptions };
@@ -97,6 +120,13 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
         continue;
       }
       const all = [...c.statuses, ...c.lines.flatMap((l) => l.statuses)];
+      // Named without any status is no answer: the claim stays as it is and a person asks.
+      if (!all.length) {
+        if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: 'Unclear: the claim is named without a status' });
+        await update(ctx, 'claim', claim.id, { last_status: 'Unclear: the payer named this claim without a status.', last_status_at: now().toISOString(), last_status_source: '277' });
+        exceptions.push(`Claim ${claim.number} is named without a status, so it stays as it was. Ask the payer.`);
+        continue;
+      }
       const reasons = c.accepted ? [] : reasonsOf277(c, lineNumbers(claim)); const words = reasonText(reasons) || c.summary; const kept = c.accepted ? {} : { errors: words.slice(0, 5000), rejection: reasons };
       const codes = [...new Set(all.map((x) => `${x.category}:${x.status}${x.entity ? `:${x.entity}` : ''}`))].join(', ');
       // A clearinghouse's 277CA says it took the claim and passed it on; the claim waits for the payer's own (BILL-155).
@@ -107,10 +137,12 @@ async function apply277(ctx: Ctx, acks: Ack277[]) {
         results.push({ claimId: claim.id, batchId: submission?.batch_record_id ?? null, claimNumber: claim.number, accepted: c.accepted, payerClaimNumber: null, codes, from: 'clearinghouse', message: c.accepted ? `Accepted by the clearinghouse and passed to the payer. Waiting for the payer’s acknowledgment. ${c.summary}`.trim() : c.summary });
         continue;
       }
-      if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: (c.accepted ? 'Accepted for processing' : 'Rejected').slice(0, 250), status: c.accepted ? 'accepted' : 'rejected', ...(c.accepted ? { errors: submission.errors ?? null } : kept) });
+      // The latest answer counts. What the earlier one said stays in the history.
+      const before = c.accepted && submission?.status === 'rejected';
+      if (submission) await update(ctx, 'claim_submission', submission.id, { ack_277_at: now().toISOString(), ack_277_result: (c.accepted ? (before ? `Accepted for processing. Rejected in an earlier answer: ${submission.errors ?? ''}` : 'Accepted for processing') : 'Rejected').slice(0, 250), status: c.accepted ? 'accepted' : 'rejected', ...(c.accepted ? { errors: before ? null : submission.errors ?? null, ...(before ? { rejection: null } : {}) } : kept) });
       if (c.accepted) {
         const patch: Row = {};
-        if (SENT.includes(String(claim.status)) || claim.status === 'approved') patch.status = 'accepted';
+        if (SENT.includes(String(claim.status)) || claim.status === 'approved' || claim.status === 'rejected' || (before && claim.status === 'draft')) Object.assign(patch, { status: 'accepted', rejected_content: null });
         if (c.payerClaimNumber && !claim.payer_claim_number) patch.payer_claim_number = c.payerClaimNumber;
         if (Object.keys(patch).length) await update(ctx, 'claim', claim.id, patch);
         // An earlier rejection of this claim (or of the claim it corrects) is answered by this acceptance.
@@ -167,6 +199,7 @@ export async function importEdi(ctx: Ctx, content: string, options: { fileName?:
   try { kind = detectKind(text); } catch (error) { throw badRequest((error as Error).message); }
   const hash = sha256(text);
   const dup = await rows(ctx, 'edi_file', 't.file_sha256 = $2', [hash], 'limit 1');
+  const cut = x12Incomplete(text); if (cut) throw badRequest(cut);
   if (dup[0]) throw conflict(`This exact file was already imported as ${dup[0].number} on ${dayIn(ctx.agency.timezone, new Date(dup[0].received_at))}. It was not applied again.`);
   let summary: Row;
   let exceptions = 0;

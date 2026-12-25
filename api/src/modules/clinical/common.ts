@@ -1,5 +1,6 @@
 // Helpers shared by the clinical workflows: system saves, settings, tasks, notifications,
 // the review queue and the facts forms are prefilled from.
+import { hold } from '../../lib/job-notices.js';
 import { taskLines, type Line } from '../../platform/task-lines.js';
 import { isTrainee } from '../../platform/staff-roles.js';
 import { isOpened } from '../../platform/sensitive.js';
@@ -73,9 +74,9 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
     source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links, ...(input.deadline ? { deadline_label: input.deadline.label, deadline_source: input.deadline.source } : {}),
   }, { system: true });
 }
-export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {
+export async function closeTask(ctx: Ctx, sourceKey: string, /** Why the work is not needed any more: the task is then canceled, not done. */ notNeeded?: string): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled')`, [ctx.agency.id, sourceKey]);
-  for (const task of open) await updateRecord(ctx, 'task', task.id, { status: 'done' }, { system: true });
+  for (const task of open) await updateRecord(ctx, 'task', task.id, notNeeded ? { status: 'cancelled', cancel_reason: notNeeded } : { status: 'done' }, { system: true });
 }
 
 /** In-app notification. Text must be neutral: no member name and no health detail. */
@@ -83,7 +84,8 @@ export async function notify(ctx: Ctx, userId: string | null | undefined, title:
   if (!userId || userId === ctx.user.id) return; [title, body] = [usDays(title), usDays(body)]; plainWords('A notification', title, body); [title, body] = [await inOwnWords(ctx.agency.id, title), await inOwnWords(ctx.agency.id, body)];
   const member = await query(`select 1 from membership where agency_id = $1 and user_id = $2 and status = 'active'`, [ctx.agency.id, userId]);
   if (!member.length) return;
-  await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, title, body, link ?? null, now()]);
+  const say = (words: string, detail: string | null, to: string | null) => query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$3,$4,$5,$6)`, [ctx.agency.id, userId, words, detail, to, now()]);
+  if (!hold({ agencyId: ctx.agency.id, userId, kind: 'member-care', title, body, link, send: () => say(title, body, link ?? null), sum: say, words: (n) => `${n} follow-ups in member care need your attention` })) await say(title, body, link ?? null);
 }
 
 /** The person's supervisor (workforce/supervisor.ts holds the one rule). */
