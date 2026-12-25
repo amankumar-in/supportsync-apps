@@ -38,24 +38,27 @@ export interface Preview { text: string; missing: string[]; fields: string[]; he
 const shown = async (ctx: Ctx, subject: MergeSubject) => ({ ...(await buildMergeData(ctx, subject)), _accept_held: true }) as Record<string, unknown>;
 
 /** `sample` fills it in for a made-up person instead of somebody's record. */
-export async function previewText(ctx: Ctx, body: string, subject: MergeSubject, sample = false): Promise<Preview> {
+export async function previewText(ctx: Ctx, body: string, subject: MergeSubject, sample = false, marked = false): Promise<Preview> {
   const data = sample ? await sampleMergeData(ctx) : await shown(ctx, subject);
+  if (marked) data._mark_gaps = true;
   const result = renderTemplate(body, data, String(data.today));
   const held = heldFields(body, data);
   return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held };
 }
 
-export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
+export async function renderLetter(ctx: Ctx, template: Pick<TemplateRow, 'name' | 'body' | 'font_size' | 'version'> & { language?: unknown }, subject: MergeSubject, withoutHeld = false, sample = false, words?: string): Promise<{ pdf: Uint8Array; text: string; missing: string[]; held: Preview['held'] }> {
   if (!template.body?.trim()) throw badRequest('This template has no text yet.');
   const data = (sample ? await sampleMergeData(ctx) : await buildMergeData(ctx, { ...subject, language: template.language ? String(template.language) : null })) as Record<string, unknown>;
   if (withoutHeld) data._accept_held = true;
   const merged = renderTemplate(template.body, data, String(data.today));
   const held = heldFields(template.body, data);
-  const pdf = await textToPdf({ title: template.name, body: merged.text, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
-  return { pdf, text: merged.text, missing: merged.missing, held };
+  // The words as the person finished them on screen, where they did.
+  const final = words ?? merged.text;
+  const pdf = await textToPdf({ title: template.name, body: final, agencyName: ctx.agency.name, letterhead: await letterheadOf(ctx.agency, { paper: 'letter', memberId: subject.memberId, episodeId: subject.episodeId }), fontSize: template.font_size ?? undefined, footer: `${template.name}, version ${template.version ?? 1}` });
+  return { pdf, text: final, missing: merged.missing, held };
 }
 
-export interface GenerateInput extends MergeSubject { folderId?: string | null; name?: string; sensitive?: boolean; withoutHeld?: boolean }
+export interface GenerateInput extends MergeSubject { folderId?: string | null; name?: string; sensitive?: boolean; withoutHeld?: boolean; text?: string }
 
 const subjectLinks = (subject: MergeSubject) => [
   ...(subject.object && subject.recordId ? [{ object: subject.object, recordId: subject.recordId }] : []),
@@ -78,7 +81,9 @@ export async function generateLetter(ctx: Ctx, templateId: string, input: Genera
   if (template.kind === 'pdf_form') throw badRequest('This template fills in a PDF form. Use “Fill in form” instead.');
   if (template.status === 'retired') throw badRequest('This template is retired. Choose one that is in use.');
   await assertOffered(ctx, template, input); await assertWordingApproved(ctx, template, input);
-  const { pdf, text, missing } = await renderLetter(ctx, template, input, input.withoutHeld);
+  const { pdf, text, missing } = await renderLetter(ctx, template, input, input.withoutHeld, false, input.text);
+  // A finished PDF cannot be corrected, so a gap never goes into one.
+  if (input.text !== undefined && /\[[^\]\n]+\]/.test(input.text)) throw badRequest('Fill in or remove what stands in square brackets.');
   const today = todayIn(ctx.agency.timezone);
   const document = await createDocumentFromBuffer(ctx, pdf, {
     name: `${input.name?.trim() || template.name} ${today}.pdf`, mime: 'application/pdf', folderId: input.folderId ?? null, category: template.category ?? 'correspondence',
