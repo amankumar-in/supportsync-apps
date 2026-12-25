@@ -32,6 +32,11 @@ export const holdTodo = (code: string | null | undefined, reason: string | null 
 /** A finding of the checks of a claim. A warning carried up from a charge is known by its words. */
 export function findingTodo(finding: { code?: string; message: string } | undefined): string {
   if (!finding) return '';
+  return own(findingWords(finding));
+}
+/** The number of another record inside a sentence says nothing to a reader: "on AUTH-000033" goes. */
+const own = (words: string) => words.replace(/\s+(on|for|of|to)\s+(charge\s+)?[A-Z]{1,6}-\d{4,}/g, '');
+function findingWords(finding: { code?: string; message: string }): string {
   if (/housing status is homeless/.test(finding.message)) return FINDING.homeless_code_missing!;
   return FINDING[finding.code ?? ''] ?? HOLD[finding.code ?? ''] ?? finding.message.replace(/^Charge [A-Z]+-\d+: /, '');
 }
