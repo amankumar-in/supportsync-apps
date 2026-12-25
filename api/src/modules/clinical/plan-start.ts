@@ -210,8 +210,11 @@ async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanG
 defineAction({
   name: 'check_need_answers', title: 'Check answers about needs', effect: 'read', permission: ['form_response.view'], description: 'Finds areas of an assessment where the answer about a need is No although another answer shows one. Asked before the assessment is completed.', input: z.object({ response_id: z.uuid().describe('The assessment.') }),
   run: async (ctx, i) => {
-    const answers = ((await getRecord(ctx, 'form_response', i.response_id)).answers ?? {}) as Row;
-    return { against: evidenceIn(answers).filter((e) => no(answers[`${e.area}_need`])).map((e) => ({ field: `${e.area}_need`, area: AREAS[e.area]?.name ?? e.area, shows: e.restricted && !readsAnswers(ctx) ? null : e.words })) };
+    const response = await getRecord(ctx, 'form_response', i.response_id); const answers = (response.answers ?? {}) as Row;
+    // While the form is open, a person is told what they typed themselves, as on the form (`hiddenFields` in forms.ts). Afterwards, and to everybody else, a restricted answer is not named.
+    const by = response.status === 'draft' && !assistantScope() ? (response.restricted_by as Record<string, string> | null) : null;
+    const own = (e: { fields?: string[] }) => { const given = (e.fields ?? []).filter((f) => answers[f] !== undefined && answers[f] !== null && answers[f] !== ''); return given.length > 0 && given.every((f) => by?.[f] === ctx.user.id); };
+    return { against: evidenceIn(answers).filter((e) => no(answers[`${e.area}_need`])).map((e) => ({ field: `${e.area}_need`, area: AREAS[e.area]?.name ?? e.area, shows: e.restricted && !readsAnswers(ctx) && !own(e) ? null : e.words })) };
   },
 });
 defineAction({

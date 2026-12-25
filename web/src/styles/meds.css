@@ -122,3 +122,7 @@ button.md-cell { cursor: pointer; }
 .md-count { width: 10rem; }
 .md-test { display: inline-block; min-width: 9rem; white-space: normal; }
 @media (max-width: 600px) { .md-test { min-width: 0; } }
+
+/* The lab's report on the result form: its name, and a way to take it off again. */
+.md-report { display: flex; align-items: center; gap: var(--ss-8); }
+.md-report span { min-width: 0; overflow-wrap: anywhere; }
