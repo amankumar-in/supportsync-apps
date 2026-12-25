@@ -5,10 +5,12 @@ import { App, Button, ConfigProvider, Dropdown, Space } from 'antd';
 import { useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { api } from '../lib/api';
+import { formatPhone } from '../lib/format';
 import { hideName, usePrivacy } from '../lib/privacy';
 import { useShownHere } from '../lib/said-here';
 import { act } from '../modules/cards/data';
 import { useMyCrises } from '../modules/crisis/CrisisMark';
+import { Icon } from '../ui/Icon';
 
 interface Item { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
 const SHOWN = ['reminder', 'arrival'];
@@ -49,13 +51,17 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
     const all = (items ?? []).filter((n) => n.kind === 'crisis' && !n.read_at); const rung = all.some((n) => !seen.current.has(n.id)); for (const n of all) seen.current.add(n.id);
     const open = all.filter((n) => !said.includes(taskOf(n))); const tasks = [...new Set(open.map(taskOf))];
     const names = tasks.map((id) => crises?.find((c) => c.task_id === id)).flatMap((c) => (c?.who ? [privacy ? hideName(c.who, c.first_name, c.last_name) : c.who] : []));
-    const title = names.length && names.length === tasks.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const key = `${open.map((n) => n.id).join()}|${title}`;
+    const title = names.length && names.length === tasks.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const one = tasks.length === 1 && names.length === 1 ? crises?.find((c) => c.task_id === tasks[0]) : undefined; const key = `${open.map((n) => n.id).join()}|${title}|${one?.call ?? ''}|${one?.on_it ?? ''}`;
     if (!open.length) notification.destroy(DANGER);
     else if (danger.current !== key) {
       const read = () => { notification.destroy(DANGER); readAll(open.map((n) => n.id)); }; const link = tasks.length > 1 ? '/tasks' : open[0]!.link;
       notification.open({
-        key: DANGER, type: 'error', title, description: tasks.length > 1 ? 'Open your urgent tasks to see how to reach them.' : open[0]!.body, duration: 0, onClose: read,
-        actions: link && <Button size="small" onClick={() => { read(); navigate(link); }}>Open</Button>,
+        key: DANGER, type: 'error', title, description: names.length === tasks.length ? undefined : tasks.length > 1 ? 'Open your urgent tasks to see how to reach them.' : open[0]!.body, duration: 0, onClose: read, className: 'cr-above',
+        // One person with a number: the call starts here, and the task opens beside it for what comes after.
+        actions: link && <Space size={8}>
+          {one?.call && <Button size="small" type={one.on_it ? 'default' : 'primary'} href={`tel:${one.call}`} icon={<Icon name="phone" />} onClick={() => { read(); if (!one.on_it) void api(`/api/o/task/${one.task_id}`, { method: 'PATCH', json: { status: 'in_progress' } }).then(() => client.invalidateQueries({ queryKey: ['crisis'] })).catch(() => undefined); navigate(link); }}>Call {formatPhone(one.call)}</Button>}
+          <Button size="small" onClick={() => { read(); navigate(link); }}>Open</Button>
+        </Space>,
       });
     }
     danger.current = open.length ? key : '';

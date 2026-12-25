@@ -437,3 +437,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > span { flex: none; white-space: nowrap; }
 .ss-record.pg-open > .rc-notices .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
 .ss-record.pg-open > .rc-notices .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+/* Somebody may be in danger (modules/crisis/CrisisMark.tsx): the facts stand apart in one line; on a phone it is one line of words and one of buttons. */
+.pg-notice :is(.cr-kind, .cr-since, .cr-told) { margin-inline-end: var(--ss-12); }
+.pg-notice .cr-since { font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .pg-notice :is(.cr-told, .cr-maybe) { display: none; } .pg-notice .cr-kind { display: inline-block; } .pg-notice .cr-kind::first-letter { text-transform: uppercase; } .pg-notice :is(.cr-kind, .cr-since) { margin-inline-end: var(--ss-8); font-size: var(--ss-text-small); } }
+@media (max-width: 600px) { .pg-notice li:has(.cr-since) > .pg-notice-do { margin-inline-start: 0; padding-inline-start: 0; } }

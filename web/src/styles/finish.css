@@ -27,6 +27,8 @@
 /* Buttons are pills. The one solid button stays ink. */
 :root[data-finish='soft'] .ant-btn:not(.ant-btn-circle, .ant-btn-icon-only, .ant-btn-compact-item, .ant-btn-link) { border-radius: var(--ss-radius-pill); }
 :root[data-finish='soft'] .ant-btn-icon-only:not(.ant-btn-compact-item) { border-radius: 50%; }
+/* The round ends of a small button take room from its words: as much space right of them as left of its icon. */
+:root[data-finish='soft'] .ant-btn-sm:not(.ant-btn-icon-only, .ant-btn-compact-item, .ant-btn-link, .ant-btn-text) { padding-inline: var(--ss-12); }
 :root[data-finish='soft'] .ant-segmented, :root[data-finish='soft'] .ant-segmented .ant-segmented-item, :root[data-finish='soft'] .ant-segmented .ant-segmented-thumb { border-radius: var(--ss-radius-pill); }
 :root[data-finish='soft'] .ant-segmented .ant-segmented-item-selected { box-shadow: var(--ss-float-small); }
 

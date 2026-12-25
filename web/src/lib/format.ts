@@ -69,6 +69,8 @@ export const formatClock = (value: unknown) => {
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
 /** How long ago. A moment that this clock has not reached yet (a server a little ahead) is "just now", never "in 3 minutes" for something that happened. */
 export const fromNow = (value: unknown) => (!value ? '' : dayjs(String(value)).isAfter(dayjs()) ? 'just now' : dayjs(String(value)).fromNow());
+/** How long something has waited, short enough for a line: "5 min", "1 h 5 min", "2 days 3 h". */
+export const waited = (since: string | Date): string => { const min = Math.max(1, Math.floor((Date.now() - new Date(since).getTime()) / 60_000)); const h = Math.floor(min / 60); const d = Math.floor(h / 24); const and = (n: number, unit: string) => (n ? ` ${n} ${unit}` : ''); return d ? `${d} ${d === 1 ? 'day' : 'days'}${and(h % 24, 'h')}` : h ? `${h} h${and(min % 60, 'min')}` : `${min} min`; };
 /** When a piece of work is due, in the same words on every page: "Late, due Dec 23" (red), "Today", else the day. Nothing when it has no date. */
 export function dueWords(due: string | null | undefined, today: string): { words: string; look: '' | 'is-late' | 'is-today' } {
   if (!due) return { words: '', look: '' };

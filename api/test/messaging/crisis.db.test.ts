@@ -102,9 +102,13 @@ describe.skipIf(!url)('a possible crisis', () => {
     const helped = (m: any) => db.query(`select 1 from outbox_message where agency_id = $1 and to_address like $2 and body like '%988%'`, [agencyId, `%${String(m.phone).slice(-10)}`]); const waiting = () => db.query(`select 1 from crisis_check where agency_id = $1`, [agencyId]);
     const forms = await member(); answers = ['{"danger":"none","quote":""}']; await text(forms, 'i cant do this anymore, too many forms'); await expect.poll(waiting).toHaveLength(0); expect(JSON.stringify(sent.at(-1))).toContain('Possible suicide risk'); expect(await tasks(forms.id)).toHaveLength(0);
     const real = await member(); answers = ['{"danger":"self","quote":"I cant do this anymore"}']; await text(real, 'I cant do this anymore. I miss my wife'); await expect.poll(async () => (await tasks(real.id)).length).toBe(3); await expect.poll(async () => (await helped(real)).length).toBe(1);
-    const late = await member(); down = true; const { threadId } = await text(late, 'I cant take it anymore'); await expect.poll(async () => (await tasks(late.id)).length, { timeout: 15_000 }).toBe(3); expect((await tasks(late.id))[0].description_rich).toContain('Found by words that can also be harmless'); await expect.poll(waiting).toHaveLength(0); expect(await helped(late)).toHaveLength(0);
+    const late = await member(); down = true; const { threadId } = await text(late, 'I cant take it anymore'); await expect.poll(async () => (await tasks(late.id)).length, { timeout: 15_000 }).toBe(3); expect((await tasks(late.id))[0].description_rich).toContain('These words can also be harmless'); await expect.poll(waiting).toHaveLength(0); expect(await helped(late)).toHaveLength(0);
     // What they write next is clear: now they get the numbers.
-    await text(late, 'I want to die'); expect(await helped(late)).toHaveLength(1); expect(await tasks(late.id)).toHaveLength(3); expect(threadId).toBeTruthy();
+    await text(late, 'I want to die');
+    // The task tells it newest first, each with its time and the way to it, and how to reach them once.
+    const told = String((await tasks(late.id))[0].description_rich); expect(told.indexOf('I want to die')).toBeLessThan(told.indexOf('I cant take it anymore')); expect(told.match(/What came in/g)).toHaveLength(1); expect(told.match(/Phone:/g)).toHaveLength(1); expect(told.match(/Open conversation/g)).toHaveLength(2); expect(told).toMatch(/[A-Z][a-z]{2} \d+, \d+:\d\d [AP]M, text:/);
+    const mine = (await request('ana', 'POST', '/api/actions/list_my_open_crises', {})).b.crises.find((c: any) => c.who && c.kind === 'self'); expect(mine.people).not.toContain('Ana Ortiz'); expect(mine).toMatchObject({ told_me: true, kind: 'self', mark: 'Possible suicide risk' });
+    expect(await helped(late)).toHaveLength(1); expect(await tasks(late.id)).toHaveLength(3); expect(threadId).toBeTruthy();
   });
 
   it('answers in the language they wrote in', async () => {

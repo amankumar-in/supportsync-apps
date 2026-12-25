@@ -17,6 +17,7 @@ import { Status, type Situation } from '../../ui/Page';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
+import { SAME_ALERT, useMemberCrisis } from '../crisis/CrisisMark';
 import { useCase } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
@@ -68,6 +69,8 @@ function About({ member }: { member: RecordRow }) {
   const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
   const age = chart?.member.age ?? null; const allergies = chart?.allergies;
   const safety = (member.safety_flags as string[] | null | undefined) ?? []; const primary = chart?.problems.primary;
+  // While the page shows somebody may be in danger, the head does not say the same a second time.
+  const said = SAME_ALERT[useMemberCrisis(String(member.id)).data?.crisis?.kind ?? '']; const alerts = (chart?.flags ?? []).filter((f) => harms(f) && (f.flag ?? f.key) !== said);
   const stage = ep ? label('episode_stage', ep.stage) : null; const speaks = [member.spoken_language && member.spoken_language !== 'english' ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ');
   // Three lines, each of its own kind (athenaOne's chart banner, Attio's record on a phone): who this is, how to reach and talk with them, and what can harm somebody.
   // Only harm is red, in plain words and said once; work that waits stands in the notice under the head, not here.
@@ -75,7 +78,7 @@ function About({ member }: { member: RecordRow }) {
   const harm = [
     member.safety_hold ? 'Safety hold' : null,
     ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? words(f)),
-    ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? words(f.flag ?? f.key ?? '')),
+    ...alerts.map((f) => f.label ?? words(f.flag ?? f.key ?? '')),
     allergies && allergies.list.length > 0 ? `Allergies: ${allergies.list.slice(0, 3).map((a) => String(a.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : null,
   ].filter((x): x is string => Boolean(x));
   const rules = reachRules(member);
@@ -104,7 +107,7 @@ function About({ member }: { member: RecordRow }) {
             <ul>
               {Boolean(member.safety_hold) && <li><b>Safety hold</b>Contact details do not change on the member website while it stands.</li>}
               {safety.filter((f) => !TALK.includes(f)).map((f) => <li key={f}><b>{label('safety_flag', f) ?? words(f)}</b></li>)}
-              {(chart?.flags ?? []).filter(harms).map((f, i) => <li key={i}><b>{f.label ?? words(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
+              {alerts.map((f, i) => <li key={i}><b>{f.label ?? words(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
               {allergies?.list.map((a, i) => <li key={`a${i}`}><b>{String(a.allergen)}</b>{a.reaction ? String(a.reaction) : 'Allergy'}</li>)}
             </ul>
             {rules && <p>{rules}</p>}
