@@ -53,6 +53,7 @@ export async function flushTraffic(): Promise<void> { const list = [...buckets.v
 
 /** Waiting work that a background job should have taken by now. Late work means that the job does not run. */
 const QUEUES: Array<{ key: string; name: string; late: number; sql: string }> = [
+  { key: 'crisis', name: 'Messages to check for danger', late: 5, sql: `select agency_id, count(*)::int as n, count(*) filter (where created_at < $1)::int as late, min(created_at) as oldest from crisis_check where created_at <= $2 group by 1` },
   { key: 'messages', name: 'Texts and emails to send', late: 15, sql: `select agency_id, count(*)::int as n, count(*) filter (where coalesce(next_attempt_at, scheduled_at, created_at) < $1)::int as late, min(coalesce(next_attempt_at, scheduled_at, created_at)) as oldest from outbox_message where status = 'queued' and coalesce(next_attempt_at, scheduled_at, created_at) <= $2 group by 1` },
   { key: 'reports', name: 'Scheduled reports', late: 30, sql: `select agency_id, count(*)::int as n, count(*) filter (where next_run_at < $1)::int as late, min(next_run_at) as oldest from report_schedule where deleted_at is null and paused = false and next_run_at <= $2 group by 1` },
   { key: 'exports', name: 'Data exports', late: 60, sql: `select agency_id, count(*)::int as n, count(*) filter (where coalesce(started_at, decided_at, requested_at) < $1)::int as late, min(coalesce(started_at, decided_at, requested_at)) as oldest from data_export where state in ('queued', 'running') and requested_at <= $2 group by 1` },
