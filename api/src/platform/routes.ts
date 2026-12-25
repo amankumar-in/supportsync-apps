@@ -5,7 +5,7 @@ import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
 import { objectsOff } from './features.js';
-import { logFailure } from '../lib/errors.js';
+import { logFailure, fieldError } from '../lib/errors.js';
 
 /** Pages whose whole content is closed to somebody who only reads (an outside auditor, a support access): they would open to a refusal, so they are not offered. */
 const CLOSED_TO_READERS = ['/exchange', '/billing/files', 'signature_request'];
@@ -24,7 +24,7 @@ import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query, queryAs } from '../db/client.js';
-import { now } from '../lib/clock.js';
+import { now, isAhead } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.js';
@@ -111,6 +111,7 @@ export async function addActivity(ctx: Ctx, object: string, id: string, input: u
   if (!ctx.can(`${object}.edit`)) throw forbidden();
   const body = activitySchema.parse(input); const note = body.rich ? readNote(body.rich) : null; if (note) body.body = note.text; if (body.meta) { const { rich: _r, files: _f, mentions: _m, ...meta } = body.meta; body.meta = meta; }
   if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome && !body.files?.length) throw badRequest('Write something first.');
+  if (body.occurredAt && isAhead(body.occurredAt)) throw fieldError('occurredAt', 'Date and time cannot be in the future.');
   const parent = body.parent_id ? await parentOf(ctx, body.parent_id, object, record.id) : null;
   const at = now(); const { not_told, ...marks } = await noteMarks(ctx, object, record.id, body.body ?? '', note?.html ?? null, body); const meta = { ...await checkEntry(ctx, object, record, body), ...marks };
   const rows = await query<{ id: string }>(

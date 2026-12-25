@@ -98,13 +98,13 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
       <Section title="Recording" extra={here && v.can.host ? <Button type="text" size="small" onClick={() => setAsk('withdraw')}>Withdraw consent</Button> : undefined}>
         {!here && (stops.length > 0 || (recs && !recs.enabled) ? (
           <div className="vv-stack"><p>{byHand(recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text ?? '')}<Why rule={`visit.${stops[0]?.key ?? 'off'}`} /></p>{stops[0]?.to && <Link to={stops[0].to}>{stopLink(stops[0].to)}</Link>}</div>
-        ) : !canRecord() ? <p>This browser can’t record audio. Use a current version of Chrome, Edge, Firefox, or Safari.</p> : v.can.host && <div className="vv-stack"><p>This device records audio after everyone present consents.</p><div><Button icon={<Icon name="record" />} onClick={() => void listen().then((ok) => { if (ok) setAsk('record'); })}>Record session</Button></div></div>)}
+        ) : !canRecord() ? <p>This browser can’t record audio. Use a current version of Chrome, Edge, Firefox, or Safari.</p> : v.can.host && <div className="vv-stack"><p>This device records audio after everyone present consents.</p><div><Button data-saves icon={<Icon name="record" />} onClick={() => void listen().then((ok) => { if (ok) setAsk('record'); })}>Record session</Button></div></div>)}
         {here && (
           <div className="vv-recording" role="status">
             <span className={`vv-mark is-${here.state}`}><Icon name={here.state === 'on' ? 'record' : 'pause'} on />{here.state === 'on' ? 'Recording' : 'Recording paused'}</span>
             {mine && here.state === 'on' && <Progress className="vv-meter" percent={sound.level} showInfo={false} size="small" aria-label="Microphone level" />}
             <span className="vv-row">
-              {!mine && <Button onClick={() => void listen()}>Record on this device</Button>}
+              {!mine && <Button data-saves onClick={() => void listen()}>Record on this device</Button>}
               {here.state === 'on' ? <Button icon={<Icon name="pause" />} disabled={busy} onClick={() => void run(() => act('pause_session_recording', { visit_id: v.id })).then(refresh)}>Pause</Button> : <Button icon={<Icon name="record" />} disabled={busy} onClick={() => (waiting.length ? setAsk('resume') : void run(() => act('resume_session_recording', { visit_id: v.id, people: [] })).then(refresh))}>Resume</Button>}
               <Button icon={<Icon name="stop" />} disabled={busy} onClick={() => void stop()}>Stop</Button>
             </span>

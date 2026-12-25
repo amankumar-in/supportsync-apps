@@ -571,7 +571,7 @@ defineObject({
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode'), pick('kind', 'Type', 'diagnosis_kind', { default: 'diagnosis' }),
     text('code', 'ICD-10 code', { format: 'icd10', searchable: true }), text('snomed_code', 'SNOMED CT code', { maxLength: 18, help: 'If known, for example from an outside record.' }), text('description', 'Description', { required: true, searchable: true }),
     pick('status', 'Status', 'diagnosis_status', { default: 'active', required: true }), bool('is_primary', 'Primary diagnosis'), num('rank', 'Claim order', { min: 1, max: 12 }),
-    date('onset_date', 'Onset date'), date('diagnosed_on', 'Diagnosis date'), date('resolved_date', 'Resolved date'), text('diagnosed_by', 'Diagnosed by'), pick('source', 'Source', 'med_source'),
+    date('onset_date', 'Onset date', { dates: 'not_future' }), date('diagnosed_on', 'Diagnosis date', { dates: 'not_future' }), date('resolved_date', 'Resolved date', { dates: 'not_future' }), text('diagnosed_by', 'Diagnosed by'), pick('source', 'Source', 'med_source'),
     bool('sensitive', 'Restricted', { }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Problem or diagnosis', columns: 2, fields: ['member_id', 'episode_id', 'kind', 'code', 'snomed_code', 'description', 'status', 'is_primary', 'rank', 'onset_date', 'diagnosed_on', 'resolved_date', 'diagnosed_by', 'source', 'sensitive', 'notes'] }],
@@ -629,7 +629,7 @@ defineObject({
   description: 'Medication reconciliation',
   nameTemplate: 'Medication review {performed_on}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), ref('transition_event_id', 'Transition event', 'transition_event'), date('performed_on', 'Date performed', { required: true, default: '$today' }), user('performed_by', 'Performed by', { default: '$me' }),
+    ref('member_id', 'Member', 'member', { required: true }), ref('transition_event_id', 'Transition event', 'transition_event'), date('performed_on', 'Date performed', { required: true, default: '$today', dates: 'not_future' }), user('performed_by', 'Performed by', { default: '$me' }),
     multi('sources', 'Sources', 'med_source'), json('items', 'Medications and decisions'), area('discrepancies', 'Discrepancies'), area('actions', 'Actions taken'),
     bool('prescriber_notified', 'Prescriber notified'), date('prescriber_notified_on', 'Prescriber notified date'), bool('member_has_list', 'Member has updated list'), bool('no_medications', 'Takes no medication', { readOnly: true }),
     datetime('completed_at', 'Completion date', { readOnly: true }), text('completed_by_name', 'Completed by', { readOnly: true }),
@@ -645,7 +645,7 @@ defineObject({
   nameField: 'allergen',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('allergen', 'Allergen', { required: true, searchable: true }), pick('type', 'Type', 'allergy_type'), text('reaction', 'Reaction'),
-    pick('severity', 'Severity', 'allergy_severity', { default: 'unknown' }), pick('status', 'Status', 'allergy_status', { default: 'active', required: true }), date('onset_date', 'Onset date'),
+    pick('severity', 'Severity', 'allergy_severity', { default: 'unknown' }), pick('status', 'Status', 'allergy_status', { default: 'active', required: true }), date('onset_date', 'Onset date', { dates: 'not_future' }),
     pick('source', 'Source', 'med_source', { default: 'member' }), bool('no_known_allergies', 'No known allergies', { }), user('reviewed_by', 'Reviewed by', { readOnly: true }), date('reviewed_on', 'Review date', { readOnly: true }), area('notes', 'Notes'),
   ],
   sections: [{ key: 'main', label: 'Allergy', columns: 2, fields: ['member_id', 'allergen', 'type', 'reaction', 'severity', 'status', 'onset_date', 'source', 'no_known_allergies', 'reviewed_by', 'reviewed_on', 'notes'] }],
@@ -658,7 +658,7 @@ defineObject({
   description: 'Vital signs',
   nameTemplate: 'Vitals {taken_at}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), datetime('taken_at', 'Date taken', { required: true, default: '$now' }), user('taken_by', 'Taken by', { default: '$me' }), pick('source', 'Source', 'med_source'),
+    ref('member_id', 'Member', 'member', { required: true }), datetime('taken_at', 'Date taken', { required: true, default: '$now', dates: 'not_future' }), user('taken_by', 'Taken by', { default: '$me' }), pick('source', 'Source', 'med_source'),
     num('height_in', 'Height (in)', { min: 5, max: 108 }), num('weight_lb', 'Weight (lb)', { min: 1, max: 1500 }), num('bmi', 'BMI', { readOnly: true }),
     num('systolic', 'Systolic', { min: 30, max: 300 }), num('diastolic', 'Diastolic', { min: 10, max: 200 }), num('pulse', 'Pulse (bpm)', { min: 10, max: 300 }),
     num('respirations', 'Respirations (per minute)', { min: 2, max: 100 }), num('temperature_f', 'Temperature (°F)', { min: 80, max: 115 }), num('oxygen_saturation', 'Oxygen saturation (%)', { min: 30, max: 100 }),
@@ -682,7 +682,7 @@ defineObject({
   description: 'Immunizations',
   nameTemplate: '{vaccine}',
   fields: [
-    ref('member_id', 'Member', 'member', { required: true }), text('vaccine', 'Vaccine', { required: true, searchable: true }), text('cvx_code', 'CVX code', { maxLength: 10 }), date('given_on', 'Date given'),
+    ref('member_id', 'Member', 'member', { required: true }), text('vaccine', 'Vaccine', { required: true, searchable: true }), text('cvx_code', 'CVX code', { maxLength: 10 }), date('given_on', 'Date given', { dates: 'not_future' }),
     pick('status', 'Status', 'immunization_status', { default: 'reported', required: true }), text('dose_number', 'Dose number'), text('lot_number', 'Lot number'), text('site', 'Body site in words'), text('administered_by', 'Administered by'),
     text('ndc_code', 'NDC', { maxLength: 14 }), text('maker_code', 'Manufacturer code (MVX)', { maxLength: 5 }), date('expires_on', 'Expiration date'), num('amount', 'Dose amount', { min: 0 }), pick('amount_unit', 'Dose unit', 'vaccine_unit', { default: 'mL' }), pick('route', 'Route', 'vaccine_route'), pick('body_site', 'Body site', 'vaccine_body_site'), pick('eligibility', 'Vaccine eligibility', 'vaccine_eligibility'), date('vis_given_on', 'Information statement given'),
     user('given_by', 'Given by'), user('ordered_by', 'Ordered by'), ref('site_id', 'Site', 'site'), pick('declined_by', 'Declined by', 'vaccine_declined_by'),
@@ -833,7 +833,7 @@ defineObject({
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), text('test_name', 'Test name', { required: true, searchable: true }), text('loinc_code', 'LOINC code', { maxLength: 20 }),
     text('value', 'Result', { required: true }), text('unit', 'Unit'), text('reference_range', 'Reference range'), pick('flag', 'Flag', 'lab_flag', { default: 'unknown' }),
-    date('collected_on', 'Collection date'), date('resulted_on', 'Result date'), text('ordering_provider', 'Ordering provider'), text('lab_name', 'Laboratory'), pick('source', 'Source', 'med_source', { default: 'other' }),
+    date('collected_on', 'Collection date', { dates: 'not_future' }), date('resulted_on', 'Result date', { dates: 'not_future' }), text('ordering_provider', 'Ordering provider'), text('lab_name', 'Laboratory'), pick('source', 'Source', 'med_source', { default: 'other' }),
     user('entered_by', 'Entered by', { default: '$me', readOnly: true }), bool('sensitive', 'Restricted', { }), area('notes', 'Notes'),
     // Set when the result answers an order: who reviewed it, whether the member can see it, and the result that replaced it.
     ref('order_id', 'Order', 'clinical_order', { readOnly: true }), pick('result_status', 'Result status', 'result_status', { default: 'final' }), pick('review', 'Review', 'result_review', { readOnly: true }), user('reviewed_by', 'Reviewed by', { readOnly: true }), datetime('reviewed_at', 'Reviewed', { readOnly: true }), text('review_comment', 'Review comment', { readOnly: true }),
@@ -1040,7 +1040,7 @@ defineObject({
     pick('purpose', 'Purpose', 'disclosure_purpose', { required: true }), text('purpose_detail', 'Purpose details'), multi('categories', 'Information categories', 'disclosure_category', { required: true }),
     area('description', 'Description', { required: true }), pick('route', 'Submission method', 'share_route'), pick('legal_basis', 'Legal basis', 'disclosure_basis', { required: true }),
     ref('consent_id', 'Consent', 'consent'), area('basis_detail', 'Basis detail', { readOnly: true }), json('check_result', 'Sharing check result', { readOnly: true }),
-    datetime('disclosed_at', 'Date and time', { required: true, default: '$now' }), user('disclosed_by', 'Disclosed by', { default: '$me', readOnly: true }),
+    datetime('disclosed_at', 'Date and time', { required: true, default: '$now', dates: 'not_future' }), user('disclosed_by', 'Disclosed by', { default: '$me', readOnly: true }),
     ref('referral_out_id', 'Referral', 'referral_out'), text('document_ref', 'Document'), json('files', 'Files sent', { readOnly: true }), ref('route_id', 'Confirmed address or number', 'partner_route', { readOnly: true }), pick('delivery', 'Delivery', 'disclosure_delivery', { readOnly: true }), date('delivery_on', 'Delivery date', { readOnly: true }), user('delivery_by', 'Delivery recorded by', { readOnly: true }), area('delivery_note', 'Delivery comments', { readOnly: true }), bool('part2_notice', 'Part 2 notice sent with it', { readOnly: true }),
     ref('corrects_id', 'Corrects', 'disclosure', { readOnly: true }), area('correction', 'Correction', { readOnly: true }), bool('voided', 'Entered in error', { readOnly: true }),
     date('suspended_until', 'Not shown to the member until', { readOnly: true }), text('suspended_for', 'Requested by agency', { readOnly: true }), pick('suspended_form', 'Request', 'delay_form', { readOnly: true }), date('suspended_stated_on', 'Request date', { readOnly: true }),

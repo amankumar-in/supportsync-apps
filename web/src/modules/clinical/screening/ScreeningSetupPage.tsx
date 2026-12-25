@@ -159,7 +159,7 @@ function DocumentationRules({ adding, onAdded }: { adding: boolean; onAdded: () 
   return (
     <>
       <Records object="documentation_rule" state="Status" adding={adding} onAdded={onAdded} empty="No documentation rules" columns={[['name', 'Rule'], ['what', 'Document'], ['payer_id', 'Health plan'], ['program_id', 'Program'], ['first_days', 'First due (days)'], ['every_days', 'Every (days)'], ['source_label', 'Source']]}
-        extra={(r) => (r.confirmed_on ? <Status tone="good">Confirmed {formatDate(String(r.confirmed_on))}</Status> : can('setup.customize') ? <Button size="small" onClick={() => { setSource(String(r.source_label ?? '')); setConfirming(r); }}>Confirm</Button> : <Status tone="warn">Not confirmed</Status>)} />
+        extra={(r) => (r.confirmed_on ? <Status tone="good">Confirmed {formatDate(String(r.confirmed_on))}</Status> : can('setup.customize') ? <Button data-saves size="small" onClick={() => { setSource(String(r.source_label ?? '')); setConfirming(r); }}>Confirm</Button> : <Status tone="warn">Not confirmed</Status>)} />
       <Modal open={Boolean(confirming)} title={`Confirm ${String(confirming?.name ?? '')}`} okText="Confirm rule" okButtonProps={{ disabled: source.trim().length < 3 }} onCancel={() => setConfirming(null)} onOk={() => void confirm()} destroyOnHidden>
         <p>Documents become due by this rule for every open case it covers.</p>
         <label htmlFor="rs-rule-source">Source</label>

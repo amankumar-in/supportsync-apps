@@ -24,7 +24,7 @@
 .ss-pdf-reader:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
 .ss-pdf-bar, .ss-pdf-find { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4); padding: var(--ss-4) var(--ss-8); background: var(--ss-surface-raised); color: var(--ss-ink); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius-lg); line-height: 1.5; }
 .ss-pdf-nav { display: inline-flex; align-items: center; gap: var(--ss-4); white-space: nowrap; }
-.ss-pdf-nav .ant-input-number { width: calc(var(--ss-48) + var(--ss-8)); }
+.ss-pdf-nav .ss-number { width: calc(var(--ss-48) + var(--ss-8)); }
 .ss-pdf-find .ant-input-affix-wrapper, .ss-pdf-find > .ant-input { flex: 1 1 calc(var(--ss-48) * 3); width: auto; }
 .ss-pdf-count { flex-basis: 100%; color: var(--ant-color-text-secondary); }
 .ss-pdf-count:empty { display: none; }

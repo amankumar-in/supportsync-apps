@@ -30,7 +30,7 @@ export function PrivateInboxes() {
         { title: 'Inbox of', dataIndex: 'owner_name', render: (v: string) => <strong>{v}</strong> }, { title: 'Who asked', dataIndex: 'user_name' }, { title: 'Reason', dataIndex: 'reason' }, { title: 'Requested', dataIndex: 'asked_at', render: (v: string) => formatDateTime(v) },
         { title: 'Status', render: (_, e) => (e.open ? <Status tone="warn">Open until {formatDateTime(e.ends_at!)}</Status> : !e.decided_at ? <Status tone="info">Waiting for a decision</Status> : <Status tone="none">{e.approved ? 'Ended' : 'Refused'}</Status>) },
         { title: 'Decided by', dataIndex: 'decided_by_name', render: (v: string | null) => v ?? '' },
-        { title: '', key: 'do', render: (_, e) => (e.mine_to_decide ? <span className="msg-inline"><Button size="small" onClick={() => decide(e, true)}>Approve</Button><Button size="small" type="text" onClick={() => decide(e, false)}>Refuse</Button></span>
+        { title: '', key: 'do', render: (_, e) => (e.mine_to_decide ? <span className="msg-inline"><Button data-saves size="small" onClick={() => decide(e, true)}>Approve</Button><Button size="small" type="text" onClick={() => decide(e, false)}>Refuse</Button></span>
           : e.open ? <Button size="small" type="text" onClick={() => void run(() => act('end_private_inbox_access', { id: e.id }), 'Access ended')}>End access</Button> : null) },
       ]} />
       <Modal open={asking} title="Request access to a private inbox" okText="Send request" confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setAsking(false)}>

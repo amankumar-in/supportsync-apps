@@ -58,6 +58,12 @@ function Unavailable({ error, retry }: { error: Error | null; retry: () => void 
   return <Alert type="error" showIcon title="Task could not be loaded." action={<Button size="small" onClick={retry}>Try again</Button>} />;
 }
 
+/** Saved when the box is left or on Enter, so that a number is never stored half typed. */
+function Estimate({ minutes, save, disabled }: { minutes: number | null; save: (minutes: number | null) => void; disabled: boolean }) {
+  const [typed, setTyped] = useState<number | null>(minutes); const done = () => { if (typed !== minutes) save(typed); };
+  return <InputNumber size="small" min={0} max={2400} precision={0} step={15} value={typed} onChange={(v) => setTyped(v)} onBlur={done} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} onStep={(v) => save(Number(v))} suffix="min" disabled={disabled} aria-label="Estimated minutes" className="tk-number" />;
+}
+
 export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }: { taskId: string | null; onClose: () => void; onChanged: () => void; onOpenTask: (id: string) => void; onDeleted: (task: TaskRow) => void }) {
   const { meta, picklist, can, personName } = useMeta();
   const def = meta.objects.find((o) => o.key === 'task');
@@ -243,7 +249,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               { label: 'Backup', set: Boolean(t.backup_assignee_id), node: <div><dt>Backup</dt><dd><Select size="small" showSearch={searchBox(people.length)} allowClear value={t.backup_assignee_id ?? undefined} placeholder="No backup" onChange={(v) => void save({ backup_assignee_id: v ?? null })} options={people} className="tk-field" disabled={!editable} aria-label="Backup" /></dd></div> },
               { label: 'Followers', set: Boolean(t.watcher_ids?.length), node: <div><dt>Followers</dt><dd><Select size="small" mode="multiple" showSearch={searchBox(people.length)} value={t.watcher_ids ?? []} placeholder="None" onChange={(v) => void save({ watcher_ids: v })} options={people} className="tk-field" disabled={!editable} aria-label="Followers" maxTagCount="responsive" /></dd></div> },
               { label: 'Start', set: Boolean(t.start_date), node: <div><dt>Start</dt><dd><DatePicker size="small" value={t.start_date ? dayjs(t.start_date) : null} onChange={(d) => void save({ start_date: d ? d.format('YYYY-MM-DD') : null })} format={dateFormats('ddd, MMM D, YYYY')} disabled={!editable} aria-label="Start date" placeholder="No start date" className="tk-date" /></dd></div> },
-              { label: 'Estimate', set: Boolean(t.estimate_minutes), node: <div><dt>Estimate</dt><dd><InputNumber size="small" min={0} max={2400} step={15} value={t.estimate_minutes ?? null} onChange={(v) => void save({ estimate_minutes: v ?? null })} suffix="min" disabled={!editable} aria-label="Estimated minutes" className="tk-number" /></dd></div> },
+              { label: 'Estimate', set: Boolean(t.estimate_minutes), node: <div><dt>Estimate</dt><dd><Estimate key={String(t.estimate_minutes)} minutes={t.estimate_minutes ?? null} disabled={!editable} save={(estimate_minutes) => void save({ estimate_minutes })} /></dd></div> },
               { label: 'Labels', set: Boolean(t.labels?.length), node: <div><dt>Labels</dt><dd><Select size="small" mode="tags" value={t.labels ?? []} onChange={(v) => void save({ labels: v })} placeholder="Add labels" className="tk-field" disabled={!editable} aria-label="Labels" tokenSeparators={[',']} /></dd></div> },
               { label: 'Member', set: Boolean(t.member_id), node: <div><dt>Member</dt><dd><LookupSelect object="member" value={t.member_id} label={labels.member_id} placeholder="No member" disabled={!editable || fromWorkflow} onChange={(v) => void save({ member_id: v })} ariaLabel="Member" link /></dd></div> },
               { label: 'Episode', set: Boolean(t.episode_id), when: Boolean(t.episode_id || t.member_id), node: <div><dt>Episode</dt><dd><LookupSelect object="episode" value={t.episode_id} label={labels.episode_id} placeholder="No episode" disabled={!editable || fromWorkflow} onChange={(v) => void save({ episode_id: v })} ariaLabel="Episode" filter={t.member_id ? { field: 'member_id', value: t.member_id } : undefined} link /></dd></div> },
@@ -257,7 +263,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             const empty = here.filter((x) => !x.set && !added.includes(x.label));
             return (
               <>
-                <dl className="tk-fields">
+                <dl className="tk-fields" data-saves-itself>
                   {here.filter((x) => x.set || added.includes(x.label)).map((x) => <Fragment key={x.label}>{x.node}</Fragment>)}
                   {links.length > 0 && <div><dt>Related</dt><dd><Space wrap>{links.map((l) => <Link key={l.key} to={recordPath(l.object, l.id)}><LinkOutlined /> {l.label}</Link>)}</Space></dd></div>}
                   {t.parent_task_id && <div><dt>Part of</dt><dd><Button type="link" size="small" className="tk-link" onClick={() => onOpenTask(t.parent_task_id!)}>{labels.parent_task_id ?? 'Parent task'}</Button></dd></div>}

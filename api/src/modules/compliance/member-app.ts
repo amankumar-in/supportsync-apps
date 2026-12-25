@@ -4,7 +4,7 @@
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
@@ -64,7 +64,7 @@ export async function askForRecords(view: View, input: { want: 'inspect' | 'copi
   const row = await sysCreate(appCtx(view), 'records_request', {
     member_id: view.member.id, kind: input.want, requester: view.self ? 'member' : 'representative', ...(view.self ? {} : { requester_name: view.actorName, contact_id: contact }),
     received_on: agencyToday(appCtx(view)), method: view.self ? 'member_app' : 'through_a_helper', format: input.want === 'copies' ? (input.format === 'paper' ? 'paper' : 'electronic') : null,
-    for_benefits: input.for_benefits_claim === true, request_note: input.note?.trim().slice(0, 1000) || null, source: 'Member website', portal_account_id: view.account?.id ?? null,
+    for_benefits: input.for_benefits_claim === true, request_note: fits(input.note?.trim() ?? '', 1000, 'note') || null, source: 'Member website', portal_account_id: view.account?.id ?? null,
   });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: kindOf(view), actorName: view.actorName, action: 'records_requested', detail: { id: row.id, want: input.want } });
   return { ok: true, id: row.id };

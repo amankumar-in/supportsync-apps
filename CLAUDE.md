@@ -64,6 +64,8 @@ setting that says "Not confirmed". When an outside company is needed, our side i
   Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
 - Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.
+- A date or time picker does the same with what it cannot read or may not take (`platform/pickers.tsx`): it stays, is marked with the reason and stops the save until corrected or emptied. A box of your own that can refuse what was typed reports it with `useFieldProblem` (`ui/field-problem.ts`); nothing may empty, cut or put back typed words without saying so.
+- A number box never changes what was typed (`ui/number.tsx`, every `InputNumber`): outside `min`, `max` or `precision` it stays as typed and is marked with the range. A form refuses it; outside a form the screen is never given it (it keeps what it had), and only the save button beside it stops (`lib/save-gate.ts`), never other requests: that is the form's button, the solid one, or a plain button marked `data-saves`; a box that saves by itself stands in `data-saves-itself`. A screen that adds such boxes up sets `data-wrong="empty"`. The server refuses the same and rounds only what the product worked out itself.
 - Reuse `FieldInput` and `FieldValue` for record fields. Required fields say "<Label> is required."
 - A drop-down that lists people or records searches as you type. With one possible answer, it is filled in.
 - Choosing an open time is always `platform/SlotPicker` (the owner's approved design): a month calendar, the only place a day is

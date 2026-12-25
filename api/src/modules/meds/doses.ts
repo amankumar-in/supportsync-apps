@@ -3,7 +3,7 @@
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { getRecord, listRecords, visibleIds } from '../../platform/engine.js';
@@ -34,7 +34,7 @@ export interface DoseInput {
 export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow> {
   gives(ctx); const o = await getRecord(ctx, MED_ORDER, input.order_id); const s = await assertMedsOn(ctx, o.program_id); const tz = ctx.agency.timezone; const at = input.at ? new Date(input.at) : now(); const today = agencyToday(ctx);
   if (!PUT_ON_RECORD.includes(String(o.status))) throw badRequest('This order has not been confirmed yet.');
-  if (at.getTime() > now().getTime() + 60_000) throw badRequest('Time cannot be in the future.');
+  if (isAhead(at)) throw badRequest('Time cannot be in the future.');
   const taken = isTaken(input.outcome); const plan = planOf(o); const prn = o.schedule === 'prn'; const family = o.method === 'family'; const paper = input.paper === true;
   if (taken && paper !== (input.outcome === 'caregiver')) throw badRequest(paper ? 'A dose from a paper log must have been given by a caregiver.' : 'Record a caregiver’s doses from the paper log.');
   if (family && taken && !['caregiver', 'away_taken'].includes(input.outcome)) throw badRequest('This medication is given at home. Record it from the paper log.');

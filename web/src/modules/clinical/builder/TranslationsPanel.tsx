@@ -84,7 +84,7 @@ export function TranslationsPanel({ detail, def, mutate, disabled, mayReview, sa
       <div className="clb-tr-state">
         <Status tone={missing ? 'warn' : 'good'}>{missing ? `${count(missing, 'text')} missing` : 'All texts translated'}</Status>
         <Status tone={review?.current ? 'good' : 'warn'}>{review?.current ? `Reviewed by ${review.reviewer}, ${formatDate(review.at)}` : review ? `Changed since ${review.reviewer} reviewed it` : 'Not reviewed'}</Status>
-        {mayReview && !missing && !review?.current && <Button onClick={() => void saveNow().then((ok) => { if (ok) setOpen(true); })}>Record review</Button>}
+        {mayReview && !missing && !review?.current && <Button data-saves onClick={() => void saveNow().then((ok) => { if (ok) setOpen(true); })}>Record review</Button>}
       </div>
       <Notice of={[!disabled && fromOthers.length > 0 && { tone: 'info', title: `${count(fromOthers.length, 'button and message text')} in ${name} from your other forms`, action: <Button onClick={() => mutate((draft) => { draft.words = { ...draft.words, [lang]: { ...draft.words?.[lang], ...Object.fromEntries(fromOthers.map((k) => [k, known.data![k]!])) } }; })}>Use them</Button> }]} />
       {part('Form', rows)}

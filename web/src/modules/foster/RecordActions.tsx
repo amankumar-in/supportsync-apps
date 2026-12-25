@@ -15,5 +15,5 @@ export function PlanActions({ record }: { record: RecordRow }) {
 }
 export function RateActions({ record }: { record: RecordRow }) {
   const { can } = useMeta(); const { modal, message } = App.useApp(); if (record.confirmed_on || !can('foster.pay')) return null;
-  return <Button onClick={() => modal.confirm({ title: 'Confirm this rate?', content: `Confirm that the amounts match “${String(record.source)}”.`, okText: 'Confirm', onOk: () => api(`/api/foster/rates/${record.id}/confirm`, { json: {} }).then(() => void message.success('Rate confirmed'), (e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Could not save. Please try again.')) })}>Confirm rate</Button>;
+  return <Button data-saves onClick={() => modal.confirm({ title: 'Confirm this rate?', content: `Confirm that the amounts match “${String(record.source)}”.`, okText: 'Confirm', onOk: () => api(`/api/foster/rates/${record.id}/confirm`, { json: {} }).then(() => void message.success('Rate confirmed'), (e: unknown) => void message.error(e instanceof ApiError ? e.message : 'Could not save. Please try again.')) })}>Confirm rate</Button>;
 }

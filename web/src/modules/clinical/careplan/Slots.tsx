@@ -65,7 +65,7 @@ function GoalLine({ goal }: { goal: GoalRow }) {
 function CoreServices({ goal }: { goal: GoalRow }) {
   const t = useTools(); const { picklist } = useMeta(); const [open, setOpen] = useState(false); const [chosen, setChosen] = useState<string[]>([]);
   return (
-    <Popover trigger="click" open={open} onOpenChange={setOpen} title="ECM core services" content={<div className="pl-core"><Checkbox.Group value={chosen} onChange={(v) => setChosen(v as string[])} options={(picklist('ecm_core_service')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /><Button size="small" disabled={!chosen.length} onClick={() => { setOpen(false); void t.run(() => saveRow('care_plan_goal', goal.id, { core_services: chosen })); }}>Save</Button></div>}>
+    <Popover trigger="click" open={open} onOpenChange={setOpen} title="ECM core services" content={<div className="pl-core"><Checkbox.Group value={chosen} onChange={(v) => setChosen(v as string[])} options={(picklist('ecm_core_service')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /><Button data-saves size="small" disabled={!chosen.length} onClick={() => { setOpen(false); void t.run(() => saveRow('care_plan_goal', goal.id, { core_services: chosen })); }}>Save</Button></div>}>
       <button type="button" className="pl-chip pl-open"><Icon name="warning" />Choose core service<Down /></button>
     </Popover>
   );

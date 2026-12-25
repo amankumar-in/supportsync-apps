@@ -137,7 +137,7 @@ export function TemplatePage() {
           </>
         ) : undefined} />
       <Notice of={[problem && { tone: 'bad', title: problem }, next && { tone: 'info', title: next.starts_on ? `This version starts on ${formatDate(next.starts_on)}. Version ${q.data!.version} is in use until then.` : `You are looking at a draft. Version ${q.data!.version} is in use.`, why: next.written_by_name && `Changed by ${next.written_by_name}, ${formatDateTime(next.written_at)}` }]} />
-      {approval?.tone === 'warn' && !dirty && <Alert type="info" showIcon className="ss-gap-bottom" title={next ? 'This draft is not approved for real members' : 'Not approved for real members'} action={can('setup.customize') ? <Button size="small" onClick={() => setApproving(true)}>Approve</Button> : undefined} />}
+      {approval?.tone === 'warn' && !dirty && <Alert type="info" showIcon className="ss-gap-bottom" title={next ? 'This draft is not approved for real members' : 'Not approved for real members'} action={can('setup.customize') ? <Button data-saves size="small" onClick={() => setApproving(true)}>Approve</Button> : undefined} />}
       {approving && <ApproveTemplate template={{ template_id: t.id, name: t.name, language: t.language ?? 'English', can_approve: true }} draft={Boolean(next)} onClose={(done) => { setApproving(false); if (done) void refreshAll(); }} />}
       {t.kind === 'pdf_form' ? <Mapping template={t} groups={fields.data ?? []} editable={editable} onBlank={(blank) => void save({ blank_document_id: blank }, 'Form chosen')} onChange={(mapping) => set({ mapping })} /> : (
         <Columns side={(
