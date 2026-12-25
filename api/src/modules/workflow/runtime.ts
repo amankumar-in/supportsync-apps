@@ -1011,6 +1011,8 @@ export class Run {
     this.invalidate();
     const { scope, options, subject } = await this.context();
     if (!subject) { await this.finish('cancelled', 'The record this workflow was about no longer exists.'); return; }
+    // A referral gets its member while its workflow runs: from then on it hears of the member's records.
+    if (!this.inst.member_id && typeof subject.member_id === 'string') { this.inst.member_id = subject.member_id; await query(`update wf_instance set member_id = $2 where id = $1`, [this.inst.id, subject.member_id]); }
     if (event) await this.checkPhaseTriggers(event);
     const peopleChanged = Boolean(event && event.object === this.inst.subject_object && event.record.id === this.inst.subject_id && Object.keys(event.changes).some((k) => k === 'owner_id' || getObject(event.object)?.fields.find((f) => f.key === k)?.type === 'user'));
     for (const row of [...this.rows.values()]) {

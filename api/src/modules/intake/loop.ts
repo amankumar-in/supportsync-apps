@@ -199,9 +199,11 @@ export async function loopView(ctx: Ctx, id: string) {
   return { tracked: true as const, first_service: first, authorizations, next, may_create: ctx.can('referral.create'), entries, lines, duties, calendar_confirmed: confirmed, stale_since: r.stale_since ?? null, tell: { by_hand: byHand(payer?.status_route), route: payer?.status_route ?? null }, decision, suggestion: await suggestion(ctx, r, before, decision), closed: before.at(-1)?.status === 'loop_closed', may_edit: ctx.can('referral.edit') };
 }
 
-/** Since when the plan has something to decide: the referral itself where the plan found the member, else the day the agency sent its referral form or its request. Null while nothing is with the plan. */
+/** Since when the plan has something to decide: the referral itself where the plan found the member and waits for no request, else the day the agency sent its referral form or its request. Null while nothing is with the plan. */
 async function atPlanSince(ctx: Ctx, r: RecordRow): Promise<string | null> {
-  if (r.referral_type === 'plan') return startOf(ctx, r); if (!r.member_id) return null; const start = startOf(ctx, r) ?? todayOf(ctx);
+  // The plan named the member, and still decides only once it has the request: while the case is asked to send it, nobody asks the plan.
+  if (r.referral_type === 'plan') return r.episode_id && (await query(`select 1 from o_task t where t.agency_id = $1 and t.episode_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') and (t.source_key like 'authorization:%:request' or exists (select 1 from wf_step s where s.agency_id = t.agency_id and s.task_id = t.id and s.work = 'authorization_request')) limit 1`, [ctx.agency.id, r.episode_id])).length ? null : startOf(ctx, r);
+  if (!r.member_id) return null; const start = startOf(ctx, r) ?? todayOf(ctx);
   const [sent] = await query<{ on: string | null }>(
     `select least((select min(a.requested_on) from o_authorization a where a.agency_id = $1 and a.member_id = $2 and a.payer_id = $3 and a.deleted_at is null and a.status in ('submitted', 'pended', 'approved', 'partial', 'denied') and a.requested_on >= $5::date - 31 and (a.program_id is null or a.program_id = $4)),
         (select min(agency_day(f.agency_id, f.sent_at)) from o_plan_form f where f.agency_id = $1 and f.member_id = $2 and f.form_kind = 'referral' and f.deleted_at is null and f.sent_at >= $5::date - 31))::text as on`, [ctx.agency.id, r.member_id, r.payer_id, r.program_id, start]);
