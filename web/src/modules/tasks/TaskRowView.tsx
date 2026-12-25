@@ -82,6 +82,8 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
   const phone = useSize() === 'phone';
   const due = dueWords(task.due_date, today, true);
   const labels = (task._labels ?? {}) as Record<string, string | null>;
+  // Beside the few words: which one it is, or else what waits for it, as billing writes it at the end of the sentence.
+  const which = task.about ?? /: (\d[\d,]* charges? on hold)$/.exec(task.subject)?.[1];
   const from = sourceLabel(task.source);
   const category = task.type && task.type !== 'to_do' ? option('task_type', task.type) : null;
   const priority = task.priority && task.priority !== 'normal' ? option('priority', task.priority) : null;
@@ -99,7 +101,7 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
         {/* The few words of the sentence, and which one it is where no member says so. Without them, the sentence. */}
-        <span className="tk-subject" title={task.subject}>{task.short || task.subject}{task.short && task.about && <span className="tk-about">{task.about}</span>}</span>
+        <span className="tk-subject" title={task.subject}>{task.short || task.subject}{task.short && which && <span className="tk-about">{which}</span>}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}

@@ -257,7 +257,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   /** A value, changed in its cell. The stage is moved on the board or the record, which ask for what the stage needs. */
   const cellOf = (field: FieldDef, record: RecordRow) => {
     if (masked(record.id) && PRIVATE.test(field.key) && record[field.key]) return <span className="ss-quiet">Hidden</span>;
-    const value = <FieldValue field={field} record={record} compact plain={STANDS.test(field.key) && field.key !== marked} />; if (!inCell.has(field.key) || field.key === def.stageField || record._masked?.includes(field.key) || ['textarea', 'richtext', 'json'].includes(field.type)) return value;
+    // On a phone every row says where it stands: a person with no case has no stage, so their status stands there.
+    const stands = !wide && object === 'member' && field.key === 'case_stages' && !(record[field.key] as unknown[] | string | null | undefined)?.length ? fieldOf(def, 'status') : undefined;
+    const value = <FieldValue field={stands ?? field} record={record} compact plain={!stands && STANDS.test(field.key) && field.key !== marked} />; if (!inCell.has(field.key) || field.key === def.stageField || record._masked?.includes(field.key) || ['textarea', 'richtext', 'json'].includes(field.type)) return value;
     const at = `${record.id}:${field.key}`;
     const shownValue = <span className="rd-value">{value}<button type="button" className="rd-pencil" aria-label={`Edit ${field.label} of ${record._name || def.label.toLowerCase()}`} onClick={() => (field.key === 'owner_id' ? setOwned(record) : setCell(at))}><Icon name="edit" /></button></span>;
     // The choice opens over its cell: the row and the columns stay where they are.
