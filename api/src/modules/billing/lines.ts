@@ -997,6 +997,7 @@ export async function createCharge(ctx: Ctx, given: ManualCharge): Promise<Recor
     const only = open.length === 1 ? open[0]! : null;
     if (only) input = { ...input, episode_id: input.episode_id ?? only.id, program_id: input.program_id ?? only.program_id ?? null, payer_id: input.payer_id ?? only.payer_id ?? null };
   }
+  if ((input.service_to ?? input.service_date) > today(ctx)) throw fieldError(input.service_to ? 'service_to' : 'service_date', 'The date of service is still ahead. Add the charge after the service has taken place.');
   if (input.service_to && input.service_to < input.service_date) throw fieldError('service_to', 'The last date is before the first.');
   const [picked] = input.coverage_id ? await rows(ctx, 'coverage', 't.id = $2 and t.member_id = $3', [input.coverage_id, input.member_id], 'limit 1') : [];
   if (input.coverage_id && !picked) throw fieldError('coverage_id', 'Choose a coverage of this member.');

@@ -3,14 +3,15 @@
 import { App, Button, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { useNavigate, useParams, useSearchParams } from 'react-router';
+import { useParams, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Side } from '../../ui/Page';
+import { RecordHistory } from '../../platform/RecordPage';
+import { Columns, Count, Facts, Fold, Folds, Head, MoreActions, Nothing, Notice, Page, Side } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBillingRefresh, useRemittance } from './data';
 import { HoldMoney } from './PayerCredits';
@@ -32,7 +33,7 @@ export function RemittancePage() {
 
 interface PostResult { posted: number; unmatched: number; held: number; denials: number; underpayments: number }
 function Detail({ d }: { d: RemittanceDetail }) {
-  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const [ask, setAsk] = useState<'hold' | 'deposit' | null>(null); const [posting, setPosting] = useState<string[] | 'all' | null>(null);
+  const { can } = useMeta(); const { message } = App.useApp(); const refresh = useBillingRefresh(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const [ask, setAsk] = useState<'hold' | 'deposit' | null>(null); const [posting, setPosting] = useState<string[] | 'all' | null>(null);
   const r = d.remittance; const canPost = can('billing.post'); const waiting = waitingCount(d.lines); const held = d.lines.filter((l) => isWaiting(l) && d.proposals[l.id]?.held); const unsaid = held.filter(isOpenDifference); const ready = waiting - held.length; const left = Number(r.unposted ?? 0); const off = depositOff(r); const plb = Number(r.provider_adjustment_total ?? 0);
   const roster = r.source === 'roster'; const months = useQuery({ queryKey: ['billing', 'roster-not-paid', r.id], queryFn: () => act<{ members: NotPaid[] }>('list_roster_not_paid', { remittance_id: r.id }), enabled: roster });
   const asked = params.get('tab') ?? ''; const tab = TABS.includes(asked) ? asked : 'lines'; const setTab = (t: string) => setParams(t === 'lines' ? {} : { tab: t }, { replace: true });
@@ -45,7 +46,7 @@ function Detail({ d }: { d: RemittanceDetail }) {
   return (
     <Page>
       <Head tab="Remittance" back={BACK} title={`Remittance ${r.number}`} status={<PickTag list="remit_status" value={r.status} fallback="New" />} about={<span><Money value={r.total_paid} /> from {label(r, 'payer_id', r.payer_name_on_file ?? 'the payer')}, {formatDate(r.payment_date)}</span>}
-        actions={<><MoreActions items={[...(canPost ? [{ key: 'dep', label: off === null ? 'Record deposit' : 'Change deposit', onClick: () => setAsk('deposit') }] : []), ...(canPost && left > 0.004 && r.payer_id ? [{ key: 'hold', label: 'Hold as unapplied money', onClick: () => setAsk('hold') }] : []), { key: 'print', label: 'Print', onClick: () => window.print() }, { key: 'rec', label: 'Full record', onClick: () => navigate(paths.record('remittance', r.id)) }]} />{canPost && ready > 0 && <Button type="primary" onClick={() => setPosting('all')}>Post {count(ready, 'line')}</Button>}</>} />
+        actions={<><MoreActions items={[...(canPost ? [{ key: 'dep', label: off === null ? 'Record deposit' : 'Change deposit', onClick: () => setAsk('deposit') }] : []), ...(canPost && left > 0.004 && r.payer_id ? [{ key: 'hold', label: 'Hold as unapplied money', onClick: () => setAsk('hold') }] : []), { key: 'print', label: 'Print', onClick: () => window.print() }]} />{canPost && ready > 0 && <Button type="primary" onClick={() => setPosting('all')}>Post {count(ready, 'line')}</Button>}</>} />
       <Notice of={[
         r.balanced === false && { tone: 'bad', title: r.source === '835' ? 'The payer’s figures don’t add up' : 'A line needs a correction', why: r.source === '835' ? 'The payment total doesn’t equal claims paid less adjustments. Ask the payer for a corrected remittance.' : 'Lines marked as posting errors wait until they are corrected.', details: (r.issues ?? []).length > 0 && <ul className="bl-plain">{r.issues!.map((x) => <li key={x}>{x}</li>)}</ul> },
         r.balanced !== false && unsaid.length === 0 && (r.issues ?? []).length > 0 && waiting > 0 && { tone: 'warn', title: count(r.issues!.length, 'note') + ' on the payer’s file', details: <ul className="bl-plain">{r.issues!.map((x) => <li key={x}>{x}</li>)}</ul> },
@@ -66,6 +67,7 @@ function Detail({ d }: { d: RemittanceDetail }) {
           ...(adjusts || r.source === '835' ? [{ key: 'payment', label: 'Adjustments of the payment', children: <PaymentLevel d={d} /> }] : []),
           ...(d.hasFile ? [{ key: 'file', label: 'File', children: <OriginalFile r={r} /> }] : []),
         ]} />
+        <Folds><Fold title="Change history"><RecordHistory object="remittance" id={r.id} /></Fold></Folds>
       </Columns>
       {ask === 'hold' && <HoldMoney payerId={r.payer_id} remittanceId={r.id} max={left} onClose={() => setAsk(null)} />}
       {ask === 'deposit' && <DepositDialog r={r} onClose={() => setAsk(null)} />}

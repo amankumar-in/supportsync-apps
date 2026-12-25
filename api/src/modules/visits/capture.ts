@@ -9,6 +9,7 @@ import { membersOn } from './who.js';
 import { randomUUID } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
+import { noteTypeOf } from '../scheduling/actions.js';
 import { dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
@@ -121,12 +122,12 @@ export interface Session { tagged: boolean; visit: VisitRow; programId: string |
 /** What the rules need to know about a session. */
 export async function sessionOf(visit: VisitRow): Promise<Session> {
   const noteId = visit.note_id;
-  const [row] = await openTags('ai check', () => query<{ program_id: string | null; note_type: string | null; member_ids: string[] | null; roster: unknown }>(
-    `select coalesce(n.program_id, e.program_id, p.program_id) as program_id, n.type as note_type, e.member_ids, e.roster from o_calendar_event e left join o_note n on n.id = $3 and n.agency_id = $2 left join o_episode p on p.id = $4 and p.agency_id = $2 where e.id = $1 and e.agency_id = $2`,
+  const [row] = await openTags('ai check', () => query<{ program_id: string | null; note_type: string | null; location_type: string | null; member_ids: string[] | null; roster: unknown }>(
+    `select coalesce(n.program_id, e.program_id, p.program_id) as program_id, coalesce(n.type, y.note_type) as note_type, e.location_type, e.member_ids, e.roster from o_calendar_event e left join o_note n on n.id = $3 and n.agency_id = $2 left join o_episode p on p.id = $4 and p.agency_id = $2 left join o_appointment_type y on y.id = e.appointment_type_id and y.agency_id = $2 where e.id = $1 and e.agency_id = $2`,
     [visit.event_id, visit.agency_id, noteId, visit.episode_id]));
   const ids = membersOn({ ...row, member_id: visit.member_id }); const closing = await sessionTags(visit);
   const members = ids.length ? await query<Person>(`select id, safety_hold, is_minor_consent, date_of_birth::text as date_of_birth from o_member where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [visit.agency_id, ids]) : [];
-  return { tagged: await sessionTagged(visit), visit, programId: row?.program_id ?? null, noteType: row?.note_type ?? (visit.place === 'phone' ? 'phone_contact' : 'care_coordination'), members, tags: [...new Set([...(await tagsOf(visit.agency_id, members, visit.episode_id, noteId)), ...closing.map((t): Tag => (t === 'part2' || t === 'minor_consent' ? t : 'restricted'))])] };
+  return { tagged: await sessionTagged(visit), visit, programId: row?.program_id ?? null, noteType: noteTypeOf({ location_type: visit.place === 'phone' ? 'phone' : row?.location_type }, row?.note_type), members, tags: [...new Set([...(await tagsOf(visit.agency_id, members, visit.episode_id, noteId)), ...closing.map((t): Tag => (t === 'part2' || t === 'minor_consent' ? t : 'restricted'))])] };
 }
 
 /** Who asks: their role decides about exceptions, and only staff who may see sensitive records read why a session is refused. */

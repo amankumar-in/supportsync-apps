@@ -229,6 +229,8 @@ export async function platformRoutes(app: FastifyInstance) {
         if (labels?.[k]) return labels[k];
         // A value hidden from this person says so: its dots are neither a Yes nor an entry of a list.
         if (r[k] === '•••••') return 'Restricted';
+        // On paper the agency's own name; a file keeps the fixed value, so that it can be imported again, with the own one in its column.
+        const own = body.print || body.format === 'pdf' ? field?.ownIn : undefined; const named = own && r[own.field] ? picklists.get(own.list)?.find((o) => o.value === r[own.field]) : undefined; if (named) return named.label;
         if (field?.type === 'picklist') return picklists.get(field.picklist!)?.find((o) => o.value === r[k])?.label ?? r[k];
         if (field?.type === 'multipicklist') return ((r[k] as string[]) ?? []).map((v) => picklists.get(field.picklist!)?.find((o) => o.value === v)?.label ?? v);
         if (field?.type === 'boolean') return r[k] === null ? '' : r[k] ? 'Yes' : 'No';

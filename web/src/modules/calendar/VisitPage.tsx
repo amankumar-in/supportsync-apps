@@ -6,12 +6,15 @@ import { dueWords } from '../../lib/format';
 import { useDrafts, VisitPrepared } from '../ai/Drafts';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatClock, formatDate, formatPhone, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord, useRecords } from '../../lib/records';
+import { useSendForReview } from '../../platform/SendForReview';
+import { useSensitiveTags } from '../../platform/SensitiveTags';
 import { Stopped } from '../../platform/Stopped';
+import { extrasFor } from '../registry';
 import { Face } from '../../ui/Face';
 import { Icon } from '../../ui/Icon';
 import { Columns, Facts, Head, MoreActions, Page, Panel, Stages, Status, type Tone } from '../../ui/Page';
@@ -31,7 +34,7 @@ const NAME: Record<Step, string> = { prepare: 'Prepare', check_in: 'Check in', v
 const Know = ({ label, tone, children }: { label: string; tone?: 'warn' | 'bad'; children: ReactNode }) => <li className={tone ? `is-${tone}` : undefined}><span>{label}</span><div>{children}</div></li>;
 
 export function VisitPage() {
-  const { id = '' } = useParams(); const { can, option, personName, meta } = useMeta(); const navigate = useNavigate(); const client = useQueryClient(); const { message, modal } = App.useApp();
+  const { id = '' } = useParams(); const { can, option, personName, meta, object } = useMeta(); const navigate = useNavigate(); const client = useQueryClient(); const { message, modal } = App.useApp();
   const q = useEvent(id); const event = q.data?.event; const care = q.data?.care; const [busy, setBusy] = useState(false);
   const memberId = event?.member_id ?? undefined; const member = useRecord('member', memberId && can('member.view') ? memberId : undefined).data;
   const allergies = useChart(memberId && can('allergy.view') ? memberId : undefined).data?.allergies;
@@ -41,6 +44,10 @@ export function VisitPage() {
   const goals = useRecords('care_plan_goal', { filters: [{ field: 'care_plan_id', op: 'eq', value: plan?.id ?? '' }, { field: 'status', op: 'in', value: ['not_started', 'in_progress', 'on_hold', 'partly_met', 'not_met'] }], sort: [{ field: 'position', dir: 'asc' }], pageSize: 8 }, Boolean(plan)).data?.records ?? [];
   const before = useRecords('note', { filters: [{ field: 'member_id', op: 'eq', value: memberId ?? '' }, { field: 'status', op: 'in', value: ['signed', 'cosigned', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 1 }, Boolean(memberId) && can('note.view')).data?.records[0];
   const prepared = Boolean(useDrafts({ type: 'calendar_event', id: id ?? '' }).data?.drafts.some((x) => x.kind === 'visit'));
+  // What every record offers stands here too, as on the general record page: the agency's own buttons, asking for approval, and the sensitive tags.
+  const record = useRecord('calendar_event', event?.id).data; const def = object('calendar_event');
+  const sendFor = useSendForReview('calendar_event', record?.id); const sensitive = useSensitiveTags('calendar_event', record ? { id: record.id, memberId: record.member_id, tags: record.sensitive_tags } : null, !def?.addOnly);
+  const extras = record && def ? extrasFor('calendar_event').map((fn) => fn(record, def, can)) : [];
   if (q.isLoading) return <Page><Skeleton active paragraph={{ rows: 8 }} /></Page>;
   if (q.error || !event) return <Stopped error={q.error} onRetry={() => void q.refetch()} to={{ path: '/calendar', label: 'Calendar' }} />;
   // An entry of a restricted case that is not opened, or one that is no appointment, is shown by the calendar, which asks for the reason and has every tool.
@@ -111,17 +118,22 @@ export function VisitPage() {
         about={<span className="vs-about"><span>{type}</span><span>{when}</span>{where && <span>{where}</span>}{event.staff_id && event.staff_id !== meta.user.id && <span>With {personName(event.staff_id)}</span>}</span>}
         actions={(
           <>
-            <MoreActions items={[
+            <MoreActions folded={extras.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>)} items={[
               { key: 'calendar', icon: <Icon name="calendar" />, label: <Link to={inCalendar}>Reschedule, cancel or change</Link> },
               ...(mine && ['scheduled', 'confirmed'].includes(event.status) ? [{ key: 'no-show', icon: <Icon name="close" />, label: 'Mark as no-show', onClick: noShow }] : []),
               ...(mine && !remote && ['scheduled', 'confirmed'].includes(event.status) ? [{ key: 'start', icon: <Icon name="next" />, label: 'Start without check-in', onClick: () => void set('start') }] : []),
               ...(mine && ['checked_in', 'in_session', 'completed', 'no_show'].includes(event.status) && !signed ? [{ key: 'reopen', icon: <Icon name="back" />, label: event.status === 'checked_in' ? 'Undo check-in' : 'Reopen visit', onClick: () => void set('reopen') }] : []),
               ...(memberId ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to={`/o/member/${memberId}`}>Open {name ?? 'member'}</Link> }] : []),
+              // Who booked, moved or canceled it: the record page's own history.
+              { key: 'history', icon: <Icon name="list" />, label: <Link to={`/o/calendar_event/${event.id}?tab=history`}>History</Link> },
+              ...sensitive.items, ...sendFor.items,
             ]} />
             {main}
           </>
         )}
       />
+      {extras.some((p) => p.banner) && <div className="rc-notices">{extras.map((p, i) => <Fragment key={i}>{p.banner}</Fragment>)}</div>}
+      {sensitive.dialog}{sendFor.dialog}
       {!over && <Stages label="Steps of the visit" at={steps.indexOf(now)} items={steps.map((s) => ({ key: s, label: NAME[s] }))} />}
       <Columns side={(
         <>

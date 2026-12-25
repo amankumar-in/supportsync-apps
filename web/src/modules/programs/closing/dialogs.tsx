@@ -99,7 +99,7 @@ export function ReferralDialog({ d, referral, action, onClose }: P & { referral:
 }
 
 export function SendDialog({ d, onClose }: P) {
-  return <Ask title="Send for approval" ok="Send for approval" done="Sent for approval" onClose={onClose} run={(v) => at(d, 'request-approval', { reviewerId: v.to ?? null })}><Form.Item name="to" label="Reviewer" extra={d.approval?.wouldGoTo ? `Leave empty to send it to ${d.approval.wouldGoTo}. You cannot approve your own request.` : 'You cannot approve your own request.'} rules={d.approval?.wouldGoTo ? undefined : [{ required: true, message: 'Reviewer is required.' }]}><UserInput reviewers /></Form.Item></Ask>;
+  return <Ask title="Send for approval" ok="Send for approval" done="Sent for approval" onClose={onClose} run={(v) => at(d, 'request-approval', { reviewerId: v.to ?? null })}><Form.Item name="to" label="Reviewer" extra={d.approval?.wouldGoTo ? `Leave empty to send it to ${d.approval.wouldGoTo}. You cannot approve your own request.` : 'You cannot approve your own request.'} rules={d.approval?.wouldGoTo ? undefined : [{ required: true, message: 'Reviewer is required.' }]}><UserInput reviewers={{ episode: d.episode.id }} /></Form.Item></Ask>;
 }
 export function ReturnDialog({ d, onClose }: P) {
   return <Ask title="Return closure" ok="Return closure" done="Closure returned" onClose={onClose} run={(v) => at(d, 'approval', { decision: 'returned', comment: v.comment })}><Form.Item name="comment" label="What has to change" rules={need('Comment')}><Input.TextArea autoSize={{ minRows: 3, maxRows: 10 }} maxLength={2000} /></Form.Item></Ask>;

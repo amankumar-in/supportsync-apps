@@ -49,7 +49,9 @@ export function FieldValue({ field, record, compact, plain }: { field: FieldDef;
 
   switch (field.type) {
     case 'picklist': {
-      const opt = option(field.picklist, value);
+      // Where the agency has its own name for the value, that is the one people read.
+      const own = field.ownIn && !record._masked?.includes(field.ownIn.field) ? record[field.ownIn.field] : null;
+      const opt = (own ? option(field.ownIn!.list, own) : undefined) ?? option(field.picklist, value);
       // A tag marks how something stands. A plain fact (a county, a language, a normal priority) is words.
       if (plain || value === 'normal' || ((!opt?.color || opt.color === 'default') && !STANDS.test(field.key))) return <>{opt?.label ?? String(value)}</>;
       return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;

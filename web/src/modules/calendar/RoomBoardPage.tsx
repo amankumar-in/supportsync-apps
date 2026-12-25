@@ -12,7 +12,7 @@ import { minutesSince, useNow } from './frontdesk/common';
 import { CalPage, StatusTag } from './shared';
 import { longDate } from './time';
 
-interface BoardMember { event_id: string; member_id: string | null; name: string; start_at: string; end_at: string; type: string | null; status: string; staff: string | null; arrived_at: string | null; placed_at: string | null; booked_room_id: string | null }
+interface BoardMember { event_id: string; member_id: string | null; name: string; start_at: string; end_at: string; type: string | null; status: string; agency_status: string | null; staff: string | null; arrived_at: string | null; placed_at: string | null; booked_room_id: string | null }
 interface BoardLocation { id: string; name: string; type: string; site_id: string | null; site: string | null; capacity: number | null; color: string | null; members: BoardMember[] }
 interface Board { date: string; time_zone: string; locations: BoardLocation[]; unplaced: BoardMember[]; can_move: boolean; can_set_up: boolean }
 
@@ -64,7 +64,7 @@ export function RoomBoardPage() {
           <Typography.Text type="secondary" className="calb-when">{formatClock(member.start_at)}{member.type ? ` · ${member.type}` : ''}{member.staff ? ` · ${member.staff}` : ''}</Typography.Text>
         </div>
         <div className="calb-member-side">
-          <StatusTag status={member.status} />
+          <StatusTag of={member} />
           {since && <Typography.Text type="secondary" className={minutesSince(since, now) > 20 && member.status === 'checked_in' ? 'calb-long' : undefined}>{sinceText(minutesSince(since, now), member.status === 'checked_in')}</Typography.Text>}
           {data?.can_move && (
             <Dropdown

@@ -7,7 +7,7 @@ import { useSearchParams } from 'react-router';
 import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListHead, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, Named, NewButton, ViewSwitch, Said } from '../../ui/ListBar';
 import { LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
@@ -36,8 +36,8 @@ export function PostingRulesPage() {
       <ListHead title="Posting rules" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'rules' ? {} : { tab: t })} views={[{ key: 'rules', name: 'Rules', count: waiting || undefined }, { key: 'ended', name: 'Ended' }, { key: 'automatic', name: 'Automatic posting' }]} />} back={{ to: paths.remittances, label: 'Remittances' }} actions={q.data?.can_ask && tab !== 'automatic' && <NewButton words="New rule" onClick={() => setAdding(true)} />} />
       {tab === 'automatic' ? <Automatic /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posting rules" /> : (
         <DataTable<Rule> opens={null} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Posted as', 'Payer', 'Source']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rule') }} locale={{ emptyText: <Nothing title={tab === 'ended' ? 'No ended rules' : 'No rules yet'} /> }} columns={[
-          { title: 'Reason code', key: 'r', render: (_, r) => <Named name={<span className="bl-code">{r.reason}</span>} number={r.payer ?? 'Every payer'} /> }, { title: 'Posted as', key: 'a', className: 'ls-wide', render: (_, r) => <Cut title={r.meaning ?? undefined}>{words(r.action)}</Cut> }, { title: 'Source', key: 's', render: (_, r) => <Cut title={r.decision_note ? `${r.note}. ${r.decided_by}: ${r.decision_note}` : r.note}>{r.note}</Cut> },
-          { title: 'Status', key: 't', render: (_, r) => <span title={r.decided_by && r.decided_at ? `${r.decided_by}, ${formatDate(r.decided_at)}` : `${r.asked_by}, ${formatDateTime(r.asked_at)}`}><Tag r={r} /></span> },
+          { title: 'Reason code', key: 'r', render: (_, r) => <Named name={<span className="bl-code">{r.reason}</span>} number={r.payer ?? 'Every payer'} /> }, { title: 'Posted as', key: 'a', className: 'ls-wide', render: (_, r) => <Cut title={r.meaning ?? undefined}>{words(r.action)}</Cut> }, { title: 'Source', key: 's', render: (_, r) => <Cut more={r.decision_note ? `${r.note}. ${r.decided_by}: ${r.decision_note}` : r.note}>{r.note}</Cut> },
+          { title: 'Status', key: 't', render: (_, r) => <Said words={r.decided_by && r.decided_at ? `${r.decided_by}, ${formatDate(r.decided_at)}` : `${r.asked_by}, ${formatDateTime(r.asked_at)}`}><Tag r={r} /></Said> },
           ...(tab === 'rules' ? [{ title: '', key: 'x', render: (_: unknown, r: Rule) => <span className="bl-actions">{decides(r) && <Button data-saves size="small" onClick={() => approve(r)}>Approve</Button>}<MoreActions label={`Steps for ${r.reason}`} items={[...(decides(r) && !r.mine ? [{ key: 'b', label: 'Return', onClick: () => setReason({ title: 'Return this rule', okText: 'Return', about: about(r), onSubmit: (note) => run('decide_posting_rule', { rule_id: r.id, approve: false, note }, 'Rule returned') }) }] : []), ...((r.status === 'approved' ? q.data?.can_approve : q.data?.can_ask && (r.mine || q.data.can_approve)) ? [{ key: 'e', label: r.status === 'proposed' ? 'Take back' : 'End rule', danger: true, onClick: () => end(r) }] : [])]} /></span> }] : []),
         ]} />
       )}

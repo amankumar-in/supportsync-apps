@@ -30,13 +30,13 @@ export interface ClockDef { edition?: string; confirmedOn?: string; warnDays?: n
 export interface Branch { to: string; label?: string; kind: 'flow' | 'loop_back' | 'reference'; when?: ConditionGroup; default?: boolean }
 export interface EvidenceDef { key: string; label: string; type: 'text' | 'date' | 'attachment' | 'record' | 'checkbox' | 'yes_no' | 'choices'; required: boolean; saveTo?: string; help?: string; picklist?: string }
 export interface DeadlineDef { clock?: string; amount?: number; unit?: ClockUnit; direction?: 'after' | 'before'; anchor?: Anchor; label?: SourceLabel; text?: string; confirmed?: boolean; variants?: Array<{ when: ConditionGroup; clock: string }> }
-export interface Completion { mode: 'manual' | 'auto' | 'record_event' | 'field_value' | 'form_signed' | 'timer'; allowManual?: boolean; event?: { object: string; on: 'created' | 'updated' | 'any'; link?: string; conditions?: ConditionGroup }; field?: ConditionGroup; form?: string; approval?: string }
+export interface Completion { mode: 'manual' | 'auto' | 'record_event' | 'field_value' | 'form_signed' | 'timer'; allowManual?: boolean; event?: { object: string; on: 'created' | 'updated' | 'any'; link?: string; conditions?: ConditionGroup }; field?: ConditionGroup; form?: string; approval?: string; /** A later record that could not be there without this work. */ proof?: { when: ConditionGroup; on?: string; pass?: string } }
 export interface StepSource { labels: SourceLabel[]; confirmed: boolean; citations: Array<{ label: string; by?: string; text: string }>; sources: string[]; bestPractice?: string; humanSignature?: boolean; openItems?: string[] }
 export interface StepDef {
   key: string; phase: string; title: string; description: string; kind: 'action' | 'decision' | 'document' | 'timer' | 'milestone'; lane: string; role?: string; alsoInvolves?: string[]; roleLabel?: string;
   informational?: boolean; routine?: boolean; exclusive?: boolean; entryConditions?: ConditionGroup; completion: Completion; evidence?: EvidenceDef[]; deadline?: DeadlineDef;
   reminders?: number[]; escalation?: { afterDays: number; to: string }; source: StepSource; next: Branch[]; onEnter?: Action[]; onComplete?: Action[];
-  task?: { create?: boolean; subject?: string; taskType?: string; priority?: string }; ends?: 'instance' | 'phase'; clock?: string; guidance?: string; layout?: { col: number; row: number };
+  task?: { create?: boolean; subject?: string; /** Asked once when its date has passed and nothing on file proves it. */ wasSent?: string; noLaterThan?: string; taskType?: string; priority?: string }; ends?: 'instance' | 'phase'; clock?: string; guidance?: string; layout?: { col: number; row: number };
 }
 export interface WorkflowBody {
   lanes: Lane[]; responsibilities: Responsibility[]; phases: PhaseDef[]; steps: StepDef[]; clocks: ClockDef[]; anchors?: Record<string, string>;
@@ -64,6 +64,10 @@ export interface DeadlineView { planHolidays?: boolean | null; state?: 'running'
 export interface StepView {
   id: string; key: string; phase: string; title: string; kind: StepDef['kind']; lane: string; laneName: string; laneType: Lane['type']; role: string | null; roleLabel: string | null; status: StepStatus; iteration: number;
   outcome: string | null; outcomes: string[]; owner: { id: string; name: string } | null; ownerNote: string | null; dueDate: string | null; target?: { date: string; basis: string | null; daysLeft: number; overdue: boolean } | null; dueAt: string | null; overdue: boolean; daysLeft: number | null; deadline: DeadlineView | null;
+  /** Its answers are read from the records: nobody chooses one here. */
+  byRecord?: boolean;
+  /** “Was the assessment sent to CenCal?”: its date has passed and nothing on file proves it. Asked once. */
+  asksSent?: string | null;
   ruleVersion?: string | null; taskId: string | null; routine: boolean; informational: boolean; labels: SourceLabel[]; confirmed: boolean; humanSignature: boolean; bestPractice: string | null; evidence: EvidenceDef[]; evidenceGiven: Record<string, unknown> | null;
   allowManual: boolean; open?: { label: string; path: string } | null; completionMode: Completion['mode']; waitingFor: string | null; availableAt: string | null; startedAt: string | null; completedAt: string | null; completedBy: { id: string; name: string } | null; completedVia: string | null;
   skipReason: string | null; blockedReason: string | null; note: string | null; next: Array<{ to: string; title: string | null; label?: string | null; kind: Branch['kind'] }>; phaseTitle: string | null; memberId: string | null; layout?: { col: number; row: number };

@@ -10,6 +10,7 @@ import dayjs from 'dayjs';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
+import { useVisitStatus } from '../../lib/visit-status';
 import { Icon } from '../../ui/Icon';
 import { StartImport } from '../imports/StartImport';
 import { isLocked, useCalActions } from './actions';
@@ -74,7 +75,7 @@ function Calendar() {
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
   const settings = boot!.settings;
   const filters = settings.saved_filters ?? {};
-  const { option, can } = useMeta();
+  const { can } = useMeta();
   const host = useCalHost();
   const actions = useCalActions();
   const refresh = useRefreshCalendar();
@@ -196,10 +197,11 @@ function Calendar() {
   const tasks = useMemo(() => (showTasks || showExpirations ? events.data?.tasks ?? [] : []), [events.data, showTasks, showExpirations]);
   const holidays = useMemo(() => (showHolidays ? events.data?.holidays ?? [] : []), [events.data, showHolidays]);
 
+  const statusOf = useVisitStatus();
   const look: LookContext = useMemo(() => ({
     meId: boot!.me.id, tz, format, typeById, calendarById, calendarColors: filters.calendar_colors ?? {},
-    statusLabel: (status: string) => option('appointment_status', status)?.label ?? status,
-  }), [boot, tz, format, typeById, calendarById, filters.calendar_colors, option]);
+    statusLabel: (event) => statusOf(event).label,
+  }), [boot, tz, format, typeById, calendarById, filters.calendar_colors, statusOf]);
 
   // ----- Creating -----
   const [quick, setQuick] = useState<{ draft: QuickDraft; anchor: QuickAnchor | null } | null>(null);
