@@ -41,7 +41,7 @@ export function taskSeenSql(ctx: Ctx, alias: string, p: (value: unknown) => stri
 function registerTaskSql(ctx: Ctx, alias: string, p: (value: unknown) => string): string | null {
   if (ctx.support) return null;
   const compliance = `coalesce(${alias}.source, '') = 'Compliance'`;
-  const referral = `(coalesce(${alias}.source, '') = 'intake' or coalesce(${alias}.source_key, '') like 'referral%')`;
+  const referral = `(coalesce(${alias}.source, '') = 'intake' or coalesce(${alias}.source_key, '') like 'referral%' or ${alias}.referral_id is not null)`;
   const closed = [...(ctx.can('compliance.manage') ? [] : [compliance]), ...(ctx.can('member.view') && ctx.can('referral.view') ? [] : [referral])];
   if (!closed.length) return null;
   const me = p(ctx.user.id);
