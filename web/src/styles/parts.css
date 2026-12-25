@@ -385,7 +385,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
   .pg-notice li > div:first-of-type { flex: 1 1 0; }
   .pg-notice li > .pg-notice-do { margin: var(--ss-4) 0 var(--ss-8); }
-  /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
+  /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Late or next. */
   .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
   .ss-record.pg-open > .pg-head .pg-actions .pg-grow { order: -2; }
@@ -511,7 +511,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (max-width: 600px) { .rd-beside .rd-pencil { display: none; } }
 .rd-beside.ant-collapse .ant-descriptions .ant-descriptions-row > .ant-descriptions-item { padding-block: var(--ss-4) 0; }
 /* A line with an email address takes two rows, the same for every line; without one it is one row. */
-@media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: max-content minmax(0, 1fr); gap: 0 var(--ss-12); } }
+@media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: calc(var(--ss-48) * 3) minmax(0, 1fr); gap: 0 var(--ss-12); } }
 .rc-short li > * { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .ss-details.rd-beside td.ant-descriptions-item { padding-block: var(--ss-4) 0 !important; }
 .rc-whole .at-next .at-planned { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
@@ -519,7 +519,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* On a phone the lines of a short list keep their places too: name and what it is, then each way to reach it on a line of its own; other lists two by two. */
 @media (max-width: 600px) {
   .rc-short li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-  .rc-short.has-long li { grid-template-columns: auto minmax(0, 1fr); }
+  .rc-short.has-long li { grid-template-columns: calc(var(--ss-48) * 3) minmax(0, 1fr); }
   .rc-short.has-long li > :nth-child(n + 3) { grid-column: 1 / -1; }
 }
 /* The line reaches the foot of the page also when little stands on it; the first heading stands as close under the tabs as the first fact on the left. */
@@ -550,3 +550,11 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .ss-record.pg-open > .rc-notices .pg-notice li > .ss-icon { align-self: flex-start; }
   .ss-record.pg-open > .rc-notices .pg-notice li > .pg-notice-do { margin: 0; }
 }
+/* A long text whose group has the same name says it once. */
+.ss-details.rd-beside .rd-same .ant-descriptions-item-label { display: none; }
+@media (max-width: 600px) { /* The notice of a record on a phone: its words and what to do, two lines at most; who and what kind stand on wider screens. */
+  .ss-record.pg-open > .rc-notices .pg-notice li > div:first-of-type > span { display: none; } }
+/* The circle of an open task is a button; who changed something stands under when. */
+.at-tick { display: inline-grid; place-items: center; flex: none; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.hs-when { display: grid; }
+.hs-when > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
