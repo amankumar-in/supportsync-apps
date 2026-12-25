@@ -118,7 +118,7 @@ const stacked = <T,>(columns: Columns<T>, order: string[], short = false, when?:
  *  service, then what is due, then figures, then the rest. */
 const ORDER: Array<[RegExp, number]> = [[/amount|balance|charge|paid|payment|total|at stake/i, 1], [/status|stage|next step|name|member$|service date|date of service/i, 2], [/approv|date of birth|due|deadline|end date/i, 3]];
 const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
-  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions') return 0;
+  if (index === 0 || column.fixed || column.className?.includes('ls-wide') || column.className?.includes('ls-keep') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions') return 0;
   return ORDER.find(([words]) => words.test(column.title as string))?.[1] ?? (column.align === 'right' ? 4 : 5);
 };
 
