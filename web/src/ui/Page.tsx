@@ -102,15 +102,15 @@ export const Folds = ({ children }: { children: ReactNode }) => <div className="
 /** Facts as name and value. */
 export const Facts = ({ items }: { items: Array<[ReactNode, ReactNode] | null | false | undefined | ''> }) => <dl className="pg-facts">{items.filter((x): x is [ReactNode, ReactNode] => Boolean(x)).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 
-export interface Stage { key: string; label: ReactNode; note?: ReactNode; onPick?: () => void }
+export interface Stage { skipped?: boolean; key: string; label: ReactNode; note?: ReactNode; onPick?: () => void }
 /** Where something stands. A step still to do never looks ticked. On a phone the line shows the step you are on by name. */
 export function Stages({ items, at, label }: { items: Stage[]; at: number; label: string }) {
   return (
     <ol className="pg-stages" aria-label={label}>
       {items.map((s, i) => {
         // All steps behind it: the last one names where it ended.
-        const state = i < at ? `is-done${i === items.length - 1 ? ' is-end' : ''}` : i === at ? 'is-here' : undefined;
-        const inside = <><i aria-hidden>{i < at && <Icon name="check" size={12} />}</i><span>{s.label}</span>{s.note && <small>{s.note}</small>}</>;
+        const state = s.skipped && i < at ? undefined : i < at ? `is-done${i === items.length - 1 ? ' is-end' : ''}` : i === at ? 'is-here' : undefined;
+        const inside = <><i aria-hidden>{i < at && !s.skipped && <Icon name="check" size={12} />}</i><span>{s.label}</span>{s.note && <small>{s.note}</small>}</>;
         return <li key={s.key} className={state} aria-current={i === at ? 'step' : undefined}>{s.onPick ? <button type="button" onClick={s.onPick}>{inside}</button> : <div>{inside}</div>}</li>;
       })}
     </ol>

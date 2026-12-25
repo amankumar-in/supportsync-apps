@@ -1,4 +1,5 @@
 // The way from an empty agency to a working one. A step ticks itself off when its setup exists; keeping what is shipped is a decision too, and is marked by hand.
+import { openedFromSetup } from './SetupBack';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { Button, Progress, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -22,7 +23,7 @@ export function SetupSteps({ query: q }: { query: UseQueryResult<StepsAnswer> })
     {[...new Set(d.steps.map((s) => s.group))].map((g) => <Section key={g} title={g}><ul className="st-list">
       {d.steps.filter((s) => s.group === g).map((s) => <li key={s.key} className={s.key === d.next ? 'is-next' : undefined}>
         <Icon name={s.done ? 'ok' : 'todo'} size={20} className={s.done ? 'st-done' : 'st-open'} label={s.done ? 'Done' : 'Open'} />
-        <span><Link to={s.to}><strong>{s.label}</strong></Link><small>{s.words}{s.kept_by && `. Marked as done by ${s.kept_by}, ${formatDate(s.kept_at)}`}</small></span>
+        <span><Link to={s.to} onClick={() => openedFromSetup(s.to)}><strong>{s.label}</strong></Link><small>{s.words}{s.kept_by && `. Marked as done by ${s.kept_by}, ${formatDate(s.kept_at)}`}</small></span>
         {s.kept_by ? <Button size="small" loading={busy === s.key} onClick={() => void mark(s.key, false)} aria-label={`Open again: ${s.label}`}>Open again</Button> : !s.done && !(s.key === 'profile') && <Button size="small" loading={busy === s.key} onClick={() => void mark(s.key, true)} aria-label={`Mark as done: ${s.label}`}>Mark as done</Button>}
       </li>)}
     </ul></Section>)}
