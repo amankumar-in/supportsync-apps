@@ -538,7 +538,7 @@ export interface CertificateSigner {
   basis?: string | null;
 }
 export interface Certificate {
-  agencyName: string; requestNumber: string; title: string; documentHash: string; createdBy: string; createdAt: string; completedAt: string; timezone: string;
+  agencyName: string; requestNumber: string; title: string; documentHash: string; createdBy: string; sent?: boolean; createdAt: string; completedAt: string; timezone: string;
   /** The ID of the document that was signed, printed on every page, and the template it was made from. */ documentNumber?: string; template?: string | null; templateHash?: string | null; sealed?: string | null;
   signers: CertificateSigner[];
   events: Array<{ at: string; kind: string; who: string; hash: string; detail?: string }>;
@@ -618,7 +618,7 @@ export async function sealPdf(source: Uint8Array | Buffer, placed: SealField[], 
   if (certificate.template) line(`Template: ${certificate.template}`);
   if (certificate.templateHash) line(`Template hash (SHA-256): ${certificate.templateHash}`);
   line(`Signed document hash (SHA-256): ${certificate.documentHash}`);
-  line(`Sent by: ${certificate.createdBy} on ${certificate.createdAt}`);
+  line(`${certificate.sent === false ? 'Prepared by' : 'Sent by'}: ${certificate.createdBy} on ${certificate.createdAt}`);
   line(`Completed: ${certificate.completedAt} (${certificate.timezone})`, { gap: 12 });
   line('People who signed', { font: bold, size: 12, gap: 6 });
   for (const signer of certificate.signers) {
