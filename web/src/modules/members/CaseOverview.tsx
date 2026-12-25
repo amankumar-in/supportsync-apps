@@ -41,7 +41,7 @@ function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; bu
   const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
   const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Link to={`/o/member/${d.member.id}?tab=${PART[s.link] ?? 'case-details'}`}><Button type="primary">{s.action}</Button></Link> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
-  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{(() => { const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.detail ?? ''); if (!m) return s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const w = dueWords(dayjs(m[1]).format('YYYY-MM-DD'), d.today); const rest = s.detail!.slice(m[0].length).replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); return w.look === 'is-late' ? <><span className="is-late">{w.words}</span>{rest}</> : `Due ${w.words === 'Today' ? 'today' : w.words}${rest}`; })()}{s.who && !s.detail?.includes(s.who) && ` Assigned to ${s.who}.`}{s.rule && <Why rule={s.rule} />}</Lead>;
+  return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{(() => { const m = /^Due (\d{4}-\d{2}-\d{2}|[A-Z][a-z]{2} \d{1,2}, \d{4})/.exec(s.detail ?? ''); const words = s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day); const dated = /\b\d{4}\b/.test(s.detail ?? ''); if (!m && (!s.due || dated)) return words; const w = dueWords(m ? dayjs(m[1]).format('YYYY-MM-DD') : s.due!, d.today); const rest = m ? s.detail!.slice(m[0].length).replace(/\b\d{4}-\d{2}-\d{2}\b/g, day) : words ? `. ${words}` : ''; return w.look === 'is-late' ? <><span className="is-late">{w.words}</span>{rest}</> : `Due ${w.words === 'Today' ? 'today' : w.words}${rest}`; })()}{s.who && !s.detail?.includes(s.who) && ` Assigned to ${s.who}.`}{s.rule && <Why rule={s.rule} />}</Lead>;
 }
 
 /** The seven core services of an ECM case this month: what a note carries, and what is still missing. */
@@ -79,7 +79,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const q = useCase(member.id);
   // The next visit stands with what is coming, and opens its own page.
   const soon = useRecords('calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'start_at', op: 'gte', value: `${agencyToday()}T00:00:00` }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }], pageSize: 2 }, can('calendar_event.view')).data?.records ?? [];
-  // The case's answer holds three tasks; when more are open, the page asks for them, so that Coming up is never short by the ones it leaves out.
+  // The case's answer holds three tasks; when more are open, the page asks for them, so that Late or next is never short by the ones it leaves out.
   const open = useRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, Boolean(q.data && q.data.tasks.total > q.data.tasks.rows.length));
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
@@ -118,7 +118,9 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     can('authorization.view') && ep.stage !== 'referral' && { key: 'auth', label: 'Authorization', value: <Link to={to('case-authorization')}>{!service ? 'None' : service.end_date && ['approved', 'partial'].includes(service.status) ? `Until ${formatDate(service.end_date)}` : label('auth_status', service.status)}</Link>, note: service?.units_authorized ? `${service.units_used ?? 0} of ${service.units_authorized} units used` : undefined },
   ];
   const facts = now.filter((x): x is Exclude<typeof x, false | null | undefined> => Boolean(x));
-  const coming = [...steps.map((s) => ({ key: `s-${s.title}`, what: <span>{s.title}</span>, who: s.owner_id ? personName(s.owner_id) : 'Workflow step', due: s.due_date })), ...tasks.map((t) => ({ key: t.id, what: <Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>, who: t.assignee_id ? personName(t.assignee_id) : 'Unassigned', due: t.due_date }))];
+  const coming = [...steps.map((s) => ({ key: `s-${s.title}`, what: <span>{s.title}</span>, who: s.owner_id ? personName(s.owner_id) : 'Workflow step', due: s.due_date })), ...tasks.map((t) => ({ key: t.id, what: <Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>, who: t.assignee_id ? personName(t.assignee_id) : 'Unassigned', due: t.due_date }))]
+    // By day: what is late, then today, then later; what has no day comes last.
+    .sort((x, y) => String(x.due ?? '9').localeCompare(String(y.due ?? '9')));
   return (
     <div className="ov">
       {d.lead && <Panel tone="next"><NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} /></Panel>}
@@ -127,7 +129,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Ask>}
       <dl className="pg-panel ov-now">{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.late ? 'is-late' : undefined}>{f.value}</dd>{f.note && <dd className="ov-note">{f.note}</dd>}</div>)}</dl>
       <VisitPrepared memberId={d.member.id} short />
-      <Panel title="Coming up" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
+      <Panel title="Late or next" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {coming.length === 0 ? <p className="ov-none">{d.lead ? 'Nothing else is open' : 'No open tasks'}</p> : (
           <ul className="ov-rows">{coming.slice(0, 3).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span>{r.due && <span className={`ov-date ${dueWords(r.due, d.today).look}`}>{dueWords(r.due, d.today).words}</span>}</li>)}</ul>
         )}

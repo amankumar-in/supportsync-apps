@@ -110,7 +110,7 @@ const parts = (def: ObjectDef): FieldDef[] => [...def.fields.filter((f) => ['pic
 /** What says who a member is, besides the name: hidden with it while privacy mode is on. */
 const PRIVATE = /^(date_of_birth|cin|ssn|mbi|medicare|plan_member_id|phone|email|street|unit|city|zip|address|preferred_name|also_known|policy_numbers|family_names)/;
 
-export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, words = '' }: { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string }) {
+export function ObjectListPage({ object, fixedFilters, embedded, defaults, defaultLabels, title, openCreated, noCreate, onPhone, called, words = '' }: { /** What the list is searched for from the start. */ words?: string; /** The only columns a card shows on a phone, while nobody chose others. */ onPhone?: string[]; /** The page has its own way to start one. */ noCreate?: boolean; /** Open a new record's page even inside another page. */ openCreated?: boolean; object: string; fixedFilters?: Filter[]; embedded?: boolean; defaults?: Record<string, unknown>; defaultLabels?: Record<string, string>; title?: string; /** What this list calls its rows where the record type's own name would mislead (meetings in the calendar's list). */ called?: { items: string; add: string } }) {
   const { object: getObject, can, meta, option } = useMeta();
   const def = getObject(object)!;
   const navigate = useNavigate();
@@ -392,7 +392,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const [finding, setFinding] = useState(false); const inBar = Boolean(useContext(ActsSlot).el); const star = useContext(TitleMark); const nameSlot = useContext(NameSlot);
   const more = <MoreActions items={items} folded={<>{!noCreate && !(embedded && fixedFilters) ? listActionFor(object) : null}{!embedded && star ? <div className="ls-star">{star(title ?? def.plural)}<span>Favorite</span></div> : null}</>} />;
   // Inside a record the solid button belongs to the record.
-  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : wide ? 'primary' : 'text'} icon={<Icon name="plus" />} className={wide || embedded ? undefined : 'ls-plus'} aria-label={`New ${def.label.toLowerCase()}`} onClick={() => { setEditing(null); setFormOpen(true); }}>{(wide || embedded) && `New ${def.label.toLowerCase()}`}</Button>;
+  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : wide ? 'primary' : 'text'} icon={<Icon name="plus" />} className={wide || embedded ? undefined : 'ls-plus'} aria-label={called?.add ?? `New ${def.label.toLowerCase()}`} onClick={() => { setEditing(null); setFormOpen(true); }}>{(wide || embedded) && (called?.add ?? `New ${def.label.toLowerCase()}`)}</Button>;
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
@@ -468,7 +468,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${itemsOf(def)}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
+        <Nothing title={`No ${called?.items ?? itemsOf(def)}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
@@ -491,7 +491,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
           locale={{
             emptyText: marks && shut.length ? <table className="ls-folded"><tbody><GroupedRow data-before={heading(marks.at.get(0))} /></tbody></table> : (
               <Nothing
-                title={q || filterCount ? `No ${itemsOf(def)} found` : `No ${itemsOf(def)} yet`}
+                title={q || filterCount ? `No ${called?.items ?? itemsOf(def)} found` : `No ${called?.items ?? itemsOf(def)} yet`}
                 action={q || filterCount ? <Button onClick={() => { setSearchText(''); setQ(''); setFilters([]); setWithin([]); }}>Clear filters</Button> : begin}
               >{!q && !filterCount && viewId === 'all' && !fixedFilters?.length ? def.description : undefined}</Nothing>
             ),

@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Dropdown, Form, Input, Segmented, Select, Skeleton, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
-import { formatDate, formatDateTime, fromNow, nearDays } from '../lib/format';
+import { agencyToday, displayTimeZone, dueWords, formatDate, formatDateTime, fromNow, nearDays } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { canKeep, keep } from '../lib/offline';
 import { htmlToText, textToHtml } from '../lib/richtext';
@@ -16,7 +16,6 @@ import { DateInput } from './FieldInput';
 import { NoteEditor } from './NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from './Talk';
 import { Drop } from '../ui/Drop';
-import { useSize } from '../ui/size';
 import { Icon, type IconName } from '../ui/Icon';
 import { Nothing, Notice, Panel, Side, Status } from '../ui/Page';
 
@@ -63,9 +62,11 @@ function Thread({ of }: { of: Entry[] }) {
   );
 }
 
+/** The agency's day of a planned thing, as the day itself. */
+const dayIn = (at: string) => { const m = /^(\d{4}-\d{2}-\d{2})(?:$|T00:00:00)/.exec(at); return m ? m[1]! : new Intl.DateTimeFormat('en-CA', { timeZone: displayTimeZone() }).format(new Date(at)); };
 interface Narrow { kind?: string | null; who?: string | null; from?: string | null; to?: string | null }
 
-export function ActivityTimeline({ object, id, canAdd, frame }: { object: string; id: string; canAdd: boolean; /** The part of the page it stands in: its buttons then stand beside the heading Activity. */ frame?: 'side' | 'panel' }) {
+export function ActivityTimeline({ object, id, canAdd, frame, only }: { object: string; id: string; canAdd: boolean; /** The part of the page it stands in: its buttons then stand beside the heading Activity. */ frame?: 'side' | 'panel'; /** `planned`: only what is late or next, as a part of its own, and nothing when there is none. `past`: everything but that. */ only?: 'planned' | 'past' }) {
   const { meta, option, object: getObject } = useMeta();
   const { message, modal } = App.useApp();
   // On a member, a call, text, email or meeting is a contact attempt: one log, read by the outreach count, clocks and billing.
@@ -119,12 +120,35 @@ export function ActivityTimeline({ object, id, canAdd, frame }: { object: string
   const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
   // What opens the editor is a button beside the heading, never a line that looks like a field. A begun draft says so, with its first words under the heading.
-  const phone = useSize() === 'phone';
-  const begun = htmlToText(data?.draft); const write = <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : crm ? 'Write note' : 'Log activity'}</Button>;
-  const tools = canAdd && !writing && <span className="at-start">{write}{crm && <><Button size="small" onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} folded={frame !== 'panel' || phone} onDone={() => void refresh()} /></>}</span>;
+  // One button at the heading on every record: on a member it opens the editor, elsewhere it offers the note, the contact and the meeting.
+  const begun = htmlToText(data?.draft);
+  const tools = canAdd && !writing && <span className="at-start">{crm
+    ? <Meet object={object} recordId={id} onDone={() => void refresh()}>{(more, pick) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'note', label: begun ? 'Continue draft' : 'Note' }, { key: 'contact', label: 'Call or other contact' }, ...more], onClick: ({ key }) => (key === 'note' ? setWriting(true) : key === 'contact' ? setLogging('typed') : pick(key)) }}><Button size="small">Log activity</Button></Dropdown>}</Meet>
+    : <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : 'Log activity'}</Button>}</span>;
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
+  // The circle of an open task finishes it, as in Tasks, and a wrong press can be taken back for a few seconds.
+  const finishTask = async (taskId: string, subject: string) => {
+    const again = () => { void client.invalidateQueries({ queryKey: ['records', 'task'] }); void client.invalidateQueries({ queryKey: ['tasks'] }); void refresh(); };
+    try {
+      await api(`/api/o/task/${taskId}`, { method: 'PATCH', json: { status: 'done' } }); again(); const key = `done-${taskId}`;
+      const undo = async () => { message.destroy(key); try { await api(`/api/o/task/${taskId}`, { method: 'PATCH', json: { status: 'open' } }); again(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not reopen the task.'); } };
+      void message.open({ key, type: 'success', duration: 8, content: <span>Completed: {subject} <Button type="link" size="small" onClick={() => void undo()}>Undo</Button></span> });
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
+  const planned = (data?.upcoming?.length ?? 0) > 0 && (
+        <section className="at-planned" aria-label="Planned">
+          {only !== 'planned' && <h3>Planned</h3>}
+          <ul>{data!.upcoming!.map((p) => (
+            <li key={p.id}>{p.kind === 'task' ? <button type="button" className="at-tick" aria-label={`Mark complete: ${plain(p.subject)}`} onClick={() => void finishTask(p.id, plain(p.subject))}><Icon name="todo" size={20} /></button> : <Icon name="calendar" size={20} />}<div>
+              <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
+              <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue && p.at ? dueWords(dayIn(p.at), agencyToday()).words : p.overdue ? 'Late' : p.at ? nearDays(p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
+            </div></li>
+          ))}</ul>
+        </section>
+  );
+  if (only === 'planned') return planned ? <Panel title="Late or next" className="at-next">{planned}</Panel> : null;
   const body = (
     <div className="ss-activity">
       {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
@@ -156,17 +180,7 @@ export function ActivityTimeline({ object, id, canAdd, frame }: { object: string
           )}
         </Form>
       )}
-      {(data?.upcoming?.length ?? 0) > 0 && (
-        <section className="at-planned" aria-label="Planned">
-          <h3>Planned</h3>
-          <ul>{data!.upcoming!.map((p) => (
-            <li key={p.id}><Icon name={p.kind === 'task' ? 'tasks' : 'calendar'} size={20} /><div>
-              <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
-              <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue ? 'Overdue' : null, p.at ? (p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
-            </div></li>
-          ))}</ul>
-        </section>
-      )}
+      {only !== 'past' && planned}
       {(got.length > FIRST || set > 0) && (
         <div className="at-find">
           <Input allowClear prefix={<Icon name="search" />} aria-label="Search activity" placeholder="Search" value={find} onChange={(e) => setFind(e.target.value)} />

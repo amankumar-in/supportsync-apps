@@ -1,23 +1,26 @@
 import { Stopped } from './Stopped';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Skeleton, Tabs } from 'antd';
+import { App, Button, Modal, Skeleton, Tabs } from 'antd';
+import { Meet } from '../modules/crm/Meet';
 import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
-import { formatDateTime } from '../lib/format';
+import { formatDate, formatDateTime, nearDays } from '../lib/format';
+import { Face } from '../ui/Face';
+import { useSize } from '../ui/size';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { belongsTo } from '../lib/belongs';
 import { sortOf } from '../lib/trail';
 import { useSeen } from '../lib/recent';
-import { useDeleteRecord, useRecord } from '../lib/records';
+import { useDeleteRecord, useRecord, useRecords } from '../lib/records';
 import { restore, useUndo } from '../lib/undo';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
+import { Columns, Count, Facts, Head, MoreActions, Nothing, Panel, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
@@ -30,7 +33,7 @@ import { FieldValue } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
 import { StagePath } from './StagePath';
-import { isFilled, RecordDetails } from './RecordDetails';
+import { isFilled, RecordDetails, Stamps } from './RecordDetails';
 import { RecordForm } from './RecordForm';
 import { OrRestricted } from '../modules/security/RestrictedRecords';
 import { TabParts } from './TabParts';
@@ -56,9 +59,8 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   return (
     <DataTable<HistoryEntry> className="ss-history" opens={null} size="small" rowKey="id" dataSource={data.entries} pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }}
       columns={[
-        { title: 'Date and time', key: 'at', render: (_, e) => <span className="ss-keep">{formatDateTime(e.at)}</span> },
-        { title: 'User', key: 'user', render: (_, e) => e.user_name ?? 'System' },
-        { title: 'Change', key: 'change', render: (_, e) => <>{(e.summary || !e.lines.length || e.action !== 'update') && <span>{e.summary ?? ACTION[e.action] ?? 'Changed'}</span>}{e.lines.length > 0 && <Changes lines={e.lines} link={own && <Link to={own.to(id)}>{own.label}</Link>} />}{e.reason && <div className="ss-quiet">Reason: {e.reason}</div>}</> },
+        { title: 'Date and user', key: 'at', render: (_, e) => <span className="hs-when"><span className="ss-keep">{formatDateTime(e.at)}</span><small>{e.user_name ?? 'System'}</small></span> },
+        { title: 'Change', key: 'change', className: 'ls-keep', render: (_, e) => <>{(e.summary || !e.lines.length || e.action !== 'update') && <span>{e.summary ?? ACTION[e.action] ?? 'Changed'}</span>}{e.lines.length > 0 && <Changes lines={e.lines} link={own && <Link to={own.to(id)}>{own.label}</Link>} />}{e.reason && <div className="ss-quiet">Reason: {e.reason}</div>}</> },
       ]} />
   );
 }
@@ -107,7 +109,9 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   // takes edit=1 out of the address, so a reload does not open it again.
   const editOpen = searchParams.get('edit') === '1';
   const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else { next.delete('edit'); next.delete('field'); } setSearchParams(next, { replace: true }); };
-  const [cloneOpen, setCloneOpen] = useState(false); const [chartPaper, setChartPaper] = useState(false); const [ownerOpen, setOwnerOpen] = useState(false);
+  const phone = useSize() === 'phone';
+  const main = useMainContact(def, id);
+  const [cloneOpen, setCloneOpen] = useState(false); const [chartPaper, setChartPaper] = useState(false); const [ownerOpen, setOwnerOpen] = useState(false); const [info, setInfo] = useState(false);
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
   const kind = def?.label; const number = record?.number ? String(record.number) : '';
@@ -144,6 +148,10 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   // A record known only by its number is headed by the member it is about; the program and the number stand under the name.
   const labels = record._labels as Record<string, string | null> | undefined; const person = object !== 'member' && number && record._name === number ? labels?.member_id : null;
   const layout = layoutFor(object); const leads = Boolean(layout?.some((g) => g.lead));
+  // A general record (Folk on desktop, Attio on a phone): its facts in a narrow column that stays, the work around it in the wide part. A page that leads its own first tab (a member) keeps its own order.
+  const whole = !leads;
+  const typeField = whole ? def.fields.find((f) => f.key === 'type' && f.type === 'picklist' && isFilled(record, f)) : undefined; const statusField = whole ? def.fields.find((f) => f.key === 'status' && f.type === 'picklist' && f.key !== def.stageField && isFilled(record, f)) : undefined;
+  const inHead = [def.nameField, ...(own ? own.shown ?? [] : [typeField?.key, statusField?.key])].filter((k): k is string => Boolean(k));
   const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
   const confirmDelete = () => modal.confirm({
     title: `Delete ${String(record._name || `this ${def.label.toLowerCase()}`)}?`, content: `The ${def.label.toLowerCase()} leaves every list. You can undo this for ten minutes; after that an administrator can restore it.`, okText: 'Delete', okButtonProps: { danger: true },
@@ -167,7 +175,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
       // Documents get the file browser (upload, preview, versions), scoped to this record.
       children: rel.object === 'document'
         ? <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} />
-        : <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
+        : <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} called={rel.object === 'calendar_event' && rel.label === 'Meetings' ? { items: 'meetings', add: 'Schedule meeting' } : undefined} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
     };
   });
 
@@ -177,20 +185,47 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   // On a tab with work of its own, nobody comes to edit the record: Edit stands in the menu there.
   const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
   const setTab = (tab: string | null, sub: string | null) => { const next = new URLSearchParams(searchParams); if (!tab || tab === 'details') next.delete('tab'); else next.set('tab', tab); if (sub) next.set('sub', sub); else next.delete('sub'); setSearchParams(next, { replace: true }); };
+  const tabKeys = [...(extra.tabs ?? []), ...relatedTabs].map((t) => t.key).filter((k) => !layout || layout.some((g) => g.tabs.includes(k)));
+  // A record with nothing around it (a service code) is its facts, in a width a person reads.
+  const bare = whole && !relatedTabs.length && !extra.tabs?.length;
+  // On a phone the tabs stand right under the name (Attio): what is late or next leads, the facts follow it, then the lists and what happened.
+  const facts = <RecordDetails key={id} def={def} record={record} said={inHead} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} beside />;
   const items: TabItem[] = [
-    { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
+    whole
+      ? { key: 'details', label: 'Overview', children: <><ActivityTimeline object={object} id={id} canAdd={false} only="planned" />{phone && <>{facts}{own?.facts}{extra.side}</>}<Around def={def} id={id} of={String(record._name ?? '')} counts={counts.data?.counts} tabs={tabKeys} onTab={(key) => setTab(key, null)} /><ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" only="past" /></> }
+      : { key: 'details', label: 'Details', children: <RecordDetails key={id} def={def} record={record} said={own?.filledOnly ? own.shown : undefined} canEdit={canEdit} onOwner={() => setOwnerOpen(true)} /> },
     ...(extra.tabs ?? []),
     ...relatedTabs,
     ...(filesTab ? [{ key: 'files', label: 'Files', children: <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} /> }] : []),
     { key: 'history', label: 'History', children: <RecordHistory object={def.key} id={id} /> },
   ];
+  // A tab of the page's own that lists a kind of record carries its count, like the general ones.
+  items.forEach((item, at) => { const kind = Object.keys(OWN_TAB).find((k) => OWN_TAB[k] === item.key); const rel = kind ? def.related?.find((r) => r.object === kind) : undefined; const n = rel ? counts.data?.counts[`${rel.object}.${rel.field}`] : 0; if (n) items[at] = { ...item, label: <span>{item.label}<Count n={n} /></span> }; });
+  // Under the name: the ways to reach this person or place that work for it, never a dead one.
+  const filled = (type: string) => def.fields.find((f) => f.type === type && !/fax/.test(f.key) && typeof record[f.key] === 'string' && record[f.key] && !record._masked?.includes(f.key));
+  const reachable = def.fields.some((f) => f.type === 'phone' || f.type === 'email'); const callField = filled('phone'); const mailField = filled('email');
+  // A message begins with a person: on an organization it goes to its main contact, and without one there is no button.
+  const isPerson = def.fields.some((f) => f.key === 'last_name');
+  const talk = items.some((i) => i.key === 'messages') && isPerson ? () => setTab('messages', null) : !isPerson && main && can('conversation.view') ? () => navigate(`/o/contact/${main.id}?tab=messages`) : null;
+  // Somebody who asked not to be contacted keeps the buttons in sight, blocked, with the reason.
+  const asked = record.do_not_contact === true ? 'Asked not to be contacted' : null;
+  const noMail = asked ?? (record.email_opt_out === true ? 'Asked not to be emailed' : null); const noVoicemail = !asked && record.ok_voicemail === false && Boolean(callField);
+  const reach = whole && (callField || mailField || talk || MEETS.includes(object)) ? (
+    <span className="rc-reach">
+      {callField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `tel:${String(record[callField.key]).replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />} aria-label={asked ? `Call: ${asked}` : 'Call'} title={asked ?? 'Call'} />}
+      {mailField && <Button shape="circle" disabled={Boolean(noMail)} href={noMail ? undefined : `mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label={noMail ? `Email: ${noMail}` : 'Email'} title={noMail ?? 'Email'} />}
+      {talk && <Button shape="circle" disabled={Boolean(asked)} onClick={talk} icon={<Icon name="chat" />} aria-label={asked ? `Message: ${asked}` : !isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message'} title={asked ?? (!isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message')} />}
+      {MEETS.includes(object) && <Meet object={object} recordId={id} onDone={() => undefined}>{(more, pick) => (more.length > 0 ? <Button shape="circle" disabled={Boolean(asked)} onClick={() => pick('meeting')} icon={<Icon name="calendar" />} aria-label={asked ? `Schedule meeting: ${asked}` : 'Schedule meeting'} title={asked ?? 'Schedule meeting'} /> : null)}</Meet>}
+      {(asked || noMail || noVoicemail) && <span className="rc-asked">{asked ?? [noVoicemail && 'No voicemail', noMail].filter(Boolean).join(', ')}</span>}
+    </span>
+  ) : null;
   // What is looked at seldom (history, who opened the record) opens from the menu of the head and has no tab until it is open.
   const seldom = (layout ?? []).filter((g) => g.menu).flatMap((g) => g.tabs.filter((k) => items.some((i) => i.key === k)).map((k) => ({ key: `tab-${k}`, icon: <Icon name="list" />, label: g.labels?.[k] ?? items.find((i) => i.key === k)!.label, onClick: () => setTab(g.key, k) })));
   return (
-    <div className="ss-page ss-record pg-open">
+    <div className={`ss-page ss-record pg-open${whole ? ' rc-whole' : ''}${bare ? ' is-bare' : ''}`}>
       <Head
-        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo} status={own?.status ?? <AfterOutage object={object} record={record} />}
-        about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
+        back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && !(whole && phone) && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
+        about={own ? <>{own.about}{reach}</> : (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : <>{whole && phone && statusField && <span><FieldValue field={statusField} record={record} /></span>}{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
         actions={(
           <>
             <MoreActions
@@ -201,6 +236,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
                 ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : []),
                 ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
                 ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
+                ...(whole ? [{ key: 'info', icon: <Icon name="list" />, label: 'Record information', onClick: () => setInfo(true) }] : []),
                 ...seldom, ...sensitive.items, ...sendFor.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
@@ -212,17 +248,18 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
         )}
       />
       {extra.banner && <div className="rc-notices">{extra.banner}</div>}
-      <Columns side={(
+      <Columns side={whole ? (phone ? null : <>{facts}{own?.facts}{extra.side}</>) : (
         <>
           {/* A fact stands once: the Details tab already lists these. */}
-          {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
+          {highlightFields.length > 0 && (Boolean(layout) || !detailsOpen) && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
           {extra.side}
           {!leads && <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="side" />}
         </>
       )}>
-        {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
+        {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} note={own?.stageNote} />}
         <GroupedTabs record={record} object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" /> : undefined} />
       </Columns>
+      <Modal title="Record information" open={info} onCancel={() => setInfo(false)} footer={null}><Stamps record={record} /></Modal>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
       <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
@@ -263,6 +300,57 @@ function Parts({ items, at, onChange, closed }: { items: TabItem[]; at: string |
 const pane = (children: ReactNode) => <div className="pg-panel rc-pane"><div className="pg-panel-body">{children}</div></div>;
 
 /** One row of tabs. A record type with a layout has a few groups; a group with several parts shows them under each other (Parts). Old links that name a single part (?tab=chart-notes) open the group that holds it. */
+/** What stands around a record, as short lists with their counts: the newest three of each kind, and the way to all of them. A kind with nothing takes no room. */
+function Around({ def, id, of, counts, tabs, onTab }: { def: ObjectDef; id: string; of: string; counts?: Record<string, number>; tabs: string[]; onTab: (key: string) => void }) {
+  const { can, object: getObject } = useMeta(); const [adding, setAdding] = useState<{ object: string; field: string } | null>(null);
+  const first = ['contact', 'referral_out', 'referral', 'partner_agreement'];
+  const n = (rel: { object: string; field: string }) => counts?.[`${rel.object}.${rel.field}`] ?? 0;
+  // People and what was sent there are named also while there are none, for whoever may add one: an empty page then says what to do next.
+  const offered = (rel: { object: string }) => first.indexOf(rel.object) > -1 && first.indexOf(rel.object) < 2 && can(`${rel.object}.create`);
+  const add = (rel: { object: string; field: string }) => (can(`${rel.object}.create`) ? <Button size="small" onClick={() => setAdding(rel)}>Add {getObject(rel.object)!.label.toLowerCase().split(' ').pop()}</Button> : undefined);
+  const kinds = [...(def.related ?? [])].sort((a, b) => (first.indexOf(a.object) + 1 || 9) - (first.indexOf(b.object) + 1 || 9)).filter((rel) => rel.object !== 'document' && rel.object !== 'task' && rel.object !== 'calendar_event' && can(`${rel.object}.view`) && getObject(rel.object) && (n(rel) > 0 || (counts && offered(rel))));
+  if (!kinds.length) return null;
+  return (
+    <div className="rc-around">
+      {kinds.map((rel) => { const other = getObject(rel.object)!; const title = rel.label ?? other.plural; const key = [`rel-${rel.object}-${rel.field}`, OWN_TAB[rel.object] ?? ''].find((k) => tabs.includes(k));
+        return n(rel) > 0
+          ? <AroundList key={`${rel.object}.${rel.field}`} rel={rel} id={id} of={of} n={n(rel)} add={add(rel)} onAll={key ? () => onTab(key) : undefined} />
+          : <Panel key={`${rel.object}.${rel.field}`} title={title} extra={add(rel)}><p className="rc-none">No {title.toLowerCase()} yet</p></Panel>; })}
+      {adding && <RecordForm object={adding.object} open defaults={{ [adding.field]: id }} defaultLabels={{ [adding.field]: of }} onClose={() => setAdding(null)} />}
+    </div>
+  );
+}
+/** The page's own tab that lists a kind of record, where it has one. */
+const OWN_TAB: Record<string, string> = { contact: 'people', referral_out: 'referrals', partner_agreement: 'agreements' };
+const SHORT = 3;
+/** Record types from which a meeting is scheduled: the round button beside Call and Email, and a line under Log activity. */
+const MEETS = ['lead', 'contact', 'organization', 'opportunity'];
+function AroundList({ rel, id, of, n, onAll, add }: { add?: ReactNode; rel: { object: string; field: string; label?: string }; id: string; /** The name of the record itself, which a line does not repeat. */ of: string; n: number; onAll?: () => void }) {
+  const { object: getObject } = useMeta(); const other = getObject(rel.object)!;
+  const { data } = useRecords(rel.object, { filters: [{ field: rel.field, op: 'eq', value: id }], pageSize: SHORT });
+  const rows = data?.records ?? []; const tells = (r: RecordRow, f: FieldDef) => isFilled(r, f) && String(r[f.key]) !== of;
+  // The facts beside the name stand in the same places in every line: the first columns of its list that say something here.
+  const facts = other.listColumns.map((k) => other.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f) && f!.key !== other.nameField && f!.key !== rel.field && f!.type !== 'user' && !['first_name', 'last_name', 'number'].includes(f!.key) && !(other.nameTemplate ?? '').includes(`{${f!.key}}`)).filter((f) => rows.filter((r) => tells(r, f)).length * 2 > rows.length).slice(0, 3);
+  return (
+    <Panel title={rel.label ?? other.plural} count={n} extra={<>{onAll && n > SHORT ? <Button type="link" onClick={onAll}>All {n}</Button> : null}{add}</>}>
+      <ul className={`rc-short is-${facts.length + 1}${facts.some((f) => f.type === 'email') ? ' has-long' : ''}`}>{rows.map((r) => (
+        <li key={r.id}><Link to={`/o/${rel.object}/${r.id}`}>{String(r._name ?? other.label).replace(/^[A-Z]{1,5}-\d+:? (?=\S)/, '').split(of).join('').trim() || other.label}</Link>{facts.map((f) => <span key={f.key}>{tells(r, f) ? f.type === 'date' ? nearDays(formatDate(String(r[f.key]))) : <FieldValue field={f} record={r} compact /> : null}</span>)}</li>
+      ))}</ul>
+    </Panel>
+  );
+}
+/** Who to ask for there: the contact marked as the main one, or the only one. */
+function useMainContact(def: ObjectDef | undefined, id: string) {
+  const { can } = useMeta(); const rel = (def?.related ?? []).find((r) => r.object === 'contact'); const may = Boolean(rel) && can('contact.view');
+  const { data } = useRecords(may ? 'contact' : '__none__', { filters: [{ field: rel?.field ?? 'id', op: 'eq', value: id }], pageSize: SHORT });
+  const rows = may ? data?.records ?? [] : []; const main = rows.find((r) => r.is_primary === true) ?? (rows.length === 1 && data?.total === 1 ? rows[0] : undefined);
+  return main;
+}
+function MainContact({ def, id }: { def: ObjectDef; id: string }) {
+  const main = useMainContact(def, id);
+  if (!main) return null;
+  return <span><Link to={`/o/contact/${main.id}`}>{String(main._name ?? '')}</Link>{typeof main.job_title === 'string' && main.job_title ? `, ${main.job_title}` : ''}</span>;
+}
 function GroupedTabs({ record, object, tabKey, subKey, onChange, items, after }: { record: RecordRow; object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[]; /** What happened, under a page that leads its tab: there it is part of the story, not a column beside it. */ after?: ReactNode }) {
   const groups = layoutFor(object); useWholeTabs('.rc-tabs');
   if (!groups) return <Tabs className="rc-tabs" activeKey={items.some((i) => i.key === tabKey) ? tabKey! : 'details'} onChange={(key) => onChange(key, null)} items={items.map((i) => ({ ...i, children: pane(i.children) }))} destroyOnHidden />;

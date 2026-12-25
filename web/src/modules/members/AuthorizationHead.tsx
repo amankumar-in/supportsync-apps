@@ -82,7 +82,7 @@ function AskDialog({ kind, a, onClose }: { kind: Ask; a: RecordRow; onClose: () 
   // For a member's appeal the plan's own period proposes the last day. The person can change it, and for a reconsideration there is no period on file.
   const period = useQuery({ queryKey: ['authorizations', 'appeal-period', a.id], enabled: kind === 'appeal', queryFn: () => act<{ notice_on: string | null; days: number | null; source: string | null; confirmed: boolean }>('get_authorization_appeal_period', { authorization_id: a.id }) }); const p = period.data; const appealKind = Form.useWatch('kind', form) as string | undefined; const noticeOn = Form.useWatch('notice_on', form) as string | undefined;
   const propose = (k: string | undefined, on: string | undefined) => { if (k === 'member_appeal' && p?.days && on) form.setFieldValue('due_on', dayjs(on).add(p.days, 'day').format('YYYY-MM-DD')); };
-  const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const [title, ok] = { appeal: ['Record appeal', 'Record appeal'], confirm: ['Confirm imported authorization', 'Confirm'], withdraw: [`Withdraw ${String(a.number)}`, 'Withdraw'], copy: ['Copy to another coverage', 'Return to draft'] }[kind] as [string, string];
+  const need = (label: string) => [{ required: true, whitespace: true, message: `${label} is required.` }]; const [title, ok] = { appeal: ['Record appeal', 'Record appeal'], confirm: ['Confirm imported authorization', 'Confirm'], withdraw: [`Withdraw ${String(a.number)}`, 'Withdraw'], copy: ['Copy to another coverage', 'Copy'] }[kind] as [string, string];
   const save = async (v: Record<string, unknown>) => {
     setBusy(true); setProblem(null);
     try {

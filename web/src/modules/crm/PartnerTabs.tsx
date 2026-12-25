@@ -33,7 +33,7 @@ export function ReferralVolume({ record, of = 'organization' }: { record: Record
   const { option } = useMeta(); const q = useQuery({ queryKey: ['partner-volume', record.id], queryFn: () => act<Volume>('get_partner_volume', of === 'contact' ? { contact_id: record.id } : { organization_id: record.id }) }); const v = q.data;
   const words = (x: { band: string; count?: number }) => (x.count === undefined ? option('referral_volume', x.band)?.label ?? x.band : formatNumber(x.count));
   return (
-    <Section title="Referral volume" className="crm-tab">
+    <Section title="Referrals from them" className="crm-tab">
       {q.isLoading ? <Skeleton active paragraph={{ rows: 3 }} /> : !v ? <Nothing title="Referral volume could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : v.band === 'none' ? <Nothing title="No referrals in the last 12 months" /> : (
         <>
           <Facts items={[
@@ -49,7 +49,7 @@ export function ReferralVolume({ record, of = 'organization' }: { record: Record
 export const PartnerReferrals = ({ record }: { record: RecordRow }) => (
   <>
     <ReferralVolume record={record} />
-    <Related of={record} object="referral_out" field="organization_id" title="Outbound referrals" />
+    <Related of={record} object="referral_out" field="organization_id" title="Referrals to them" />
     <Related of={record} object="member" field="pcp_organization_id" title="Members with primary care here" />
   </>
 );
