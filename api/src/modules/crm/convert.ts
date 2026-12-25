@@ -3,11 +3,11 @@
 import { finishedSql, newestSql } from '../eligibility/latest.js';
 import { holdersOf } from '../../platform/by-role.js';
 import { z } from 'zod';
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
-import { badRequest, logFailure } from '../../lib/errors.js';
+import { badRequest, logFailure, needs as needs2 } from '../../lib/errors.js';
 import { createRecord, getRecord, onRecordEvent, picklistOptions, updateRecord } from '../../platform/engine.js';
 import { defineAction } from '../../platform/actions.js';
 import { getObject } from '../../platform/registry.js';
@@ -52,10 +52,24 @@ async function fillOwn(ctx: Ctx, target: Target, id: string, lead: RecordRow): P
   if (Object.keys(patch).length) await updateRecord(ctx, target, id, patch, { system: true, reason: `From lead ${String(lead.number ?? '')}`.trim() });
 }
 
+/** A member who has an open case or an open referral in this program is not referred to it a second time: they would be enrolled, and billed, twice.
+ *  The case or referral is named and offered in its place. What is closed to this person is not seen here, and so not told. */
+async function assertNotThereYet(ctx: Ctx, memberId: string, programId: string): Promise<void> {
+  await getRecord(ctx, 'member', memberId);
+  const [open] = await query<{ since: string | null; care_manager: string | null }>(
+    `select to_char(e.created_at, 'Mon FMDD, YYYY') as since, u.name as care_manager from o_episode e left join "user" u on u.id = e.care_manager_id
+      where e.agency_id = $1 and e.member_id = $2 and e.program_id = $3 and e.deleted_at is null and coalesce(e.stage, '') <> 'closed' order by e.created_at desc limit 1`, [ctx.agency.id, memberId, programId]);
+  if (open) throw needs2(`This member already has an open case in this program${open.care_manager ? `, with ${open.care_manager}` : ''}. Open the case instead.`, { to: `/o/member/${memberId}`, label: 'Open member' });
+  const [waiting] = await query<{ id: string; number: string | null }>(
+    `select id, number from o_referral where agency_id = $1 and member_id = $2 and program_id = $3 and deleted_at is null and coalesce(direction, 'in') <> 'out' and coalesce(status, 'new') not in ('converted', 'declined', 'duplicate') order by created_at desc limit 1`, [ctx.agency.id, memberId, programId]);
+  if (waiting) throw needs2(`This member already has an open referral to this program${waiting.number ? `, ${waiting.number}` : ''}. Open the referral instead.`, { to: `/referrals/${waiting.id}`, label: 'Open referral' });
+}
+
 async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<string, string>> {
   assertCan(ctx, 'member.create'); assertCan(ctx, 'referral.create');
   const dob = body.dateOfBirth ?? (lead.date_of_birth as string | null); const lastName = body.lastName?.trim() || (lead.last_name as string | null);
   needs([...(!body.programId ? ['the program'] : []), ...(!lead.source ? ['the lead source'] : []), ...(!body.existingMemberId && !lastName ? ['the last name'] : []), ...(!body.existingMemberId && !dob ? ['the date of birth'] : [])]);
+  if (body.existingMemberId) await assertNotThereYet(ctx, body.existingMemberId, body.programId!);
   const memberId = body.existingMemberId ?? (await createRecord(ctx, 'member', {
     ...(await mappedValues(ctx, 'member', lead)), first_name: lead.first_name, last_name: lastName, date_of_birth: dob, cin: opt(lead.cin), plan_member_id: opt(lead.plan_member_id), phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), best_time: opt(lead.best_time),
     ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), status: 'prospect',
@@ -84,7 +98,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
     source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: keepsWords ? opt(lead.need) : undefined, notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
   });
   await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: agencyToday(ctx) }, { system: true });
-  await carryLeadChecks(ctx, lead.id, memberId).catch(logFailure('The eligibility checks of a lead could not be carried over'));
+  await atOnce(() => carryLeadChecks(ctx, lead.id, memberId)).catch(logFailure('The eligibility checks of a lead could not be carried over'));
   return { memberId, referralId: referral.id, ...(referral.sensitive_tags ? { restricted: 'yes' } : {}), ...(keepsWords ? {} : { words: 'stay' }) };
 }
 
@@ -119,7 +133,12 @@ export async function askSupervisor(ctx: Ctx, object: 'member' | 'organization',
   await createTask(ctx, { subject: `Check a possible duplicate ${object}`, assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_duplicate:${object}:${id}`, ...(object === 'member' ? { member_id: id } : { links: { organization_id: id } }) });
 }
 
+/** All or nothing: a refusal at any step leaves nothing behind, so the same dialog can be saved again. */
 export async function convertLead(ctx: Ctx, leadId: string, body: Input): Promise<Record<string, string>> {
+  return atOnce(() => converted(ctx, leadId, body));
+}
+
+async function converted(ctx: Ctx, leadId: string, body: Input): Promise<Record<string, string>> {
   assertCan(ctx, 'lead.edit');
   const lead = await getRecord(ctx, 'lead', leadId);
   if (lead.status === 'converted') throw badRequest('This lead was already converted.');
