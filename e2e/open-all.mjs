@@ -2,7 +2,8 @@
 // it again. Nothing is saved: every request that could change something is stopped before it leaves the browser.
 //   node --env-file=api/.env e2e/open-all.mjs <out folder> <path> [<path> …]      env: BASE, SIZES=web,phone  THEMES=light,dark  N=1  SHELL_TOO=1  STATE=<storage state>
 // Writes <out>/opened.json: per page and size what was opened, how, its picture and what looks wrong; prints the counts.
-import { chromium } from 'playwright';
+import { createRequire } from 'node:module';
+const { chromium } = createRequire(import.meta.url)('playwright');
 import fs from 'node:fs';
 
 const [out, ...paths] = process.argv.slice(2); const base = process.env.BASE ?? 'http://localhost:5195'; const sizes = (process.env.SIZES ?? 'web,phone').split(','); const themes = (process.env.THEMES ?? 'light').split(',');

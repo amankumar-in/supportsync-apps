@@ -43,17 +43,21 @@ export PLATFORM_ADMIN_EMAIL=admin@harbor.example.test OPERATOR_TWO_STEP=off
 unset ZEPTOMAIL_TOKEN ZEPTOMAIL_API_URL MAIL_FROM MAIL_TEST_RECIPIENTS RESEND_API_KEY STEDI_API_KEY DEEPSEEK_API_KEY
 
 today=$(TZ=America/Los_Angeles date +%F)
-# A saved copy of a filled agency, restored in about a minute. It serves the day it was filled and the code that filled it.
+# A saved copy of a filled agency, restored in about a minute. It serves the code that filled it, for up to a week: its dates
+# are those of the day it was filled, and --fresh fills it again around today.
 copy=${DEMO_COPY:-}; [ -z "$copy" ] && [ -d /mnt/project-files/one-app ] && copy=/mnt/project-files/one-app/copy
 version=$(cat "$root"/api/src/scripts/demo-agency.ts "$root"/api/src/scripts/demo/*.ts | cksum | cut -d' ' -f1)
 stamp="$today $version"
+oldest=$(node -e "console.log(new Date(Date.now() - 7 * 864e5).toLocaleDateString('en-CA', { timeZone: 'America/Los_Angeles' }))")
+# Whether what is written in a "filled-on" file (day, then the version of the filling code) is still good to use.
+usable() { local had; had=$(cat "$1" 2>/dev/null) || return 1; [ "${had#* }" = "$version" ] && [[ ! "${had%% *}" < "$oldest" ]]; }
 dump_tool() { if [ -n "$own" ]; then "$bin/$1" -h 127.0.0.1 -p "$pg_port" -U demo "${@:2}"; else "$1" "${@:2}"; fi; }
-[ "$(cat "$dir/filled-on" 2>/dev/null)" = "$stamp" ] || need=1
+usable "$dir/filled-on" || need=1
 if [ -n "$fresh${need:-}" ]; then
   rm -rf "$dir/filled-on" "$dir/uploads" "$dir/kept"; mkdir -p "$dir/uploads" "$dir/kept"
   run_sql "drop database if exists $db with (force)"; run_sql "create database $db"
-  if [ -z "$fresh" ] && [ -n "$own" ] && [ -n "$copy" ] && [ "$(cat "$copy/filled-on" 2>/dev/null)" = "$stamp" ]; then
-    echo "Restoring the saved copy ..."
+  if [ -z "$fresh" ] && [ -n "$own" ] && [ -n "$copy" ] && usable "$copy/filled-on"; then
+    stamp=$(cat "$copy/filled-on"); echo "Restoring the saved copy, filled for ${stamp%% *} ..."
     for role in "${db}_app" "${db}_app_system"; do run_sql "select 1 from pg_roles where rolname = '$role'" | grep -q 1 || run_sql "create role $role"; done
     dump_tool pg_restore -d "$db" --exit-on-error "$copy/database.dump"
     tar -C "$dir" -xzf "$copy/files.tar.gz"
