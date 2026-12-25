@@ -12,6 +12,9 @@ import type { ComplianceItem } from './assessment-tasks.js';
 import { closeTask, createTask, sysUpdate, todayOf } from './common.js';
 import { addDays } from './rules.js';
 
+/** The agency's own name for the rule, when it fits in a row. */
+export const ruleShort = (name: string) => (`Complete ${name}`.length <= 30 ? `Complete ${name}` : 'Complete what is due');
+
 interface Rule { id: string; name: string; what: 'note' | 'form' | 'care_plan' | 'plan_review'; note_type: string | null; form_id: string | null; payer_id: string | null; program_id: string | null; first_days: number | null; every_days: number | null; signers: string[] | null; source_label: string }
 interface Case { id: string; member_id: string; member: string; enrolled_on: string; payer_id: string | null; program_id: string | null; care_manager_id: string | null }
 interface Doc { id: string; episode_id: string; on: string; complete: boolean }
@@ -68,7 +71,7 @@ export async function documentationTasks(): Promise<void> {
     const ctx = await systemCtx(a.id); const key = (rule: string, episode: string) => `documentation:${rule}:${episode}`; const { due, met } = await dueBy(ctx, addDays(todayOf(ctx), 14));
     const open = new Set((await query<{ source_key: string }>(`select source_key from o_task where agency_id = $1 and source_key like 'documentation:%' and deleted_at is null and status not in ('done', 'cancelled')`, [a.id])).map((t) => t.source_key));
     for (const m of met) if (open.has(key(m.rule, m.episode))) await closeTask(ctx, key(m.rule, m.episode));
-    for (const d of due) if (!open.has(key(d.rule.id, d.id))) await createTask(ctx, { subject: `Complete ${d.rule.name}`, short: 'Complete what is due', about: d.rule.name, assignee_id: d.care_manager_id, due_date: d.due, member_id: d.member_id, episode_id: d.id, description: `Source: ${d.rule.source_label}`, source: 'Documentation rule', source_key: key(d.rule.id, d.id) });
+    for (const d of due) if (!open.has(key(d.rule.id, d.id))) await createTask(ctx, { subject: `Complete ${d.rule.name}`, short: ruleShort(d.rule.name), about: d.rule.name, assignee_id: d.care_manager_id, due_date: d.due, member_id: d.member_id, episode_id: d.id, description: `Source: ${d.rule.source_label}`, source: 'Documentation rule', source_key: key(d.rule.id, d.id) });
   }).catch(logFailure('Documentation rules of an agency'));
 }
 
