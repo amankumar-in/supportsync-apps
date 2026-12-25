@@ -315,7 +315,8 @@ export interface StepDef {
   next: Branch[];
   onEnter?: Action[];
   onComplete?: Action[];
-  task?: { create: boolean; subject?: string; taskType?: string; priority?: string };
+  /** `unsent`: an approval that nobody asked for yet is no work for its reviewer. Its lead is asked for this instead ("Send the renewal packet for approval"). */
+  task?: { create: boolean; subject?: string; unsent?: string; taskType?: string; priority?: string };
   /** Outcomes exclude each other even though the step is not drawn as a decision (a hold that is resolved or not). */
   exclusive?: boolean;
   /** Moot once later work is recorded (planning a first contact, asking whether more documents are needed). Without this,
@@ -399,7 +400,7 @@ export const stepSchema = z.object({
   deadline: deadlineSchema.optional(), reminders: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalation: z.object({ afterDays: z.number().min(0).max(365), to: z.string() }).optional(),
   source: z.object({ labels: z.array(sourceLabelSchema), confirmed: z.boolean(), citations: z.array(z.object({ label: sourceLabelSchema, by: z.string().optional(), text: z.string() })), sources: z.array(z.string()), bestPractice: z.string().optional(), humanSignature: z.boolean().optional(), openItems: z.array(z.string()).optional() }),
   next: z.array(branchSchema).max(20), onEnter: z.array(actionSchema).max(20).optional(), onComplete: z.array(actionSchema).max(20).optional(),
-  task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
+  task: z.object({ create: z.boolean(), subject: z.string().max(255).optional(), unsent: z.string().max(255).optional(), taskType: z.string().max(40).optional(), priority: z.string().max(40).optional() }).optional(),
   exclusive: z.boolean().optional(), passable: z.boolean().optional(), asks: z.boolean().optional(), ends: z.enum(['instance', 'phase']).optional(), clock: z.string().optional(), guidance: z.record(z.string(), z.unknown()).optional(), layout: z.object({ col: z.number().optional(), row: z.number().optional() }).optional(),
 });
 

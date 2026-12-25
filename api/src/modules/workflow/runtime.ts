@@ -19,6 +19,7 @@ import { isUuid } from '../../lib/context.js';
 import { badRequest, forbidden, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { tableOf } from '../../platform/ddl.js';
 import { createRecord, getRecord, listRecords, nameExpr, relativeRange, updateRecord } from '../../platform/engine.js';
+import { opensRecord } from '../../platform/opens.js';
 import { getObject } from '../../platform/registry.js';
 import type { Filter, RecordRow } from '../../platform/types.js';
 import { executeActions, pickFrom, supervisorOf, taskLinks, type ActionEnv } from './actions.js';
@@ -46,6 +47,9 @@ export interface InstanceRow {
   status: 'active' | 'completed' | 'cancelled'; data: InstanceData; started_at: Date; started_by: string | null; completed_at: Date | null; cancelled_reason: string | null;
 }
 
+/** The step only leads back into its round (a reply to the plan, after which its answer is awaited again). What is on file for it belongs to the round it was asked in and answers no other. */
+const comesBack = (def: StepDef): boolean => def.next.length > 0 && def.next.every((b) => b.kind !== 'flow') && def.next.some((b) => b.kind === 'loop_back');
+
 export interface StoredDeadline {
   clock: string | null; name: string | null; label: string; text: string; confirmed: boolean; amount: number | null; unit: string; direction: string; party: string;
   /** The date the rule gives. For an unconfirmed deadline this is a suggestion only. */
@@ -63,7 +67,7 @@ export interface StepRow {
   id: string; agency_id: string; instance_id: string; step_key: string; phase_key: string; title: string; kind: string; role_key: string | null; wait_mode: string; routine: boolean;
   status: StepStatus; iteration: number; outcome: string | null; owner_id: string | null; owner_note: string | null; due_date: string | null; due_at: Date | null; deadline: StoredDeadline | null;
   task_id: string | null; available_at: Date | null; started_at: Date | null; completed_at: Date | null; completed_by: string | null; completed_via: string | null; skip_reason: string | null;
-  blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null; task_name?: string | null;
+  blocked_reason: string | null; evidence: Record<string, unknown> | null; note: string | null; reminders_sent: number[]; escalated_at: Date | null; task_name?: string | null; work?: string | null;
 }
 
 /** The health plan of the case, referral or authorization a workflow runs on. */
@@ -298,8 +302,8 @@ export class Run {
         case 'team':
         case 'users': {
           const pool = people.filter((p) => (resolver.type === 'agency_role' ? p.role_keys.includes(resolver.roleKey) : resolver.type === 'team' ? p.team_id === resolver.teamId : resolver.userIds.includes(p.user_id))).map((p) => p.user_id);
-          const picked = await pickFrom(agencyId, pool, resolver.pick ?? 'least_loaded', rotation);
-          if (picked) return { userId: picked, via: resolver.type };
+          // Work on a case goes to nobody who could not open it: the next in line is asked.
+          for (let left = pool; left.length;) { const picked = await pickFrom(agencyId, left, resolver.pick ?? 'least_loaded', rotation); if (!picked) break; if (await this.opensSubject(picked)) return { userId: picked, via: resolver.type }; left = left.filter((id) => id !== picked); }
           break;
         }
         case 'supervisor_of':
@@ -322,6 +326,14 @@ export class Run {
       }
     }
     return { userId: null, note: `No one could be found for ${role.label}.` };
+  }
+
+  private readonly opens = new Map<string, boolean>();
+  /** Can this person open the record the workflow runs on, with their own access? Who gets the work of a restricted case is decided with its tags (modules/tasks/sensitive.ts). */
+  private async opensSubject(userId: string): Promise<boolean> {
+    const known = this.opens.get(userId); if (known !== undefined) return known;
+    const may = (this.inst.subject_object === 'episode' && Boolean(await quietCase(this.inst.agency_id, this.inst.subject_id))) || (await opensRecord(this.inst.agency_id, userId, this.inst.subject_object, this.inst.subject_id));
+    this.opens.set(userId, may); return may;
   }
 
   // ----- Persistence -----
@@ -450,7 +462,7 @@ export class Run {
   }
 
   private async open(row: StepRow, def: StepDef, fromKey: string | null): Promise<void> {
-    row.status = 'available'; row.available_at = now(); row.blocked_reason = null;
+    row.status = 'available'; row.available_at = now(); row.blocked_reason = null; if (this.reviewOf(def)) row.work = null;
     await this.save(row);
     if (def.onEnter?.length) await this.runActions(def.onEnter, def, 'enter');
     await this.applyDeadline(row, def, fromKey);
@@ -460,7 +472,53 @@ export class Run {
     await this.log('step_available', def.key, { title: def.title, owner: row.owner_id, due: row.due_date, iteration: row.iteration });
     // A step the records already answer completes straight away and never needs a task.
     if (await this.tryComplete(row, def, null)) return;
+    if (await this.settleApproval(row, def)) return;
     if (isOpen(row) && !row.task_id && this.needsTask(def)) await this.createTask(row, def);
+  }
+
+  /** The review a question waits for, when every answer is read from one ("Approve or return the care plan"). */
+  private reviewOf(def: StepDef): string | null {
+    if (def.kind !== 'decision') return null; const reviews = this.body.context.filter((c) => c.object === 'review_item').map((c) => c.alias);
+    const fields = (g: ConditionGroup | undefined): string[] => (g?.conditions ?? []).flatMap((c) => ('conditions' in c ? fields(c) : [c.field])); const ways = def.next.filter((b) => b.kind !== 'reference');
+    return ways.length ? reviews.find((alias) => ways.every((b) => fields(b.when).some((f) => f.startsWith(`${alias}.`)))) ?? null : null;
+  }
+
+  /**
+   * An approval is work for its reviewer only while something waits for approval, and it goes to the person it was sent to. Before that, the lead of the case is asked to send it, where the step
+   * names that work (`task.unsent`). Precedent: a Salesforce approval step, which has an assigned approver only once a record was submitted. Says whether the step is such an approval.
+   */
+  private async settleApproval(row: StepRow, def: StepDef, event: WorkflowEvent | null = null): Promise<boolean> {
+    const alias = this.reviewOf(def); if (!alias || !isOpen(row) || row.status === 'blocked' || !this.needsTask(def)) return Boolean(alias);
+    const { scope } = await this.context(); const review = scope.related?.[alias] as Record<string, unknown> | undefined; const asked = def.completion.approval ? await this.requestFor(def.completion.approval) : null; const sent = review?.status === 'pending' || Boolean(asked); const want = sent ? 'to_decide' : 'to_send';
+    const moved = Boolean(event && event.object === 'review_item' && event.record.id === review?.id && ('reviewer_id' in event.changes || 'reviewer_role_id' in event.changes)) || Boolean(asked && row.owner_id && !asked.includes(row.owner_id));
+    if (row.work === want && !(sent && moved)) return true;
+    const who = sent ? await this.reviewer(review?.status === 'pending' ? review : { reviewer_id: asked?.[0] }, def) : await this.resolveRole(def.task?.unsent && this.body.responsibilities.some((r) => r.key === 'lead_care_manager') ? 'lead_care_manager' : def.role!);
+    // A task from before the review was asked for, or one that asked to send it, ends with the reason. The reviewer's own task stays and only changes hands.
+    if (row.task_id && (!sent || row.work === 'to_send')) { await this.closeTask(row, sent ? 'done' : 'cancelled', this.actor, sent ? 'It was sent for approval' : 'Nothing is waiting for approval'); row.task_id = null; }
+    row.work = want; await query(`update wf_step set work = $2 where id = $1`, [row.id, want]);
+    // Somebody who took the task over by hand keeps it, until the review itself goes to another person.
+    if (!row.task_id || row.owner_note !== 'manual' || moved) { row.owner_id = who.userId; row.owner_note = who.note ?? null; }
+    await this.save(row); await this.keepName(row, def);
+    if (row.task_id) await this.syncTask(row, { assignee_id: row.owner_id, owner_id: row.owner_id }); else if (sent || def.task?.unsent) await this.createTask(row, def);
+    return true;
+  }
+
+  /** Who has to decide the open approval request of this kind for the record, or null when none was asked for. */
+  private async requestFor(process: string): Promise<string[] | null> {
+    const [r] = await query<{ steps: Array<{ approverIds: string[] }>; current_step: number }>(`select r.steps, r.current_step from approval_request r join approval_process p on p.id = r.process_id where r.agency_id = $1 and r.object = $2 and r.record_id = $3 and r.status = 'pending' and p.key = $4 order by r.submitted_at desc limit 1`, [this.inst.agency_id, this.inst.subject_object, this.inst.subject_id, process]);
+    return r ? r.steps[r.current_step]?.approverIds ?? [] : null;
+  }
+
+  /** Who decides a review: the person it was sent to, else somebody in the role it was sent to, else whoever the step names. Never its author, and nobody who cannot open the case. */
+  private async reviewer(review: Record<string, unknown>, def: StepDef): Promise<{ userId: string | null; note?: string }> {
+    const people = await this.people(); const may = async (id: unknown) => typeof id === 'string' && id !== review.requested_by && people.some((p) => p.user_id === id) && (await this.opensSubject(id));
+    if (await may(review.reviewer_id)) return { userId: String(review.reviewer_id) };
+    if (review.reviewer_role_id && !review.reviewer_id) {
+      const pool = (await query<{ id: string }>(`select user_id as id from membership where agency_id = $1 and status = 'active' and role_id = $2`, [this.inst.agency_id, review.reviewer_role_id])).map((p) => p.id); const able: string[] = []; for (const id of pool) if (await may(id)) able.push(id);
+      const picked = await pickFrom(this.inst.agency_id, able, 'least_loaded', `wf:${this.inst.definition_id}:${def.key}`); if (picked) return { userId: picked };
+    }
+    for (const role of [def.role!, ...(this.body.responsibilities.some((r) => r.key === 'supervisor') ? ['supervisor'] : [])]) { const next = await this.resolveRole(role); if (await may(next.userId)) return { userId: next.userId, note: review.reviewer_id ? 'The person it was sent to cannot open this case.' : next.note }; }
+    return { userId: null, note: 'Nobody who may approve this can open the case.' };
   }
 
   /** Which rules made a task: they stay the ones it was made under, whatever is published later (PROG-005, PROG-006). */
@@ -472,10 +530,10 @@ export class Run {
   }
 
   /** What a person reads: the subject of the step's task, with the plan and the program of this case. */
-  async taskName(def: StepDef): Promise<string> { const { scope, options } = await this.context(); return render(taskSubject(def), scope, options).replace(/\s+/g, ' ').trim().slice(0, 255); }
+  async taskName(def: StepDef, row?: StepRow): Promise<string> { const { scope, options } = await this.context(); return render((row?.work === 'to_send' && def.task?.unsent) || taskSubject(def), scope, options).replace(/\s+/g, ' ').trim().slice(0, 255); }
 
   /** The name is kept beside the title, for lists and notices that are asked without opening the workflow. */
-  private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def); await query(`update wf_step set task_name = $2 where id = $1 and task_name is distinct from $2`, [row.id, named === def.title ? null : named]); return named; }
+  private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def, row); await query(`update wf_step set task_name = $2 where id = $1 and task_name is distinct from $2`, [row.id, named === def.title ? null : named]); return named; }
 
   /** Open tasks that still have the name an earlier edition gave them, and with `answers` how their question is answered. What somebody wrote stays. */
   async renameTasks(answers = true): Promise<void> {
@@ -498,9 +556,9 @@ export class Run {
     // A step without a deadline only notes which step led to it: that is no deadline, and nothing about it is unverified.
     const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
-    const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = await this.taskName(def);
+    const quiet = this.inst.subject_object === 'episode' ? await quietCase(this.inst.agency_id, this.inst.subject_id) : null; const named = await this.taskName(def, row);
     const lines = [quiet ? named : null, def.description];
-    lines.push(askingLine(def));
+    if (row.work !== 'to_send') lines.push(askingLine(def));
     if (deadline?.date && deadline.confirmed) lines.push(`Due ${usDay(deadline.date)}. ${clockLabelWords(deadline.label, true)}.${deadline.text ? ` Source: ${deadline.text}` : ''}${deadline.edition ? ` (${deadline.edition})` : ''}${deadline.weekendsOnly ? ' Counted skipping weekends only, because no holiday list is set up.' : ''}`);
     else if (deadline && !deadline.confirmed) lines.push(`Deadline unverified.${deadline.text ? ` ${deadline.text}` : ''}${deadline.date ? ` A reminder is set for ${usDay(deadline.date)}.` : ''}`);
     if (!def.source.confirmed) lines.push('How this step is done is not yet confirmed with the plan.');
@@ -535,7 +593,7 @@ export class Run {
     try {
       const task = await getRecord(this.ctx, 'task', row.task_id, { system: true });
       if (['done', 'cancelled'].includes(String(task.status))) return;
-      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: 'The related workflow step was canceled or skipped' }, { system: true });
+      if (status === 'cancelled') await updateRecord(this.ctx, 'task', row.task_id, { status: 'cancelled', cancel_reason: reason ?? 'The related workflow step was canceled or skipped' }, { system: true, reason });
       else if (actor.ctx) await updateRecord(actor.ctx, 'task', row.task_id, { status: 'done' }, { system: true, reason });
       // The software itself finished the step: the task closes with no person named as having done it.
       else await updateRecord(this.ctx, 'task', row.task_id, { status: 'done', completed_at: now().toISOString() }, { system: true, skipHooks: true, reason });
@@ -641,7 +699,7 @@ export class Run {
   /** Whether the records already show a step's work, for a step the case has not reached. Only facts someone recorded
    *  count (a field with a value, a record that exists). A question is answered when the case reaches it. */
   private async provenBy(def: StepDef, event: WorkflowEvent | null): Promise<{ actor: Actor; at: Date | null } | null> {
-    if (def.informational || def.routine || def.kind === 'decision' || def.exclusive) return null;
+    if (def.informational || def.routine || def.kind === 'decision' || def.exclusive || comesBack(def)) return null;
     const { scope, options } = await this.context();
     if (def.entryConditions && !evaluate(def.entryConditions, scope, options)) return null;
     const c = def.completion;
@@ -729,7 +787,7 @@ export class Run {
         if (!step || !at || step.routine || step.informational) continue;
         const itself = ['auto', 'timer'].includes(step.completion.mode);
         // Work of an earlier round does not answer this one, except a fact that still holds (the member has agreed).
-        const holds = step.completion.mode === 'field_value' && Boolean(step.completion.field?.conditions.length) && evaluate(step.completion.field, scope, options);
+        const holds = step.completion.mode === 'field_value' && !comesBack(step) && Boolean(step.completion.field?.conditions.length) && evaluate(step.completion.field, scope, options);
         if (at.status === 'done' && !itself && (at.iteration >= row.iteration || holds)) return first;
         const choice = step.kind === 'decision' || step.exclusive ? chooseBranches(step, scope, null, options) : null;
         const answered = Boolean(choice && !choice.waiting);
@@ -881,7 +939,8 @@ export class Run {
       }
       let dirty = false;
       if (def.deadline && (await this.applyDeadline(row, def))) { dirty = true; await this.syncTask(row, { due_date: row.due_date }); }
-      if (def.role && row.owner_note !== 'manual' && (peopleChanged || !row.owner_id)) {
+      const approval = this.reviewOf(def);
+      if (def.role && !approval && row.owner_note !== 'manual' && (peopleChanged || !row.owner_id)) {
         const who = await this.resolveRole(def.role);
         if (who.userId && who.userId !== row.owner_id && (who.via === 'field' || !row.owner_id)) {
           row.owner_id = who.userId; row.owner_note = who.note ?? null; dirty = true;
@@ -890,7 +949,7 @@ export class Run {
         }
       }
       if (dirty) await this.save(row);
-      await this.tryComplete(row, def, event);
+      if (!(await this.tryComplete(row, def, event)) && approval) await this.settleApproval(row, def, event);
     }
     await this.followRecords(event);
   }
@@ -1069,18 +1128,34 @@ export class Run {
     const opened: string[] = [];
     for (const row of [...this.rows.values()]) {
       const def = this.def.steps.get(row.step_key); const old = before.get(row.step_key);
-      if (!def || !old || row.status !== 'done' || row.completed_via !== 'record' || def.completion.mode !== 'field_value' || def.kind === 'decision') continue;
-      if (sameState(old.completion.field, def.completion.field) || !def.completion.field || evaluate(def.completion.field, scope, options)) continue;
+      if (!def || !old || row.status !== 'done' || row.completed_via !== 'record' || !['field_value', 'record_event'].includes(def.completion.mode) || def.kind === 'decision') continue;
+      if (sameState([old.completion.field, old.completion.event], [def.completion.field, def.completion.event])) continue;
+      if (def.completion.field ? evaluate(def.completion.field, scope, options) : !def.completion.event || (await this.earlierRecord(def.completion.event, null))) continue;
       const phase = this.def.phases.get(def.phase)!;
       if (phase.mode !== 'once') continue;
       this.phaseState(phase.key).status = 'active'; delete this.phaseState(phase.key).completedAt;
       await this.saveInstance();
       Object.assign(row, { outcome: null, completed_at: null, completed_by: null, completed_via: null, evidence: null, note: null, task_id: null, reminders_sent: [], escalated_at: null } satisfies Partial<StepRow>);
       await this.log('step_reopened', def.key, { title: def.title, reason: 'The records don’t meet this workflow version’s requirements' });
+      await this.takeBack(def);
       await this.open(row, def, null);
       opened.push(def.key);
     }
     return opened;
+  }
+
+  /** What the case had reached only because of a step that is open again waits for that step again. Work somebody finished stays finished. */
+  private async takeBack(from: StepDef, first = from): Promise<void> {
+    for (const branch of from.next) {
+      const def = this.def.steps.get(branch.to); const row = this.rows.get(branch.to); if (branch.kind !== 'flow' || !def || !row || def.phase !== from.phase || def.routine) continue;
+      const passed = row.status === 'done' && def.completion.mode === 'auto'; if (!passed && !isOpen(row)) continue;
+      // Another way still leads here.
+      if (this.body.steps.some((s) => s.key !== from.key && s.next.some((b) => b.kind === 'flow' && b.to === def.key) && ['done', 'available', 'in_progress'].includes(this.rows.get(s.key)?.status ?? ''))) continue;
+      if (isOpen(row)) await this.closeTask(row, 'cancelled', this.actor, this.reviewOf(def) ? 'Nothing was sent for approval yet' : `“${(await this.taskName(first)).slice(0, 200)}” comes first`);
+      Object.assign(row, { status: 'not_started', available_at: null, started_at: null, completed_at: null, completed_by: null, completed_via: null, outcome: null, task_id: null, due_date: null, due_at: null, deadline: null, work: null } satisfies Partial<StepRow>);
+      await query(`update wf_step set work = null where id = $1`, [row.id]); await this.save(row); await this.log('step_waits', def.key, { title: def.title, for: from.title });
+      if (passed) await this.takeBack(def, first);
+    }
   }
 
   /** Moves a running instance onto another version of its definition. Open steps that no longer exist are closed; the rest carry on. */

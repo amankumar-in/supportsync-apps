@@ -41,7 +41,7 @@ const phaseN = new Map(raw.phases.map((p) => [p.id, p.n]));
  * says "the agency" and keeps only public sources. scrubText runs over every string of the finished template.
  */
 /** Raised whenever the conversion changes what installed agencies run (installed copies upgrade when it changes). 2: steps wired to records. 3: reviews, renewals, forms and referral facts wired. 4: CenCal outreach rules from its public FAQ. 5: billing steps wired to charge, claim and payment events. 6: intake review is guided (start at b_ident), screening and AB 133 answers recorded, member agreement answered from engagement. 7: the plan's outreach authorization does not count as the services authorization. 8: the eligibility step needs a real check. */
-const TEMPLATE_REVISION = 23;
+const TEMPLATE_REVISION = 24;
 const customerNames = namesFromEnv();
 const scrubText = makeScrub(customerNames);
 const agencyWords = scrubText;
@@ -440,7 +440,7 @@ for (const step of raw.steps) {
 // Moot once later work is on record. Everything else stays open until its own record exists or a person answers it.
 for (const def of steps) if (PASSABLE.has(def.key)) def.passable = true;
 
-// What a person's task is called, which records answer a question, and what counts as news for it: decided step by step in ecm-template-decisions.json (revision 23), which has the last word.
+// What a person's task is called, which records answer a question, and what counts as news for it: decided step by step in ecm-template-decisions.json (revision 24), which has the last word.
 const decided = JSON.parse(readFileSync(path.resolve(here, 'ecm-template-decisions.json'), 'utf8')) as { context: WorkflowBody['context']; steps: Record<string, Partial<StepDef> & { conversionNote?: string }> };
 for (const [key, { conversionNote, ...own }] of Object.entries(decided.steps)) {
   const def = steps.find((s) => s.key === key); if (!def) throw new Error(`ecm-template-decisions.json names a step that is gone: ${key}`);
