@@ -8,6 +8,7 @@ import { Link, Navigate } from 'react-router';
 import { api } from '../lib/api';
 import { agencyToday, formatClock, formatNumber } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
+import { MyDanger } from '../modules/crisis/CrisisMark';
 import { DraftsCard } from '../modules/ai/Drafts';
 import { OnboardingHomeLine } from '../modules/onboarding/HomeCard';
 import type { SavedDashboard } from '../modules/reports/api';
@@ -56,6 +57,7 @@ export function HomePage() {
         title={dayjs(agencyToday()).format('dddd, MMMM D')}
         about={c && <>{schedule && <span>{count(c.appointments, 'appointment')}</span>}{tasks && <span>{count(c.tasks_due + c.tasks_overdue, 'task')} due</span>}</>}
       />
+      <MyDanger />
       {day.data && <TodayLead day={day.data} at={day.dataUpdatedAt} />}
       {(schedule || tasks) && (
         <div className={schedule && (tasks || workHome) ? 'hm-two' : undefined}>

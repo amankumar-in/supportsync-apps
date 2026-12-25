@@ -29,6 +29,7 @@ import { defineObject } from '../platform/registry.js';
 import { lateEntry, resolveClinicalSettings, signDueAt, toDay } from '../modules/clinical/rules.js';
 import { taskDefaults } from '../modules/tasks/defaults.js';
 import { parseRule } from '../modules/tasks/recurrence.js';
+import { assertCrisisWords } from '../modules/crisis/rule.js';
 import { checkTaskLinks } from '../modules/tasks/rules.js';
 import { guardDraft } from '../modules/clinical/note-guard.js';
 import { fillAuthorization, fillCoverage, fillEpisode, fillNote } from '../modules/casework/defaults.js';
@@ -1007,7 +1008,7 @@ defineObject({
     // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
     date('snoozed_until', 'Snoozed until', { readOnly: true }), date('working_date', 'Working date', { readOnly: true }), text('extension_reason', 'Reason for the extension', { readOnly: true, maxLength: 500 }),
     datetime('escalated_backup_at', 'Backup told', { readOnly: true }), datetime('escalated_supervisor_at', 'Supervisor told', { readOnly: true }), time('due_time', 'Due time'), date('start_date', 'Start date'), datetime('remind_at', 'Reminder date'),
-    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true, quickAdd: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), text('status_detail', 'Detailed status', { withCase: true }), pick('subject_code', 'Standard subject', 'task_subject'),
+    user('assignee_id', 'Assigned to', { default: '$me', defaultForPeople: true, quickAdd: true }), user('backup_assignee_id', 'Backup assignee'), ref('team_queue', 'Program', 'program'), ref('queue_id', 'Queue', 'task_queue'), text('cancel_reason', 'Cancellation reason'), area('outcome', 'What was done', { withCase: true }), text('status_detail', 'Detailed status', { withCase: true }), pick('subject_code', 'Standard subject', 'task_subject'),
     ref('member_id', 'Member', 'member', { quickAdd: true }), ref('episode_id', 'Episode', 'episode'), ref('referral_id', 'Referral', 'referral'), ref('lead_id', 'Lead', 'lead'),
     ref('authorization_id', 'Authorization', 'authorization'), ref('claim_id', 'Claim', 'claim'),
     ref('organization_id', 'Organization', 'organization'), ref('contact_id', 'Contact', 'contact'), ref('opportunity_id', 'Opportunity', 'opportunity'), ref('parent_task_id', 'Parent task', 'task'), ref('blocked_by_id', 'Blocked by', 'task'),
@@ -1023,7 +1024,7 @@ defineObject({
     { key: 'main', label: 'Task', columns: 2, fields: ['subject', 'type', 'status', 'status_detail', 'priority', 'assignee_id', 'backup_assignee_id', 'queue_id', 'due_date', 'due_time', 'start_date', 'remind_at', 'recurrence', 'estimate_minutes'] },
     { key: 'about', label: 'About', columns: 2, fields: ['member_id', 'episode_id', 'referral_id', 'authorization_id', 'claim_id', 'lead_id', 'organization_id', 'contact_id', 'opportunity_id', 'parent_task_id', 'blocked_by_id'] },
     { key: 'detail', label: 'Details', columns: 1, fields: ['description', 'labels'] },
-    { key: 'done', label: 'Completion', columns: 2, fields: ['completed_at', 'completed_by', 'source', 'due_date_basis'] },
+    { key: 'done', label: 'Completion', columns: 2, fields: ['outcome', 'completed_at', 'completed_by', 'source', 'due_date_basis'] },
   ],
   listColumns: ['subject', 'status', 'priority', 'due_date', 'assignee_id', 'member_id', 'type'],
   related: [{ object: 'task', field: 'parent_task_id', label: 'Subtasks' }],
@@ -1056,6 +1057,7 @@ defineObject({
         const [no] = await ctx.query(`select 1 from o_lead where agency_id = $1 and id = $2 and do_not_contact union all select 1 from o_contact where agency_id = $1 and id = $3 and do_not_contact`, [ctx.agencyId, callsLead, callsContact]);
         if (no) throw badRequest('This person asked not to be contacted. You can’t schedule a call.');
       }
+      assertCrisisWords(next, existing);
       // Cancelling needs a reason (TASK-005); reopening clears it.
       if (next.status === 'cancelled' && existing?.status !== 'cancelled' && !String(next.cancel_reason ?? existing?.cancel_reason ?? '').trim()) throw badRequest('Cancellation reason is required.');
       if (next.status && next.status !== 'cancelled' && existing?.status === 'cancelled' && next.cancel_reason === undefined) next.cancel_reason = null;

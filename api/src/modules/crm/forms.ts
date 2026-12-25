@@ -1,6 +1,8 @@
 // Web-to-lead forms: what an agency asks on its website, and what a visitor may send. The server reads the form again for every
 // submission, so a question that is not on it, or is hidden by an answer, is never saved. (Precedent: HubSpot and Salesforce web-to-lead.)
 import { hasRole } from '../../platform/by-role.js';
+import { isRestricted } from '../intake/restricted.js';
+import { wroteHere } from '../crisis/door.js';
 import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -215,7 +217,9 @@ export async function submitForm(token: string, raw: Record<string, unknown>, fr
   const lead = { ...facts, type: kindOf(c), source: c.source ?? 'website_form', source_detail: [facts.source_detail ?? form.name, site && `from ${site}`].filter(Boolean).join(' · ').slice(0, 250), campaign_id: c.campaignId ?? undefined, ...(kindOf(c) === 'member' && c.programId ? { program_id: c.programId } : {}), consent_to_contact: true, consent_method: 'electronic', consent_on: agencyToday(ctx), ...(c.queueId ? { queue_id: c.queueId } : {}) };
   await checkRecord(ctx, 'lead', null, { status: 'new', ...lead }, { system: true });
   await passChallenge(form.agency_id, token, raw.challenge);
-  await takeInquiry(ctx, { facts: lead, ownerId: c.queueId ? null : c.ownerId ?? form.created_by, business: kindOf(c) === 'partner', title: `Web-to-lead form: ${form.name}`, text, meta: { form_id: form.id, ...(site ? { referrer: site } : {}), consent: true, consent_text: wording, consent_at: now().toISOString() } });
+  const { leadId } = await takeInquiry(ctx, { facts: lead, ownerId: c.queueId ? null : c.ownerId ?? form.created_by, business: kindOf(c) === 'partner', title: `Web-to-lead form: ${form.name}`, text, meta: { form_id: form.id, ...(site ? { referrer: site } : {}), consent: true, consent_text: wording, consent_at: now().toISOString() } });
+  const of = (key: string) => { const v = (facts as Record<string, unknown>)[key]; return typeof v === 'string' ? v : null; };
+  wroteHere({ name: [of('first_name'), of('last_name')].filter(Boolean).join(' '), phone: of('phone'), email: of('email'), where: `Web form: ${form.name}`, link: { open: 'Open lead', to: `/o/lead/${leadId}` }, links: { lead_id: leadId }, staffId: c.ownerId ?? form.created_by, closed: await isRestricted(form.agency_id, 'lead', leadId) });
   await query(`update lead_form set submissions = submissions + 1 where id = $1`, [form.id]);
   return { ok: true };
 }

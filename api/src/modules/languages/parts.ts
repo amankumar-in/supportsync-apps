@@ -25,7 +25,7 @@ const HOMES: Array<[RegExp, Part]> = [
   [/modules\/billing\/|billing\/public/, 'billing'],
   [/clinical\/forms|modules\/forms\/|intake\/web-referral|PublicLeadFormPage|crm\/forms/, 'forms'],
   [/documents\/public\/|accessibility|platform-console\/barriers|modules\/resources\/|shell\/Service/, 'public'],
-  [/modules\/messaging\/|documents\/ask-member|scheduling\/(notify|member-words|message-language|classes)|setup\/brand/, 'messages'],
+  [/modules\/messaging\/|modules\/crisis\/|SupportNow|documents\/ask-member|scheduling\/(notify|member-words|message-language|classes)|setup\/brand/, 'messages'],
   [/calendar\/public|modules\/scheduling\/|platform\/(SlotPicker|slot-words)|calendar\/time/, 'booking'],
   [/portal|lib\/spanish|platform\/|ui\/antd|clinical\/(plan-work|health-record)/, 'site'],
 ];
@@ -56,6 +56,8 @@ const LEFT_OUT: Record<string, string> = {
   'api/src/lib/nicknames.ts': 'Short forms of names, for finding a person',
   'api/src/modules/scheduling/demo-words.ts': 'Said to people who book a demo of the product, not to members',
   'api/src/modules/platform-console/sales/company.ts': 'Said to people who book a demo of the product, not to members',
+  'api/src/modules/crisis/words.ts': 'Words that a message is searched for, never shown',
+  'api/src/scripts/ai-people.ts': 'Messages of made-up people, to try the AI with',
   'web/src/modules/clinical/builder/Import.tsx': 'Words that are recognized in a form somebody else wrote',
 };
 export const NOT_MEMBERS = new Map(Object.entries(LEFT_OUT));

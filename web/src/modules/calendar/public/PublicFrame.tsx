@@ -1,6 +1,7 @@
 // The frame of a public booking or appointment page: a plain page with whose page it is on the left and page controls on the right.
 import { Button } from 'antd';
 import type { ReactNode } from 'react';
+import { SupportNow } from '../../../ui/SupportNow';
 import { BrandLogo, OwnFace } from '../../../shell/Brand';
 import '../../../styles/calendar-public.css';
 
@@ -12,6 +13,7 @@ export function PublicFrame({ agency, own, tools, embedded, lang, children }: { 
         {tools && <div className="calb-tools">{tools}</div>}
       </header>
       <main>{children}</main>
+      <SupportNow lang={lang === 'es' ? 'es' : 'en'} />
     </div>
   );
 }

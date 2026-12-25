@@ -12,8 +12,8 @@ export const lateTaskSql = (t: string, today: string): string => `${openTaskSql(
 const awakeSql = (t: string, today: string): string => `(${t}.snoozed_until is null or ${t}.snoozed_until <= ${today})`;
 /** In its owner's day: due today or late, and not snoozed. */
 export const dueNowSql = (t: string, today: string): string => `${openTaskSql(t)} and ${t}.due_date <= ${today} and ${awakeSql(t, today)}`;
-/** The order in which a person takes them. */
-export const TASK_ORDER = (t: string): string => `${t}.due_date, ${t}.due_time nulls last, case ${t}.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, ${t}.created_at`;
+/** The order in which a person takes them. Somebody who may be in danger comes before all late work. */
+export const TASK_ORDER = (t: string): string => `(${t}.source = 'Safety check') desc nulls last, ${t}.due_date, ${t}.due_time nulls last, case ${t}.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, ${t}.created_at`;
 
 export interface MyTaskCounts { open: number; due_today: number; late: number; snoozed: number; /** The tasks of today and the late ones, in order. */ now: string[] }
 /** One person's own tasks in numbers. */

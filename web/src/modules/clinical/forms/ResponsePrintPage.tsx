@@ -21,6 +21,7 @@ export function ResponsePrintPage() {
     <PrintPage title={p.title} sub={p.version ? `v${p.version}` : undefined} back={`/forms/responses/${id}`} watermark={p.watermark}>
       <dl className="cl-print-header">{p.header.map((h) => <div key={h.label}><dt>{h.label}</dt><dd>{h.value ? words(h.value) : 'Not recorded'}</dd></div>)}</dl>
       {p.stop && <p className="cl-print-stop"><strong>Stopped early:</strong> {p.stop}</p>}
+      {p.instructions && <p>{p.instructions}</p>}
       {p.pages.map((page, pi) => (
         <section key={pi} className="cl-print-section">
           {page.title && <h2 className="cl-print-h">{page.title}</h2>}

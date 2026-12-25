@@ -2,6 +2,7 @@
 // waitlist. Everything here runs without a signed-in person, so each function gives back only
 // what the visitor needs: open times, and their own booking. Nothing else about a calendar leaves.
 import { messagingSettings } from '../messaging/settings.js';
+import { wroteHere } from '../crisis/door.js';
 import { calendarTitle, capital, demoOf, withHost, yours } from './demo-words.js';
 import { optOutIn } from '../messaging/rules.js';
 import { callFacts, memberName } from '../messaging/call-instead.js';
@@ -325,6 +326,7 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
     const said = labelled.map((a) => `${a.label}: ${answerValues(a.value).join(', ')}`).join('\n');
     ({ leadId } = await takeInquiry(ctx, { ownerId: owner, title: `Contact request: ${page.name}`, text: said, tell: false, facts: { first_name: firstName, last_name: lastName, company: organization, email, phone, sms_ok: input.ok_text === true, consent_to_contact: true, source: 'website_form', source_detail: `Contact request: ${page.name}`.slice(0, 250), need: said, program_id: page.program_id ?? undefined } }));
   }
+  wroteHere({ name: [firstName, lastName].filter(Boolean).join(' '), phone, email, where: 'Contact request on your booking page', link: { open: 'Open lead', to: `/o/lead/${leadId}` }, links: { lead_id: leadId }, staffId: owner, closed: await isRestricted(agency.id, 'lead', leadId) });
   // About a program with a tag the approved person hears of it as the lead is saved, without a name (intake/restricted.ts).
   if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
@@ -408,6 +410,7 @@ export async function publicBook(agencySlug: string, pageSlug: string, input: Bo
   });
 
   const row = (await freshRow(agency.id, result.eventId))!;
+  wroteHere({ memberId: link?.member_id ?? null, name: [firstName, lastName].filter(Boolean).join(' '), phone, email, where: 'Online booking', link: { open: 'Open appointment', to: eventLink(row, agency.timezone) }, staffId: result.staffId, ...(result.leadId ? { links: { lead_id: result.leadId } } : {}) });
   if (result.leadId && visitorHandler?.fits(agency)) await visitorHandler.after(systemCtx(agency, 'Online booking', ip, result.staffId), result.leadId, row.id, 'booked', row.start_at);
   // The booker reads the time in the zone they picked on the page, with the zone named.
   const bookerTz = isValidTimeZone(input.time_zone) ? input.time_zone! : tz;
@@ -544,7 +547,7 @@ export async function publicAppointmentAction(token: string, action: 'confirm' |
   const view = await publicAppointment(agency, row, page, language);
   const who = row.member_id ? 'member' : 'guest';
   const ctx = systemCtx(agency, row.member_id ? 'Member (appointment link)' : 'Guest (appointment link)', ip, row.staff_id ?? row.organizer_id ?? row.created_by);
-  const at = now();
+  const at = now(); wroteHere({ memberId: row.member_id, where: 'Appointment link', link: { open: 'Open appointment', to: eventLink(row, agency.timezone) }, staffId: row.staff_id });
   if (action === 'accept' || action === 'decline') {
     const { answerProposal } = await import('./requests.js');
     await answerProposal(ctx, row, action === 'accept', 'link');

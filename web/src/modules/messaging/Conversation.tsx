@@ -15,6 +15,7 @@ import { formatPhone, initials, zoned } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { recordPath } from '../../platform/FieldValue';
 import { Back, Notice } from '../../ui/Page';
+import { crisisLine } from '../crisis/CrisisMark';
 import { RecordForm } from '../../platform/RecordForm';
 import { MemberFacts } from '../members/Head';
 import { BodyText, channelIcon, fileUrl, SlaTag } from './Bits';
@@ -61,6 +62,8 @@ type ItemAction = 'task' | 'cancel' | 'retry' | 'reply' | 'replyAll' | 'forward'
 const mailUrl = (id: string) => withRestricted(`${API_URL}/api/messaging/messages/${id}/file${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`);
 const names = (list: Array<{ name?: string | null; address?: string | null }>) => list.map((c) => c.name ?? c.address).join(', ');
 
+/** What the check of an incoming message found (api modules/crisis/words.ts). */
+const DANGER_WORDS: Record<string, string> = { overdose: 'Possible overdose', emergency: 'Possible emergency', self: 'Possible suicide risk', abuse: 'Possible abuse', others: 'Possible danger to someone else' };
 function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChanged }: { m: Message; mine: boolean; onAction: (action: ItemAction, m: Message) => void; canEdit: boolean; canFile: boolean; /** Reply all has somebody to reach. */ others: boolean; last: boolean; onChanged: () => void }) {
   const [quoted, setQuoted] = useState(false);
   if (m.channel === 'event') return <li className="msg-event"><span>{m.body}</span> <time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time></li>;
@@ -90,6 +93,7 @@ function MessageItem({ m, mine, onAction, canEdit, canFile, others, last, onChan
           <MessageFiles m={m} canSave={canFile} onChanged={onChanged} />
           <SecureLine m={m} canEdit={canEdit} onChanged={onChanged} />
         </div>
+        {typeof m.meta?.danger === 'string' && DANGER_WORDS[m.meta.danger] && <div className="msg-danger"><Icon name="warning" size={12} /> {DANGER_WORDS[m.meta.danger]}</div>}
         {warnings.length > 0 && <div className="msg-why" role="note"><strong>Check this email before you act on it</strong><ul className="msg-reasons">{warnings.map((w) => <li key={w}>{w}</li>)}</ul></div>}
         {m.direction === 'out' && outsideChannel && m.outside_body && m.body && m.outside_body !== m.body && !m.outside_body.includes(m.body) ? <div className="msg-inner-note">Written by staff (not sent): “{m.body}”</div> : null}
         <div className="msg-foot">
@@ -274,6 +278,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
         </Space>
       </header>
       <Notice of={[
+        crisisLine(detail.crisis, onChanged),
         detail.person?.safetyHold && { tone: 'bad' as const, title: 'Safety hold. Do not contact helpers. Texts and email may only say “Please call us”.' },
         t.replies_off && { tone: 'info' as const, title: 'Replies are off', why: 'The member can read this and ask for a call.' },
         detail.care_warning && { tone: 'warn' as const, title: 'Do not write care details', why: detail.care_warning },
