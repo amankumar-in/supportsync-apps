@@ -387,6 +387,16 @@ export const LIBRARY_DASHBOARDS: LibraryDashboard[] = [
 
 export const libraryReport = (key: string) => LIBRARY_REPORTS.find((r) => r.key === key);
 
+/**
+ * Whether a ready-made report still counts what it was shipped to count: the same records, filters, measures and questions. How it is grouped, sorted and
+ * drawn may differ (a dashboard tile does that). A reader who gets it as agency totals gets it only so: one more filter would lead to a single person.
+ */
+export function countsAsShipped(key: string | null | undefined, definition: ReportDefinition): boolean {
+  const item = key ? libraryReport(key) : undefined; if (!item) return false;
+  const counted = ({ rows: _rows, sort: _sort, limit: _limit, showDetails: _details, chart: _chart, blocks: _blocks, ...rest }: ReportDefinition) => canonical({ ...rest, measures: [...(rest.measures ?? [])].sort((a, b) => a.id.localeCompare(b.id)) });
+  return counted(definition) === counted(item.definition);
+}
+
 /** What the library holds, for the "ready-made reports" list. */
 export function libraryCatalog() {
   return {
