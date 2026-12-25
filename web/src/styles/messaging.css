@@ -527,3 +527,17 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .ss-inside .msg-bubble-wrap > .msg-foot { order: 9; flex: 0 1 auto; margin: 0; }
 .ss-inside .msg-item-out .msg-bubble-wrap { justify-content: flex-end; }
 .ss-inside .msg-item-out .msg-author, .ss-inside .msg-meta-channel.is-usual { display: none; }
+
+/* The Inbox on a wide screen: three columns under no page title, its two buttons in the top bar; each column names itself. */
+.msg-inbox-wide.ls-led > .pg-head { padding: 0; border: 0; }
+.msg-list-title { display: flex; align-items: center; gap: var(--ss-4); min-width: 0; }
+.msg-list-title > h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--ss-text-lead); font-weight: 600; }
+.msg-inbox-wide .msg-conv-head, .msg-inbox-solo .msg-conv-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-12); }
+.msg-inbox-wide .msg-conv-title, .msg-inbox-solo .msg-conv-title { display: contents; }
+.msg-inbox-wide .msg-conv-who, .msg-inbox-solo .msg-conv-who { display: contents; }
+.msg-inbox-wide .msg-conv-who > :first-child, .msg-inbox-solo .msg-conv-who > :first-child { grid-column: 1; grid-row: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.msg-inbox-wide .msg-conv-who > :not(:first-child), .msg-inbox-solo .msg-conv-who > :not(:first-child) { grid-column: 1 / -1; color: var(--ant-color-text-secondary); }
+.msg-inbox-wide .msg-conv-actions, .msg-inbox-solo .msg-conv-actions { grid-column: 2; grid-row: 1; align-self: start; }
+.msg-inbox-wide .msg-conv-head > .msg-conv-title > :not(.msg-conv-who), .msg-inbox-solo .msg-conv-head > .msg-conv-title > :not(.msg-conv-who) { grid-column: 1 / -1; margin-block: 0; }
+.msg-conv-rules .msg-rules { display: flex; align-items: center; gap: var(--ss-4); margin: 0; font-weight: 500; }
+.msg-inbox.msg-inbox-wide { height: calc(100dvh - var(--ss-top) - var(--ss-bottom) - var(--ss-48) - var(--ss-24)); }

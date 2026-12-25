@@ -74,7 +74,7 @@ export function InboxPage() {
   const [params, setParams] = useSearchParams();
   const view = ([...DAILY, ...REST].includes(params.get('view') as Shown) ? params.get('view') : 'mine') as Shown;
   const [allViews, setAllViewsState] = useState(() => localStorage.getItem(MORE_KEY) === '1');
-  const roomy = useSyncExternalStore((f) => { ROOMY.addEventListener('change', f); return () => ROOMY.removeEventListener('change', f); }, () => ROOMY.matches); const [panel, setPanelState] = useState(() => localStorage.getItem(PANEL_KEY) !== '0');
+  const roomy = useSyncExternalStore((f) => { ROOMY.addEventListener('change', f); return () => ROOMY.removeEventListener('change', f); }, () => ROOMY.matches); const [panel, setPanelState] = useState(() => localStorage.getItem(PANEL_KEY) === '1');
   const togglePanel = () => { localStorage.setItem(PANEL_KEY, panel ? '0' : '1'); setPanelState(!panel); };
   const setAllViews = (open: boolean) => { localStorage.setItem(MORE_KEY, open ? '1' : '0'); setAllViewsState(open); }; const [everything, setEverything] = useState(false);
   const openId = params.get('c');
@@ -222,7 +222,7 @@ export function InboxPage() {
   const activeFilters = Number(unreadOnly) + Number(Boolean(queueId)) + Number(Boolean(tag)) + Number(sort !== 'newest');
 
   return (
-    <div className={`msg-inbox ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? `msg-inbox-stacked${openId ? ' is-open' : ''}` : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
+    <div className={`msg-inbox ${wide && !solo ? 'msg-inbox-wide ls-led' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? `msg-inbox-stacked${openId ? ' is-open' : ''}` : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
       {wide && !solo && <Head title="Messages" about={counts?.unread ? `${counts.unread} of your ${counts.mine} unread` : undefined} actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
       {!(wide && !solo) && <h1 className="ss-sr-only">Messages</h1>}
       {rail && views}
@@ -257,10 +257,19 @@ export function InboxPage() {
                 <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }, ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : [])] }}><Button aria-label="More">More</Button></Dropdown>
               </div>
             )}
+            {rail && (
+              <div className="msg-list-title">
+                <h2>{LABELS[view]}</h2>
+                <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
+                <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
+              </div>
+            )}
             <div className="msg-list-search">
               <Input ref={searchRef} allowClear prefix={<SearchOutlined />} placeholder="Search conversations" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search conversations" />
-              <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
-              <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
+              {!rail && <>
+                <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
+                <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
+              </>}
             </div>
             </>}
             {chips.length > 0 && <div className="msg-chips">{chips.map((c) => <Tag key={c} closable onClose={() => { setQ(q.split(/\s+/).filter((w) => w !== c).join(' ')); setPage(1); }}>{c.replace(':', ': ')}</Tag>)}</div>}

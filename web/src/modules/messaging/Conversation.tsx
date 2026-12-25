@@ -319,12 +319,14 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             <SlaTag sla={t.sla} />
             {(t.tags ?? []).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
           </div>
+          {memberId && <div className="msg-conv-rules"><ContactRules id={memberId} /></div>}
         </div>
-        <Space size={6} className="msg-conv-actions" wrap>
+        <Space size={6} className="msg-conv-actions">
           {canEdit && <AssignMenu detail={detail} boot={boot} onPatch={patch} open={assignOpen} onOpenChange={setAssignOpen} />}
           {canEdit && (t.snoozed ? <Button onClick={() => void patch({ snoozedUntil: null }, 'Snooze cleared')}>End snooze</Button> : <Tooltip title="Snooze (s)"><Button icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')} aria-label="Snooze" /></Tooltip>)}
           {canEdit && <Button icon={<CheckOutlined />} aria-label={t.status === 'closed' ? 'Reopen' : 'Close'} onClick={() => void patch({ status: t.status === 'closed' ? 'open' : 'closed' }, t.status === 'closed' ? 'Reopened' : 'Closed')}><span className="pg-word">{t.status === 'closed' ? 'Reopen' : 'Close'}</span></Button>}
           <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => onMore(key) }}><Button icon={<EllipsisOutlined />} aria-label="More actions" /></Dropdown>
+          {onAside && <Tooltip title={aside ? 'Hide details' : 'Details'}><Button type="text" icon={<Icon name="sidebar" />} aria-label={aside ? 'Hide details' : 'Details'} aria-pressed={aside} onClick={onAside} /></Tooltip>}
         </Space>
       </header>
       )}
