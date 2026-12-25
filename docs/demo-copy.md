@@ -23,6 +23,8 @@ A filled copy is saved in `DEMO_COPY` (in the project's shared folder, `one-app/
 it in about a minute, always: a change to the filling code or a few days gone by does not start a new fill. Its dates are
 those of the day it was filled.
 `--fresh` fills it again. `--fill` only fills.
+`--tidy` then moves it to an ordinary working day (care plans approved, late work done or moved, claims sent and answered);
+it is meant for a freshly filled or restored agency, once.
 No run writes to the saved copy unless it has `--save`: that puts this computer's data there as it now stands, moves the copy it
 replaces into `replaced-<time>/` beside it, and writes the branch, commit and time into `saved-by`. With no saved copy and no
 `--save`, each computer fills its own. `DEMO_DATABASE_URL`, `API_PORT`, `WEB_PORT`, `PG_PORT` and `DEMO_DIR` change where it runs.
