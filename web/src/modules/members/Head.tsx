@@ -7,6 +7,7 @@ import { Link } from 'react-router';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { phoneNotes } from '../../lib/phone-note';
 import { count } from '../eligibility/shared';
+import { flagWords } from '../clinical/shared';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
@@ -37,8 +38,6 @@ export function ageWords(born: string, today: string, years: number | null) {
   return [months >= 12 && count(Math.floor(months / 12), 'year'), months % 12 > 0 && count(months % 12, 'month'), count(days, 'day')].filter(Boolean).join(', ');
 }
 
-/** A flag a form sets is a short code such as fall_risk. */
-const words = (code: string) => { const t = code.replace(/_/g, ' '); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 /** The member in one line while the page is scrolled: name, age, language, plan and program, and flags that say nothing about health or a sensitive case. */
 function KeptMember({ member }: { member: RecordRow }) {
@@ -79,8 +78,8 @@ function About({ member }: { member: RecordRow }) {
       {current?.alerts?.map((a) => <span key={a.text} className="is-warn"><Icon name="warning" /><Link to={a.path}>{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link></span>)}
       {Boolean(member.safety_hold) && <span className="is-alert"><Icon name="shield" />Safety hold</span>}
       {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
-      {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? words(f)}</span>)}
-      {(chart?.flags ?? []).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={f.severity === 'critical' || f.severity === 'high' ? 'is-alert' : 'is-warn'} tabIndex={0}><Icon name="warning" />{f.label ?? words(f.flag ?? f.key ?? '')}</span></Tooltip>)}
+      {safety.map((f) => <span key={f} className="is-alert"><Icon name="warning" />{label('safety_flag', f) ?? flagWords(f)}</span>)}
+      {(chart?.flags ?? []).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={f.severity === 'critical' || f.severity === 'high' ? 'is-alert' : 'is-warn'} tabIndex={0}><Icon name="warning" />{f.label ?? flagWords(f.flag ?? f.key ?? '')}</span></Tooltip>)}
       {stay && <span className="is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
       {Boolean(member.interpreter_needed || (member.spoken_language && member.spoken_language !== 'english')) && <span>{[member.spoken_language ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ') || 'Interpreter needed'}</span>}
       {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reading language: {label('language', member.written_language)}</span>}

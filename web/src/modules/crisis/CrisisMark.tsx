@@ -5,12 +5,12 @@ import { App, Button, Dropdown, Input, Modal, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { hideName, usePrivacy } from '../../lib/privacy';
 import { useMeta } from '../../lib/meta';
 import { answerDoneWith } from '../../lib/what-was-done';
 import { Icon } from '../../ui/Icon';
-import { Notice, type Situation } from '../../ui/Page';
+import { Notice, Status, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 
 export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; people: string[] }
@@ -48,14 +48,20 @@ export function MemberCrisis({ memberId }: { memberId: string }) {
   return <Notice of={[crisisLine(q.data?.crisis, () => void q.refetch())]} />;
 }
 
-/** On top of Home, above visits and late work: whoever got an urgent task sees the person first. */
+/** On top of Home, above visits and late work: whoever got an urgent task about somebody's safety sees it first. */
 export function MyDanger() {
   const { can } = useMeta(); const [privacy] = usePrivacy();
-  const q = useQuery({ queryKey: ['crisis', 'mine'], queryFn: () => act<{ crises: Array<OpenCrisis & { subject: string; first_name: string | null; last_name: string | null }> }>('list_my_open_crises', {}), refetchInterval: 60_000, enabled: can('task.view') });
-  return <Notice of={(q.data?.crises ?? []).map((c) => ({
-    ...crisisLine(c, () => void q.refetch())!, title: privacy ? hideName(c.subject, c.first_name, c.last_name) : c.subject,
+  const q = useQuery({ queryKey: ['crisis', 'mine'], queryFn: () => act<{ urgent: Array<{ task_id: string; subject: string; due: string | null; member: string | null; first_name: string | null; last_name: string | null }>; crises: Array<OpenCrisis & { subject: string; first_name: string | null; last_name: string | null }> }>('list_my_open_crises', {}), refetchInterval: 60_000, enabled: can('task.view') });
+  const mark = (words: string) => <><Status tone="bad">Urgent</Status> {words}</>;
+  const crises = (q.data?.crises ?? []).map((c): Situation => ({
+    ...crisisLine(c, () => void q.refetch())!, title: mark(privacy ? hideName(c.subject, c.first_name, c.last_name) : c.subject),
     why: `${c.on_it ? `${c.on_it} is on it` : 'Nobody has started yet'}. Raised ${formatDateTime(c.since)}.${c.people.length > 1 ? ` ${list(c.people)} have an urgent task.` : ''}`,
-  }))} />;
+  }));
+  const urgent = (q.data?.urgent ?? []).map((t): Situation => ({
+    tone: 'bad', title: mark(privacy ? hideName(t.subject, t.first_name, t.last_name) : t.subject),
+    why: [t.member && (privacy ? hideName(t.member, t.first_name, t.last_name) : t.member), t.due && `Due ${formatDate(t.due)}`].filter(Boolean).join('. '), action: <Link to={`/tasks?task=${t.task_id}`}>Open task</Link>,
+  }));
+  return <Notice of={[...crises, ...urgent]} />;
 }
 
 /** One dialog in the shell for every place that can close such a task. */
