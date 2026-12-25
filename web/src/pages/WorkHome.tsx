@@ -101,7 +101,7 @@ export function WorkHome({ below }: { below?: ReactNode }) {
           <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
             {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
               : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === lead?.id} past={past(a)} />)}</ol>
-                : <Nothing title={`No ${word}s today`} action={<Link to="/calendar"><Button>Open calendar</Button></Link>} />}
+                : <p className="dy-none mw-pad">No {word}s today</p>}
           </Panel>
         )}
         {first ? <FirstDays /> : <MyWork />}

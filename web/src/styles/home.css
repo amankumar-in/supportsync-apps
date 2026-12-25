@@ -66,6 +66,7 @@
 .mw-item .dy-date, .mw-line .dy-date { text-align: end; font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
 .mw-group.is-late .dy-date { color: var(--ss-bad); }
 .mw-pieces { padding-inline-start: var(--ss-24); }
+.hm-page .mw-all a, .hm-page .mw-all a:hover { text-decoration: none; }
 .mw-item > button > .ss-icon, .mw-line > .ss-icon { color: var(--ant-color-text-tertiary); }
 .mw-sign { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); border-radius: 50%; background: var(--ss-none-bg); color: var(--ss-none); }
 .mw-details { display: grid; gap: var(--ss-4); padding: 0 var(--ss-sheet) var(--ss-16) calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); background: var(--ss-hover); color: var(--ant-color-text-secondary); }
@@ -74,8 +75,8 @@
 @media (max-width: 600px) {
   .hm-hello { grid-template-columns: minmax(0, 1fr); padding: var(--ss-16) 0 var(--ss-16); }
   .hm-hello time { display: none; }
-  .hm-visit { grid-template-columns: 4.5rem minmax(0, 1fr) auto; }
-  .hm-visit > .ss-face, .hm-visit-none { display: none; }
+  .hm-visit { grid-template-columns: 4.5rem var(--ss-face) minmax(0, 1fr) auto; gap: var(--ss-8); }
+  .mw-names { display: none; }
   .mw-details { padding-inline-start: var(--ss-sheet); } .mw-do .ant-btn { flex: 1 1 45%; }
 }
 
@@ -89,5 +90,7 @@
 
 .hm-visit.is-next { border-radius: var(--ss-radius); }
 .hm-hello .hm-switch { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 0; border: 0; font-size: var(--ss-text-small); }
-@media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; } }
+/* On a phone an empty part is its heading and one line, and the next part follows. */
+@media (max-width: 600px) { .hm-page .pg-panel .dy-none { padding-block: var(--ss-4) 0; } .hm-page .pg-columns, .hm-page .pg-main, .hm-page .pg-side { row-gap: var(--ss-8); } }
+@media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; margin-top: var(--ss-12); } }
 .mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }
