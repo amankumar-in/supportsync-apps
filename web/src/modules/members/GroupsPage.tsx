@@ -28,8 +28,8 @@ export const useGroups = (of?: Of) => useQuery({ queryKey: ['member-groups', 'li
 const useWords = () => { const { object } = useMeta(); return (of: Of, n = 2) => { const d = object(of); return ((n === 1 ? d?.label : d?.plural) ?? 'records').toLowerCase(); }; };
 
 export function GroupsPage() {
-  const { can, option, object } = useMeta(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [making, setMaking] = useState(false); const many = GROUPED.filter((o) => can(`${o}.view`)).length > 1;
-  const create = <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>;
+  const { can, option, object, meta } = useMeta(); const { data, isLoading, refetch } = useGroups(); const go = useNavigate(); const [making, setMaking] = useState(false); const many = GROUPED.filter((o) => can(`${o}.view`)).length > 1;
+  const create = meta.readsOnly ? undefined : <Button type="primary" icon={<Icon name="plus" />} onClick={() => setMaking(true)}>New group</Button>;
   return (
     <Page>
       <Head title="Groups" actions={data && data.length > 0 && create} />

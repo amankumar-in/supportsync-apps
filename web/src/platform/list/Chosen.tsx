@@ -33,7 +33,7 @@ const errorText = (e: unknown, otherwise: string) => (e instanceof Error ? e.mes
 export const words = (def: ObjectDef, n: number) => `${formatNumber(n)} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
 /** Whether tasks can be about records of this type. */
 const useTaskable = (object: string) => { const { object: get, can } = useMeta(); return can('task.create') && Boolean(get('task')?.fields.some((f) => f.ref === object && f.key === `${object}_id`)); };
-export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || GROUPED.includes(def.key); }
+export function useMayChoose(def: ObjectDef): boolean { const { can, meta } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || (GROUPED.includes(def.key) && !meta.readsOnly); }
 
 /** The first of the chosen records by name, and how many more. */
 function Which({ names, total }: { names: string[]; total: number }) {
@@ -99,7 +99,7 @@ export function TasksDialog({ total, names = [], owner, save, onClose }: { total
 }
 
 export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onIds, all }: ChosenProps) {
-  const { can } = useMeta(); const { message, modal } = App.useApp(); const undo = useUndo(); const client = useQueryClient(); const go = useNavigate(); const invalidate = useInvalidateRecords(); const phone = useSize() === 'phone'; const object = def.key; const tasks = useTaskable(object); const bulk = can('data.bulk_edit');
+  const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const undo = useUndo(); const client = useQueryClient(); const go = useNavigate(); const invalidate = useInvalidateRecords(); const phone = useSize() === 'phone'; const object = def.key; const tasks = useTaskable(object); const bulk = can('data.bulk_edit');
   const [open, setOpen] = useState<'owner' | 'edit' | 'group' | 'tasks' | null>(null); const [failed, setFailed] = useState<{ act: Act; done: number; list: Result[] } | null>(null); const clear = () => onIds([]);
 
   const run = async (act: Act, patch?: Record<string, unknown>) => {
@@ -124,7 +124,7 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     bulk && canEdit && { key: 'edit', label: 'Edit field', icon: <Icon name="edit" />, onClick: () => setOpen('edit') },
     bulk && canEdit && { key: 'owner', label: 'Change owner', icon: <Icon name="swap" />, onClick: () => setOpen('owner') },
     tasks && { key: 'tasks', label: 'Create tasks', icon: <Icon name="tasks" />, onClick: () => setOpen('tasks') },
-    GROUPED.includes(object) && { key: 'group', label: 'Add to group', icon: <Icon name="members" />, onClick: () => setOpen('group') },
+    GROUPED.includes(object) && !meta.readsOnly && { key: 'group', label: 'Add to group', icon: <Icon name="members" />, onClick: () => setOpen('group') },
     REACHED.includes(object) && can('broadcast.create') && { key: 'message', label: 'Send broadcast', icon: <Icon name="mail" />, onClick: () => void go('/messages/broadcasts?new=1', { state: { people: { object, ids } } }) },
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
