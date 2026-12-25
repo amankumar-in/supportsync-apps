@@ -64,7 +64,7 @@ async function cellsOf(agencyId: string, members: string[]): Promise<Array<{ pla
 export const PER_MINUTE = { person: 20, agency: 300 };
 /** One person cannot take the place of everybody else, and one agency not that of the others. Parts of one larger piece of work (a draft, a note of a session) count for the work and not here. */
 export async function assertPace(agencyId: string, userId: string): Promise<void> {
-  const [n] = await query<{ mine: number; all: number }>(`select count(*) filter (where user_id = $2)::int as mine, count(*)::int as all from assistant_run where agency_id = $1 and started_at > $3 and started_at <= $4 and (kind is null or kind !~ '^(draft_|scribe_|captions|transcription)')`, [agencyId, userId, new Date(now().getTime() - 60_000), now()]);
+  const [n] = await query<{ mine: number; all: number }>(`select count(*) filter (where user_id = $2)::int as mine, count(*)::int as all from assistant_run where agency_id = $1 and started_at > $3 and started_at <= $4 and (kind is null or kind !~ '^(draft_|scribe_|captions|transcription|danger)')`, [agencyId, userId, new Date(now().getTime() - 60_000), now()]);
   if (n!.mine >= PER_MINUTE.person || n!.all >= PER_MINUTE.agency) throw new HttpError(429, 'too_many', n!.mine >= PER_MINUTE.person ? 'You have sent many requests in the last minute. Wait a minute and try again.' : 'Your agency has sent many requests in the last minute. Wait a minute and try again.');
 }
 

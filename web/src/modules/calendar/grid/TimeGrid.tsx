@@ -13,7 +13,7 @@ import { cv, cx } from '../dyncss';
 import { StaffAvatar } from '../shared';
 import { addDays, clock, dayName, dayNumber, dayOf, diffDays, instantAt, minuteOf, minutesBetween, today as todayIn, weekNumber, zoneLabel, type Day } from '../time';
 import type { CalendarInfo, CalEvent, Holiday, Resource, StaffInfo, WorkingBlock } from '../types';
-import { chipDetail, chipTime, eventClasses, eventLabel, type LookContext, entryProps } from './appearance';
+import { chipDetail, chipTime, eventClasses, eventLabel, eventTitle, type LookContext, entryProps } from './appearance';
 import { clamp, layoutColumnCapped, packBanners, snap, snapDown } from './layout';
 
 export interface GridColumn {
@@ -419,7 +419,7 @@ export function TimeGrid(props: Props) {
       const top = clamp(startMin, 0, DAY - 15);
       nodes.push(
         <div key="move" className={cx('cal-ev cal-ghost-move', eventClasses(d.event, look), cv.top(top), cv.dur(Math.min(length, DAY - top)), cv.left(0), cv.width(1000))}>
-          <span className="cal-ev-title">{d.copy ? 'Copy: ' : ''}{d.event.title}</span>
+          <span className="cal-ev-title">{d.copy ? 'Copy: ' : ''}{eventTitle(d.event)}</span>
           <span className="cal-ev-time">{clock(startMin, format)} – {clock(startMin + length, format)}</span>
         </div>,
       );
@@ -525,7 +525,7 @@ export function TimeGrid(props: Props) {
                 onKeyDown={(ev) => onEventKey(ev, e)}
               >
                 {eventIcon(e)}{!e.all_day && <span className="cal-banner-time">{clock(minuteOf(e.start_at, tz), format, true)}</span>}
-                <span className="cal-banner-title">{e.title || '(No title)'}</span>
+                <span className="cal-banner-title">{eventTitle(e)}</span>
               </div>
             );
           })}
@@ -587,7 +587,7 @@ export function TimeGrid(props: Props) {
                         onKeyDown={(ev) => onEventKey(ev, e)}
                         onFocus={() => props.onFocusEvent?.(e)}
                       >
-                        <span className="cal-ev-title">{eventIcon(e)} {e.access === 'busy' ? e.title : e.title || '(No title)'}{short && <span className="cal-ev-time-inline">, {clock(minuteOf(e.start_at, tz), format, true)}</span>}</span>
+                        <span className="cal-ev-title">{eventIcon(e)} {eventTitle(e)}{short && <span className="cal-ev-time-inline">, {clock(minuteOf(e.start_at, tz), format, true)}</span>}</span>
                         {!short && <span className="cal-ev-time">{chipTime(e, tz, format)}{(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}</span>}
                         {!short && pixels >= 64 && detail && <span className="cal-ev-detail">{detail}</span>}
                         {draggable && !p.clippedEnd && (
@@ -604,7 +604,7 @@ export function TimeGrid(props: Props) {
                       <div className="cal-mv-daylist">
                         {o.items.map((e) => (
                           <button type="button" key={e.instance_id} className={cx('cal-yv-item', eventClasses(e, look))} onClick={() => onOpen(e)} aria-label={eventLabel(e, look)} {...entryProps(e, look)}>
-                            <span className="cal-mv-dot" aria-hidden /><span className="cal-yv-time">{clock(minuteOf(e.start_at, tz), format, true)}</span><span className="cal-yv-title">{e.title || '(No title)'}</span>
+                            <span className="cal-mv-dot" aria-hidden /><span className="cal-yv-time">{clock(minuteOf(e.start_at, tz), format, true)}</span><span className="cal-yv-title">{eventTitle(e)}</span>
                           </button>
                         ))}
                       </div>

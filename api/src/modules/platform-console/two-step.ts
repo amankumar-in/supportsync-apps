@@ -29,10 +29,11 @@ export async function secondStepLacks(userId: string, sessionId: string | undefi
     : await worksHere(userId) ? 'Add a passkey or set up two-step verification to use the console.' : 'Set up two-step verification to use the console.';
 }
 
-/** The sign-in rules of an agency as they apply on this server. SupportSync's own sales workspace holds no members: where the console may do without the second
- *  step, so may our own workspace. Every other agency keeps its rules. */
+/** The sign-in rules of an agency as they apply on this server. SupportSync's own sales workspace holds no members: the authenticator app that opens the console opens it
+ *  too, unless its administrator turned passwords off, and where the console may do without the second step, so may our own workspace. Every other agency keeps its rules. */
 export async function policyHere(agency: { settings?: Record<string, unknown> | null }): Promise<SecurityPolicy> {
   const policy = policyOf(agency);
-  if (!platformInfo({ settings: agency.settings ?? {} }).company || (await twoStepRule()).needed) return policy;
+  if (!platformInfo({ settings: agency.settings ?? {} }).company) return policy;
+  if ((await twoStepRule()).needed) return { ...policy, passwordSignIn: (agency.settings as { security?: { passwordSignIn?: boolean } } | undefined)?.security?.passwordSignIn !== false };
   return { ...policy, requireTwoStep: 'off', passwordSignIn: true };
 }

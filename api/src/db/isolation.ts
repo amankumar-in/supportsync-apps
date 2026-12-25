@@ -20,7 +20,8 @@ const tables = () => q<Table>(
           case when c.relname = 'o_member' then 'id' when exists (select 1 from pg_attribute a where a.attrelid = c.oid and a.attname = 'member_id' and not a.attisdropped) then 'member_id' end as person,
           (select case when exists (select 1 from pg_attribute b where b.attrelid = c.oid and b.attname = 'member_of_tags' and not b.attisdropped) then 'member_of_tags' else 'member_id' end from pg_attribute a where a.attrelid = c.oid and a.attname = 'sensitive_tags' and not a.attisdropped) as tagged,
           (select a.attname from pg_attribute a where a.attrelid = c.oid and not a.attisdropped and a.attname = case when exists (select 1 from pg_attribute b where b.attrelid = c.oid and b.attname = 'member_of_tags' and not b.attisdropped) then 'record_of_tags' else 'id' end) as record,
-          coalesce((select array_agg(p.polname::text || ' ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ' ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') || ' ' || p.polcmd::text || p.polpermissive::text order by p.polname) from pg_policy p where p.polrelid = c.oid), '{}') as rules
+          coalesce((select array_agg(p.polname::text || ' ' || coalesce(pg_get_expr(p.polqual, p.polrelid), '') || ' ' || coalesce(pg_get_expr(p.polwithcheck, p.polrelid), '') || ' ' || p.polcmd::text || p.polpermissive::text order by p.polname) from pg_policy p
+            where p.polrelid = c.oid and (0::oid = any(p.polroles) or exists (select 1 from pg_roles r where r.oid = any(p.polroles) and r.rolname in ($1, $2)))), '{}') as rules -- A rule for another account, left by a start with other settings, protects nobody here.
      from pg_class c where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p') order by 1`, [APP_ROLE, SYSTEM_ROLE]);
 
 async function accounts(): Promise<void> {

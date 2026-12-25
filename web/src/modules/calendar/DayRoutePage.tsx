@@ -17,7 +17,7 @@ import { addDays, durationText, isDay, longDate, timeOf, timeRange, today as tod
 
 interface Stop {
   member_id: string | null;
-  instance_id: string; start_at: string; end_at: string; title: string; status: string; own_status: string | null; member_name: string | null; location_type: string; address: string | null; address_note: 'none' | 'confidential' | null; location_notes: string | null;
+  instance_id: string; start_at: string; end_at: string; title: string; status: string; agency_status: string | null; member_name: string | null; location_type: string; address: string | null; address_note: 'none' | 'confidential' | null; location_notes: string | null;
   gap_minutes: number | null; drive_minutes: number | null; drive_miles: number | null; drive_source: 'map' | 'entered' | null; short_by: number | null;
 }
 interface Route { map_connected: boolean; map_links: boolean; problem: string | null; stops: Stop[]; unplaced: Array<{ instance_id: string; start_at: string; title: string; member_name: string | null }> }
@@ -67,7 +67,7 @@ function DayRoute() {
                 <div className="cal-route-stop">
                   <div>
                     <Typography.Text strong>{timeRange(s.start_at, s.end_at, tz, format)}</Typography.Text> ·{' '}
-                    <button type="button" className="calf-linklike" onClick={() => void open(s)}><strong>{s.member_name ?? s.title}</strong></button> {s.own_status ? <Tag>{s.own_status}</Tag> : <StatusTag status={s.status} />}
+                    <button type="button" className="calf-linklike" onClick={() => void open(s)}><strong>{s.member_name ?? s.title}</strong></button> <StatusTag of={s} />
                     <div>{s.address ?? <Typography.Text type="secondary">{s.address_note === 'confidential' ? 'Address is confidential' : 'No address'}</Typography.Text>}{s.address_note === 'confidential' && s.member_id && can('address.reveal') && <> <button type="button" className="calf-linklike" onClick={() => setShow(s.member_id)}>Show address</button></>}</div>
                     <Typography.Text type="secondary">{[option('event_location_type', s.location_type)?.label, s.title !== s.member_name ? s.title : null, s.location_notes].filter(Boolean).join(' · ')}</Typography.Text>
                   </div>

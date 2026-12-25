@@ -81,7 +81,7 @@ export function completeSets(sets: FilterSet[]): FilterSet[] {
 export const countFilters = (filters: Filter[], sets: FilterSet[]): number => filters.length + sets.reduce((n, s) => n + countFilters(s.filters, s.within ?? []), 0);
 
 /** `within`: filters in brackets, offered where the caller keeps them. */
-export function FilterBuilder({ object, only, filters, match, within, onChange, deep = 0, onRemove, start }: { /** Opened to filter now: the list of fields stands open at once. */ start?: boolean; object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
+export function FilterBuilder({ mustFill, object, only, filters, match, within, onChange, deep = 0, onRemove, start }: { /** The list is acted on and someone tried to go on: a filter without a value says so. */ mustFill?: boolean; /** Opened to filter now: the list of fields stands open at once. */ start?: boolean; object: string; /** The fields that may be chosen here, for a list that must not depend on the others. */ only?: string[]; filters: Filter[]; match: 'and' | 'or'; within?: FilterSet[]; onChange: (filters: Filter[], match: 'and' | 'or', within: FilterSet[]) => void; deep?: number; onRemove?: () => void }) {
   const { object: getObject } = useMeta();
   const def = getObject(object)!;
   const fields = filterableFields(def).filter((f) => !only || only.includes(f.key));
@@ -126,6 +126,7 @@ export function FilterBuilder({ object, only, filters, match, within, onChange, 
             <Select className="ss-filter-op" value={filter.op} onChange={(op) => update(index, { op, value: undefined })} options={ops} aria-label="Condition" />
             <ValueInput relative={Boolean(within)} groups={groupOf(def)} field={field} filter={filter} onChange={(value) => update(index, { value })} />
             <Button type="text" icon={<Icon name="trash" />} aria-label="Remove filter" onClick={() => onChange(filters.filter((_, i) => i !== index), match, sets)} />
+            {mustFill && !filterIsComplete(filter) && <Typography.Text type="danger" className="ss-filter-missing" role="alert">Enter a value or remove this filter.</Typography.Text>}
           </div>
         );
       })}

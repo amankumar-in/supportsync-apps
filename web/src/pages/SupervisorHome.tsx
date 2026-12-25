@@ -56,8 +56,8 @@ export function SupervisorHome() {
         </span>}
       >
         {lines([
-          { key: 'unassigned', label: 'No care manager', to: '/o/episode', late: true },
-          { key: 'missedOutreach', label: 'No outreach in 7 days', to: '/o/episode', late: true },
+          { key: 'unassigned', label: 'No care manager', to: '/o/episode' },
+          { key: 'missedOutreach', label: 'No outreach in 7 days', to: '/o/episode' },
           { key: 'noContact', label: 'No contact this month', to: '/o/episode' },
           { key: 'assessmentsDue', label: 'Assessments due in 7 days', to: '/o/episode' },
           { key: 'carePlansDue', label: 'Care plans due in 7 days', to: '/o/episode' },
@@ -70,12 +70,9 @@ export function SupervisorHome() {
       <div className="hm-two hm-below">
         <Section title="Open referrals">
           {lines([
-            { key: 'referrals30', label: '0–30 days', to: '/o/referral' }, { key: 'referrals60', label: '31–60 days', to: '/o/referral' }, { key: 'referrals90', label: '61–90 days', to: '/o/referral', late: true },
-            { key: 'referralsOlder', label: 'Over 90 days', to: '/o/referral', late: true }, { key: 'noStatus', label: 'No status update for more than 31 days', to: '/o/referral', late: true },
+            { key: 'referrals30', label: '0–30 days', to: '/o/referral' }, { key: 'referrals60', label: '31–60 days', to: '/o/referral' }, { key: 'referrals90', label: '61–90 days', to: '/o/referral' },
+            { key: 'referralsOlder', label: 'Over 90 days', to: '/o/referral' }, { key: 'noStatus', label: 'No status update for more than 31 days', to: '/o/referral', late: true },
           ])}
-        </Section>
-        <Section title="Waiting for approval">
-          {waiting([{ key: 'approvals', label: 'Pending approvals', to: '/approvals' }, { key: 'reviews', label: 'Notes and forms to review', to: '/supervision' }, { key: 'cosign', label: 'Notes pending co-signature', to: '/o/note' }])}
         </Section>
         <Section title="Plan forms on hold">
           {waiting([{ key: 'holds', label: 'Open holds', to: '/o/plan_form' }, { key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }])}

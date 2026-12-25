@@ -3,6 +3,8 @@
 // replies that are nearly due, advances broadcasts and sends notification summaries.
 // Turned off with DISABLE_JOBS (tests and one-off scripts).
 import { env } from '../../env.js';
+import { startCrisisJobs } from '../crisis/crisis.js';
+import { crisisThreadsSql } from '../crisis/rule.js';
 import { heardFrom, watchConnections } from './connections.js';
 import { callInstead, urgentCall } from './call-instead.js';
 import { logFailure } from '../../lib/errors.js';
@@ -310,7 +312,7 @@ export async function housekeeping(): Promise<void> {
   for (const a of agencies) await inAgency(a.id, async () => {
     const days = Number(messagingSettings(a).autoCloseDays);
     if (!days || days < 1) return;
-    const closed = await query<{ id: string }>(`update o_conversation set status = 'closed', closed_at = $2, waiting_since = null where agency_id = $1 and status = 'pending' and waiting_since is null and deleted_at is null and coalesce(last_message_at, created_at) < $3 returning id`, [a.id, at, new Date(at.getTime() - days * 86400_000)]);
+    const closed = await query<{ id: string }>(`update o_conversation set status = 'closed', closed_at = $2, waiting_since = null where agency_id = $1 and status = 'pending' and waiting_since is null and deleted_at is null and id not in ${crisisThreadsSql()} and coalesce(last_message_at, created_at) < $3 returning id`, [a.id, at, new Date(at.getTime() - days * 86400_000)]);
     for (const c of closed) await addEvent(a.id, c.id, `Closed automatically after ${count(days, 'day')} with no reply.`, null);
   });
   await query(`delete from msg_presence where at < $1`, [new Date(at.getTime() - 10 * 60_000)]);
@@ -321,6 +323,7 @@ const TICK_SECONDS = 5;
 
 export function startSender(log: { warn: (o: object, m: string) => void }): void {
   if (timers.length) return;
+  startCrisisJobs();
   let busy = false; let slowBusy = false; let lastDigest = 0;
   const guard = (name: string, run: () => Promise<unknown>) => run().catch((error) => { log.warn({ err: String(error) }, `messaging job failed: ${name}`); });
   timers.push(every(() => {

@@ -248,11 +248,12 @@ export async function buildClaimDoc(ctx: Ctx, claim: Row): Promise<ClaimDoc> {
       ...(revenue ? { revenueCode: revenue.code, revenueName: revenue.name, nonCovered: l.non_covered ? n(l.non_covered) : null } : {}),
       lineNumber: i + 1, controlNumber: String(l.number), serviceLineId: l.id, serviceDate: String(l.service_date), ...(l.service_to ? { serviceDateTo: String(l.service_to) } : {}), ...(l.line_note ? { note: String(l.line_note) } : {}), code: String(l.service_code ?? ''), modifiers: modifiersOf(l), description: null,
       charge: n(l.charge), units: n(l.units), minutes: l.minutes ?? null, ...(l.ndc ? { drug: { ndc: String(l.ndc), quantity: n(l.ndc_quantity), unit: String(l.ndc_unit) } } : {}), placeOfService: l.place_of_service ?? null, pointers: own.length ? own.slice(0, 4) : diagnoses.length ? [1] : [],
-      authorizationNumber: await authNumber(l.authorization_id), ...(await providersOf(l)), referring: await referringOf(l),
+      authorizationNumber: await authNumber(l.authorization_id), authorizationExempt: Boolean(contract?.auth_exempt_outreach) && Boolean(l.is_outreach), ...(await providersOf(l)), referring: await referringOf(l),
       ...(decided.length ? { adjudication: decided } : {}),
     });
   }
-  const auths = [...new Set(lineDocs.map((l) => l.authorizationNumber ?? ''))];
+  // A charge that needs no authorization does not stop the others' number from standing on the claim.
+  const auths = [...new Set(lineDocs.filter((l) => !l.authorizationExempt || l.authorizationNumber).map((l) => l.authorizationNumber ?? ''))];
   const claimAuth = (claim.authorization_number as string) || (auths.length === 1 && auths[0] ? auths[0] : null);
   const renderings = [...new Set(lineDocs.map((l) => l.rendering?.npi ?? ''))];
   const posCount = new Map<string, number>();
@@ -430,7 +431,7 @@ export async function scrub(ctx: Ctx, claimId: string): Promise<ScrubResult & { 
   const result = scrubClaim(doc, {
     knownPlace: (code) => codeInForce(ctx.agency.id, 'place_of_service', code, doc.serviceFrom ?? null),
     listed: (set, code) => codeListed(ctx.agency.id, set, code, doc.serviceFrom || null),
-    route: (await wayOf(ctx, claim)).way, maxLines: doc.facility ? 999 : 50, authorizationRequired: Boolean(contract?.auth_required) && !(Boolean(contract?.auth_exempt_outreach) && lines.every((l) => l.is_outreach)), termsConfirmed: contract ? Boolean(contract.terms_confirmed) : true,
+    route: (await wayOf(ctx, claim)).way, maxLines: doc.facility ? 999 : 50, authorizationRequired: Boolean(contract?.auth_required), termsConfirmed: contract ? Boolean(contract.terms_confirmed) : true,
     heldLines, lineWarnings, filing, today: today(ctx), duplicateOf: other[0]?.number ?? null, payerActive: payer?.status !== 'inactive', noRendering,
   });
   if (doc.macProblem && !isVoid) { result.errors.push({ code: 'medicare_mac', field: doc.macProblem.place ?? 'medicare_mac', message: doc.macProblem.message }); result.passed = false; }

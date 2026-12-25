@@ -1,17 +1,22 @@
 // Home for people who work with members: what to do now. Precedents: Shopify's Home (status first, then what needs attention, nothing else on the background),
 // athenaOne's Today's appointments (a visit opens at its next step) and Linear's My issues (one list). The greeting says the day in one sentence; the next visit
 // carries the page's one solid button; everything that waits is one list in the order of time. Nothing is shown twice, and nothing the role may not see is asked for.
+import { MyDanger } from '../modules/crisis/CrisisMark';
 import { Button, Skeleton, Switch } from 'antd';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatClock, zoned } from '../lib/format';
-import { useMeta } from '../lib/meta';
-import { usePrivacy } from '../lib/privacy';
+import type { ReactNode } from 'react';
+import { isCompany, useMeta } from '../lib/meta';
+import { hideName, initialsOf, usePrivacy } from '../lib/privacy';
 import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
-import { MyWeek, MyWork, useLate, useMyWork } from './MyWork';
+import { AgencyTotals } from './AgencyTotals';
+import { MyWeek, MyWork, useLate, useMyWork, useNothingWaiting, useUnread } from './MyWork';
+import { HomeSteps, useSetupSteps } from '../modules/setup/home/HomeSteps';
+import { seesSetup } from '../shell/nav';
 import '../styles/home.css';
 
 type Visit = Day['appointments'][number];
@@ -20,20 +25,20 @@ const OVER = ['completed', 'no_show', 'cancelled', 'cancelled_by_member', 'cance
 const pageOf = (a: Visit) => (a.restricted ? `/calendar?date=${zoned(a.start).format('YYYY-MM-DD')}&event=${a.event_id}` : `/appointments/${a.event_id}`);
 const minutes = (a: Visit) => Math.round((Date.parse(a.end) - Date.parse(a.start)) / 60_000);
 
-function VisitRow({ a, next }: { a: Visit; next: boolean }) {
-  const navigate = useNavigate(); const status = a.visit?.outcome ?? a.status; const note = a.note_id ?? a.visit?.note_id; const to = pageOf(a);
+function VisitRow({ a, next, past }: { a: Visit; next: boolean; past: boolean }) {
+  const navigate = useNavigate(); const [privacy] = usePrivacy(); const status = a.visit?.outcome ?? a.status; const note = a.note_id ?? a.visit?.note_id; const to = pageOf(a);
   const going = ['checked_in', 'in_session'].includes(status); const over = OVER.includes(status);
   // One step per row, and only where there is one to take: the row itself opens the visit.
-  const step = status === 'completed' && !note ? 'Write note' : going ? 'Continue' : next ? 'Open visit' : null;
+  const step = status === 'completed' && !note ? 'Write note' : going ? 'Continue' : past ? 'Record visit' : next ? 'Open visit' : null;
   return (
     <li className={`hm-visit${next ? ' is-next' : ''}${over ? ' is-over' : ''}`}>
       <time dateTime={a.start}>{a.all_day ? 'All day' : formatClock(a.start)}</time>
       {a.member ? <Face name={a.member.name} /> : <span className="hm-visit-none" />}
-      <span className="hm-visit-who"><Link to={to}>{a.member?.name ?? a.title ?? 'Appointment'}</Link><small>{[a.member ? a.title : null, a.all_day ? null : `${minutes(a)} min`].filter(Boolean).join(' · ')}</small></span>
+      <span className="hm-visit-who"><Link to={to}>{a.member ? (privacy ? initialsOf(a.member.name) : a.member.name) : a.title ?? 'Appointment'}</Link><small>{[a.member ? (privacy && a.title ? hideName(a.title, a.member.name) : a.title) : null, a.all_day ? null : `${minutes(a)} min`].filter(Boolean).join(' · ')}</small></span>
       <span className="hm-visit-end">
         {status === 'checked_in' && <Status tone="info">Checked in</Status>}{status === 'in_session' && <Status tone="info">In progress</Status>}{status === 'completed' && note && <Status tone="good">Done</Status>}
         {status === 'no_show' && <Status tone="warn">No-show</Status>}{status.startsWith('cancelled') && <Status tone="none">Canceled</Status>}
-        {step && <Button type={next || going ? 'primary' : 'default'} onClick={() => navigate(to)}>{step}</Button>}
+        {step && <Button type={next ? 'primary' : 'default'} onClick={() => navigate(to)}>{step}</Button>}
       </span>
     </li>
   );
@@ -52,32 +57,43 @@ function FirstDays() {
   );
 }
 
-export function WorkHome() {
-  const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const [privacy, setPrivacy] = usePrivacy();
+/** Home of every role: the day, then one list of what waits. `below` holds what only some roles read, such as the supervisor's figures. */
+export function WorkHome({ below }: { below?: ReactNode }) {
+  const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const unread = useUnread(); const [privacy, setPrivacy] = usePrivacy();
+  const steps = useSetupSteps(seesSetup(can)); const setup = steps.data && steps.data.done < steps.data.total ? steps.data : null;
   const at = day.dataUpdatedAt || zoned().valueOf(); const hour = zoned().hour();
-  const visits = (day.data?.appointments ?? []).filter((a) => a.kind !== 'event' || a.member); const open = visits.filter((a) => !OVER.includes(a.visit?.outcome ?? a.status));
+  // Who works with members sees visits; everybody else sees their whole day, meetings too.
+  const care = ['care_manager', 'clinician', 'trainee', 'intake_coordinator', 'nurse', 'prescriber'].includes(meta.role.based_on ?? meta.role.key); const word = care ? 'visit' : 'appointment';
+  const visits = (day.data?.appointments ?? []).filter((a) => !care || a.kind !== 'event' || a.member); const open = visits.filter((a) => !OVER.includes(a.visit?.outcome ?? a.status));
   // The next visit: the one going on, else the first that has not ended.
   const next = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? open.filter((a) => !a.all_day && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0] ?? null;
-  const w = work.data; const first = Boolean(w && day.data && w.caseload === 0 && !visits.length && late === 0);
+  // A visit whose time has passed and that has no result comes before the next one: it is what is still open.
+  const past = (a: Visit) => Boolean(a.member) && !a.all_day && Date.parse(a.end) <= at && !OVER.includes(a.visit?.outcome ?? a.status) && !['checked_in', 'in_session'].includes(a.status);
+  const unrecorded = visits.filter(past); const lead = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? unrecorded[0] ?? next;
+  const quiet = useNothingWaiting(); const booked = Boolean(work.data?.week.length);
+  const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late === 0);
   const said = !day.data && schedule ? null : [
-    !schedule ? null : !visits.length ? 'No visits today.' : open.length === 0 ? `${count(visits.length, 'visit')} today, all done.` : `${count(visits.length, 'visit')} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
-    late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
+    quiet && !booked && !visits.length ? 'Nothing is waiting for you and nothing is booked.' : null,
+    quiet && !booked && !visits.length ? null : !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
+      : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
   ].filter(Boolean).join(' ');
+  const saidLate = late === null || (!day.data && schedule) ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (booked || visits.length ? 'Nothing is waiting for you.' : null) : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`;
   return (
     <Page open className="hm-page">
       <header className="hm-hello">
         <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
-        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said ?? '\u00a0'}</p>
+        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said === null ? '\u00a0' : <>{said}{said && saidLate ? ' ' : ''}{late && !unread.failed && !quiet ? <b>{saidLate}</b> : saidLate}</>}</p>
         <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
         <label className="hm-switch" title="For a screen that others can see"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Names as initials</span></label>
       </header>
+      <MyDanger />
       <Columns side={(
         <>
-          {schedule && <Panel title="This week" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
-          {w && (
+          {schedule && booked && <Panel title="Coming days" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
+          {w && (w.caseload > 0 || w.backup > 0) && (
             <Panel title="Your members">
               <dl className="hm-facts">
-                <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>
+                {w.caseload > 0 && <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>}
                 {w.backup > 0 && <div><dt>As backup</dt><dd>{w.backup}</dd></div>}
                 {w.encounters && <div><dt>Encounters per member this month</dt><dd>{w.encounters.average} of 3</dd></div>}
               </dl>
@@ -85,15 +101,18 @@ export function WorkHome() {
           )}
         </>
       )}>
-        {schedule && (
-          <Panel title="Today’s visits" count={visits.length || undefined} flush extra={<Link to="/calendar/day-sheet">Day sheet</Link>}>
+        <AgencyTotals />
+        {setup && <HomeSteps answer={setup} />}
+        {schedule && (care || day.isPending || Boolean(day.error) || visits.length > 0) && (
+          <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
             {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
-              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={a.id === next?.id} />)}</ol>
-                : <Nothing title="No visits today" action={<Link to="/calendar"><Button>Open calendar</Button></Link>} />}
+              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === lead?.id} past={past(a)} />)}</ol>
+                : <p className="dy-none mw-pad">No {word}s today</p>}
           </Panel>
         )}
         {first ? <FirstDays /> : <MyWork />}
       </Columns>
+      {below}
     </Page>
   );
 }

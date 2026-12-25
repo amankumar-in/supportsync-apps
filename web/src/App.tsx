@@ -27,7 +27,7 @@ import { OWN_ADDRESS } from './config';
 import { OwnHome } from './portal/OwnHome';
 import { NOTICES } from './ui/Notices';
 import { ScreenLock } from './shell/ScreenLock';
-import { ClosedPage } from './shell/Service';
+import { ClosedPage, Updating } from './shell/Service';
 const shell = () => import('./shell/AppShell');
 const AppShell = lazy(() => shell().then((m) => ({ default: m.AppShell })));
 const SignInPage = lazy(() => import('./pages/SignInPage').then((m) => ({ default: m.SignInPage })));
@@ -178,6 +178,7 @@ export function App() {
       <DarkContext value={dark}>
       <AntApp className="ss-app" notification={NOTICES}>
         {!/^\/(my|console|status)(\/|$)/.test(pathname) && <ClosedPage />}
+        <Updating />
         <RouteBoundary whole>
         <Suspense fallback={<Loading />}>
           <Routes>

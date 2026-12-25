@@ -3,11 +3,13 @@ import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
 import { giveOpeningReason } from './opening-reason';
 import { askToGoOn, type MedicationWarning } from './medication-warning';
+import { hearSupport } from './support';
+import { askWhatWasDone } from './what-was-done';
 import { askToWait } from './paused';
 import { askApproval } from './template-approval';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
-import { lost, reached } from './connection';
+import { lost, nobody, reached } from './connection';
 import { announceChange, fillsPanel } from './refresh';
 import { showAtOnce } from './at-once';
 import { once, onlyAsks } from './once';
@@ -70,7 +72,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   } catch (e) {
     takeBack(); lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
-  reached(); hearSpanish(response);
+  if (!nobody(response)) reached(); hearSpanish(response); hearSupport(response);
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
@@ -102,6 +104,8 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
       if (reason) return send<T>(path, { ...init, headers: { ...(extra as Record<string, string> | undefined), 'x-medication-reason': encodeURIComponent(reason) } }, key);
       throw new ApiError(409, 'not_saved', 'Not saved.');
     }
+    // The task of a possible crisis closes with a word on what was done.
+    if (response.status === 428 && body?.code === 'what_was_done') { const words = await askWhatWasDone(); if (words) return send<T>(path, { ...init, json: { ...(json as object), outcome: words } }, key && `${key}:done`); throw new ApiError(428, 'not_closed', 'Still open. Write down what was done to close it.'); }
     // The template is not approved for real members: it can be approved here, and the same request goes again.
     if (response.status === 409 && body?.code === 'template_not_approved' && body.details?.template_id && await askApproval(body.details)) return send<T>(path, init, key);
     // SupportSync has the service off: the send may wait until it is back.

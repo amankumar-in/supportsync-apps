@@ -7,7 +7,7 @@ import { join } from 'node:path';
 /** Every file that tells the model something, decides what it may read or do, or checks what it says. test/assistant/evaluation.db.test.ts finds one that is missing here. */
 export const AI_FILES = [
   'assistant/run', 'assistant/tools', 'assistant/scope', 'assistant/answer-checks', 'assistant/wording', 'assistant/quotes', 'assistant/provider', 'guidance/citations', 'guidance/library', 'ai/generate', 'ai/texts', 'ai/orders', 'ai/own-words',
-  'ai/write', 'ai/messages', 'ai/listings', 'ai/tasks', 'ai/report', 'ai/kinds-care', 'ai/kinds-work', 'clinical/plan-start', 'clinical/goal-steps', 'intake/read-text', 'visits/scribe-write', 'visits/scribe-more', 'visits/translate',
+  'ai/write', 'ai/messages', 'ai/listings', 'ai/tasks', 'ai/report', 'ai/kinds-care', 'ai/kinds-work', 'crisis/meaning', 'clinical/plan-start', 'clinical/goal-steps', 'intake/read-text', 'visits/scribe-write', 'visits/scribe-more', 'visits/translate',
 ];
 const HERE = import.meta.dirname; let known: string | null = null;
 export function aiVersion(): string {

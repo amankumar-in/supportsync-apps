@@ -1,25 +1,28 @@
 // What waits for a care manager, clinician or intake coordinator, as one list (research appendix A, CM-S01 and CM-100; requirements TASK-221 to TASK-232).
 // Precedent: Linear's My issues and Things' Today: one list in the order of time (Late, Today, This week, Later), the kind of work as a quiet word and a filter,
 // never a page per kind. A line opens in place with what CM-S01 names (open the person, complete, log a contact, write a note, wait with a reason).
+import { isSafety } from '../modules/tasks/taskUtils';
 import { draftPlace, PROPOSED, useDrafts } from '../modules/ai/Drafts';
 import { Spark } from '../modules/assistant/Panel';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Segmented, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { act } from '../lib/act';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
 import { Icon } from '../ui/Icon';
-import { Count, Nothing, Panel } from '../ui/Page';
+import { Count, Panel } from '../ui/Page';
 import { Face } from '../ui/Face';
 import { act as ask } from '../modules/cards/data';
 import { count } from '../modules/eligibility/shared';
 import { TaskWait } from '../modules/tasks/TaskWait';
+import { QUEUE_LINKS } from '../modules/billing/queue-links';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
-import { hideName, usePrivacy } from '../lib/privacy';
+import { hideName, initials, usePrivacy } from '../lib/privacy';
+import { bundle, isBundle } from './work-bundles';
 
 type Row = Record<string, string | null | boolean | number>;
 interface Work {
@@ -54,19 +57,32 @@ const name = (r: Row, privacy: boolean) => {
 
 export const useMyWork = () => useQuery({ queryKey: ['home', 'my-work'], queryFn: () => api<Work>('/api/home/my-work'), refetchInterval: 60_000 });
 
+/** The groups that show: all of them, or only the first `room` lines in the order of time. */
+function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; grouped: B[] }, B>(parts: P[], room: number | null, shownOf: (p: P) => B[]) {
+  const most: Partial<Record<When, { own: number; ready: number }>> = {}; const sections: Array<P & { few: B[] }> = []; let left = room ?? 0;
+  for (const p of parts) {
+    if (room === null) { if (p.own.length || p.ready.length || p.grouped.length) sections.push({ ...p, few: shownOf(p) }); continue; }
+    const own = Math.min(left, p.own.length); left -= own; const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length;
+    most[p.g.key] = { own, ready }; if (own || ready || few.length) sections.push({ ...p, few });
+  }
+  return { sections, most };
+}
+
 /** The person's week beside today's schedule: a line for each day with a visit. */
 export function MyWeek() {
-  const work = useMyWork(); const w = work.data; if (!w) return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
+  const work = useMyWork(); const [privacy] = usePrivacy(); const w = work.data; if (!w) return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
   // Days without a visit are left out, so the list says what is coming and no more.
-  if (!w.week.length) return <p className="dy-none">No visits this week</p>;
+  // From today on: five working days, and a weekend day only when something is booked on it.
+  const days: Array<dayjs.Dayjs> = [];
+  for (let n = 0, working = 0; n < 9 && working < 5; n += 1) { const d = dayjs(w.today).add(n, 'day'); if (d.day() % 6) { working += 1; days.push(d); } else if (w.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'))) days.push(d); }
   return (
     <ul className="hm-lines">
-      {Array.from({ length: 7 }, (_, n) => dayjs(w.weekStart).add(n, 'day')).map((d) => {
+      {days.map((d) => {
         const list = w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
         return (
           <li key={day} className={day === w.today ? 'mw-day is-today' : 'mw-day'}>
             <Link to={`/calendar?date=${day}`}>{d.format('ddd D')}</Link>
-            <span>{list.slice(0, 3).map((e) => `${zoned(String(e.start_at)).format('h:mm')} ${String(e.last_name ?? '') || String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
+            <span>{list.slice(0, 3).map((e) => `${zoned(String(e.start_at)).format('h:mm')} ${e.last_name ? (privacy ? initials(e.first_name, e.last_name) : String(e.last_name)) : String(e.title ?? '')}`).join(', ')}{list.length > 3 && ` and ${list.length - 3} more`}</span>
           </li>
         );
       })}
@@ -83,11 +99,45 @@ const KIND: Record<Key, Kind> = { tasks: 'tasks', clocks: 'deadlines', acknowled
 const KINDS: Array<{ key: Kind; label: string }> = [{ key: 'all', label: 'All' }, { key: 'tasks', label: 'Tasks' }, { key: 'deadlines', label: 'Deadlines' }, { key: 'contact', label: 'Contact' }, { key: 'ending', label: 'Ending soon' }, { key: 'other', label: 'Other' }];
 interface Line { key: string; label: string; count: number; late: number; to: string }
 
+/** Kinds of work that have a list of their own, one line each. A biller's are the billing work queues; a queue's late items are the ones past their day. */
+/** A list that could not be asked for is said to be missing, never read as empty. */
+function useLines(): { lines: Line[]; failed: boolean; loading: boolean; retry: () => void } {
+  const { meta, can } = useMeta(); const biller = (meta.role.based_on ?? meta.role.key) === 'billing_specialist' && (can('claim.view') || can('service_line.view'));
+  const waiting = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => ask<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
+  const queues = useQuery({ queryKey: ['home', 'billing-queues'], queryFn: () => api<{ queues: Array<{ key: string; label: string; count: number; overdue: number }> }>('/api/billing/work-queues'), enabled: biller, refetchInterval: 120_000 });
+  const billing = (queues.data?.queues ?? []).map((q) => ({ key: `q:${q.key}`, label: q.label, count: q.count, late: q.overdue, to: QUEUE_LINKS[q.key] ?? '/billing' }));
+  const retry = () => { void waiting.refetch(); if (biller) void queues.refetch(); };
+  return { lines: [...(waiting.data?.lines ?? []), ...billing].filter((l) => l.count > 0), failed: Boolean(waiting.error || queues.error), loading: waiting.isLoading || queues.isLoading, retry };
+}
+
+const useGaps = () => {
+  const { can } = useMeta();
+  // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
+  return useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), enabled: can('member.view'), staleTime: 15 * 60_000 });
+};
+
+/** What the list is made of and could not be read, or is still being read. While either is so, Home gives no number and never says that nothing waits (R-408). */
+export function useUnread(): { failed: boolean; loading: boolean; retry: () => void } {
+  const lines = useLines(); const gaps = useGaps(); const drafts = useDrafts();
+  return {
+    failed: lines.failed || Boolean(gaps.error) || Boolean(drafts.error),
+    loading: lines.loading || gaps.isLoading || drafts.isLoading,
+    retry: () => { lines.retry(); if (gaps.error) void gaps.refetch(); if (drafts.error) void drafts.refetch(); },
+  };
+}
+
 /** How many lines of the list are late: Home says it once, in its first sentence. */
 export function useLate(): number | null {
-  const work = useMyWork(); const w = work.data; if (!w) return null;
+  const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const w = work.data; if (!w || unread.failed || unread.loading) return null;
   const t = w.today; const late = (r: Row, date: string) => Boolean(r[date]) && String(r[date]) < t;
-  return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length;
+  return w.sections.tasks.filter((r) => late(r, 'due_date')).length + w.sections.clocks.filter((r) => late(r, 'due_date')).length + w.sections.acknowledge.filter((r) => late(r, 'acknowledge_by')).length + w.sections.noContact.filter((r) => Number(r.contact_overdue_days) > 0 || !r.last_contact_on).length + lines.reduce((n, l) => n + Math.min(l.late, l.count), 0);
+}
+
+/** Whether the list has nothing at all to say, so that Home says it in its first sentence and shows no empty part. */
+export function useNothingWaiting(): boolean {
+  const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const gaps = useGaps(); const drafts = useDrafts(); const { can } = useMeta();
+  if (!work.data || unread.failed || unread.loading || (can('member.view') && !gaps.data)) return false;
+  return !lines.length && !gaps.data?.gaps.length && !drafts.data?.drafts.length && Object.values(work.data.sections).every((rows) => !rows.length);
 }
 
 export function MyWork() {
@@ -98,17 +148,18 @@ export function MyWork() {
   /** How to reach this member, as far as it is recorded. */
   const reach = (r: Row) => [r.spoken_language && r.spoken_language !== 'english' ? option('language', String(r.spoken_language))?.label : null, r.interpreter_needed ? 'interpreter' : null,
     r.preferred_contact ? `best by ${option('contact_method', String(r.preferred_contact))?.label.toLowerCase()}` : null, r.best_time ? String(r.best_time) : null].filter(Boolean).join(', ');
-  const [openKey, setOpenKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
-  // Care gaps are worked out from the whole chart, so they are asked for by themselves and less often than the rest.
-  const gaps = useQuery({ queryKey: ['home', 'care-gaps'], queryFn: () => act<{ gaps: Row[] }>('list_caseload_care_gaps', {}), staleTime: 15 * 60_000 });
+  const [params] = useSearchParams(); const everything = params.get('waiting') === 'all';
+  const [openKey, setOpenKey] = useState<string | null>(null); const [bundleKey, setBundleKey] = useState<string | null>(null); const [more, setMore] = useState<When[]>([]); const [kind, setKind] = useState<Kind>('all');
+  const gaps = useGaps();
   // Work that has a list of its own somewhere (notes to sign, approvals) is one line here with its number, never a second list on this page.
-  const waiting = useQuery({ queryKey: ['home', 'waiting'], queryFn: () => ask<{ lines: Line[] }>('get_waiting_work', {}), refetchInterval: 120_000 });
+  const { lines, loading } = useLines(); const unread = useUnread(); const { failed } = unread;
   const work = useMyWork();
-  if (work.isPending) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
+  // Until the counts are in, a shorter list would read as the whole of it.
+  if (work.isPending || loading) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
   if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
   const w = work.data;
   const today = w.today; const monthEnd = dayjs(w.monthStart).endOf('month').format('YYYY-MM-DD'); const weekEnd = dayjs(today).add(7, 'day').format('YYYY-MM-DD');
-  const items = (key: Key): Item[] => (key === 'gaps' ? gaps.data?.gaps ?? [] : w.sections[key] ?? []).map((r) => {
+  const items = (key: Key): Item[] => (key === 'gaps' ? gaps.data?.gaps ?? [] : (w.sections[key] ?? []).filter((r) => !isSafety(r))).map((r) => {
     const who = name(r, privacy);
     switch (key) {
       case 'tasks': return { key: `t:${r.id}`, section: key, title: String(r.subject), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : null, tag: null, row: r };
@@ -134,7 +185,6 @@ export function MyWork() {
   const worst = (i: Item) => (i.row.last_contact_on ? Number(i.row.contact_overdue_days ?? 0) : Number.MAX_SAFE_INTEGER);
   const all = SECTIONS.flatMap((s) => (s.key === 'noContact' ? items(s.key).sort((a, b) => worst(b) - worst(a)) : items(s.key)));
   const whenOf = (i: Item): When => (i.when ? (i.when < today ? 'late' : i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.tone === 'bad' ? 'late' : i.section === 'gaps' ? 'later' : 'today');
-  const lines = (waiting.data?.lines ?? []).filter((l) => l.count > 0);
   const refresh = () => void work.refetch();
 
   const complete = async (i: Item) => {
@@ -145,6 +195,7 @@ export function MyWork() {
   const caseLink = (i: Item) => (i.section === 'acknowledge' ? `/o/referral/${String(i.row.id)}` : memberOf(i) ? `/o/member/${memberOf(i)}` : i.row.episode_id ? `/o/episode/${String(i.row.episode_id)}` : null);
   const shown = all.filter((i) => kind === 'all' || KIND[i.section] === kind); const kinds = KINDS.filter((k) => k.key === 'all' || all.some((i) => KIND[i.section] === k.key) || (k.key === 'other' && lines.length > 0));
   const FIRST: Record<When, number> = { late: 8, today: 8, week: 5, later: 3 };
+  const MOST = 5;
   const details = (i: Item) => (
     <div className="mw-details">
       {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null, reach(i.row)].filter(Boolean).join(' · ')}</span>}
@@ -159,41 +210,68 @@ export function MyWork() {
       </div>
     </div>
   );
-  const date = (i: Item, g: When) => (i.tag ? i.tag : !i.when ? null : g === 'today' ? 'Today' : dayjs(i.when).format(g === 'week' ? 'ddd, MMM D' : 'MMM D'));
-  const total = all.length + lines.length + drafts.length;
-  return (
-    <Panel
-      title="Waiting for you" count={total || undefined} flush
-      extra={kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
-    >
-      {WHEN.map((g) => {
-        const rows = shown.filter((i) => whenOf(i) === g.key); const own = kind === 'all' || kind === 'other' ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
-        const ready = g.key === 'today' && (kind === 'all' || kind === 'other') ? drafts : [];
-        if (!rows.length && !own.length && !ready.length) return null;
-        const few = more.includes(g.key) ? rows : rows.slice(0, FIRST[g.key]);
-        return (
-          <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
-            <h3>{g.label}<Count n={rows.length + own.length + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
-            {own.map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
-            {ready.map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
-            {few.map((i) => (
+  const item = (i: Item, g: When) => (
               <div key={i.key} className={openKey === i.key ? 'mw-item is-open' : 'mw-item'}>
                 <button type="button" aria-expanded={openKey === i.key} onClick={() => setOpenKey(openKey === i.key ? null : i.key)}>
                   {i.who ? <Face name={i.who} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
                   <span className="dy-what"><span>{privacy ? hideName(i.title, i.row.first_name, i.row.last_name) : i.title}</span><small>{[i.title.includes(i.who ?? '\n') ? null : i.who, i.sub ?? WORD[i.section]].filter(Boolean).join(' · ')}</small></span>
-                  <span className="dy-date">{date(i, g.key)}</span>
+                  <span className="dy-date">{date(i, g)}</span>
                   <Icon name={openKey === i.key ? 'up' : 'down'} size={12} />
                 </button>
                 {openKey === i.key && details(i)}
               </div>
-            ))}
-            {few.length < rows.length && <button type="button" className="mw-more" onClick={() => setMore([...more, g.key])}>Show {rows.length - few.length} more</button>}
+  );
+  /** Each member once, however many pieces of the work are theirs. */
+  const names = (list: Item[]) => { const all = [...new Set(list.map((i) => i.who))]; return all.slice(0, 3).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : ''); };
+  const date = (i: Item, g: When) => (i.tag ? i.tag : !i.when ? null : g === 'today' ? 'Today' : dayjs(i.when).format(g === 'week' ? 'ddd, MMM D' : 'MMM D'));
+  const total = all.length + lines.length + drafts.length;
+  // Home names the few most pressing lines; the whole list is one press away, at an address of its own.
+  const parts = WHEN.map((g) => {
+    const rows = shown.filter((i) => whenOf(i) === g.key); const own = !everything || kind === 'all' || kind === 'other' ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
+    const ready = g.key === 'today' && (!everything || kind === 'all' || kind === 'other') ? drafts : [];
+    return { g, rows, own, ready, grouped: bundle(rows) };
+  });
+  const { sections, most } = pick(parts, everything ? null : MOST, (p) => (more.includes(p.g.key) ? p.grouped : p.grouped.slice(0, FIRST[p.g.key])));
+  const cut = parts.reduce((n, p) => n + p.own.length + p.ready.length + p.grouped.length, 0) > MOST;
+  // Nothing to say is said once, under the greeting.
+  if (total === 0 && !failed && !unread.loading) return null;
+  return (
+    <Panel
+      title="Waiting for you" count={failed ? undefined : (!everything || kind === 'all' ? total : shown.length + (kind === 'other' ? lines.length : 0)) || undefined} flush
+      extra={everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
+    >
+      {/* first, so that nobody reads the list as the whole of it */}
+      {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={unread.retry}>Try again</Button>} /></div>}
+      {sections.map(({ g, rows, own, ready, grouped, few }) => {
+        return (
+          <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
+            <h3>{g.label}<Count n={rows.length + own.length + ready.length} tone={g.key === 'late' ? 'late' : undefined} /></h3>
+            {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name="tasks" size={16} /></span><span className="dy-what"><span>{l.label}</span>{l.late > 0 && l.late < l.count && <small>{l.late} late</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
+            {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
+            {few.map((l) => {
+              if (!isBundle(l)) return item(l, g.key);
+              const at = `${g.key}:${l.key}`; const open = bundleKey === at; const late = l.items.filter((i) => whenOf(i) === 'late').length;
+              return (
+                <div key={l.key} className={open ? 'mw-item mw-bundle is-open' : 'mw-item mw-bundle'}>
+                  <button type="button" aria-expanded={open} onClick={() => setBundleKey(open ? null : at)}>
+                    {l.member ? <Face name={l.member} size="small" /> : <span className="mw-sign"><Icon name="tasks" size={16} /></span>}
+                    <span className="dy-what"><span>{l.member ?? l.title}</span><small>{l.member ? `${privacy ? hideName(l.title, l.items[0]!.row.first_name, l.items[0]!.row.last_name) : l.title} and ${l.items.length - 1} more` : <>{l.members ? `${l.members} members` : null}<span className="mw-names">{l.members ? ': ' : ''}{names(l.items)}</span></>}</small></span>
+                    <span className="dy-date">{late > 1 ? `${late} late` : date(l.items[0]!, g.key)}</span>
+                    <Icon name={open ? 'up' : 'down'} size={12} />
+                  </button>
+                  {open && <div className="mw-pieces">{l.items.map((i) => item(i, g.key))}</div>}
+                </div>
+              );
+            })}
+            {everything && few.length < grouped.length && <button type="button" className="mw-more" onClick={() => setMore([...more, g.key])}>Show {grouped.length - few.length} more</button>}
           </section>
         );
       })}
-      {can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>}
-      {total === 0 && <Nothing title="Nothing is waiting for you">Tasks, deadlines and members to contact show here as they come up.</Nothing>}
+      {total === 0 && !failed && <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 2 }} /></div>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
+      {everything ? (
+        <p className="mw-all"><Link to="/">Only the most pressing</Link>{can('task.view') && <> · <Link to="/tasks">All tasks</Link></>}</p>
+      ) : (cut && total > 0 ? <p className="mw-all"><Link to="/?waiting=all">{failed ? 'All that loaded' : `All ${total}`}</Link></p> : total > 0 && can('task.view') && <p className="mw-all"><Link to="/tasks">All tasks</Link></p>)}
     </Panel>
   );
 }
