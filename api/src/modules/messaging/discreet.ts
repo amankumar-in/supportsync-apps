@@ -4,7 +4,7 @@
 import { neutralLinks } from '../portal/links.js';
 import { query } from '../../db/client.js';
 import type { AgencyRow } from '../../lib/context.js';
-import { part2ModeSql } from '../security/part2-mode.js';
+import { part2Mode, part2ModeSql } from '../security/part2-mode.js';
 import { publicBaseUrl } from '../scheduling/access.js';
 import { messagingSettings } from './settings.js';
 import { readsMessages } from '../portal/reads-messages.js';
@@ -24,7 +24,9 @@ export function ownLink(text: string, bases: string[]): string | null {
 }
 
 /** Carriers expect a text to say who sends it, so the agency chooses a neutral name before the first discreet text goes. A code that somebody asked for a moment ago goes without one. */
-export const NO_NAME = 'The member has discreet notifications. Texts to them are held until your agency has a neutral name: add “Name in discreet notifications” in Setup > Texting and email.';
+/** Why only neutral words leave, said to staff: the agency's own rule when it is in Part 2 mode, so that nobody looks for a switch on the member that is off. */
+export const discreetBecause = (agency: Pick<AgencyRow, 'settings'> | null | undefined): string => (agency && part2Mode(agency.settings) ? 'Your agency sends only neutral texts and emails (Part 2 mode, in Compliance settings)' : 'The member has discreet notifications');
+export const noName = (agency: Pick<AgencyRow, 'settings'> | null | undefined): string => `${discreetBecause(agency)}. Texts are held until your agency has a neutral name: add “Name in discreet notifications” in Setup > Texting and email.`;
 /** The exact words that leave, or null when nothing useful is left to say. */
 export function discreetWords(channel: 'sms' | 'email', way: DiscreetWay, input: { text: string; name: string | null; phone: string | null; onSite: boolean; lang: Lang; unsubscribeUrl?: string | null }): DiscreetWords | null {
   const { lang } = input; const es = lang === 'es'; const base = publicBaseUrl(); const title = es ? 'Notificación nueva' : 'New notification'; const name = input.name?.trim() || null;

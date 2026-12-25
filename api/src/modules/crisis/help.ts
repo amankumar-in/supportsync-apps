@@ -1,5 +1,6 @@
 // How to get help now, for the person who wrote: 911, the 988 lifeline and the agency's own crisis line. On our pages it shows at once (crisis/door.ts); a text or an email is answered with it, one time while the mark stands.
 // The words are fixed, in English and Spanish, and never written by AI. 988 answers in Spanish after pressing 2, and to the text word AYUDA.
+import { discreetBecause } from '../messaging/discreet.js';
 import type { AgencyRow } from '../../lib/context.js';
 import { resolveClinicalSettings } from '../clinical/rules.js';
 import { phoneWords } from '../messaging/call-instead.js';
@@ -37,7 +38,7 @@ export async function tellHelp(agency: AgencyRow, h: Heard & { text?: string | n
       about: { object: 'conversation', id: h.threadId }, urgent: 'The person wrote a moment ago that somebody may be in danger', key: `crisis:${h.messageId}` });
     // With discreet notifications only “Please call us” leaves.
     const [left] = answer.sent && answer.messageId ? await query<{ body: string }>(`select body from outbox_message where agency_id = $1 and id = $2`, [agency.id, answer.messageId]) : [];
-    return say(answer.sent ? (left?.body.includes('988') ? 'Sent by itself: how to reach 911 and 988 now.' : 'The member has discreet notifications, so only “Please call us” was sent, without the numbers 911 and 988. Call now.') : `The help numbers 911 and 988 could not be sent. ${answer.reasons[0] ?? ''} Call instead.`.trim());
+    return say(answer.sent ? (left?.body.includes('988') ? 'Sent by itself: how to reach 911 and 988 now.' : `${discreetBecause(agency)}, so only “Please call us” was sent, without the numbers 911 and 988. Call now.`) : `The help numbers 911 and 988 could not be sent. ${answer.reasons[0] ?? ''} Call instead.`.trim());
   }
   // A number that nobody knows yet gets the answer like the one to HELP.
   if (h.channel === 'sms' && h.phone) { await queueOutbox({ agencyId: agency.id, channel: 'sms', to: h.phone, body: `${messagingSettings(agency).displayName}: ${words.en}`, kind: 'help_reply', at: now() }); return say('Sent by itself: how to reach 911 and 988 now.'); }

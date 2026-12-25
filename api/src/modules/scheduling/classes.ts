@@ -4,7 +4,7 @@
 // past it is refused and a review task is made. Before reminders go out, a preview shows exactly who gets what, by which
 // channel, in their language; every message is addressed to one person and names nobody else.
 import { button, hello, type Mail, mailIn, mailText } from '../messaging/mail.js';
-import { discreetFor, NO_NAME } from '../messaging/discreet.js';
+import { discreetBecause, discreetFor, noName } from '../messaging/discreet.js';
 import { tellInstead } from '../messaging/call-instead.js';
 import { isOff } from '../messaging/notices.js';
 import { cameToSession } from './visit-rules.js';
@@ -194,7 +194,7 @@ async function recipients(ctx: Ctx, row: EventRow, tokens: Map<string, string>):
     out.push({ ...base, channel, to: mask(rawTo), rawTo, subject: channel === 'email' ? (lang === 'es' ? 'Recordatorio de su clase' : 'Reminder of your class') : null, text, ...(mail ? { mail } : {}), ...held });
   }
   // A member with discreet notifications gets the link and nothing else.
-  for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet !== undefined) delete r.mail; if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? NO_NAME : 'The member has discreet notifications. Tell them in person or by phone.' }); }
+  for (const r of out) if (r.channel && r.text && !('call_us' in r && r.call_us)) { const quiet = await discreetFor(ctx.agency, r.member_id, r.channel, r.text, r.language); if (quiet !== undefined) delete r.mail; if (quiet) { r.text = quiet.body; r.subject = quiet.subject; } else if (quiet === null) Object.assign(r, { channel: null, to: null, rawTo: null, subject: null, text: null, send_after: null, sendAfter: null, reason: r.channel === 'sms' ? noName(ctx.agency) : `${discreetBecause(ctx.agency)}. Tell them in person or by phone.` }); }
   return out;
 }
 
