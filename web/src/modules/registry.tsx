@@ -33,6 +33,10 @@ export function registerBulkAction(object: string, fn: (chosen: { ids: string[];
 export const bulkActionFor = (object: string) => bulkActions.get(object);
 /** Stands under the list of one record type: something true of the whole list that no row can say. */
 const listFeet = new Map<string, () => ReactNode>();
+/** Two lists of the same thing seen two ways (people, and one row per case) stand in one place: the switch in the head of both. */
+const listSwitches = new Map<string, () => ReactNode>();
+export function registerListSwitch(objects: string[], fn: () => ReactNode) { for (const o of objects) listSwitches.set(o, fn); }
+export const listSwitchFor = (object: string): ReactNode => listSwitches.get(object)?.() ?? null;
 export function registerListFoot(object: string, foot: () => ReactNode) { listFeet.set(object, foot); }
 export const listFootFor = (object: string): ReactNode => listFeet.get(object)?.() ?? null;
 const listColumns = new Map<string, ListColumn>();

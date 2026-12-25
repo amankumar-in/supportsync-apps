@@ -95,7 +95,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   };
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   // A fact stands once: the task that leads the page is not listed again.
-  const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
+  // What the next step or a hold already names is not listed a second time.
+  const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}` && !holds.some((h) => h.reason.replace(/\.$/, '') === t.subject));
   const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
   const steps = d.steps;
   const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
@@ -127,7 +128,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         ep.assessment_done ? ['Assessment done', formatDate(ep.assessment_done)] : ep.assessment_due && ['Assessment due', <>{due(ep.assessment_due)}{ep.clock_sources?.assessment_due?.text && <small className="cs-source">{ep.clock_sources.assessment_due.text}</small>}</>],
         ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', <>{due(ep.care_plan_due)}{ep.clock_sources?.care_plan_due?.text && <small className="cs-source">{ep.clock_sources.care_plan_due.text}</small>}</>],
       ]} />
-      <Section title="Upcoming" extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
+      <Section title="Open tasks" extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {steps.length + tasks.length === 0 ? <p className="dy-none">{d.tasks.rows.length ? 'No other open tasks' : 'No open tasks'}</p> : (
           <ul className="dy-list">
             {steps.map((s) => <li key={s.title} className="dy-line dy-task"><span className="dy-what"><span>{s.title}</span><small>Workflow step{s.owner_id ? `, ${personName(s.owner_id)}` : ''}</small></span><span className="dy-end">{s.due_date && <span className="dy-date">{day(s.due_date)}</span>}</span></li>)}

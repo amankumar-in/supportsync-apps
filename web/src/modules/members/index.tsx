@@ -3,7 +3,8 @@ import { TraineeDisclosure } from '../workforce/people/TraineeDisclosure';
 import { MemberCrisis } from '../crisis/CrisisMark';
 import { DeathNotice } from './DeathNotice';
 import { later, lazy } from '../../lib/ahead';
-import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { registerBulkAction, registerListAction, registerListColumn, registerListViews, registerListSwitch, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
+import { MemberListSwitch } from './ListSwitch';
 import { AuthorizationAbout, AuthorizationMenu, AuthorizationStanding, AuthorizationState } from './AuthorizationHead';
 import { CaseTasks, ExportCounts } from './CaseTasks';
 import { StickyNotes } from './ChartNotes';
@@ -37,6 +38,7 @@ registerModule({ routes: [
   { path: '/o/:object/:id/activity-print', element: lazy(() => import('./ActivityPrintPage').then((m) => ({ default: m.ActivityPrintPage }))) },
   { path: '/closing/:episodeId', element: lazy(() => import('../programs/closing/ClosingPage').then((m) => ({ default: m.ClosingPage }))) }] });
 
+registerListSwitch(['member', 'episode'], () => <MemberListSwitch />);
 registerListColumn('member', { title: 'Next step', wide: true, useValues: useNextStep });
 // While somebody is off, their backup finds the work here; it leaves on its own when the absence ends.
 for (const object of ['episode', 'task'] as const) registerListViews(object, [{ id: 'covering', name: 'Covering for others', config: { filters: [{ field: 'covered_by', op: 'eq', value: 'me' }] } }]);

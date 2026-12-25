@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { initials, usePrivacy } from '../lib/privacy';
 import { EyeInvisibleOutlined } from '../ui/icons';
-import { listActionFor, listColumnFor, listFootFor, listViewsFor } from '../modules/registry';
+import { listActionFor, listColumnFor, listFootFor, listSwitchFor, listViewsFor } from '../modules/registry';
 import { api, download, printFile } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { useRecent } from '../lib/recent';
@@ -426,7 +426,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const aroundTable = (table: ReactNode) => (beside ? <Split place={`list:${object}`} label="Preview" beside={<Preview def={def} id={picked} onClose={() => setAside(false)} />}>{table}</Split> : table);
   const body = (
     <>
-      {!embedded && <Head title={title ?? def.plural} actions={<><EnteredInError object={object} />{more}{create}</>} />}
+      {!embedded && <Head title={title ?? def.plural} about={listSwitchFor(object) ?? undefined} actions={<><EnteredInError object={object} />{more}{create}</>} />}
       {urlState && !never && (
         <Tabs
           className="ss-view-tabs"
