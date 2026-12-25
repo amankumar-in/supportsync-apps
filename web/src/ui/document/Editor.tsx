@@ -55,6 +55,8 @@ const stay = (e: React.MouseEvent) => { if ((e.target as HTMLElement).closest('b
 export function Tool({ icon, label, on, off, run }: { icon?: IconName; label: string; on?: boolean; off?: boolean; run: () => void }) {
   return <Tooltip title={label}><button type="button" className="dc-tool" aria-label={label} aria-pressed={on} disabled={off} onMouseDown={(e) => e.preventDefault()} onClick={run}>{icon ? <Icon name={icon} /> : <b className={`dc-letter is-${label.toLowerCase()}`}>{label[0]}</b>}</button></Tooltip>;
 }
+/** The name of the plus beside a line, by which Alt and F10 brings it to any line. */
+const PLUS = 'dcPlus';
 /** The tools of a document. With room (`at` 'text') nothing stands over the words: an empty line offers a plus with what can be put in, marked words bring bold, italic, bullets and Comment.
  *  On a phone (`at` 'row') the same tools are one row over the keyboard. Alt and F10 reaches whichever is shown; undo and redo stand in both. */
 function Toolbar({ editor, onComment, state, tools, parts, at }: { editor: Core; onComment?: () => void; state?: ReactNode; tools?: ReactNode; parts?: PartsKit; at: 'text' | 'row' }) {
@@ -75,12 +77,13 @@ function Toolbar({ editor, onComment, state, tools, parts, at }: { editor: Core;
   const comment = onComment && <button type="button" className="dc-tool dc-style" disabled={!s.some} onMouseDown={(e) => e.preventDefault()} onClick={onComment}><Icon name="chat" />Comment</button>;
   const mic = mayDictate && <Tool icon="mic" label={voice.listening ? 'Stop dictating' : 'Dictate'} on={voice.listening} run={() => (voice.listening ? voice.stop() : void voice.start())} />;
   const steps = <><Tool icon="undo" label="Undo" off={!s.undo} run={() => c().undo().run()} /><Tool icon="refresh" label="Redo" off={!s.redo} run={() => c().redo().run()} /></>;
+  const back = (e: React.KeyboardEvent) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); editor.commands.focus(); } };
   if (at === 'row') return <div className="dc-bar" role="toolbar" aria-label="Formatting">{styles}{marks}{insert}{mic}{comment}{steps}{tools}<span className="dc-state" role="status">{state}</span></div>;
   return (
     <>
       {state && <p className="dc-state is-line" role="status">{state}</p>}
-      <BubbleMenu editor={editor} className="dc-menu" options={{ placement: 'top' }}><div role="toolbar" aria-label="Formatting" onMouseDown={stay}>{styles}{marks}{comment}{steps}</div></BubbleMenu>
-      <FloatingMenu editor={editor} className="dc-menu is-plus" options={{ placement: 'left', offset: 8 }} shouldShow={({ editor: e, state }) => e.isEditable && e.isFocused && state.selection.empty && state.selection.$from.parent.isTextblock && state.selection.$from.parent.content.size === 0}><div role="toolbar" aria-label="Insert" onMouseDown={stay}>{insert}{mic}{tools}</div></FloatingMenu>
+      <BubbleMenu editor={editor} className="dc-menu" options={{ placement: 'top' }}><div role="toolbar" aria-label="Formatting" onMouseDown={stay} onKeyDown={back}>{styles}{marks}{comment}{steps}</div></BubbleMenu>
+      <FloatingMenu editor={editor} pluginKey={PLUS} className="dc-menu is-plus" options={{ placement: 'left', offset: 4 }} shouldShow={({ editor: e, state }) => e.isEditable && e.isFocused && state.selection.empty && state.selection.$from.parent.isTextblock && state.selection.$from.parent.content.size === 0}><div role="toolbar" aria-label="Insert" onMouseDown={stay} onKeyDown={back}>{insert}{mic}{tools}</div></FloatingMenu>
     </>
   );
 }
@@ -226,8 +229,15 @@ export function DocumentEditor({ value, label, editable, suggesting = false, lan
   const near = cards.find((c) => c.key === at);
   const aloud = !near || near.kind === 'note' ? '' : near.kind === 'comment' ? `Comment by ${near.info.by}. Press Alt and Enter to go to it.` : `Suggestion${near.info ? ` by ${near.info.ai ? 'AI' : near.info.by}` : ', author not recorded'}. ${whatItDoes(editor, near.id)}. Press Alt and Enter to go to it.`;
   const toCard = (key: string) => { setActive(key); requestAnimationFrame(() => root.current?.querySelector<HTMLElement>(`[data-card="${CSS.escape(key)}"]`)?.focus()); };
+  // Alt and F10 leads to the tools from any place in the text: to the row on a phone, else to the tools that show, else it brings the plus to the line the cursor is in.
+  const toTools = () => {
+    const bar = root.current?.querySelector<HTMLElement>('.dc-bar button'); if (bar) { bar.focus(); return; }
+    const seen = () => [...document.querySelectorAll<HTMLElement>('.dc-menu button')].find((b) => b.getClientRects().length > 0 && getComputedStyle(b).visibility !== 'hidden');
+    const now = seen(); if (now) { now.focus(); return; }
+    editor.view.dispatch(editor.state.tr.setMeta(PLUS, 'show')); window.setTimeout(() => seen()?.focus(), 60);
+  };
   const keys = (e: React.KeyboardEvent) => {
-    if (e.altKey && e.key === 'Enter' && at) { e.preventDefault(); toCard(at); } else if (e.altKey && e.key === 'F10') { e.preventDefault(); (root.current?.querySelector<HTMLElement>('.dc-bar button') ?? document.querySelector<HTMLElement>('.dc-menu button'))?.focus(); }
+    if (e.altKey && e.key === 'Enter' && at) { e.preventDefault(); toCard(at); } else if (e.altKey && e.key === 'F10') { e.preventDefault(); toTools(); }
     else if (e.key === 'Escape' && !(e.target as HTMLElement).closest('.dc-words, textarea')) { e.preventDefault(); setActive(null); editor.commands.focus(); }
   };
   const open = cards.find((c) => c.key === active);

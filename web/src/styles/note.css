@@ -115,5 +115,26 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 .nt .dc:not(.has-margin) > .dc-first { order: 2; margin: var(--ss-32) 0 0; }
 .nt .dc:not(.has-margin) > .dc-under { order: 3; }
 .nt .dc:not(.has-margin) > .dc-first .nt-parts { display: none; }
-.nt .dc.has-margin .dc-paper { padding-inline-start: var(--ss-48); }
 .nt .ProseMirror:focus-visible { outline: none !important; }
+/* The member's own words are written at the size of the rest of the note. The plus stands in the page's own margin, so the text keeps the left edge of its head. */
+.nt .dc-part.is-own { font-size: inherit; line-height: inherit; }
+.nt .pl-letter dl { margin-top: 0; }
+.nt-all { display: none; }
+/* On a phone (after Attio): the head is the title with its state and one line for the person; the number and the rest stand under the dots. The facts show what is
+   still missing until "All details". Sign note stays at the foot, and the tools stand over the keyboard only while somebody writes. */
+@media (max-width: 600px) {
+  .nt:not(.is-inside) > .pg-head { flex-wrap: nowrap; padding-inline-end: 0; }
+  .nt:not(.is-inside) > .pg-head > .pg-head-main { flex: 1 1 0; min-width: 0; }
+  .nt:not(.is-inside) > .pg-head > .pg-actions { flex: none; width: auto; align-self: flex-start; }
+  .nt:not(.is-inside) > .pg-head .pg-who :is(.nt-number, .mb-card-open) { display: none; }
+  .nt:not(.is-inside) > .pg-head .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-8); }
+  .nt:not(.is-inside) > .pg-head .pg-who .pg-who { display: contents; }
+  .nt:not(.is-inside) > .pg-head .pg-actions > .ant-btn-primary { position: fixed; z-index: 30; inset-inline: var(--ss-pad); bottom: calc(var(--ss-bottom) + var(--ss-16)); width: auto; flex: none; box-shadow: var(--ss-shadow); }
+  .nt:not(.is-inside) { padding-bottom: calc(var(--ss-touch) + var(--ss-32)); }
+  .nt-fold > div:not(:has(.pl-open)) { display: none; }
+  .nt-fold:not(:has(.pl-open)) { display: none; }
+  .nt-all { display: inline; margin-bottom: var(--ss-24); }
+  .nt .dc-bar { display: none; position: fixed; z-index: 31; top: auto; inset-inline: 0; bottom: max(var(--dc-lift, 0px), calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-16))); margin: 0; padding-inline: var(--ss-8); }
+  .nt .dc:focus-within .dc-bar { display: flex; }
+}
+@media (max-width: 600px) { :root[data-typing] .nt:not(.is-inside) > .pg-head .pg-actions > .ant-btn-primary { inset-inline-end: calc(var(--ss-pad) + var(--ss-touch) + var(--ss-32)); } }

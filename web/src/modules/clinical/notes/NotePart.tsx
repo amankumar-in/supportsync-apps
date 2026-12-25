@@ -16,6 +16,7 @@ import { penReason, useDocumentPen, useKeptWords, usePenSituation, type Pen } fr
 import { Icon } from '../../../ui/Icon';
 import { Head, MoreActions, Notice, Section, Status, type Situation } from '../../../ui/Page';
 import { Kept } from '../../../ui/Frame';
+import { useSize } from '../../../ui/size';
 import { useAiButtons } from '../../ai/WriteWithAi';
 import { ASSISTANT_MARK, proposedSituation, useAssistantAnswers } from '../../assistant/filled';
 import { act } from '../../cards/data';
@@ -59,7 +60,7 @@ function NoteSections({ of }: { of: string }) {
 }
 function NoteBody({ view, reload, tab, writing, stopped, pen, inside }: { view: NoteView; reload: () => void; tab: string; writing: boolean; /** Why nothing can be written here now. */ stopped?: string; pen: Pen; /** Placed in another page, which has the title and the way back. */ inside?: { sign: boolean } }) {
   const { meta, can } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const refresh = useRefreshClinical(); const today = useToday(); const label = usePickLabel(); const ask = useAsk(); const kept = useKeptWords(); const settings = useClinicalSettings(); const aiOn = useAiButtons();
-  const id = view.note.id; const draft = view.note.status === 'draft'; const frozen = view.rules.frozen; const mayEdit = draft && view.can.edit && !frozen; const edit = mayEdit && writing; const work = useNoteDraft({ view, tab, on: edit }); const { note, set, save, saving } = work;
+  const phone = useSize() === 'phone'; const id = view.note.id; const draft = view.note.status === 'draft'; const frozen = view.rules.frozen; const mayEdit = draft && view.can.edit && !frozen; const edit = mayEdit && writing; const work = useNoteDraft({ view, tab, on: edit }); const { note, set, save, saving } = work;
   const [core, setCore] = useState<Core | null>(null); const [asked, setAsked] = useState(false); const [plan, setPlan] = useState(false); const [ideas, setIdeas] = useState<Idea[]>([]); const [suggesting, setSuggesting] = useState(false); const [busy, setBusy] = useState(false);
   const [open, setOpen] = useState<'sign' | 'history' | 'refer' | 'reference' | 'billing' | 'privacy' | 'assessment' | 'amend' | 'member-sign' | null>(null); const shut = () => setOpen(null); const picker = useRef<HTMLInputElement>(null);
   const template = view.template && view.note.template_form_id === note.template_form_id ? view.template.definition : null; const content = useMemo<Answers>(() => note.content ?? {}, [note.content]); const evaluation = useFormEvaluation(template ?? undefined, content, { today });
@@ -174,6 +175,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, inside }: { view: 
   const actions = (
     <>
       {sensitive.dialog}<MoreActions items={[
+        ...(phone && !inside ? [{ key: 'number', disabled: true, label: `${note.number}, ${formatDate(note.service_date)}` }, ...(note.member_id ? [{ key: 'member', label: <Link to={memberPath(note.member_id)}>Member's page</Link> }] : []), { type: 'divider' as const }] : []),
         ...(draft ? [] : [{ key: 'reference', label: 'Reference', onClick: () => setOpen('reference') }]), ...(can('feature.print') ? [{ key: 'print', label: <Link to={`/notes/${id}/print`}>{draft ? 'Preview and print' : 'Print'}</Link> }] : []), ...(draft ? [{ key: 'history', label: 'Earlier versions', onClick: () => void (edit ? save() : Promise.resolve(true)).then(() => setOpen('history')) }] : []),
         ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...(signatureOf.mayAsk ? [{ key: 'member-sign', label: 'Ask for member signature', onClick: () => setOpen('member-sign') }] : []), ...sensitive.items, { key: 'record', label: <Link to={`/o/note/${id}`}>Audit trail</Link> },
         ...(corrections.items.length || view.rules.delete.allowed ? [{ type: 'divider' as const }] : []), ...corrections.items, ...(view.rules.delete.allowed ? [{ key: 'delete', danger: true, label: 'Delete draft', onClick: () => void discard() }] : []),
@@ -188,7 +190,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen, inside }: { view: 
     <div className={inside ? 'pl nt is-inside' : 'pl nt'}>
       {inside ? <div className="nt-in"><span className="pg-who"><Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>{edit && state && <span className="nt-saved" role="status">{state}</span>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span><span className="nt-in-do">{actions}</span></div> : (
         <Head title={title} status={<><Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>{edit && state && <span className="nt-saved" role="status">{state}</span>}</>} back={back} actions={actions}
-        about={<span className="pg-who"><Kept><b>{String(note._labels?.member_id ?? title)}</b><span>{title}, {formatDate(note.service_date)}</span>{edit && state && <span className="nt-saved">{state}</span>}</Kept>{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
+        about={<span className="pg-who"><Kept><b>{String(note._labels?.member_id ?? title)}</b><span>{title}, {formatDate(note.service_date)}</span>{edit && state && <span className="nt-saved">{state}</span>}</Kept>{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span className="nt-number">{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       )}
       <Notice of={situations} />
       {edit && !asked && problems.length > 0 && <p className="nt-stops"><Icon name="warning" /><button type="button" className="pl-fix" onClick={() => { setAsked(true); window.setTimeout(() => document.querySelector('.nt :is(.dc-about, .dc-first)')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }), 50); }}>{problems.length === 1 ? '1 thing to finish before signing' : `${problems.length} things to finish before signing`}</button></p>}

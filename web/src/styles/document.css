@@ -71,3 +71,4 @@
 .dc-menu.is-plus > div:is(:hover, :focus-within) { opacity: 1; }
 .dc-state.is-line { margin: 0 0 var(--ss-8); padding: 0; text-align: end; }
 @media print { .dc-menu { display: none; } }
+.dc-menu.is-plus .dc-tool { min-width: var(--ss-24); width: var(--ss-24); height: var(--ss-24); padding: 0; }
