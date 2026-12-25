@@ -1,6 +1,9 @@
-// What the server does once at every start, after the tables are there: setup that came with a newer version reaches the agencies that existed before it, and old data takes its new form.
+// What the server does once at every start, after the tables are there or, for a few long steps, right after it began to answer (`later`): setup that came with a newer version reaches the agencies that existed before it, and old data takes its new form.
 // Each step is safe to run again. A step that fails never keeps the server from starting, and never passes unseen: the log names it, the console opens an alert (health.ts, `start:<key>`), and
 // test/startup.db.test.ts runs them all and accepts no failure. The files are loaded here at once and not step by step, because a file that registers a table must be loaded before the tables are made.
+import { subjectsWithoutNumbers } from './modules/tasks/plain-subjects.js';
+import { createHash } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import { moveSignInSecrets } from './auth/secret-change.js';
 import { rewrapAgencyKeys } from './modules/migration/agency-key.js';
 import { keysWithoutIds } from './modules/exchange/keys.js';
@@ -9,6 +12,7 @@ import { sealStoredValues } from './platform/sealed-values.js';
 import { freeTextOn } from './modules/messaging/settings.js';
 import { countSignedSessions } from './modules/workforce/supervision.js';
 import { query } from './db/client.js';
+import { startMark } from './db/start-mark.js';
 import { now } from './lib/clock.js';
 import { repairClaimMoney, repairOldBillingTasks } from './modules/billing/old-tasks.js';
 import { repairRemittanceDates } from './modules/billing/remittance-dates.js';
@@ -53,10 +57,12 @@ import { joinSameWork } from './modules/tasks/same-work.js';
 import { joinOwnFunds } from './modules/time/funding.js';
 import { countBroadcasts } from './modules/messaging/broadcast.js';
 import { sortBlockers } from './modules/billing/lines.js';
-import { settleEverywhere } from './platform/facts.js';
+import { factsChanged, settleEverywhere } from './platform/facts.js';
 import { repairSignatureNames } from './platform/signatures.js';
 
-export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>; /** The server does not wait for it. */ later?: true }
+export interface StartStep { key: string; /** What is not done when it fails, for the log and the console. */ failed: string; run: () => Promise<unknown>;
+  /** A step runs before the server answers anybody, so that nobody reads data that is half moved. Only a long one that moves nothing runs right after: `later` says what people see until it is done.
+   *  `first` still puts it before the answer when it finds that this release changed what the step works out. */ later?: string; first?: () => Promise<boolean> }
 export const START_STEPS: StartStep[] = [
   { key: 'sign_in_secrets', failed: 'Authenticator apps could not be moved to the new sign-in secret', run: moveSignInSecrets },
   { key: 'agency_keys', failed: 'Older keys of agencies could not be wrapped again', run: rewrapAgencyKeys },
@@ -65,6 +71,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'sealed_values', failed: 'Stored numbers of members could not be encrypted', run: sealStoredValues },
   { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
+  { key: 'task_subjects', failed: 'Tasks could not get their sentence without a record number', run: subjectsWithoutNumbers },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
@@ -128,22 +135,35 @@ export const START_STEPS: StartStep[] = [
   { key: 'partner_agreements', failed: 'Agreements of organizations could not be made records', run: adoptAgreements },
   { key: 'need_categories', failed: 'Starter need categories could not be made', run: () => ensureNeeds() },
   // Copies of facts on other records (platform/facts.ts), after every step that moves such a record. What a person entered by hand is kept first, agency by agency; where that fails, nothing of the agency is touched.
-  { key: 'kept_facts', failed: 'Facts kept on cases and authorizations could not be worked out again', run: settleEverywhere },
+  { key: 'kept_facts', failed: 'Facts kept on cases and authorizations could not be worked out again', run: settleEverywhere, later: 'The copies as the last server left them, each one right for its time', first: factsChanged },
   { key: 'asked_requests', failed: 'Tasks for authorization requests that were already decided could not be closed', run: endAskedTasks },
   { key: 'own_funds', failed: 'The agency’s own funds, listed twice, could not be joined', run: joinOwnFunds },
   { key: 'broadcast_counts', failed: 'Older broadcasts could not be counted again', run: countBroadcasts },
   // Before the same work is joined, because a workflow may close or open tasks here.
-  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: nameWorkflowTasks },
-  { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork },
+  { key: 'workflow_task_names', failed: 'Tasks of workflows could not be named', run: () => onceFor('workflow_task_names', ['modules/workflow/task-names', 'modules/workflow/runtime', 'modules/workflow/runtime-approval', 'modules/workflow/definitions', 'modules/workflow/templates/cencal-ecm.json', 'modules/tasks/same-work'], nameWorkflowTasks), later: 'Tasks in the words of the edition before; each case is brought up in one step of its own' },
+  { key: 'same_work', failed: 'Tasks that ask for the same work could not be joined', run: joinSameWork, later: 'Two tasks for the same work, as before' },
   // After the facts, because a check reads them.
   { key: 'blockers', failed: 'Held charges could not be sorted by what holds them', run: sortBlockers },
   // The diagnosis codes that ship with the product, once per edition.
-  { key: 'diagnosis_codes', failed: 'Diagnosis codes could not be loaded', run: ensureCodes, later: true },
+  { key: 'diagnosis_codes', failed: 'Diagnosis codes could not be loaded', run: ensureCodes, later: 'The diagnosis codes of the edition before' },
 ];
 
 export interface StartFailure { key: string; failed: string; error: unknown }
+/** Which steps run now: those before the first answer, or the rest. */
+export async function startStepsNow(): Promise<{ first: StartStep[]; later: StartStep[] }> {
+  const wait = await Promise.all(START_STEPS.map(async (s) => Boolean(s.later) && !(await s.first?.()))); return { first: START_STEPS.filter((_, i) => !wait[i]), later: START_STEPS.filter((_, i) => wait[i]) };
+}
+
+/** Long work that a start repeats only when one of the files that decide its result changed, or an agency became active. The files are named from `src`, without their ending. A run that fails leaves no mark, so the next start does it again. */
+async function onceFor(key: string, files: string[], run: () => Promise<unknown>): Promise<unknown> {
+  const hash = createHash('sha256').update(JSON.stringify(await query(`select id from agency where coalesce(status, 'active') = 'active' order by id`)));
+  for (const f of files) { const at = (end: string) => readFile(new URL(`./${f}${end}`, import.meta.url)); hash.update(await (f.endsWith('.json') ? at('') : at('.js').catch(() => at('.ts')))); }
+  const mark = hash.digest('hex').slice(0, 20); if ((await startMark(key)) === mark) return 'unchanged';
+  const done = await run(); await startMark(key, mark); return done;
+}
+
 /** Runs the steps in order and answers which failed. Each result stands in the console's checks, so an alert closes by itself after a start that went well. */
-export async function runStartSteps(log: { error: (o: unknown, m: string) => void; info?: (m: string) => void }, steps: StartStep[] = START_STEPS, waitForAll = false): Promise<StartFailure[]> {
+export async function runStartSteps(log: { error: (o: unknown, m: string) => void; info?: (m: string) => void }, steps: StartStep[] = START_STEPS): Promise<StartFailure[]> {
   const failures: StartFailure[] = [];
   const one = async (s: StartStep) => {
     let error: unknown = null; try { const said = await s.run(); const setting = { server_operator: 'OPERATOR_GRANT', server_operator_removal: 'OPERATOR_REMOVE', server_demo_hours: 'DEMO_HOURS' }[s.key]; if (setting && said !== 'none') log.info?.(`${setting}: ${String(said)}`); } catch (e) { error = e ?? new Error('Unknown'); }
@@ -151,6 +171,6 @@ export async function runStartSteps(log: { error: (o: unknown, m: string) => voi
     await query(`insert into pc_check (name, agency_id, ok, n, detail, at) values ($1, null, $2, null, $3, $4) on conflict (name, coalesce(agency_id, '00000000-0000-0000-0000-000000000000'::uuid)) do update set ok = excluded.ok, detail = excluded.detail, at = excluded.at`,
       [`start:${s.key}`, !error, error ? s.failed : null, now()]).catch((e: unknown) => log.error(e, `The result of the start step ${s.key} could not be kept`));
   };
-  for (const s of steps) { if (s.later && !waitForAll) void one(s); else await one(s); }
+  for (const s of steps) await one(s);
   return failures;
 }

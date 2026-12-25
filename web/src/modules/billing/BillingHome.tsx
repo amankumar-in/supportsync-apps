@@ -12,7 +12,7 @@ import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { useAll, useBilling } from './data';
 import { EncountersTab } from './EncountersTab';
 import { RevenueTab } from './RevenueTab';
-import { AgeTag, count, DeadlineTag, LoadError, Money, money, NoAccess, paths, usePhone, usePickLabel } from './shared';
+import { AgeTag, DeadlineTag, LoadError, Money, money, NoAccess, paths, usePhone, usePickLabel } from './shared';
 
 interface Child { key: string; count: number; amount: number | null; oldest: string | null; reason?: string; /** One problem that holds many charges, with who puts it right. */ title?: string; owner?: string | null; staff?: string | null; payer?: string | null }
 interface Queue extends Child { stage: string; label: string; dueSoon: number; overdue: number; children?: Child[] }
@@ -30,7 +30,7 @@ export function BillingHome() {
   const items = [...(tab === 'work' ? [{ key: 'empty', label: empty ? 'Hide empty queues' : 'Show empty queues', onClick: () => setEmpty(!empty) }] : []), ...(figures ? [{ key: 'reports', label: 'Billing reports', onClick: () => navigate(paths.reports) }, { key: 'close', label: 'Month close', onClick: () => navigate('/billing/month-close') }] : [])];
   return (
     <Page className="ss-list ls-led">
-      <ListHead title="Billing home" view={work && (figures || ecm) ? <ViewSwitch value={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} views={[{ key: 'work', name: 'Work queues' }, figures && { key: 'revenue', name: 'Revenue' }, (ecm || tab === 'encounters') && { key: 'encounters', name: 'ECM encounters' }]} /> : <ViewSwitch value="work" views={[{ key: 'work', name: 'Billing home' }]} />} about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} waits in ${count(open.length, 'queue')}` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
+      <ListHead title="Billing home" view={work && (figures || ecm) ? <ViewSwitch value={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} views={[{ key: 'work', name: 'Work queues' }, figures && { key: 'revenue', name: 'Revenue' }, (ecm || tab === 'encounters') && { key: 'encounters', name: 'ECM encounters' }]} /> : <ViewSwitch value="work" views={[{ key: 'work', name: 'Billing home' }]} />} about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} not yet paid, each charge counted once` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
       {tab === 'revenue' ? <RevenueTab /> : tab === 'encounters' ? <EncountersTab /> : queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : <Queues all={empty ? all : open} loading={queues.isLoading} />}
     </Page>
   );
@@ -39,10 +39,8 @@ export function BillingHome() {
 function Queues({ all, loading }: { all: Queue[]; loading: boolean }) {
   const pick = usePickLabel(); const phone = usePhone(); const amounts = all.some((q) => q.amount !== null);
   const rows = all.map((q): Row => ({ ...q, id: q.key, to: LINKS[q.key] ?? paths.home, children: q.children?.length ? q.children.map((c): Row => ({ ...c, id: `${q.key}:${c.key}`, stage: q.stage, label: c.title ? `${c.title}${c.owner ? ` (${c.owner})` : ''}` : pick('hold_reason', c.reason ?? c.key), dueSoon: 0, overdue: 0, to: `${paths.charges}?tab=held&hold=${c.reason ?? c.key}${c.staff ? `&staff=${c.staff}` : ''}${c.title && c.payer ? `&payer=${c.payer}` : ''}`, under: true })) : undefined }));
-  // On a phone each hold reason is a block of its own under the held charges.
-  const shown = phone ? rows.flatMap((r) => [{ ...r, children: undefined }, ...(r.children ?? [])]) : rows;
   return (
-    <DataTable<Row> rowKey="id" loading={loading} dataSource={shown} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => r.to }} cards={['Items']} locale={{ emptyText: <Nothing title="No billing work is waiting" /> }} columns={[
+    <DataTable<Row> rowKey="id" loading={loading} dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} opens={{ to: (r) => r.to }} cards={['Items']} locale={{ emptyText: <Nothing title="No billing work is waiting" /> }} columns={[
       { title: 'Work queue', key: 'q', render: (_, r) => (r.under ? r.label : <b>{r.label}</b>) },
       // A phone row says how many wait under the name, with the money at the right.
       ...(phone ? [] : [{ title: 'Stage', key: 's', render: (_: unknown, r: Row) => (r.under ? '' : STAGES[r.stage]) }]),

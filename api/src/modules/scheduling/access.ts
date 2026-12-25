@@ -261,8 +261,6 @@ export const LOCKABLE = ['confirmed', 'checked_in', 'in_session', 'completed', '
 
 const positive = (v: unknown): number | null => (typeof v === 'number' && v > 0 ? v : null);
 
-/** The agency's own name for the status of an appointment, when it has one; it stands in place of the fixed one everywhere. */
-export const ownStatus = (agency: Pick<AgencyRow, 'settings'>, key: unknown): string | null => (key ? schedulingSettings(agency).agency_statuses.find((s) => s.key === key)?.label ?? null : null);
 export function schedulingSettings(agency: { settings: Record<string, unknown> }): SchedulingSettings {
   const saved = ((agency.settings ?? {}).scheduling ?? {}) as Partial<SchedulingSettings>;
   const defaults = { late_cancel_hours: 24, follow_up_task_on_no_show: true, follow_up_task_on_late_cancel: false, missing_note_days: 3, room_double_booking: 'block' as const, credential_rule: 'warn' as const, note_without_appointment: true, class_capacity: 15, class_no_reply_hours: 48, map_links: false };

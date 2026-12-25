@@ -17,6 +17,7 @@ import { QuickRow } from './QuickRow';
 import { MonthCalendar, Timeline } from './ScheduleViews';
 import { useTaskCovers } from './TaskCover';
 import { TaskRowView, useTaskActions } from './TaskRowView';
+import { useSaidHere } from '../../lib/said-here';
 import { compareTasks, isSafety, type TaskRow } from './taskUtils';
 
 export type MyLayout = 'list' | 'board' | 'calendar' | 'timeline';
@@ -99,6 +100,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     for (const [key, list] of map) map.set(key, [...list].sort(fixed(key) ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : inOrder));
     return map;
   }, [tasks.data, board.data, sort, filter, show]);
+  useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;

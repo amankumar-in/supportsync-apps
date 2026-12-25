@@ -104,6 +104,6 @@ async function appointments(ctx: Ctx, memberId: string, o: { from: string | null
   const names = new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[]) union all select id::text, name from o_appointment_type where agency_id = $2 union all select id::text, name from o_site where agency_id = $2`, [[...new Set(instances.map((i) => i.row.staff_id).filter(Boolean))], ctx.agency.id])).map((x) => [x.id, x.name]));
   return instances.filter((i) => { const d = dayIn(ctx.agency.timezone, i.start); return (!o.from || d >= o.from) && (!o.to || d <= o.to) && (o.own || !o.episodes.includes(String(i.row.episode_id))); }).map((i) => {
     const mine = i.row.roster?.find((e) => e.member_id === memberId);
-    return { start_at: i.start, type: names.get(String(i.row.appointment_type_id)) ?? 'Appointment', staff: names.get(String(i.row.staff_id)) ?? null, place: names.get(String(i.row.site_id)) ?? null, location_type: i.row.location_type, status: mine ? null : i.row.status, attendance: mine?.attendance ?? null, cancel_reason: i.row.cancel_reason ?? null };
+    return { start_at: i.start, type: names.get(String(i.row.appointment_type_id)) ?? 'Appointment', staff: names.get(String(i.row.staff_id)) ?? null, place: names.get(String(i.row.site_id)) ?? null, location_type: i.row.location_type, status: mine ? null : i.row.status, agency_status: mine ? null : i.row.agency_status ?? null, attendance: mine?.attendance ?? null, cancel_reason: i.row.cancel_reason ?? null };
   });
 }

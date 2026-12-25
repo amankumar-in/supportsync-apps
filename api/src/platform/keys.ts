@@ -16,7 +16,7 @@ export async function prepareKeys(): Promise<{ agencies: number; rewrapped: numb
 }
 /** An agency from before the keys were kept gets the one that sealed its records until now. When it does not open them, the server was given another key than before: the start stops, and no wrong key is kept. */
 async function tryFirstKeys(agencies: string[]): Promise<void> {
-  const columns = await ask<{ table: string; columns: string[] }>(`select c.table_name as table, array_agg(c.column_name::text) as columns from information_schema.columns c join information_schema.columns a on a.table_schema = c.table_schema and a.table_name = c.table_name and a.column_name = 'agency_id' where c.table_schema = 'public' and c.table_name like 'o\\_%' and c.udt_name = 'text' and c.is_generated = 'NEVER' group by 1`);
+  const columns = await ask<{ table: string; columns: string[] }>(`select c.relname as table, array_agg(a.attname::text) filter (where a.atttypid = 'text'::regtype and a.attgenerated = '') as columns from pg_class c join pg_attribute a on a.attrelid = c.oid and a.attnum > 0 and not a.attisdropped where c.relnamespace = 'public'::regnamespace and c.relkind in ('r', 'p', 'v') and c.relname like 'o\\_%' group by 1 having bool_or(a.attname = 'agency_id') and bool_or(a.atttypid = 'text'::regtype and a.attgenerated = '')`);
   await across('start-up', () => openTags('tagging', async () => {
     for (const { table, columns: names } of columns) {
       const name = (n: string) => `"${n.replace(/"/g, '""')}"`;

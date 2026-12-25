@@ -3,15 +3,19 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, ConfigProvider, Dropdown, Space } from 'antd';
 import { useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
+import { agencyToday } from '../lib/format';
 import { api } from '../lib/api';
+import { hideName, usePrivacy } from '../lib/privacy';
+import { useShownHere } from '../lib/said-here';
 import { act } from '../modules/cards/data';
+import { useMyCrises } from '../modules/crisis/CrisisMark';
 
 interface Item { id: string; kind: string; title: string; body: string | null; link: string | null; read_at: string | null; created_at: string }
 const SHOWN = ['reminder', 'arrival'];
 /** Older than this, it stays in the list only: nobody wants yesterday's reminders popping up in the morning. */
 const FRESH = 15 * 60_000;
-const GROUP = 'reminders'; const DANGER = 'danger';
+const GROUP = 'reminders'; const CLOSED = 'supportsync.reminders.closed'; const DANGER = 'danger';
 
 /** Two short tones. Browsers allow sound only after the person has used the page; until then this does nothing. */
 function chime() {
@@ -30,39 +34,48 @@ function chime() {
 export function useCalendarAlerts(items: Item[] | undefined): void {
   const { notification } = App.useApp();
   const client = useQueryClient();
-  const navigate = useNavigate();
+  const navigate = useNavigate(); const { pathname } = useLocation();
+  const crises = useMyCrises().data?.crises; const shownHere = useShownHere(); const [privacy] = usePrivacy();
   const seen = useRef(new Set<string>()); const shown = useRef<string[]>([]); const danger = useRef('');
   useEffect(() => {
     const at = Date.now();
     // Everything that is due now and not read. One line stands above the page, never one for each (the review found five): a single reminder by its words, several as their number with the list behind it.
-    const due = (items ?? []).filter((n) => SHOWN.includes(n.kind) && !n.read_at && at - new Date(n.created_at).getTime() < FRESH);
+    const waiting = (items ?? []).filter((n) => SHOWN.includes(n.kind) && !n.read_at && at - new Date(n.created_at).getTime() < FRESH);
+    // Reminders cost a row of the first screen: the line stands on Home only, and once closed it stays closed for the day. Everywhere else they are in the bell. Somebody who arrived is told on every page.
+    const day = agencyToday(); const quiet = pathname !== '/' || localStorage.getItem(CLOSED) === day; const closeDay = () => localStorage.setItem(CLOSED, day);
+    const due = waiting.filter((n) => n.kind === 'arrival' || !quiet);
     const fresh = due.filter((n) => !seen.current.has(n.id)); for (const n of fresh) seen.current.add(n.id);
     const refresh = () => void client.invalidateQueries({ queryKey: ['notifications'] });
     const readAll = (ids: string[]) => void api('/api/notifications/read', { json: { ids } }).then(refresh).catch(() => undefined);
-    // Somebody may be in danger: a red line of its own above the reminders, however old, until it is opened or a person closed it for everyone. Several stand as one line; the tasks name each person.
-    const open = (items ?? []).filter((n) => n.kind === 'crisis' && !n.read_at); const ids = open.map((n) => n.id); const rung = open.some((n) => !seen.current.has(n.id)); for (const id of ids) seen.current.add(id);
+    // Somebody may be in danger: a red line of its own above the reminders, however old, until it is opened or a person closed it for everyone. Several people stand as one line.
+    // It names them for whoever may see the task, and stays away while the page itself shows them with the buttons.
+    const taskOf = (n: Item) => /[?&]task=([\w-]+)/.exec(n.link ?? '')?.[1] ?? n.id; const said = shownHere.split(',');
+    const all = (items ?? []).filter((n) => n.kind === 'crisis' && !n.read_at); const rung = all.some((n) => !seen.current.has(n.id)); for (const n of all) seen.current.add(n.id);
+    const open = all.filter((n) => !said.includes(taskOf(n))); const tasks = [...new Set(open.map(taskOf))];
+    const names = tasks.map((id) => crises?.find((c) => c.task_id === id)).flatMap((c) => (c?.who ? [privacy ? hideName(c.who, c.first_name, c.last_name) : c.who] : []));
+    const title = names.length && names.length === tasks.length ? `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} may be in danger` : open[0]?.title; const key = `${open.map((n) => n.id).join()}|${title}`;
     if (!open.length) notification.destroy(DANGER);
-    else if (danger.current !== ids.join()) {
-      const read = () => { notification.destroy(DANGER); readAll(ids); }; const link = open.length > 1 ? '/tasks' : open[0]!.link;
+    else if (danger.current !== key) {
+      const read = () => { notification.destroy(DANGER); readAll(open.map((n) => n.id)); }; const link = tasks.length > 1 ? '/tasks' : open[0]!.link;
       notification.open({
-        key: DANGER, type: 'error', title: open[0]!.title, description: open.length > 1 ? 'Open your urgent tasks to see who it is and how to reach them.' : open[0]!.body, duration: 0, onClose: read,
+        key: DANGER, type: 'error', title, description: tasks.length > 1 ? 'Open your urgent tasks to see how to reach them.' : open[0]!.body, duration: 0, onClose: read,
         actions: link && <Button size="small" onClick={() => { read(); navigate(link); }}>Open</Button>,
       });
     }
-    danger.current = ids.join();
+    danger.current = open.length ? key : '';
     for (const id of shown.current) if (due.length !== 1 || due[0]!.id !== id) notification.destroy(id);
     shown.current = [];
     if (due.length > 1) {
       const ids = due.map((n) => n.id);
       notification.open({
-        key: GROUP, className: 'fr-many', title: `${due.length} reminders`, description: due[0]!.title, duration: 0, onClose: () => readAll(ids),
+        key: GROUP, className: 'fr-many', title: `${due.length} reminders`, description: due[0]!.title, duration: 0, onClose: () => { closeDay(); readAll(ids); },
         actions: <Button size="small" onClick={() => { notification.destroy(GROUP); navigate('/notifications'); }}>Show all</Button>,
       });
     } else notification.destroy(GROUP);
     if (due.length === 1 && fresh.length) {
       const n = due[0]!; shown.current = [n.id];
       const close = () => notification.destroy(n.id);
-      const read = () => { close(); readAll([n.id]); };
+      const read = () => { close(); if (n.kind !== 'arrival') closeDay(); readAll([n.id]); };
       const snooze = (minutes: number) => { close(); void act('snooze_calendar_reminder', { notification_id: n.id, minutes }).then(refresh).catch(() => notification.error({ title: 'Couldn’t snooze the reminder' })); };
       notification.open({
         key: n.id, title: n.title, description: n.body, duration: 0, onClose: read,
@@ -75,5 +88,5 @@ export function useCalendarAlerts(items: Item[] | undefined): void {
       });
     } else if (due.length === 1) shown.current = [due[0]!.id];
     if (rung || fresh.some((n) => n.kind === 'arrival')) chime();
-  }, [items, notification, client, navigate]);
+  }, [items, crises, shownHere, privacy, notification, client, navigate, pathname]);
 }

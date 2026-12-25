@@ -48,11 +48,12 @@ const useCredits = (input: { all: boolean; credit_id?: string }, on = true) => u
 const openRefund = (c: Credit) => c.moves.filter((m) => m.kind === 'refund' && (m.status === 'requested' || m.status === 'approved')).at(-1);
 export function UnappliedPage() {
   const { can } = useMeta(); const allowed = can('remittance.view'); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'all' ? 'all' : 'open'; const payer = params.get('payer'); const [adding, setAdding] = useState(false); const q = useCredits({ all: tab === 'all' }, allowed); const payers = usePayers();
+  const openCount = useCredits({ all: false }, allowed).data?.credits.length; const everyCount = useCredits({ all: true }, allowed).data?.credits.length;
   if (!allowed) return <Page><NoAccess what="see unapplied money" /></Page>;
   const all = q.data?.credits ?? []; const held = [...new Set(all.map((c) => c.payer_id))]; const wanted = payers.ids(payer); const rows = wanted ? all.filter((c) => wanted.includes(c.payer_id)) : all; const left = rows.reduce((s, c) => s + c.left_amount, 0);
   return (
     <Page className="ss-list ls-led">
-      <ListHead title="Unapplied money" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: tab === 'open' ? all.length : undefined }, { key: 'all', name: 'All amounts' }]} />} about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <NewButton words="Hold money" onClick={() => setAdding(true)} />}>
+      <ListHead title="Unapplied money" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: openCount }, { key: 'all', name: 'All amounts', count: everyCount }]} />} about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <NewButton words="Hold money" onClick={() => setAdding(true)} />}>
         {(held.length > 1 || payer) && <MoreFilters active={payer ? 1 : 0}><PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} /></MoreFilters>}
       </ListHead>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load unapplied money" /> : (

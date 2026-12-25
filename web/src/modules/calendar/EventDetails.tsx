@@ -267,7 +267,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             ) }]} />
           )}
           <Space size={4} wrap className="cal-details-tags">
-            {isAppointment && <StatusTag status={event.status} own={event.agency_status} />}
+            {isAppointment && <StatusTag of={event} />}
             {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
             {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
             {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
@@ -289,13 +289,13 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
-      {(primary || (event.status === 'completed' && isAppointment)) && event.can_edit && (
+      {(primary || (['in_session', 'completed'].includes(event.status) && isAppointment)) && event.can_edit && (
         <div className="cal-details-flow">
           {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
           {statusActions.filter((a) => !a.primary && ['confirm', 'complete', 'no_show'].includes(a.action)).slice(0, 2).map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
-          {event.status === 'completed' && (event.note_id
+          {['in_session', 'completed'].includes(event.status) && isAppointment && (event.note_id
             ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-            : can('note.create') && <Button type="primary" icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
+            : can('note.create') && event.member_id && <Button type={event.status === 'completed' ? 'primary' : 'default'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
         </div>
       )}
 

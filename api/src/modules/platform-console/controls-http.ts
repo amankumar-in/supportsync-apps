@@ -15,6 +15,7 @@ import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import { requireMember } from '../../lib/context.js';
 import { badRequest, notFound } from '../../lib/errors.js';
+import { every, once } from '../../lib/jobs.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
 import { confirmOperator, requireConfirmed } from './confirm.js';
 import { capabilityList, catalogEntry, entitlementsOf, MODULE_CATALOG } from './entitlements.js';
@@ -62,7 +63,7 @@ export async function controlRoutes(app: FastifyInstance) {
   app.post('/api/console/ai/evaluations', async (request, reply) => { const o = await forAll(request, 'readiness.manage'); const id = await startEvaluation(app, o.user.name); await consoleAudit(o, { action: 'ai.evaluate', area: 'ai', target: id, summary: 'Started an evaluation of the AI' }); return reply.code(201).send({ id }); });
   app.post<P>('/api/console/ai/evaluations/:id/approve', async (request) => { const o = await forAll(request, 'readiness.manage'); await requireConfirmed(request, o); await approveEvaluation(o, z.uuid().parse(request.params.id), z.object({ note: z.string().max(1000).default('') }).parse(request.body ?? {}).note); return { ok: true }; });
   // A new version, or a change of the guidance library, is run by itself.
-  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test') return; const look = () => void across('jobs', () => evaluateChange(app)).catch((e) => console.error('AI evaluation:', e)); setTimeout(look, 5 * 60_000).unref(); setInterval(look, 60 * 60_000).unref(); });
+  app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test') return; const look = () => across('jobs', () => evaluateChange(app)).catch((e) => console.error('AI evaluation:', e)); once(look, 5 * 60_000); every(look, 60 * 60_000); });
 
   // ---- sending ----
   app.get<P>('/api/console/agencies/:id/sending', async (request) => { await forAgency(request); const a = await loadAgency(request.params.id!); const info = platformInfo(a); const payers = await query<{ id: string; name: string; type: string | null }>(`select id, name, type from o_payer where agency_id = $1 and deleted_at is null order by name`, [a.id]); return { goAhead: info.goAhead, gates: await gatesOf(a), plans: PLANS.map((p) => ({ value: p.id, label: p.name })), payers: await Promise.all(payers.map(async (p) => ({ ...p, plan: await planOfPayer(a, p.id), chosen: p.id in info.payerPlans }))), domains: (await agencyDomains(a.id)).map((d) => ({ id: d.id, records: d.records, ready_by: d.ready_by, ready_at: d.ready_at, ...present(d, a) })) }; });

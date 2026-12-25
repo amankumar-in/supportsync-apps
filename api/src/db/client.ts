@@ -166,7 +166,8 @@ function askIn(at: Work, scope: Scope, text: string, params: unknown[]): Promise
 /** Plain SQL with parameters, for the record engine. */
 export async function query<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   if (/^\s*(begin|commit|rollback|savepoint|release)\b/i.test(text)) throw new Error('A step that may be taken back is `transaction`, also inside another one; `query` takes no words of a transaction.');
-  const scope = scoped(); if (scope.owner) return (await ownerPool.query(text, params.map((v) => filesOutOf(scope.agency, v)))).rows as T[];
+  const scope = scoped(); if (scope.owner && !params.length && scope.leaveOut && await scope.leaveOut(text)) return [];
+  if (scope.owner) return (await ownerPool.query(text, params.map((v) => filesOutOf(scope.agency, v)))).rows as T[];
   const at = await present(); return (await (at ? askIn(at, scope, text, params) : connected((client) => ask(client, scope, text, params)))).rows as T[];
 }
 

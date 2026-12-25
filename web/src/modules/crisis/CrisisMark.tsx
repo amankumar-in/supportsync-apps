@@ -5,31 +5,38 @@ import { App, Button, Dropdown, Input, Modal, Space } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { formatDateTime } from '../../lib/format';
+import { formatDateTime, formatPhone } from '../../lib/format';
 import { hideName, usePrivacy } from '../../lib/privacy';
 import { useMeta } from '../../lib/meta';
+import { useSaidHere } from '../../lib/said-here';
 import { answerDoneWith } from '../../lib/what-was-done';
 import { Icon } from '../../ui/Icon';
 import { Notice, type Situation } from '../../ui/Page';
 import { act } from '../cards/data';
 
-export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; people: string[] }
+export interface OpenCrisis { task_id: string; mark: string; since: string; on_it: string | null; on_me: boolean; people: string[]; call: string | null }
+export interface MyCrisis extends OpenCrisis { subject: string; who: string | null; first_name: string | null; last_name: string | null }
 const list = (names: string[]) => (names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]);
 const REASONS = ['A figure of speech', 'About something in the past', 'Nobody is in danger, I checked with them'];
 
-function CrisisActions({ crisis, onChanged }: { crisis: OpenCrisis; onChanged: () => void }) {
+function CrisisActions({ crisis, onChanged, inTask }: { crisis: OpenCrisis; onChanged: () => void; inTask?: boolean }) {
+  useSaidHere([crisis.task_id]);
   const { message } = App.useApp(); const { meta, can } = useMeta(); const [busy, setBusy] = useState<string | null>(null); const [other, setOther] = useState<string | null>(null);
   const put = async (what: string, values: Record<string, unknown>, said: string) => {
     setBusy(what); try { await api(`/api/o/task/${crisis.task_id}`, { method: 'PATCH', json: values }); void message.success(said); setOther(null); onChanged(); }
     catch (e) { if ((e as { code?: string }).code !== 'not_closed') void message.error(e instanceof Error ? e.message : 'Not saved. Try again.'); } finally { setBusy(null); }
   };
+  const mine = crisis.on_me; const phone = crisis.call ? formatPhone(crisis.call) : null; const take = () => put('on', { status: 'in_progress', assignee_id: meta.user.id }, 'The others see that you are on it');
   const wrong = (reason: string) => void put('wrong', { status: 'cancelled', cancel_reason: reason }, 'Closed as a false alarm');
   return (
     <Space wrap size={8}>
-      {can('task.edit') && crisis.on_it !== meta.user.name && <Button size="small" type="primary" loading={busy === 'on'} onClick={() => void put('on', { status: 'in_progress', assignee_id: meta.user.id }, 'The others see that you are on it')}>I’m on it</Button>}
-      {can('task.complete') && <Button size="small" type={crisis.on_it === meta.user.name ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
+      {/* First the call. It also tells the others who is on it; after that, writing down what was done is the next step. */}
+      {!mine && phone && <Button size="small" href={`tel:${crisis.call}`} type={crisis.on_it ? 'default' : 'primary'} icon={<Icon name="phone" />} onClick={() => { if (can('task.edit')) void take(); }}>Call {phone}</Button>}
+      {!crisis.on_it && can('task.edit') && <Button size="small" type={phone ? 'default' : 'primary'} loading={busy === 'on'} onClick={() => void take()}>I’m on it</Button>}
+      {crisis.on_it && can('task.complete') && <Button size="small" type={mine ? 'primary' : 'default'} loading={busy === 'done'} onClick={() => void put('done', { status: 'done' }, 'Saved')}>Write what was done</Button>}
+      {mine && phone && <Button size="small" href={`tel:${crisis.call}`} icon={<Icon name="phone" />}>Call {phone}</Button>}
       {can('task.cancel') && <Dropdown trigger={['click']} menu={{ items: [...REASONS, 'Other reason'].map((label) => ({ key: label, label })), onClick: ({ key }) => (key === 'Other reason' ? setOther('') : wrong(key)) }}><Button size="small" loading={busy === 'wrong'}>False alarm <Icon name="down" size={12} /></Button></Dropdown>}
-      <Link to={`/tasks?task=${crisis.task_id}`}>Open task</Link>
+      {!inTask && <Link to={`/tasks?task=${crisis.task_id}`}>Open task</Link>}
       <Modal open={other !== null} title="False alarm" okText="Close mark" okButtonProps={{ disabled: !other?.trim() }} confirmLoading={busy === 'wrong'} onOk={() => wrong(other!.trim())} onCancel={() => setOther(null)} width={480}>
         <Input.TextArea aria-label="Reason" placeholder="Reason" value={other ?? ''} onChange={(e) => setOther(e.target.value)} maxLength={250} autoSize={{ minRows: 2, maxRows: 5 }} />
       </Modal>
@@ -38,9 +45,9 @@ function CrisisActions({ crisis, onChanged }: { crisis: OpenCrisis; onChanged: (
 }
 
 /** The line for a page's Notice. */
-export const crisisLine = (crisis: OpenCrisis | null | undefined, onChanged: () => void): Situation | null => (crisis ? {
+export const crisisLine = (crisis: OpenCrisis | null | undefined, onChanged: () => void, inTask?: boolean): Situation | null => (crisis ? {
   tone: 'bad', title: `${crisis.mark}. ${crisis.on_it ? `${crisis.on_it} is on it` : 'Nobody has started yet'}`,
-  why: `Raised ${formatDateTime(crisis.since)}.${crisis.people.length ? ` ${list(crisis.people)} ${crisis.people.length === 1 ? 'has' : 'have'} an urgent task.` : ''}`, action: <CrisisActions crisis={crisis} onChanged={onChanged} />,
+  why: `Raised ${formatDateTime(crisis.since)}.${crisis.people.length ? ` ${list(crisis.people)} ${crisis.people.length === 1 ? 'has' : 'have'} an urgent task.` : ''}`, action: <CrisisActions crisis={crisis} onChanged={onChanged} inTask={inTask} />,
 } : null);
 
 export function MemberCrisis({ memberId }: { memberId: string }) {
@@ -48,10 +55,17 @@ export function MemberCrisis({ memberId }: { memberId: string }) {
   return <Notice of={[crisisLine(q.data?.crisis, () => void q.refetch())]} />;
 }
 
+/** In the task itself, above why it was made. */
+export function TaskCrisis({ taskId, onChanged }: { taskId: string; onChanged: () => void }) {
+  const q = useQuery({ queryKey: ['crisis', 'task', taskId], queryFn: () => act<{ crisis: OpenCrisis | null }>('get_crisis_of_task', { task_id: taskId }), refetchInterval: 60_000 });
+  return <Notice of={[crisisLine(q.data?.crisis, () => { void q.refetch(); onChanged(); }, true)]} />;
+}
+
+/** The people this person has an urgent task for. */
+export const useMyCrises = () => { const { can } = useMeta(); return useQuery({ queryKey: ['crisis', 'mine'], queryFn: () => act<{ crises: MyCrisis[] }>('list_my_open_crises', {}), refetchInterval: 60_000, enabled: can('task.view') }); };
 /** On top of Home, above visits and late work: whoever got an urgent task sees the person first. */
 export function MyDanger() {
-  const { can } = useMeta(); const [privacy] = usePrivacy();
-  const q = useQuery({ queryKey: ['crisis', 'mine'], queryFn: () => act<{ crises: Array<OpenCrisis & { subject: string; first_name: string | null; last_name: string | null }> }>('list_my_open_crises', {}), refetchInterval: 60_000, enabled: can('task.view') });
+  const [privacy] = usePrivacy(); const q = useMyCrises();
   return <Notice of={(q.data?.crises ?? []).map((c) => ({
     ...crisisLine(c, () => void q.refetch())!, title: privacy ? hideName(c.subject, c.first_name, c.last_name) : c.subject,
     why: `${c.on_it ? `${c.on_it} is on it` : 'Nobody has started yet'}. Raised ${formatDateTime(c.since)}.${c.people.length > 1 ? ` ${list(c.people)} have an urgent task.` : ''}`,

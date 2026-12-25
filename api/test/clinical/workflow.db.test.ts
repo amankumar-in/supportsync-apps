@@ -839,7 +839,10 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
       const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
       expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
-      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Review the care plan after the transition', 'Review the transition for closing', 'Screen the transition for risk']);
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Review the transition for closing', 'Screen the transition for risk']);
+      // The care plan review of an earlier transition is still open on this case: one task, with both transitions on it.
+      const reviews = await db.query<{ description: string }>(`select description from o_task where agency_id = $1 and episode_id = $2 and subject = 'Review the care plan after the transition' and status = 'open' and deleted_at is null`, [admin.agency.id, episode.id]);
+      expect(reviews).toHaveLength(1); expect(reviews[0]!.description).toContain(`Transition ${String(event.number)}`);
       expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
       const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });
       expect(again.readmission).toBe(true);
