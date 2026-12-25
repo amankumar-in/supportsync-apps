@@ -9,7 +9,7 @@ import { Link } from 'react-router';
 import { download } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
-import { formatPhone } from '../../lib/format';
+import { formatDateTime, formatPhone } from '../../lib/format';
 import { phoneCells } from '../../lib/phoneTable';
 import { RecordForm } from '../../platform/RecordForm';
 import { useCalActions } from './actions';
@@ -128,9 +128,9 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
   };
   const offer = async (staffId: string, slot: { start_at: string; end_at: string }) => {
     try {
-      const r = await cal<{ results: Array<{ offered: boolean; reason?: string; channel?: string }> }>('/api/calendar/waitlist/offer', { json: { entry_ids: [entry.id], slot: { ...slot, staff_id: staffId, appointment_type_id: entry.appointment_type_id, site_id: entry.site_id }, channel } });
+      const r = await cal<{ results: Array<{ offered: boolean; reason?: string; channel?: string; send_after?: string | null }> }>('/api/calendar/waitlist/offer', { json: { entry_ids: [entry.id], slot: { ...slot, staff_id: staffId, appointment_type_id: entry.appointment_type_id, site_id: entry.site_id }, channel } });
       const first = r.results[0];
-      if (first?.offered) { void message.success(`Offer sent by ${first.channel === 'sms' ? 'text' : 'email'}`); refresh(); onDone(); }
+      if (first?.offered) { const by = first.channel === 'sms' ? 'text' : 'email'; const later = first.send_after && Date.parse(first.send_after) > Date.now(); if (later) void message.info(`The offer goes out by ${by} on ${formatDateTime(first.send_after)}`, 8); else void message.success(`Offer sent by ${by}`); refresh(); onDone(); }
       else {
         modal.info({ title: 'Offer not sent', content: notSentText(first?.reason) });
       }
