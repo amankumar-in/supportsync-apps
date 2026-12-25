@@ -12,6 +12,7 @@ import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
+import { checkRecord } from '../../platform/engine.js';
 import { assertAdds, atLeast, folderAccess } from './access.js';
 import { addVersion, allFolders, assertRecordAccess, assertWhose, createDocument, findSameName, freeName, logAccess, memberOfRecord, type DocumentRow } from './files.js';
 import { librarySettings } from './library-settings.js';
@@ -36,15 +37,19 @@ function ownerOf(fields: Record<string, string>): { object: string; recordId: st
 
 /** Checked once before any file of an upload is read into the store: the folder, the record, and the marks asked for. */
 export async function uploadHome(ctx: Ctx, fields: Record<string, string>) {
-  if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
-  const link = ownerOf(fields); if (!link && fields.unfiled !== 'true') assertWhose(fields.category);
-  const folderId = fields.folder_id || null;
+  const link = ownerOf(fields); const folderId = fields.folder_id || null;
+  // Without the right to add documents, a person may still attach a file, such as a proof, to a record they may change: never to a folder or to the unfiled list.
+  const proof = !ctx.can('document.create');
+  if (proof && !(link && !folderId && fields.unfiled !== 'true' && ctx.can(`${link.object}.edit`))) throw forbidden('Your role does not allow you to add documents.');
+  if (!link && fields.unfiled !== 'true') assertWhose(fields.category);
   if (folderId) {
     const folders = await allFolders(ctx.agency.id);
     if (!folders.some((f) => f.id === folderId)) throw badRequest('Choose a folder you can open.');
     assertAdds(ctx, folders, folderId);
   }
   if (link) await assertRecordAccess(ctx, link.object, link.recordId);
+  // Attaching a proof asks what saving that record asks: whose it is and who may change it, not only the right to its type.
+  if (proof) await checkRecord(ctx, link!.object, link!.recordId, {});
   // The record is opened first, so that nobody learns whose a record is that they may not see.
   if (link && fields.member_id && (await memberOfRecord(ctx, link.object, link.recordId)) !== fields.member_id) throw badRequest('That record is not about that member. Nothing was saved.');
   if (fields.sensitive === 'true' && !ctx.can('phi.sensitive')) throw forbidden('Only people allowed to see sensitive information can mark a document as sensitive.');
@@ -62,7 +67,8 @@ const dateField = (value: string | undefined) => (value && /^\d{4}-\d{2}-\d{2}$/
 
 export async function storeUpload(ctx: Ctx, file: { name: string; received: Received }, fields: Record<string, string>): Promise<UploadOutcome> {
   const { folderId, link } = await uploadHome(ctx, fields);
-  const onDuplicate = z.enum(['ask', 'keep_both', 'new_version', 'skip']).catch('ask').parse(fields.on_duplicate);
+  // A proof is added beside what is there: it replaces nothing.
+  const onDuplicate = ctx.can('document.create') ? z.enum(['ask', 'keep_both', 'new_version', 'skip']).catch('ask').parse(fields.on_duplicate) : 'keep_both';
   const name = cleanName(file.name);
   try {
     const type = assertAllowedType(ctx, name, file.received.head);

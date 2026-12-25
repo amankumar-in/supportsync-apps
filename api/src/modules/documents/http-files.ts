@@ -133,7 +133,7 @@ export async function fileRoutes(app: FastifyInstance) {
   // ----- Upload -----
   app.post('/api/documents/upload', async (request, reply) => {
     const ctx = await requireMember(request);
-    assertCan(ctx, 'document.create');
+    // Who may add what is decided by `uploadHome`: a proof on a record one may change needs no right to add documents.
     const { fields, files } = await readUpload(request);
     try {
       if (!files.length) throw badRequest('Choose a file to upload.');
