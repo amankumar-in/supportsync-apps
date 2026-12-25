@@ -344,8 +344,13 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 @media (max-width: 600px) { .tk-phone .tk-list { border: 0; border-radius: 0; background: none; box-shadow: none; } .tk-phone .tk-list > * { padding-inline: 0; } }
 /* A phone, after Attio's tasks: the box in line with the title, the date and the member right under it, groups with their count. An empty group, the line to add in every group and the signs that arrange stand there only while the person arranges; the plus in the bar adds. */
 @media (max-width: 600px) {
-  .tk-phone .tk-row.tk-row-my, .tk-phone .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "sel chk main more" "sel chk acts acts"; align-items: start; column-gap: var(--ss-4); min-height: 0; padding: var(--ss-8) 0; }
-  .tk-phone .tk-row-my :is(.tk-check, .tk-check-gap) { width: var(--ss-32); height: var(--ss-32); margin-inline-start: calc(var(--ss-4) * -1); }
+  .tk-phone .tk-row.tk-row-my { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "chk main more" "chk acts acts"; align-items: start; column-gap: var(--ss-4); min-height: 0; padding: var(--ss-8) 0; }
+  .tk-phone .tk-row.tk-row-my:has(> .tk-select) { grid-template-columns: auto auto minmax(0, 1fr) auto; grid-template-areas: "sel chk main more" "sel chk acts acts"; }
+  .tk-phone .tk-row-my .tk-check::before { margin-inline-start: 0; }
+  .tk-phone .tk-row-my .tk-meta { flex-wrap: nowrap; overflow: hidden; white-space: nowrap; }
+  .tk-phone .tk-row-my .tk-whose { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .tk-phone .tk-row-my .tk-when { flex: none; }
+  .tk-phone .tk-row-my :is(.tk-check, .tk-check-gap) { width: var(--ss-32); height: var(--ss-32); }
   .tk-phone .tk-row-my .tk-main { padding: var(--ss-4) 0; gap: 0; }
   .tk-phone .tk-row-my .tk-subject { color: var(--ss-ink); font-weight: 500; }
   .tk-phone .tk-row-my .tk-meta { gap: 0 var(--ss-8); font-size: var(--ss-text-small); }

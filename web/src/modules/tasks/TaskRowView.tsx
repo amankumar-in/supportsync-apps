@@ -100,17 +100,20 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
         <span className="tk-subject" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
-          {phone && !showAssignee && task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>}
+          {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}
+          {phone && waiting && <span className="tk-waiting">Waiting</span>}
+          {!phone && <>
           {waiting && <span className="tk-waiting">Waiting on another task</span>}
           {category && <Tag color={category.color && category.color !== 'default' ? category.color : undefined} className="tk-tag" icon={category.icon ? <Icon name={category.icon as IconName} /> : undefined}>{category.label}</Tag>}
           {from && <span>{from}</span>}
           {task.recurrence && <span><RetweetOutlined aria-hidden /> {describeRepeat(task.recurrence)}</span>}
           {priority && <span className="tk-priority-inline">{priority.label} priority</span>}
-          {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : !phone && task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
+          {showAssignee ? <span>{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span>{labels.member_id ?? 'Member'}</span>}
           {task.due_time && <span>{dayjs(`2000-01-01T${task.due_time}`).format('h:mm A')}</span>}
           {(task.checklist as Array<{ done?: boolean }> | null)?.length ? <span>{(task.checklist as Array<{ done?: boolean }>).filter((c) => c.done).length}/{(task.checklist as unknown[]).length} checked</span> : null}
           {subs && <span>{subs[0]}/{subs[1]} subtasks</span>}
           {(task.labels ?? []).map((l) => <span key={l} className="tk-label">#{l}</span>)}
+          </>}
         </span>
       </button>}
       {naming === null && <Button size="small" type="text" className="tk-row-edit" icon={<EditOutlined />} aria-label={`Rename ${task.subject}`} onClick={() => setNaming(task.subject)} />}
