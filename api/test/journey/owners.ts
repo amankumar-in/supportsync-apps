@@ -38,8 +38,6 @@ export const OPEN_WRITERS: Array<{ column: string; file: string; owner: string; 
 
 /** Two things that do the same job under two names. The test finds them by title; these stand today. */
 export const OPEN_DOUBLES: Array<{ names: [string, string]; owner: string; why: string }> = [
-  { names: ['comment_on_document', 'add_document_comment'], owner: 'Forms', why: 'Comments on a care plan or note, and comments on a file: two stores and two screens.' },
-  { names: ['resolve_comment', 'resolve_document_comment'], owner: 'Forms', why: 'The same two stores.' },
 ];
 
 /** Steps at the start of the server that put older rows right before the copies follow. */
