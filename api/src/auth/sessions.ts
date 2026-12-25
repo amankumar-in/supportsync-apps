@@ -49,7 +49,7 @@ export async function checkSession(session: { id: string; createdAt: Date | stri
   }
   return { ok: true };
 }
-const LOCKED: SessionVerdict = { ok: false, code: 'session_locked', message: 'The screen is locked. Unlock it to go on.' };
+const LOCKED: SessionVerdict = { ok: false, code: 'session_locked', message: 'SupportSync is locked. Unlock it to go on.' };
 /** Locks a session: every request is refused until the person unlocks it. */
 export async function lockSession(id: string, last: Date = now()): Promise<void> {
   await queryAs('sign-in', `insert into session_activity (session_id, last_active_at, updated_at, locked_at) values ($1, $2, $3, $3) on conflict (session_id) do update set locked_at = coalesce(session_activity.locked_at, excluded.locked_at)`, [id, last, now()]);
