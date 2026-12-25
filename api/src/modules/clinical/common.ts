@@ -73,9 +73,9 @@ export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow>
     source: input.source, source_key: input.source_key ?? null, status: 'open', ...input.links, ...(input.deadline ? { deadline_label: input.deadline.label, deadline_source: input.deadline.source } : {}),
   }, { system: true });
 }
-export async function closeTask(ctx: Ctx, sourceKey: string): Promise<void> {
+export async function closeTask(ctx: Ctx, sourceKey: string, status: 'done' | 'cancelled' = 'done'): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled')`, [ctx.agency.id, sourceKey]);
-  for (const task of open) await updateRecord(ctx, 'task', task.id, { status: 'done' }, { system: true });
+  for (const task of open) await updateRecord(ctx, 'task', task.id, { status }, { system: true });
 }
 
 /** In-app notification. Text must be neutral: no member name and no health detail. */

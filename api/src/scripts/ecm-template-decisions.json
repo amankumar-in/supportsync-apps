@@ -1336,7 +1336,8 @@
   "l_check": {
    "task": {
     "create": true,
-    "subject": "Prepare the renewal and update the care plan with the member"
+    "subject": "Prepare the renewal and update the care plan with the member",
+    "noLaterThan": "authorization.renewal_due"
    },
    "completion": {
     "mode": "manual",

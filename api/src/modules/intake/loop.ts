@@ -199,9 +199,18 @@ export async function loopView(ctx: Ctx, id: string) {
   return { tracked: true as const, first_service: first, authorizations, next, may_create: ctx.can('referral.create'), entries, lines, duties, calendar_confirmed: confirmed, stale_since: r.stale_since ?? null, tell: { by_hand: byHand(payer?.status_route), route: payer?.status_route ?? null }, decision, suggestion: await suggestion(ctx, r, before, decision), closed: before.at(-1)?.status === 'loop_closed', may_edit: ctx.can('referral.edit') };
 }
 
+/** Since when the plan has something to decide: the referral itself where the plan found the member, else the day the agency sent its referral form or its request. Null while nothing is with the plan. */
+async function atPlanSince(ctx: Ctx, r: RecordRow): Promise<string | null> {
+  if (r.referral_type === 'plan') return startOf(ctx, r); if (!r.member_id) return null; const start = startOf(ctx, r) ?? todayOf(ctx);
+  const [sent] = await query<{ on: string | null }>(
+    `select least((select min(a.requested_on) from o_authorization a where a.agency_id = $1 and a.member_id = $2 and a.payer_id = $3 and a.deleted_at is null and a.status in ('submitted', 'pended', 'approved', 'partial', 'denied') and a.requested_on >= $5::date - 31 and (a.program_id is null or a.program_id = $4)),
+        (select min(agency_day(f.agency_id, f.sent_at)) from o_plan_form f where f.agency_id = $1 and f.member_id = $2 and f.form_kind = 'referral' and f.deleted_at is null and f.sent_at >= $5::date - 31))::text as on`, [ctx.agency.id, r.member_id, r.payer_id, r.program_id, start]);
+  return sent?.on ?? null;
+}
+
 async function dutiesOf(ctx: Ctx, r: RecordRow, before: StatusEntry[], decision: Decision) {
-  const lines: PlanLine[] = await planLines(ctx.agency.id, 'referral', r.id); const cal = await planCalendar(ctx.agency.id, r.payer_id as string | null); const last = before.at(-1); const sent = startOf(ctx, r);
-  return { lines, confirmed: cal.confirmed, duties: sent ? planDuties({ sent, decided: decision.on, needsDecision: decision.needed, closedOn: last?.status === 'loop_closed' ? last.on_date : null, closedByPlan: last?.source === 'plan', referralType: r.referral_type as string | null, referrerKind: r.referrer_kind as string | null, outgoing: false }, lines, cal.calendar, todayOf(ctx)) : [] };
+  const lines: PlanLine[] = await planLines(ctx.agency.id, 'referral', r.id); const cal = await planCalendar(ctx.agency.id, r.payer_id as string | null); const last = before.at(-1); const since = (await atPlanSince(ctx, r)) ?? decision.on; const sent = since ?? startOf(ctx, r);
+  return { lines, confirmed: cal.confirmed, duties: sent ? planDuties({ sent, decided: decision.on, needsDecision: decision.needed && Boolean(since), closedOn: last?.status === 'loop_closed' ? last.on_date : null, closedByPlan: last?.source === 'plan', referralType: r.referral_type as string | null, referrerKind: r.referrer_kind as string | null, outgoing: false }, lines, cal.calendar, todayOf(ctx)) : [] };
 }
 /** Daily: referrals nobody recorded a status for in too long are marked, and the plan's late answers are asked about. */
 export async function loopUpkeep(ctx: Ctx): Promise<{ marked: number; reminders: number }> {
