@@ -66,8 +66,13 @@ export async function joinSameWork(): Promise<void> {
       const due = rest.reduce((d, t) => earlier(d, t.due), keep.due); if (due !== keep.due) await updateRecord(ctx, 'task', keep.id, { due_date: due }, { system: true, quiet: true, reason: 'The same work was due earlier on a second task' });
       for (const t of rest) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: `The same work is on the task “${keep.subject}”`.slice(0, 250) }, { system: true, quiet: true, reason: 'Two tasks asked for the same work' });
     }
-    // The sharing form is asked for once per member. Two rules used to ask with other words.
-    for (const t of await query<{ id: string }>(`select a.id from o_task a where a.agency_id = $1 and a.source_key = 'episode:' || a.episode_id || ':ascmi' and a.deleted_at is null and a.status not in ('done', 'cancelled')
-      and exists (select 1 from o_task b where b.agency_id = a.agency_id and b.source_key = 'consent_offer:' || a.member_id and b.deleted_at is null and b.status not in ('done', 'cancelled'))`, [g.id])) await updateRecord(ctx ??= await systemCtx(g.id), 'task', t.id, { status: 'cancelled', cancel_reason: 'The same work is on the task that offers the sharing form' }, { system: true, quiet: true, reason: 'Two tasks asked for the same work' });
+    // The sharing form is asked for once per member. Two rules used to ask with other words. The offer that stays keeps the earlier date.
+    for (const t of await query<{ id: string; due: string | null; keep: string; keep_due: string | null }>(`select a.id, to_char(a.due_date, 'YYYY-MM-DD') as due, b.id as keep, to_char(b.due_date, 'YYYY-MM-DD') as keep_due from o_task a join lateral (
+        select x.id, x.due_date from o_task x where x.agency_id = a.agency_id and x.source_key = 'consent_offer:' || a.member_id and x.deleted_at is null and x.status not in ('done', 'cancelled') order by x.due_date nulls last, x.created_at limit 1) b on true
+      where a.agency_id = $1 and a.source_key = 'episode:' || a.episode_id || ':ascmi' and a.deleted_at is null and a.status not in ('done', 'cancelled') order by a.due_date desc nulls first`, [g.id])) {
+      ctx ??= await systemCtx(g.id); const due = earlier(t.due, t.keep_due);
+      if (due !== t.keep_due) await updateRecord(ctx, 'task', t.keep, { due_date: due }, { system: true, quiet: true, reason: 'The same work was due earlier on a second task' });
+      await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The same work is on the task that offers the sharing form' }, { system: true, quiet: true, reason: 'Two tasks asked for the same work' });
+    }
   });
 }

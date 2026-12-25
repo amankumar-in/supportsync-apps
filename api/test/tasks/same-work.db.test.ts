@@ -49,6 +49,14 @@ describe.skipIf(!url)('one piece of work, one task', () => {
     const count = async () => (await db.query<{ n: number }>(`select count(*)::int as n from audit_log where agency_id = $1`, [ctx.agency.id]))[0]!.n; const before = await count(); await same.joinSameWork(); expect(await count()).toBe(before);
   });
 
+  it('the offer of the sharing form keeps the earlier date of the task it replaces', async () => {
+    const p = await person(); await db.query(`update o_task set deleted_at = now() where agency_id = $1 and source_key = $2`, [ctx.agency.id, `consent_offer:${p.member}`]);
+    const add = (source_key: string, due_date: string) => engine.createRecord(ctx, 'task', { subject: 'Ask about the sharing form', member_id: p.member, episode_id: p.episode, due_date, status: 'open', source_key }, { system: true });
+    const offer = await add(`consent_offer:${p.member}`, '2027-01-04'); const old = await add(`episode:${p.episode}:ascmi`, '2026-12-24'); await same.joinSameWork();
+    const left = await db.query<{ id: string; status: string; due: string }>(`select id, status, to_char(due_date, 'YYYY-MM-DD') as due from o_task where id = any($1::uuid[])`, [[offer.id, old.id]]);
+    expect(left.find((t) => t.id === offer.id)).toMatchObject({ status: 'open', due: '2026-12-24' }); expect(left.find((t) => t.id === old.id)).toMatchObject({ status: 'cancelled' });
+  });
+
   it('says a decision and the assessment once, with one date', async () => {
     const p = await person(); const started = await runtime.startInstance(definition, p.episode, runtime.actorOf(ctx), { atStep: 'f_assess' }); expect(started.started).toBe(true); await runtime.idle();
     // Example data asked for it by hand as well, a day earlier.
