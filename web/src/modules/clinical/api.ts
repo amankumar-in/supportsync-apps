@@ -76,6 +76,7 @@ export interface ChartView {
   member: { id: string; name: string; date_of_birth: string | null; age: number | null };
   problems: { active: RecordRow[]; resolved: RecordRow[]; primary: RecordRow | null };
   medications: { active: RecordRow[]; stopped: RecordRow[]; /** Someone recorded that the member takes nothing. */ none: { by: string; on: string } | null };
+  warnings?: Record<string, { by: string | null; on: string }>;
   allergies: { list: RecordRow[]; noKnownAllergies: boolean; byHand: string | null; recorded: boolean; reviewed: { by: string | null; on: string } | null };
   vitals: { latest: RecordRow | null; recent: RecordRow[]; ranges: VitalRange[]; ranges_confirmed: boolean; minor: boolean; growth_missing: 'age' | 'sex' | null; growth_source: string | null; readings: Record<string, { flags: Record<string, 'low' | 'high'>; percentiles: { weight: number | null; height: number | null; bmi: number | null } | null }> };
   /** The parts of the record the member's programs use; null: all. */ sections: string[] | null;

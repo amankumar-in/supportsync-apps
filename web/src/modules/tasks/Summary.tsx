@@ -1,8 +1,9 @@
 // "What needs me first" and the handover summary. The list keeps the order of the rule; the AI's words stand beside each task, which opens with a click.
-import { App, Button, Modal, Spin } from 'antd';
+import { App, Modal, Spin } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { formatDate } from '../../lib/format';
+import { AiButton } from '../ai/AiButton';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { act } from '../cards/data';
 
@@ -18,7 +19,7 @@ export function TaskSummaryButton({ purpose, userId, name, size }: { purpose: 'f
   };
   return (
     <>
-      <Button size={size} loading={busy} onClick={() => void ask()}>{title}</Button>
+      <AiButton plain size={size} loading={busy} onClick={() => void ask()}>{title}</AiButton>
       <Modal open={Boolean(answer)} title={name ? `${title}: ${name}` : title} footer={null} onCancel={() => setAnswer(null)} destroyOnHidden>
         {answer ? <>
           <p>{answer.summary}</p>

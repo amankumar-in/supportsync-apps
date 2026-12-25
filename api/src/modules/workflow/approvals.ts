@@ -263,7 +263,9 @@ export async function decide(ctx: Ctx, requestId: string, decision: 'approve' | 
   const vars = { request_id: request.id, approver_id: ctx.user.id, approver_name: ctx.user.name, submitter_id: request.submitted_by, submitter_name: request.submitted_by_name, comment: comment ?? '' };
   if (status === 'pending' && current !== request.current_step) await tellApprovers(ctx.agency.id, process, updated[0], request.steps[current]!);
   if (status !== 'pending') {
-    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Rejected'}: ${process.name}${request.record_label && !process.name.includes(request.record_label) ? ` (${request.record_label})` : ''}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval', event: 'approval.decided' });
+    // The number and never a name, as for who approves.
+    const number = /^[A-Z]{1,5}-\d+/.exec(request.record_label ?? '')?.[0];
+    await notify(ctx.agency.id, request.submitted_by, { title: `${status === 'approved' ? 'Approved' : 'Rejected'}: ${process.name}${number && !process.name.includes(number) ? ` (${number})` : ''}`, body: comment?.trim() || null, link: `/o/${request.object}/${request.record_id}`, kind: 'approval', event: 'approval.decided' });
     await runProcessActions(process, status === 'approved' ? process.body.onApprove : process.body.onReject, ctx, record, vars, ctx.user.id);
     for (const listener of decidedListeners) await listener(ctx, updated[0], process.key, comment?.trim() || null);
     // A workflow decision tied to this approval is answered by it.

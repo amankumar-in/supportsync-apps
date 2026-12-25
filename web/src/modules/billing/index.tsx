@@ -1,7 +1,7 @@
 // Billing workbench: charges, claims, batches and payer files, remittances, denials and follow-up, reports and setup.
 import { later, lazy } from '../../lib/ahead';
 import { Navigate, useParams } from 'react-router';
-import { registerModule, registerRecordExtras } from '../registry';
+import { registerModule, registerRecordExtras, registerListAction } from '../registry';
 import '../../styles/billing.css';
 import { AuthRequestButton, AuthRequestHistory } from './AuthRequest';
 import { PriorClaimButton } from './PriorClaim';
@@ -9,9 +9,11 @@ import { NoteChargeBanner } from './RecordExtras';
 
 const MemberBillingTab = later(() => import('./RecordExtras'), 'MemberBillingTab');
 const PayerContractsTab = later(() => import('./RecordExtras'), 'PayerContractsTab');
+const KnownPlans = later(() => import('./KnownPlans'), 'KnownPlans');
 
 const page = <T extends string>(load: () => Promise<Record<T, React.ComponentType>>, name: T) => lazy(() => load().then((m) => ({ default: m[name] })));
 
+registerListAction('payer', () => <KnownPlans />);
 registerRecordExtras('member', (record) => ({ tabs: [{ key: 'billing', label: 'Billing', children: <MemberBillingTab member={record} /> }] }));
 registerRecordExtras('note', (record) => ({ banner: <NoteChargeBanner note={record} /> }));
 registerRecordExtras('authorization', (record) => ({ actions: <AuthRequestButton authorization={record} />, tabs: [{ key: 'billing-use', label: 'Requests to the plan', children: <AuthRequestHistory authorization={record} /> }] }));

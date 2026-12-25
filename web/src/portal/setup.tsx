@@ -20,14 +20,14 @@ import { usePortal } from './context';
 import { LANGUAGE_NAMES, type Lang } from './strings';
 
 /** Every page before sign-in says whose website it is, like the pages after it. The layout is the one of all sign-in pages (AuthShell). */
-export function Frame({ title, intro, children, agency }: { title: string; intro?: string; children: React.ReactNode; agency?: Face | null }) {
+export function Frame({ title, intro, children, agency, onLanguage }: { title: string; intro?: string; children: React.ReactNode; agency?: Face | null; onLanguage?: () => void }) {
   const { lang, setLang, t } = usePortal(); const hint = agencyHint.get();
   const asked = useQuery({ queryKey: ['portal-face', hint], queryFn: () => papi<{ agency: Face | null }>(`/api/portal/face${hint ? `?agency=${encodeURIComponent(hint)}` : ''}`), enabled: !agency, staleTime: Infinity }); const face = agency ?? asked.data?.agency; useBrand(face ? face.color : asked.data ? null : undefined);
   useEffect(() => { document.title = `${title} · ${t.appName}`; }, [title, t.appName]); useEffect(() => { agencyHint.set(face?.slug); }, [face?.slug]);
   return (
     <AuthShell
       brand={<div className="ss-auth-face"><OwnFace logo={face?.logo} name={face?.name ?? (asked.isLoading ? '' : t.appName)} named={face?.logo_named} /></div>}
-      tools={<><AuthLanguage lang={lang} label={t.language} onChange={(value: Lang) => setLang(value)} /></>}
+      tools={<><AuthLanguage lang={lang} label={t.language} onChange={(value: Lang) => { onLanguage?.(); setLang(value); }} /></>}
       picture={null}
       footer={<>
         {face?.phone ? <a href={`tel:${face.phone}`}>{t.callUs(formatPhone(face.phone))}</a> : <span />}
@@ -95,24 +95,30 @@ export function SheetPage() {
 
 export function StartPage() {
   const { token = '' } = useParams();
-  const { t, lang } = usePortal();
-  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_code?: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; language_help?: string | null; languages: Choice[]; phone: string | null }>(`/api/portal/invite/${token}`) });
+  const { t, lang, setLang } = usePortal();
+  const state = useQuery({ queryKey: ['portal-invite', token], queryFn: () => papi<{ ok: boolean; agency: Face; kind: string; needs_date_of_birth: boolean; needs_code?: boolean; needs_email: boolean; privacy_notice?: string | null; privacy_notice_es?: string | null; min_password: number; language_help?: string | null; languages: Choice[]; on_file?: { written: string | null; spoken: string | null } | null; phone: string | null }>(`/api/portal/invite/${token}`) });
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [done, setDone] = useState(false); const [asked, setAsked] = useState(false);
+  const chose = useRef(false); const opened = useRef(false); const onFile = state.data?.on_file;
+  // The page opens in the member's own language, once; what they switch to after that is their choice.
+  useEffect(() => {
+    const own = onFile?.written ?? onFile?.spoken; if (opened.current || !state.data) return; opened.current = true;
+    if (own === 'spanish' || own === 'english') setLang(own === 'spanish' ? 'es' : 'en');
+  }, [state.data, onFile, setLang]);
   if (state.isLoading) return <Frame title={t.setUp}><Skeleton active /></Frame>;
   if (state.error) return <Frame title={t.setUp}><Result status="info" title={(state.error as PortalError).message || t.linkDead} /></Frame>;
   if (done) return <Frame title={t.setUp} agency={state.data?.agency}><Result status="success" title={t.setUpDone} extra={<Link to="/my/sign-in"><Button type="primary" size="large">{t.signIn}</Button></Link>} /></Frame>;
   const submit = async (values: { code?: string; email?: string; dob?: string; password: string; spoken?: string; terms: boolean }) => {
     setBusy(true); setProblem(null);
-    try { await papi(`/api/portal/invite/${token}`, { json: { password: values.password, email: values.email ?? null, date_of_birth: values.dob ?? null, code: values.code ?? null, lang, spoken_language: values.spoken ?? null, accept_terms: values.terms === true } }); setDone(true); }
+    try { await papi(`/api/portal/invite/${token}`, { json: { password: values.password, email: values.email ?? null, date_of_birth: values.dob ?? null, code: values.code ?? null, lang, language_chosen: chose.current, spoken_language: values.spoken ?? null, accept_terms: values.terms === true } }); setDone(true); }
     catch (e) { const error = e as PortalError; setProblem(error.status === 0 ? t.offline : error.message || t.problem); }
     finally { setBusy(false); }
   };
   return (
-    <Frame title={t.setUp} intro={t.setUpIntro} agency={state.data!.agency}>
+    <Frame title={t.setUp} intro={t.setUpIntro} agency={state.data!.agency} onLanguage={() => { chose.current = true; }}>
       {problem && <Alert className="pt-alert" type="error" showIcon title={problem} />}
-      <Form layout="vertical" size="large" requiredMark={false} initialValues={{ spoken: lang === 'es' ? 'spanish' : 'english' }} onFinish={(values) => void submit(values)}>
+      <Form layout="vertical" size="large" requiredMark={false} initialValues={{ spoken: onFile?.spoken ?? undefined }} onFinish={(values) => void submit(values)}>
         {state.data!.needs_email && <Form.Item name="email" label={t.email} rules={[{ required: true, message: t.emailNeeded }, { type: 'email', message: t.emailBad }]}><Input type="email" autoComplete="email" /></Form.Item>}
         {state.data!.needs_code && <Form.Item name="code" label={t.setupCode} extra={t.setupCodeWhy} rules={[{ required: true, message: t.codeSix }, { pattern: /^\s*\d{6}\s*$/, message: t.codeSix }]}><Input inputMode="numeric" autoComplete="one-time-code" maxLength={8} /></Form.Item>}
         {state.data!.needs_date_of_birth && <Form.Item name="dob" label={t.dob} extra={t.dobWhy} rules={[{ required: true, message: t.dobWrong }]}><BirthDate lang={lang} /></Form.Item>}

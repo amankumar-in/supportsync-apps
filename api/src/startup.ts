@@ -104,6 +104,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
   { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
+  { key: 'starter_letters', failed: 'Starter letters could not be added', run: async () => { await (await import('./modules/documents/templates.js')).ensureStarterLetters(); } },
   { key: 'consent_blanks', failed: 'The blanks of consent forms could not be filled in from the agency’s records', run: fillKnownEverywhere },
   { key: 'website_name', failed: 'The member website could not be renamed in consent wording', run: renameMemberWebsite },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },

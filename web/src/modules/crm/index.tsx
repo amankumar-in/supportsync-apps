@@ -61,7 +61,7 @@ registerListViews('lead', [
 ]);
 registerListAction('organization', () => <NearMe />);
 registerListViews('organization', [
-  { id: 'partners', name: 'Referral partners', config: { filters: [{ field: 'relationships', op: 'in', value: ['referral_partner', 'referral_source'] }], columns: ['name', 'type', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'] } },
+  { id: 'partners', name: 'Referral partners', config: { filters: [{ field: 'relationships', op: 'in', value: ['referral_partner', 'referral_source'] }], columns: ['name', 'type', 'last_contact_date', 'next_follow_up', 'referrals_12m', 'referral_volume', 'owner_id'] } },
   { id: 'visits', name: 'Visits overdue', config: { filters: [{ field: 'visit_every_days', op: 'is_not_empty' }, late], columns: ['name', 'type', 'owner_id', 'visit_every_days', 'last_contact_date', 'next_follow_up'], sort: [{ field: 'next_follow_up', dir: 'asc' }] } },
 ]);
 registerListViews('contact', [{ id: 'late', name: 'Follow-ups overdue', config: { filters: [late], sort: [{ field: 'next_follow_up', dir: 'asc' }] } }]);

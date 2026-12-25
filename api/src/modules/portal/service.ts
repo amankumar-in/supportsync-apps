@@ -982,9 +982,14 @@ const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const
 
 /** The free language help an agency offers, on a page before the sign-in: without its name where it keeps that back. */
 function noticeBefore(agency: AgencyRow): string | null { const text = messagingSettings(agency).languageNotice; return text && (portalSettings(agency).name_before_sign_in === true || !text.toLowerCase().includes(agency.name.toLowerCase())) ? text : null; }
+/** The member's own languages, so that the page opens in theirs and shows what the chart says. */
+async function languagesOnFile(agencyId: string, memberId: string) {
+  const m = await loadMember(agencyId, memberId);
+  return m ? { written: m.written_language, spoken: m.spoken_language } : null;
+}
 export async function inviteState(token: string) {
   const invite = await inviteByToken(token);
-  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, language_help: noticeBefore(invite.agency), terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), phone: invite.agency.phone };
+  return { ok: true, agency: faceFor(invite.agency), kind: invite.kind, needs_date_of_birth: invite.kind === 'link' && !invite.contact_id, needs_code: Boolean(invite.code_hash), needs_email: !invite.email, language_help: noticeBefore(invite.agency), terms_version: portalSettings(invite.agency).terms_version, privacy_notice: portalSettings(invite.agency).privacy_notice || null, privacy_notice_es: portalSettings(invite.agency).privacy_notice_es || null, min_password: 12, languages: invite.contact_id ? [] : await languageChoices(invite.agency_id), on_file: invite.contact_id ? null : await languagesOnFile(invite.agency_id, invite.member_id), phone: invite.agency.phone };
 }
 
 /** "I would rather talk to someone": one call for staff, whatever happens with the link. */
@@ -996,7 +1001,7 @@ export async function inviteCall(token: string, ip: string) {
   return { ok: true, message: 'We will call you.' };
 }
 
-export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; spoken_language?: string | null; accept_terms?: boolean; code?: string | null }, request: FastifyRequest, onStaffDevice = false) {
+export async function acceptInvite(token: string, input: { password?: string; email?: string | null; date_of_birth?: string | null; lang?: string; spoken_language?: string | null; accept_terms?: boolean; code?: string | null; /** The member chose the language of the page themself; only then is it written on the chart. */ language_chosen?: boolean }, request: FastifyRequest, onStaffDevice = false) {
   const invite = await inviteByToken(token);
   const agency = invite.agency;
   const member = await loadMember(agency.id, invite.member_id);
@@ -1066,7 +1071,9 @@ export async function acceptInvite(token: string, input: { password?: string; em
   else {
     await setPortalFlag(agency, member.id, true, request.ip);
     const spoken = input.spoken_language && (await languageChoices(agency.id)).some((l) => l.value === input.spoken_language) ? input.spoken_language : null;
-    await updateRecord(portalCtx(agency, 'Member (member website)', request.ip, member.care_manager_id), 'member', member.id, { written_language: readingWith(lang, member.written_language), ...(spoken ? { spoken_language: spoken } : {}) }, { system: true, reason: 'Chosen by the member when setting up the member website' });
+    // The chart never changes by what somebody was only shown: what was left as it stood is not written.
+    const chosen = { ...(input.language_chosen ? { written_language: readingWith(lang, member.written_language) } : {}), ...(spoken && spoken !== member.spoken_language ? { spoken_language: spoken } : {}) };
+    if (Object.keys(chosen).length) await updateRecord(portalCtx(agency, 'Member (member website)', request.ip, member.care_manager_id), 'member', member.id, chosen, { system: true, reason: 'Chosen by the member when setting up the member website' });
   }
   await query(`update portal_invite set used_at = $2, used_account_id = $3 where id = $1`, [invite.id, at, accountId]);
   await logEvent({ agencyId: agency.id, memberId: member.id, accountId, actorKind: kind, actorName: name, action: 'enrolled', detail: { channel: invite.kind === 'assisted' ? 'in_person' : 'remote', terms_version: portalSettings(agency).terms_version, lang } });

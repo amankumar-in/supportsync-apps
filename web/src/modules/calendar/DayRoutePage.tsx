@@ -54,7 +54,7 @@ function DayRoute() {
       {can('feature.print') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
       {data?.map_links && places.length > 1 && places.length <= 10 && <Button icon={<EnvironmentOutlined />} href={whole} target="_blank" rel="noopener noreferrer">Directions</Button>}
     </>}>
-      {(data?.unplaced.length ?? 0) > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${count(data!.unplaced.length, 'appointment')} without a location`} description={data!.unplaced.map((u) => <div key={u.instance_id}>{timeOf(u.start_at, tz, format)} · <button type="button" className="calf-linklike" onClick={() => void open(u)}>{u.member_name ?? u.title}</button></div>)} />}
+      {(data?.unplaced.length ?? 0) > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`${count(data!.unplaced.length, 'appointment')} without a location`} description={data!.unplaced.map((u) => <div key={u.instance_id}>{timeOf(u.start_at, tz, format)} · <Button type="link" size="small" onClick={() => void open(u)}>{u.member_name ?? u.title}</Button></div>)} />}
       {error ? <Alert type="error" showIcon title="Could not load the route" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : !stops.length ? <Empty description={`No in-person visits on ${longDate(date)}`} /> : (
         <>
           {data!.problem && <Alert type="warning" showIcon className="ss-gap-bottom" title={data!.problem} />}

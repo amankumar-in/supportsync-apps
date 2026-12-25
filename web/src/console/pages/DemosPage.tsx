@@ -211,9 +211,16 @@ function NewDemoDrawer({ who, data, onClose }: { who: Who; data: Data; onClose: 
     if (values && picked && await save('/api/console/demos', 'POST', { ...values, start: picked.start, message_id: who.message_id }, 'Demo booked')) onClose();
   };
   const time = picked ? slotWords(picked, data.time_zone, 'en', '12h') : null;
+  // What the visitor asked for stands above the form of whoever sets the time.
+  const asked = who.message_id ? data.messages.find((m) => m.id === who.message_id) ?? null : null;
   return (
     <Drawer open size={720} title="New demo" onClose={onClose}>
       <Problem error={problem} />
+      {asked && (asked.text || asked.job_title || asked.days.length > 0 || asked.times.length > 0 || asked.wanted) && <Descriptions size="small" column={1} className="ss-gap-bottom" items={[
+        ...(asked.text ? [{ key: 'text', label: 'They wrote', children: asked.text }] : []), ...(asked.job_title ? [{ key: 'title', label: 'Job title', children: asked.job_title }] : []),
+        ...(asked.days.length || asked.times.length ? [{ key: 'suits', label: 'Times that suit', children: [...asked.days, ...asked.times].join(', ') }] : []),
+        ...(asked.wanted ? [{ key: 'wanted', label: 'Time they tried to book', children: formatDateTime(asked.wanted) }] : []),
+      ]} />}
       <Form form={form} layout="vertical" initialValues={{ ...who, type_id: data.types[0]?.id, language: 'en' }}>
         <div className="demo-fields">
           <Form.Item name="first_name" label="First name" rules={[{ required: true, whitespace: true, message: 'First name is required.' }]}><Input maxLength={80} /></Form.Item>

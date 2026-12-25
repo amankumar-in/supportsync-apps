@@ -328,7 +328,7 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
   }
   wroteHere({ name: [firstName, lastName].filter(Boolean).join(' '), phone, email, where: 'Contact request on your booking page', link: { open: 'Open lead', to: `/o/lead/${leadId}` }, links: { lead_id: leadId }, staffId: owner, closed: await isRestricted(agency.id, 'lead', leadId) });
   // About a program with a tag the approved person hears of it as the lead is saved, without a name (intake/restricted.ts).
-  if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
+  if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: 'New contact request', body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
   if (EMAIL.test(email)) {
     const { subject, mail } = contactMail(agency.name, firstName, bookingLanguage(input.language) ?? 'en', contactWords);

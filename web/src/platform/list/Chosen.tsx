@@ -33,7 +33,7 @@ const errorText = (e: unknown, otherwise: string) => (e instanceof Error ? e.mes
 export const words = (def: ObjectDef, n: number) => `${formatNumber(n)} ${(n === 1 ? def.label : def.plural).toLowerCase()}`;
 /** Whether tasks can be about records of this type. */
 const useTaskable = (object: string) => { const { object: get, can } = useMeta(); return can('task.create') && Boolean(get('task')?.fields.some((f) => f.ref === object && f.key === `${object}_id`)); };
-export function useMayChoose(def: ObjectDef): boolean { const { can } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || GROUPED.includes(def.key); }
+export function useMayChoose(def: ObjectDef): boolean { const { can, meta } = useMeta(); const tasks = useTaskable(def.key); return can('data.bulk_edit') || can(`data.export&${def.key}.export`) || tasks || (GROUPED.includes(def.key) && !meta.readsOnly); }
 
 /** The first of the chosen records by name, and how many more. */
 function Which({ names, total }: { names: string[]; total: number }) {
@@ -99,7 +99,7 @@ export function TasksDialog({ total, names = [], owner, save, onClose }: { total
 }
 
 export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onIds, all }: ChosenProps) {
-  const { can } = useMeta(); const { message, modal } = App.useApp(); const undo = useUndo(); const client = useQueryClient(); const go = useNavigate(); const invalidate = useInvalidateRecords(); const phone = useSize() === 'phone'; const object = def.key; const tasks = useTaskable(object); const bulk = can('data.bulk_edit');
+  const { can, meta } = useMeta(); const { message, modal } = App.useApp(); const undo = useUndo(); const client = useQueryClient(); const go = useNavigate(); const invalidate = useInvalidateRecords(); const phone = useSize() === 'phone'; const object = def.key; const tasks = useTaskable(object); const bulk = can('data.bulk_edit');
   const [open, setOpen] = useState<'owner' | 'edit' | 'group' | 'tasks' | null>(null); const [failed, setFailed] = useState<{ act: Act; done: number; list: Result[] } | null>(null); const clear = () => onIds([]);
 
   const run = async (act: Act, patch?: Record<string, unknown>) => {
@@ -124,20 +124,21 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     bulk && canEdit && { key: 'edit', label: 'Edit field', icon: <Icon name="edit" />, onClick: () => setOpen('edit') },
     bulk && canEdit && { key: 'owner', label: 'Change owner', icon: <Icon name="swap" />, onClick: () => setOpen('owner') },
     tasks && { key: 'tasks', label: 'Create tasks', icon: <Icon name="tasks" />, onClick: () => setOpen('tasks') },
-    GROUPED.includes(object) && { key: 'group', label: 'Add to group', icon: <Icon name="members" />, onClick: () => setOpen('group') },
+    GROUPED.includes(object) && !meta.readsOnly && { key: 'group', label: 'Add to group', icon: <Icon name="members" />, onClick: () => setOpen('group') },
     REACHED.includes(object) && can('broadcast.create') && { key: 'message', label: 'Send broadcast', icon: <Icon name="mail" />, onClick: () => void go('/messages/broadcasts?new=1', { state: { people: { object, ids } } }) },
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
   const shown = items.filter((x) => x !== false); const files = can(`data.export&${def.key}.export`) ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
-  const front = phone ? shown.slice(0, 1) : shown;
+  // On a phone the step of this kind of record (Check eligibility) stands in the bar, and the general ones go into More.
+  const front = phone ? shown.slice(0, own ? 0 : 1) : shown;
   return (
     <>
       <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
         <b aria-live="polite">{formatNumber(ids.length)} selected</b>
         {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
         {front.map((x) => <Button key={x.key} size="small" icon={x.icon} danger={x.danger} onClick={x.onClick}>{x.label}</Button>)}
-        {!phone && own}
-        {(files.length > 0 || (phone && shown.length > 1)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...(phone ? shown.slice(1) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}
+        {own}
+        {(files.length > 0 || (phone && shown.length > front.length)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...(phone ? shown.slice(front.length) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}
         <span className="ss-toolbar-spacer" />
         <Button size="small" type="text" onClick={clear}>Clear</Button>
       </div>

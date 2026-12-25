@@ -410,10 +410,20 @@ const prepFor = (view: View, type: { member_prep: string | null; member_prep_es:
   return { prep: text, prep_in_english: view.lang === 'es' && Boolean(text) && !es };
 };
 
+/** Only the member themself, and only the paper of a consent that their Consents page lists. */
+async function ownConsentPaper(view: View, id: string): Promise<{ id: string; name: string; mime: string; sha256: string } | undefined> {
+  if (!view.self) return undefined;
+  const { myConsents } = await import('../consents/portal.js');
+  if (!(await myConsents(view, view.lang === 'es' ? 'spanish' : 'english')).consents.some((c) => c.copy_id === id)) return undefined;
+  const [doc] = await openTags('case privacy', () => query<{ id: string; name: string; mime: string; sha256: string }>(`select id, name, mime, sha256 from o_document where agency_id = $1 and id = $2 and deleted_at is null and sha256 is not null`, [view.agency.id, id]));
+  return doc;
+}
+
 export async function downloadDocument(view: View, id: string): Promise<{ name: string; mime: string; data: Buffer }> {
   if (!has(view, 'documents') || !isUuid(id)) throw neutral();
   await assertAllowed(view, { scope: 'documents' }, 'document');
-  const doc = (await documentRows(view)).find((d) => d.id === id);
+  // The paper of a consent the member signed is theirs, also when staff filed it and never shared it.
+  const doc = (await documentRows(view)).find((d) => d.id === id) ?? await ownConsentPaper(view, id);
   if (!doc) {
     await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: actor(view), actorName: view.actorName, action: 'refused', detail: { what: 'document', id } });
     throw neutral();

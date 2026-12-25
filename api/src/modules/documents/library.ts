@@ -14,6 +14,7 @@ import { audit } from '../../platform/audit.js';
 import { assertAdds } from './access.js';
 import { forgetComments } from './comments.js';
 import { allFolders, assertChangeable, assertFileLevel, createDocument, createDocumentFromBuffer, freeName, getDocument, logAccess, assertTakesAway, type DocumentRow } from './files.js';
+import { refuseSigned, whoIs } from './signed-papers.js';
 import { refuseKept } from '../compliance/keeping.js';
 import { librarySettings } from './library-settings.js';
 import { blobPath, readBlob } from './storage.js';
@@ -99,6 +100,7 @@ export async function deleteVersion(ctx: Ctx, id: string, version: number): Prom
   need(ctx, 'document.delete', 'delete versions');
   const doc = await getDocument(ctx, id);
   await assertChangeable(ctx, doc, 'delete a version of');
+  await refuseSigned(whoIs(ctx), id, 'delete a version of');
   await assertFileLevel(ctx, doc, 'editor');
   if (version === doc.version) throw badRequest('The current version cannot be deleted. Restore an earlier one first.');
   await refuseKept(ctx, 'document', id);
@@ -114,7 +116,8 @@ export async function purgeDocument(ctx: Ctx, id: string): Promise<void> {
   need(ctx, 'document.purge', 'delete documents permanently');
   const doc = await getDocument(ctx, id, { deleted: true });
   if (!doc.deleted_at) throw badRequest('Move the document to Trash first.');
-  if (doc.locked) throw badRequest('Signed copies and finished forms are never deleted.');
+  if (doc.locked || doc.error_at) throw badRequest('Signed copies and finished forms are never deleted.');
+  await refuseSigned(whoIs(ctx), id, 'delete permanently');
   await refuseKept(ctx, 'document', id);
   const days = librarySettings(ctx.agency).trash_days;
   const free = new Date(new Date(doc.deleted_at).getTime() + days * 86400_000);

@@ -10,13 +10,14 @@ import { systemCtx } from '../workflow/store.js';
 import type { Person } from './people.js';
 import type { Check } from './rules.js';
 import { isSendUse, SEND_USES } from './uses.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
 interface Facts { phone: string | null; safe_phone: string | null; phone_no_calls: boolean | null; confidential_phone: boolean | null; quiet_start: string | null; quiet_end: string | null; ok_voicemail: boolean | null; spoken_language: string | null; interpreter_needed: boolean | null; best_time: string | null; safety_hold: boolean | null; care_manager_id: string | null; backup_care_manager_id: string | null }
 /** A phone number as the screens show it. */
 export const phoneWords = (value: string): string => { const d = value.replace(/\D/g, '').replace(/^1(?=\d{10}$)/, ''); return d.length === 10 ? `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}` : value; };
 /** The member's name for the subject of a task. A notice about the task gives only its number. */
 export async function memberName(agencyId: string, memberId: string): Promise<string> {
-  const [m] = await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where agency_id = $1 and id = $2`, [agencyId, memberId]);
+  const [m] = await query<{ name: string }>(`select ${calledNameSql('o_member')} as name from o_member where agency_id = $1 and id = $2`, [agencyId, memberId]);
   return m?.name || 'the member';
 }
 /** The name staff call the member by. */

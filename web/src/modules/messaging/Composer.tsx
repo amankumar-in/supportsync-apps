@@ -1,20 +1,21 @@
 // The reply box. The channel picker says why a channel cannot be used; the preview shows the exact
 // words that will leave and every rule that was checked. Rules run again on the server when sending.
 import { restrictedHeader } from '../../lib/restricted';
+import { AiButton } from '../ai/AiButton';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { AiWords, type Ask } from './AiWords';
 import { useQuery } from '@tanstack/react-query';
 import { ReplyDraft } from '../ai/Drafts';
 import { WriteWithAi } from '../ai/WriteWithAi';
-import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, SendOutlined, StopOutlined, WarningOutlined } from '@ant-design/icons';
+import { ClockCircleOutlined, DownOutlined, EyeOutlined, InfoCircleOutlined, SendOutlined, WarningOutlined } from '@ant-design/icons';
 import { Alert, App, Button, Checkbox, Dropdown, Input, Mentions, Modal, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import type { JSONContent } from '@tiptap/core';
 import { api, ApiError } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
-import { channelIcon, fileUrl } from './Bits';
-import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, errorText, firstReason, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, CHANNEL_LABELS } from './data';
+import { channelIcon, ClosedWays, fileUrl } from './Bits';
+import { type Bootstrap, type Channel, type Check, type Copy, encodeMentions, errorText, firstReason, fixedWords, PURPOSE_HELP, PURPOSE_LABELS, type Purpose, type SendResult, smsCount, type ThreadDetail, useColleagues, CHANNEL_LABELS } from './data';
 import { SnoozeDialog } from './Dialogs';
 import { EmailEditor, type EmailEditorHandle } from './EmailEditor';
 import { docOf, picturesIn, wordsOf } from './rich';
@@ -62,6 +63,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
   };
   const [channel, setChannel] = useState<Channel>(firstAvailable);
   const [body, setBody] = useState('');
+  const colleagues = useColleagues(threadId, channel === 'note').data?.ids;
   const [subject, setSubject] = useState('');
   const [purpose, setPurpose] = useState<Purpose>(detail.thread.sensitive ? 'sensitive' : 'operational');
   const [template, setTemplate] = useState<Rendered | null>(null);
@@ -135,11 +137,11 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
     setBusy(true); announce('Sending');
     try {
       const draftId = await draft.settle();
-      const r = await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload({ undo: true, draftId, ...(thenStatus ? { thenStatus } : {}), ...(at ? { scheduledAt: at } : {}) }) });
+      const r = await api<SendResult>(`/api/messaging/threads/${threadId}/messages`, { json: payload({ undo: true, draftId, ...(thenStatus ? { thenStatus } : {}), ...(at ? { scheduledAt: at } : {}), ...(snooze ? { snoozeUntil: snooze } : {}) }) });
       if (r.outcome === 'blocked') {
         announce(`Not sent. ${firstReason(r.reasons)}`, true);
         notification.error({ title: 'Not sent', description: firstReason(r.reasons), duration: 0 });
-      } else { draft.done(); clear(); after(r, channel); if (snooze) await api(`/api/messaging/threads/${threadId}`, { method: 'PATCH', json: { snoozedUntil: snooze } }); }
+      } else { draft.done(); clear(); after(r, channel); }
       onTyping(false);
       onSent();
     } catch (e) { message.error(errorText(e, 'Could not send.')); } finally { setBusy(false); }
@@ -181,7 +183,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         <div className="msg-no-way" role="note">
           <strong>{detail.person?.name ?? 'This person'} can’t be written to right now.</strong>
           {/* The reasons, one for each way, fold away: the box stood taller than the conversation it belongs to. */}
-          <details className="msg-why"><summary>Why</summary><ul className="msg-channel-why">{unavailable.filter((o) => o.channel !== 'note').map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}</ul></details>
+          <details className="msg-why"><summary>Why</summary><ClosedWays options={unavailable} /></details>
           <div className="msg-no-way-act">
             {onCall && <Button size="small" icon={<Icon name="phone" />} onClick={onCall}>Log a call</Button>}
             {detail.person?.kind === 'member' && detail.person.memberId && can('member.edit') && <Link to={`/o/member/${detail.person.memberId}?tab=member-app`}><Button size="small">Invite to the member website</Button></Link>}
@@ -189,9 +191,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         </div>
       )}
       {showWhy && !noWay && unavailable.length > 0 && (
-        <ul className="msg-channel-why">
-          {unavailable.map((o) => <li key={o.channel}><StopOutlined /> <strong>{o.label}:</strong> {firstReason(o.reasons)}</li>)}
-        </ul>
+        <ClosedWays options={unavailable} />
       )}
       {outside && !noWay && !template && option?.ownWords && !(channel === 'email' && secure) && (
         <div className="msg-composer-hints">
@@ -243,9 +243,9 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       {neutral
         ? <Alert type="info" className="msg-composer-alert" title={fixed} />
         : channel === 'note'
-          ? <Mentions {...textProps} onChange={(t) => write(t)} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
+          ? <Mentions {...textProps} onChange={(t) => write(t)} autoSize={{ minRows: 2, maxRows: 10 }} placeholder="Internal note (@ to mention)" options={meta.people.filter((p) => p.status === 'active' && (!colleagues || colleagues.includes(p.id))).map((p) => ({ value: p.name, label: p.name }))} className="msg-textarea" />
           : <>{aiOn && !lockedToTemplate && !detail.thread.sensitive && (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim() !== '' && (
-            <Button type="link" size="small" className="msg-translate" onClick={() => setAiAsk({ title: `Translation to ${otherLanguage === 'spanish' ? 'Spanish' : 'English'}`, name: 'translate_in_conversation', input: { thread_id: threadId, text: (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim(), language: otherLanguage } })}>Translate to {otherLanguage === 'spanish' ? 'Spanish' : 'English'}</Button>)}
+            <AiButton plain type="link" size="small" className="msg-translate" onClick={() => setAiAsk({ title: `Translation to ${otherLanguage === 'spanish' ? 'Spanish' : 'English'}`, name: 'translate_in_conversation', input: { thread_id: threadId, text: (channel === 'email' ? (doc ? wordsOf(doc) : '') : body).trim(), language: otherLanguage } })}>Translate to {otherLanguage === 'spanish' ? 'Spanish' : 'English'}</AiButton>)}
           <AiWords ask={aiAsk} onClose={() => setAiAsk(null)} onUse={(t) => write(t)} />
           {!lockedToTemplate && !detail.thread.sensitive && <ReplyDraft threadId={threadId} onUse={(t) => write(t)} />}
             <WriteWithAi place="message" recordId={threadId} memberId={detail.thread.member_id} field="body" name="Message" value={body} onChange={(v) => write(v)} label={null} off={lockedToTemplate || Boolean(detail.thread.sensitive)}>
