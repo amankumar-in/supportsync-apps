@@ -376,6 +376,8 @@ export async function setupRoutes(app: FastifyInstance) {
     const ctx = await requireMember(request);
     if (!ctx.can('setup.customize') && !ctx.can('setup.users')) throw forbidden();
     const { twoStepAlways, DEFAULT_POLICY } = await import('../auth/policy.js');
+    // As they apply here: our own sales workspace differs from what is stored, and the page shows what is in force (R-500).
+    const { policyHere } = await import('../modules/platform-console/two-step.js');
     const people = await queryAs<{ id: string; email?: string; two_factor_enabled: boolean | null; sso: boolean; sessions: number; last_sign_in: Date | null; locked_until?: Date | null }>('sign-in', 
       `select u.id, u.email, u.two_factor_enabled, (select count(*)::int from passkey k where k.user_id = u.id) as passkeys, exists (select 1 from sso_link l join sso_provider sp on sp.id = l.provider_id where l.user_id = u.id and l.agency_id = $1 and sp.status = 'on') as sso, (select count(*)::int from session s where s.user_id = u.id and s.expires_at > now()) as sessions,
               (select max(at) from auth_event e where e.user_id = u.id and e.outcome = 'success') as last_sign_in
@@ -383,7 +385,7 @@ export async function setupRoutes(app: FastifyInstance) {
     // Only people with failures today can be locked, so nobody else is looked up.
     const failing = new Set((await queryAs<{ email: string }>('sign-in', `select distinct lower(email) as email from auth_event where outcome = 'failed' and email is not null and at > $1`, [new Date(now().getTime() - 86_400_000)])).map((r) => r.email));
     for (const p of people) p.locked_until = p.email && failing.has(p.email.toLowerCase()) ? await lockedUntil(p.email) : null;
-    return { policy: policyOf(ctx.agency as unknown as { settings: Record<string, unknown> }), always: twoStepAlways(ctx.agency), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
+    return { policy: await policyHere(ctx.agency as unknown as { settings: Record<string, unknown> }), always: twoStepAlways(ctx.agency), defaults: DEFAULT_POLICY, people: people.map(({ email: _email, ...p }) => p), roles: await query(`select id, name, 'setup.users' = any(permissions) as admin from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]), canEdit: ctx.can('setup.customize') };
   });
   app.put('/api/admin/security', async (request) => {
     const ctx = await requireMember(request);
@@ -395,17 +397,21 @@ export async function setupRoutes(app: FastifyInstance) {
     if (asked.requireTwoStep !== undefined && asked.requireTwoStep !== 'everyone' && twoStepAlways(ctx.agency)) throw guarded('two_steps', 'Two-step sign-in cannot be turned off at an agency with real records.', 'requireTwoStep');
     // Single sign-on has its own checks (modules/security/single-sign-on.ts).
     const { ssoRequired: _required, ssoLocalAdmins: _admins, ...patch } = policySchema.parse(asked);
-    const before = policyOf(ctx.agency as unknown as { settings: Record<string, unknown> });
+    const { policyHere } = await import('../modules/platform-console/two-step.js');
+    const before = await policyHere(ctx.agency as unknown as { settings: Record<string, unknown> });
     delete patch.passwordExpirySince;
+    // Only what somebody changed is stored. A page sends every value it shows, and a value nobody touched is not a choice (R-500).
+    for (const key of Object.keys(patch) as Array<keyof typeof patch>) if (JSON.stringify(patch[key]) === JSON.stringify(before[key])) delete patch[key];
     const next = { ...before, ...patch };
     // Expiry turned on or made shorter: everyone gets the full reminder period first.
     if (next.passwordExpiryDays !== before.passwordExpiryDays) next.passwordExpirySince = next.passwordExpiryDays === null ? null : now().toISOString();
-    if (!twoStepAlways(ctx.agency)) delete (next as Partial<typeof next>).passwordSignIn;
     // Whoever turns a limit on must be able to sign in under it.
     if (next.usOnly && !before.usOnly && !fromUs(countryOf(request.headers['cf-ipcountry'] as string | undefined))) throw badRequest('This server cannot tell that you are in the United States now, so turning this on would keep you out.');
     if (next.adminDeviceKeys && !before.adminDeviceKeys && !(await queryAs('sign-in', `select 1 from passkey where user_id = $1 and device_type = 'singleDevice'`, [ctx.user.id])).length) throw badRequest('Add a passkey that stays on one device to your own account first, such as a security key.');
     if (next.accessHours && !next.accessHours.days.some(Boolean)) throw badRequest('Choose the hours for at least one day.');
-    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(next), now()]);
+    const stored: Record<string, unknown> = { ...patch, ...(next.passwordExpiryDays !== before.passwordExpiryDays ? { passwordExpirySince: next.passwordExpirySince } : {}) };
+    if (!twoStepAlways(ctx.agency)) delete stored.passwordSignIn;
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{security}', coalesce(settings->'security', '{}'::jsonb) || $2::jsonb), updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify(stored), now()]);
     forgetSessionLimits(); forgetPasswordExpiry(); invalidateAgencySetup(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: `Changed the security policy: ${settingWords(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before]))) || 'no change'}`, changes: Object.fromEntries(Object.keys(patch).filter((k) => JSON.stringify(patch[k as keyof typeof patch]) !== JSON.stringify(before[k as keyof typeof before])).map((k) => [k, { from: before[k as keyof typeof before], to: patch[k as keyof typeof patch] }])), ip: ctx.ip });
     return { policy: next };

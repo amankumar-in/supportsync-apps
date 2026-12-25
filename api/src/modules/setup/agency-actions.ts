@@ -40,7 +40,9 @@ async function read(ctx: Ctx, given: Profile, preview = false): Promise<Profile>
   const states = new Set(((await agencyPicklists(ctx.agency.id)).find((l) => l.key === 'us_state')?.options ?? []).map((o) => o.value));
   if (given.name !== undefined && (given.name ?? '').length < 2) say('name', 'Agency name is required.');
   if (given.npi) { const npi = given.npi.replace(/\D/g, ''); if (npi !== live.npi && !validNpi(npi)) say('npi', 'This is not a valid NPI. Check the 10 digits.'); out.npi = npi; }
-  if (given.tax_id) { const ein = given.tax_id.replace(/[\s-]/g, ''); if (!/^\d{9}$/.test(ein)) say('tax_id', 'Enter the 9 digits of the tax ID.'); out.tax_id = ein; }
+  // Somebody without the billing right is shown dots for the tax ID (billing/rates-hidden.ts), and their form sends the dots back: that is no change.
+  if (given.tax_id?.includes('•')) delete out.tax_id;
+  else if (given.tax_id) { const ein = given.tax_id.replace(/[\s-]/g, ''); if (!/^\d{9}$/.test(ein)) say('tax_id', 'Enter the 9 digits of the tax ID.'); out.tax_id = ein; }
   if (given.timezone !== undefined) { try { new Intl.DateTimeFormat('en-US', { timeZone: given.timezone ?? 'none' }); } catch { say('timezone', given.timezone ? 'Choose a valid time zone.' : 'Time zone is required.'); } }
   for (const [key, label] of [['phone', 'phone'], ['fax', 'fax']] as const) if (given[key]) { const n = normalizePhone(given[key]!); if (!n) say(key, `Enter a 10-digit ${label} number.`); else out[key] = phoneText(n); }
   if (given.website) { const site = /^https?:\/\//i.test(given.website) ? given.website : `https://${given.website}`; if (!URL.canParse(site) || !new URL(site).hostname.includes('.')) say('website', 'Enter a web address, such as www.agency.org.'); else out.website = site; }

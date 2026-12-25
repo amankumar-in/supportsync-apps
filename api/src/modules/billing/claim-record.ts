@@ -1,6 +1,7 @@
 // What stands behind a claim: which record each value came from and its version at approval, where a finding of the checks is fixed,
 // and one history of the claim from the signed service to the last posting. Reading only: nothing here changes a claim.
 import { withWords } from '../../platform/audit-words.js';
+import { readableChanges } from '../../platform/change-gate.js';
 import { cellWords, changeLines } from '../../platform/readable.js';
 import { z } from 'zod';
 import { defineAction } from './access.js';
@@ -168,13 +169,13 @@ export async function claimHistory(ctx: Ctx, claimId: string): Promise<HistoryIt
     picklistOptions(agency, 'claim_status'), picklistOptions(agency, 'hold_reason'), rows(ctx, 'claim', '(t.original_claim_id = $2 or t.primary_claim_id = $2)', [claimId]),
     query<{ id: string; name: string }>(`select u.id::text as id, u.name from "user" u join membership m on m.user_id = u.id where m.agency_id = $1`, [agency]),
   ]);
-  const trail = await withWords(agency, entries);
+  const trail: Row[] = await readableChanges(ctx, (await withWords(agency, entries)) as Array<Row & { changes: unknown }>, (x) => ({ object: String(x.object), id: String(x.record_id) }));
   const who = (id: unknown) => (id ? users.find((u) => u.id === String(id))?.name ?? null : null); const label = (list: Array<{ value: string; label: string }>, v: unknown) => list.find((o) => o.value === v)?.label ?? String(v ?? '').replace(/_/g, ' ');
   for (const x of notes) add(x.signed_at, 'service', `Service of ${usDay(iso(x.service_date).slice(0, 10))} signed`, { by: x.signer_name ?? who(x.signed_by), to: { object: 'note', id: x.id }, detail: x.number ?? null, hash: x.content_hash ?? null });
   // Totals and prices written before the first check of a new claim are part of making it.
   const ready = checks.map((x) => new Date(x.at).getTime()).sort((a, b) => a - b)[0] ?? new Date(claim.created_at as string).getTime(); const making = (x: Row) => new Date(x.at).getTime() <= ready;
   const told = trail.map((x) => (x.action === 'update' && !making(x) ? onlyOf((x.changes ?? {}) as Row, x.object === 'claim' ? CLAIM_SAYS : LINE_SAYS) : {}));
-  const words = await changeLines(ctx, trail.map((x, i) => ({ object: String(x.object), changes: told[i]! })));
+  const words = await changeLines(ctx, trail.map((x, i) => ({ object: String(x.object), record_id: String(x.record_id), changes: told[i]! })));
   const said = (x: Row, i: number, what: string, more: Partial<HistoryItem> = {}) => { const list = words[i]!.filter((l) => (l.inside?.length || l.from !== l.to) && !(x.object === 'claim' && l.from === null && FROM_CHARGES.includes(l.field))); if (list.length) add(x.at, 'changed', what, { by: x.user_name, detail: [cellWords(list).replaceAll('\n', '. '), x.reason && `Reason: ${x.reason}`].filter(Boolean).join('. '), ...more }); };
   for (const [i, x] of trail.entries()) {
     const change = (x.changes ?? {}) as Record<string, { from: unknown; to: unknown }>; const to = { object: String(x.object), id: String(x.record_id) };

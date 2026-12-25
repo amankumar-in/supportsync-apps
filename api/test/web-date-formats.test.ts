@@ -14,14 +14,11 @@ it('every screen uses the shared pickers, where a typed date counts as soon as t
 it('a time is never finished before AM or PM is typed', () => {
   const shared = readFileSync(path.join(src, 'lib/dates-input.ts'), 'utf8'); const times = /TIME_FORMATS = \[([^\]]*)\]/g; const lists = [...shared.matchAll(times)].map((m) => m[1]!); expect(lists.length).toBe(2); expect(lists.join(',')).not.toMatch(/H:mm|HH/);
 });
-it('a date field reads only what a person typed, never what its box shows', () => {
-  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); const reads = [...pickers.matchAll(/typedDate\(([^,()]+(\([^()]*\))?)/g)].map((m) => m[1]!);
-  expect(reads.length).toBeGreaterThan(2); expect(reads.filter((what) => !/^said\b/.test(what))).toEqual([]);
-});
-it('a day or a time that the pointer only rests on never stands in the box, and Escape and the cross forget what was typed', () => {
-  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); const drawn = [...pickers.matchAll(/<Ant(Date|Time)(\.RangePicker)?\s+previewValue=\{false\}/g)].length;
-  expect(drawn).toBe(3); expect(pickers).toContain("e.key === 'Escape'"); expect(pickers).toContain('.ant-picker-clear');
-});
-it('a field that saves by itself is never emptied by words that are no date', () => {
-  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8'); expect(pickers).toContain('(value && inForm)'); expect(pickers).toContain('(half && value && inForm)');
+it('a date field saves only what a person did, never what its box shows', () => {
+  const pickers = readFileSync(path.join(src, 'platform/pickers.tsx'), 'utf8');
+  // The box is read in one place, at the key a person presses in it.
+  expect(pickers.match(/\.value\.trim\(\)/g)).toHaveLength(1);
+  const drawn = [...pickers.matchAll(/<Ant(Date|Time)(\.RangePicker)?\s+previewValue=\{false\}/g)].length; expect(drawn).toBe(3);
+  // What the library reads out of the text is not taken: only a press that chooses.
+  expect(pickers.match(/!draft\.chose\(\)/g)).toHaveLength(3);
 });

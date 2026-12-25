@@ -130,31 +130,39 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
   // Said only when a check was really made: not for paper, a call, or a device handed over.
   const checked = [...new Set(signers.filter((s) => s.role !== 'copy' && s.role !== 'in_person' && s.kind !== 'staff' && !s.in_person && !s.visit && s.method !== 'paper' && s.method !== 'verbal').map((s) => s.identity_check))].filter((v) => v !== 'none');
   const last = detail.events[detail.events.length - 1];
+  // Asked for, but no message left: the page never calls that "Sent".
+  const noMessage = !signers.some((s) => s.last_notified_at) && signers.some((s) => s.not_sent);
+  const nothingWent = open && noMessage;
+  const first = waiting.find((s) => s.not_sent && s.kind !== 'staff' && !detail.paper_only.includes(s.id));
 
   return (
     <Page className="sg-page">
-      <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signature requests' }} status={<RequestStatus value={request.status} />}
+      <Head title={request.title} tab="Signature request" back={{ to: '/documents/signing', label: 'Signature requests' }} status={nothingWent ? <Status tone="warn">Not sent</Status> : <RequestStatus value={request.status} />}
         about={<>{[request.number, request.progress].filter(Boolean).join(' · ')}{request.member_id ? <> · <Link to={`/o/member/${request.member_id}`}>{request._labels?.member_id ?? 'Member'}</Link></> : null}</>}
         actions={<>
           <MoreActions items={menu} />
           {detail.my_edit ? <><Button onClick={onCorrectFields}>Edit fields</Button><Button type="primary" loading={busy === 'pass'} onClick={() => void run('pass', async () => { await post('/pass-on'); done('Sent to the signers'); })}>Finish and send on</Button></>
             : mine && open ? <Button type="primary" loading={busy === 'mine'} onClick={() => void run('mine', async () => { setSigning((await post<{ url: string }>('/my-link')).url); })}>Review and sign</Button>
             : request.signed_document_id ? <Button type="primary" onClick={() => void navigate(`/documents?doc=${request.signed_document_id}`)}>Open signed copy</Button>
-              : open && manage && !waiting.some((s) => detail.paper_only.includes(s.id)) ? <Button loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}
+              : nothingWent && manage && first ? <>
+                {first.kind === 'member' && request.member_id && /agreed to text/i.test(first.not_sent ?? '') && <Button data-saves onClick={() => void navigate(`/o/member/${request.member_id}?tab=messages`)}>Get text agreement</Button>}
+                <Button type="primary" loading={busy === 'here'} onClick={() => void run('here', async () => { void navigate((await post<{ url: string }>(`/signers/${first.id}/in-person`)).url); })}>Sign in person</Button>
+              </>
+              : open && manage && !nothingWent && !waiting.some((s) => detail.paper_only.includes(s.id)) ? <Button data-saves loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}
         </>} />
       <Notice of={[
         request.status === 'voided' && { tone: 'warn', title: 'Request voided', why: request.void_reason },
         declined && { tone: 'bad', title: `${declined.name} declined to sign`, why: declined.decline_reason },
         request.status === 'expired' && { tone: 'warn', title: 'Request expired', why: 'Send a new request if it is still needed.' },
-        ...(open ? waiting.filter((s) => detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} requires paper documents`, why: 'They withdrew consent to electronic documents. Print this and record the signed copy.', action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
+        ...(open ? waiting.filter((s) => detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} requires paper documents`, why: 'They withdrew consent to electronic documents. Print this and record the signed copy.', action: manage ? <Button data-saves onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
         ...(detail.stopped ?? []).map((x) => ({ tone: 'warn' as const, title: `${signers.find((s) => s.id === x.signer_id)?.name ?? 'A recipient'} can’t open their link`, why: x.why })),
-        ...(open ? waiting.filter((s) => s.not_sent && !detail.paper_only.includes(s.id) && !(detail.stopped ?? []).some((x) => x.signer_id === s.id)).map((s) => ({ tone: 'warn' as const, title: `Nothing was sent to ${s.name}`, why: 'They can sign on the member website, in person, or on paper.', details: <Reasons text={s.not_sent!} /> })) : []),
-        ...(open ? waiting.filter((s) => s.wants_paper_at && !detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} asked to sign on paper`, action: manage ? <Button onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
+        ...(open ? waiting.filter((s) => s.not_sent && !detail.paper_only.includes(s.id) && !(detail.stopped ?? []).some((x) => x.signer_id === s.id)).map((s) => ({ tone: 'warn' as const, title: s.kind === 'member' ? `${s.name} can sign on the member website` : `${s.name} can sign in person or on paper`, why: s.kind === 'member' ? 'No message was sent to them. They can also sign in person or on paper.' : 'No message was sent to them.', details: <Reasons text={s.not_sent!} /> })) : []),
+        ...(open ? waiting.filter((s) => s.wants_paper_at && !detail.paper_only.includes(s.id)).map((s) => ({ tone: 'warn' as const, title: `${s.name} asked to sign on paper`, action: manage ? <Button data-saves onClick={() => ask({ kind: 'paper', signer: s })}>Record paper signature</Button> : undefined })) : []),
       ]} />
       <Columns side={(
         <Side title="Details">
           <Facts items={[
-            ['Sent', request.sent_at ? formatDateTime(request.sent_at) : 'Not sent'],
+            ['Sent', request.sent_at && !noMessage ? formatDateTime(request.sent_at) : 'Not sent'],
             ['Sender', request.owner_id ? personName(request.owner_id) : 'SupportSync'],
             open && ['Expires', request.expires_at ? formatDateTime(request.expires_at) : 'No expiry'],
             request.completed_at && ['Completed', formatDateTime(request.completed_at)],
@@ -175,6 +183,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
                   <span className="sg-name">
                     <b>{s.name}</b>
                     <small>{[ROLE_LABEL[s.role], KIND_LABEL[s.kind], s.relationship, s.email, formatPhone(s.phone)].filter(Boolean).join(' · ')}</small>
+                    {s.typed_other && <small><Status tone="warn">Another name typed</Status> {s.typed_other}</small>}
                     {s.signed_at && <small>{s.method === 'verbal' ? `Verbal consent recorded by ${s.verbal?.by_name ?? 'staff'}, witness ${s.verbal?.witness ?? ''}` : `${s.method_label ?? 'Signed'}${s.visit ? ', during a video visit' : s.in_person ? ', in person' : ''}`} · {formatDateTime(s.signed_at)}{s.meaning ? ` · as ${s.meaning}` : ''}{s.proof ? ` · ${s.proof}` : ''}</small>}
                     {!s.signed_at && s.viewed_at && <small>Opened {formatDateTime(s.viewed_at)}</small>}
                     {!s.signed_at && !s.viewed_at && s.last_notified_at && <small>Sent {formatDateTime(s.last_notified_at)}</small>}
@@ -200,7 +209,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
                   <span><b>{q.question}</b><small>{signers.find((s) => s.id === q.signer_id)?.name} · {formatDateTime(q.asked_at)}</small>{q.answer && <small>{q.answered_name}: {q.answer}</small>}
                     {!q.answer && manage && <span className="sg-answer"><Input.TextArea aria-label="Answer" placeholder="Answer" status={unanswerSent === q.id && !answers[q.id]?.trim() ? 'error' : undefined} maxLength={2000} autoSize={{ minRows: 1, maxRows: 4 }} value={answers[q.id] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} />
                       <Miss on={unanswerSent === q.id && !answers[q.id]?.trim()} text="Answer is required." />
-                      <Button loading={busy === q.id} onClick={() => (!answers[q.id]?.trim() ? setUnanswerSent(q.id) : void run(q.id, async () => { await post(`/questions/${q.id}/answer`, { answer: answers[q.id] }); done('Answer sent'); }))}>Send answer</Button></span>}
+                      <Button data-saves loading={busy === q.id} onClick={() => (!answers[q.id]?.trim() ? setUnanswerSent(q.id) : void run(q.id, async () => { await post(`/questions/${q.id}/answer`, { answer: answers[q.id] }); done('Answer sent'); }))}>Send answer</Button></span>}
                   </span>
                 </li>
               ))}
@@ -210,7 +219,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         {detail.offers.length > 0 && can('member.edit') && (
           <Section title="Answers that differ from the record">
             <Checkbox.Group className="sg-stack" value={save} onChange={(v) => setSave(v as string[])} options={detail.offers.map((o) => ({ value: o.field_id, label: `${o.label}: ${o.value}${o.current ? ` (record has ${o.current})` : ''}` }))} />
-            <Button className="ss-gap-top" disabled={!save.length} loading={busy === 'offers'} onClick={() => void run('offers', async () => { await post('/offers', { field_ids: save }); setSave([]); done('Saved to the record'); })}>Save to record</Button>
+            <Button data-saves className="ss-gap-top" disabled={!save.length} loading={busy === 'offers'} onClick={() => void run('offers', async () => { await post('/offers', { field_ids: save }); setSave([]); done('Saved to the record'); })}>Save to record</Button>
           </Section>
         )}
         <Fold title="History" summary={last ? `${last.label} · ${formatDateTime(last.at)}` : 'Nothing yet'}>

@@ -53,14 +53,14 @@
 .wf-agenda-people .ant-tag { margin: 0; }
 .wf-setting { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(220px, 1fr) minmax(200px, 1fr); gap: 8px 16px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--ss-line); }
 .wf-setting:last-child { border-bottom: 0; }
-.wf-setting-control .ant-select, .wf-setting-control .ant-input-number { width: 100%; max-width: 320px; }
+.wf-setting-control .ant-select, .wf-setting-control .ss-number { width: 100%; max-width: 320px; }
 .wf-setting-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wf-setting-status .ant-tag { margin: 0; }
 .wf-setting-confirm .ant-tag { margin: 0; white-space: normal; }
 .wf-rule-select { width: 200px; max-width: 100%; }
 .wf-step-row { display: grid; grid-template-columns: minmax(0, 1fr) 140px 130px 90px 32px; gap: 8px; align-items: end; }
 .wf-step-row .ant-form-item { margin-bottom: 0; }
-.wf-step-row .ant-input-number { width: 100%; }
+.wf-step-row .ss-number { width: 100%; }
 @media (max-width: 900px) {
   .wf-setting { grid-template-columns: minmax(0, 1fr); }
   .wf-step-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }

@@ -60,7 +60,7 @@ export function LogContact({ object, id, dialed, onClose }: { object: string; id
         {WAYS.includes(type) && <Form.Item name="direction" label="Direction" required><Choose label="Direction" options={[{ value: 'out', label: 'Outgoing' }, { value: 'in', label: 'Incoming' }]} /></Form.Item>}
         <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}><Select placeholder="Select" showSearch={searchBox(outcomes.length)} options={outcomes.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
         <div className="crm-two">
-          <Form.Item name="occurredAt" label="Date and time"><DateInput showTime placeholder="Now" /></Form.Item>
+          <Form.Item name="occurredAt" label="Date and time"><DateInput max="today" showTime placeholder="Now" /></Form.Item>
           {(type === 'call' || IN_PERSON.includes(type)) && <Form.Item name="minutes" label="Minutes"><InputNumber className="ss-full" min={0} max={600} precision={0} /></Form.Item>}
         </div>
         <Form.Item name="subject" label="Subject"><Input maxLength={300} /></Form.Item>

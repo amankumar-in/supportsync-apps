@@ -48,4 +48,26 @@ describe.skipIf(!url)('letters from templates', () => {
     const shown = await templates.previewText(ctx, '{{record.phone}}|{{member.phone_alt}}', { object: 'member', recordId: m.id });
     expect(shown.text).toBe('|'); expect(shown.held.map((h) => h.field)).toEqual(['record.phone', 'member.phone_alt']);
   });
+
+  const kept = async (id: string) => (await db.query<{ description: string; name: string }>(`select name, description from o_document where id = $1`, [id]))[0]!;
+
+  it('takes a document to sign only as approved with its gaps filled, and files a changed letter as the writer’s own words', async () => {
+    const gapBody = '# Agreement\n\nI agree to visits from {{agency.name}}.\nCall me {{member.preferred_name}}, please.';
+    const letter = await make('document_template', { name: 'ZZTEST gap letter', kind: 'letter', status: 'active', category: 'correspondence', body: gapBody });
+    const consent = await make('document_template', { name: 'ZZTEST gap consent', kind: 'signable', status: 'active', category: 'correspondence', body: gapBody, summary: 'ZZTEST', what_it_means: 'ZZTEST', check_question: 'ZZTEST?', check_options: ['Yes', 'No'], check_answer: 'Yes' });
+    const filled = 'Agreement', base = `# ${filled}\n\nI agree to visits from ZZTEST Letters Agency.\n`;
+    for (const changed of [`${base}Call me Sam, please.\nI also agree to share everything.`, `${base}Call me Sam, please, and I pay for it all.`]) {
+      await expect(templates.generateLetter(ctx, consent.id, { text: changed })).rejects.toThrow(/approved words stay/);
+      const own = await templates.generateLetter(ctx, letter.id, { text: changed });
+      expect(own.own_words).toBe(true); expect((await kept(own.document.id)).name).toMatch(/^Letter /); expect((await kept(own.document.id)).description).not.toContain('version');
+    }
+    for (const gaps of [`${base}Call me Sam, please.`, `${base}Call me , please.`]) {
+      const made = await templates.generateLetter(ctx, consent.id, { text: gaps });
+      expect(made.own_words).toBe(false); expect((await kept(made.document.id)).description).toContain('version 1');
+    }
+    // A letter takes an address or a reason of several lines in a gap; a paper to sign does not.
+    const long = `${base}Call me Sam, please.\n12 Zzstreet, Apt. 4, please.\nZzville, please.`;
+    expect((await templates.generateLetter(ctx, letter.id, { text: long })).own_words).toBe(false);
+    await expect(templates.generateLetter(ctx, consent.id, { text: long })).rejects.toThrow(/approved words stay/);
+  });
 });

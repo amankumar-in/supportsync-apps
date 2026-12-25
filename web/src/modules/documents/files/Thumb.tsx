@@ -1,5 +1,6 @@
 // A file's small picture in the grid. The server draws pictures and scanned pages; for a PDF made of text the first
 // browser that shows it draws the first page and hands it back, so it is drawn once.
+import { restrictedHeader } from '../../../lib/restricted';
 import { useEffect, useState } from 'react';
 import { API_URL } from '../../../config';
 import { activeAgency } from '../../../lib/api';
@@ -7,7 +8,7 @@ import { useMeta } from '../../../lib/meta';
 import { contentPath, fetchBytes, type DocumentRow } from '../api';
 import { FileIcon } from './FileIcon';
 
-const headers = (): Record<string, string> => { const id = activeAgency.get(); return id ? { 'x-agency-id': id } : {}; };
+const headers = (): Record<string, string> => { const id = activeAgency.get(); return { ...(id ? { 'x-agency-id': id } : {}), ...restrictedHeader() }; };
 
 async function firstPage(id: string): Promise<Blob | null> {
   const [{ getDocument }, file] = await Promise.all([import('pdfjs-dist'), fetchBytes(contentPath(id))]);

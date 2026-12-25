@@ -20,7 +20,20 @@ export function dayShortcut(text: string, now: () => Dayjs): Dayjs | null {
   const by = at[2] ? Number(at[2]) * (at[1] === '-' ? -1 : 1) : 0; return now().add(by, ({ w: 'week', m: 'month', y: 'year' } as const)[at[3]?.toLowerCase() as 'w'] ?? 'day');
 }
 
-/** What a person typed into a date field, read from the finished text and only when the whole text is a date with its full year. */
-export function typedDate(typed: string | undefined, formats: string[], now?: () => Dayjs): Dayjs | null {
-  const text = typed?.trim() ?? ''; if (!text) return null; const date = dayjs(text, formats, true); return date.isValid() ? date : now ? dayShortcut(text, now) : null;
+/** A box that shows the weekday ("Mon, Dec 28, 2026") reads its own writing. The weekday is dropped, not checked: whoever changes the day leaves the old one standing, and the box then shows the right one. */
+const WEEKDAY = /^(mon|tue|wed|thu|fri|sat|sun)[a-z]*\.?,?\s+(?=\S)/i;
+
+/** What a person typed into a date field: the whole date with its year; where `guess` allows it, a month and day mean the nearest such day. */
+export function typedDate(typed: string, formats: string[], now?: () => Dayjs, guess = false): Dayjs | null {
+  const text = typed.trim(); if (!text) return null; const date = dayjs(text.replace(WEEKDAY, ''), formats.map((f) => f.replace(/^d{3,4},? /, '')), true); return date.isValid() ? date : now && guess ? nearestDay(text, now) : null;
+}
+const NO_YEAR = ['M/D', 'MM/DD', 'M-D', 'MMM D', 'MMMM D'];
+function nearestDay(text: string, now: () => Dayjs): Dayjs | null {
+  const [, day, time] = /^(.+?)(?:,?\s+(\d{1,2}(?::\d{2})?\s*[ap]m))?$/i.exec(text.replace(WEEKDAY, '')) ?? []; const today = now().startOf('day'); let best: Dayjs | null = null;
+  for (const year of [today.year() - 1, today.year(), today.year() + 1]) {
+    const at = dayjs(`${day} ${year}`, NO_YEAR.map((f) => `${f} YYYY`), true);
+    if (at.isValid() && (!best || Math.abs(at.diff(today, 'day')) < Math.abs(best.diff(today, 'day')))) best = at;
+  }
+  if (!best || !time) return best;
+  const clock = dayjs(time.toUpperCase().replace(/\s/g, ''), ['h:mmA', 'hA'], true); return clock.isValid() ? best.hour(clock.hour()).minute(clock.minute()) : null;
 }

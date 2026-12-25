@@ -464,7 +464,14 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
     setBusy(true); setProblem(null);
     try {
       const how = role === 'approver' ? { method: 'approve' } : role === 'viewer' ? { method: 'seen' } : { method: adopted!.method, image: adopted!.method === 'draw' || adopted!.method === 'upload' ? adopted!.image : null, typed: adopted!.typed, style: adopted!.typed ? adopted!.style : undefined, secret: adopted!.secret };
-      onFinished(await call<{ completed: boolean; next: string | null }>(token, '/sign', t.lang, { ...how, values, ...(Object.keys(drawings).length ? { drawings } : {}), language: t.lang, ...(meaning ? { meaning } : {}) }));
+      const send = (more?: { other_name: true }) => call<{ completed: boolean; next: string | null }>(token, '/sign', t.lang, { ...how, ...more, values, ...(Object.keys(drawings).length ? { drawings } : {}), language: t.lang, ...(meaning ? { meaning } : {}) });
+      try { onFinished(await send()); }
+      catch (e) {
+        // A typed name that is another person's is asked about once, never refused.
+        if (!(e instanceof PublicError && e.code === 'other_name')) throw e;
+        const keep = await new Promise<boolean>((answer) => { Modal.confirm({ title: t.otherName(adopted!.typed ?? '', state.signer.name), content: t.otherNameWhy, okText: t.keepName, cancelText: t.fixName, onOk: () => answer(true), onCancel: () => answer(false) }); });
+        if (keep) onFinished(await send({ other_name: true })); else { setAdopted(null); setAdoptOpen(true); }
+      }
     } catch (e) { setProblem(say(e, t)); if (adopted?.method === 'saved') setAdopted(null); } finally { setBusy(false); }
   };
   const ask = async (what: 'paper' | 'call') => {

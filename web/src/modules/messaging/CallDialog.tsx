@@ -28,7 +28,7 @@ export function CallDialog({ open, onClose, detail, onDone }: { open: boolean; o
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)}>
         <Form.Item name="direction" label="Direction"><Radio.Group optionType="button" options={[{ value: 'out', label: 'Outgoing' }, { value: 'in', label: 'Incoming' }]} /></Form.Item>
         <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}><PicklistInput picklist="outreach_outcome" /></Form.Item>
-        <Form.Item name="at" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput showTime /></Form.Item>
+        <Form.Item name="at" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput max="today" showTime /></Form.Item>
         <Form.Item name="number" label="Number"><Input maxLength={40} inputMode="tel" /></Form.Item>
         <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} precision={0} /></Form.Item>
         <Form.Item name="note" label={declined && member && direction === 'out' ? 'Reason the member gave' : 'Notes'} rules={declined && member && direction === 'out' ? [{ required: true, whitespace: true, message: 'Reason the member gave is required.' }] : []}><Input.TextArea maxLength={4000} autoSize={{ minRows: 3, maxRows: 10 }} /></Form.Item>

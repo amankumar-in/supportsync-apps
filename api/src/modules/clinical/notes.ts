@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { stillToCome } from '../../lib/agency-date.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
@@ -15,7 +16,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, forbidden, HttpError, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
 import { createRecord, getRecord, openSql, updateRecord } from '../../platform/engine.js';
@@ -207,9 +208,12 @@ async function snapshot(ctx: Ctx, note: RecordRow, reason: string): Promise<void
 }
 
 export async function noteVersions(ctx: Ctx, id: string) {
-  await loadNote(ctx, id);
-  const versions = await query(`select v.id, v.version, v.reason, v.saved_at, v.saved_by, u.name as saved_by_name, v.snapshot from o_note_version v left join "user" u on u.id = v.saved_by where v.agency_id = $1 and v.note_id = $2 and v.deleted_at is null order by v.version desc`, [ctx.agency.id, id]);
-  return { versions };
+  const note = await loadNote(ctx, id);
+  const versions = await query<{ snapshot: Record<string, unknown> | null }>(`select v.id, v.version, v.reason, v.saved_at, v.saved_by, u.name as saved_by_name, v.snapshot from o_note_version v left join "user" u on u.id = v.saved_by where v.agency_id = $1 and v.note_id = $2 and v.deleted_at is null order by v.version desc`, [ctx.agency.id, id]);
+  // What this person may not read on the note is not told by an earlier version of it either.
+  const closed = new Set((note._masked as string[] | undefined) ?? []);
+  const open = (part: unknown) => Object.fromEntries(Object.entries((part ?? {}) as Record<string, unknown>).filter(([k]) => !closed.has(k.split('.')[0]!)));
+  return { versions: closed.size ? versions.map((v) => ({ ...v, snapshot: v.snapshot && { ...open(v.snapshot), ...(v.snapshot.words ? { words: open(v.snapshot.words) } : {}) } })) : versions };
 }
 
 export async function restoreVersion(ctx: Ctx, id: string, versionId: string) {
@@ -292,6 +296,9 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   if ((await planCheck(ctx, note)) === 'block' && (await lacksPlan(ctx, note))) problems.push('The case has no active care plan, and your agency does not allow signing without one.');
   if (openSuggestions(await noteWords(ctx, note))) problems.push('Accept or reject every suggestion first.');
   // The note type's required elements, the ECM core service, copied text and the code (note-rules.ts), each with its field.
+  // Refused here, where notes are signed: a visit that lies ahead has nothing to sign yet.
+  const visitDay = note.service_date instanceof Date ? note.service_date.toISOString().slice(0, 10) : note.service_date ? String(note.service_date).slice(0, 10) : null;
+  if (visitDay && stillToCome(ctx.agency.timezone, visitDay, (note.end_time ?? note.start_time) as string | null)) problems.push('This visit has not taken place yet. The note stays a draft until it has.');
   const ruled = await ruleProblems(ctx, note);
   const all = [...problems.map((message) => ({ path: message === 'Contact method is required.' ? 'contact_method' : 'note', message })), ...ruled];
   if (all.length) {
@@ -313,7 +320,7 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   const saved = await sysUpdate(ctx, 'note', id, {
     status: decision.required ? 'pending_cosign' : 'signed', signed_at: at, signed_by: signer.id, signer_name: signer.name, signature_credentials: signer.credentials,
     content_hash: noteContentHash(note), words_hash: await wordsHash(ctx, note), cosign_required: decision.required, cosign_reason: decision.reason, cosigner_id: cosigner?.id ?? null,
-    returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: input.lateEntryReason.slice(0, 250) } : {}),
+    returned_at: null, return_comment: null, ...(input.lateEntryReason ? { late_entry_reason: fits(input.lateEntryReason, 250, 'late_entry_reason') } : {}),
   });
   await snapshot(ctx, saved, 'signed'); const steps = await stepsToWork(ctx, saved);
   await riskTask(ctx, saved);

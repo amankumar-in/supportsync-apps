@@ -22,7 +22,7 @@ export const releaseFor = (s: Pick<MedSettings, 'result_release' | 'result_relea
 export interface Hold { from: string; until: string | null; reason?: string | null }
 export interface Plan {
   schedule: string; times: string[] | null; repeat: string | null; weekdays: number[] | null; every_days: number | null; month_day: number | null;
-  start_at: string; end_at: string | null; stopped_at?: string | null; holds?: Hold[] | null;
+  start_at: string; end_at: string | null; stopped_at?: string | null; holds?: Hold[] | null; prn_min_hours?: number | null; prn_max_doses?: number | null;
 }
 export const TAKEN = ['given', 'assisted', 'caregiver', 'away_taken'];
 export const isTaken = (outcome: unknown) => TAKEN.includes(String(outcome));
@@ -32,7 +32,11 @@ export const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** The reason a schedule cannot be saved, or null. */
 export function planProblem(p: Plan): string | null {
   if (p.end_at && p.end_at <= p.start_at) return 'End must be after Start.';
-  if (p.schedule === 'prn') return null;
+  if (p.schedule === 'prn') {
+    // The first dose of 24 hours is at its start and each next one the hours later, so no more than this many fit.
+    const fit = Number(p.prn_min_hours) > 0 ? Math.ceil(24 / Number(p.prn_min_hours)) : null;
+    return fit !== null && Number(p.prn_max_doses) > fit ? `At least ${Number(p.prn_min_hours)} hours between doses allows no more than ${fit} in 24 hours.` : null;
+  }
   const times = p.times ?? [];
   if (p.schedule === 'once') return null;
   if (!times.length) return 'Add at least one time.';
@@ -108,7 +112,9 @@ export function frequency(o: Plan & { prn_symptoms?: string | null; prn_min_hour
   return `${days} at ${times}`;
 }
 /** The sentence of directions, built from the parts of the order. */
-export const directions = (o: Parameters<typeof frequency>[0] & { dose_amount: number }, unitLabel: string, routeLabel: string): string => `${amountText(o.dose_amount, unitLabel)}, ${routeLabel.toLowerCase()}, ${frequency(o)}`;
+/** A dose written by weight says nothing about what to take out of the container, so the order also says how many tablets or milliliters it is. */
+export const MEASURED = ['mg', 'mcg'];
+export const directions = (o: Parameters<typeof frequency>[0] & { dose_amount: number }, unitLabel: string, routeLabel: string, taken?: string): string => `${amountText(o.dose_amount, unitLabel)}${taken ? ` (${taken})` : ''}, ${routeLabel.toLowerCase()}, ${frequency(o)}`;
 
 /** Doses a day, for working out how long a supply lasts. */
 export function dosesADay(p: Plan): number {

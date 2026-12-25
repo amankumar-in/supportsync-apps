@@ -6,6 +6,9 @@ import type { Danger } from './words.js';
 /** The source of such a task. The mark on a conversation and on the member stands as long as one of them is open. */
 export const CRISIS = 'Safety check';
 export const OPEN_TASK = `('open','in_progress','waiting')`;
+/** An answer on a form that is about somebody's safety and cannot wait. Its follow-up is a safety task, whoever filled in the form. */
+export const dangerAnswer = (flag: string | null | undefined, severity: string | null | undefined, urgent: boolean): boolean =>
+  severity === 'critical' || (urgent && ['suicide_risk', 'harm_to_others_risk', 'safety_concern', 'need_safety'].includes(flag ?? ''));
 /** Asked on every save of a task (objects/care.ts). */
 export function assertCrisisWords(next: Record<string, unknown>, existing: Record<string, unknown> | null): void {
   if (existing?.source !== CRISIS) return;

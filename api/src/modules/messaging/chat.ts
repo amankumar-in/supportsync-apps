@@ -31,14 +31,25 @@ async function recordNames(ctx: Ctx, bodies: string[]): Promise<Record<string, s
 
 export interface ChatMessage { id: string; channel_id: string; parent_id: string | null; user_id: string; body: string; attachments: Array<{ id: string; name: string; mime?: string; size?: number }>; mentions: string[]; reactions: Record<string, string[]>; reply_count: number; edited_at: Date | null; deleted_at: Date | null; created_at: Date }
 
-const activeUsers = async (agencyId: string, ids: string[]) => (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [agencyId, ids])).map((r) => r.user_id);
+/** An outside auditor is no staff: no chat, no place in a list of people and no notice from it. In SQL, for the membership named `m`. */
+const staffOnly = (m: string) => `not exists (select 1 from role ar where ar.id = ${m}.role_id and coalesce(ar.based_on, ar.key) = 'auditor')`;
+
+/** Takes outside auditors out of every conversation, with the notices they got from one: at the start of the server, and for somebody who became one since. */
+export async function removeAuditorsFromChat(agencyId?: string): Promise<void> {
+  const who = `select ms.agency_id, ms.user_id from membership ms where ($1::uuid is null or ms.agency_id = $1) and not ${staffOnly('ms')}`;
+  await query(`delete from chat_member where (agency_id, user_id) in (${who})`, [agencyId ?? null]);
+  await query(`delete from notification where kind = 'chat' and (agency_id, user_id) in (${who})`, [agencyId ?? null]);
+}
+
+const activeUsers = async (agencyId: string, ids: string[]) => (await query<{ user_id: string }>(`select m.user_id from membership m where m.agency_id = $1 and m.status = 'active' and m.user_id = any($2::text[]) and ${staffOnly('m')}`, [agencyId, ids])).map((r) => r.user_id);
 
 /** The first channel, `general`, holds everybody on staff, as a team's General channel does. It is made once (the index refuses a second one),
  *  and whoever joins the agency is added the next time anybody opens chat. */
 async function ensureGeneral(ctx: Ctx): Promise<void> {
   const at = now();
+  await removeAuditorsFromChat(ctx.agency.id);
   await query(`insert into chat_channel (agency_id, kind, name, topic, is_private, created_by, created_at) values ($1,'channel','general','Announcements and questions for everyone',false,$2,$3) on conflict do nothing`, [ctx.agency.id, ctx.user.id, at]);
-  await query(`insert into chat_member (channel_id, agency_id, user_id, joined_at, last_read_at) select c.id, c.agency_id, ms.user_id, $2::timestamptz, $2::timestamptz from chat_channel c join membership ms on ms.agency_id = c.agency_id and ms.status = 'active'
+  await query(`insert into chat_member (channel_id, agency_id, user_id, joined_at, last_read_at) select c.id, c.agency_id, ms.user_id, $2::timestamptz, $2::timestamptz from chat_channel c join membership ms on ms.agency_id = c.agency_id and ms.status = 'active' and ${staffOnly('ms')}
     where c.agency_id = $1 and c.kind = 'channel' and c.name = 'general' and c.is_private = false and c.archived_at is null on conflict do nothing`, [ctx.agency.id, at]);
 }
 
@@ -62,7 +73,7 @@ export async function listChannels(ctx: Ctx, options: { archived?: boolean } = {
     `select c.*, (m.user_id is not null) as joined, coalesce(m.muted, false) as muted,
             (select count(*)::int from chat_message x where x.channel_id = c.id and x.deleted_at is null and x.user_id <> $2 and m.user_id is not null and x.created_at > coalesce(m.last_read_at, m.joined_at)) as unread,
             (select count(*)::int from chat_message x where x.channel_id = c.id and x.deleted_at is null and m.user_id is not null and $2 = any(x.mentions) and x.created_at > coalesce(m.last_read_at, m.joined_at)) as mentions,
-            (select coalesce(array_agg(cm.user_id), '{}') from chat_member cm join membership ms on ms.agency_id = c.agency_id and ms.user_id = cm.user_id and ms.status = 'active' where cm.channel_id = c.id) as members,
+            (select coalesce(array_agg(cm.user_id), '{}') from chat_member cm join membership ms on ms.agency_id = c.agency_id and ms.user_id = cm.user_id and ms.status = 'active' and ${staffOnly('ms')} where cm.channel_id = c.id) as members,
             (select coalesce(array_agg(cm.user_id), '{}') from chat_member cm where cm.channel_id = c.id and not exists (select 1 from membership ms where ms.agency_id = c.agency_id and ms.user_id = cm.user_id and ms.status = 'active')) as gone
        from chat_channel c left join chat_member m on m.channel_id = c.id and m.user_id = $2
       where c.agency_id = $1 and c.archived_at is ${options.archived ? 'not null' : 'null'} and (m.user_id is not null or (c.kind = 'channel' and c.is_private = false))
@@ -71,6 +82,7 @@ export async function listChannels(ctx: Ctx, options: { archived?: boolean } = {
 }
 
 export async function channelFor(ctx: Ctx, id: string, options: { mustBeMember?: boolean } = {}): Promise<ChatChannel & { joined: boolean }> {
+  if (ctx.auditor) throw notFound('Channel');
   const [row] = await query<ChatChannel & { joined: boolean }>(
     `select c.*, (m.user_id is not null) as joined from chat_channel c left join chat_member m on m.channel_id = c.id and m.user_id = $3 where c.id = $1 and c.agency_id = $2`, [id, ctx.agency.id, ctx.user.id]);
   if (!row || (!row.joined && (row.kind === 'dm' || row.is_private))) throw notFound('Channel');
@@ -177,8 +189,8 @@ export async function postMessage(ctx: Ctx, channelId: string, input: { body: st
     if (parent[0].parent_id) throw badRequest('Reply to the first message in the thread.');
   }
   // Whoever left the agency reads nothing any more.
-  const members = await query<{ user_id: string; muted: boolean; here: boolean }>(`select cm.user_id, cm.muted, exists (select 1 from membership ms where ms.agency_id = cm.agency_id and ms.user_id = cm.user_id and ms.status = 'active') as here from chat_member cm where cm.channel_id = $1 and cm.user_id <> $2`, [channelId, ctx.user.id]);
-  if (channel.kind === 'dm' && !members.some((m) => m.here)) throw badRequest('This person no longer works here, so nobody would read this.');
+  const members = await query<{ user_id: string; muted: boolean; here: boolean }>(`select cm.user_id, cm.muted, exists (select 1 from membership ms where ms.agency_id = cm.agency_id and ms.user_id = cm.user_id and ms.status = 'active' and ${staffOnly('ms')}) as here from chat_member cm where cm.channel_id = $1 and cm.user_id <> $2`, [channelId, ctx.user.id]);
+  if (channel.kind === 'dm' && !members.some((m) => m.here)) throw badRequest('Nobody else in this conversation can read it any more.');
   const named = mentionIds(body);
   // “@everyone” stands for the people in the conversation.
   const mentions = named.includes('everyone') ? members.filter((m) => m.here).map((m) => m.user_id) : named;

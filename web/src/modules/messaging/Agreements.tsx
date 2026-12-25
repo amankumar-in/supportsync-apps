@@ -40,7 +40,7 @@ export function AgreementLines({ log, channel, canEdit, who, onChanged }: { log:
         );
       })}
       {(canEdit && numbers.length > 0 || past.length > 0) && <div className="msg-agreement-actions">
-        {canEdit && numbers.length > 0 && <Button size="small" onClick={() => setRecording(true)}>Record agreement</Button>}
+        {canEdit && numbers.length > 0 && <Button data-saves size="small" onClick={() => setRecording(true)}>Record agreement</Button>}
         {past.length > 0 && <Button size="small" type="link" aria-expanded={history} onClick={() => setHistory(!history)}>{history ? 'Hide earlier agreements' : `Earlier agreements (${past.length})`}</Button>}
       </div>}
       {history && <ul className="msg-agreement-past">{past.map((a) => <li key={a.id}><span>{a.basis === 'written' ? `Written: ${names(log, a.topics)}` : 'No written agreement'} · {shownAddress(channel, a.address)}</span><span className="msg-quiet">{formatDate(a.agreed_on)} to {formatDateTime(a.ended_at!)} · {[a.ended_why, a.ended_by_name].filter(Boolean).join(' · ')}</span></li>)}</ul>}

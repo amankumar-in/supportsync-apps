@@ -23,6 +23,16 @@ export function directionsOf(s: Sig, l: Labels): string | null {
   return `${amountText(Number(s.dose_amount), l.unit)}${way}, ${l.frequency(s.frequency)}${prn}${s.duration_days ? ` for ${s.duration_days} ${Number(s.duration_days) === 1 ? 'day' : 'days'}` : ''}`;
 }
 
+const PER_DAY: Record<string, number> = { daily: 1, bid: 2, tid: 3, qid: 4, q4h: 6, q6h: 4, q8h: 3, q12h: 2, bedtime: 1, every_other_day: 1 / 2, weekly: 1 / 7, monthly: 1 / 30 };
+/** What the quantity really lasts, when the directions say enough to know and it is not the days' supply written. */
+export function supplyProblem(s: Sig & { dose_unit?: string | null; quantity?: number | null; quantity_unit?: string | null; days_supply?: number | null }, l: Pick<Labels, 'unit' | 'frequency'>): string | null {
+  const [dose, quantity, days, perDay] = [Number(s.dose_amount), Number(s.quantity), Number(s.days_supply), PER_DAY[String(s.frequency)] ?? 0];
+  // As needed, tapered and typed directions have no fixed use a day, and a quantity in another unit says nothing about the doses.
+  if (s.as_needed || s.sig_text?.trim() || s.steps_schedule?.length || !s.dose_unit || s.dose_unit !== s.quantity_unit || !(dose > 0 && quantity > 0 && days > 0 && perDay)) return null;
+  const lasts = Math.floor(quantity / (dose * perDay) + 1e-9);
+  return lasts === days ? null : `At ${amountText(dose, l.unit)} ${l.frequency(String(s.frequency))}, ${amountText(quantity, l.unit)} ${quantity === 1 ? 'lasts' : 'last'} ${lasts} ${lasts === 1 ? 'day' : 'days'}, not ${days}.`;
+}
+
 /** Why this number of refills cannot be written, or null. */
 export function refillProblem(refills: number, schedule: string | null | undefined): string | null {
   if (!Number.isInteger(refills) || refills < 0 || refills > 12) return 'Refills must be a whole number from 0 to 12.';
@@ -43,7 +53,7 @@ export function seriesProblem(fills: Array<{ days_supply: number; earliest_fill_
 export const KG_PER_LB = 0.45359237;
 export const weightDose = (perKg: number, weightLb: number) => Math.round(perKg * weightLb * KG_PER_LB * 100) / 100;
 
-export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted' | 'weight' | 'interaction' | 'condition' | 'dose' | 'unchecked'; severity: string | null; text: string; /** About something restricted, so it is not kept on the prescription. */ match_id?: string; restricted?: true }
+export interface Warning { kind: 'allergy' | 'duplicate' | 'restricted' | 'weight' | 'interaction' | 'condition' | 'dose' | 'supply' | 'unchecked'; severity: string | null; text: string; /** About something restricted, so it is not kept on the prescription. */ match_id?: string; restricted?: true }
 export interface Chart {
   allergies: Array<{ allergen: string; reaction: string | null; severity: string | null; severityLabel?: string | null }>;
   /** What the member already takes, or has a prescription waiting for. */ taking: Array<{ name: string; number: string; sensitive?: boolean }>;

@@ -105,10 +105,14 @@ function scoped(): Scope {
   if (!scope || (!scope.agency && !scope.way && !scope.owner)) throw new Error('This work names no agency, so the database would show it nothing. Use requireMember, inAgency or a named way (db/scope.ts).');
   return scope;
 }
+/** Very long questions take turns, one at a time: each one takes the database much memory to plan, and several at once ran a small database out of it (2026-12-25).
+ *  The turn is taken with a connection already in hand, so the one whose turn it is waits for nothing of ours. */
+let longLine: Promise<unknown> = Promise.resolve();
+function inLongTurn<T>(run: () => Promise<T>): Promise<T> { const next = longLine.then(run); longLine = next.catch(() => undefined); return next; }
 /** One question on one connection, as the agency or the named way of the work that asks. */
 function ask(client: Client, scope: Scope, text: string, params: unknown[], more: { rowMode?: 'array'; types?: unknown; alone?: boolean } = {}): Promise<pg.QueryResult> {
-  const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more; if (text.length > LONG_TEXT) nameLong(text);
-  return new Promise((resolve, reject) => {
+  const from = new Error(); const tags = tagsOf(scope); const { alone = false, ...form } = more; const long = text.length > LONG_TEXT; if (long) nameLong(text);
+  const send = () => new Promise<pg.QueryResult>((resolve, reject) => {
     // A picture or another file inside a value goes to the file store, whoever writes it (db/files.ts).
     client.query(new ScopedQuery({ text, values: params.map((v) => filesOutOf(scope.agency, v)), ...form }, [scope.agency || scope.way === 'shared-data' ? 'none' : SYSTEM_ROLE, scope.agency ?? '', tags, tags && scope.agency ? sealingKey(scope.agency) : '', operatorOf(scope), scope.user ?? '', limitOf(scope)], alone, (error, result) => {
       if (!error) return resolve(result);
@@ -116,6 +120,7 @@ function ask(client: Client, scope: Scope, text: string, params: unknown[], more
       error.stack = `${error.message}\n${from.stack?.split('\n').slice(2).join('\n') ?? ''}`; reject(error);
     }) as unknown as pg.Submittable);
   });
+  return long ? inLongTurn(send) : send();
 }
 
 const busy = (): never => { console.error('No database connection came free in time', { all: pool.totalCount, idle: pool.idleCount, waiting: pool.waitingCount, transactions: turns.taken, before: turns.waiting.length }); throw new HttpError(503, 'busy', 'SupportSync is busy right now. Try again in a moment.'); };

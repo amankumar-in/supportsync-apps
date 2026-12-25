@@ -121,6 +121,7 @@ function Allergies({ chart, memberId, onAdd, onOpen, onChanged }: { chart: Chart
           { title: 'Type', key: 't', render: (_, r) => <PickTag list="allergy_type" value={r.type} /> }, { title: 'Onset', key: 'o', render: (_, r) => formatDate(r.onset_date) },
         ]} />
       )}
+      {a.byHand && <p className="hr-none">{a.byHand}</p>}
       {none && <NoneDialog kind="allergies" memberId={memberId} onClose={() => setNone(false)} onDone={() => { setNone(false); onChanged(); }} />}
     </Section>
   );

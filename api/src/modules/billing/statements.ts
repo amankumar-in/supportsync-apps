@@ -11,7 +11,7 @@ import { opensOnWebsite } from '../portal/reads-messages.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, forbidden, fits } from '../../lib/errors.js';
 import { phoneText } from '../../lib/words.js';
 import type { RecordRow } from '../../platform/types.js';
 import { faxAdapter } from '../documents/fax.js';
@@ -215,7 +215,7 @@ export async function getStatement(ctx: Ctx, id: string) {
 export async function setStatementChoices(ctx: Ctx, memberId: string, input: { hold?: boolean; reason?: string | null; noEmail?: boolean }): Promise<{ statement_hold: boolean; statement_hold_reason: string | null; no_email_statements: boolean }> {
   if (!canSend(ctx) && !ctx.can('member.edit')) throw forbidden('Your role does not allow you to change this.');
   const patch: Row = {};
-  if (input.hold !== undefined) { if (input.hold && !input.reason?.trim()) throw badRequest('Enter why statements are held (for example: safety, or the member asked for no mail).'); patch.statement_hold = input.hold; patch.statement_hold_reason = input.hold ? input.reason!.trim().slice(0, 300) : null; }
+  if (input.hold !== undefined) { if (input.hold && !input.reason?.trim()) throw badRequest('Enter why statements are held (for example: safety, or the member asked for no mail).'); patch.statement_hold = input.hold; patch.statement_hold_reason = input.hold ? fits(input.reason!.trim(), 300, 'reason') : null; }
   if (input.noEmail !== undefined) patch.no_email_statements = input.noEmail;
   const saved = Object.keys(patch).length ? await update(ctx, 'member', memberId, patch, input.hold === undefined ? 'Statement email choice changed' : input.hold ? `Statements held: ${input.reason!.trim()}` : 'Statement hold removed') : await get(ctx, 'member', memberId);
   return { statement_hold: Boolean(saved.statement_hold), statement_hold_reason: (saved.statement_hold_reason as string) ?? null, no_email_statements: Boolean(saved.no_email_statements) };

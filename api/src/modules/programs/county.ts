@@ -1,6 +1,7 @@
 // County-contracted services (parenting classes, county-referred counseling, domestic violence groups). A county referral says who may receive what, how many units and until when.
 // A person checks each of those facts against the original before the referral is used; a later authorization is its next version (PROG-207 to PROG-213). Attendance is on the
 // session's roster, units and invoice lines are decided on their own (PROG-214), and what goes to the county is a required report that a named person sends (PROG-222, PROG-223).
+import { isSystemWrite } from '../../objects/clinical.js';
 import { defineCopy, settle } from '../../platform/facts.js';
 import { z } from 'zod';
 import { atOnce, query, transaction } from '../../db/client.js';
@@ -38,8 +39,8 @@ export async function checkCounty(ctx: HookContext, next: Record<string, unknown
   const v = { ...(existing ?? {}), ...next } as Record<string, unknown>; const same = (k: string) => next[k] === undefined || String(iso(next[k]) ?? next[k] ?? '') === String(iso(existing?.[k]) ?? existing?.[k] ?? '');
   if (iso(v.end_date)! < iso(v.start_date)!) throw badRequest('End date can’t be before Start date.');
   // A verified authorization is what the county said. A change in it is the county's next version, not an edit.
-  if (existing && existing.status !== 'received' && !ctx.system && LOCKED.some((k) => !same(k))) throw badRequest('The authorization is verified. Record the county’s change as a new version.');
-  if (existing && existing.status !== 'received' && !ctx.system && next.member_id !== undefined && next.member_id !== existing.member_id) throw badRequest('The member of a verified referral can’t change.');
+  if (existing && existing.status !== 'received' && !isSystemWrite(next) && LOCKED.some((k) => !same(k))) throw badRequest('The authorization is verified. Record the county’s change as a new version.');
+  if (existing && existing.status !== 'received' && !isSystemWrite(next) && next.member_id !== undefined && next.member_id !== existing.member_id) throw badRequest('The member of a verified referral can’t change.');
   for (const [k, label] of [['first_attempt_at', 'First attempt'], ['reached_at', 'Reached'], ['booked_at', 'Booked']] as const) if (next[k] && new Date(String(next[k])).getTime() > now().getTime() + 60_000) throw badRequest(`${label} can’t be in the future.`);
   if (!existing || next.received_at !== undefined || next.program_id !== undefined || next.payer_id !== undefined) {
     const received = dayIn(await zoneOf(ctx.query, ctx.agencyId), new Date(String(v.received_at ?? now().toISOString()))); const at = { program_id: v.program_id, payer_id: v.payer_id }; const days = async (key: string) => ruleNumber(await ruleFor(ctx.query, ctx.agencyId, at, key, received));

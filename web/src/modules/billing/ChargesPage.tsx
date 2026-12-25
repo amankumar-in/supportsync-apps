@@ -147,7 +147,7 @@ function ChargeList() {
           {chosen.length > 0 && (
             <div className="ss-bulk-bar" role="region" aria-label="Actions for selected charges">
               <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.charge ?? 0), 0))}</b>
-              {toApprove.length > 0 && mayDecide && <Button size="small" loading={busy === 'approve_charges'} onClick={() => void many('approve_charges', toApprove, 'approved')}>Approve{toApprove.length < chosen.length ? ` ${toApprove.length}` : ''}</Button>}
+              {toApprove.length > 0 && mayDecide && <Button data-saves size="small" loading={busy === 'approve_charges'} onClick={() => void many('approve_charges', toApprove, 'approved')}>Approve{toApprove.length < chosen.length ? ` ${toApprove.length}` : ''}</Button>}
               {canBuild && billable.length > 0 && <Button size="small" loading={busy === 'build'} onClick={() => void build({ lineIds: billable.map((r) => r.id) })}>Create {billable.length === 1 ? 'claim' : 'claims'}{billable.length < chosen.length ? ` from ${billable.length}` : ''}</Button>}
               {steps.length > 0 && <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'recheck'}>More steps<Icon name="down" size={12} /></Button></Dropdown>}
               <span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button>

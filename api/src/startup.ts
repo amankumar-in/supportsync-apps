@@ -30,6 +30,7 @@ import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { completeStandardRoles } from './modules/setup/standard-roles.js';
 import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, grantRecordRights, keepIntakeMailboxRoles, keepEligibilityRights, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
+import { removeAuditorsFromChat } from './modules/messaging/chat.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
 import { fillAgreements, moveSafePhones } from './modules/messaging/agreements.js';
 import { fillLinkCopies } from './modules/messaging/service.js';
@@ -48,6 +49,7 @@ import { moveRuleTemplates } from './modules/workflow/messages.js';
 import { adoptOpenInvitations } from './modules/workforce/access.js';
 import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
 import { adoptTimeOff } from './modules/workforce/time-off.js';
+import { markRestrictedScores } from './modules/clinical/forms.js';
 import { tagsCatchUp } from './modules/security/sensitive-records.js';
 import { endAskedTasks } from './modules/casework/authorization.js';
 import { nameWorkflowTasks } from './modules/workflow/task-names.js';
@@ -70,6 +72,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'sealed_values', failed: 'Stored numbers of members could not be encrypted', run: sealStoredValues },
   { key: 'plan_file_keys', failed: 'Medi-Cal numbers could not be taken out of the keys of plan files', run: keysWithoutIds },
   { key: 'restricted_records', failed: 'Records of restricted cases could not get their tags', run: tagsCatchUp },
+  { key: 'restricted_scores', failed: 'Scores made from restricted answers could not be marked', run: markRestrictedScores },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
@@ -89,6 +92,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'portal_content_roles', failed: 'Roles for member website content could not be kept', run: keepPortalContentRoles },
   { key: 'automation_roles', failed: 'Roles for automation rules could not be kept', run: keepAutomationRoles },
   { key: 'record_rights', failed: 'Rights per record type could not be given', run: grantRecordRights },
+  { key: 'auditor_chat', failed: 'Outside auditors could not be taken out of staff chat', run: () => removeAuditorsFromChat() },
   { key: 'group_sessions', failed: 'Group sessions could not be moved to the calendar', run: () => moveGroupsToCalendar() },
   { key: 'plan_areas', failed: 'Care plan areas without a need could not be marked', run: markAreasWithoutNeed },
   { key: 'import_permissions', failed: 'Import permissions could not be granted', run: grantImportPermissions },

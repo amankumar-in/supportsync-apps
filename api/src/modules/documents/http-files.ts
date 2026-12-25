@@ -1,5 +1,7 @@
 // Routes for files: browsing, upload, preview and download, versions, links to records, folders,
 // trash, bulk actions, the required-document checklist, storage use and settings.
+import { getObject } from '../../platform/registry.js';
+import { auditorClause } from '../../platform/auditor-scope.js';
 import { marked, markLine } from '../../platform/print-marks.js';
 import { settingWords } from '../../lib/words.js';
 import { placeOf } from '../../platform/sensitive.js';
@@ -33,6 +35,7 @@ import { openTarget } from './sharing.js';
 import { refuseLeaving } from '../../platform/holds.js';
 import { watermarked } from './public-files.js';
 import { assertAllowedType, storeUpload, uploadHome } from './uploads.js';
+import { agencyAudience, proposeOwners } from './owner.js';
 import { buildZip, uniqueNames } from './zip.js';
 
 const flag = z.enum(['1', 'true', '0', 'false']).optional().transform((v) => v === '1' || v === 'true');
@@ -42,7 +45,7 @@ const listSchema = z.object({ within: z.string().uuid().optional(),
   sensitive: flag, sort: z.string().optional(), dir: z.enum(['asc', 'desc']).optional(), page: z.coerce.number().int().min(1).optional(), pageSize: z.coerce.number().int().min(1).max(500).optional(),
 });
 
-const patchSchema = z.object({
+const patchSchema = z.strictObject({
   name: z.string().min(1, 'Give the file a name.').max(200).optional(), folder_id: z.string().uuid().nullable().optional(), category: z.string().max(60).nullable().optional(), description: z.string().max(4000).nullable().optional(),
   tags: z.array(z.string().min(1).max(40)).max(30).optional(), sensitive: z.boolean().optional(), expires_on: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(), document_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   starred: z.boolean().optional(), member_id: z.string().uuid().nullable().optional(), owner_id: z.string().nullable().optional(), custom: z.record(z.string(), z.unknown()).optional(),
@@ -90,17 +93,22 @@ export async function fileRoutes(app: FastifyInstance) {
     assertCan(ctx, 'document.view');
     const folders = await allFolders(ctx.agency.id);
     const blocked = blockedFolderIds(ctx, folders); const hidden = hiddenFolderIds(ctx, folders);
-    const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document d where agency_id = $1 and deleted_at is null and ${CURRENT_COPY} ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'} group by folder_id`, [ctx.agency.id]);
+    // An outside auditor is told of no file outside the approval, also not as a number or a tag.
+    const audited = (values: unknown[]) => (ctx.auditor ? ` and ${auditorClause(getObject('document')!, ctx.auditor, (v) => `$${values.push(v)}`, 'd')}` : '');
+    const counted: unknown[] = [ctx.agency.id];
+    const counts = await query<{ folder_id: string | null; count: number }>(`select folder_id, count(*)::int as count from o_document d where agency_id = $1 and deleted_at is null and ${CURRENT_COPY} ${ctx.can('phi.sensitive') ? '' : 'and coalesce(sensitive, false) = false'}${audited(counted)} group by folder_id`, counted);
     const byFolder = new Map(counts.map((c) => [c.folder_id, c.count]));
     const roles = await query<{ id: string; name: string }>(`select id, name from role where agency_id = $1 and retired_at is null order by name`, [ctx.agency.id]);
     const teams = await query<{ id: string; name: string }>(`select id, name from team where agency_id = $1 order by name`, [ctx.agency.id]);
     const [unfiled] = mayFile(ctx) ? await query<{ n: number }>(`select count(*)::int as n from doc_intake i join o_document d on d.id = i.document_id and d.deleted_at is null where i.agency_id = $1 and (i.filed_at is null or i.needs_check)${ctx.can('phi.sensitive') ? '' : ' and coalesce(d.sensitive, false) = false'}`, [ctx.agency.id]) : [];
     const colors = await query<{ tag: string; color: string }>(`select tag, color from doc_tag_color where agency_id = $1`, [ctx.agency.id]);
-    const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'} group by tag order by 2 desc limit 60`, [ctx.agency.id]);
+    const tagged: unknown[] = [ctx.agency.id];
+    const tags = await query<{ tag: string; count: number }>(`select tag, count(*)::int as count from o_document d, unnest(coalesce(d.tags, '{}')) tag where d.agency_id = $1 and d.deleted_at is null ${ctx.can('phi.sensitive') ? '' : 'and coalesce(d.sensitive, false) = false'}${audited(tagged)} group by tag order by 2 desc limit 60`, tagged);
     const scanner = virusScanner();
     return {
-      folders: folders.filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
-      usage: await storageUsage(ctx), roles, teams, tags, tag_colors: colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
+      // An outside auditor gets no figure, folder or tag of the agency's own files.
+      folders: (ctx.auditor ? [] : folders).filter((f) => !hidden.has(f.id)).map(({ grants, ...f }) => ({ ...f, shared: grants.length > 0, level: folderAccess(ctx, folders, f.id).level, adds: folderAccess(ctx, folders, f.id).adds, count: blocked.has(f.id) ? 0 : byFolder.get(f.id) ?? 0 })),
+      usage: ctx.auditor ? null : await storageUsage(ctx), roles, teams: ctx.auditor ? [] : teams, tags: ctx.auditor ? [] : tags, tag_colors: ctx.auditor ? [] : colors, unfiled: mayFile(ctx) ? unfiled?.n ?? 0 : null, library: librarySettings(ctx.agency),
       limits: { maxBytes: librarySettings(ctx.agency).max_file_mb * 1024 * 1024, maxFiles: 10, types: Object.keys(ALLOWED_TYPES).filter((t) => !librarySettings(ctx.agency).blocked_types.includes(t)), scanner: { connected: scanner.connected, label: scanner.connected ? `Files are checked by ${scanner.name}` : 'No virus scanner is connected. Files are not checked for viruses.' }, pdfText: await canReadPdfText() },
       settings: documentSettings(ctx.agency), fax: faxAdapter().status(),
     };
@@ -141,6 +149,19 @@ export async function fileRoutes(app: FastifyInstance) {
     } catch (error) {
       for (const file of files) await discard(file.received);
       throw error;
+    }
+  });
+
+  /** Asked before files are added: the member each one points to, and who can open it as the agency's own. Nothing is kept. */
+  app.post('/api/documents/owner', async (request) => {
+    const ctx = await requireMember(request);
+    assertCan(ctx, 'document.create');
+    const { fields, files } = await readUpload(request);
+    try {
+      const folderId = z.string().uuid().safeParse(fields.folder_id).data ?? null;
+      return { agency: await agencyAudience(ctx, folderId), files: await proposeOwners(ctx, files) };
+    } finally {
+      for (const file of files) await discard(file.received);
     }
   });
 

@@ -48,7 +48,7 @@ function OwnFields({ detail, canEdit, onPatch }: { detail: ThreadDetail; canEdit
   return (
     <Section title="More about this conversation">
       <Facts items={fields.map((f) => [f.label, canEdit && !f.readOnly ? <FieldInput key={f.key} field={f} value={values[f.key]} onChange={(v: unknown) => setChanged((c) => ({ ...c, [f.key]: v ?? null }))} /> : <FieldValue key={f.key} field={f} record={{ ...values, id: detail.thread.id } as never} />])} />
-      {Object.keys(changed).length > 0 && <Button size="small" className="ss-gap-top" onClick={() => void onPatch({ custom: changed }, 'Saved').then(() => setChanged({}))}>Save</Button>}
+      {Object.keys(changed).length > 0 && <Button data-saves size="small" className="ss-gap-top" onClick={() => void onPatch({ custom: changed }, 'Saved').then(() => setChanged({}))}>Save</Button>}
     </Section>
   );
 }

@@ -281,7 +281,10 @@ export function renderNodes(nodes: Node[], data: Record<string, unknown>, today:
       else if (node.type === 'value') {
         // A value of a list is printed in the letter's language (merge.ts). Conditions compare with the English word.
         let value = lookup(scope, `${node.path}__said`) ?? lookup(scope, node.path);
-        if (isEmpty(value) && value !== false && !node.filters.some((f) => f.name === 'default' || f.name === 'yesno' || f.name === 'count')) missing.add(node.path);
+        if (isEmpty(value) && value !== false && !node.filters.some((f) => f.name === 'default' || f.name === 'yesno' || f.name === 'count')) {
+          missing.add(node.path);
+          if (data._mark_gaps) { emit(`[[${node.path}]]`); continue; }
+        }
         for (const filter of node.filters) value = FILTERS[filter.name]!(value, filter.arg, today);
         emit(typeof value === 'boolean' ? (value ? 'Yes' : 'No') : text(value));
       } else if (node.type === 'if') {

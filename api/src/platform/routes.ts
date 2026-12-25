@@ -5,7 +5,7 @@ import { isTrainee } from './staff-roles.js';
 import { agencyClearance, clearanceRules } from '../modules/workforce/clearance.js';
 import { workforceSettings } from '../modules/workforce/settings.js';
 import { objectsOff } from './features.js';
-import { logFailure } from '../lib/errors.js';
+import { logFailure, fieldError } from '../lib/errors.js';
 
 /** Pages whose whole content is closed to somebody who only reads (an outside auditor, a support access): they would open to a refusal, so they are not offered. */
 const CLOSED_TO_READERS = ['/exchange', '/billing/files', 'signature_request'];
@@ -24,7 +24,7 @@ import { count } from '../lib/words.js';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { query, queryAs } from '../db/client.js';
-import { now } from '../lib/clock.js';
+import { now, isAhead } from '../lib/clock.js';
 import { assertCan, isUuid, requireMember, mayStill } from '../lib/context.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { afterEntry, checkEntry, CRM_OBJECTS } from '../modules/crm/contact-log.js';
@@ -35,8 +35,8 @@ import { changeLines, structureWords } from './readable.js';
 import { htmlWords } from '../lib/safe-html.js';
 import { markHidden } from './hidden-options.js';
 import {
-  fieldProblem, readsStaffPrivate, seesField, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
-  recordHistory, resolveObject, restoreRecord, refuseLocked, updateRecord, visibleNames, type ListOptions,
+  fieldProblem, aggregate, agencyPicklists, heldFromExport, listIds, objectFor, objectsFor, createRecord, deleteRecord, getRecord, listRecords, lookupNamed, lookupSearch,
+  recordHistory, restoreRecord, refuseLocked, updateRecord, visibleNames, type ListOptions,
   agencyWords,
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
@@ -79,7 +79,6 @@ export const onActivityLogged = (listener: ActivityListener) => { activityListen
 export const activityLogged: ActivityListener = async (...entry) => { for (const listener of activityListeners) await listener(...entry); };
 
 const ownScreenFields = (ctx: Ctx, key: string) => (getObject(key)?.fields ?? []).filter((f) => (f.ownScreen && !ctx.can('phi.sensitive')) || (f.wholeFile && ctx.role.record_access !== 'all')).map((f) => f.key);
-const privateFields = (ctx: Ctx, key: string) => (readsStaffPrivate(ctx) ? [] : (getObject(key)?.fields ?? []).filter((f) => f.privateOf).map((f) => f.key));
 /** Leaves out the fields whose restricted parts only the record's own screen can hide (the answers of a form). */
 function withoutOwnScreen(ctx: Ctx, key: string, rows: RecordRow[]): RecordRow[] {
   const hidden = ownScreenFields(ctx, key); if (!hidden.length) return rows;
@@ -111,6 +110,7 @@ export async function addActivity(ctx: Ctx, object: string, id: string, input: u
   if (!ctx.can(`${object}.edit`)) throw forbidden();
   const body = activitySchema.parse(input); const note = body.rich ? readNote(body.rich) : null; if (note) body.body = note.text; if (body.meta) { const { rich: _r, files: _f, mentions: _m, ...meta } = body.meta; body.meta = meta; }
   if (!body.subject?.trim() && !body.body?.trim() && !body.meta?.outcome && !body.files?.length) throw badRequest('Write something first.');
+  if (body.occurredAt && isAhead(body.occurredAt)) throw fieldError('occurredAt', 'Date and time cannot be in the future.');
   const parent = body.parent_id ? await parentOf(ctx, body.parent_id, object, record.id) : null;
   const at = now(); const { not_told, ...marks } = await noteMarks(ctx, object, record.id, body.body ?? '', note?.html ?? null, body); const meta = { ...await checkEntry(ctx, object, record, body), ...marks };
   const rows = await query<{ id: string }>(
@@ -135,7 +135,7 @@ export async function platformRoutes(app: FastifyInstance) {
       objectsFor(ctx),
       agencyPicklists(ctx.agency.id).then((lists) => markHidden(ctx.agency.id, lists)),
       query(
-        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system, 'notes.cosign' = any(r.permissions) as cosigns from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
+        `select u.id, u.name, u.email, u.image, m.title, m.credentials, m.status, m.team_id, r.name as role, r.key as role_key, r.system as role_system, 'notes.cosign' = any(r.permissions) as cosigns, coalesce(r.based_on, r.key) = 'auditor' as outside_auditor from staff_account m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 order by u.name`,
         [ctx.agency.id],
       ),
       query(`select id, name, lead_user_id from team where agency_id = $1 order by name`, [ctx.agency.id]),
@@ -144,6 +144,8 @@ export async function platformRoutes(app: FastifyInstance) {
     ]);
     // Who cannot be given members yet, so that a picker says it before a person is chosen. Only the fact, never what is missing.
     const enforced = clearanceRules(workforceSettings(ctx.agency)).on;
+    // An auditor without an approval has no records, no record types and no names.
+    const waiting = ctx.auditor?.id === 'not-approved';
     const stopped = new Set(enforced ? (await agencyClearance(ctx.agency.id)).blocked.map((b) => b.user_id) : []);
     return {
       user: ctx.user,
@@ -158,12 +160,14 @@ export async function platformRoutes(app: FastifyInstance) {
       notCleared: ctx.notCleared ?? null,
       /** Times in which staff worked on paper: what took place then and was saved later says so. */
       outages: await recentOutages(ctx.agency.id),
-      permissions: [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
-      objects: objects.map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
+      ...(waiting ? { auditorWaiting: true } : {}),
+      permissions: waiting ? [] : [...ctx.permissions, ...(await releasedFor({ agencyId: ctx.agency.id, userId: ctx.user.id, role: ctx.role.key })), ...(isTrainee(ctx) || ctx.support || ctx.auditor ? [] : ['feature.print']), ...(ctx.auditor ? [] : ['feature.chat', 'feature.agency_pages']), ...MODULE_CATALOG.filter((m) => holding(ctx.agency, m.key) !== 'absent').map((m) => `module.${m.key}`), ...(mayStill(ctx, 'reports.view') ? ['duty.required_reports'] : [])],
+      objects: (waiting ? [] : objects).map(({ base: _base, fieldMap: _fieldMap, ...o }) => { const purpose = purposeFor(ctx, o.key); const imports = importsOf({ ...o, kept: _base.kept, addOnly: _base.addOnly }); return { ...o, imports, ...(purpose ? { fields: o.fields.map((f) => (f.type === 'lookup' && f.ref === 'member' ? { ...f, purpose } : f)) } : {}) }; }),
       picklists,
       /** Record types of features that the agency turned off: they leave the menu, their records stay. */
       off: [...objectsOff(ctx.agency), ...(await pagesOff(ctx)), ...(ctx.auditor || ctx.support ? CLOSED_TO_READERS : [])], formats: formatsOf(ctx),
-      people: enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
+      // An outside auditor gets the names that stand in the records, and no way to reach anybody.
+      people: waiting ? [] : ctx.auditor ? (people as Array<Record<string, unknown>>).map(({ id, name, title, credentials, status, role }) => ({ id, name, title, credentials, status, role })) : enforced ? (people as Array<{ id: string }>).map((p) => (stopped.has(p.id) ? { ...p, not_cleared: true } : p)) : people,
       teams,
       /** For naming everybody of a role in a note. */
       roles,
@@ -330,7 +334,7 @@ export async function platformRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { object: string; id: string } }>('/api/o/:object/:id/history', async (request) => {
     const ctx = await requireMember(request);
-    const hidden = new Set([...ownScreenFields(ctx, request.params.object), ...privateFields(ctx, request.params.object), ...(getObject(request.params.object)?.fields ?? []).filter((f) => f.seenWith && !f.sensitive && !seesField(ctx, f)).map((f) => f.key)]);
+    const hidden = new Set(ownScreenFields(ctx, request.params.object));
     const entries = (await recordHistory(ctx, request.params.object, request.params.id)).map((e) => (hidden.size && e.changes ? { ...e, changes: Object.fromEntries(Object.entries(e.changes).filter(([k]) => !hidden.has(k))) } : e));
     const lines = await changeLines(ctx, entries.map((e) => ({ object: request.params.object, record_id: request.params.id, changes: e.changes })));
     return { entries: entries.map(({ changes: _, ...e }, i) => ({ ...e, lines: lines[i]! })) };

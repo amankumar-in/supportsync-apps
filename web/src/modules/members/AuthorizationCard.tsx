@@ -99,9 +99,9 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
             ]} />
             {d.canEdit && (
               <div className="cs-auth-actions">
-                {a!.status === 'pended' && <Button onClick={() => open('reply')}>Record reply</Button>}
-                <Button onClick={() => open('decision')}>Record decision</Button>
-                {a!.status === 'submitted' && <Button onClick={() => open('info')}>Record information request</Button>}
+                {a!.status === 'pended' && <Button data-saves onClick={() => open('reply')}>Record reply</Button>}
+                <Button data-saves onClick={() => open('decision')}>Record decision</Button>
+                {a!.status === 'submitted' && <Button data-saves onClick={() => open('info')}>Record information request</Button>}
               </div>
             )}
           </>
@@ -124,7 +124,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
             {renewing && d.renewal && (d.renewal.draft_id
               ? <RenewalSteps memberId={memberId} episodeId={d.episode.id} renewal={d.renewal} canEdit={d.canEdit} checklistReady={d.checklist.ready} onChanged={refresh} />
               : d.canEdit && <div className="cs-auth-actions"><Button loading={busy} onClick={() => void startRenewal()}>Start renewal</Button></div>)}
-            {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="cs-auth-actions"><Button disabled={reviewBlocks} onClick={() => open('send')}>Record submission</Button>{reviewBlocks && <Typography.Text type="secondary">A supervisor approves the packet first.</Typography.Text>}{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Plan portal</a>}</div>}
+            {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="cs-auth-actions"><Button data-saves disabled={reviewBlocks} onClick={() => open('send')}>Record submission</Button>{reviewBlocks && <Typography.Text type="secondary">A supervisor approves the packet first.</Typography.Text>}{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Plan portal</a>}</div>}
             {d.rules && <Typography.Text type="secondary" className="cs-auth-detail">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''} {d.rules.expected} {d.rules.public_guide}</Typography.Text>}
           </>
         )}
