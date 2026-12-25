@@ -1,5 +1,6 @@
 // One conversation: who it is with, every message in order (texts, email, secure messages, notes and
 // what staff did), and the reply box.
+import { useStickToEnd } from '../../lib/stick-to-end';
 import { useAiButtons } from '../ai/WriteWithAi';
 import { AiWords, type Ask } from './AiWords';
 import { useSensitiveTags } from '../../platform/SensitiveTags';
@@ -151,7 +152,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
 
   // Mark as read when opened and when new messages arrive.
   useEffect(() => { if (detail) void api(`/api/messaging/threads/${id}/read`, { json: { read: true } }).then(() => refresh()).catch(() => undefined); }, [id, count]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { scroller.current?.scrollTo({ top: scroller.current.scrollHeight }); }, [id, count]);
+  useStickToEnd(scroller, id, count);
   // Tell teammates who is looking at or replying to this conversation.
   useEffect(() => {
     let live = true;
@@ -255,7 +256,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             {detail.person?.kind === 'helper' && detail.person.memberName ? <span> · Helper for {detail.person.memberId ? <Link to={recordPath('member', detail.person.memberId)}>{detail.person.memberName}</Link> : detail.person.memberName}</span> : null}
             {detail.person?.object === 'member' && <MemberFacts id={detail.person.id} />}
           </div>
-          <Typography.Title level={5} className="msg-conv-subject" editable={canEdit ? { onChange: (v) => { if (v.trim() && v !== t.subject) void patch({ subject: v }); }, tooltip: 'Rename' } : false}>{t.subject}</Typography.Title>
+          <Typography.Title level={5} className={t.subject.startsWith('Conversation with ') ? 'msg-conv-subject is-default' : 'msg-conv-subject'} editable={canEdit ? { onChange: (v) => { if (v.trim() && v !== t.subject) void patch({ subject: v }); }, tooltip: 'Rename' } : false}>{t.subject}</Typography.Title>
           <div className="msg-conv-sub">
             <Tag color={t.status === 'open' ? 'blue' : t.status === 'pending' ? 'gold' : 'default'} variant="filled">{STATUS_LABELS[t.status]}</Tag>
             {t.priority === 'urgent' || t.priority === 'high' ? <Tag color={t.priority === 'urgent' ? 'red' : 'orange'} variant="filled">{t.priority === 'urgent' ? 'Urgent' : 'High'}</Tag> : null}

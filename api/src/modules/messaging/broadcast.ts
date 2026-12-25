@@ -8,7 +8,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, notFound } from '../../lib/errors.js';
-import { createRecord, listRecords, type ListOptions } from '../../platform/engine.js';
+import { assertFilterValues, createRecord, listRecords, type ListOptions } from '../../platform/engine.js';
 import { channelOf } from './channel.js';
 import { notify } from './notify.js';
 import { loadPerson, type PersonObject } from './people.js';
@@ -43,6 +43,7 @@ interface Recipient { object: PersonObject; id: string; name: string }
 /** The people on the list. An organization is reached through its primary contacts; `none` counts those without one. */
 async function audience(ctx: Ctx, input: BroadcastInput): Promise<{ people: Recipient[]; none: number }> {
   await checkAudience(ctx, input);
+  await assertFilterValues(ctx, input.audience, input.filters ?? []);
   const result = await listRecords(ctx, input.audience, { filters: input.filters ?? [], match: input.match ?? 'and', q: input.q, pageSize: BROADCAST_LIMIT + 1 });
   if (result.total > BROADCAST_LIMIT) throw badRequest(`This list has ${result.total.toLocaleString('en-US')} ${input.audience === 'organization' ? 'organizations' : 'people'}. A broadcast can reach at most ${BROADCAST_LIMIT.toLocaleString('en-US')}; add a filter to narrow it.`);
   const nameOf = (r: unknown) => String((r as Record<string, unknown>)._name ?? '');
@@ -125,10 +126,10 @@ export async function cancelBroadcast(ctx: Ctx, id: string): Promise<{ stopped: 
   const at = now();
   const stopped = await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'pending' returning id`, [id, JSON.stringify(['The broadcast was stopped before this message was sent.'])]);
   await query(`update outbox_message set status = 'cancelled' where agency_id = $1 and status = 'queued' and meta->>'broadcast_id' = $2`, [ctx.agency.id, id]);
-  await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2 where broadcast_id = $1 and status = 'queued'`, [id, JSON.stringify(['The broadcast was stopped before this message was sent.'])]);
+  const held = await query(`update msg_broadcast_recipient set status = 'skipped', reasons = $2, send_at = null where broadcast_id = $1 and status = 'queued' returning id`, [id, JSON.stringify(['The broadcast was stopped before this message was sent.'])]);
   await query(`update o_broadcast set status = 'cancelled', finished_at = $2, updated_at = $2 where id = $1`, [id, at]);
   await recount(id);
-  return { stopped: stopped.length };
+  return { stopped: stopped.length + held.length };
 }
 
 /** The numbers of a broadcast, from its recipients. A message that waits for its hour is not sent yet: it counts once it has left. */

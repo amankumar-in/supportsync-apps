@@ -292,6 +292,10 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 @media (max-width: 767px) {
   .msg-conv-head { flex-wrap: nowrap; padding: var(--ss-8) var(--ss-pad); }
   .msg-conv-title { min-width: 0; }
+  /* The head takes as little of the screen as it can: the facts run on beside each other, and a title that only repeats the name is left out. */
+  .msg-conv-who .pg-who { display: contents; }
+  .msg-conv-who { font-size: var(--ss-text-small); }
+  .msg-conv-title .msg-conv-subject.is-default { display: none; }
   .msg-compose-row { flex-wrap: wrap; }
   .msg-compose-row > .ant-radio-group { margin-inline-start: 38px; }
   .msg-compose .msg-compose-field { flex-basis: calc(100% - 38px); }

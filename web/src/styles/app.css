@@ -252,6 +252,7 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .ss-filter-field { width: 180px; }
 .ss-filter-op { width: 150px; }
 .ss-filter-value { flex: 1; min-width: 160px; }
+.ss-filter-missing.ant-typography { flex-basis: 100%; }
 .ss-filter-value.ant-space-compact { display: flex; }
 .ss-filter-actions { display: flex; align-items: center; gap: 8px; }
 .ss-filter-set { display: grid; gap: var(--ss-8); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); }
