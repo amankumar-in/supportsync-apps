@@ -40,6 +40,9 @@ import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
 import { needsFrom, recommendedLevel } from './needs.js';
 import { transitionTool } from './transition-tool-form.js';
+import { tellTeam } from '../crisis/crisis.js';
+import { CRISIS, dangerAnswer } from '../crisis/rule.js';
+import { taskLines } from '../../platform/task-lines.js';
 
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, ...standardPlans, { definition: transitionTool, category: 'other' }];
 
@@ -492,7 +495,9 @@ export async function getResponse(ctx: Ctx, id: string) {
   // The follow-up that a flagged answer asked for: the page leads to it, so a warning is never without its next step.
   const evaluation = evaluateResponse(ctx, def, (response.answers ?? {}) as Answers, facts, response.language);
   const keys = [...evaluation.alerts.filter((a) => a.task).map((a) => a.key), ...(evaluation.stop?.task ? [`stop_${evaluation.stop.key}`] : [])].map((k) => `form_response:${String(response.id)}:${k}`);
-  const followUps = keys.length && ctx.can('task.view') ? (await listRecords(ctx, 'task', { filters: [{ field: 'source_key', op: 'in', value: keys }], pageSize: 10 })).records.map((t) => ({ id: String(t.id), subject: String(t.subject ?? ''), status: String(t.status ?? ''), assignee_id: (t.assignee_id as string | null) ?? null })) : [];
+  // A safety task's key ends with who holds it.
+  const asked = keys.length && ctx.can('task.view') ? (await query<{ id: string }>(`select id from o_task where agency_id = $1 and (source_key = any($2::text[]) or regexp_replace(source_key, ':[^:]*$', '') = any($2::text[])) and deleted_at is null`, [ctx.agency.id, keys])).map((t) => t.id) : [];
+  const followUps = asked.length ? (await listRecords(ctx, 'task', { filters: [{ field: 'id', op: 'in', value: asked }], pageSize: 10 })).records.map((t) => ({ id: String(t.id), subject: String(t.subject ?? ''), status: String(t.status ?? ''), assignee_id: (t.assignee_id as string | null) ?? null })) : [];
   return { ...presentResponse(ctx, shown, def, evaluation), correctable, followUps };
 }
 
@@ -582,16 +587,23 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
     // In practice mode no referral task is created. Safety follow-ups are still raised: a person said something that needs a response.
     if (practice && item.severity !== 'critical') continue;
     // Asked for once: a task made when the answer was saved is not made again at each later save or when the form is completed.
-    const [had] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, `form_response:${String(response.id)}:${item.key}`]);
+    const key = `form_response:${String(response.id)}:${item.key}`;
+    const [had] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and (source_key = $2 or starts_with(source_key, $2 || ':')) and deleted_at is null limit 1`, [ctx.agency.id, key]);
     if (had) continue;
     fresh.push(item);
     const assignee = item.urgent && named ? named : await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
-    tasks.push(await createTask(ctx, {
+    // About somebody's safety: the crisis module's task, with its mark, its place on Home and its word on what was done.
+    const danger = dangerAnswer(evaluation.alerts.find((a) => a.key === item.key)?.flag, item.severity, item.urgent) || (item.key.startsWith('stop_') && evaluation.stop?.outcome === 'crisis');
+    const made = await createTask(ctx, {
       // A task is read by whoever sees the list, so its subject never says what a sensitive answer was.
       subject: item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? 'Follow up today on a safety concern in a restricted answer' : 'Follow up on a restricted answer') : tr(item.task.subject), priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
       due_date: item.task.dueInHours ? addDays(todayOf(ctx), Math.floor(item.task.dueInHours / 24)) : todayOf(ctx),
-      description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, source: 'Form result', source_key: `form_response:${response.id}:${item.key}`,
-    }));
+      description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, ...(danger ? { description_rich: taskLines([['From', `${String(response.form_name)} (${String(response.number)})`], { open: 'Open form', to: `/forms/responses/${String(response.id)}` }]) } : {}),
+      // The last part of a safety task's key is its holder, as the crisis module reads it.
+      source: danger ? CRISIS : 'Form result', source_key: danger ? `${key}:${assignee ?? ''}` : key,
+    });
+    tasks.push(made);
+    if (danger) await tellTeam(ctx.agency.id, [{ id: made.id, assignee_id: assignee }], 'Open your urgent task to see who it is.', 'Act now: a safety answer needs follow-up');
   }
   if (fresh.some((i) => i.urgent && (!practice || i.severity === 'critical'))) {
     await notify(ctx, await supervisorOf(ctx, authorId, episodeId), onlyCrisis ? 'A form needs your attention' : 'A completed form needs your attention', 'A screening or assessment raised a flag. Open your work list to see it.', '/forms/responses');
