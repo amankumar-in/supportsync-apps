@@ -47,6 +47,9 @@ describe.skipIf(!url)('one agency, one answer', () => {
       await db.query(`insert into msg_broadcast_recipient (agency_id, broadcast_id, person_object, person_id, status, outbox_id) values ($1, $2, 'member', $3, 'sent', $4)`, [ctx.agency.id, b.id, member.id, o.id]);
     }
     await db.query(`update o_broadcast set simulated_count = null, sent_count = null where id = $1`, [b.id]); await countBroadcasts(); expect(await one(`select sent_count::int as sent, simulated_count::int as simulated from o_broadcast where id = $1`, [b.id])).toEqual({ sent: 3, simulated: 2 });
+    // One of them still waits for its hour: it was counted as sent, and is not.
+    await db.query(`update msg_broadcast_recipient set status = 'queued' where broadcast_id = $1 and outbox_id = (select id from outbox_message where agency_id = $2 and to_address = '+18055550103' limit 1)`, [b.id, ctx.agency.id]);
+    await countBroadcasts(); expect(await one(`select sent_count::int as sent, simulated_count::int as simulated from o_broadcast where id = $1`, [b.id])).toEqual({ sent: 2, simulated: 2 });
   });
 
   it('keeps the agency’s own funds once, with everything that was coded to the second entry', async () => {

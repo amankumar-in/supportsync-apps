@@ -17,9 +17,13 @@ const lastSql = (e: string): string => `greatest(${provenContactSql(e)}, ${e}.pr
 const nextSql = (e: string): string => `case when ${e}.stage = 'closed' then null when ${e}.next_contact_set > coalesce(${lastSql(e)}, '-infinity'::date) then ${e}.next_contact_set else ${lastSql(e)} + ${contactDaysSql(e)} end`;
 const open = (e: string) => `coalesce(${e}.stage, 'referral') <> 'closed'`;
 
-/** The first assessment of the case that is finished: the agency's own form once a reviewer approved it, or the plan's form once it is final. A form without a case belongs to the case that was open that day. */
+/** Whether a signed form of the agency still needs a reviewer: one was asked or returned it, the agency named who reviews assessments, or somebody in training signed it. Without any of these a signed form is finished ("Review status: Not needed"). */
+export const needsReviewSql = (r: string): string => `(coalesce(${r}.review_status, 'not_needed') in ('pending', 'returned') or (coalesce(${r}.review_status, 'not_needed') = 'not_needed' and (
+  exists (select 1 from agency a, jsonb_array_elements(case when jsonb_typeof(a.settings #> '{clinical,reviewers}') = 'array' then a.settings #> '{clinical,reviewers}' else '[]'::jsonb end) l where a.id = ${r}.agency_id and l ->> 'type' = 'assessment')
+  or coalesce('trainee' = any(held_role_keys(${r}.agency_id, ${r}.signed_by)), false))))`;
+/** The first assessment of the case that is finished: the agency's own form once a reviewer approved it, or once it is signed where no review is needed, or the plan's form once it is final. A form without a case belongs to the case that was open that day. */
 const assessedSql = (e: string): string => `coalesce(${e}.assessment_set, least(
-  (select min(r.administered_on) from o_form_response r where r.agency_id = ${e}.agency_id and r.member_id = ${e}.member_id and r.deleted_at is null and r.category = 'assessment' and r.review_status = 'approved' and r.status in ('completed', 'signed', 'amended') and r.practice_mode is not true
+  (select min(r.administered_on) from o_form_response r where r.agency_id = ${e}.agency_id and r.member_id = ${e}.member_id and r.deleted_at is null and r.category = 'assessment' and ((r.review_status = 'approved' and r.status in ('completed', 'signed', 'amended')) or (r.status in ('signed', 'amended') and not ${needsReviewSql('r')})) and r.practice_mode is not true
      and (r.episode_id = ${e}.id or (r.episode_id is null and r.administered_on between agency_day(${e}.agency_id, ${e}.created_at) and coalesce(${e}.closed_on, 'infinity'::date)))),
   (select min(agency_day(f.agency_id, f.finalized_at)) from o_plan_form f where f.agency_id = ${e}.agency_id and f.episode_id = ${e}.id and f.deleted_at is null and f.form_kind = 'assessment' and f.finalized_at is not null and f.status not in ('cancelled', 'rejected'))))`;
 /** The first care plan that was approved, here or on the plan's own form. The initial inquiry form of a plan is not a care plan. */
