@@ -77,11 +77,11 @@ export function TasksPage() {
       options={[{ value: 'incomplete', label: 'Open' }, { value: 'completed', label: 'Completed (30 days)' }, { value: 'all', label: 'All' }]} />
   );
   const sortSelect = layout !== 'calendar' && layout !== 'timeline' && (
-    <Select value={sort} onChange={(v) => set({ sort: v === 'manual' ? null : v })} aria-label="Sort" className="tk-filter-sm" variant={phone ? undefined : 'borderless'}
-      options={[{ value: 'manual', label: 'Manual order' }, { value: 'due', label: 'Sort: due date' }, { value: 'priority', label: 'Sort: priority' }, { value: 'alpha', label: 'Sort: A to Z' }, { value: 'created', label: 'Sort: newest' }, { value: 'updated', label: 'Sort: last updated' }, ...fields.filter((f) => f.field).map((f) => ({ value: f.value, label: `Sort: ${f.label.toLowerCase()}` }))]} />
+    <Select value={sort} onChange={(v) => set({ sort: v === 'manual' ? null : v })} aria-label="Sort" className="tk-filter-sm" 
+      options={[{ value: 'manual', label: 'Manual order' }, { value: 'due', label: 'Due date' }, { value: 'priority', label: 'Priority' }, { value: 'alpha', label: 'A to Z' }, { value: 'created', label: 'Newest' }, { value: 'updated', label: 'Last updated' }, ...fields.filter((f) => f.field).map((f) => ({ value: f.value, label: f.label }))]} />
   );
   const groupSelect = layout === 'list' && (
-    <Select value={group ?? 'sections'} onChange={(v) => set({ group: v === 'sections' ? null : v, then: null })} aria-label="Group by" className="tk-filter-sm" variant={phone ? undefined : 'borderless'}
+    <Select value={group ?? 'sections'} onChange={(v) => set({ group: v === 'sections' ? null : v, then: null })} aria-label="Group by" className="tk-filter-sm" 
       options={[{ value: 'sections', label: 'My sections' }, ...fields.map((f) => ({ value: f.value, label: `By ${f.label.toLowerCase()}` }))]} />
   );
   const filterBox = (
@@ -89,12 +89,21 @@ export function TasksPage() {
               {phone && <label className="tk-filter-field"><span>Status</span>{showSelect}</label>}
               {phone && layout !== 'calendar' && layout !== 'timeline' && <label className="tk-filter-field"><span>Sort</span>{sortSelect}</label>}
               {phone && layout === 'list' && <label className="tk-filter-field"><span>Group by</span>{groupSelect}</label>}
-              {layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...fields.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
+              {phone && layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...fields.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
               <label className="tk-filter-field"><span>Type</span><Select allowClear placeholder="Any" value={params.get('type') ?? undefined} onChange={(v) => set({ type: v ?? null })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} aria-label="Type" /></label>
               <label className="tk-filter-field"><span>Priority</span><Select allowClear placeholder="Any" value={params.get('priority') ?? undefined} onChange={(v) => set({ priority: v ?? null })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} aria-label="Priority" /></label>
               <label className="tk-filter-field"><span>Due</span><Select value={params.get('due') ?? 'any'} onChange={(v) => set({ due: v === 'any' ? null : v })} options={[{ value: 'any', label: 'Any due date' }, { value: 'week', label: 'Due this week' }, { value: 'overdue', label: 'Overdue' }]} aria-label="Due" /></label>
               {filtered > 0 && <Button type="link" onClick={() => set({ type: null, priority: null, due: null, ...(phone ? { show: null, sort: null, group: null, then: null } : {}) })}>Clear filters</Button>}
             </div>
+  );
+  // Wide screens (Attio's "View settings"): what decides how the list looks stands behind one button; which tasks are in it (Open, Filter) stays in the bar.
+  const viewBox = (
+    <div className="tk-filter-pop">
+      <label className="tk-filter-field"><span>View</span><Select value={layout} onChange={(v) => set({ layout: v === 'list' ? null : v })} aria-label="View" options={(['list', 'board', 'calendar', 'timeline'] as const).map((l) => ({ value: l, label: l[0]!.toUpperCase() + l.slice(1) }))} /></label>
+      {layout !== 'calendar' && layout !== 'timeline' && <label className="tk-filter-field"><span>Sort</span>{sortSelect}</label>}
+      {layout === 'list' && <label className="tk-filter-field"><span>Group by</span>{groupSelect}</label>}
+      {layout === 'list' && group && <label className="tk-filter-field"><span>Then by</span><Select value={then ?? 'none'} onChange={(v) => set({ then: v === 'none' ? null : v })} options={[{ value: 'none', label: 'Nothing' }, ...fields.filter((f) => f.value !== group).map((f) => ({ value: f.value, label: f.label }))]} /></label>}
+    </div>
   );
   // A phone (after Linear's list and our Members list): the bar names the list and adds; one search line with Filter; the rest under the dots.
   const navigate = useNavigate(); const [first, setFirst] = useState(0); const [typed, setTyped] = useState(params.get('q') ?? '');
@@ -130,9 +139,7 @@ export function TasksPage() {
           <ListSearch what="tasks" value={typed} onChange={setTyped} />
           {filterButton}
           {!phone && showSelect}
-          {!phone && sortSelect}
-          {!phone && groupSelect}
-          {!phone && <Select value={layout} onChange={(v) => set({ layout: v === 'list' ? null : v })} aria-label="View" variant="borderless" popupMatchSelectWidth={false} options={layouts.map((l) => ({ value: l, label: l[0]!.toUpperCase() + l.slice(1) }))} />}
+          {!phone && <Popover trigger="click" placement="bottomLeft" content={viewBox}><Button type="text" icon={<Icon name="columns" />}>View settings</Button></Popover>}
         </>}
       </ListHead>
       {view === 'my' && phone && <TaskSummaryButton purpose="first" asked={first} />}
