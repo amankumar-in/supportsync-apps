@@ -5,7 +5,7 @@ import { App, Button, Form, Input, Modal, Select, Skeleton, Tabs, Typography, Up
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { api, ApiError } from '../../../lib/api';
 import { formatDate, formatMoney } from '../../../lib/format';
@@ -147,6 +147,13 @@ function ScreeningTab({ manage }: { manage: boolean }) {
   const [upload, setUpload] = useState<{ csv: string; fileName: string; preview: { rows: number; staffChecked: number; matches: Array<{ user_id: string; name: string; basis: string; detail: string }> } } | null>(null);
   const [busy, setBusy] = useState(false);
   const [roundForm] = Form.useForm<{ list: string; checkedOn: dayjs.Dayjs; evidence: string }>();
+  // Asked for from one person's clearance list (?person=…&list=…): that person is ticked and the check opens with its list, once.
+  const [asked, setAsked] = useSearchParams(); const person = asked.get('person'); const list = asked.get('list'); const loaded = data.data;
+  useEffect(() => {
+    if (!person || !loaded || !manage) return; setAsked((now) => { const next = new URLSearchParams(now); next.delete('person'); next.delete('list'); return next; }, { replace: true });
+    if (!loaded.people.some((p) => p.user_id === person)) return;
+    setPicked([person]); roundForm.setFieldsValue({ list: list && loaded.lists.includes(list) ? list : loaded.lists[0], checkedOn: dayjs(loaded.today) }); setRound(true);
+  }, [person, list, loaded, manage, roundForm, setAsked]);
   const [reviewForm] = Form.useForm<{ result: 'not_a_match' | 'confirmed_match'; note: string }>();
   if (data.error) return <Notice of={[{ tone: 'bad', title: 'Could not load exclusion checks', why: (data.error as Error).message }]} />;
   if (!data.data) return <Skeleton active paragraph={{ rows: 8 }} />;

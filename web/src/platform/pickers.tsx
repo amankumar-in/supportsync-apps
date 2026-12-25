@@ -233,7 +233,8 @@ function DateRange({ format, onBlur, onFocus, onChange, value: given, disabledDa
     draft.note(e); const boxes = [...((e.target as HTMLElement).closest('.ant-picker')?.querySelectorAll('input') ?? [])];
     if (rest.allowClear !== false && boxes.length === 2 && boxes.every((t) => draft.of(t) === '') && now.some(Boolean)) take(null);
   };
-  return (<span className="ss-contents" onKeyDownCapture={keys} onFocusCapture={draft.enter} onInputCapture={(e) => { shut.open(); typedIn(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); }}>
+  // The field is also left from a button inside it (Tab goes from the end date to the sign that empties the field): the library says nothing then, so leaving is heard here too.
+  return (<span className="ss-contents" onKeyDownCapture={keys} onFocusCapture={draft.enter} onBlurCapture={left} onInputCapture={(e) => { shut.open(); typedIn(e); }} onPointerDownCapture={(e) => { shut.open(); draft.press(e); }}>
     <AntDate.RangePicker previewValue={false} {...rest} {...shut.props} status={not.wrong ? 'error' : status} preserveInvalidOnBlur value={value} disabledDate={disabledDate} allowEmpty={allowEmpty} format={shownAs(shapes, now[0], now[1])} onFocus={(e, i) => { shut.open(); box.current = (e.target as HTMLElement).closest<HTMLElement>('.ant-picker') ?? box.current; onFocus?.(e, i); }} onBlur={(e, i) => { left(e); onBlur?.(e, i); }}
       onChange={(d) => { if (!draft.chose()) return; take((d as Pair | null) ?? null); }} />
     {not.say}

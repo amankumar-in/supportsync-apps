@@ -21,7 +21,10 @@ const LISTS = ['oig', 'sam', 'medi_cal'];
 const met = (key: string, until: string | null) => (until ? `${LISTS.includes(key) ? 'Current through' : 'Expires'} ${formatDate(until)}` : key === 'hipaa' ? 'Completed' : 'On file');
 const record = (key: string) => (LISTS.includes(key) ? 'Record check' : key === 'hipaa' ? 'Record completion' : 'Add');
 /** Where each item is recorded, so that "Not on file" leads to the place that fixes it. */
-const WHERE: Record<string, string> = { hipaa: '?tab=training', oig: '/workforce/credentials?tab=screening', sam: '/workforce/credentials?tab=screening', medi_cal: '/workforce/credentials?tab=screening' };
+const CREDENTIAL: Record<string, string> = { background: 'background_check', fingerprint: 'fingerprint_clearance', tb: 'tb_test', license: 'professional_license', confidentiality: 'confidentiality_agreement', encryption: 'device_encryption' };
+const LIST: Record<string, string> = { oig: 'oig_leie', sam: 'sam', medi_cal: 'medi_cal_suspended' };
+/** The form opens for this person with the item chosen: nobody looks for the person or the type again. */
+const where = (key: string, userId: string) => (key === 'hipaa' ? '?tab=training' : LIST[key] ? `/workforce/credentials?tab=screening&person=${encodeURIComponent(userId)}&list=${LIST[key]}` : CREDENTIAL[key] ? `?tab=credentials&add=${CREDENTIAL[key]}` : '?tab=credentials');
 
 export function ClearanceCard({ userId }: { userId: string }) {
   const q = useQuery({ queryKey: ['staff-clearance', userId], queryFn: () => act<Answer>('get_staff_clearance', { user_id: userId }), retry: false });
@@ -41,7 +44,7 @@ export function ClearanceCard({ userId }: { userId: string }) {
               {i.override && <Typography.Text type="secondary">{i.override.by}: {i.override.reason}</Typography.Text>}
               {!i.ok && !i.override && !d.mayOverride && (i.key === 'hipaa' && d.canTake ? <Link to="/workforce/training">Take the training</Link>
                 : <Typography.Text type="secondary">{`Ask ${d.recordedBy ?? 'your administrator'} to ${i.key === 'hipaa' ? 'assign the course or record it' : 'record it'}`}</Typography.Text>)}
-              {!i.ok && !i.override && <Why rule={`clearance.${i.key}`} />}{!i.ok && !i.override && d.mayOverride && <Link to={WHERE[i.key] ?? '?tab=credentials'} aria-label={`${record(i.key)}: ${i.label}`}>{record(i.key)}</Link>}
+              {!i.ok && !i.override && <Why rule={`clearance.${i.key}`} />}{!i.ok && !i.override && d.mayOverride && <Link to={where(i.key, userId)} aria-label={`${record(i.key)}: ${i.label}`}>{record(i.key)}</Link>}
               {!i.ok && !i.override && d.mayOverride && <Button type="link" size="small" onClick={() => setAllow(i)}>Temporary override</Button>}
             </span>
           </li>

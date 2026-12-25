@@ -1,8 +1,8 @@
 // Staff › one person › Credentials and training. Follows the provider profile of CredentialStream, where training stands beside licenses, enrollments and checks,
 // so that whoever plans work sees in one look what a person may do and what is running out.
 import { Button, Skeleton } from 'antd';
-import { useState } from 'react';
-import { Link } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router';
 import { formatDate } from '../../../lib/format';
 import { DataTable } from '../../../platform/DataTable';
 import { RecordForm } from '../../../platform/RecordForm';
@@ -21,6 +21,9 @@ interface Training {
 
 export function Qualifications({ userId, credentials, enrollments, screenings, canAdd, canEnroll, seesCredentials, seesTraining }: { userId: string; credentials: Credential[]; enrollments: Enrollment[]; screenings: Screening[]; canAdd: boolean; canEnroll: boolean; seesCredentials: boolean; seesTraining: boolean }) {
   const pick = usePick(); const refresh = useWorkforceRefresh(); const [adding, setAdding] = useState<'staff_credential' | 'payer_enrollment' | null>(null);
+  // Asked for from the clearance list above (?add=background_check): the form opens with that type, once.
+  const [params, setParams] = useSearchParams(); const asked = params.get('add'); const [type, setType] = useState<string | null>(null);
+  useEffect(() => { if (!asked || !canAdd) return; setType(asked); setAdding('staff_credential'); setParams((now) => { const next = new URLSearchParams(now); next.delete('add'); return next; }, { replace: true }); }, [asked, canAdd, setParams]);
   return (
     <div className={seesCredentials && seesTraining ? 'wf-beside' : undefined}>
       {seesTraining && <TrainingSide userId={userId} />}
@@ -53,7 +56,7 @@ export function Qualifications({ userId, credentials, enrollments, screenings, c
           </Section>
         </div>
       )}
-      {adding && <RecordForm object={adding} open onClose={() => setAdding(null)} defaults={adding === 'staff_credential' ? { subject: 'staff', user_id: userId } : { kind: 'individual', user_id: userId }} onSaved={() => { setAdding(null); refresh(); }} />}
+      {adding && <RecordForm object={adding} open onClose={() => { setAdding(null); setType(null); }} defaults={adding === 'staff_credential' ? { subject: 'staff', user_id: userId, ...(type ? { type, name: pick('wf_credential_type', type) } : {}) } : { kind: 'individual', user_id: userId }} onSaved={() => { setAdding(null); setType(null); refresh(); }} />}
     </div>
   );
 }
