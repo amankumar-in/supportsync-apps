@@ -46,7 +46,10 @@ async function openTasks(ctx: Ctx, memberId: string): Promise<Ranked[]> {
 const nameOf = async (id: unknown): Promise<string | null> => (id ? (await query<{ name: string }>(`select name from "user" where id = $1`, [id]))[0]?.name ?? null : null);
 async function fromTask(ctx: Ctx, x: Ranked, today: string): Promise<Omit<Lead, 'late'>> {
   const t = x.task; const late = Boolean(x.due && x.due < today); const name = await nameOf(t.assignee_id);
-  return { key: late ? 'late_task' : 'task', tone: late ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${name ?? 'Unknown person'}` : ', not assigned'}.` : null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null, who: t.assignee_id && t.assignee_id !== ctx.user.id ? name : null, task_id: String(t.id) };
+  // Work that is not late still says its day, and whose it is when it is somebody else's: the page says what the case waits for.
+  const other = t.assignee_id && t.assignee_id !== ctx.user.id ? name ?? 'Unknown person' : !t.assignee_id ? 'not assigned' : null;
+  const waits = x.due || other ? `${[x.due ? `Due ${x.due === today ? 'today' : usDays(x.due)}` : null, other].filter(Boolean).join(', ')}.` : null;
+  return { key: late ? 'late_task' : 'task', tone: late ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${name ?? 'Unknown person'}` : ', not assigned'}.` : waits, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null, who: t.assignee_id && t.assignee_id !== ctx.user.id ? name : null, task_id: String(t.id) };
 }
 /** A step of the case with the day and the person of its task. */
 async function fromStep(ctx: Ctx, step: NextStep, episode: RecordRow, own: OwnTask | undefined, today: string): Promise<Omit<Lead, 'late'>> {
