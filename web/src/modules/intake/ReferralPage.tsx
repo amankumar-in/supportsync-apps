@@ -42,7 +42,10 @@ import { Original } from './Original';
 import '../../styles/intake.css';
 
 interface Match { id: string; number: string; name: string; date_of_birth: string | null; cin: string | null; phone: string | null; city: string | null; status: string | null; score: number; reasons: string[]; strong: boolean; mayLink?: boolean; same: { name: boolean; dob: boolean; cin: boolean; phone: boolean } }
+/** Questions of ECM only: a referral for another program shows one only when it was answered. */
+const ECM_ONLY = ['populations', 'preferred_provider', 'referrer_recommends_self'];
 interface Detail {
+  /** No for a program other than ECM: its referral is not asked the ECM questions. */ ecm?: boolean;
   matchAsked: { name: string | null } | null; mayDecideMatch: boolean; ackSource: string | null;
   planVerified: boolean | null;
   referral: RecordRow; missing: Array<{ key: string; label: string; section: string }>;
@@ -232,7 +235,7 @@ export function ReferralPage() {
               <section key={s.key} className="ri-section" aria-label={s.label}>
                 <Typography.Title level={5}>{s.label}</Typography.Title>
                 <div className="ri-grid">
-                  {s.fields.filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).filter((key) => key !== 'service_key' || services.length > 1 || Boolean(r.service_key)).map((key) => {
+                  {s.fields.filter((key) => d.ecm !== false || !ECM_ONLY.includes(key) || Boolean(r[key]) && !(Array.isArray(r[key]) && !(r[key] as unknown[]).length)).filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).filter((key) => key !== 'service_key' || services.length > 1 || Boolean(r.service_key)).map((key) => {
                     const f = field('referral', key);
                     if (!f) return null;
                     const planned = d.planValues[key];
@@ -263,7 +266,7 @@ export function ReferralPage() {
             </div>
           )}
         </Form></AddInPlace>
-        {r.direction !== 'out' && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
+        {r.direction !== 'out' && d.ecm !== false && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
         {r.direction !== 'out' && (step === null || step === 2) && Boolean(r.program_id) && <ProgramCriteria referralId={id} programId={String(r.program_id)} editable={editable} />}
         {step === null && can('document.view') && (
           <section className="ri-section ri-files" aria-label="Referral documents">
@@ -361,7 +364,7 @@ export function ReferralPage() {
           </div>
         </div>
       </Modal>
-      <AcceptReferral open={dialog === 'accept'} referral={r} member={d.member} minor={d.minor} dual={d.dual} eligibility={d.eligibility} careTeam={d.careTeam} conflicts={d.conflicts.length} onClose={() => setDialog(null)} onChecked={() => void refresh()}
+      <AcceptReferral open={dialog === 'accept'} ecm={d.ecm !== false} referral={r} member={d.member} minor={d.minor} dual={d.dual} eligibility={d.eligibility} careTeam={d.careTeam} conflicts={d.conflicts.length} onClose={() => setDialog(null)} onChecked={() => void refresh()}
         onAccepted={(ep, who) => { setDialog(null); void refresh(); const m = who ?? (r.member_id ? String(r.member_id) : null); /* The member's page says what comes next for the new case; the case's own page did not. */ if (m) navigate(`/o/member/${m}`); else if (ep) navigate(`/o/episode/${ep}`); }} />
       <Modal title="Assign referral" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Assign" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">

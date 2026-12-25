@@ -19,10 +19,11 @@ interface Props {
   open: boolean; referral: RecordRow; member: { id: string; number: string; name: string } | null; minor: boolean; conflicts: number; /** Why ECM may not apply to somebody with both Medicare and Medi-Cal. */ dual?: string | null;
   eligibility: { id: string; active: boolean | null; checked_on: string; payer: string | null } | null;
   careTeam: { care_manager_id: string | null; backup_care_manager_id: string | null } | null;
+  /** Whether the program is ECM: only then is the question about a program that duplicates ECM asked here. */ ecm: boolean;
   onClose: () => void; onChecked: () => void; onAccepted: (episodeId: string | null, memberId: string | null) => void;
 }
 
-export function AcceptReferral({ open, referral, member, minor, conflicts, dual, eligibility, careTeam, onClose, onChecked, onAccepted }: Props) {
+export function AcceptReferral({ open, ecm, referral, member, minor, conflicts, dual, eligibility, careTeam, onClose, onChecked, onAccepted }: Props) {
   const { option, can } = useMeta();
   const { message } = App.useApp();
   const [form] = Form.useForm<Answers>();
@@ -40,7 +41,7 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, dual,
   const save = async (answers: Answers) => {
     setSaving(true); setProblem(null);
     try {
-      const saved = await api<RecordRow>(`/api/intake/referrals/${referral.id}/accept`, { json: answers });
+      const saved = await api<RecordRow>(`/api/intake/referrals/${referral.id}/accept`, { json: ecm ? answers : { ...answers, otherProgram: 'later' } });
       void message.success('Referral accepted');
       onAccepted(saved.episode_id ? String(saved.episode_id) : null, saved.member_id ? String(saved.member_id) : member?.id ?? null);
     } catch (e) { setProblem((e as Error).message); } finally { setSaving(false); }
@@ -63,10 +64,10 @@ export function AcceptReferral({ open, referral, member, minor, conflicts, dual,
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={{ careManagerId: careTeam?.care_manager_id ?? undefined, backupCareManagerId: careTeam?.backup_care_manager_id ?? undefined }}>
         {eligibility?.active === false && <Form.Item name="eligibilityReason" label="Reason for accepting without active coverage" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input maxLength={200} /></Form.Item>}
         {dual && <Form.Item name="dualConfirmed" label="Who at the plan confirmed ECM, and when?" extra={dual} rules={[{ required: true, whitespace: true, message: 'Who at the plan confirmed ECM is required.' }]}><Input maxLength={200} /></Form.Item>}
-        <Form.Item name="otherProgram" label="Is the member in another care management program that duplicates ECM?" rules={[{ required: true, message: 'Select an answer.' }]}>
+        {ecm && <Form.Item name="otherProgram" label="Is the member in another care management program that duplicates ECM?" rules={[{ required: true, message: 'Select an answer.' }]}>
           <Radio.Group options={[{ value: 'no', label: 'No' }, { value: 'yes', label: 'Yes' }, { value: 'later', label: 'Not screened yet' }]} />
-        </Form.Item>
-        {other === 'yes' && <Form.Item name="otherProgramName" label="Program" rules={[{ required: true, whitespace: true, message: 'Program is required.' }]}><Input maxLength={250} /></Form.Item>}
+        </Form.Item>}
+        {ecm && other === 'yes' && <Form.Item name="otherProgramName" label="Program" rules={[{ required: true, whitespace: true, message: 'Program is required.' }]}><Input maxLength={250} /></Form.Item>}
         <div className="ri-accept-team">
           <Form.Item name="careManagerId" label="Lead care manager"><UserInput roles={CARE_ROLES} members /></Form.Item>
           <Form.Item name="backupCareManagerId" label="Backup care manager" rules={[{ validator: (_, v) => (v && v === lead ? Promise.reject(new Error('The backup must be someone other than the care manager.')) : Promise.resolve()) }]}><UserInput roles={CARE_ROLES} members /></Form.Item>
