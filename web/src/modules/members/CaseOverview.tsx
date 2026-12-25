@@ -1,29 +1,28 @@
-// Case overview (research CM-S06): the member's case as one story, in the order staff act on it. First the one next step, then where the
-// case stands, what comes next, what holds it back and the last contacts; then coverage, authorizations, consent and the team, each a
-// quiet line that opens in place. The actions of the record (note, contact, referral, closing) are in its head (Head.tsx).
+// The Overview of a person answers one question: what do I need to know and do for this person now? (Research CM-S06; Salesforce's record home and
+// athenahealth's chart briefing: the next step, then the few facts of the day.) The next step with its one button, the next visit, the last contact and what is
+// due as one strip, what is coming, the team. Each fact stands once: where the case stands is in the head, what is in the way stands under the head (InTheWay),
+// what happened is the activity beside the page. Everything else of the case has its own part: the case's facts and dates under Case details (CaseFacts),
+// authorizations and plan forms under Coverage and billing, care gaps under Care.
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Form, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { api, ApiError } from '../../lib/api';
-import { agencyToday, count, formatDate, formatDateTime, formatPhone } from '../../lib/format';
+import { agencyToday, count, formatDate, formatPhone } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { DateInput } from '../../platform/FieldInput';
 import { Ask } from '../programs/Ask';
-import type { IconName } from '../../ui/Icon';
-import { Facts, Fold, Folds, Lead, Nothing, Section, Stages, Status, type Tone } from '../../ui/Page';
-import { BenefitCard } from '../benefits/BenefitCard';
+import { Icon, type IconName } from '../../ui/Icon';
+import { Facts, Fold, Folds, Lead, MoreActions, Nothing, Panel, Stages, Status, type Tone } from '../../ui/Page';
+import { Face } from '../../ui/Face';
+import { useRecords } from '../../lib/records';
+import { formatClock } from '../../lib/format';
 import { act } from '../cards/data';
-import { FormHoldsCard } from '../planforms/FormHoldsCard';
 import { AssignDialog, ChangeRequestDialog } from './AssignDialog';
 import { ConferenceDialog } from './ConferenceDialog';
-import { PlanFormsCard } from '../planforms/PlanFormsCard';
-import { CaseWork } from '../programs/case/CaseWork';
-import { CareGaps } from '../quality/CareGaps';
-import { AuthorizationCard } from './AuthorizationCard';
-import { useCase, useHolds, type Overview } from './case';
+import { useCase, type Overview } from './case';
 import '../../styles/day.css';
 import '../../styles/members.css';
 import { Why } from '../../platform/Why';
@@ -32,11 +31,14 @@ const day = (d: string) => formatDate(d).replace(new RegExp(`, ${agencyToday().s
 
 const ICON: Record<string, IconName> = { closing: 'flag', enroll: 'ok', care_manager: 'person', coverage: 'shield', agreement: 'phone', consent: 'signature', service: 'note', contact: 'phone' };
 
+/** Parts of the old Case tab that a step of the server names with #, and where they stand now. */
+const PART: Record<string, string> = { '#plan-forms': 'case-forms', '#authorization': 'case-authorization' };
+
 /** The one thing to do now, from the server: a late task, else the step the records ask for. The assistant gives the same answer. */
 function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; busy: boolean }) {
   const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
-  const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Button type="primary" onClick={() => document.querySelector(s.link!)?.scrollIntoView({ behavior: 'smooth' })}>{s.action}</Button> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
+  const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Link to={`/o/member/${d.member.id}?tab=${PART[s.link] ?? 'case-details'}`}><Button type="primary">{s.action}</Button></Link> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
   return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}{s.rule && <Why rule={s.rule} />}</Lead>;
 }
 
@@ -73,7 +75,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const client = useQueryClient(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [enrolling, setEnrolling] = useState(false); const [conferring, setConferring] = useState(false);
   const [adding, setAdding] = useState(false); const [assigning, setAssigning] = useState<'assign' | 'request' | null>(null);
   const q = useCase(member.id);
-  const holds = useHolds(member);
+  // The next visit stands with what is coming, and opens its own page.
+  const soon = useRecords('calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'start_at', op: 'gte', value: `${agencyToday()}T00:00:00` }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }], pageSize: 2 }, can('calendar_event.view')).data?.records ?? [];
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
   const d = q.data;
@@ -89,32 +92,77 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     } finally { setBusy(false); }
   };
   const suggested = ep.benefit_start_suggested ? String(ep.benefit_start_suggested).slice(0, 10) : null;
-  const inOutreach = async () => {
-    try { await api(`/api/o/episode/${ep.id}`, { method: 'PATCH', json: { engagement_status: 'outreach_initiated', engagement_status_date: agencyToday() } }); await client.invalidateQueries(); }
-    catch (e) { void message.error(e instanceof Error ? e.message : 'The status could not be saved.'); }
-  };
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
   // A fact stands once: the task that leads the page is not listed again.
   const tasks = d.tasks.rows.filter((t) => d.lead?.link !== `/tasks?task=${t.id}`);
-  const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
-  const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject === s.title));
-  const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
-  const authTone = (status: string): Tone => (['approved', 'partial'].includes(status) ? 'good' : status === 'denied' ? 'bad' : 'warn');
+  // A workflow step that already has its task is that task.
+  const steps = d.steps.filter((s) => !d.tasks.rows.some((t) => t.subject.includes(s.title)));
+  const { service } = d.authorizations;
   const team: Array<[ReactNode, string]> = [
     [ep.care_manager_id ? personName(ep.care_manager_id) : 'Unassigned', 'Lead care manager'], [ep.backup_care_manager_id ? personName(ep.backup_care_manager_id) : 'Unassigned', 'Backup'],
     ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [ReactNode, string]] : []),
     ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone ? formatPhone(t.phone) : null].filter(Boolean).join(', ')] as [ReactNode, string]),
   ];
-  const named = team.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
+  const visitDay = (at: string) => (String(at).slice(0, 10) === d.today ? 'Today' : day(String(at)));
+  const visit = soon[0]; const last = [...d.contacts].sort((x, y) => String(y.date).localeCompare(String(x.date)))[0];
+  const to = (tab: string) => `/o/member/${member.id}?tab=${tab}`;
+  // The few facts of the day. A date that is met leaves the strip; all of them stay under Case details.
+  const now: Array<false | null | undefined | { key: string; label: string; value: ReactNode; note?: ReactNode; late?: boolean }> = [
+    can('calendar_event.view') && { key: 'visit', label: 'Next visit', value: visit ? <Link to={`/appointments/${String(visit.id)}`}>{visitDay(String(visit.start_at))}, {formatClock(String(visit.start_at))}</Link> : 'None booked', note: visit ? String(visit._labels?.appointment_type_id ?? visit.title ?? '') : undefined },
+    { key: 'contact', label: 'Last contact', value: last ? visitDay(last.date) : ep.last_contact_on ? formatDate(ep.last_contact_on) : 'None yet', note: last ? (last.kind === 'note' ? label('note_type', last.outcome) || 'Note' : [label('outreach_method', last.method) || 'Contact', label('outreach_outcome', last.outcome).toLowerCase()].filter(Boolean).join(', ')) : undefined },
+    ep.stage === 'outreach' && { key: 'outreach', label: 'Outreach', value: `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''} ${ep.outreach_attempts === 1 && !ep.outreach_attempts_required ? 'attempt' : 'attempts'}`, note: ep.outreach_period ? `Until ${formatDate(ep.outreach_period.ends)}` : undefined },
+    Boolean(ep.next_contact_due) && ep.next_contact_due !== null && { key: 'next', label: 'Contact due', value: formatDate(ep.next_contact_due), late: ep.next_contact_due < d.today },
+    !ep.assessment_done && Boolean(ep.assessment_due) && ep.assessment_due !== null && { key: 'assessment', label: 'Assessment due', value: formatDate(ep.assessment_due), late: ep.assessment_due < d.today },
+    !ep.care_plan_done && Boolean(ep.care_plan_due) && ep.care_plan_due !== null && { key: 'plan', label: 'Care plan due', value: formatDate(ep.care_plan_due), late: ep.care_plan_due < d.today },
+    can('authorization.view') && ep.stage !== 'referral' && { key: 'auth', label: 'Authorization', value: <Link to={to('case-authorization')}>{!service ? 'None' : service.end_date && ['approved', 'partial'].includes(service.status) ? `Until ${formatDate(service.end_date)}` : label('auth_status', service.status)}</Link>, note: service?.units_authorized ? `${service.units_used ?? 0} of ${service.units_authorized} units used` : undefined },
+  ];
+  const facts = now.filter((x): x is Exclude<typeof x, false | null | undefined> => Boolean(x));
+  const coming = [...steps.map((s) => ({ key: `s-${s.title}`, what: <span>{s.title}</span>, who: s.owner_id ? personName(s.owner_id) : 'Workflow step', due: s.due_date })), ...tasks.map((t) => ({ key: t.id, what: <Link to={`/tasks?task=${t.id}`}>{t.subject}</Link>, who: t.assignee_id ? personName(t.assignee_id) : 'Unassigned', due: t.due_date }))];
   return (
-    <div className="cs">
-      <NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} />
+    <div className="ov">
+      {d.lead && <Panel tone="next"><NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} /></Panel>}
       {enrolling && <Ask title="Confirm enrollment" ok="Confirm enrollment" done="Saved" onClose={() => setEnrolling(false)} initial={{ on: suggested ?? agencyToday() }} run={(v) => enroll(undefined, v.on as string)}>
         <Form.Item name="on" label="Enrollment date" extra={suggested ? `Suggested: ${formatDate(suggested)}, the first signed service.` : undefined} rules={[{ required: true, message: 'Enrollment date is required.' }]}><DateInput what="Enrollment date" max="today" /></Form.Item>
       </Ask>}
+      <dl className="pg-panel ov-now">{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.late ? 'is-late' : undefined}>{f.value}</dd>{f.note && <dd className="ov-note">{f.note}</dd>}</div>)}</dl>
+      <Panel title="Coming up" count={d.tasks.total > coming.length ? d.tasks.total : undefined} flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
+        {coming.length === 0 ? <p className="ov-none">{d.lead ? 'Nothing else is open' : 'No open tasks'}</p> : (
+          <ul className="ov-rows">{coming.slice(0, 4).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span><span className={r.due && r.due < d.today ? 'ov-date is-late' : 'ov-date'}>{!r.due ? 'No due date' : r.due === d.today ? 'Today' : day(r.due)}</span></li>)}</ul>
+        )}
+        {d.tasks.total > 3 && <Link className="ov-all" to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
+      </Panel>
+      <Panel title="Care team" extra={<MoreActions label="Care team actions" items={[
+        ...(can('episode.edit') ? [{ key: 'assign', label: 'Change care manager', onClick: () => setAssigning('assign') }] : []),
+        { key: 'request', label: 'Member asked for a change', onClick: () => setAssigning('request') },
+        ...(can('note.create') && can('task.create') && ep.stage !== 'closed' ? [{ key: 'conference', label: 'Record case conference', onClick: () => setConferring(true) }] : []),
+      ]} />}>
+        <ul className="ov-team">{team.map(([name, role], i) => <li key={i}>{name !== 'Unassigned' ? <Face name={String(name)} /> : <span className="ov-seat"><Icon name="person" size={16} /></span>}<span className="ov-what"><span>{name === 'Unassigned' ? `No ${role.toLowerCase()}` : name}</span><small>{name === 'Unassigned' ? 'Not assigned' : role || 'Care team'}</small></span></li>)}</ul>
+      </Panel>
+      {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
+      {assigning === 'assign' && <AssignDialog episodeId={String(ep.id)} member={d.member.name} onClose={() => setAssigning(null)} />}
+      {assigning === 'request' && <ChangeRequestDialog episodeId={String(ep.id)} onClose={() => setAssigning(null)} />}
+      {adding && <RecordForm object="task" open defaults={{ member_id: member.id, episode_id: ep.id, status: 'open' }} title="New task" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refresh(); }} />}
+    </div>
+  );
+}
+
+/** Where the case stands and its dates, with where each date comes from: the first part of Case details. */
+export function CaseFacts({ member }: { member: RecordRow }) {
+  const { option, can } = useMeta(); const client = useQueryClient(); const { message } = App.useApp(); const d = useCase(member.id).data; const ep = d?.episode;
+  if (!d || !ep) return null;
+  const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
+  const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
+  const suggested = ep.benefit_start_suggested ? String(ep.benefit_start_suggested).slice(0, 10) : null;
+  const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
+  const authTone = (status: string): Tone => (['approved', 'partial'].includes(status) ? 'good' : status === 'denied' ? 'bad' : 'warn');
+  const inOutreach = async () => {
+    try { await api(`/api/o/episode/${ep.id}`, { method: 'PATCH', json: { engagement_status: 'outreach_initiated', engagement_status_date: agencyToday() } }); await client.invalidateQueries(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'The status could not be saved.'); }
+  };
+  return (
+    <div className="ov-facts">
       <Stages label="Case stage" at={at < 0 ? d.stages.length : at} items={d.stages.map((s) => ({ key: s.key, label: s.label }))} />
       <Facts items={[
-        ['Case', <Link key="ep" to={`/o/episode/${ep.id}`}>{ep.number}</Link>],
         (ep.engagement_status || ep.outreach_attempts > 0) && ['Engagement', <span key="eng">{label('engagement_status', ep.engagement_status || 'pending')}{ep.stage === 'outreach' && ep.outreach_attempts > 0 && (!ep.engagement_status || ep.engagement_status === 'pending') && can('episode.edit') && <Button type="link" size="small" onClick={() => void inOutreach()}>Set to Currently in outreach</Button>}</span>],
         ep.stage === 'outreach' && ['Outreach attempts', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}`],
         ep.outreach_period && ['Outreach period', <>{ep.outreach_period.days} days, until {formatDate(ep.outreach_period.ends)}{!ep.outreach_period.confirmed && <small className="cs-source">The plan has not confirmed this length</small>}</>],
@@ -125,33 +173,8 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         ep.assessment_done ? ['Assessment done', formatDate(ep.assessment_done)] : ep.assessment_due && ['Assessment due', <>{due(ep.assessment_due)}{ep.clock_sources?.assessment_due?.text && <small className="cs-source">{ep.clock_sources.assessment_due.text}</small>}</>],
         ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', <>{due(ep.care_plan_due)}{ep.clock_sources?.care_plan_due?.text && <small className="cs-source">{ep.clock_sources.care_plan_due.text}</small>}</>],
       ]} />
-      <Section title="Upcoming" extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
-        {steps.length + tasks.length === 0 ? <p className="dy-none">{d.tasks.rows.length ? 'No other open tasks' : 'No open tasks'}</p> : (
-          <ul className="dy-list">
-            {steps.map((s) => <li key={s.title} className="dy-line dy-task"><span className="dy-what"><span>{s.title}</span><small>Workflow step{s.owner_id ? `, ${personName(s.owner_id)}` : ''}</small></span><span className="dy-end">{s.due_date && <span className="dy-date">{day(s.due_date)}</span>}</span></li>)}
-            {tasks.map((t) => <li key={t.id} className="dy-line dy-task"><span className="dy-what"><Link to={`/tasks?task=${t.id}`}>{t.subject}</Link><small>{t.assignee_id ? personName(t.assignee_id) : 'Unassigned'}</small></span><span className="dy-end">{!t.due_date ? <span className="dy-date">No due date</span> : t.due_date < d.today ? <Status tone="bad">Due {day(t.due_date)}</Status> : <span className="dy-date">{t.due_date === d.today ? 'Today' : day(t.due_date)}</span>}</span></li>)}
-          </ul>
-        )}
-        {d.tasks.total > 3 && <Link className="dy-more" to={`/tasks?view=all&member=${member.id}`}>All {d.tasks.total} tasks</Link>}
-      </Section>
-      {holds.length > 0 && (
-        <Section title="Holds" count={holds.length}>
-          <ul className="dy-list">{holds.map((h) => <li key={h.reason} className="dy-line dy-task"><span className="dy-what cs-wrap">{h.link ? <Link to={h.link}>{h.reason}</Link> : <span>{h.reason}</span>}<small>{[h.kind, h.owner].filter(Boolean).join(' · ')}</small></span></li>)}</ul>
-        </Section>
-      )}
-      <CaseWork episodeId={ep.id} />
-      <Section title="Recent contacts" extra={can('note.create') && can('task.create') && ep.stage !== 'closed' && <Button type="link" size="small" onClick={() => setConferring(true)}>Record case conference</Button>}>
-        {d.contacts.length === 0 ? <p className="dy-none">No contacts yet</p> : (
-          <ul className="dy-list">{d.contacts.map((c) => {
-            const how = c.method ? label('outreach_method', c.method) : '';
-            return <li key={c.id} className="dy-line dy-task"><span className="dy-what">{c.kind === 'note' ? <Link to={`/notes/${c.id}`}>{label('note_type', c.outcome) || 'Note'}</Link> : <span>Outreach attempt: {label('outreach_outcome', c.outcome)}</span>}<small>{[how, c.by ? personName(c.by) : ''].filter(Boolean).join(', ')}</small></span><span className="dy-end"><span className="dy-date">{c.kind === 'attempt' ? formatDateTime(c.date) : day(c.date)}</span></span></li>;
-          })}</ul>
-        )}
-      </Section>
-      {conferring && <ConferenceDialog episodeId={ep.id} memberId={member.id} onClose={(changed) => { setConferring(false); if (changed) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
-      <CareGaps memberId={String(member.id)} />
       <Folds>
-        {(!can('authorization.view') || (!service && !outreach)) && (
+        {(service || outreach) && (
         <Fold title="Authorizations" summary={service ? `${label('auth_status', service.status)}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}${service.end_date ? `, ends ${formatDate(service.end_date)}${daysTo(service.end_date)}` : ''}` : 'No ECM services authorization'}>
           {service && <p><Link to={`/o/authorization/${service.id}`}>ECM services</Link> <Status tone={authTone(service.status)}>{label('auth_status', service.status)}</Status> {service.start_date ? `${formatDate(service.start_date)} to ${formatDate(service.end_date)}` : 'No dates'}{service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}{service.plan_reference ? `, ${service.plan_reference}` : ''}</p>}
           {outreach && <p><Link to={`/o/authorization/${outreach.id}`}>Outreach</Link> <Status tone={authTone(outreach.status)}>{label('auth_status', outreach.status)}</Status> Until {formatDate(outreach.end_date)}{outreach.plan_reference ? `, ${outreach.plan_reference}` : ''}</p>}
@@ -174,18 +197,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
           <Link to={`/o/member/${member.id}?tab=documents&sub=chart-consents`}>Open consents</Link>
         </Fold>
         {ep.ecm && can('note.view') && <CoreServicesFold episodeId={String(ep.id)} today={d.today} />}
-        <Fold title="Care team" summary={named.length ? named.join(', ') : 'No one assigned'}>
-          <Facts items={team.map(([name, role]) => [role || 'Care team', name])} />
-          <div className="cs-team-actions">{can('episode.edit') && <Button size="small" onClick={() => setAssigning('assign')}>Change care manager</Button>}<Button size="small" type="link" onClick={() => setAssigning('request')}>Member asked for a change</Button></div>
-        </Fold>
       </Folds>
-      <BenefitCard memberId={member.id} />
-      {can('authorization.view') && <AuthorizationCard memberId={member.id} onChanged={() => void refresh()} />}
-      {can('plan_form.view') && <div id="plan-forms" className="cs-anchor"><PlanFormsCard subject={{ memberId: member.id, episodeId: ep.id }} /></div>}
-      {can('plan_form.view') && <FormHoldsCard episodeId={String(ep.id)} />}
-      {assigning === 'assign' && <AssignDialog episodeId={String(ep.id)} member={d.member.name} onClose={() => setAssigning(null)} />}
-      {assigning === 'request' && <ChangeRequestDialog episodeId={String(ep.id)} onClose={() => setAssigning(null)} />}
-      {adding && <RecordForm object="task" open defaults={{ member_id: member.id, episode_id: ep.id, status: 'open' }} title="New task" onClose={() => setAdding(false)} onSaved={() => { setAdding(false); void refresh(); }} />}
     </div>
   );
 }

@@ -17,7 +17,7 @@ import { Status } from '../../ui/Page';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
-import { useCase, useHolds } from './case';
+import { useCase } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
@@ -58,7 +58,6 @@ function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
-  const holds = useHolds(member);
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
@@ -89,7 +88,6 @@ function About({ member }: { member: RecordRow }) {
         {(chart?.flags ?? []).slice(0, 3).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className={`mh-mark ${f.severity === 'critical' ? 'is-bad' : 'is-warn'}`} tabIndex={0}><Icon name="warning" />{f.label ?? words(f.flag ?? f.key ?? '')}</span></Tooltip>)}
         {Number(member.contact_overdue_days) > 0 && <span className="mh-mark is-warn">Contact {count(Number(member.contact_overdue_days), 'day')} late</span>}
         {current?.alerts?.map((a) => <Link key={a.text} to={a.path} className="mh-mark is-warn"><Icon name="warning" />{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link>)}
-        {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="mh-mark is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
         {stay && <span className="mh-mark is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
       </p>
       {(ep || manager || primary) && (

@@ -23,8 +23,8 @@ const contrast = (a: string, b: string) => { const [x, y] = [light(a), light(b)]
 
 /** Neutrals and status colors, the same values as styles/tokens.css. */
 const LIGHT = {
-  ink: '#18212f', text: '#222b39', second: '#566070', third: '#626c7c', faint: '#8d95a1', line: '#e9e6e0', control: '#8d949f', edge: '#d2cdc4', hover: '#f7f5f1', sunken: '#f5f3ef', track: '#eeebe6',
-  canvas: '#f3f1ed', surface: '#ffffff', raised: '#ffffff', coral: '#d4472f', step: '#cc4029', none: '#efece7', mask: 'rgba(24, 28, 36, 0.45)',
+  ink: '#18212f', text: '#222b39', second: '#566070', third: '#626c7c', faint: '#8d95a1', line: '#e6e8ec', control: '#8d949f', edge: '#cdd2da', hover: '#f6f7f9', sunken: '#f5f6f8', track: '#eceef1',
+  canvas: '#f4f5f7', surface: '#ffffff', raised: '#ffffff', coral: '#d4472f', step: '#cc4029', none: '#eef0f3', mask: 'rgba(24, 28, 36, 0.45)',
   good: ['#187a4b', '#e6f4ec', '#b5dcc6'], warn: ['#9a5b00', '#fcefd6', '#ecd09c'], bad: ['#b0163f', '#fce8ed', '#eeb4c4'], badDeep: '#8d1031',
 };
 const DARK: typeof LIGHT = {
@@ -73,7 +73,7 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       // Control edges meet the 3:1 contrast minimum against their surface.
       colorBorder: t.control, colorBorderSecondary: t.line, colorSplit: t.line,
       colorBgBase: t.surface, colorBgLayout: t.canvas, colorBgContainer: t.surface, colorBgElevated: t.raised, colorBgMask: t.mask, colorBgContainerDisabled: t.hover,
-      colorFillQuaternary: t.hover, colorFillTertiary: t.sunken, colorFillSecondary: dark ? '#2b2f36' : '#ebe8e2', colorFill: dark ? '#383d46' : '#dcd8d0', colorFillAlter: t.hover, controlItemBgHover: t.hover, controlItemBgActive: blue.tint, controlItemBgActiveHover: blue.tint2,
+      colorFillQuaternary: t.hover, colorFillTertiary: t.sunken, colorFillSecondary: dark ? '#2b2f36' : '#e8eaee', colorFill: dark ? '#383d46' : '#d9dce2', colorFillAlter: t.hover, controlItemBgHover: t.hover, controlItemBgActive: blue.tint, controlItemBgActiveHover: blue.tint2,
       borderRadius: 8, borderRadiusSM: 6, borderRadiusXS: 4, borderRadiusLG: 12,
       fontFamily: FONT, fontSize: 14, fontSizeSM: 13, fontSizeLG: 16, fontSizeHeading1: 26, fontSizeHeading2: 26, fontSizeHeading3: 26, fontSizeHeading4: 16, fontSizeHeading5: 14, lineHeightHeading3: 34 / 26, fontWeightStrong: 600,
       controlHeight: height, controlHeightSM: height - 6, controlHeightLG: height + 6, lineWidthFocus: 2,
@@ -88,7 +88,7 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       Table: { headerBg: t.surface, headerColor: t.third, headerSplitColor: 'transparent', headerBorderRadius: 0, headerSortActiveBg: t.surface, headerSortHoverBg: t.hover, bodySortBg: 'transparent', cellPaddingBlock: 13, cellPaddingInline: 12, cellPaddingBlockMD: 11, cellPaddingInlineMD: 12, cellPaddingBlockSM: 7, cellPaddingInlineSM: 12, cellFontSize: 14, cellFontSizeMD: 14, cellFontSizeSM: 14, rowHoverBg: t.hover, rowSelectedBg: blue.tint, rowSelectedHoverBg: blue.tint2, borderColor: t.line, footerBg: t.surface },
       Tabs: { horizontalItemPadding: '10px 0', horizontalItemGutter: 24, titleFontSize: 14, itemColor: t.second, itemSelectedColor: t.ink, itemHoverColor: t.ink, itemActiveColor: t.ink, inkBarColor: t.coral, lineWidthBold: 2 },
       Card: { headerFontSize: 16, headerHeight: 44, headerPadding: 16, bodyPadding: 16, extraColor: t.second },
-      Menu: { itemHeight: height, itemBorderRadius: 8, itemMarginInline: 0, itemSelectedBg: dark ? '#2b3038' : '#ebe8e2', itemSelectedColor: t.ink, itemHoverBg: t.sunken, itemColor: t.second, itemBg: 'transparent', subMenuItemBg: 'transparent' },
+      Menu: { itemHeight: height, itemBorderRadius: 8, itemMarginInline: 0, itemSelectedBg: dark ? '#2b3038' : '#e8eaee', itemSelectedColor: t.ink, itemHoverBg: t.sunken, itemColor: t.second, itemBg: 'transparent', subMenuItemBg: 'transparent' },
       Input: { activeShadow: `0 0 0 3px ${blue.tint2}`, hoverBorderColor: t.second },
       InputNumber: { hoverBorderColor: t.second, activeShadow: `0 0 0 3px ${blue.tint2}` },
       Select: { hoverBorderColor: t.second, activeOutlineColor: blue.tint2, optionSelectedBg: blue.tint, optionActiveBg: t.hover, optionSelectedFontWeight: 600 },
@@ -108,7 +108,7 @@ export function buildTheme(primaryColor: string | undefined, dark: boolean, comp
       Breadcrumb: { linkColor: t.third, separatorColor: t.faint },
       Drawer: { footerPaddingBlock: 12 },
       Tooltip: { colorBgSpotlight: dark ? '#383d46' : '#222b39' },
-      Avatar: { colorTextPlaceholder: dark ? '#2f343c' : '#e4e0d9', colorTextLightSolid: dark ? '#d6dae0' : '#3a4352' },
+      Avatar: { colorTextPlaceholder: dark ? '#2f343c' : '#e1e4e9', colorTextLightSolid: dark ? '#d6dae0' : '#3a4352' },
     },
   };
 }
