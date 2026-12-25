@@ -792,3 +792,44 @@ body.cal-side-open .cal-page { margin-right: calc(420px - var(--ss-page-room, 24
 .cal-card-more { color: var(--ant-color-text-secondary); }
 .cal-pull .cal-mini-day { aspect-ratio: 1; justify-self: center; }
 .cal-mv-bar:not(.cal-banner-holiday, .is-unanswered, .is-declined, .is-maybe, .is-pending, .is-busy, .cal-mv-holiday) { background: color-mix(in srgb, var(--ev) 22%, var(--ss-surface)); color: var(--ss-ink); }
+
+/* New appointment and editing: one column of signs and values beside the calendar (Front), a sheet on a phone (Outlook). */
+.cal-editor-root .ant-drawer-mask { background: transparent; backdrop-filter: none; }
+.cal-editor-head { padding: var(--ant-padding-sm) var(--ant-padding); }
+.cal-editor-name.ant-typography { flex: 1; margin: 0; }
+.cal-editor-body { flex: 1; padding: 0 var(--ant-padding); }
+.cal-editor-grid { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ant-padding-xs); gap: 0; }
+.cal-editor-field { grid-template-columns: 24px minmax(0, 1fr); border-bottom: 0; padding: var(--ant-padding-xs) 0; }
+.cal-editor-field > .cal-editor-field-icon { grid-column: 1; padding-top: var(--ant-padding-xxs); }
+.cal-editor-field > .cal-editor-field-body { grid-column: 2; }
+.cal-editor-pair { grid-template-columns: minmax(0, 1fr); }
+.cal-editor-date.ant-picker { width: 100%; }
+.cal-editor-date.ant-picker:not(:first-child) { width: 100%; }
+.cal-editor-conflict { display: flex; gap: var(--ant-padding-xs); color: var(--ss-bad); }
+.cal-editor-findlink.ant-btn { justify-self: start; }
+.cal-editor-moreset .ant-collapse-content-box { padding-inline: 0; }
+.cal-editor-bottom { position: sticky; bottom: 0; z-index: 5; display: grid; gap: var(--ant-padding-xs); padding: var(--ant-padding-sm) var(--ant-padding); background: var(--ant-color-bg-elevated); border-top: 1px solid var(--ant-color-border-secondary); }
+.cal-editor-bottom .cal-editor-foot { padding: 0; border: 0; position: static; }
+.cal-editor-buttons { display: flex; justify-content: flex-end; gap: var(--ant-padding-xs); }
+.cal-editor-field > .cal-editor-field-icon { align-self: start; align-items: center; height: var(--ant-control-height); padding-top: 0; }
+.cal-line-head { display: flex; align-items: center; gap: var(--ant-padding-xs); width: 100%; min-height: var(--ant-control-height-lg); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.cal-line-label { flex: none; }
+.cal-line-value { flex: 1; min-width: 0; overflow: hidden; text-align: end; white-space: nowrap; text-overflow: ellipsis; color: var(--ant-color-text-secondary); }
+.cal-line-body { display: grid; gap: var(--ant-padding-xs); padding-bottom: var(--ant-padding-xs); }
+.cal-whenblock { display: flex; gap: var(--ant-padding-lg); }
+.cal-whenblock > span { display: grid; }
+.cal-whenblock small { color: var(--ant-color-text-secondary); }
+.cal-whenblock strong { font-weight: 500; }
+.cal-editor.is-phone { background: var(--ant-color-bg-layout); }
+.cal-editor.is-phone .cal-editor-head { background: var(--ant-color-bg-layout); border-bottom: 0; }
+.cal-editor.is-phone .cal-editor-kinds { flex-wrap: nowrap; overflow-x: auto; padding: 0 var(--ant-padding) var(--ant-padding-xs); }
+.cal-editor.is-phone .cal-editor-kinds .ant-segmented-group { flex-wrap: nowrap; }
+.cal-editor.is-phone .cal-editor-grid { gap: var(--ant-padding-xs); }
+.cal-editor.is-phone .cal-editor-field { padding: var(--ant-padding-xxs) var(--ant-padding-sm); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
+.cal-editor.is-phone .cal-editor-field > .cal-editor-field-icon { height: var(--ant-control-height-lg); }
+.cal-editor.is-phone .cal-editor-field > .cal-editor-field-body { gap: 0; align-content: center; min-height: var(--ant-control-height-lg); }
+.cal-editor.is-phone .cal-editor-foot { padding: var(--ant-padding-sm) 0; border: 0; position: static; background: none; }
+.cal-editor.is-phone .cal-editor-moreset .ant-collapse-content-box .cal-editor-grid { padding-bottom: 0; }
+.cal-editor-history.ant-collapse > .ant-collapse-item { border: 0; }
+.cal-editor-history.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
+body.cal-side-open .cal-title { font-size: var(--ss-text-lead); }

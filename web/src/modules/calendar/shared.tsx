@@ -60,7 +60,8 @@ export function StaffSelect({ value, onChange, multiple, placeholder = 'Select s
 }
 
 /** Type-ahead on any record type (members by name or record number, programs, sites…). */
-export function RecordSelect({ canAdd, purpose, object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel, ariaLabel }: {
+export function RecordSelect({ canAdd, purpose, object, value, onChange, label, placeholder, filters, id, disabled, multiple, labels, onLabel, ariaLabel, autoFocus }: {
+  autoFocus?: boolean;
   ariaLabel?: string;
   /** Offers "New member" under the results, for people who may add one. */
   canAdd?: boolean;
@@ -86,7 +87,7 @@ export function RecordSelect({ canAdd, purpose, object, value, onChange, label, 
     return [...ids.map((v) => ({ value: v, label: known[v] ?? labels?.[v] ?? (v === value ? label : null) ?? chosen.get(v) ?? 'Loading…' })), ...found];
   }, [data, value, label, labels, known, chosen]);
   return (<>
-    <Select
+    <Select autoFocus={autoFocus}
       {...(offer ? { open, onOpenChange: setOpen, popupRender: (menu: ReactNode) => <>{menu}<div className="cal-select-add"><Button type="text" block icon={<PlusOutlined />} onMouseDown={(e) => e.preventDefault()} onClick={() => { setOpen(false); setAdding(search); }}>New member</Button></div></> } : {})}
       id={id} aria-label={ariaLabel ?? placeholder ?? label ?? 'Search'} disabled={disabled} className="ss-full" mode={multiple ? 'multiple' : undefined} value={value ?? undefined} allowClear placeholder={placeholder ?? 'Search'}
       showSearch={{ filterOption: false, onSearch: setSearch }} loading={isFetching} options={options} notFoundContent={nothingFound(data, isFetching)}
