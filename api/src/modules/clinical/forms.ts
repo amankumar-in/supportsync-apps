@@ -44,6 +44,7 @@ import { transitionTool } from './transition-tool-form.js';
 import { tellTeam } from '../crisis/crisis.js';
 import { CRISIS, dangerAnswer } from '../crisis/rule.js';
 import { taskLines } from '../../platform/task-lines.js';
+import { asShipped } from '../workflow/store.js';
 
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, ...standardPlans, { definition: transitionTool, category: 'other' }];
 
@@ -64,23 +65,23 @@ const seeded = new Set<string>();
 export async function seedStandardForms(ctx: Ctx, force = false): Promise<{ created: string[] }> {
   if (seeded.has(ctx.agency.id) && !force) return { created: [] };
   const have = new Set((await query<{ key: string }>(`select key from o_form_definition where agency_id = $1`, [ctx.agency.id])).map((r) => r.key));
-  const created: string[] = [];
+  const created: string[] = []; const as = asShipped(ctx);
   for (const form of standardForms) {
     const def = form.definition;
     if (have.has(def.key)) continue;
     const problems = checkDefinition(def);
     if (problems.length) throw new Error(`Standard form ${def.key} is not valid: ${problems.join(' ')}`);
     const pending = pendingWording(def).length > 0;
-    const record = await sysCreate(ctx, 'form_definition', {
+    const record = await sysCreate(as, 'form_definition', {
       key: def.key, name: tr(def.title), category: form.category, description: tr(def.description), note_types: form.noteTypes ?? [], languages: def.languages,
       who_may_fill: def.settings?.whoMayFill ?? ['staff'], draft: def, standard: true, locked_content: Boolean(def.settings?.lockedContent), wording_pending: pending,
       license_status: def.license?.status ?? 'agency_owned', license_note: licenseText(def) || null, license_confirm_needed: Boolean(def.license?.confirmBeforeUse),
       source_name: def.source?.name ?? null, source_edition: def.source?.edition ?? null, min_age: form.minAge ?? null, max_age: form.maxAge ?? null, status: 'draft',
     });
-    if (!pending) await publishVersion(ctx, record, def, 'Standard form (unchanged)');
+    if (!pending) await publishVersion(as, record, def, 'Standard form (unchanged)');
     created.push(def.key);
   }
-  await newEditions(ctx);
+  await newEditions(as);
   seeded.add(ctx.agency.id);
   return { created };
 }

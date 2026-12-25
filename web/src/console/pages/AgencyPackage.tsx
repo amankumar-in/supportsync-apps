@@ -3,7 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Alert, Button, Col, Form, Input, Modal, Radio, Row, Select, Space, Typography } from 'antd';
 import { useState } from 'react';
-import { formatDate, formatNumber } from '../../lib/format';
+import { agencyToday, formatDate, formatNumber } from '../../lib/format';
 import { Section, Status as Tag } from '../../ui/Page';
 import { DataTable } from '../../platform/DataTable';
 import { capi, useOptions, type Module } from '../api';
@@ -17,7 +17,7 @@ export interface Entitlements { packageKey?: string | null; packageVersion?: str
 interface Ending { module: string; name: string; stays: string; stops: string; open: Array<{ label: string; n: number; duty: boolean }> }
 type Row_ = Module & { grant?: Grant };
 /** `sold`: the package has it, and this agency never got it, because the module is newer than the agency. */
-const stateOf = (r: Row_, held: Entitlements | null, sold: boolean): [string, string | undefined] => (r.neverGated ? ['Always included', undefined] : !held || r.grant?.on ? ['Included', 'green'] : r.grant?.to ? [r.grant.closed || !r.finishable ? 'Ended, readable' : 'Ended, finishing open work', 'gold'] : sold ? ['In the package, not added', 'gold'] : ['Not included', undefined]);
+const stateOf = (r: Row_, held: Entitlements | null, sold: boolean): [string, string | undefined] => (r.neverGated ? ['Always included', undefined] : r.grant?.on && r.grant.from && r.grant.from > agencyToday() ? [`Starts ${formatDate(r.grant.from)}`, 'gold'] : !held || r.grant?.on ? ['Included', 'green'] : r.grant?.to ? [r.grant.closed || !r.finishable ? 'Ended, readable' : 'Ended, finishing open work', 'gold'] : sold ? ['In the package, not added', 'gold'] : ['Not included', undefined]);
 
 export function PackageTab({ id, held, manage }: { id: string; held: Entitlements | null; manage: boolean }) {
   const options = useOptions().data; const { save, busy, problem, clear } = useSave(); const [open, setOpen] = useState(false); const [one, setOne] = useState<Row_ | null>(null); const pack = options?.packages.find((p) => p.key === held?.packageKey); const next = held?.next; const nextPack = options?.packages.find((p) => p.key === next?.packageKey);

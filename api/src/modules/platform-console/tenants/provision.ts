@@ -7,7 +7,7 @@ import { newCode } from '../../portal/recovery.js';
 import { reachesOutside } from '../outside.js';
 import { usDay } from '../../../lib/words.js';
 import { STATUSES, type Status } from '../holdings.js';
-import { query } from '../../../db/client.js';
+import { query, queryAs } from '../../../db/client.js';
 import { DEFAULT_ZONE, addDays, dayIn } from '../../../lib/agency-date.js';
 import { createAgency } from '../../../lib/agencies.js';
 import { now } from '../../../lib/clock.js';
@@ -29,6 +29,7 @@ import { openCell } from '../readiness/cells.js';
 import { clauseMissing } from '../../security/part2-mode.js';
 import { createLink } from '../readiness/questionnaire.js';
 import { loadAgency, NO_AGREEMENTS, patchPlatformInfo, platformInfo, TENANT_KINDS, type Agreements, type TenantKind } from '../tenant-info.js';
+import { openFor } from '../holdings.js';
 import { addDemoStaff, loadDemoRecords, loadDemoVisits } from './demo-data.js';
 import { assignPackage } from './packages.js';
 import { closeRequest, getRequest } from './requests.js';
@@ -70,7 +71,7 @@ export interface Provisioned { id: string; name: string; slug: string; inviteUrl
 /** Problems with the form, all at once, before anything is made. */
 export function provisionProblems(input: ProvisionInput, today: string): string[] {
   const out: string[] = [];
-  if (input.name.trim().length < 2) out.push('Name is required.');
+  if (input.name.trim().length < 2) out.push('Agency name is required.');
   if (!/^[a-z0-9][a-z0-9-]{2,58}[a-z0-9]$/.test(input.slug)) out.push('The web address name must be 4 to 60 lowercase letters, numbers, or dashes.');
   // The same check as on the agency profile, so that what is accepted here is accepted there.
   if (input.npi && !validNpi(input.npi)) out.push('This is not a valid NPI. Check the 10 digits.');
@@ -81,6 +82,9 @@ export function provisionProblems(input: ProvisionInput, today: string): string[
   if (input.kind === 'production' && !input.admin) out.push('The first administrator is required.');
   if (input.kind === 'production' && !input.orderReference?.trim()) out.push('The signed order reference is required.');
   if (input.kind === 'production' && input.demoRecords) out.push('Fictional records can be added only to a demo, trial, or practice agency.');
+  if (input.onboarding && input.targetOn && input.targetOn < today) out.push('The go-live date cannot be in the past.');
+  if (input.demoRecords && input.packageFrom && input.packageFrom > today) out.push('Fictional records need a package that has started. Set Starts to today or earlier, or clear Add fictional members.');
+  if (temporary && input.endsOn && input.packageFrom && input.packageFrom > input.endsOn) out.push(`The ${input.kind} must end after the package starts.`);
   if (input.admin && (!input.admin.name.trim() || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(input.admin.email))) out.push('Enter the administrator’s name and email.');
   return out;
 }
@@ -164,9 +168,9 @@ async function afterRequest(opportunityId: string, input: ProvisionInput, operat
     if (opp.organization_id && input.packageTo && !crmSettings(company?.settings).renewal_days) await openRenewal({ organizationId: opp.organization_id, contactId: opp.contact_id, name: opp.name, termEnd: input.packageTo, ownerId: opp.owner_id });
   } else if (['ag_new', 'ag_qualified', 'demo_booked', 'demo_held'].includes(opp.stage)) {
     const { updateRecord } = await import('../../../platform/engine.js');
-    await updateRecord(await systemCtx(opp.agency_id), 'opportunity', opportunityId, { stage: 'ag_trial', next_step: 'Follow up before the demo tenant ends', next_step_date: addDays(input.endsOn!, -7) }, { system: true });
+    await updateRecord(await systemCtx(opp.agency_id), 'opportunity', opportunityId, { stage: 'ag_trial', next_step: 'Follow up before the demo agency ends', next_step_date: addDays(input.endsOn!, -7) }, { system: true });
   }
-  if (opp.owner_id !== operator.user.id) await notifyUsers(opp.agency_id, [opp.owner_id], { kind: 'info', title: input.kind === 'production' ? `${input.name} is ready` : `Demo tenant ready: ${input.name}`, body: null, link: `/o/opportunity/${opportunityId}` });
+  if (opp.owner_id !== operator.user.id) await notifyUsers(opp.agency_id, [opp.owner_id], { kind: 'info', title: input.kind === 'production' ? `${input.name} is ready` : `Demo agency ready: ${input.name}`, body: null, link: `/o/opportunity/${opportunityId}` });
 }
 
 export async function seedDemo(...input: Parameters<typeof runSeedDemo>) { return operatorWork('set-up', () => runSeedDemo(...input)); }
@@ -187,6 +191,8 @@ async function runResetDemo(agencyId: string, confirmName: string, operator: Ope
   const info = platformInfo(agency);
   if (!(agency.settings.platform as { kind?: string } | undefined)?.kind || !['demo', 'trial', 'practice'].includes(info.kind) || info.company) throw badRequest('Only a demo, trial or practice agency can be reset.');
   if (confirmName.trim() !== agency.name) throw badRequest('Type the agency’s name exactly as it is shown.');
+  // The records are made again right after the old ones are taken out, so nothing may refuse them then.
+  if (!openFor(agency, 'billing', dayIn(agency.timezone))) throw badRequest('Billing is not running for this agency today, so the fictional records can’t be made again. Change the package first.');
   if (!agency.name.trim()) throw badRequest('Name is required.');
   const [left] = await query<{ stuck: number }>(`select pc_clear_agency($1, $2) as stuck`, [agencyId, KEPT]);
   const roles = await query<{ key: string; id: string }>(`select key, id from role where agency_id = $1`, [agencyId]);
@@ -289,7 +295,7 @@ export async function runTenantEndDates(at: Date = now()): Promise<{ warned: num
       const [opp] = await query<{ agency_id: string; owner_id: string | null }>(`select agency_id, owner_id from o_opportunity where id = $1 and deleted_at is null`, [info.prospectId]);
       if (!opp) continue;
       const { createTask } = await import('../../clinical/common.js');
-      const task = await createTask(await systemCtx(opp.agency_id), { subject: `Demo tenant ends on ${usDay(info.trialEndsOn!)}: ${agency.name}`, assignee_id: opp.owner_id, due_date: addDays(today, 2), source: 'sales', source_key: `tenant_end:${agency.id}:${info.trialEndsOn}` });
+      const task = await createTask(await systemCtx(opp.agency_id), { subject: `Demo agency ends on ${usDay(info.trialEndsOn!)}: ${agency.name}`, assignee_id: opp.owner_id, due_date: addDays(today, 2), source: 'sales', source_key: `tenant_end:${agency.id}:${info.trialEndsOn}` });
       await query(`update o_task set opportunity_id = $2 where id = $1`, [task.id, info.prospectId]);
       warned++;
     }
@@ -314,8 +320,11 @@ export async function tenantDetail(...input: Parameters<typeof runTenantDetail>)
 async function runTenantDetail(agencyId: string) {
   const agency = await loadAgency(agencyId);
   const info = platformInfo(agency);
-  const admins = await query(`select m.user_id, u.name, u.email, m.status, r.name as role, coalesce(u.two_factor_enabled, false) as two_factor, (select max(expires_at) from invitation i where i.agency_id = m.agency_id and i.email = u.email and i.accepted_at is null and i.revoked_at is null) as invitation_expires
+  const admins = await query<{ user_id: string; two_factor: boolean; passkey?: boolean } & Record<string, unknown>>(`select m.user_id, u.name, u.email, m.status, r.name as role, coalesce(u.two_factor_enabled, false) as two_factor, (select max(expires_at) from invitation i where i.agency_id = m.agency_id and i.email = u.email and i.accepted_at is null and i.revoked_at is null) as invitation_expires
     from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id where m.agency_id = $1 and 'agency_admin' = any(held_role_keys(m.agency_id, m.user_id)) and m.status <> 'deactivated' order by m.created_at`, [agencyId]);
+  // A passkey is a second step of its own: whoever has one is not shown as having none.
+  const withKeys = new Set((await queryAs<{ user_id: string }>('sign-in', `select distinct user_id from passkey where user_id = any($1)`, [admins.map((a) => a.user_id)])).map((k) => k.user_id));
+  for (const a of admins) a.passkey = withKeys.has(a.user_id);
   const [counts] = await query<{ staff: number; members: number; claims: number; message_templates: number; document_templates: number }>(`select (select count(*)::int from o_message_template where agency_id = $1 and deleted_at is null) as message_templates, (select count(*)::int from o_document_template where agency_id = $1 and deleted_at is null) as document_templates, ${AGENCY_COUNTS.staff('$1')} as staff, ${AGENCY_COUNTS.members('$1')} as members, (select count(*)::int from o_claim where agency_id = $1 and deleted_at is null) as claims`, [agencyId]);
   const { settings, ...rest } = agency;
   return { agency: rest, info, emailHeld: !(await reachesOutside(agencyId, 'email')), entitlements: settings.entitlements ?? null, admins, counts };

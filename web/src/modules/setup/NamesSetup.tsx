@@ -48,7 +48,9 @@ function Names({ data }: { data: Data }) {
       <Form form={form} layout="vertical" initialValues={now} onFinish={(v) => void save(v)} scrollToFirstError={{ block: 'center' }}>
         {data.names.map((n) => <Section key={n.key} title={n.standard.one}><div className="fs-two">
           {(['one', 'many'] as const).map((f) => <Form.Item key={f} name={[n.key, f]} label={f === 'one' ? 'Singular' : 'Plural'} normalize={(v: string) => v?.trimStart()} rules={[{ required: true, whitespace: true, message: `${f === 'one' ? 'Singular' : 'Plural'} name is required.` }]}>
-            <AutoComplete maxLength={40} options={f === 'one' ? [[n.standard.one, n.standard.many] as [string, string], ...OFFERED[n.key]].map(([one, many]) => ({ value: one, many })) : []} onSelect={(_, o) => { if ('many' in o) form.setFieldValue([n.key, 'many'], (o as { many: string }).many); }} />
+            <AutoComplete maxLength={40} options={f === 'one' ? [[n.standard.one, n.standard.many] as [string, string], ...OFFERED[n.key]].map(([one, many]) => ({ value: one, many })) : []} onSelect={(_, o) => { if ('many' in o) form.setFieldValue([n.key, 'many'], (o as { many: string }).many); }}
+              // A singular typed by hand brings its plural along until the plural was typed itself.
+              onChange={f === 'one' ? (v: string) => { const one = v.trim(); if (one && !form.isFieldTouched([n.key, 'many'])) form.setFieldValue([n.key, 'many'], [[n.standard.one, n.standard.many], ...OFFERED[n.key]].find(([x]) => x!.toLowerCase() === one.toLowerCase())?.[1] ?? `${one}s`); } : undefined} />
           </Form.Item>)}
         </div></Section>)}
       </Form>

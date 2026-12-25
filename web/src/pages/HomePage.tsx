@@ -10,7 +10,7 @@ import { agencyToday, formatClock, formatNumber } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
 import { MyDanger } from '../modules/crisis/CrisisMark';
 import { DraftsCard } from '../modules/ai/Drafts';
-import { OnboardingHomeLine } from '../modules/onboarding/HomeCard';
+import { OnboardingHomeLine, SetupHomeLine } from '../modules/onboarding/HomeCard';
 import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
 import { MyDayAgenda, useMyDay, type Day } from '../modules/tasks/MyDay';
@@ -58,6 +58,7 @@ export function HomePage() {
         about={c && <>{schedule && <span>{count(c.appointments, 'appointment')}</span>}{tasks && <span>{count(c.tasks_due + c.tasks_overdue, 'task')} due</span>}</>}
       />
       <MyDanger />
+      {can('setup.agency') && !isCompany(meta) && <><SetupHomeLine /><OnboardingHomeLine /></>}
       {day.data && <TodayLead day={day.data} at={day.dataUpdatedAt} />}
       {(schedule || tasks) && (
         <div className={schedule && (tasks || workHome) ? 'hm-two' : undefined}>
@@ -75,7 +76,7 @@ export function HomePage() {
           {!home.isLoading && !home.error && !dashboard && <Waiting />}
         </div>
       )}
-      {can('setup.agency') && <OnboardingHomeLine />}
+      {can('setup.agency') && isCompany(meta) && <OnboardingHomeLine />}
     </Page>
   );
 }

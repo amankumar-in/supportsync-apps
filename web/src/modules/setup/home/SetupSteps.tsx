@@ -23,7 +23,7 @@ export function SetupSteps({ query: q }: { query: UseQueryResult<StepsAnswer> })
       {d.steps.filter((s) => s.group === g).map((s) => <li key={s.key} className={s.key === d.next ? 'is-next' : undefined}>
         <Icon name={s.done ? 'ok' : 'todo'} size={20} className={s.done ? 'st-done' : 'st-open'} label={s.done ? 'Done' : 'Open'} />
         <span><Link to={s.to}><strong>{s.label}</strong></Link><small>{s.words}{s.kept_by && `. Marked as done by ${s.kept_by}, ${formatDate(s.kept_at)}`}</small></span>
-        {s.kept_by ? <Button size="small" loading={busy === s.key} onClick={() => void mark(s.key, false)} aria-label={`Open again: ${s.label}`}>Open again</Button> : !s.done && <Button size="small" loading={busy === s.key} onClick={() => void mark(s.key, true)} aria-label={`Mark as done: ${s.label}`}>Mark as done</Button>}
+        {s.kept_by ? <Button size="small" loading={busy === s.key} onClick={() => void mark(s.key, false)} aria-label={`Open again: ${s.label}`}>Open again</Button> : !s.done && !(s.key === 'profile') && <Button size="small" loading={busy === s.key} onClick={() => void mark(s.key, true)} aria-label={`Mark as done: ${s.label}`}>Mark as done</Button>}
       </li>)}
     </ul></Section>)}
     <p className="st-quiet">Contracts, training and go-live with each health plan are on <Link to="/getting-started">Getting started</Link>.</p>

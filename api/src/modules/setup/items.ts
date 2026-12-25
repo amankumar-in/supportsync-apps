@@ -18,6 +18,7 @@ import { SECTION_KEYS, type PackContent, type PackItem, type SectionKey } from '
 import { HANDLERS, loadEnv, type Env } from '../platform-console/packs/sections.js';
 import { workflowItem } from '../platform-console/packs/store.js';
 import type { AgencyRecord } from '../platform-console/tenant-info.js';
+import { STARTER_TEMPLATES } from '../messaging/service.js';
 import { STARTER_TYPES } from '../scheduling/starter.js';
 import { starterRules } from '../workflow/automation.js';
 import { forgetAgencyWorkflows } from '../workflow/runtime.js';
@@ -58,6 +59,11 @@ function shippedItem(section: SectionKey, item: PackItem): PackItem | null {
   if (section === 'automation_rules') { const r = starterRules.find((x) => x.seedKey === item.key); return r ? { key: r.seedKey, label: r.name, data: { name: r.name, description: r.description, object: r.object, category: r.category, body: r.body as unknown as Record<string, unknown> } } : null; }
   if (section === 'roles') { const r = roleTemplates.find((x) => x.key === item.key); return r ? { key: r.key, label: r.name, data: { name: r.name, description: r.description, permissions: permissionsFor(r).sort(), recordAccess: r.recordAccess, ...(item.data.basedOn ? { basedOn: item.data.basedOn } : {}) } } : null; }
   if (section === 'appointment_types') { const t = STARTER_TYPES.find((x) => slug(String(x.name)) === item.key); return t ? { key: item.key, label: String(t.name), data: { ...t, status: 'active' } } : null; }
+  if (section === 'message_templates') for (const t of STARTER_TEMPLATES) for (const es of [false, true]) {
+    const name = es ? `${t.name} (Spanish, needs review)` : t.name; const language = es ? 'spanish' : 'english';
+    if ((es && !t.es) || `${language}:${t.channel}:${slug(name)}` !== item.key) continue;
+    return { key: item.key, label: name, data: { name, channel: t.channel, purpose: t.purpose, language, folder: t.folder, scope: 'team', body: es ? t.es! : t.body, active: true, ...(es ? {} : { shortcut: t.shortcut, ...(t.subject ? { subject: t.subject } : {}) }) } };
+  }
   if (section === 'document_templates') { const f = STARTER_FORMS.find((x) => `signable:${slug(x.name)}` === item.key); return f ? { key: item.key, label: f.name, data: { name: f.name, body: f.body, summary: f.summary, what_it_means: f.what_it_means } } : null; }
   return null;
 }
@@ -74,7 +80,8 @@ const faceOf = (o: object) => { const { value, label, color, active } = o as { v
 const differs = (section: SectionKey, is: PackItem, shipped: PackItem): boolean => {
   if (section === 'automation_rules') return !sameState({ n: is.data.name, b: is.data.body }, { n: shipped.data.name, b: shipped.data.body });
   if (section === 'workflows') return !sameState({ n: is.data.name, b: is.data.body }, { n: shipped.data.name, b: shipped.data.body });
-  return Object.entries(shipped.data).some(([k, v]) => !(v === false && !is.data[k]) && !sameState(Array.isArray(v) ? [...v].sort() : v, Array.isArray(is.data[k]) ? [...(is.data[k] as unknown[])].sort() : is.data[k]));
+  // A pack does not carry the Spanish name, so its absence there says nothing about a change.
+  return Object.entries(shipped.data).some(([k, v]) => !(v === false && !is.data[k]) && !(k === 'name_es' && !(k in is.data)) && !sameState(Array.isArray(v) ? [...v].sort() : v, Array.isArray(is.data[k]) ? [...(is.data[k] as unknown[])].sort() : is.data[k]));
 };
 
 /** Roles that a person at the agency changed, by key. What SupportSync itself added to a role is no change of the agency. */

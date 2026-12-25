@@ -9,6 +9,7 @@ import { createRecord, getRecord, updateRecord } from '../../platform/engine.js'
 import type { RecordRow } from '../../platform/types.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { ensureLayouts } from './layouts.js';
+import { asShipped } from '../workflow/store.js';
 import { blankPlan, cencalStarter, checkProfile, SAMPLE_PLAN, samplePlan, statewideDefault, type FilePackaging, type Profile, type ProfileStatus } from './packaging.js';
 import { FILE_KINDS, SCHEMA_VERSION, versionInForce, type FileKind } from './schema.js';
 import { logEvent, todayIn } from './settings.js';
@@ -40,7 +41,7 @@ function upgradeStarter(files: Profile['files']): Profile['files'] | null {
 }
 
 /** Makes sure the agency has the DHCS reference layout, and a CenCal starting point when CenCal is one of its payers. */
-export async function ensureDefaults(ctx: Ctx): Promise<void> { await ensureLayouts(); await oneAtATime(ctx, () => defaults(ctx)); }
+export async function ensureDefaults(ctx: Ctx): Promise<void> { await ensureLayouts(); await oneAtATime(ctx, () => defaults(asShipped(ctx))); }
 /** Two pages that open at the same moment would both write the next version of a setup, and one of them would fail. */
 const oneAtATime = (ctx: Ctx, run: () => Promise<void>): Promise<void> => atOnce(async () => { await query('select pg_advisory_xact_lock(hashtext($1))', [`plan-file-setup:${ctx.agency.id}`]); await run(); });
 async function defaults(ctx: Ctx): Promise<void> {

@@ -74,7 +74,7 @@ function QuestionCard({ q, view, onAnswer, readOnly, onHistory }: Omit<Props, 'o
       <div className="ob-field"><Field q={q} value={value} view={view} disabled={readOnly} onChange={setValue} onNow={now} onCommit={() => void commit()} /></div>
       {problem && <Alert type="error" showIcon title={problem} className="ob-field" />}
       <Space className="ob-question-foot">
-        {state === 'saving' ? <Typography.Text type="secondary">Saving…</Typography.Text> : saved ? <Typography.Text type="secondary">Answered by {saved.byName}</Typography.Text> : q.blocksGoLive ? <Tag tone="none">Needed before go-live</Tag> : null}
+        {state === 'saving' ? <Typography.Text type="secondary">Saving…</Typography.Text> : saved?.value === 'unsure' ? <Tag tone="warn">Still open</Tag> : saved ? <Typography.Text type="secondary">Answered by {saved.byName}</Typography.Text> : q.blocksGoLive ? <Tag tone="none">Needed before go-live</Tag> : null}
         {onHistory && saved && <Button type="link" size="small" onClick={() => onHistory(q)}>History</Button>}
       </Space>
     </Card>

@@ -153,7 +153,7 @@ export async function listMessages({ company }: Sales, when: 'open' | 'answered'
     const web = r.meta.web as { kind?: string; days?: string[]; times?: string[]; wanted?: string | null; page?: string | null; job_title?: string | null } | undefined;
     return {
       id: r.id, at: r.occurred_at, kind: web?.kind === 'demo' ? 'demo' as const : 'message' as const, subject: r.subject, text: r.body,
-      name: [r.first_name, r.last_name].filter(Boolean).join(' ') || null, organization: r.company, email: r.email, phone: r.phone, job_title: web?.job_title ?? null,
+      name: [r.first_name, r.last_name].filter(Boolean).join(' ') || null, first_name: r.first_name, last_name: r.last_name, organization: r.company, email: r.email, phone: r.phone, job_title: web?.job_title ?? null,
       days: web?.days ?? [], times: web?.times ?? [], wanted: web?.wanted ?? null, lead_id: r.lead_id, opportunity_id: r.opportunity_id,
       answered_at: (r.meta.answered_at as string | undefined) ?? null, answered_by: (r.meta.answered_by as string | undefined) ?? null,
     };

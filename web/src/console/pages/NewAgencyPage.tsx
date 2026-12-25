@@ -13,7 +13,7 @@ import { Page, Section } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
 
 const slugOf = (name: string) => name.toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 60);
-const ZONES = ['America/Los_Angeles', 'America/Phoenix', 'America/Denver', 'America/Chicago', 'America/New_York', 'Pacific/Honolulu'].map((z) => ({ value: z, label: z.replace('_', ' ') }));
+const ZONES = [['America/Los_Angeles', 'Pacific Time'], ['America/Phoenix', 'Mountain Time, Arizona'], ['America/Denver', 'Mountain Time'], ['America/Chicago', 'Central Time'], ['America/New_York', 'Eastern Time'], ['Pacific/Honolulu', 'Hawaii Time']].map(([value, label]) => ({ value: value!, label: label! }));
 interface Made { id: string; name: string; inviteUrl: string | null; inviteCode: string | null; onboardingUrl: string | null; setup: { applied: number; skipped: Array<{ section: string; label: string; reason: string }> } | null }
 const plusDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
@@ -97,7 +97,7 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
   };
   const submit = async (v: Record<string, unknown>) => {
     const { adminName, adminEmail, ...rest } = v as { adminName?: string; adminEmail?: string };
-    const body = { ...Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, x === '' ? null : x])), admin: adminName?.trim() || adminEmail?.trim() ? { name: adminName?.trim() ?? '', email: adminEmail?.trim() ?? '' } : null, demoRecords: !production && rest && (v.demoRecords as boolean) === true, onboarding: production && (v.onboarding as boolean) === true, requestId: request?.id ?? null };
+    const body = { ...Object.fromEntries(Object.entries(rest).map(([k, x]) => [k, x === '' ? null : x])), admin: adminName?.trim() || adminEmail?.trim() ? { name: adminName?.trim() ?? '', email: adminEmail?.trim() ?? '' } : null, demoRecords: !production && rest && (v.demoRecords as boolean) === true, onboarding: production && (v.onboarding as boolean) === true, requestId: request?.id ?? null, ...(temporary ? { packageTo: null } : {}) };
     const result = await save<Made>('/api/console/agencies', 'POST', body, 'Agency created');
     if (result) onMade(result); else window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -111,12 +111,12 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
       <Section title="Agency" >
         <Form.Item name="kind" label="Type" required><Radio.Group optionType="button" options={options.kinds} /></Form.Item>
         <Row gutter={16}>
-          <Col xs={24} md={12}><Form.Item name="name" label="Name" rules={need('Name is required.')}><Input maxLength={120} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="name" label="Agency name" rules={need('Agency name is required.')}><Input maxLength={120} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="slug" label="Web address name" rules={need('Web address name is required.')}><Input maxLength={60} onChange={() => setSlugTouched(true)} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="legalName" label="Legal name"><Input maxLength={200} /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="npi" label="NPI"><Input maxLength={10} inputMode="numeric" /></Form.Item></Col>
           <Col xs={12} md={6}><Form.Item name="timezone" label="Time zone" required><Select options={ZONES} /></Form.Item></Col>
-          {temporary && <Col xs={24} md={12}><Form.Item name="endsOn" label="End date" rules={need('End date is required.')}><DayInput /></Form.Item></Col>}
+          {temporary && <Col xs={24} md={12}><Form.Item name="endsOn" label={kind === 'trial' ? 'Trial ends' : 'Demo ends'} rules={need(kind === 'trial' ? 'Trial ends is required.' : 'Demo ends is required.')}><DayInput /></Form.Item></Col>}
         </Row>
         {!production && <Form.Item name="demoRecords" valuePropName="checked" noStyle><Checkbox>Add fictional members, referrals and appointments</Checkbox></Form.Item>}
       </Section>
@@ -124,8 +124,8 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
         <Row gutter={16}>
           <Col xs={24} md={12}><Form.Item name="packageKey" label="Package" rules={need('Package is required.')}><Select options={options.packages.filter((p) => p.active).map((p) => ({ value: p.key, label: p.name }))} /></Form.Item></Col>
           {packs.length > 0 && <Col xs={24} md={12}><Form.Item name="setupPackId" label="Start with the setup of"><Select allowClear placeholder="Standard setup" options={packs.filter((p) => p.latest).map((p) => ({ value: p.id, label: p.name }))} /></Form.Item></Col>}
-          <Col xs={12} md={6}><Form.Item name="packageFrom" label="Starts"><DayInput /></Form.Item></Col>
-          <Col xs={12} md={6}><Form.Item name="packageTo" label="Ends"><DayInput /></Form.Item></Col>
+          <Col xs={12} md={6}><Form.Item name="packageFrom" label="Starts" dependencies={['demoRecords', 'kind']} rules={[({ getFieldValue }) => ({ validator: (_, v: string) => (v && v > plusDays(0) && getFieldValue('kind') !== 'production' && getFieldValue('demoRecords') ? Promise.reject(new Error('Fictional records need a start today or earlier.')) : Promise.resolve()) })]}><DayInput /></Form.Item></Col>
+          {!temporary && <Col xs={12} md={6}><Form.Item name="packageTo" label="Package ends" dependencies={['packageFrom']} rules={[({ getFieldValue }) => ({ validator: (_, v: string) => (v && v < (getFieldValue('packageFrom') || plusDays(0)) ? Promise.reject(new Error('Package ends must not be before Starts.')) : Promise.resolve()) })]}><DayInput /></Form.Item></Col>}
           {production && <Col xs={24} md={12}><Form.Item name="orderReference" label="Signed order reference" rules={need('Signed order reference is required.')}><Input maxLength={200} /></Form.Item></Col>}
           {production && <Col xs={24} md={12}><Form.Item name="baaReference" label="Business associate agreement reference"><Input maxLength={200} /></Form.Item></Col>}
           {production && <Col xs={24} md={12}><Form.Item name="baaSignedOn" label="BAA signed on"><DayInput /></Form.Item></Col>}
@@ -133,7 +133,7 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
       </Section>
       <Section title="First administrator" >
         <Row gutter={16}>
-          <Col xs={24} md={12}><Form.Item name="adminName" label="Name" rules={production ? need('Name is required.') : []}><Input maxLength={120} /></Form.Item></Col>
+          <Col xs={24} md={12}><Form.Item name="adminName" label="Administrator name" rules={production ? need('Administrator name is required.') : []}><Input maxLength={120} /></Form.Item></Col>
           <Col xs={24} md={12}><Form.Item name="adminEmail" label="Email" rules={[...(production ? need('Email is required.') : []), { type: 'email', message: 'Enter a valid email address.' }]}><Input maxLength={200} /></Form.Item></Col>
         </Row>
       </Section>
@@ -159,7 +159,7 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
           <Form.Item name="targetOn" label="Go-live date" className="pc-short"><DayInput /></Form.Item>
         </Section>
       )}
-      <Space><Button type="primary" htmlType="submit" size="large" loading={busy} disabled={blocked}>Create agency</Button><Link to="/console/agencies"><Button size="large">Cancel</Button></Link></Space>
+      <Space className="ss-gap-top"><Button type="primary" htmlType="submit" size="large" loading={busy} disabled={blocked}>Create agency</Button><Link to="/console/agencies"><Button size="large">Cancel</Button></Link>{busy && <span role="status">Creating the agency. This takes about half a minute.</span>}</Space>
     </Form>
     </>
   );
