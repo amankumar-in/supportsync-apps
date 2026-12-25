@@ -69,7 +69,7 @@ export function TimeInput({ value, onChange, id, disabled }: InputProps<string>)
 
 /** The last line of a list of records: add one that is not there yet. */
 const NEW = '+new';
-export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick, purpose, 'aria-label': label }: InputProps<string> & { object: string; purpose?: LookupPurpose; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
+export function LookupInput({ value, onChange, id, disabled, object, initialLabel, filters, placeholder, onPick, purpose, fixed, 'aria-label': label }: InputProps<string> & { /** It always has an answer (required, or a list that starts with one): it is changed, never emptied. */ fixed?: boolean; object: string; purpose?: LookupPurpose; onPick?: (name: string | null) => void; initialLabel?: string; filters?: Filter[]; placeholder?: string }) {
   const { object: getObject, can } = useMeta();
   const [search, setSearch] = useState('');
   // Somebody who may add this kind of record adds it from here, in the same drawer.
@@ -91,7 +91,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
       aria-label={label ?? (id ? undefined : placeholder ?? def?.label)}
       disabled={disabled}
       showSearch={{ filterOption: false, onSearch: setSearch }}
-      allowClear
+      allowClear={!fixed}
       className="ss-full"
       placeholder={placeholder ?? `Search ${getObject(object)?.plural.toLowerCase() ?? 'records'}`}
       loading={query.isFetching}
@@ -104,7 +104,7 @@ export function LookupInput({ value, onChange, id, disabled, object, initialLabe
   );
 }
 
-export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers, 'aria-label': label }: InputProps<string | string[]> & { /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
+export function UserInput({ value, onChange, id, disabled, multiple, roles, only, placeholder, relative, members, reviewers, fixed, 'aria-label': label }: InputProps<string | string[]> & { /** It always has an answer (required, or a list that starts with one): it is changed, never emptied. */ fixed?: boolean; /** The person chosen is given members: who is not cleared is shown so and cannot be chosen. */ members?: boolean; /** The person chosen reviews or co-signs: only who may, and never oneself. */ reviewers?: boolean; /** Also offers whoever is looking, and their team: for filters. */ relative?: boolean; multiple?: boolean; placeholder?: string; roles?: string[]; only?: string[] }) {
   const { meta } = useMeta();
   // A field can be limited to certain roles by key. A role the agency made itself is not in any such list, so its people are offered too.
   const fits = (p: (typeof meta.people)[number]) => (!only || only.includes(p.id)) && (!roles?.length || roles.includes(p.role_key ?? '') || p.role_system === false);
@@ -116,7 +116,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
       showSearch={searchBox(people.length)}
-      allowClear
+      allowClear={!fixed}
       className="ss-full"
       placeholder={placeholder ?? "Select user"}
       value={value ?? undefined}
@@ -127,7 +127,7 @@ export function UserInput({ value, onChange, id, disabled, multiple, roles, only
 }
 
 const inDates = (o: PicklistOption, day: string) => (!o.start_date || day >= o.start_date) && (!o.end_date || day <= o.end_date);
-export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select', 'aria-label': label }: InputProps<string | string[]> & { /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
+export function PicklistInput({ value, onChange, id, disabled, picklist, multiple, pipeline, among, day, placeholder = 'Select', fixed, 'aria-label': label }: InputProps<string | string[]> & { /** It always has an answer (required, or a list that starts with one): it is changed, never emptied. */ fixed?: boolean; /** The day of the record, for values that have dates. Today when left out. */ day?: string | null; picklist: string; multiple?: boolean; pipeline?: string | null; among?: string[] | null; placeholder?: string }) {
   const { picklist: getPicklist } = useMeta();
   const current = new Set(Array.isArray(value) ? value : value ? [value] : []);
   const options = (getPicklist(picklist)?.options ?? []).filter((o) => ((o.dated ? Boolean(day) && inDates(o, day!) : o.active !== false && (!day || inDates(o, day))) && !o.hidden && inProcess(o, pipeline) && (!among || among.includes(o.value))) || current.has(o.value));
@@ -138,7 +138,7 @@ export function PicklistInput({ value, onChange, id, disabled, picklist, multipl
       disabled={disabled}
       mode={multiple ? 'multiple' : undefined}
       showSearch={searchBox(options.length)}
-      allowClear
+      allowClear={!fixed}
       className="ss-full"
       placeholder={placeholder}
       value={value ?? undefined}
@@ -208,14 +208,14 @@ export function FieldInput({ field, initialLabel, pipeline, among, first, day, f
     // A yes/no question with no default is unanswered until someone answers it: nothing is pre-selected (research p4
     // d_explain). Toggles with a default stay switches.
     case 'boolean': return field.default === undefined ? <AnswerInput {...(props as InputProps<boolean>)} /> : <BooleanInput {...(props as InputProps<boolean>)} />;
-    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
+    case 'picklist': return <PicklistInput {...(props as InputProps<string | string[]>)} fixed={Boolean(field.required) || field.default !== undefined} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} pipeline={pipeline} />;
     case 'multipicklist': return <PicklistInput {...(props as InputProps<string | string[]>)} disabled={props.disabled || Boolean(first)} placeholder={first ? `Choose ${first} first` : field.placeholder} among={among} day={day} picklist={field.picklist!} multiple />;
     case 'tags': return <Select {...(p as object)} mode="tags" className="ss-full" tokenSeparators={[',']} placeholder="Add tag" value={(props.value as string[]) ?? []} onChange={(v) => props.onChange?.(v)} open={false} suffix={null} />;
     case 'lookup':
       if (field.display === 'file') return <FileInput {...(props as InputProps<string>)} initialLabel={initialLabel} />;
       if (field.ref === 'document') return <DocumentInput {...(props as InputProps<string>)} filters={filters} initialLabel={initialLabel} />;
-      return <LookupInput {...(props as InputProps<string>)} object={field.ref!} purpose={field.purpose} filters={filters} initialLabel={initialLabel} />;
-    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} roles={field.roles} only={field.people} members={['care_manager_id', 'backup_care_manager_id'].includes(field.key)} />;
+      return <LookupInput {...(props as InputProps<string>)} object={field.ref!} fixed={Boolean(field.required)} purpose={field.purpose} filters={filters} initialLabel={initialLabel} />;
+    case 'user': return <UserInput {...(props as InputProps<string | string[]>)} fixed={Boolean(field.required)} roles={field.roles} only={field.people} members={['care_manager_id', 'backup_care_manager_id'].includes(field.key)} />;
     case 'email': return <Input {...(p as object)} type="email" placeholder={field.placeholder} inputMode="email" autoComplete="off" value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;
     case 'phone': return <Typed {...(p as object)} kind="phone" inputMode="tel" placeholder={field.placeholder ?? '(805) 555-0100'} value={props.value as string} onChange={(v) => props.onChange?.(v)} />;
     case 'url': return <Input {...(p as object)} inputMode="url" placeholder={field.placeholder ?? 'https://'} value={props.value as string} onChange={(e) => props.onChange?.(e.target.value)} />;

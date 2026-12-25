@@ -147,7 +147,8 @@
 /* The Overview of a person: the next step, the facts of the day as one strip, what is coming, the team. Panels on the paper, nothing in a box of its own inside one. */
 .ov { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
 .ov .pg-lead { margin: 0; padding: 0; border: 0; }
-.ov-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr)); gap: var(--ss-16) var(--ss-24); margin: 0; padding: var(--ss-16) 0 var(--ss-16); border-top: 0; }
+/* Five facts stand in one row at 1440: a row with one fact alone under four reads as a mistake. */
+.ov-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--ss-16); margin: 0; padding: var(--ss-16) 0 var(--ss-16); border-top: 0; }
 .ov-now > div { display: grid; align-content: start; gap: 2px; min-width: 0; }
 .ov-now dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ov-now dd { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }

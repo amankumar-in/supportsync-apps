@@ -289,6 +289,9 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   const filled = (field: FieldDef) => { const v = form.getFieldValue(field.key) as unknown; return field.type === 'boolean' || (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)); };
   const waits = (field: FieldDef) => phone && creating && !needed(field) && !added.includes(field.key) && !filled(field);
   const add = (field: FieldDef) => { setAdded((had) => [...had, field.key]); window.setTimeout(() => document.querySelector<HTMLElement>(`.ss-form-drawer [data-field="${field.key}"] :is(input, textarea, [contenteditable])`)?.focus(), 0); };
+  // The smaller group carries the mark: a form of mostly free fields says "(required)" at the few, one of mostly required fields "(optional)" at the rest.
+  const all = sections.flatMap((x) => x.fields.filter(visible)); const mostFree = all.filter((f) => !needed(f)).length > all.length / 2;
+  const marked = mostFree ? (label: ReactNode, { required }: { required: boolean }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label) : undefined;
   const renderSection = (section: (typeof sections)[number]) => (
     <Row gutter={16}>
       {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
@@ -353,13 +356,13 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       ) : null}
       {dupEnabled && duplicates.data?.askSupervisor ? <Alert type="warning" showIcon className="ss-gap-bottom" title="Ask a supervisor to check for an existing record" /> : null}
       <div ref={refusedRef}><Notice of={[refused && { tone: 'bad', title: refused }]} /></div>
-      <Form form={form} layout="vertical" onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); if (mayHold) { const all = { ...(form.getFieldsValue(true) as Record<string, unknown>) }; draft.keep(record ? changes(all) : all); } }} scrollToFirstError onFinish={() => void submit()}
+      <Form form={form} layout="vertical" requiredMark={marked} onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); if (mayHold) { const all = { ...(form.getFieldsValue(true) as Record<string, unknown>) }; draft.keep(record ? changes(all) : all); } }} scrollToFirstError onFinish={() => void submit()}
         // Enter in a date, time or dropdown field picks the value; it never saves the whole form half-filled.
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).closest('.ant-picker, .ant-select')) e.preventDefault(); }}>
         {sections.length > 1 ? (
           <Collapse
             ghost
-            activeKey={shown} onChange={(keys) => setOpened([keys].flat().map(String))}
+            className="ss-form-parts" activeKey={[sections[0]?.key ?? '', ...shown]} onChange={(keys) => setOpened([keys].flat().map(String))}
             items={sections.map((section) => ({ key: section.key, label: <Typography.Text strong>{section.label}</Typography.Text>, children: renderSection(section), forceRender: true }))}
           />
         ) : sections[0] ? renderSection(sections[0]) : null}

@@ -105,7 +105,15 @@
 :root[data-finish='soft'] .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-content { grid-column: 1; }
 :root[data-finish='soft'] .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header { flex-direction: row-reverse; align-items: center; min-height: var(--ss-touch); padding: 0; }
 :root[data-finish='soft'] .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-collapse-title { font-size: var(--ss-title-quiet); }
-:root[data-finish='soft'] .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-collapse-expand-icon { padding-inline: 0; color: var(--ant-color-text-secondary); }
+:root[data-finish='soft'] .ss-form-drawer .ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-collapse-expand-icon { margin-inline: 0; padding-inline: 0; color: var(--ant-color-text-secondary); }
+/* The first part needs no head: its fields begin under the panel's title, which already says what it is. */
+:root[data-finish='soft'] .ss-form-drawer .ss-form-parts > .ant-collapse-item:first-child > .ant-collapse-header { display: none; }
+:root[data-finish='soft'] .ss-form-drawer .ss-form-parts > .ant-collapse-item:first-child { padding-top: 0; }
+/* Where nothing hovers, a list keeps its arrow so that it reads as a list; the sign that empties it comes while the field is in use. */
+@media (hover: none), (max-width: 600px) {
+  :root[data-finish='soft'] .ant-select:not(.ant-select-focused):not(.ant-select-open) .ant-select-clear { display: none; }
+  :root[data-finish='soft'] .ant-select:not(.ant-select-focused):not(.ant-select-open) .ant-select-suffix { opacity: 1; }
+}
 :root[data-finish='soft'] .ss-form-drawer .ant-collapse > .ant-collapse-item:not(.ant-collapse-item-active) > .ant-collapse-header { color: var(--ant-color-text-secondary); }
 :root[data-finish='soft'] .ss-form-drawer .ant-collapse > .ant-collapse-item-active { padding-bottom: var(--ss-12); }
 :root[data-finish='soft'] .ss-form-drawer .ant-form-item { margin-bottom: var(--ss-12); }
