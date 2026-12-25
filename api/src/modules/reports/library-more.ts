@@ -32,6 +32,8 @@ const SENT_WAY = {
 };
 /** Loops with a health plan: DHCS asks for a status at least monthly, so an entry older than 31 days is late, and one before this month has none in this reporting period. */
 const loopCalcs = (from: string, last: string): CalcSpec[] => [days('open_days', 'Days open', `DATEDIFF(TODAY(), [${from}])`), days('quiet', 'Days since the last status', `DATEDIFF(TODAY(), COALESCE([${last}], [${from}]))`), { id: 'entry', label: 'Status this month', formula: `IF(DATEDIFF(TODAY(), COALESCE([${last}], ADDDAYS(TODAY(), -60))) < DAY(TODAY()), "Yes", "No")` }];
+/** An open loop of a referral received (R-3003), for every report and for Home: a health plan sent it for ECM or Community Supports, it was not declined, and its loop is not closed. One that never got a status is open. */
+const OPEN_PLAN_LOOPS = [RECEIVED, f('status', 'not_in', ['declined', 'duplicate']), f('loop_status', 'ne', 'loop_closed'), f('payer_id', 'is_not_empty'), f('program_id.type', 'in', [...ECM_TYPES, 'cs'])];
 const OPEN_LOOPS = {
   measures: [count('Open', undefined, 'open'), count('0–30 days', [f('calc:open_days', 'lte', 30)], 'd30'), count('31–60 days', [f('calc:open_days', 'between', [31, 60])], 'd60'), count('61–90 days', [f('calc:open_days', 'between', [61, 90])], 'd90'), count('Over 90 days', [f('calc:open_days', 'gt', 90)], 'more'),
     count('No status for more than 31 days', [f('calc:quiet', 'gt', 31)], 'late'), count('No status this month', [f('calc:entry', 'eq', 'No')], 'none')],
@@ -47,7 +49,7 @@ export const MORE_REPORTS: LibraryReport[] = [
     detailSort: [{ field: 'received_at', dir: 'asc' }], showDetails: true, dashboardFields: { ...NO_DATE, careManager: 'owner_id' },
   }),
   report('referrals_without_update', 'Referrals without a status update', 'Referrals and outreach', 'Open ECM and Community Supports referrals from health plans, by whether a status was sent in the last 31 days. DHCS requires an update at least monthly.', {
-    object: 'referral', filters: [RECEIVED, f('status', 'not_in', ['declined', 'duplicate']), f('loop_status', 'ne', 'loop_closed'), f('payer_id', 'is_not_empty'), f('program_id.type', 'in', [...ECM_TYPES, 'cs'])], calcs: [days('quiet', 'Days since the last status', 'DATEDIFF(TODAY(), COALESCE([loop_status_date], [received_at]))')],
+    object: 'referral', filters: OPEN_PLAN_LOOPS, calcs: [days('quiet', 'Days since the last status', 'DATEDIFF(TODAY(), COALESCE([loop_status_date], [received_at]))')],
     rows: [g('payer_id')], measures: [count('Open referrals', undefined, 'open'), count('Status in the last 31 days', [f('calc:quiet', 'lte', 31)], 'fresh'), rate('share', 'Updated in time', 'fresh', 'open'), count('No status for more than 31 days', [f('calc:quiet', 'gt', 31)], 'late')],
     chart: chart('bar', 'late'), columns: cols('number', 'person_last_name', 'person_first_name', 'payer_id', 'received_at', 'loop_status', 'loop_status_date', 'calc:quiet', 'owner_id'), detailSort: [{ field: 'loop_status_date', dir: 'asc' }], showDetails: true, dashboardFields: NO_DATE,
     highlights: [{ target: 'late', op: 'gt', value: 0, color: 'red' }],
@@ -80,8 +82,8 @@ export const MORE_REPORTS: LibraryReport[] = [
   report('referrals_by_program', 'Referrals received by program', 'Referrals and outreach', 'Referrals received by the program they ask for.', {
     object: 'referral', filters: [RECEIVED], rows: [g('program_id')], ...REFERRAL_WAY, sort: { by: 'total', dir: 'desc' }, chart: chart('bar', 'total'), dashboardFields: { date: 'received_at' },
   }),
-  report('referral_loops_open', 'Open referral loops', 'Referrals and outreach', 'Referrals received that a health plan tracks and whose loop is still open, by status, days open and last update.', {
-    object: 'referral', filters: [RECEIVED, f('loop_status', 'is_not_empty'), f('loop_status', 'ne', 'loop_closed')], calcs: loopCalcs('received_at', 'loop_status_date'), rows: [g('loop_status')], ...OPEN_LOOPS,
+  report('referral_loops_open', 'Open referral loops', 'Referrals and outreach', 'Referrals received from health plans whose loop is still open, by status, days open and last update. A referral that never got a status is open.', {
+    object: 'referral', filters: OPEN_PLAN_LOOPS, calcs: loopCalcs('received_at', 'loop_status_date'), rows: [g('loop_status')], ...OPEN_LOOPS,
     columns: cols('number', 'person_last_name', 'person_first_name', 'payer_id', 'received_at', 'loop_status', 'loop_status_date', 'calc:open_days', 'calc:quiet', 'owner_id'), detailSort: [{ field: 'received_at', dir: 'asc' }],
   }),
   report('sent_loops_open', 'Open loops of referrals sent', 'Referrals and outreach', 'Referrals sent that a health plan tracks and whose loop is still open, by status, days open and last update.', {
