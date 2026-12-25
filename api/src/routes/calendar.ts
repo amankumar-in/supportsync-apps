@@ -27,6 +27,7 @@ import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
 import { feedbackPage, giveFeedback } from '../modules/scheduling/feedback.js';
 import { checkedRules, keyedStatuses, renameStatuses } from '../modules/scheduling/status-config.js';
 import { stepsFrom } from '../modules/scheduling/actions.js';
+import '../modules/scheduling/standing-visits.js';
 import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, keptDays, rescheduleEvent, rsvp, ScheduleConflict, scheduleConflictBody, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicBookingCode, publicContactRequest, publicScreen, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
