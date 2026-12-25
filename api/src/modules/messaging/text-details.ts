@@ -28,7 +28,7 @@ const member_id = z.uuid().describe('The member.');
 async function look(ctx: Ctx, id: string) {
   const m = await getRecord(ctx, 'member', id); const rows = await query<TextDetailRow>(`select d.id, d.how, d.language, d.words, d.shown_at, u.name as shown_by_name, d.ended_at, d.ended_why, e.name as ended_by_name from msg_text_detail d left join "user" u on u.id = d.shown_by left join "user" e on e.id = d.ended_by where d.agency_id = $1 and d.member_id = $2 order by d.shown_at desc limit 50`, [ctx.agency.id, id]);
   const warning = await warningFor(ctx.agency.id, m.written_language as string | null);
-  return { on: rows.some((r) => !r.ended_at), for_all: messagingSettings(ctx.agency).textDetails === 'all', history: rows, warning, missing: warning ? null : 'The warning about unencrypted texts is not approved in the member’s language.', held: m.safety_hold === true };
+  return { on: rows.some((r) => !r.ended_at), for_all: messagingSettings(ctx.agency).textDetails === 'all', history: rows, warning, missing: warning ? null : 'The warning about unencrypted texts is not approved in the member’s language. An administrator approves it in Message templates.', held: m.safety_hold === true };
 }
 defineAction({ name: 'get_text_details', title: 'Details by text', effect: 'read', permission: ['member.view'], description: 'Whether texts to a member may tell the day, time and place of an appointment, the warning to read to them first, and the history.', input: z.object({ member_id }), run: (ctx, i) => look(ctx, i.member_id) });
 defineAction({

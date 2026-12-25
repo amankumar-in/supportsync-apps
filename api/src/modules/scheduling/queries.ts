@@ -1,5 +1,6 @@
 // What the calendar screens ask for: a range of events for many calendars at once, the day agenda,
 // search, a member's appointments, free/busy, find-a-time, next available, trash and work lists.
+import { addressLines, memberReach } from '../members/contact-use.js';
 import { HEALTH_TYPES } from '../workforce/objects-people.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
@@ -167,6 +168,21 @@ async function homeOf(ctx: Ctx, row: EventRow) {
   return m.confidential_address === true ? { address: null, confidential: true } : { address: addressLine(m), confidential: false };
 }
 
+/** Where each home visit of a day's list goes, and the number to call there. The list is also printed, so it takes only what may stand on paper. */
+async function addHomes(ctx: Ctx, events: Array<Record<string, unknown>>) {
+  const visits = events.filter((e) => e.access === 'details' && e.location_type === 'member_home' && e.member_id && !String(e.address ?? '').trim());
+  if (!visits.length) return;
+  const { visibleIds } = await import('../../platform/engine.js');
+  const ids = [...await visibleIds(ctx, 'member', [...new Set(visits.map((e) => String(e.member_id)))])];
+  const members = new Map((await query<Record<string, unknown> & { id: string }>(`select id, street, unit, city, state, zip, phone, phone_no_calls, confidential_address, confidential_phone, safety_hold, no_fixed_address from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids])).map((m) => [m.id, m]));
+  for (const e of visits) {
+    const m = members.get(String(e.member_id)); if (!m) continue;
+    const reach = memberReach(m, 'print');
+    e.home_address = reach.address?.from === 'home' ? addressLines(reach.address).join(', ') : null;
+    e.home_phone = m.phone_no_calls === true ? null : reach.phone;
+  }
+}
+
 /** The authorization this visit is booked against: its number, dates and what is left. */
 async function authorizationOf(ctx: Ctx, row: EventRow) {
   if (!row.authorization_id || !ctx.can('authorization.view')) return null;
@@ -205,6 +221,7 @@ export async function agenda(ctx: Ctx, date: string, days: number, staffIds: str
   const data = await listEvents(ctx, { from, to, staffIds: staffIds ?? (calendarIds ? undefined : [ctx.user.id]), calendarIds, include: ['holidays', 'tasks'] });
   const byDay = new Map<string, { date: string; events: unknown[]; tasks: unknown[]; holidays: unknown[] }>();
   for (let i = 0; i < span; i++) { const d = new Date(Date.parse(`${date}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10); byDay.set(d, { date: d, events: [], tasks: [], holidays: [] }); }
+  await addHomes(ctx, data.events as Array<Record<string, unknown>>);
   for (const e of data.events as Array<Record<string, unknown>>) {
     const first = localDate(new Date(Math.max(new Date(String(e.start_at)).getTime(), from.getTime())), tz);
     const last = localDate(new Date(String(e.end_at)).getTime() - 1, tz);

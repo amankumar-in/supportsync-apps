@@ -19,8 +19,10 @@ export async function messageFigures(ctx: Ctx, days: number) {
     `select count(*) filter (where not sim)::int as sent, count(*) filter (where sim)::int as simulated, count(distinct address)::int as numbers from (
        select coalesce(to_address, "to") as address, coalesce(meta ->> 'simulated' = 'true', false) as sim from outbox_message
         where agency_id = $1 and channel = 'sms' and sent_at >= $2 and status in ('sent', 'delivered') and coalesce(meta ->> 'staff', '') <> 'true' and coalesce(meta ->> 'secret', '') <> 'true') x`, values);
+  // By the kind of rule that stopped it: the sentence of a reason can name the member, and a wait (quiet hours) is no stop.
   const blocked = await query<{ reason: string; n: number }>(
-    `select coalesce(r->>'message', r->>'code', r #>> '{}') as reason, count(*)::int as n from msg_block_log b cross join lateral jsonb_array_elements(b.reasons) as r
+    `select coalesce(c.label, 'Another reason') as reason, count(*)::int as n from msg_block_log b
+       left join lateral (select x->>'label' as label from jsonb_array_elements(b.checks) as x where x->>'passed' = 'false' and x->>'effect' = 'block') c on true
      where b.agency_id = $1 and b.channel = 'sms' and b.outcome = 'blocked' and b.created_at >= $2 group by 1 order by 2 desc, 1`, values);
   const [held] = await query<{ n: number }>(`select count(*)::int as n from msg_block_log where agency_id = $1 and channel = 'sms' and outcome = 'blocked' and created_at >= $2`, values);
   const [stops] = await query<{ n: number; numbers: number; minutes: number | null; longest: number | null }>(
