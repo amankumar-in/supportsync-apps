@@ -105,7 +105,7 @@ const NOTHING = /^(|not set|none|not recorded|-|–|—)$/i;
 const blank = (node: unknown): boolean => node === null || node === undefined || node === false || (typeof node === 'string' ? NOTHING.test(node.trim()) : isValidElement(node) && typeof (node.props as { children?: unknown }).children === 'string' && NOTHING.test(((node.props as { children: string }).children).trim()));
 const stacked = <T,>(columns: Columns<T>, order: string[], short = false, when?: (record: T) => ReactNode): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; const list = head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : [];
   // A row that opens something is two lines on a phone (Gmail's and Linear's phone lists): the name with how it stands at the right, under it the one thing to know, and nothing else. The rest is on what opens.
-  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /stage$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /^status$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid|charged|at stake/i.test(word(c))) : undefined;
+  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /stage$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /^status$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /expected payment/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid|charged|at stake/i.test(word(c))) : undefined;
   const under = short ? list.find((c, i) => i > 0 && c !== right && word(c) && word(c) !== 'Actions' && !(right && /^status$|stage$/i.test(word(c)))) : undefined;
   return list.map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
@@ -116,7 +116,7 @@ const stacked = <T,>(columns: Columns<T>, order: string[], short = false, when?:
 /** How long a column stays when the page is too narrow for all of them: the higher, the sooner it goes. 0 is never put away: the row's
  *  name, the wide column that says what to do, and the actions. Then money stays longest, then how the row stands and the day of the
  *  service, then what is due, then figures, then the rest. */
-const ORDER: Array<[RegExp, number]> = [[/amount|balance|charge|paid|payment|total|at stake/i, 1], [/status|stage|next step|name|member$|service date|date of service/i, 2], [/approv|date of birth|due|deadline|file by|end date/i, 3]];
+const ORDER: Array<[RegExp, number]> = [[/amount|balance|charge|paid|payment|total|at stake/i, 1], [/status|stage|next step|name|member$|service date|date of service/i, 2], [/approv|date of birth|due|deadline|file by|end date|^sent$|^created$/i, 3]];
 const foldRank = <T,>(column: Columns<T>[number], index: number): number => {
   if (index === 0 || column.fixed || column.className?.includes('ls-wide') || column.className?.includes('ls-keep') || typeof column.title !== 'string' || column.title === '' || column.title === 'Actions') return 0;
   return ORDER.find(([words]) => words.test(column.title as string))?.[1] ?? (column.align === 'right' ? 4 : 5);
@@ -138,11 +138,18 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const keyOf = (record: T) => (typeof props.rowKey === 'function' ? props.rowKey(record) : (record as Record<string, unknown>)[String(props.rowKey ?? 'key')]) as React.Key;
   const held = (record: T) => { const pick = props.rowSelection; if (!short || !pick?.onChange || pick.getCheckboxProps?.(record)?.disabled) return {}; const end = () => window.clearTimeout(press.current);
     return { onTouchStart: () => { end(); press.current = window.setTimeout(() => { setChoosing(true); const keys = pick.selectedRowKeys ?? []; const key = keyOf(record); if (!keys.includes(key)) pick.onChange!([...keys, key], [record], { type: 'single' }); }, 550); }, onTouchEnd: end, onTouchMove: end, onTouchCancel: end }; };
+  const table = useRef<TableRef>(null);
+  // Two rows of one name (two authorizations of one member) are told apart by their number, which a phone row otherwise leaves out.
+  useLayoutEffect(() => {
+    if (!short) return; const names = [...table.current?.nativeElement.querySelectorAll('td[data-place="first"] .ls-name') ?? []]; const said = (el: Element) => el.firstElementChild?.textContent ?? '';
+    const many = new Map<string, number>(); for (const el of names) many.set(said(el), (many.get(said(el)) ?? 0) + 1);
+    for (const el of names) el.classList.toggle('is-twin', many.get(said(el))! > 1);
+  });
   const [slot, setSlot] = useState<Element | null>(null);
   useEffect(() => { const found = stack ? table.current?.nativeElement.closest('.ss-page, .pg')?.querySelector('.ls-sort-slot') ?? null : null; if (found !== slot) setSlot(found); });
   const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
   const across = set ? (props.columns ?? []).reduce((n, c) => n + (set[String(c.key)] ?? (typeof c.width === 'number' ? c.width : 160)), 0) : 0;
-  const table = useRef<TableRef>(null); const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
+  const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
   const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? [], short, when) : props.columns);
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));

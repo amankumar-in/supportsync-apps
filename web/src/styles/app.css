@@ -982,3 +982,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* The status tabs take the whole row, and what to do leaves room for the due day and the payer. */
 .ls-led > .ss-list-toolbar:has(> .ls-choices) > .ss-toolbar-spacer { display: none; }
 .bl-claims th.ls-wide { min-width: 12rem; }
+/* A short text with more behind it (ui/ListBar.tsx, Said): underlined with dots. */
+.ls-more { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.ls-said { max-width: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ls-view > small.ls-sum-by { margin-inline-start: calc(var(--ss-4) * -1); }
+.ss-short tbody > tr > td[data-place='first'] .ls-name.is-twin > small { display: inline; font-weight: 400; }
