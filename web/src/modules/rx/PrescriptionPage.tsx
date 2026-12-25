@@ -52,7 +52,8 @@ export function PrescriptionPage() {
       <Notice of={[
         r.status === 'error' && { tone: 'bad', title: 'The pharmacy did not receive this prescription.', why: String(r.transmission_error ?? '') },
         d.blocked && { tone: 'bad', title: 'This prescription cannot be signed yet', why: d.blocked, action: can('workforce.manage') ? <Link to="/workforce/credentials"><Button size="small">Open credentials</Button></Link> : undefined },
-        ...d.warnings.map((w) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: w.reason ?? r.override_reason ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
+        // One reason given for several warnings is said once, under the last of them.
+        ...d.warnings.map((w, i, all) => ({ tone: (waiting ? 'warn' : 'info') as 'warn' | 'info', title: w.severity ? `${w.text.replace(/\.$/, '')} · ${w.severity}` : w.text, why: (w.reason ?? r.override_reason) && !all.slice(i + 1).some((x) => String(x.reason ?? r.override_reason) === String(w.reason ?? r.override_reason)) ? `Reason for continuing: ${String(w.reason ?? r.override_reason)}` : undefined, action: w.match_id ? <RestrictedMatch id={w.match_id} /> : undefined })),
         Boolean(r.return_reason) && { tone: 'warn', title: 'Returned', why: String(r.return_reason) },
         r.status === 'signed' && { tone: 'warn', title: 'Not sent to the pharmacy yet.', why: 'The prescriber signs the printed copy by hand before it is handed over or faxed.' },
         r.status === 'cancelled' && { tone: 'info', title: 'Canceled', why: String(r.cancel_reason ?? '') },

@@ -39,6 +39,8 @@
 .hr-rec li > .ant-btn { justify-self: end; }
 .hr-rec-what span { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .hr-rec-more { grid-column: 1 / -1; display: flex; gap: var(--ss-8); }
+/* An allergy that meets a medication can harm: it is not said in the gray of a note. */
+.hr-rec-allergy { display: flex; align-items: center; gap: var(--ss-4); color: var(--ss-bad); font-size: var(--ss-text-small); font-weight: 600; }
 .hr-rec-wrong { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ss-bad); font-size: var(--ss-text-small); }
 .hr-checks { display: grid; gap: var(--ss-8); margin-top: var(--ss-16); }
 @media (max-width: 600px) {

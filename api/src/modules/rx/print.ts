@@ -25,6 +25,8 @@ export async function prescriptionPdf(ctx: Ctx, r: RecordRow): Promise<Buffer> {
   const [site] = r.site_id ? await query<Record<string, string | null>>(`select name, street, unit, city, state, zip, phone, fax from o_site where agency_id = $1 and id = $2`, [A, r.site_id]) : [];
   const [pharmacy] = r.pharmacy_id ? await query<Record<string, string | null>>(`select name, phone, fax, street, city, state, zip from o_rx_pharmacy where agency_id = $1 and id = $2`, [A, r.pharmacy_id]) : [];
   const unit = (await picklistOptions(A, 'med_unit')).find((o) => o.value === r.quantity_unit)?.label ?? '';
+  // The pharmacy identifies the prescriber by these numbers: the NPI on the staff profile stands beside the license the prescription was approved with.
+  const [who] = r.approved_by ? await query<{ npi: string | null }>(`select npi from staff_account where agency_id = $1 and user_id = $2`, [A, r.approved_by]) : [];
   const address = ctx.agency.address ?? {};
   const { doc, font, bold, safe } = await pens(); doc.setTitle(`Prescription ${String(r.number)}`);
   const page = doc.addPage([612, 792]); let y = 740;
@@ -34,7 +36,7 @@ export async function prescriptionPdf(ctx: Ctx, r: RecordRow): Promise<Buffer> {
   write(site ? line([site.name, site.street, site.unit, site.city, site.state, site.zip]) : line([address.street, address.city, address.state, address.zip]));
   write(line([tel(site?.phone ?? ctx.agency.phone), site?.fax ? `Fax ${tel(site.fax)}` : null]));
   write(`Prescriber: ${String(r.prescriber_name)}`);
-  write(line([r.license_number ? `License ${String(r.license_number)}` : null, r.dea_number ? `DEA ${String(r.dea_number)}` : null]));
+  write(line([r.license_number ? `License ${String(r.license_number)}` : null, who?.npi ? `NPI ${who.npi}` : null, r.dea_number ? `DEA ${String(r.dea_number)}` : null]));
   gap();
   write(`Member: ${line([m?.last_name, m?.first_name])}`, 12, true);
   write(line([m?.date_of_birth ? `Born ${us(m.date_of_birth)}` : null, m?.street, m?.unit, m?.city, m?.state, m?.zip]));
