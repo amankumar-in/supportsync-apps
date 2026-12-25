@@ -480,6 +480,11 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
 
   const filing = filingStatus(date, filingTerms(contract, payer), today(ctx), payer ? daysOfRule(await rulesOf(ctx, payer.id, null, today(ctx)), 'filing_alert', settings.filingWarnDays) : settings.filingWarnDays);
   const diagnoses = [line.diagnosis_1, line.diagnosis_2, line.diagnosis_3, line.diagnosis_4].filter(Boolean) as string[];
+  // A charge without any takes the authorization's or the contract's, as a new charge does: they may have been entered since.
+  if (!diagnoses.length) {
+    const approved = await find(ctx, 'authorization', line.authorization_id); const standing = (approved?.diagnosis_code as string) || (contract?.default_diagnosis as string) || null;
+    if (standing) { diagnoses.push(standing); patch.diagnosis_1 = standing; }
+  }
   // Community Supports: the DHCS table's own rules for these services.
   const program = await find(ctx, 'program', line.program_id);
   let cs: LineFacts['cs'] = null;
@@ -1205,6 +1210,9 @@ export async function onBillingRecordEvent(event: { type: string; ctx: Ctx; obje
         const payers = [...new Set([record.payer_id, changes.payer_id?.from].filter(Boolean))]; const everyone = record.kind !== 'individual' || changes.kind || changes.user_id;
         await recheckWhere(ctx, `t.payer_id = any($2::uuid[])${everyone ? '' : ' and t.rendering_user_id = $3'}`, everyone ? [payers] : [payers, record.user_id]);
       }
+      break;
+    case 'staff_profile':
+      if (record.user_id && type !== 'created' && ['staff_classification', 'taxonomy_code'].some((k) => changes[k])) await recheckWhere(ctx, `t.rendering_user_id = $2`, [record.user_id]);
       break;
     case 'program_qualification': case 'staff_credential':
       // A certificate that is renewed, or a qualification that is completed, frees that person's charges.

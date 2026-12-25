@@ -302,7 +302,7 @@ export function checkLine(f: LineFacts): LineCheckResult {
   if (f.staff?.trainee && !f.payerRules?.supervised) add('trainee_review', 'hold', 'trainee_review', 'A trainee provided this service. Apply the agency’s trainee rule (for example, a co-signed note billed under the supervisor), then release the hold and enter the rule as the reason.', 'Billing specialist');
   if (f.staff?.problem) add('staff_classification_unverified', 'hold', 'staff_classification_unverified', `${f.staff.problem} Verify the license under Staff > Credentials.`, 'Supervisor');
   else if (!L.staff_classification && f.noProvider) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'No rendering provider is on the charge. Choose who gave the service.', 'Billing specialist');
-  else if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Add their license or certification in Workforce, or set the type on their user record.', 'Supervisor');
+  else if (!L.staff_classification) add('missing_staff_classification', 'hold', 'missing_staff_classification', 'The staff member has no classification (clinical or non-clinical). Add their license or certification under Staff > Credentials, or set Staff classification in their staff profile.', 'Supervisor');
   else if (f.staff?.classification && f.staff.classification !== L.staff_classification) add('staff_classification_changed', 'hold', 'staff_classification_unverified', `The charge was coded for ${L.staff_classification === 'clinical' ? 'clinical' : 'non-clinical'} staff, but the staff member’s license and certification records make them ${f.staff.classification === 'clinical' ? 'clinical' : 'non-clinical'} on ${L.service_date}. Correct the code and modifier.`, 'Billing specialist');
   else if (f.staff?.source === 'manual') add('staff_type_manual', 'warning', 'other', 'Staff classification was set manually. No license or certification is on file under Staff > Credentials to support it.', 'Supervisor');
   if (f.placeOfService === null) add('place_of_service_unmapped', 'hold', 'place_of_service_unmapped', 'SupportSync couldn\'t determine the place of service for this contact. Add it on the note or charge, or map the contact method in Billing setup.', 'Billing specialist');
@@ -389,6 +389,9 @@ export function checkLine(f: LineFacts): LineCheckResult {
   }
   // Said last, and only when nothing above already says why there is no amount: the reason on the charge names what to repair first.
   if (f.noAmount && !out.some((x) => ['hold', 'refuse'].includes(x.level) && ['rate_not_set', 'no_published_code', 'no_code', 'amount_missing'].includes(x.code))) add('amount_not_set', 'hold', 'rate_not_set', 'The charge has no amount. Enter the price on the charge, or set the rate on the contract.', 'Billing specialist');
+  // A cause stands before what follows from it: without a payer, a contract or a classification there is no code and no price.
+  const CAUSES = ['no_payer', 'no_contract', 'missing_staff_classification'];
+  out.sort((a, b) => Number(!CAUSES.includes(a.code)) - Number(!CAUSES.includes(b.code)));
   const refusals = out.filter((x) => x.level === 'refuse');
   const holds = out.filter((x) => x.level === 'hold');
   const blocking = [...refusals, ...holds];
