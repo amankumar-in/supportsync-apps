@@ -1,4 +1,5 @@
 // Calls to the billing API, shared by every billing screen. The contract is docs/api/billing.md.
+import { restrictedHeader } from '../../lib/restricted';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../../lib/api';
 import { API_URL } from '../../config';
@@ -67,7 +68,7 @@ export function useAll<T extends RecordRow = RecordRow>(object: string, params: 
 /** Text of a stored file (the 837P of a batch or submission) for showing on screen. */
 export async function fetchText(path: string): Promise<{ text: string; sha256: string | null }> {
   const agencyId = activeAgency.get();
-  const response = await fetch(`${API_URL}${BASE}${path}`, { credentials: 'include', headers: agencyId ? { 'x-agency-id': agencyId } : {} });
+  const response = await fetch(`${API_URL}${BASE}${path}`, { credentials: 'include', headers: { ...(agencyId ? { 'x-agency-id': agencyId } : {}), ...restrictedHeader() } });
   if (!response.ok) {
     const body = await response.json().catch(() => null) as { message?: string } | null;
     throw new Error(body?.message ?? 'Could not load file.');
