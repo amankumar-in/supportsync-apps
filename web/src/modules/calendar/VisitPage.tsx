@@ -6,6 +6,9 @@ import { dueWords } from '../../lib/format';
 import { useDrafts, VisitPrepared } from '../ai/Drafts';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton } from 'antd';
+import { api } from '../../lib/api';
+import { useUndo } from '../../lib/undo';
+import { TaskCreate } from '../tasks/TaskCreate';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
 import { formatClock, formatDate, formatPhone, zoned } from '../../lib/format';
@@ -50,7 +53,9 @@ const Know = ({ label, tone, children }: { label: string; tone?: 'warn' | 'bad';
 
 export function VisitPage() {
   const { id = '' } = useParams(); const { can, option, personName, meta, object } = useMeta(); const navigate = useNavigate(); const client = useQueryClient(); const { message, modal } = App.useApp();
-  const phone = useSize() === 'phone'; const [unfolded, setUnfolded] = useState(false); const q = useEvent(id); const event = q.data?.event; const care = q.data?.care; const [busy, setBusy] = useState(false);
+  const phone = useSize() === 'phone'; const [unfolded, setUnfolded] = useState(false); const undo = useUndo(); const [adding, setAdding] = useState(false);
+  // The person at the side can be put away, and stays so on this computer.
+  const [alone, setAlone] = useState(() => localStorage.getItem('vs-person') === 'closed'); const person = (open: boolean) => { localStorage.setItem('vs-person', open ? 'open' : 'closed'); setAlone(!open); }; const q = useEvent(id); const event = q.data?.event; const care = q.data?.care; const [busy, setBusy] = useState(false);
   const memberId = event?.member_id ?? undefined; const member = useRecord('member', memberId && can('member.view') ? memberId : undefined).data;
   const allergies = useChart(memberId && can('allergy.view') ? memberId : undefined).data?.allergies;
   const d = useCase(memberId ?? '').data; const note = useRecord('note', event?.note_id && can('note.view') ? event.note_id : undefined).data;
@@ -98,7 +103,7 @@ export function VisitPage() {
   const main = over || !mine ? null
     : now === 'prepare' ? (remote ? <Button type="primary" loading={busy} onClick={() => void set('start')}>{event.location_type === 'phone' ? 'Start call' : 'Start visit'}</Button> : <Button type="primary" loading={busy} onClick={() => void set('check_in')}>Check in</Button>)
       : event.status === 'checked_in' ? <Button type="primary" loading={busy} onClick={() => void set('start')}>Start visit</Button>
-        : event.status === 'in_session' ? <Button type="primary" loading={busy} onClick={() => void end()}>{phone ? 'Finish visit' : writes ? 'End visit and write note' : 'End visit'}</Button>
+        : event.status === 'in_session' ? <Button type="primary" loading={busy} onClick={() => void end()}>Finish visit</Button>
           : now === 'note' && can('note.create') && memberId ? <Button type="primary" loading={busy} onClick={() => void write()}>{note ? 'Continue note' : 'Write note'}</Button>
             : now === 'next' && memberId ? <Link to={`/calendar?new=1&member=${memberId}`}><Button type="primary">Book next visit</Button></Link> : null;
   const lead: Record<Step, [string, string]> = {
@@ -125,16 +130,62 @@ export function VisitPage() {
     ...(d?.holds ?? []).filter((h) => !['Care team', 'Coverage'].includes(h.kind) && !tasks.some((t) => t.subject.replace(/\.$/, '') === h.reason.replace(/\.$/, ''))).map((h) => ({ key: `h-${h.reason}`, what: h.reason.replace(/\.$/, ''), from: h.kind, to: h.link ?? undefined })),
   ];
   const mapTo = event.location_type !== 'phone' && event.location_type !== 'telehealth' && where && !member?.confidential_address && /\d/.test(where) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(where)}` : null;
+  // A task is ticked off where it stands, and can be taken back.
+  const tick = async (taskId: string) => {
+    const before = (d?.tasks.rows ?? []).find((t) => t.id === taskId); const put = (status: string) => api(`/api/o/task/${taskId}`, { method: 'PATCH', json: { status } });
+    try { await put('done'); undo('Completed.', () => put(String((before as { status?: string } | undefined)?.status ?? 'open')).then(() => refresh()), 'Open again'); await refresh(); }
+    catch (e) { void message.error(errorText(e)); }
+  };
+  const since = event.status === 'in_session' && event.started_at ? `Started ${formatClock(event.started_at)}` : event.status === 'checked_in' && event.checked_in_at ? `Checked in ${formatClock(event.checked_in_at)}` : null;
   // While a visit goes on, a phone's head is the running time and the way to finish it.
   const running = phone && event.status === 'in_session';
   const num = member?.phone ? String(member.phone) : null; const notes = member ? phoneNotes(member, 'phone') : [];
   const travel = [event.travel_minutes_before ? `${event.travel_minutes_before} min travel before` : null, event.travel_minutes_after ? `${event.travel_minutes_after} min after` : null].filter(Boolean).join(', ');
+  const side = (
+        <>
+          {memberId && (
+            <Panel title={phone ? `Reach ${member?.preferred_name || member?.first_name || 'the member'}` : undefined} className={phone ? undefined : 'vs-person'} extra={phone ? <Link to={`/o/member/${memberId}`}>Open page</Link> : undefined}>
+              {!phone && (
+                <div className="vs-who">
+                  {name && <Face name={name} size="head" />}<Button type="text" icon={<Icon name="close" />} aria-label="Close the person" title="Close" onClick={() => person(false)} />
+                  <h2>{name ?? 'Member'}</h2><Link to={`/o/member/${memberId}`}>Open page</Link>
+                </div>
+              )}
+              <Facts items={[
+                !phone && (member?.phone ? ['Phone', <a key="p" href={`tel:${String(member.phone)}`}>{formatPhone(String(member.phone))}</a>] : ['Phone', 'None on file']),
+                speaks && ['Language', speaks],
+                Boolean(member?.preferred_contact || member?.best_time) && ['Best reached', [member?.preferred_contact ? `By ${label('contact_method', String(member.preferred_contact)).toLowerCase()}` : null, member?.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')],
+                born && ['Age', `${ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born ${formatDate(born)}`],
+                allergies && ['Allergies', <span key="a" className={allergies.list.length ? 'vs-bad' : undefined}>{allergies.list.length ? `${allergies.list.slice(0, 3).map((x) => String(x.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</span>],
+                Boolean(member?.safety_hold) && ['Safety', <span key="s" className="vs-bad">Safety hold</span>],
+                event.interpreter_needed && ['Interpreter', event.language ? label('language', event.language) : 'Needed'], event.transportation_needed && ['Transportation', 'Needed'],
+              ]} />
+            </Panel>
+          )}
+          {memberId && !over && (
+            <Panel title="Coverage">
+              <Facts items={[
+                care?.coverage !== undefined && ['Plan', <span key="c" className={care?.coverage?.active === false ? 'vs-bad' : !care?.coverage ? 'vs-warn' : undefined}>{care?.coverage ? [care.coverage.payer, care.coverage.headline ?? (care.coverage.active ? 'Active' : care.coverage.active === false ? 'Not active' : 'No answer yet')].filter(Boolean).join(', ') : 'Not checked'}{(!care?.coverage || care.coverage.active === null) && can('eligibility_check.create') && <> <Link to={`/eligibility?member=${memberId}`}>Check eligibility</Link></>}</span>],
+                service && ['Authorization', `${label('auth_status', service.status)}${service.end_date ? ` until ${formatDate(service.end_date)}` : ''}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}`],
+              ]} />
+            </Panel>
+          )}
+        </>
+  );
+  // The note stands on the visit's page, under its topics. It can be written once the visit has started.
+  const noteBlock = !phone && memberId && !over && can('note.view') && (
+          <Panel title="Note" className="vs-note">
+            {note ? <><p className="vs-words"><Link to={`/notes/${String(note.id)}`}>{String(note.number ?? 'Note')}</Link>{`, ${label('note_status', String(note.status)).toLowerCase() || 'draft'}`}</p>{!signed && writes && <Button icon={<Icon name="note" />} loading={busy} onClick={() => void write()}>Continue note</Button>}</> : writes && (
+              <><Button icon={<Icon name="note" />} loading={busy} disabled={!['in_session', 'completed'].includes(event.status) || !mine} onClick={() => void write()}>Write note</Button>
+                {!['in_session', 'completed'].includes(event.status) && <p className="vs-from">The note opens once the visit has started.</p>}</>
+            )}
+          </Panel>
+        );
   return (
-    <Page open className={`vs-page${phone ? ' ss-record' : ''}${main && phone ? ' has-foot' : ''}`}>
+    <Page open className={`vs-page${phone ? ' ss-record' : ''}${main && phone ? ' has-foot' : ''}${!phone && alone ? ' is-alone' : ''}`}>
       <Head
-        back={{ to: '/', label: 'Home' }} tab="Visit" photo={name ? <span className="vp-face"><Face name={name} size="head" /></span> : undefined}
-        title={name ?? event.title ?? 'Appointment'} status={<><StatusTag of={event} />{running && event.started_at && <Running since={event.started_at} />}</>}
-        about={phone ? undefined : <span className="vs-about"><span>{type}</span><span>{when}</span>{where && <span>{where}</span>}{event.staff_id && event.staff_id !== meta.user.id && <span>With {personName(event.staff_id)}</span>}</span>}
+        back={{ to: '/', label: 'Home' }} tab="Visit" photo={phone && name ? <span className="vp-face"><Face name={name} size="head" /></span> : undefined}
+        title={phone ? name ?? event.title ?? 'Appointment' : type} status={phone ? <><StatusTag of={event} />{running && event.started_at && <Running since={event.started_at} />}</> : undefined}
         actions={(
           <>
             <MoreActions folded={extras.map((p, i) => <Fragment key={i}>{p.actions}</Fragment>)} items={[
@@ -147,6 +198,7 @@ export function VisitPage() {
               { key: 'history', icon: <Icon name="list" />, label: <Link to={`/o/calendar_event/${event.id}?tab=history`}>History</Link> },
               ...sensitive.items, ...sendFor.items,
             ]} />
+            {!phone && alone && memberId && <Button type="text" icon={<Icon name="person" />} aria-label="Show the person" title="Show the person" onClick={() => person(true)} />}
             {!phone && main}
           </>
         )}
@@ -162,6 +214,16 @@ export function VisitPage() {
           {event.staff_id && event.staff_id !== meta.user.id && <Line icon="person">With {personName(event.staff_id)}</Line>}
         </ul>
       )}
+      <Columns side={side}>
+      {!phone && (
+        <dl className="pg-facts vs-facts">
+          {memberId && alone && <><dt>Member</dt><dd><Link className="vs-member" to={`/o/member/${memberId}`}>{name && <Face name={name} />}{name ?? 'Member'}</Link></dd></>}
+          <dt>When</dt><dd>{when}{travel && <small>{travel}</small>}</dd>
+          <dt>Status</dt><dd><StatusTag of={event} />{since && <small>{since}</small>}</dd>
+          {where && <><dt>Place</dt><dd>{where}{mapTo && <a href={mapTo} target="_blank" rel="noreferrer">Map</a>}</dd></>}
+          {event.staff_id && <><dt>With</dt><dd>{personName(event.staff_id)}</dd></>}
+        </dl>
+      )}
       {!over && !phone && <Stages label="Steps of the visit" at={steps.indexOf(now)} items={steps.map((s) => ({ key: s, label: NAME[s] }))} />}
       {!over && phone && (() => { const at = steps.indexOf(now); return (
         <div className="vp-process">
@@ -176,36 +238,9 @@ export function VisitPage() {
         </div>
       ); })()}
       {phone && main && <div className="vp-foot">{main}</div>}
-      <Columns side={(
-        <>
-          {memberId && (
-            <Panel title={`Reach ${member?.preferred_name || member?.first_name || 'the member'}`} extra={<Link to={`/o/member/${memberId}`}>Open page</Link>}>
-              <Facts items={[
-                !phone && (member?.phone ? ['Phone', <a key="p" href={`tel:${String(member.phone)}`}>{formatPhone(String(member.phone))}</a>] : ['Phone', 'None on file']),
-                speaks && ['Language', speaks],
-                Boolean(member?.preferred_contact || member?.best_time) && ['Best reached', [member?.preferred_contact ? `By ${label('contact_method', String(member.preferred_contact)).toLowerCase()}` : null, member?.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')],
-                !phone && where && ['Where', <span key="w">{where}{mapTo && <> <a href={mapTo} target="_blank" rel="noreferrer">Map</a></>}</span>],
-                born && ['Age', `${ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born ${formatDate(born)}`],
-                allergies && ['Allergies', <span key="a" className={allergies.list.length ? 'vs-bad' : undefined}>{allergies.list.length ? `${allergies.list.slice(0, 3).map((x) => String(x.allergen)).join(', ')}${allergies.list.length > 3 ? ` and ${allergies.list.length - 3} more` : ''}` : allergies.noKnownAllergies ? 'No known allergies' : 'Not recorded'}</span>],
-                Boolean(member?.safety_hold) && ['Safety', <span key="s" className="vs-bad">Safety hold</span>],
-                event.interpreter_needed && ['Interpreter', event.language ? label('language', event.language) : 'Needed'], event.transportation_needed && ['Transportation', 'Needed'],
-                event.staff_id && event.staff_id !== meta.user.id && ['With', personName(event.staff_id)],
-              ]} />
-            </Panel>
-          )}
-          {memberId && !over && (
-            <Panel title="Coverage">
-              <Facts items={[
-                care?.coverage !== undefined && ['Plan', <span key="c" className={care?.coverage?.active === false ? 'vs-bad' : !care?.coverage ? 'vs-warn' : undefined}>{care?.coverage ? [care.coverage.payer, care.coverage.headline ?? (care.coverage.active ? 'Active' : care.coverage.active === false ? 'Not active' : 'No answer yet')].filter(Boolean).join(', ') : 'Not checked'}{(!care?.coverage || care.coverage.active === null) && can('eligibility_check.create') && <> <Link to={`/eligibility?member=${memberId}`}>Check eligibility</Link></>}</span>],
-                service && ['Authorization', `${label('auth_status', service.status)}${service.end_date ? ` until ${formatDate(service.end_date)}` : ''}${service.units_authorized ? `, ${service.units_used ?? 0} of ${service.units_authorized} units used` : ''}`],
-              ]} />
-            </Panel>
-          )}
-        </>
-      )}>
         {over ? (
           <Panel title={STATE[event.status]?.[1] ?? 'Closed'}><p className="vs-words">{event.cancel_reason ? `Reason: ${label('cancel_reason', event.cancel_reason)}. ` : ''}Nothing is left to do for this visit.</p>{memberId && <Link to={`/calendar?new=1&member=${memberId}`}><Button>Book another visit</Button></Link>}</Panel>
-        ) : now !== 'prepare' && !running && (
+        ) : now !== 'prepare' && !running && (phone || now === 'charge' || now === 'next') && (
           <Panel tone="next" title={lead[now][0]}>
             {lead[now][1] && <p className="vs-words">{lead[now][1]}</p>}
             {now === 'note' && note && <p className="vs-words"><Link to={`/notes/${String(note.id)}`}>{String(note.number ?? 'Note')}</Link>, draft</p>}
@@ -217,14 +252,21 @@ export function VisitPage() {
             )}
           </Panel>
         )}
+        {!(now === 'prepare' || now === 'visit') && noteBlock}
         {memberId && !over && (now === 'prepare' || now === 'visit') && (
           <>
             <VisitPrepared visitId={id} />
             <Panel title="At this visit" count={todo.length || undefined} flush>
               {todo.length === 0 ? <p className="vs-none">Nothing is open for this visit</p> : (
-                <ul className="vs-rows">{todo.map((t) => <li key={t.key}><span className="vs-what">{t.to ? <Link to={t.to}>{t.what}</Link> : <span>{t.what}</span>}<small>{t.from}</small></span>{t.due && <span className={t.due < today ? 'vs-date is-late' : 'vs-date'}>{t.due === today ? 'Today' : formatDate(t.due).replace(/, \d{4}$/, '')}</span>}</li>)}</ul>
+                <ul className="vs-rows">{todo.map((t) => <li key={t.key}>
+                  {!phone && (tasks.some((x) => x.id === t.key) && can('task.edit')
+                    ? <Button type="text" shape="circle" className="vs-tick" icon={<Icon name="todo" size={20} />} aria-label={`Complete: ${t.what}`} title="Complete" onClick={() => void tick(t.key)} />
+                    : <span className="vs-tick"><Icon name="next" size={16} /></span>)}
+                  <span className="vs-what">{t.to ? <Link to={t.to}>{t.what}</Link> : <span>{t.what}</span>}<small>{t.from}</small></span>{t.due && <span className={t.due < today ? 'vs-date is-late' : 'vs-date'}>{t.due === today ? 'Today' : formatDate(t.due).replace(/, \d{4}$/, '')}</span>}</li>)}</ul>
               )}
+              {!phone && can('task.create') && <Button type="text" className="vs-add" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New task</Button>}
             </Panel>
+            {noteBlock}
             {before && !prepared && (
               <Panel title="Agreed last time" extra={<Link to={`/notes/${String(before.id)}`}>Open note</Link>}>
                 <p className="vs-from">{[formatDate(before.service_date), before._labels?.type, before.author_id ? personName(String(before.author_id)) : null].filter(Boolean).join(' · ')}</p>
@@ -243,6 +285,7 @@ export function VisitPage() {
           </>
         )}
       </Columns>
+      {adding && <TaskCreate open memberId={memberId} onClose={() => setAdding(false)} onCreated={() => { setAdding(false); void refresh(); }} />}
     </Page>
   );
 }
