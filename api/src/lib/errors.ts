@@ -41,3 +41,9 @@ export function fieldError(path: string, message: string): HttpError {
 export function fieldErrors(message: string, fields: Array<{ path: string; message: string }>): HttpError {
   return Object.assign(new HttpError(400, 'invalid_input', message), { fields });
 }
+
+/** Words a person typed are kept whole or refused, never cut. */
+export function fits(value: string, max: number, field: string): string {
+  if (value.length > max) throw fieldError(field, `Use ${max.toLocaleString('en-US')} characters or fewer.`);
+  return value;
+}

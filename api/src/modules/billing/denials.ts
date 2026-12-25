@@ -8,7 +8,7 @@ import { query } from '../../db/client.js';
 import { inAgency, openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, notFound, fits } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeTask, createTask } from '../clinical/common.js';
@@ -483,7 +483,7 @@ export async function recordReturn(ctx: Ctx, caseId: string, input: { method: st
   const saved = await update(ctx, 'overpayment_case', caseId, { status: 'repaid', return_method: input.method.trim(), returned_on: input.on, proof: input.proof.trim() }, `Returned ${money(amount)} to the payer`);
   if (c.service_line_id || c.claim_id) {
     await create(ctx, 'billing_transaction', { type: 'refund', status: 'posted', amount: -amount, posted_on: postedOn, claim_id: c.claim_id ?? null, service_line_id: c.service_line_id ?? null, member_id: c.member_id ?? null, payer_id: c.payer_id ?? null,
-      reason_text: `Overpayment ${String(c.number ?? '')} returned to the payer`.slice(0, 250), reference: input.proof.trim().slice(0, 120), requested_by: c.assignee_id ?? ctx.user.id, approved_by: c.approved_by, approved_at: now().toISOString() });
+      reason_text: `Overpayment ${String(c.number ?? '')} returned to the payer`.slice(0, 250), reference: fits(input.proof.trim(), 120, 'proof'), requested_by: c.assignee_id ?? ctx.user.id, approved_by: c.approved_by, approved_at: now().toISOString() });
     if (c.service_line_id) await recomputeLine(ctx, String(c.service_line_id));
     if (c.claim_id) await recomputeClaim(ctx, String(c.claim_id));
   }

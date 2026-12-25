@@ -9,7 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
@@ -885,7 +885,7 @@ export async function rescheduleEvent(ctx: Ctx, id: string, input: { start_at: s
   const probe = merged(ctx, null, data).row;
   const warnings = await conflictsFor(ctx, candidatesOf(ctx, probe, { excludeId: old.id }));
   enforceWarnings(ctx, warnings, { override_reason: input.override_reason });
-  if (warnings.length) Object.assign(data, { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id });
+  if (warnings.length) Object.assign(data, { conflict_override_reason: fits(input.override_reason!.trim(), 500, 'override_reason'), conflict_override_by: ctx.user.id });
   const created = await createRecord(ctx, 'calendar_event', data, { system: true, reason: input.reason ? `Rescheduled: ${input.reason}` : 'Rescheduled' });
   undo.created(created.id);
   await undo.touch(old.id);
@@ -1145,7 +1145,7 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
         const one = instance.row.rrule ? await materialize(ctx, instance.row, instance.key!, undo) : instance.row;
         const [calendar] = await loadCalendars(ctx.agency.id, [one.calendar_id]);
         await undo.touch(one.id);
-        await save(ctx, one.id, { staff_id: input.to_staff_id, ...(calendar?.type === 'personal' ? { calendar_id: targetCalendar!.id } : {}), ...(warnings.length ? { conflict_override_reason: input.override_reason!.trim().slice(0, 500), conflict_override_by: ctx.user.id } : {}) }, input.reason ? `Reassigned: ${input.reason}` : 'Reassigned while staff is out');
+        await save(ctx, one.id, { staff_id: input.to_staff_id, ...(calendar?.type === 'personal' ? { calendar_id: targetCalendar!.id } : {}), ...(warnings.length ? { conflict_override_reason: fits(input.override_reason!.trim(), 500, 'override_reason'), conflict_override_by: ctx.user.id } : {}) }, input.reason ? `Reassigned: ${input.reason}` : 'Reassigned while staff is out');
         const fresh = (await freshRow(ctx.agency.id, one.id))!;
         await tellOthers(ctx, fresh, 'updated', { notify: input.notify }, `${ctx.user.name} moved "${fresh.title}" to your calendar`);
         results.push({ instance_id: key, event: (await presentAll(ctx, [asInstance(fresh)]))[0] ?? null, outcome: 'reassigned', warnings });

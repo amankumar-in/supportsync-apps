@@ -7,11 +7,13 @@
 // 4. What was filled in is checked when the field is left. A field left empty is only named when the form is saved.
 // 5. An amount of money shows its thousands while it is typed, and takes a pasted "$1,234.50".
 // 6. A message about an error stays until it is closed.
+// 14. A text longer than its field takes is kept whole and not saved (ui/text.tsx).
 // 13. A number, date or time that a field does not take stays as typed and is not saved (ui/number.tsx, platform/pickers.tsx).
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
-import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
+import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, InputNumber as Numbers, Input as Text, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
 import { CheckedNumber } from './number';
+import { CheckedText } from './text';
 import { FieldProblem } from './field-problem';
 import { watchTyped, type Part } from '../lib/typed';
 import { PageMessageTitle } from './heading';
@@ -132,6 +134,10 @@ export const App = Object.assign((props: Parameters<typeof Whole>[0]) => <Whole 
 /** 5. and 13. Every number box is ui/number.tsx: money shows its thousands, and nothing typed is moved into a range or rounded. */
 const OneNumber = <T extends string | number = string | number>(props: InputNumberProps<T>): ReactElement => <CheckedNumber<T> {...props} box={Numbers} />;
 export const InputNumber = OneNumber as unknown as typeof Numbers;
+
+/** 14. Every text box is ui/text.tsx: a paste is never cut at the limit. */
+const counted = (box: unknown) => { const One = (props: Record<string, unknown>) => <CheckedText {...props} box={box as never} />; return One; };
+export const Input = Object.assign(counted(Text), Text, { TextArea: counted(Text.TextArea), Search: counted(Text.Search) }) as unknown as typeof Text;
 
 /** 9. A message that fills a page has a heading like any page. */
 const OneResult = ({ title, ...rest }: ResultProps): ReactElement => <Told {...rest} title={title ? <PageMessageTitle>{title}</PageMessageTitle> : undefined} />;

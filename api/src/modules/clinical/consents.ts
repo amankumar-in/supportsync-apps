@@ -11,7 +11,7 @@ import { TAG_KIND } from '../health-exchange/sensitivity.js';
 import { openTags } from '../../db/scope.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan, personId } from '../../lib/context.js';
-import { now } from '../../lib/clock.js';
+import { now, isAhead } from '../../lib/clock.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
@@ -199,7 +199,7 @@ export async function logDisclosure(ctx: Ctx, input: {
   const lawful = Boolean(input.requiredByLaw?.trim());
   if (lawful && !ctx.can('phi.sensitive')) throw forbidden('A disclosure required by law is recorded by the privacy officer or a supervisor.');
   if (input.purpose === 'mistake' && !input.happened) throw fieldError('purpose', '“Sent by mistake” is only for information that was already sent.');
-  if (input.at && input.at > now()) throw fieldError('at', 'Date and time cannot be in the future.');
+  if (input.at && isAhead(input.at)) throw fieldError('at', 'Date and time cannot be in the future.');
   const wrong = !check.allowed && !lawful && input.happened === true;
   if (!check.allowed && !lawful && !wrong) {
     const blocked = check.decisions.filter((d) => !d.allowed);

@@ -14,6 +14,9 @@ let lastSync: Date | null = null;
 export const now = () => new Date(Date.now() + offsetMs);
 export const nowMs = () => Date.now() + offsetMs;
 
+/** What already happened cannot lie ahead. A few minutes are allowed for a device whose clock runs fast. */
+export const isAhead = (moment: Date | string) => new Date(moment).getTime() > nowMs() + 5 * 60_000;
+
 /** The corrected current time as a SQL value, for comparisons inside queries (instead of now()). */
 export const sqlNow = () => sql`${now().toISOString()}::timestamptz`;
 
