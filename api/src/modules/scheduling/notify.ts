@@ -200,8 +200,8 @@ export async function composeMemberMessage(agency: AgencyRow, row: EventRow, mem
   if (await safeContactProblem(agency.id, member.id, dayIn(agency.timezone, now()), channel === 'sms' ? phone : member.email)) return { ok: false, reason: 'safe_contact' };
   const at = now();
   // A member's own quiet hours, or outside the agency's contact hours when they set none.
-  const hours = schedulingSettings(agency);
-  const sendAfter = quietUntil(member.quiet_start && member.quiet_end ? member : { quiet_start: hours.contact_to, quiet_end: hours.contact_from }, at, agency.timezone);
+  const hours = messagingSettings(agency);
+  const sendAfter = quietUntil(member.quiet_start && member.quiet_end ? member : { quiet_start: hours.quietStart, quiet_end: hours.quietEnd }, at, agency.timezone);
   if (sendAfter && options.notAfter && sendAfter >= options.notAfter) return { ok: false, reason: 'quiet_hours' };
   const tz = (row.time_zone as string | null) || agency.timezone;
   const start = options.start ?? row.start_at;

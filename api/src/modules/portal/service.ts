@@ -978,7 +978,7 @@ export async function faceOf(slug: string | null) {
   return { agency: rows.length === 1 ? faceFor(rows[0]!) : null };
 }
 /** Before sign-in the pages name nobody unless the agency chooses to (PORT-040), and give the help line the agency set (PORT-237). */
-const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null }) };
+const faceFor = (agency: AgencyRow) => { const s = portalSettings(agency); const named = s.name_before_sign_in === true; return ({ slug: agency.slug, name: named ? agency.name : null, phone: s.help_line || messagingSettings(agency).helpPhone || agency.phone, logo: !named ? null : (agency.branding as { logoUrl?: string | null } | null)?.logoUrl ?? null, logo_named: agency.branding?.logoNamed === true, color: agency.branding?.primaryColor ?? null }) };
 
 /** The free language help an agency offers, on a page before the sign-in: without its name where it keeps that back. */
 function noticeBefore(agency: AgencyRow): string | null { const text = messagingSettings(agency).languageNotice; return text && (portalSettings(agency).name_before_sign_in === true || !text.toLowerCase().includes(agency.name.toLowerCase())) ? text : null; }

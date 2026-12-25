@@ -18,7 +18,7 @@ export const SETTING_AREAS: Record<string, { label: string; to: string; own?: tr
   foster: { label: 'Foster care settings', to: '/admin/foster-care', own: true }, meds: { label: 'Medications and orders', to: '/admin/medications', own: true }, prescribing: { label: 'Prescribing', to: '/admin/medications', own: true }, health_exchange: { label: 'Health record sharing', to: '/admin/integrations' },
   immunization_registry: { label: 'Immunization registry', to: '/admin/integrations', own: true }, quality: { label: 'Quality measures', to: '/reports' }, records: { label: 'Deleted records', to: '/admin/deleted-records' }, imports: { label: 'Imports', to: '/imports' }, ai: { label: 'AI writing', to: '/admin/assistant', own: true },
   assistant: { label: 'Assistant', to: '/admin/assistant', own: true }, portal: { label: 'Member website', to: '/admin/member-app' }, documents: { label: 'Document settings', to: '/admin/documents' }, reports: { label: 'Report settings', to: '/reports' }, security: { label: 'Security policy', to: '/admin/security', own: true },
-  numbering: { label: 'Record numbers', to: '/setup/defaults' }, formats: { label: 'Formats for new staff', to: '/setup/defaults' }, hours: { label: 'Business hours', to: '/setup/agency' }, fiscal: { label: 'Fiscal year', to: '/setup/agency' },
+  numbering: { label: 'Record numbers', to: '/setup/defaults' }, formats: { label: 'Formats for new staff', to: '/setup/defaults' }, hours: { label: 'Office hours', to: '/setup/agency' }, fiscal: { label: 'Fiscal year', to: '/setup/agency' },
 };
 const names = Object.entries(SETTING_AREAS).map(([k, a]) => `when '${k}' then '${a.label.replace(/'/g, "''")}'`).join(' ');
 

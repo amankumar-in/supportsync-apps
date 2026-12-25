@@ -28,7 +28,7 @@ import { useSensitiveTags } from './SensitiveTags';
 import { ActivityTimeline } from './ActivityTimeline';
 import { ChangeOwner } from './ChangeOwner';
 import { Changes, type HistoryEntry } from './Changes';
-import { FieldValue } from './FieldValue';
+import { FieldValue, recordPath } from './FieldValue';
 import { RecordFiles } from '../modules/documents/files/RecordFiles';
 import { ObjectListPage } from './ObjectListPage';
 import { StagePath } from './StagePath';
@@ -67,7 +67,12 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
 export interface RecordPageExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; side?: ReactNode }
 
 export function RecordPage(props: { object?: string; extras?: (record: RecordRow, def: ObjectDef) => RecordPageExtras }) {
-  const params = useParams();
+  const params = useParams(); const [asked] = useSearchParams();
+  // The general address of a record that has a page of its own leads there, also from a notice or an old bookmark. “Audit trail” on that page leads back (?record=1).
+  const plain = Boolean(params.object && params.id) && !['record', 'edit', 'tab', 'field'].some((k) => asked.has(k));
+  if (plain && !recordPath(params.object!, params.id!).startsWith('/o/')) return <Navigate to={recordPath(params.object!, params.id!)} replace />;
+  // A staff member's page is addressed by their account.
+  if (plain && params.object === 'staff_profile') return <StaffPageOf id={params.id!}><RecordPageInner {...props} /></StaffPageOf>;
   // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).
@@ -83,6 +88,13 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   const own = CASE_PAGES[(props.object ?? params.object) ?? ''];
   if (own && params.id) return <Navigate to={`${own}/${params.id}`} replace />;
   return <RecordPageInner {...props} />;
+}
+/** Reads which account a staff profile is for and goes to that person's page. A profile without one stays on the general page. */
+function StaffPageOf({ id, children }: { id: string; children: ReactNode }) {
+  const record = useRecord('staff_profile', id);
+  if (record.isPending) return null;
+  const user = record.data?.user_id;
+  return user ? <Navigate to={`/workforce/staff/${String(user)}`} replace /> : <>{children}</>;
 }
 /** Compliance and foster care items open on their case page. */
 const CASE_PAGES: Record<string, string> = { corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', transition_event: '/clinical/hospital-follow-ups', pregnancy: '/clinical/pregnancies', coverage_change: '/eligibility/changes', grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention', med_order: '/medications/orders', med_supply: '/medications/stored', clinical_order: '/orders', foster_home: '/foster-care/homes', foster_request: '/foster-care/requests', foster_placement: '/foster-care/placements', foster_statement: '/foster-care/statements' };

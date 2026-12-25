@@ -18,7 +18,7 @@ import { dialable } from '../visits/phone-line.js';
 import { CALL_FIELDS, numberToCall } from '../visits/call.js';
 import { visitSettings } from '../visits/settings.js';
 import { systemCtxFor } from '../workflow/store.js';
-import { schedulingSettings } from './access.js';
+import { messagingSettings } from '../messaging/settings.js';
 import type { EventRow } from './events.js';
 import { formatWhen, loadMemberContact, messageLanguage, mostSensitive, quietUntil, type MemberContact } from './notify.js';
 
@@ -46,8 +46,8 @@ export async function callReminder(agency: AgencyRow, row: EventRow, memberId: s
   if (!member || member.reminders_exempt === true || member.status === 'deceased' || isOff(member.notices_off, 'appointment', 'sms')) return { placed: false, reason: 'no_permission' };
   // The most sensitive members and restricted cases are told by a person, who knows what may be said.
   if (mostSensitive(member) || (row.sensitive_tags as string[] | null | undefined)?.length) return { placed: false, reason: 'call_only' };
-  const hours = schedulingSettings(agency);
-  const wait = quietUntil(member.quiet_start && member.quiet_end ? member : { quiet_start: hours.contact_to, quiet_end: hours.contact_from }, now(), agency.timezone);
+  const hours = messagingSettings(agency);
+  const wait = quietUntil(member.quiet_start && member.quiet_end ? member : { quiet_start: hours.quietStart, quiet_end: hours.quietEnd }, now(), agency.timezone);
   if (wait) return { placed: false, reason: 'quiet_hours' };
   const call = await numberToCall(systemCtxFor(agency), member);
   if (!call.phone) return { placed: false, reason: call.why?.includes('No phone') ? 'no_contact_details' : 'safe_contact' };

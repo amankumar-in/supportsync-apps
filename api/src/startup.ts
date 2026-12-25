@@ -41,7 +41,7 @@ import { ensureFirstOperator } from './modules/platform-console/first-operator.j
 import { translateDemoPage } from './modules/platform-console/sales/company.js';
 import { grantFromServer, removeFromServer } from './modules/platform-console/server-operator.js';
 import { demoHoursFromServer } from './modules/platform-console/server-demo-hours.js';
-import { clearAutoClose } from './modules/messaging/settings.js';
+import { clearAutoClose, joinMessageHours } from './modules/messaging/settings.js';
 import { moveNumbers } from './modules/messaging/numbers.js';
 import { moveReminderWords } from './modules/scheduling/member-words.js';
 import { ensureStarterAppointmentTypes } from './modules/scheduling/starter.js';
@@ -75,6 +75,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'restricted_scores', failed: 'Scores made from restricted answers could not be marked', run: markRestrictedScores },
   { key: 'deleted_plan_parts', failed: 'Goals of deleted care plans could not be removed', run: removePartsOfDeletedPlans },
   { key: 'comments', failed: 'Comments on files could not be joined with the other comments', run: joinComments },
+  { key: 'message_hours', failed: 'The two settings of message hours could not be joined', run: joinMessageHours },
   { key: 'crm', failed: 'Older leads and campaigns could not be prepared', run: prepareCrm },
   // Permissions that came with later modules (grants, workforce and so on) reach the standard roles of agencies made before them.
   { key: 'module_permissions', failed: 'Module permissions could not be granted', run: grantModulePermissions },

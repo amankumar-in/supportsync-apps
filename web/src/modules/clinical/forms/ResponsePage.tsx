@@ -21,7 +21,7 @@ import { useSize } from '../../../ui/size';
 import { useRecord } from '../../../lib/records';
 import { useWayBack } from '../../../lib/way-back';
 import type { RecordRow } from '../../../lib/types';
-import { FieldValue } from '../../../platform/FieldValue';
+import { FieldValue, historyItem } from '../../../platform/FieldValue';
 import { useDocumentPen, type DocumentPen } from '../../../ui/document/pen';
 import { Icon } from '../../../ui/Icon';
 import { Calls } from '../../../ui/Calls';
@@ -314,7 +314,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     ...(['signed', 'amended'].includes(r.status) && !pendingReview && can('form_response.edit') ? [{ key: 'review', label: 'Submit for review', onClick: () => void submitReview() }] : []),
     ...(['signed', 'amended'].includes(r.status) && can('notes.amend_signed') ? [{ key: 'amend', label: 'Amend form', onClick: () => void amend() }] : []),
     ...(r.status !== 'draft' ? [{ key: 'reassess', label: 'Reassess', onClick: () => void reassess() }] : []),
-    ...sensitive.items, { key: 'history', label: 'Audit trail', onClick: () => void navigate(`/o/form_response/${r.id}`) },
+    ...sensitive.items, historyItem('form_response', r.id),
     ...(!['signed', 'amended'].includes(r.status) && extra.signature_status !== 'signed' && can('form_response.delete') ? [{ type: 'divider' as const }, { key: 'delete', label: 'Delete response', danger: true, onClick: () => void remove() }] : []),
   ];
 

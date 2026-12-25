@@ -33,7 +33,9 @@ const PAGES: Record<string, string> = {
 };
 export const recordPath = (object: string, id: string) => `${PAGES[object] ?? `/o/${object}`}/${id}`;
 /** In the "More actions" of such a page: its history, files and all fields, on the general record page. */
-export const historyItem = (object: string, id: string) => ({ key: 'record', label: <Link to={`/o/${object}/${id}`}>Audit trail</Link> });
+export const historyItem = (object: string, id: string) => ({ key: 'record', label: <Link to={`/o/${object}/${id}?record=1&tab=history`}>Audit trail</Link> });
+/** Beside it where the record's own page does not show its files. */
+export const filesItem = (object: string, id: string) => ({ key: 'record-files', label: <Link to={`/o/${object}/${id}?record=1&tab=files`}>Files</Link> });
 
 const STANDS = /status|stage|state$|outcome|decision|result/;
 
