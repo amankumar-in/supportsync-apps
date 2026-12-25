@@ -35,6 +35,8 @@ import { freshOwnAddresses } from './modules/messaging/own-domain.js';
 import { AGENCY_HEADER, requireMember } from './lib/context.js';
 import { forbidden, HttpError, logFailure, unauthenticated } from './lib/errors.js';
 import { platformRoutes } from './platform/routes.js';
+import { SITE_ORIGINS } from './lib/learning-origin.js';
+import { learningRoutes } from './modules/learning/http.js';
 import { validateRegistry } from './platform/registry.js';
 import { moduleRoutes } from './routes/index.js';
 import { noteRefusal, registerAuditOfRequests } from './platform/audit-requests.js';
@@ -90,7 +92,7 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
       ? { origin: '*', credentials: false, methods: ['GET', 'POST', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Accept', 'Prefer'], maxAge: 86400 }
       // The agency's API is called with a key, never with a cookie. From a browser only our own explorer calls it: a key does not belong in a web page.
       : (request.url ?? '').startsWith('/api/v1/') ? { origin: env.WEB_ORIGINS, credentials: false, methods: ['GET', 'POST', 'PATCH', 'OPTIONS'], allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'], exposedHeaders: ['RateLimit-Limit', 'RateLimit-Remaining', 'RateLimit-Reset', 'Retry-After', 'X-Request-Id', 'X-API-Version'], maxAge: 86400 }
-      : { origin: env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access', 'x-conversation', 'x-file-sha256', 'x-thumbnail-wanted', 'x-spanish'], maxAge: 86400 }),
+      : { origin: (request.url ?? '').startsWith('/api/learning/') ? [...env.WEB_ORIGINS, ...SITE_ORIGINS] : env.WEB_ORIGINS, credentials: true, methods: ['GET', 'POST', 'PATCH', 'PUT', 'DELETE', 'OPTIONS'], allowedHeaders: OWN_HEADERS, exposedHeaders: ['Content-Disposition', 'x-unchanged', 'x-document-access', 'x-conversation', 'x-file-sha256', 'x-thumbnail-wanted', 'x-spanish'], maxAge: 86400 }),
   });
   await app.register(multipart, { limits: { fileSize: 50 * 1024 * 1024, files: 10 } });
   // The live room of a video visit. Messages are small: they only help two devices find each other.
@@ -211,5 +213,6 @@ export async function buildApp(options: FastifyServerOptions = {}): Promise<Fast
   registerHandover(app);
   await app.register(moduleRoutes);
   await app.register(platformRoutes);
+  await app.register(learningRoutes);
   return app;
 }

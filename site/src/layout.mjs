@@ -75,11 +75,13 @@ ${url}
       ${drop('Company', COMPANY, path)}
     </nav>
     <div class="top-end">
+      <a class="top-login" href="/learning/">Learning</a>
       <a class="top-login" href="${LOGIN}">Log in</a>
       <a class="btn btn-solid btn-small" href="/book-a-demo/">Book a demo</a>
       <details class="menu burger">
         <summary aria-label="Menu"><span class="when-shut">{{i:menu}}</span><span class="when-open">{{i:x}}</span></summary>
         <div class="menu-panel">
+          <a href="/learning/">Learning</a>
           <p>Product</p>
           ${links(PRODUCT, path)}
           <p>Who we serve</p>

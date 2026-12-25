@@ -13,6 +13,7 @@ export const WAYS = {
   controls: 'Off switches, flags, packages, prices and failures of the server, which are kept for all agencies in one place',
   'audit-log': 'Writing an entry that belongs to no agency, or to another agency than the one at work',
   keys: 'The wrapped keys of all agencies: read when the server starts and every few minutes, made for a new agency, renewed each year (platform/keys.ts)',
+  learning: 'The learning site: content that is the same for everybody, and a person’s own watching, asked for by that person’s ID, after the person was checked',
   jobs: 'Background work that looks for what is due in all agencies',
   'shared-data': 'Background work on what all agencies share, such as new editions of documents. It runs with the account of an agency’s work and names none, so the database shows it no row of any agency and lets it change nothing shared',
   'start-up': 'What the server repairs or adds once when it starts',
