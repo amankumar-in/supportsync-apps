@@ -906,7 +906,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-sort-slot { display: contents; }
 .ss-short tbody > tr.ant-table-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--ss-12); min-height: 72px; padding: var(--ss-12) 0; }
 .ss-short tbody > tr > td[data-place='first'] { grid-area: 1 / 1; min-height: 0 !important; padding-inline-end: 0 !important; }
-.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2; justify-self: end; font-size: var(--ss-text-small); }
+.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2; justify-self: end; font-size: var(--ss-text-small); width: auto !important; min-width: 0 !important; }
 .ss-short tbody > tr > td[data-place='under'] { grid-area: 2 / 1 / 3 / 3; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; }
 .ss-short tbody > tr > td:is([data-place='more'], [data-place='act']) { display: none; }
 .ss-short tbody > tr > td[data-place='act']:not(.ss-cell-actions):has(.ant-btn:not(.ant-btn-icon-only)) { position: static; display: block; grid-area: 3 / 1 / 4 / 3; margin: var(--ss-4) 0 0; }
@@ -917,8 +917,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
 .ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
-/* The next step is read whole: two lines when one is not enough, broken between words. */
-.ss-short tbody > tr > td[data-place='under'] .ls-next > span { white-space: normal !important; text-wrap: pretty; }
+/* A row has two lines: the next step is its short words on one. On the narrowest phones the day stands closer, so that they fit. */
+@media (max-width: 374px) { .ss-short tbody > tr > td[data-place='under'] .ls-next { gap: var(--ss-4); } }
 .ls-harm { flex: none; align-self: center; margin-inline-start: calc(var(--ss-4) * -1); color: var(--ss-bad); vertical-align: -3px; }
 .ss-short tbody > tr > td[data-place='first'] .ls-name { align-items: center; }
 /* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
