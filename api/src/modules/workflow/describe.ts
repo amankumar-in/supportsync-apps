@@ -145,7 +145,7 @@ export async function stepWords(t: Told, step: StepDef): Promise<Said> {
   const variants = await Promise.all((d?.variants ?? []).map(async (v) => `${clockName(v.clock)} if ${await conditionWords(t.agencyId, t.object, v.when, relatedOf(body))}`));
   return clean({
     Title: step.title, Instructions: step.description, Phase: body?.phases.find((p) => p.key === step.phase)?.title ?? '', Kind: KIND[step.kind], 'Done by': body?.lanes.find((l) => l.key === step.lane)?.name ?? '', Responsible: role(step.role),
-    'Shown for information only': step.informational ? 'Yes' : '', 'Part of a standing routine': step.routine ? 'Yes' : '', 'Starts only when': await conditionWords(t.agencyId, t.object, step.entryConditions, relatedOf(body)),
+    'Shown for information only': step.informational ? 'Yes' : '', 'Part of a standing routine': step.routine ? 'Yes' : '', 'Starts only when': await conditionWords(t.agencyId, t.object, step.entryConditions, relatedOf(body)), 'Needed only when': step.needed ? await conditionWords(t.agencyId, t.object, step.needed.when, relatedOf(body)) : '',
     'Finished when': await finishedWhen(t, step), 'Required to finish': (step.evidence ?? []).map((e) => `${e.label}${e.required ? '' : ' (optional)'}`).join('; '),
     Deadline: d ? [d.clock ? clockName(d.clock) : d.amount !== undefined ? await clockLength(t, { amount: d.amount, unit: d.unit ?? 'calendar_days', direction: d.direction ?? 'after', anchor: d.anchor ?? { type: 'step_available' } }) : '', ...variants].filter(Boolean).join('; ') : '',
     Reminders: (step.reminders ?? []).map((n) => lengthWords(n, 'calendar_days')).join(', '), 'When it is late': step.escalation ? `Tell ${role(step.escalation.to)} after ${lengthWords(step.escalation.afterDays, 'calendar_days')}` : '',

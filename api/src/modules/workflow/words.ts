@@ -1,5 +1,6 @@
 // Setup in words: the names people know for the fields, values, workflows and lengths of time that rules and workflows keep as
 // stored keys. Run logs, test results and history use these, so that no screen has to translate a key again.
+import { CASE_NEEDS } from './case-needs.js';
 import { query } from '../../db/client.js';
 import { count } from '../../lib/words.js';
 import { agencyObjects, picklistOptions } from '../../platform/engine.js';
@@ -17,6 +18,7 @@ export const typeName = async (agencyId: string, object: string): Promise<string
 async function fieldAt(agencyId: string, object: string, path: string, related: Record<string, string> = {}): Promise<{ field: FieldDef | null; label: string }> {
   const parts = path.split('.'); const head = parts.length > 1 ? parts[0]! : 'record'; const key = parts[parts.length - 1]!;
   if (head === 'plan_rules') return { field: null, label: `Plan rule: ${ruleEntry(key)?.label ?? 'a rule that was removed'}` };
+  if (head === 'case_needs') return { field: null, label: CASE_NEEDS[key] ?? 'A question that was removed' };
   const main = await objectOf(agencyId, object);
   const own = head === 'record' || head === 'subject' || head === 'previous';
   const target = own ? main : await objectOf(agencyId, related[head] ?? main?.fields.find((f) => f.key === `${head}_id`)?.ref ?? head);

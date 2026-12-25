@@ -547,6 +547,19 @@
    "task": {
     "create": true,
     "subject": "Record who must sign the consent form"
+   },
+   "needed": {
+    "when": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "case_needs.signer",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "because": "The member is an adult and signs for themselves"
    }
   },
   "d_choice": {
@@ -829,6 +842,19 @@
    "task": {
     "create": true,
     "subject": "Record the member’s date of birth"
+   },
+   "needed": {
+    "when": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "case_needs.plan_assessment",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "because": "The agency’s own assessment is used"
    }
   },
   "f_hold": {
@@ -850,6 +876,19 @@
       ]
      }
     }
+   },
+   "needed": {
+    "when": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "case_needs.plan_assessment",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "because": "The agency’s own assessment is used"
    }
   },
   "f_assess": {
@@ -984,6 +1023,19 @@
     "create": true,
     "subject": "Send the assessment to {{vars.plan}}",
     "wasSent": "Was the assessment sent to {{vars.plan}}?"
+   },
+   "needed": {
+    "when": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "case_needs.plan_assessment",
+       "op": "eq",
+       "value": "yes"
+      }
+     ]
+    },
+    "because": "The agency’s own assessment is used"
    }
   },
   "g_draft": {

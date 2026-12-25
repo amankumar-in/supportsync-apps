@@ -313,6 +313,8 @@ export interface StepDef {
   /** Part of a standing routine in an ongoing phase: listed, not ticked off. */
   routine?: boolean;
   entryConditions?: ConditionGroup;
+  /** Only some cases have this step. While it is not needed it is left out of the list, and a case that reaches it goes on by itself. `because` says why. */
+  needed?: { when: ConditionGroup; because: string };
   completion: Completion;
   evidence?: EvidenceDef[];
   deadline?: DeadlineRule;
@@ -404,7 +406,7 @@ const keySchema = z.string().regex(/^[a-z][a-z0-9_]*$/, 'Use lowercase letters, 
 export const stepSchema = z.object({
   key: keySchema, phase: z.string(), title: text(300), description: z.string().max(5000).default(''), kind: z.enum(stepKinds), lane: z.string(),
   role: z.string().optional(), alsoInvolves: z.array(z.string()).optional(), roleLabel: z.string().max(200).optional(), informational: z.boolean().optional(), routine: z.boolean().optional(),
-  entryConditions: conditionGroupSchema.optional(), completion: completionSchema,
+  entryConditions: conditionGroupSchema.optional(), needed: z.object({ when: conditionGroupSchema, because: text(200) }).optional(), completion: completionSchema,
   evidence: z.array(z.object({ key: keySchema, label: text(200), type: z.enum(['text', 'date', 'attachment', 'record', 'checkbox', 'yes_no', 'choices']), picklist: z.string().max(60).optional(), required: z.boolean(), saveTo: z.string().max(60).regex(/^[a-z][a-z0-9_]*$/).optional(), help: text(500).optional() })).max(20).optional(),
   deadline: deadlineSchema.optional(), reminders: z.array(z.number().int().min(0).max(365)).max(10).optional(), escalation: z.object({ afterDays: z.number().min(0).max(365), to: z.string() }).optional(),
   source: z.object({ labels: z.array(sourceLabelSchema), confirmed: z.boolean(), citations: z.array(z.object({ label: sourceLabelSchema, by: z.string().optional(), text: z.string() })), sources: z.array(z.string()), bestPractice: z.string().optional(), humanSignature: z.boolean().optional(), openItems: z.array(z.string()).optional() }),

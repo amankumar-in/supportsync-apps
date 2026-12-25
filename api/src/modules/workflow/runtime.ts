@@ -1,6 +1,7 @@
 // Running workflows: one instance per record (usually an episode), a row per step, and the rules
 // that move work forward: a step becomes available, gets an owner, a due date and a task, is
 // completed by a person, a record or the clock, and hands on to the next steps.
+import { caseNeeds } from './case-needs.js';
 import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
@@ -214,6 +215,7 @@ export class Run {
     }
     // What the plan and the program of the case ask for (Rules tab of the program), such as whether staff may use a screening tool.
     if (this.def.aliases.has('plan_rules') && subject?.program_id) related.plan_rules = Object.fromEntries((await rulesOn(query, inst.agency_id, String(subject.program_id), subject.payer_id ? String(subject.payer_id) : null, options.today!)).map((r) => [r.key, r.value]));
+    if (this.def.aliases.has('case_needs') && subject && inst.subject_object === 'episode') related.case_needs = await caseNeeds(inst.agency_id, { id: String(subject.id), member_id: subject.member_id }, options.today!);
     if (this.def.aliases.has('owner') && subject?.owner_id) related.owner = (await query<{ id: string; name: string; email: string }>(`select id, name, email from "user" where id = $1`, [subject.owner_id]))[0] ?? null;
     const scope: Scope = { record: subject ?? {}, related, vars: { clock: {} } };
     this.loaded = { scope, options, relatedObjects, subject };
@@ -477,6 +479,7 @@ export class Run {
     await this.save(row);
     await this.keepName(row, def);
     await this.log('step_available', def.key, { title: def.title, owner: row.owner_id, due: row.due_date, iteration: row.iteration });
+    if (await this.passNotNeeded(row, def)) return;
     // A step the records already answer completes straight away and never needs a task.
     if (await this.tryComplete(row, def, null)) return;
     if (await this.settleApproval(row, def)) return;
@@ -691,7 +694,7 @@ export class Run {
     if (last?.type === 'step_reopened' && last.actor_id && last.actor_id !== SYSTEM_USER_ID) return null;
     if (row.iteration > 1) {
       const fields = (g: ConditionGroup): string[] => g.conditions.flatMap((c) => ('conditions' in c ? fields(c) : [c.field])); const started = this.phaseState(row.phase_key).startedAt; const since = Math.max(last ? new Date(last.at).getTime() : 0, started ? new Date(started).getTime() : 0);
-      const others = [...new Set(fields(proof.when).map((f) => f.split('.')[0]!))].filter((h) => !['subject', 'record', 'member', 'plan_rules'].includes(h));
+      const others = [...new Set(fields(proof.when).map((f) => f.split('.')[0]!))].filter((h) => !['subject', 'record', 'member', 'plan_rules', 'case_needs'].includes(h));
       if (others.some((h) => { const made = scope.related?.[h]?.created_at; return !made || new Date(made instanceof Date ? made : String(made)).getTime() < since; }) && last) return null;
     }
     const on = proof.on ? dayOf(readPath(scope, proof.on)) : null; const at = on ? new Date(Math.min(startOfDayInZone(on, this.ctx.agency.timezone).getTime() + 12 * 3600_000, now().getTime())) : null;
@@ -826,9 +829,17 @@ export class Run {
     return false;
   }
 
+  /** Whether this case has no use for the step (`needed`). Work already done on it stays. */
+  async notNeeded(def: StepDef): Promise<boolean> { if (!def.needed) return false; const { scope, options } = await this.context(); return !evaluate(def.needed.when, scope, options); }
+  private async passNotNeeded(row: StepRow, def: StepDef): Promise<boolean> {
+    if (!isOpen(row) || !(await this.notNeeded(def))) return false;
+    await this.complete(row, def, { via: 'record', actor: systemActor, skip: def.needed!.because }); return true;
+  }
+
   private async passOvertakenStep(): Promise<boolean> {
     for (const row of this.rows.values()) {
       const def = this.def.steps.get(row.step_key);
+      if (def && await this.passNotNeeded(row, def)) return true;
       if (!def?.passable || !isOpen(row) || row.status === 'blocked') continue;
       const toward = await this.recordedAfter(row, def);
       if (!toward) continue;
@@ -1553,7 +1564,9 @@ export async function progress(run: Run, definition: { name: string; published_v
   const rows = [...run.rows.values()];
   const names = await userNames(rows.flatMap((r) => [r.owner_id, r.completed_by]));
   const targets = await taskTargets(rows);
-  const views = new Map(rows.map((row) => { const def = run.def.steps.get(row.step_key); return [row.step_key, def ? stepView(run, row, def, names, today, false, targets) : null] as const; }));
+  // A step that this case does not need is not on its list, unless somebody did it.
+  const unneeded = new Set<string>(); for (const row of rows) { const def = run.def.steps.get(row.step_key); if (def?.needed && ['not_started', 'skipped'].includes(row.status) && await run.notNeeded(def)) unneeded.add(row.step_key); }
+  const views = new Map(rows.filter((row) => !unneeded.has(row.step_key)).map((row) => { const def = run.def.steps.get(row.step_key); return [row.step_key, def ? stepView(run, row, def, names, today, false, targets) : null] as const; }));
   const phases = run.body.phases.map((phase) => {
     const steps = run.body.steps.filter((s) => s.phase === phase.key).map((s) => views.get(s.key)).filter((v): v is NonNullable<typeof v> => Boolean(v));
     const counted = steps.filter((s) => !s.informational);
