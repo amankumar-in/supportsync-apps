@@ -388,4 +388,13 @@ describe.skipIf(!url)('workforce: people', () => {
     expect((await work.staffWork(sam, cara.user.id)).tasks.length).toBeGreaterThan(0);
     expect((await error(() => work.staffWork(tia, cara.user.id))).statusCode).toBe(403);
   });
+
+  it('adds a person wholly or not at all, so a refused dialog can be saved again', async () => {
+    const { addStaffMember } = await import('../../src/modules/workforce/access.js');
+    const [role] = await db.query<{ id: string }>(`select id from role where agency_id = $1 and key = 'care_manager'`, [admin.agency.id]);
+    const input = { name: 'ZZTEST Half Saved', email: `half-${Date.now()}@zztest-wf.test`, roleId: role!.id };
+    await error(() => addStaffMember(admin, { ...input, mobile_phone: '12' }));
+    expect(await db.query(`select 1 from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and u.email = $2`, [admin.agency.id, input.email])).toEqual([]);
+    expect((await addStaffMember(admin, { ...input, mobile_phone: '8055550100' })).user_id).toBeTruthy();
+  });
 });

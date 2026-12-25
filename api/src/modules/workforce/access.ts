@@ -12,7 +12,7 @@ import { passwordProblem } from '../../auth/passwords.js';
 import { fieldError } from '../../platform/actions.js';
 import { randomBytes } from 'node:crypto';
 import { auth } from '../../auth/auth.js';
-import { query, queryAs } from '../../db/client.js';
+import { atOnce, query, queryAs } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import { assertRoleInUse } from '../clinical/trainees.js';
@@ -113,25 +113,22 @@ export async function addStaffMember(ctx: Ctx, input: NewStaff) {
     const created = await (await auth.$context).internalAdapter.createUser({ name, email, emailVerified: false }, { method: 'email-password' });
     user = { id: created.id };
   }
-  const programs = input.programIds?.length ? (await query<{ id: string }>(`select id from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, input.programIds])).map((p) => p.id) : [];
-  const at = now();
-  await query(`insert into membership (agency_id, user_id, role_id, team_id, status, access_ends_on, created_at, updated_at) values ($1,$2,$3,$4,'invited',$6,$5,$5)`, [ctx.agency.id, user.id, role.id, input.teamId ?? null, at, input.access_ends_on ?? null]);
-  const { is_external: external, external_organization: organization, ...details } = input.profile ?? {};
-  try {
-    await createRecord(ctx, 'staff_profile', own({ ...details, user_id: user.id, status: 'active', is_external: Boolean(external), external_organization: external ? organization : null, ...(programs.length ? { program_ids: programs } : {}) }), SYS);
-  } catch (error) {
-    // A detail was refused (an NPI that is not valid, for example): nothing of the person is left behind.
-    await query(`delete from membership where agency_id = $1 and user_id = $2 and status = 'invited'`, [ctx.agency.id, user.id]);
-    throw error;
-  }
-  for (const id of more) await query(`insert into staff_role (agency_id, user_id, role_id, added_by, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing`, [ctx.agency.id, user.id, id, ctx.user.id, at]);
-  if (input.mobile_phone && !(await query(`select 1 from o_staff_personal_contact where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, user.id])).length) await createRecord(ctx, 'staff_personal_contact', { user_id: user.id, mobile_phone: input.mobile_phone }, SYS);
-  if (input.license?.license_type) { const kind = (await picklistOptions(ctx.agency.id, 'wf_override_license')).find((o) => o.value === input.license!.license_type)?.label ?? 'Professional license'; await createRecord(ctx, 'staff_credential', own({ subject: 'staff', user_id: user.id, type: 'professional_license', name: kind, ...input.license }), SYS); }
-  if (input.time_zone && input.time_zone !== ctx.agency.timezone) await ensurePersonalCalendar(ctx, user.id, input.time_zone);
-  await settleDuties(ctx, user.id);
-  const invitation = await newInvitation(ctx, email, name, role.id);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: user.id, recordLabel: name, summary: `Added ${name}${external ? ' (external)' : ''} as ${role.name} and created an invitation`, ip: ctx.ip });
-  return { ...invitation, user_id: user.id };
+  // The whole person or nothing of them: a detail refused late (a phone number, a license) leaves the dialog able to save again.
+  return atOnce(async () => {
+    const programs = input.programIds?.length ? (await query<{ id: string }>(`select id from o_program where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null`, [ctx.agency.id, input.programIds])).map((p) => p.id) : [];
+    const at = now();
+    await query(`insert into membership (agency_id, user_id, role_id, team_id, status, access_ends_on, created_at, updated_at) values ($1,$2,$3,$4,'invited',$6,$5,$5)`, [ctx.agency.id, user.id, role.id, input.teamId ?? null, at, input.access_ends_on ?? null]);
+    const { is_external: external, external_organization: organization, ...details } = input.profile ?? {};
+      await createRecord(ctx, 'staff_profile', own({ ...details, user_id: user.id, status: 'active', is_external: Boolean(external), external_organization: external ? organization : null, ...(programs.length ? { program_ids: programs } : {}) }), SYS);
+    for (const id of more) await query(`insert into staff_role (agency_id, user_id, role_id, added_by, created_at) values ($1,$2,$3,$4,$5) on conflict do nothing`, [ctx.agency.id, user.id, id, ctx.user.id, at]);
+    if (input.mobile_phone && !(await query(`select 1 from o_staff_personal_contact where agency_id = $1 and user_id = $2 and deleted_at is null`, [ctx.agency.id, user.id])).length) await createRecord(ctx, 'staff_personal_contact', { user_id: user.id, mobile_phone: input.mobile_phone }, SYS);
+    if (input.license?.license_type) { const kind = (await picklistOptions(ctx.agency.id, 'wf_override_license')).find((o) => o.value === input.license!.license_type)?.label ?? 'Professional license'; await createRecord(ctx, 'staff_credential', own({ subject: 'staff', user_id: user.id, type: 'professional_license', name: kind, ...input.license }), SYS); }
+    if (input.time_zone && input.time_zone !== ctx.agency.timezone) await ensurePersonalCalendar(ctx, user.id, input.time_zone);
+    await settleDuties(ctx, user.id);
+    const invitation = await newInvitation(ctx, email, name, role.id);
+    await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', object: 'user', recordId: user.id, recordLabel: name, summary: `Added ${name}${external ? ' (external)' : ''} as ${role.name} and created an invitation`, ip: ctx.ip });
+    return { ...invitation, user_id: user.id };
+  });
 }
 
 async function accountOf(ctx: Ctx, userId: string) {
