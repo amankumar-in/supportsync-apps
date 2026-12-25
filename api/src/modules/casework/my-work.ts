@@ -60,7 +60,7 @@ export async function myWork(ctx: Ctx) {
          from o_task t left join o_member m on m.id = t.member_id
         where t.agency_id = $1 and t.deleted_at is null and t.assignee_id = $2 and t.status in ('open','in_progress','waiting') and t.due_date <= $3::date
           and (t.snoozed_until is null or t.snoozed_until <= $3::date) and ${taskSeenSql(ctx, 't', taskParam)}
-        order by t.due_date, case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.subject limit 100`, taskParams),
+        order by (t.source = 'Safety check') desc nulls last, t.due_date, case t.priority when 'urgent' then 0 when 'high' then 1 when 'normal' then 2 else 3 end, t.subject limit 100`, taskParams),
     query<Record<string, unknown>>(
       `select s.id, s.title, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
               i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id

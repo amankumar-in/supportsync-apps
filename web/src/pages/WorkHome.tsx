@@ -7,6 +7,7 @@ import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatClock, zoned } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { usePrivacy } from '../lib/privacy';
+import { MyDanger } from '../modules/crisis/CrisisMark';
 import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
@@ -71,6 +72,7 @@ export function WorkHome() {
         <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
         <label className="hm-switch" title="For a screen that others can see"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Names as initials</span></label>
       </header>
+      <MyDanger />
       <Columns side={(
         <>
           {schedule && <Panel title="This week" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}

@@ -1249,7 +1249,7 @@ export function displayValue(field: FormField, value: unknown, lang: Lang = 'en'
 
 export interface PrintPayload {
   title: string; formKey: string; version: number | null; language: Lang; watermark: string | null;
-  header: Array<{ label: string; value: string }>;
+  header: Array<{ label: string; value: string }>; /** What stands above the questions, such as the period they ask about. */ instructions: string;
   pages: Array<{ title: string; sections: Array<{ title: string; description: string; rows: Array<{ key: string; number: string | null; label: string; value: string; note: string; kind: FormFieldType }> }> }>;
   scores: ScoreResult[]; alerts: Array<{ severity: Severity; message: string }>; stop: string | null;
   resultNote: string | null; signatures: Array<{ role: string; name: string; credentials: string | null; signedAt: string | null }>;
@@ -1265,7 +1265,7 @@ export function buildPrintPayload(def: FormDefinition, evaluation: FormEvaluatio
   const lang = meta.lang ?? 'en';
   return {
     title: tr(def.title, lang), formKey: def.key, version: meta.version ?? null, language: lang, watermark: meta.watermark ?? null,
-    header: meta.header ?? [],
+    header: meta.header ?? [], instructions: tr(def.instructions, lang),
     pages: def.pages.filter((p) => evaluation.pages.find((x) => x.key === p.key)?.reachable).map((page) => ({
       title: tr(page.title, lang),
       sections: page.sections.map((section) => ({

@@ -14,7 +14,7 @@ import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, needs } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, needs, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, inOwnWords, listRecords, openSql, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -917,6 +917,9 @@ export function cleanAnswers(def: FormDefinition, answers: Answers): Answers {
   const known = new Set(allFields(def).map((f) => f.key));
   return wordsOnly(def, keepGiven(def, {}, Object.fromEntries(Object.entries(answers).filter(([key]) => known.has(key.split('__')[0]!)))));
 }
+/** The words somebody typed into a form, without names, addresses and numbers. */
+export const writtenIn = (def: FormDefinition, answers: Answers): string[] => { const free = new Set(allFields(def).filter((f) => ['short_text', 'long_text', 'rich_text', 'table', 'grid'].includes(f.type)).map((f) => f.key)); return Object.entries(answers).filter(([k]) => free.has(k) || k.includes('__')).flatMap(([, v]) => textOf(v)); };
+const textOf = (v: unknown): string[] => (typeof v === 'string' ? [v.replace(/<[^>]+>/g, ' ')] : Array.isArray(v) ? v.flatMap(textOf) : v && typeof v === 'object' ? Object.values(v).flatMap(textOf) : []);
 export async function saveFor(row: FillRow, def: FormDefinition, answers: Answers, submit: boolean, how: 'link' | 'member_website', options: { known?: boolean; confirmed?: string[]; /** A helper filling it on the member website, by name. */ helper?: string | null; /** Their own record facts they were shown (ownFacts). */ facts?: Answers } = {}) {
   const lang = asLang(row.language);
   const at = now();
@@ -936,7 +939,14 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   }));
   const values = Object.fromEntries(Object.entries(row.carried?.values ?? {}).filter(([k, v]) => !(k in shown) || (!(k in confirmed) && same(k, v))));
   const carriedNow = Object.keys(values).length || Object.keys(confirmed).length ? JSON.stringify({ from: row.carried?.from ?? '', values, ...(Object.keys(confirmed).length ? { confirmed } : {}) }) : null;
+  // Safety questions and everything they wrote are checked at each save, not only when the form is sent: somebody may stop half way (modules/crisis).
+  const listen = async (evaluation: FormEvaluation) => {
+    const { heardForm } = await import('../crisis/crisis.js'); const said = (a: Answers) => evaluateForm(def, a, { lang });
+    const had = new Set(Object.keys(before).length ? said(before).alerts.map((a) => a.key) : []); const words = writtenIn(def, clean).filter((t) => submit || !writtenIn(def, before).includes(t));
+    await heardForm(row.agency_id, { memberId: row.member_id, name: options.helper ?? null, where: `${options.helper ? 'Form a helper filled in' : 'Form'}: ${row.form_name}`, link: { open: 'Open form', to: `/forms/responses/${row.id}` }, closed: row.sensitive === true }, { alerts: evaluation.alerts.filter((a) => submit || !had.has(a.key)), stop: evaluation.stop }, words).catch(logFailure('Safety check of a form'));
+  };
   if (!submit) {
+    await listen(evaluateForm(def, clean, { lang }));
     await query(`update o_form_response set history = $3, updated_at = $4, carried = $5 where id = $1 and agency_id = $2`, [row.id, row.agency_id, JSON.stringify(history), at, carriedNow]);
     return { saved: true, submitted: false };
   }
@@ -975,6 +985,7 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
       `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
   );
   if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$4,'Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at, await inOwnWords(row.agency_id, 'A form a member sent in needs your attention today')]);
+  await listen(evaluation);
   const after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation, how === 'member_website');
   return { saved: true, submitted: true, closing: evaluation.closing, sign: after.sign, ...(how === 'member_website' ? { request: after.request } : {}) };
 }

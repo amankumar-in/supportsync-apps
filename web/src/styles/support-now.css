@@ -1,0 +1,7 @@
+/* How to get help now (ui/SupportNow.tsx): one sentence and large buttons, over the page or at the top of the messages. */
+.sn-card > p { margin: 0 0 var(--ss-16); font-size: var(--ss-text-section); }
+.sn-card > h2 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-title); }
+.sn-do { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); }
+.sn-do .ant-btn { height: auto; min-height: 48px; padding-block: var(--ss-8); white-space: normal; }
+.sn-number { white-space: nowrap; }
+.sn-card > .sn-told { margin: var(--ss-16) 0 0; color: var(--ant-color-text-secondary); }

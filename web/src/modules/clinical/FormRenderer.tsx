@@ -651,7 +651,8 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   };
 
   const renderSection = (section: FormSection) => {
-    const fields = section.fields.filter((f) => visible(f.key));
+    // A score is for staff, who go over it with the member: whoever fills the form in on their own does not see it.
+    const fields = section.fields.filter((f) => visible(f.key) && (signedIn || f.type !== 'score'));
     if (!fields.length) return null;
     // A section marked collapsible opens in place; one with a problem stays open.
     if (section.collapsible && section.title && !readOnly) return <div key={`${section.key}-${Boolean(showErrors && fields.some((f) => errors[f.key]))}`} data-section={section.key}><Fold title={words(section.title)} open={fields.some((f) => !isEmpty(answers[f.key]) || (showErrors && errors[f.key])) ? true : Boolean(showErrors && fields.some((f) => errors[f.key]))}>{section.description && <Typography.Paragraph type="secondary">{words(section.description)}</Typography.Paragraph>}<div className="cl-form-grid">{renderFields(fields)}</div></Fold></div>;
@@ -664,9 +665,11 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
     );
   };
 
+  const lead = words(def.instructions);
   const pages = def.pages.filter((page) => (pageKey ? page.key === pageKey : evaluation?.pages.find((p) => p.key === page.key)?.reachable !== false));
   return (
     <div className={`cl-form${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={languageTag(lang)} dir={directionOf(lang)}>
+      {lead && <p className="cl-form-lead">{lead}</p>}
       {pages.map((page) => (
         <div key={page.key} data-page={page.key} className="cl-form-page">
           {page.title && (!pageKey || def.pages.length > 1) && <Typography.Title level={4} className="cl-form-page-title">{tr(page.title, lang)}</Typography.Title>}

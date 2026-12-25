@@ -136,7 +136,7 @@
 /* What is in the way, said once per page */
 /* Quiet lines (Stripe's inline notices): one line for each situation, color only in its icon, no box. Only something that stops the work is tinted. */
 .pg-notice { margin: 0 0 var(--ss-16); }
-.pg-notice.is-bad { padding: 0 var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-bad-bg); }
+.pg-notice.is-bad { padding: var(--ss-4) var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-bad-bg); }
 .pg-notice ul { display: grid; margin: 0; padding: 0; list-style: none; }
 .pg-notice li { display: flex; align-items: center; gap: var(--ss-8); min-height: 32px; padding-block: 2px; box-sizing: border-box; }
 .pg-notice li > .ss-icon { flex: none; color: var(--ss-info); }
@@ -369,6 +369,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice.is-bad .pg-notice-fold > .ss-icon:first-child { color: var(--ss-bad); }
   .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
   .pg-notice li { flex-wrap: wrap; }
+  /* The sign stays beside the words, and only the buttons go below. */
+  .pg-notice li > div:first-of-type { flex: 1 1 calc(100% - 28px); }
   /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Coming up. */
   .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
   .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }

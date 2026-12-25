@@ -1,6 +1,7 @@
 // The public form an agency links from its website, shows inside it or opens over it. No sign-in; nothing about the agency's records is exposed,
 // and nothing of another company is loaded.
 import { Calls } from '../ui/Calls';
+import { SupportNow } from '../ui/SupportNow';
 import { cameFrom } from '../lib/came-from';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Checkbox, ConfigProvider, Form, Input, Skeleton } from 'antd';
@@ -55,6 +56,7 @@ export function PublicLeadFormPage() {
   };
   return (
     <ConfigProvider theme={buildTheme(data.primaryColor ?? undefined, false, false)} locale={data.kind === 'referral' && lang === 'es' ? spanish : undefined}>
+      <SupportNow lang={lang} />
       <main className="crm-public">
         <p>{data.agency}</p>
         {data.kind === 'referral' && !done && <Button type="link" lang={lang === 'es' ? 'en' : 'es'} onClick={() => { form.setFields(Object.keys(form.getFieldsValue(true) as object).map((name) => ({ name, errors: [] }))); setParams((p) => { if (lang === 'es') p.delete('lang'); else p.set('lang', 'es'); return p; }, { replace: true }); }}>{t.other}</Button>}

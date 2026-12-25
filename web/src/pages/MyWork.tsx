@@ -17,6 +17,7 @@ import { Face } from '../ui/Face';
 import { act as ask } from '../modules/cards/data';
 import { count } from '../modules/eligibility/shared';
 import { TaskWait } from '../modules/tasks/TaskWait';
+import { isSafety } from '../modules/tasks/taskUtils';
 import '../styles/home.css';
 import { zoned } from '../lib/format';
 import { hideName, usePrivacy } from '../lib/privacy';
@@ -107,8 +108,9 @@ export function MyWork() {
   if (work.isPending) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
   if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
   const w = work.data;
+  // Somebody who may be in danger stands on top of Home (MyDanger), not in this list.
   const today = w.today; const monthEnd = dayjs(w.monthStart).endOf('month').format('YYYY-MM-DD'); const weekEnd = dayjs(today).add(7, 'day').format('YYYY-MM-DD');
-  const items = (key: Key): Item[] => (key === 'gaps' ? gaps.data?.gaps ?? [] : w.sections[key] ?? []).map((r) => {
+  const items = (key: Key): Item[] => (key === 'gaps' ? gaps.data?.gaps ?? [] : (w.sections[key] ?? []).filter((r) => !isSafety(r))).map((r) => {
     const who = name(r, privacy);
     switch (key) {
       case 'tasks': return { key: `t:${r.id}`, section: key, title: String(r.subject), who, when: String(r.due_date), tone: String(r.due_date) < today ? 'bad' : null, tag: null, row: r };

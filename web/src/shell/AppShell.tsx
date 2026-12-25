@@ -8,6 +8,7 @@ import { PrintedBy } from './PrintedBy';
 import { Presence } from '../platform/Presence';
 import { RouteBoundary } from './ErrorBoundary';
 import { OpeningReason } from '../modules/security/OpeningReason';
+import { WhatWasDone } from '../modules/crisis/CrisisMark';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
 import { Alert, App as AntApp, Button, Dropdown, Input, Spin, Watermark } from 'antd';
@@ -255,6 +256,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
           </AppearanceContext.Provider>
       <SigningCheck />
       <OpeningReason />
+      <WhatWasDone />
       <Writing />
       <FixFirst />
       {concern && <Suspense fallback={null}><ReportConcern onClose={() => setConcern(false)} /></Suspense>}

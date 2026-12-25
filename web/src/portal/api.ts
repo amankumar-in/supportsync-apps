@@ -6,6 +6,7 @@ import { noteClosed } from '../lib/closed';
 import { keepTyped } from '../lib/typed';
 import { once } from '../lib/once';
 import { hearSpanish } from '../lib/spanish';
+import { hearSupport } from '../lib/support';
 
 export class PortalError extends Error {
   status: number; code: string;
@@ -51,7 +52,7 @@ async function send<T>(path: string, init: Init): Promise<T> {
       body: init.form ?? (init.json !== undefined ? JSON.stringify(init.json) : undefined),
     }));
   } catch { throw new PortalError(0, 'offline', ''); }
-  hearSpanish(response);
+  hearSpanish(response); hearSupport(response);
   const body = response.status === 204 ? null : await response.json().catch(() => null);
   if (!response.ok) { noteClosed(response.status, body); if (response.status === 401 && !path.startsWith('/api/auth')) { await keepTyped(); window.dispatchEvent(new Event('supportsync:my-ended')); } throw new PortalError(response.status, body?.code ?? 'error', body?.message ?? ''); }
   return body as T;
