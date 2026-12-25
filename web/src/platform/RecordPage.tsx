@@ -5,7 +5,7 @@ import { App, Badge, Button, Select, Skeleton, Tabs } from 'antd';
 import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
-import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { api, ApiError } from '../lib/api';
 import { formatDateTime } from '../lib/format';
@@ -93,7 +93,9 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const [searchParams, setSearchParams] = useSearchParams();
   // Without a tab in the address the page opens on the one this person used last for this kind of record.
   const [kept, keep] = usePreference<string>(`tab:${object}`); const asked = searchParams.get('tab'); const [lastTab, lastSub] = asked ? [] : (kept ?? '').split('|');
-  const tabKey = asked ?? (lastTab || null); const sub = searchParams.get('sub') ?? (lastSub || null);
+  // A link to a part of the Case tab (workflow steps: …#authorization) opens that tab, not the one used last.
+  const { hash } = useLocation(); const anchored = hash === '#authorization' || hash === '#plan-forms' ? 'case' : null;
+  const tabKey = asked ?? anchored ?? (lastTab || null); const sub = searchParams.get('sub') ?? (lastSub || null);
   const { object: getObject, can } = useMeta();
   const navigate = useNavigate();
   const { message, modal } = App.useApp(); const undo = useUndo();
