@@ -20,6 +20,7 @@ import { todoSettingsOf } from '../tasks/my.js';
 import { expandRows, loadRows } from '../scheduling/events.js';
 import { rowOpened } from '../../platform/sensitive.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
+import { goesBySql, memberNamesSql } from '../../platform/member-name.js';
 
 
 /** Lead times (TASK-230): consents and authorizations are the agency's own (Task settings), 30 days until it says otherwise; clocks 3 days. */
@@ -36,7 +37,7 @@ async function weekOf(ctx: Ctx, weekStart: string): Promise<Array<Record<string,
   const mine = instances.filter((i) => { const day = dayIn(tz, i.start); return day >= weekStart && day < end; }).sort((a, b) => a.start.getTime() - b.start.getTime());
   const memberIds = [...new Set(mine.filter((i) => rowOpened(i.row)).map((i) => i.row.member_id).filter(Boolean))] as string[];
   const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
-  const names = seen.size ? await query<{ id: string; first_name: string; last_name: string }>(`select id, coalesce(preferred_name, first_name) as first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
+  const names = seen.size ? await query<{ id: string; first_name: string; last_name: string }>(`select id, ${goesBySql('o_member')} as first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
   return mine.map((i) => { const open = rowOpened(i.row); const who = open && i.row.member_id && seen.has(i.row.member_id) ? names.find((n) => n.id === i.row.member_id) : undefined;
     return { id: i.row.id, title: open ? i.row.title : i.row.kind === 'appointment' ? 'Restricted appointment' : 'Restricted entry', start_at: i.start, end_at: i.end, member_id: who ? i.row.member_id : null, kind: i.row.kind, status: i.row.status, first_name: who?.first_name ?? null, last_name: who?.last_name ?? null }; });
 }
@@ -58,13 +59,13 @@ export async function myWork(ctx: Ctx) {
 
   const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts, missed, proxies] = await Promise.all([
     query<Record<string, unknown>>(
-      `select t.id, t.subject, t.short, t.about, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name
+      `select t.id, t.subject, t.short, t.about, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}
          from o_task t left join o_member m on m.id = t.member_id
         where t.agency_id = $1 and t.assignee_id = $2 and ${dueNowSql('t', '$3::date')} and ${taskSeenSql(ctx, 't', taskParam)}
         order by ${TASK_ORDER('t')}`, taskParams),
     query<Record<string, unknown>>(
       `select s.id, coalesce(s.task_name, s.title) as title, s.task_short as short, to_char(s.due_date, 'YYYY-MM-DD') as due_date, s.deadline->>'name' as clock, s.deadline->>'label' as label, coalesce((s.deadline->>'confirmed')::boolean, false) as confirmed,
-              i.subject_id as episode_id, e.member_id, m.first_name, m.last_name, s.task_id
+              i.subject_id as episode_id, e.member_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}, s.task_id
          from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active' and i.subject_object = 'episode'
          join o_episode e on e.id = i.subject_id and e.deleted_at is null left join o_member m on m.id = e.member_id
         where s.agency_id = $1 and s.status in ('available','in_progress','blocked') and s.due_date is not null and s.due_date <= $3::date + greatest(coalesce((s.deadline->>'warnDays')::int, ${CLOCK_DAYS}) - ${CLOCK_DAYS}, 0)
@@ -78,7 +79,7 @@ export async function myWork(ctx: Ctx) {
         // Restricted ones without a word of theirs; the page asks for a reason.
         ...(await restrictedReferrals(ctx)).filter((r) => ['new', 'in_review'].includes(String(r.status)) && r.owner_id === me).map((r) => ({ id: r.id, number: r.number, first_name: null, last_name: 'Restricted referral', acknowledge_by: r.acknowledge_by ? String(r.acknowledge_by).slice(0, 10) : null, origin: null, received_on: dayIn(ctx.agency.timezone, new Date(String(r.received_at))), member_id: null, owner_id: r.owner_id }))]),
     query<Record<string, unknown>>(
-      `select p.id, p.title, p.kind, to_char(agency_day(p.agency_id, p.responded_at), 'YYYY-MM-DD') as responded_on, p.responded_name, p.member_id, m.first_name, m.last_name
+      `select p.id, p.title, p.kind, to_char(agency_day(p.agency_id, p.responded_at), 'YYYY-MM-DD') as responded_on, p.responded_name, p.member_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}
          from portal_todo p join o_member m on m.id = p.member_id
         where p.agency_id = $1 and p.responded_at is not null and p.verified_at is null and p.status not in ('cancelled','returned')
           and p.member_id in (select member_id from (${caseload}) c join o_episode e2 on e2.id = c.id)
@@ -86,19 +87,19 @@ export async function myWork(ctx: Ctx) {
     query<Record<string, unknown>>(
       // Nobody was in touch this month, or the contact that the acuity asks for or the next attempt is due (casework/caseload-fields.ts has that rule).
       // Whom to try first: those whose next attempt is due, then those longest without contact. Each says how to reach them (MEMB-189).
-      `select e.id as episode_id, e.member_id, m.first_name, m.last_name, to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on, e.engagement_status, ${attemptsByMethodSql('e')} as attempts_by_method, ${overdueDaysSql('e')} as contact_overdue_days
+      `select e.id as episode_id, e.member_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}, to_char(${lastContactSql('e')}, 'YYYY-MM-DD') as last_contact_on, e.stage, m.spoken_language, m.interpreter_needed, m.preferred_contact, m.best_time, n.next_attempt_on, e.engagement_status, ${attemptsByMethodSql('e')} as attempts_by_method, ${overdueDaysSql('e')} as contact_overdue_days
          from o_episode e join o_member m on m.id = e.member_id
          left join lateral (select to_char(a.next_attempt_on, 'YYYY-MM-DD') as next_attempt_on from o_outreach_attempt a where a.agency_id = e.agency_id and a.member_id = e.member_id and a.deleted_at is null and a.next_attempt_on is not null order by a.attempted_at desc limit 1) n on true
         where e.id in (${caseload}) and ((e.stage = 'outreach' and (e.last_contact_on is null or e.last_contact_on < $3::date)) or (e.stage = 'outreach' and n.next_attempt_on <= $4) or (${noContactSql('e', '$3::date')}) or ${overdueDaysSql('e')} is not null) and m.date_of_death is null
         order by (n.next_attempt_on <= $4) desc nulls last, contact_overdue_days desc nulls last, last_contact_on nulls first`, [A, me, monthStart, today]),
     query<Record<string, unknown>>(
-      `select c.id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as expires_on, c.member_id, m.first_name, m.last_name
+      `select c.id, c.type, to_char(c.expires_on, 'YYYY-MM-DD') as expires_on, c.member_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}
          from o_consent c join o_member m on m.id = c.member_id
         where c.agency_id = $1 and c.deleted_at is null and c.signed_on is not null and coalesce(c.declined, false) = false and c.revocation_signed_on is null and c.superseded_on is null
           and c.expires_on between $3::date and $4::date and c.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))
         order by c.expires_on`, [A, me, today, addDays(today, consentDays)]),
     query<Record<string, unknown>>(
-      `select a.id, a.number, a.type, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.member_id, a.episode_id, m.first_name, m.last_name
+      `select a.id, a.number, a.type, to_char(a.end_date, 'YYYY-MM-DD') as end_date, a.member_id, a.episode_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}
          from o_authorization a join o_member m on m.id = a.member_id
         where a.agency_id = $1 and ${authEndingSql('a', '$3::date', '$4::date')} and exists (select 1 from o_episode e where ${caseOfAuthSql('a', 'e')} and e.id in (${caseload}))
         order by a.end_date`, [A, me, today, addDays(today, authDays)]),
@@ -106,14 +107,14 @@ export async function myWork(ctx: Ctx) {
     caseCounts(A, [me]),
     // Missed appointments of the last 30 days, the same window the head of the member page uses (MEMB-220).
     query<Record<string, unknown>>(
-      `select ev.id, ev.title, to_char(agency_day(ev.agency_id, ev.start_at), 'YYYY-MM-DD') as day, ev.member_id, m.first_name, m.last_name
+      `select ev.id, ev.title, to_char(agency_day(ev.agency_id, ev.start_at), 'YYYY-MM-DD') as day, ev.member_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}
          from o_calendar_event ev join o_member m on m.id = ev.member_id
         where ev.agency_id = $1 and ev.deleted_at is null and ev.status = 'no_show' and ev.start_at >= ($3::date)::timestamp at time zone $4
           and ev.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))
         order by ev.start_at desc`, [A, me, addDays(today, -30), ctx.agency.timezone]),
     // Access of a personal representative or helper that is about to end (MEMB-176), with the lead time of consents.
     query<Record<string, unknown>>(
-      `select g.id, to_char(g.expires_on, 'YYYY-MM-DD') as expires_on, g.member_id, m.first_name, m.last_name
+      `select g.id, to_char(g.expires_on, 'YYYY-MM-DD') as expires_on, g.member_id, ${goesBySql('m')} as first_name, m.last_name, m.first_name as legal_first, ${memberNamesSql('m')}
          from portal_grant g join o_member m on m.id = g.member_id
         where g.agency_id = $1 and g.revoked_at is null and g.approved_at is not null and g.expires_on between $3::date and $4::date
           and g.member_id in (select e.member_id from o_episode e where e.id in (${caseload}))

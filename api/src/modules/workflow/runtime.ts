@@ -35,6 +35,7 @@ import { computeDeadline, resolveClock, startOfDayInZone } from './deadlines.js'
 import { CLOCK_KEYS } from '../casework/due-dates.js';
 import { agencyPeople, agencySetup, isSystem, notify, SYSTEM_USER_ID, SYSTEM_USER_NAME, systemCtx, type AgencySetup, type Person } from './store.js';
 import type { Action, Anchor, Branch, ConditionGroup, EventMatch, PhaseDef, StepDef, StepStatus, WorkflowBody } from './types.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
 // ---------- Rows ----------
 
@@ -546,14 +547,14 @@ export class Run {
 
   /** The name is kept beside the title, for lists and notices that are asked without opening the workflow. */
   /** A task says the member's name where the template says "the member": put there when it is saved, and here again for a sentence that changes. */
-  private async memberName(): Promise<string | null> { const { subject } = await this.context(); const id = this.inst.subject_object === 'member' ? this.inst.subject_id : subject?.member_id; if (!id) return null; const [m] = await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where agency_id = $1 and id = $2`, [this.inst.agency_id, id]); return m?.name || null; }
+  private async memberNames(): Promise<Array<string | null>> { const { subject } = await this.context(); const id = this.inst.subject_object === 'member' ? this.inst.subject_id : subject?.member_id; if (!id) return []; const [m] = await query<{ name: string; legal: string }>(`select ${calledNameSql('o_member')} as name, trim(concat_ws(' ', first_name, last_name)) as legal from o_member where agency_id = $1 and id = $2`, [this.inst.agency_id, id]); return m ? [m.name, m.legal] : []; }
   private async withName(task: RecordRow, sentence: string): Promise<string> { const text = sentence.slice(0, 255); return task.member_id ? namedSubject({ agencyId: this.inst.agency_id, query }, { ...task, subject: text }) : text; }
   private async shortName(def: StepDef, row?: StepRow): Promise<string | null> { const short = taskShort(def, row?.work); if (!short) return null; const { scope, options } = await this.context(); return (await this.planWords())(render(short, scope, options)).replace(/\s+/g, ' ').trim().slice(0, 40) || null; }
   private async keepName(row: StepRow, def: StepDef): Promise<string> { const named = await this.taskName(def, row); await query(`update wf_step set task_name = $2, task_short = $3 where id = $1 and (task_name is distinct from $2 or task_short is distinct from $3)`, [row.id, named === def.title ? null : named, await this.shortName(def, row)]); return named; }
 
   /** Open tasks that still have the name an earlier edition gave them, and with `answers` how their question is answered. What somebody wrote stays. */
   async renameTasks(answers = true): Promise<void> {
-    const say = await this.planWords(); const { scope, options } = await this.context(); const member = await this.memberName();
+    const say = await this.planWords(); const { scope, options } = await this.context(); const member = await this.memberNames();
     for (const row of this.rows.values()) {
       const def = this.def.steps.get(row.step_key); if (!def || !isOpen(row)) continue;
       const nobody = renamedNobody(row.owner_note ?? ''); if (row.owner_note && nobody !== row.owner_note) { row.owner_note = nobody; await query(`update wf_step set owner_note = $2 where id = $1`, [row.id, nobody]); }
@@ -723,7 +724,7 @@ export class Run {
     const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
     const task = await getRecord(this.ctx, 'task', row.task_id, { system: true }).catch(ifMissing(null)); if (!task) return;
     // In a restricted case the subject stays neutral and the name stands in the details.
-    const patch: Record<string, unknown> = {}; if (unnamedSubject(String(task.subject ?? ''), await this.memberName()) === before) Object.assign(patch, { subject: await this.withName(task, named), short: await this.shortName(def, row) }); const about = String(task.description ?? ''); if (about.startsWith(before)) patch.description = `${named}${about.slice(before.length)}`;
+    const patch: Record<string, unknown> = {}; if (unnamedSubject(String(task.subject ?? ''), await this.memberNames()) === before) Object.assign(patch, { subject: await this.withName(task, named), short: await this.shortName(def, row) }); const about = String(task.description ?? ''); if (about.startsWith(before)) patch.description = `${named}${about.slice(before.length)}`;
     if (Object.keys(patch).length) await this.syncTask(row, patch);
   }
   /** The answer to “Was this sent?”. Yes finishes the step under the day it was sent, with the name of who said so. Not yet leaves it open as work, and it is not asked again. */
