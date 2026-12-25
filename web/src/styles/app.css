@@ -1009,6 +1009,9 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* The status tabs take the whole row, and what to do leaves room for the due day and the payer. */
 .ls-led > .ss-list-toolbar:has(> .ls-choices) > .ss-toolbar-spacer { display: none; }
 .bl-claims th.ls-wide { min-width: 12rem; }
+.bl-charges th.ls-wide.ls-wraps { min-width: 11rem; }
+.bl-charges .ant-table-tbody > tr > td.ls-wraps { white-space: normal; }
+.bl-charges .ant-table-tbody > tr > td.ls-wraps .ls-cut { white-space: normal; }
 /* A short text with more behind it (ui/ListBar.tsx, Said): underlined with dots. */
 .ls-more { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
 .ls-said { max-width: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
