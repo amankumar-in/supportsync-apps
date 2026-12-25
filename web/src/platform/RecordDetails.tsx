@@ -1,4 +1,5 @@
 // The fields of a record: the filled ones, by section, each changed where it stands (precedent: Salesforce inline edit). The form in Edit holds the same rules.
+import { useSize } from '../ui/size';
 import { formatDateTime, youngerThan } from '../lib/format';
 import { App, Button, Collapse, Descriptions, Tooltip, Typography } from 'antd';
 import { useState, type KeyboardEvent, type ReactNode } from 'react';
@@ -25,10 +26,12 @@ const isLong = (field: FieldDef) => field.type === 'textarea' || field.type === 
 
 /** One value and its pencil. */
 export function EditableValue({ def, field, record, onOwner }: { def: ObjectDef; field: FieldDef; record: RecordRow; onOwner: () => void }) {
+  // On a phone there is no pencil: a tap on the value opens it, and a number or address in it keeps its own tap.
+  const phone = useSize() === 'phone';
   const [open, setOpen] = useState(false); const start = () => { if (field.key === 'owner_id') onOwner(); else setOpen(true); };
   if (open) return <FieldEditor def={def} field={field} record={record} onClose={() => setOpen(false)} />;
   return (
-    <div className="rd-value" onDoubleClick={start}>
+    <div className="rd-value" onDoubleClick={start} onClick={phone ? (e) => { if (!(e.target as HTMLElement).closest('a, button')) start(); } : undefined}>
       <FieldValue field={field} record={record} />
       <button type="button" className="rd-pencil" aria-label={`Edit ${field.label}`} onClick={start}><Icon name="edit" size={16} /></button>
     </div>
@@ -126,7 +129,7 @@ export function RecordDetails({ def, record, said = [], canEdit, onOwner, beside
                 ...section.fields.filter((f) => (!written.has(f.key) || f.key === [...written][0]) && f.key !== unitOf?.key).map((field) => (written.has(field.key) ? { key: 'address', label: 'Address', span: 1, children: address } : {
                   key: field.key,
                   label: field.help ? <Tooltip title={field.help}><span className="ss-help-label">{field.label}</span></Tooltip> : field.label,
-                  span: isLong(field) ? 'filled' as const : 1, className: beside && isLong(field) ? 'rd-under' : undefined,
+                  span: isLong(field) ? 'filled' as const : 1, className: beside && isLong(field) ? (field.label === section.label ? 'rd-under rd-same' : 'rd-under') : undefined,
                   children: unitOf && (field.key === 'result' || field.key === 'value') ? <span className="rd-pair">{value(field)}<span>{String(record[unitOf.key])}</span></span> : value(field),
                 })),
               ]}

@@ -59,8 +59,7 @@ function HistoryTab({ def, id }: { def: ObjectDef; id: string }) {
   return (
     <DataTable<HistoryEntry> className="ss-history" opens={null} size="small" rowKey="id" dataSource={data.entries} pagination={{ pageSize: 20, hideOnSinglePage: true, showSizeChanger: false }}
       columns={[
-        { title: 'Date and time', key: 'at', render: (_, e) => <span className="ss-keep">{formatDateTime(e.at)}</span> },
-        { title: 'User', key: 'user', render: (_, e) => e.user_name ?? 'System' },
+        { title: 'Date and user', key: 'at', render: (_, e) => <span className="hs-when"><span className="ss-keep">{formatDateTime(e.at)}</span><small>{e.user_name ?? 'System'}</small></span> },
         { title: 'Change', key: 'change', className: 'ls-keep', render: (_, e) => <>{(e.summary || !e.lines.length || e.action !== 'update') && <span>{e.summary ?? ACTION[e.action] ?? 'Changed'}</span>}{e.lines.length > 0 && <Changes lines={e.lines} link={own && <Link to={own.to(id)}>{own.label}</Link>} />}{e.reason && <div className="ss-quiet">Reason: {e.reason}</div>}</> },
       ]} />
   );
@@ -176,7 +175,7 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
       // Documents get the file browser (upload, preview, versions), scoped to this record.
       children: rel.object === 'document'
         ? <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} />
-        : <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
+        : <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} called={rel.object === 'calendar_event' && rel.label === 'Meetings' ? { items: 'meetings', add: 'Schedule meeting' } : undefined} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
     };
   });
 
@@ -210,13 +209,14 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
   const talk = items.some((i) => i.key === 'messages') && isPerson ? () => setTab('messages', null) : !isPerson && main && can('conversation.view') ? () => navigate(`/o/contact/${main.id}?tab=messages`) : null;
   // Somebody who asked not to be contacted keeps the buttons in sight, blocked, with the reason.
   const asked = record.do_not_contact === true ? 'Asked not to be contacted' : null;
+  const noMail = asked ?? (record.email_opt_out === true ? 'Asked not to be emailed' : null); const noVoicemail = !asked && record.ok_voicemail === false && Boolean(callField);
   const reach = whole && (callField || mailField || talk || MEETS.includes(object)) ? (
     <span className="rc-reach">
       {callField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `tel:${String(record[callField.key]).replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />} aria-label={asked ? `Call: ${asked}` : 'Call'} title={asked ?? 'Call'} />}
-      {mailField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label={asked ? `Email: ${asked}` : 'Email'} title={asked ?? 'Email'} />}
+      {mailField && <Button shape="circle" disabled={Boolean(noMail)} href={noMail ? undefined : `mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label={noMail ? `Email: ${noMail}` : 'Email'} title={noMail ?? 'Email'} />}
       {talk && <Button shape="circle" disabled={Boolean(asked)} onClick={talk} icon={<Icon name="chat" />} aria-label={asked ? `Message: ${asked}` : !isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message'} title={asked ?? (!isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message')} />}
       {MEETS.includes(object) && <Meet object={object} recordId={id} onDone={() => undefined}>{(more, pick) => (more.length > 0 ? <Button shape="circle" disabled={Boolean(asked)} onClick={() => pick('meeting')} icon={<Icon name="calendar" />} aria-label={asked ? `Schedule meeting: ${asked}` : 'Schedule meeting'} title={asked ?? 'Schedule meeting'} /> : null)}</Meet>}
-      {asked && <span className="rc-asked">{asked}</span>}
+      {(asked || noMail || noVoicemail) && <span className="rc-asked">{asked ?? [noVoicemail && 'No voicemail', noMail].filter(Boolean).join(', ')}</span>}
     </span>
   ) : null;
   // What is looked at seldom (history, who opened the record) opens from the menu of the head and has no tab until it is open.

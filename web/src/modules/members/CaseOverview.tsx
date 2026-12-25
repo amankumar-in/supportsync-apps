@@ -79,7 +79,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
   const q = useCase(member.id);
   // The next visit stands with what is coming, and opens its own page.
   const soon = useRecords('calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'start_at', op: 'gte', value: `${agencyToday()}T00:00:00` }, { field: 'status', op: 'in', value: ['requested', 'scheduled', 'confirmed', 'checked_in', 'in_session'] }], sort: [{ field: 'start_at', dir: 'asc' }], pageSize: 2 }, can('calendar_event.view')).data?.records ?? [];
-  // The case's answer holds three tasks; when more are open, the page asks for them, so that Coming up is never short by the ones it leaves out.
+  // The case's answer holds three tasks; when more are open, the page asks for them, so that Late or next is never short by the ones it leaves out.
   const open = useRecords('task', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 }, Boolean(q.data && q.data.tasks.total > q.data.tasks.rows.length));
   if (q.isLoading) return <Skeleton active paragraph={{ rows: 10 }} />;
   if (q.error || !q.data) return <Alert type="error" showIcon title="Case could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Retry</Button>} />;
@@ -127,7 +127,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
       </Ask>}
       <dl className="pg-panel ov-now">{facts.map((f) => <div key={f.key}><dt>{f.label}</dt><dd className={f.late ? 'is-late' : undefined}>{f.value}</dd>{f.note && <dd className="ov-note">{f.note}</dd>}</div>)}</dl>
       <VisitPrepared memberId={d.member.id} short />
-      <Panel title="Coming up" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
+      <Panel title="Late or next" flush extra={can('task.create') && <Button type="link" size="small" onClick={() => setAdding(true)}>Add task</Button>}>
         {coming.length === 0 ? <p className="ov-none">{d.lead ? 'Nothing else is open' : 'No open tasks'}</p> : (
           <ul className="ov-rows">{coming.slice(0, 3).map((r) => <li key={r.key}><span className="ov-what">{r.what}<small>{r.who}</small></span>{r.due && <span className={`ov-date ${dueWords(r.due, d.today).look}`}>{dueWords(r.due, d.today).words}</span>}</li>)}</ul>
         )}

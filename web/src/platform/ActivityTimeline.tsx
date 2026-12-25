@@ -128,11 +128,20 @@ export function ActivityTimeline({ object, id, canAdd, frame, only }: { object: 
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
+  // The circle of an open task finishes it, as in Tasks, and a wrong press can be taken back for a few seconds.
+  const finishTask = async (taskId: string, subject: string) => {
+    const again = () => { void client.invalidateQueries({ queryKey: ['records', 'task'] }); void client.invalidateQueries({ queryKey: ['tasks'] }); void refresh(); };
+    try {
+      await api(`/api/o/task/${taskId}`, { method: 'PATCH', json: { status: 'done' } }); again(); const key = `done-${taskId}`;
+      const undo = async () => { message.destroy(key); try { await api(`/api/o/task/${taskId}`, { method: 'PATCH', json: { status: 'open' } }); again(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not reopen the task.'); } };
+      void message.open({ key, type: 'success', duration: 8, content: <span>Completed: {subject} <Button type="link" size="small" onClick={() => void undo()}>Undo</Button></span> });
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
   const planned = (data?.upcoming?.length ?? 0) > 0 && (
         <section className="at-planned" aria-label="Planned">
           {only !== 'planned' && <h3>Planned</h3>}
           <ul>{data!.upcoming!.map((p) => (
-            <li key={p.id}><Icon name={p.kind === 'task' ? 'todo' : 'calendar'} size={20} /><div>
+            <li key={p.id}>{p.kind === 'task' ? <button type="button" className="at-tick" aria-label={`Mark complete: ${plain(p.subject)}`} onClick={() => void finishTask(p.id, plain(p.subject))}><Icon name="todo" size={20} /></button> : <Icon name="calendar" size={20} />}<div>
               <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
               <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue && p.at ? dueWords(dayIn(p.at), agencyToday()).words : p.overdue ? 'Late' : p.at ? nearDays(p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
             </div></li>
