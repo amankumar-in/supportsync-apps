@@ -440,7 +440,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
   // Whoever may open the member reads whose visit is in the way: "Walter G. · Phone check-in".
   for (const other of others) {
     const g = other.guard; const member = other.member_ids.length === 1 ? open.get(other.member_ids[0]!) : undefined;
-    if (member && !g?.restricted && !(g?.private && !g.owners.includes(ctx.user.id)) && !other.title.includes(member.split(' ')[0]!)) other.title = `${shortName(member)} · ${other.title}`;
+    if (member && !g?.restricted && !(g?.private && !g.owners.includes(ctx.user.id)) && !other.title.includes(shortName(member).split(' ')[0]!)) other.title = `${shortName(member)} · ${other.title}`;
   }
   const working = await workingFor(agencyId, staffIds, from, to, tz);
   const holidays = (await holidaysBetween(agencyId, localDate(from, tz), localDate(to, tz))).filter((h) => h.closed);
