@@ -9,7 +9,7 @@ import { DATE_FORMATS } from '../../lib/dates-input';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { DatePicker } from '../../platform/pickers';
 import { Choose } from '../../ui/Choose';
@@ -35,14 +35,12 @@ export function PaymentBatchesPage() {
   const list = useQuery({ queryKey: ['billing', 'payment-batches', input], queryFn: () => act<{ batches: Batch[] }>('list_payment_batches', input), enabled: allowed }); const rows = list.data?.batches ?? []; const on = [payer, member, dates].filter(Boolean).length;
   if (!allowed) return <Page><NoAccess what="see payment batches" /></Page>;
   return (
-    <Page className="ss-list">
-      <Head title="Payment batches" actions={can('billing.post') && <NewButton words="New batch" onClick={() => setAdding(true)} />} />
-      <ListBar>
-        <ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: tab === 'open' && !on && !q ? rows.length : undefined }, { key: 'posted', name: 'Posted' }]} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Payment batches" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: tab === 'open' && !on && !q ? rows.length : undefined }, { key: 'posted', name: 'Posted' }]} />} actions={can('billing.post') && <NewButton words="New batch" onClick={() => setAdding(true)} />}>
         <ListSearch what="name, number or check" value={text} onChange={setText} />
         <MoreFilters active={on}><PayerFilter value={payer} onChange={setPayer} /><LookupInput key={`m${member ?? ''}`} object="member" value={member} placeholder="Member" onChange={(v) => setMember((v as string | null) ?? undefined)} /><DatePicker.RangePicker aria-label="Deposit date" format={DATE_FORMATS} placeholder={['Deposited from', 'to']} value={dates ? [dayjs(dates[0]), dayjs(dates[1])] : null} onChange={(d) => setDates(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : undefined)} /></MoreFilters>
         {(on > 0 || q) && <Button type="text" onClick={() => { setText(''); setQ(''); setPayer(undefined); setMember(undefined); setDates(undefined); }}>Clear</Button>}
-      </ListBar>
+      </ListHead>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load payment batches" /> : (
         <DataTable<Batch> opens={{ to: (b) => paths.paymentBatch(b.id) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Deposit date']} locale={{ emptyText: <Nothing title={on || q ? 'Nothing found' : tab === 'open' ? 'No open batches' : 'No posted batches'} /> }} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'batch', 'batches') }} columns={[
           { title: 'Batch', key: 'n', render: (_, b) => <Named name={b.name} number={b.number} /> }, { title: 'What to do', key: 'w', className: 'ls-wide', render: (_, b) => <Cut>{b.status === 'posted' ? '' : b.check?.ok ? 'Post the batch' : b.check?.problems[0] ?? 'Enter the payments'}</Cut> }, { title: 'Deposit date', key: 'd', render: (_, b) => <span className="ss-keep">{formatDate(b.deposit_date)}</span> }, { title: 'Status', key: 's', render: (_, b) => <BatchTag b={b} ok={b.check?.ok} /> },

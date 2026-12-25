@@ -13,9 +13,9 @@ import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
-import { Cut, ListBar, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
@@ -141,16 +141,14 @@ function ClaimList() {
   const view = (t: Tab, name: string, n?: number, late?: boolean) => ({ key: t, name, count: n, late });
   const lead = tab === 'approved' && canSubmit ? <Button type="primary" className="ls-compact" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button className="ls-compact" loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Check all statuses</Button> : null;
   return (
-    <Page className="ss-list">
-      <Head title="Claims" actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
-        ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
-      <ListBar>
-        <ViewSwitch value={tab} onChange={go} views={[view('draft', 'Drafts', countOf('draft')), view('approved', 'Approved', countOf('approved')), view('submitted', 'With the payer', countOf(...WITH_PAYER)), view('rejected', 'Rejected', countOf('rejected'), true), view('no_response', 'No answer', silent.data?.total, true), view('balance', 'Open balance', owing.data?.total), view('all', 'All claims')]} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Claims" view={<ViewSwitch value={tab} onChange={go} views={[view('draft', 'Drafts', countOf('draft')), view('approved', 'Approved', countOf('approved')), view('submitted', 'With the payer', countOf(...WITH_PAYER)), view('rejected', 'Rejected', countOf('rejected'), true), view('no_response', 'No answer', silent.data?.total, true), view('balance', 'Open balance', owing.data?.total), view('all', 'All claims')]} />} actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
+        ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>}>
         <ListSearch what="claims" value={text} onChange={setText} />
-        {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <><MoreFilters active={restOn}>{rest}</MoreFilters>{main}</>}
+        <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters>
         {about && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => narrow({ member: null, batch: null })}>{about}</Button>}
         {filtered && <Button type="text" onClick={() => { setText(''); narrow({ q: null, ...Object.fromEntries(KEYS.map((k) => [k, null])) }); }}>Clear</Button>}
-      </ListBar>
+      </ListHead>
       {chosen.length > 0 && (
         <div className="ss-bulk-bar" role="region" aria-label="Actions for selected claims">
           <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.total_charge ?? 0), 0))}</b>

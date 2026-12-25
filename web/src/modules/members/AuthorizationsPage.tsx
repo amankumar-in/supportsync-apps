@@ -11,9 +11,9 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, UserInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Cut, ListBar, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { count, DeadlineTag, MoreFilters, usePhone } from '../billing/shared';
-import { Head, MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Notice, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useSaveRows } from '../../platform/save-rows';
 import { STATE, StateTag, type State } from './AuthorizationHead';
@@ -56,13 +56,11 @@ export function AuthorizationsPage() {
   const saveRows = useSaveRows(); const save = () => { if (!saveRows) return; const name = `authorizations-${show}.csv`; if (show === 'outside') saveRows(name, ['Member', 'Date of service', 'Charge', 'Payer', 'Reason', 'Care manager'], (d?.outside ?? []).filter(hit).map((r) => [r.member, r.on, r.charge, r.payer, option('auth_flag_why', r.why)?.label ?? r.why, r.owner])); else saveRows(name, ['Member', 'Authorization', 'Plan number', 'Payer', 'Status', 'Start', 'End', 'Units approved', 'Units used', 'Units booked', 'Units left', 'Days left', 'Units run out about', 'Due', 'Care manager'], rows.map((r) => [r.member, r.number, r.reference, r.payer, STATE[r.state]?.label ?? r.state, r.start, r.end, r.approved, r.used, r.booked ?? '', r.left ?? '', r.days_left, r.runs_out ?? '', r.due, r.owner])); };
   const items = [{ key: 'all', label: <Link to="/o/authorization">All authorizations and saved views</Link> }, { key: 'flags', label: <Link to="/o/auth_flag">Services without an authorization, including resolved ones</Link> }, ...(can('payer.view') ? [{ key: 'arr', label: <Link to="/o/streamlined_arrangement">Streamlined arrangements</Link> }] : []), ...(can('data.export&authorization.export') && show !== 'file' ? [{ key: 'csv', label: 'Export this list', onClick: save }] : []), ...(can('setup.agency') ? [{ key: 'set', label: 'Reminders', onClick: () => setSettings(true) }] : [])];
   return (
-    <Page className="ss-list">
-      <Head title="Authorizations" actions={<MoreActions items={items} />} />
-      <ListBar>
-        <ViewSwitch value={show} onChange={(v) => { setPicked([]); setParams(v === 'attention' ? {} : { show: v }, { replace: true }); }} views={[view('attention', 'Needs attention', true), view('waiting', 'With the plan'), view('outside', 'Services without authorization', true), view('file', 'From plan files'), view('active', 'Active'), view('ended', 'Ended'), view('denied', 'Denied or withdrawn')]} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Authorizations" view={<ViewSwitch value={show} onChange={(v) => { setPicked([]); setParams(v === 'attention' ? {} : { show: v }, { replace: true }); }} views={[view('attention', 'Needs attention', true), view('waiting', 'With the plan'), view('outside', 'Services without authorization', true), view('file', 'From plan files'), view('active', 'Active'), view('ended', 'Ended'), view('denied', 'Denied or withdrawn')]} />} actions={<MoreActions items={items} />}>
         <ListSearch what="authorizations" value={q} onChange={setQ} />
-        {show !== 'file' && (phone ? <MoreFilters active={mine ? 1 : 0}>{whose}</MoreFilters> : whose)}
-      </ListBar>
+        {show !== 'file' && <MoreFilters active={mine ? 1 : 0}>{whose}</MoreFilters>}
+      </ListHead>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected authorizations"><b>{picked.length} selected</b><Button size="small" onClick={() => { form.resetFields(); setAssigning(true); }}>Add {count(picked.length, 'task')}</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setPicked([])}>Clear</Button></div>}
       {work.error ? <Nothing title="Authorizations could not be loaded" action={<Button onClick={() => void work.refetch()}>Try again</Button>}>{said(work.error)}</Nothing> : show === 'file' ? <PlanFileAuthorizations find={find} /> : show === 'outside' ? (
         <DataTable<Outside> rowKey="id" size="middle" loading={work.isLoading} dataSource={(d?.outside ?? []).filter(hit)} opens={{ to: (r) => `/billing/charges?charge=${r.line_id}` }} cards={['Reason', 'Date of service']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No services without an authorization" /> }} columns={[

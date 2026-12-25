@@ -31,6 +31,8 @@ export const BarSlot = createContext<HTMLElement | null>(null);
 /** The area and the page of the menu that hold the page on screen: the first steps of the way to it. */
 const KeptSlot = createContext<HTMLElement | null>(null);
 /** Where a page's actions stand in the top bar while it has room for them (`el`), and the bar's width, by which a page that did not fit tries again. */
+/** On a phone the bar itself names a list: its view with the arrow, and the one way to add (Jira Cloud's work list). A page puts both here; the area's own word then steps back. */
+export const NameSlot = createContext<HTMLElement | null>(null);
 export const ActsSlot = createContext<{ el: HTMLElement | null; width: number }>({ el: null, width: 0 });
 /** Who or what the page is about, in one line under the top bar, once the head of the page has scrolled away. It stands in the head and watches its own place. */
 export function Kept({ children, auto }: { children: ReactNode; /** The page's own name, shown only when the page keeps no line of its own. */ auto?: boolean }) {
@@ -154,7 +156,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
   useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []); useScrollPlace();
   const above = menu.back ? [{ to: menu.areas[0]?.path ?? menu.back.to, label: menu.label }] : at ? [{ to: at.path, label: at.label }, ...at.pages.filter((p) => p.key === menu.page && !p.own).map((p) => ({ to: p.path, label: p.label }))] : [];
-  const [slot, setSlot] = useState<HTMLElement | null>(null); const [keptSlot, setKeptSlot] = useState<HTMLElement | null>(null); const [actsSlot, setActsSlot] = useState<HTMLElement | null>(null);
+  const [slot, setSlot] = useState<HTMLElement | null>(null); const [keptSlot, setKeptSlot] = useState<HTMLElement | null>(null); const [actsSlot, setActsSlot] = useState<HTMLElement | null>(null); const [nameSlot, setNameSlot] = useState<HTMLElement | null>(null);
   // A page's actions stand in the bar while the bar is wide: a desktop, with the menu and the assistant as they are. Narrower, they stand in the page.
   const bar = useRef<HTMLElement>(null); const [wide, setWide] = useState(0);
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
@@ -180,6 +182,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
           <Link to={brand.to} className="fr-top-mark" aria-label={brand.label}>{brand.mark}</Link>
           <span ref={setSlot} className="fr-slot" />
           <Whereabouts menu={menu} />
+          <span ref={setNameSlot} className="fr-name-slot" />
           <div ref={setKeptSlot} className="fr-kept-place" />
           {search && <div className="fr-search">{search}</div>}
           <span className="fr-gap" />
@@ -190,7 +193,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
         </header>
         <Notices />
         {going}
-        <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><ActsSlot value={acts}>{children}</ActsSlot></KeptSlot></BarSlot></Above></main>
+        <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={wide <= 600 ? nameSlot : null}><ActsSlot value={acts}>{children}</ActsSlot></NameSlot></KeptSlot></BarSlot></Above></main>
       </div>
       {beside}
       <nav className="fr-bottom" aria-label="Main">

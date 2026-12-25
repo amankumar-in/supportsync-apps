@@ -8,9 +8,9 @@ import { useSearchParams } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, Named } from '../../ui/ListBar';
+import { Cut, ListHead, Named, ViewSwitch } from '../../ui/ListBar';
 import { Choose } from '../../ui/Choose';
-import { Facts, Head, Nothing, Page, Status } from '../../ui/Page';
+import { Facts, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { count, FormDialog, LoadError, NoAccess, required } from './shared';
 
@@ -31,8 +31,8 @@ export function ProgramOverlapsPage() {
   if (!allowed) return <Page><NoAccess what="see charges" /></Page>;
   const may = q.data?.may ?? []; const rows = q.data?.overlaps ?? [];
   return (
-    <Page className="ss-list">
-      <Head title="Program overlaps" actions={<DatePicker inputReadOnly picker="month" allowClear={false} format="MMMM YYYY" aria-label="Month" value={dayjs(`${month}-01`)} onChange={(d) => { if (d) setParams({ month: d.format('YYYY-MM') }); }} />} />
+    <Page className="ss-list ls-led">
+      <ListHead title="Program overlaps" view={<ViewSwitch value="all" views={[{ key: 'all', name: 'Program overlaps', count: q.data ? rows.length : undefined }]} />}><DatePicker variant="borderless" inputReadOnly picker="month" allowClear={false} format="MMMM YYYY" aria-label="Month" value={dayjs(`${month}-01`)} onChange={(d) => { if (d) setParams({ month: d.format('YYYY-MM') }); }} /></ListHead>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load program overlaps" /> : (
         <DataTable<Overlap> opens={{ run: (r) => setAsked(r) }} rowKey={(r) => `${r.first.id}${r.second.id}`} loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Date']} locale={{ emptyText: <Nothing title="No services in two programs at the same time" /> }}
           pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'overlap') }} columns={[

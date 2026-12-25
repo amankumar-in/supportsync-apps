@@ -71,7 +71,7 @@
 .mw-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-top: var(--ss-4); }
 .mw-more { margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); padding: var(--ss-4) 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; font-weight: 500; cursor: pointer; }
 @media (max-width: 600px) {
-  .hm-hello { grid-template-columns: minmax(0, 1fr); padding: var(--ss-16) var(--ss-pad) var(--ss-16); }
+  .hm-hello { grid-template-columns: minmax(0, 1fr); padding: var(--ss-16) 0 var(--ss-16); }
   .hm-hello time { display: none; }
   .hm-visit { grid-template-columns: 4.5rem minmax(0, 1fr) auto; }
   .hm-visit > .ss-face, .hm-visit-none { display: none; }

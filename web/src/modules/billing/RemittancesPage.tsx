@@ -12,9 +12,8 @@ import type { Filter } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
-import { Cut, ListBar, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
-import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Page } from '../../ui/Page';
+import { Cut, ListHead, ListSearch, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { whyOpen } from './remitShared';
 import { Service } from './Service';
 import { count, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
@@ -53,19 +52,16 @@ function List() {
   const one = (key: Key, name: string, list: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} onChange={(v?: string) => update({ [key]: v ?? null })} showSearch={searchBox(list.length)} options={list} />;
   const main = [<PayerFilter key="payer" value={p.payer} onChange={(v) => update({ payer: v ?? null })} />, <DatePicker.RangePicker key="d" aria-label="Payment date" format={DATE_FORMATS} placeholder={['Paid from', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => update({ from: d?.[0]?.format('YYYY-MM-DD') ?? null, to: d?.[1]?.format('YYYY-MM-DD') ?? null })} />];
   const money = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} precision={2} prefix="$" placeholder={name} aria-label={name} value={p[key] ? Number(p[key]) : null} onChange={(v) => update({ [key]: v ? String(v) : null })} />;
-  const rest = [one('status', 'Status', options('remit_status')), one('source', 'Source', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')]; const restOn = [p.status, p.source, p.least, p.most].filter(Boolean).length;
+  const rest = [one('status', 'Status', options('remit_status')), one('source', 'Source', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')];
   const clear = () => { setText(''); setQ(''); update(Object.fromEntries(KEYS.map((k) => [k, null]))); };
   const views = <ViewSwitch value={tab} onChange={(t) => update({ tab: t === 'post' ? null : t })} views={[{ key: 'post', name: 'To post', count: toPost.data?.total }, lines && { key: 'unmatched', name: 'Lines without a charge', count: open.data?.total, late: true }, { key: 'deposit', name: 'Not reconciled', count: toBank.data?.total }, { key: 'all', name: 'All remittances' }]} />;
   return (
-    <Page className="ss-list">
-      <Head title="Remittances" actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : files('remittance', ask, ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'source', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'claims_done', 'claims_waiting', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount', 'deposit_reference'],
-        ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount'])), ...(can('billing_transaction.view') ? [{ key: 'p', label: 'Posted payments', onClick: () => navigate(paths.posted) }] : []), { key: 'u', label: 'Unapplied money', onClick: () => navigate(paths.unapplied) }, ...(can('payment_batch.view') ? [{ key: 'b', label: 'Payment batches', onClick: () => navigate(paths.paymentBatches) }] : []), ...(can('bank_deposit.view') ? [{ key: 'd', label: 'Bank deposits', onClick: () => navigate(paths.deposits) }] : []), { key: 'r', label: 'Posting rules', onClick: () => navigate(paths.postingRules) }]} />{can('billing.post') && <Button type="primary" icon={phone ? <Icon name="plus" /> : undefined} className={phone ? 'ls-plus' : undefined} aria-label="Add remittance" onClick={() => navigate(paths.addRemittance)}>{!phone && 'Add remittance'}</Button>}</>} />
-      {tab === 'unmatched' ? <><ListBar>{views}</ListBar><Unmatched /></> : <>
-        <ListBar>
-          {views}
-          <ListSearch what="number or check" value={text} onChange={setText} />
-          {phone ? <MoreFilters active={on}>{main}{rest}</MoreFilters> : <><MoreFilters active={restOn}>{rest}</MoreFilters>{main}</>}{(on > 0 || q) && <Button type="text" onClick={clear}>Clear</Button>}
-        </ListBar>
+    <Page className="ss-list ls-led">
+      <ListHead title="Remittances" view={views} actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : files('remittance', ask, ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'source', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'claims_done', 'claims_waiting', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount', 'deposit_reference'],
+        ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount'])), ...(can('billing_transaction.view') ? [{ key: 'p', label: 'Posted payments', onClick: () => navigate(paths.posted) }] : []), { key: 'u', label: 'Unapplied money', onClick: () => navigate(paths.unapplied) }, ...(can('payment_batch.view') ? [{ key: 'b', label: 'Payment batches', onClick: () => navigate(paths.paymentBatches) }] : []), ...(can('bank_deposit.view') ? [{ key: 'd', label: 'Bank deposits', onClick: () => navigate(paths.deposits) }] : []), { key: 'r', label: 'Posting rules', onClick: () => navigate(paths.postingRules) }]} />{can('billing.post') && <NewButton words="Add remittance" onClick={() => navigate(paths.addRemittance)} />}</>}>
+        {tab !== 'unmatched' && <><ListSearch what="number or check" value={text} onChange={setText} /><MoreFilters active={on}>{main}{rest}</MoreFilters>{(on > 0 || q) && <Button type="text" onClick={clear}>Clear</Button>}</>}
+      </ListHead>
+      {tab === 'unmatched' ? <Unmatched /> : <>
         {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load remittances" /> : (
           <DataTable<Remittance> opens={{ to: (r) => paths.remittance(r.id) }} rowKey="id" loading={list.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Claims', 'Paid on', 'Paid']} locale={{ emptyText: <Nothing title={on || q ? 'Nothing found' : EMPTY[tab]} /> }}
             pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (t) => count(t, 'remittance') }} columns={[

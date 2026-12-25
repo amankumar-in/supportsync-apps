@@ -6,8 +6,8 @@ import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { ListBar, ViewSwitch } from '../../ui/ListBar';
-import { Head, MoreActions, Nothing, Page } from '../../ui/Page';
+import { ListHead, ViewSwitch } from '../../ui/ListBar';
+import { MoreActions, Nothing, Page } from '../../ui/Page';
 import { useAll, useBilling } from './data';
 import { EncountersTab } from './EncountersTab';
 import { RevenueTab } from './RevenueTab';
@@ -33,9 +33,8 @@ export function BillingHome() {
   const all = queues.data?.queues ?? []; const open = all.filter((q) => q.count > 0); const stake = queues.data?.atStake;
   const items = [...(tab === 'work' ? [{ key: 'empty', label: empty ? 'Hide empty queues' : 'Show empty queues', onClick: () => setEmpty(!empty) }] : []), ...(figures ? [{ key: 'reports', label: 'Billing reports', onClick: () => navigate(paths.reports) }, { key: 'close', label: 'Month close', onClick: () => navigate('/billing/month-close') }] : [])];
   return (
-    <Page className="ss-list">
-      <Head title="Billing home" about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} waits in ${count(open.length, 'queue')}` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
-      {work && (figures || ecm) && <ListBar><ViewSwitch value={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} views={[{ key: 'work', name: 'Work queues' }, figures && { key: 'revenue', name: 'Revenue' }, (ecm || tab === 'encounters') && { key: 'encounters', name: 'ECM encounters' }]} /></ListBar>}
+    <Page className="ss-list ls-led">
+      <ListHead title="Billing home" view={work && (figures || ecm) ? <ViewSwitch value={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} views={[{ key: 'work', name: 'Work queues' }, figures && { key: 'revenue', name: 'Revenue' }, (ecm || tab === 'encounters') && { key: 'encounters', name: 'ECM encounters' }]} /> : <ViewSwitch value="work" views={[{ key: 'work', name: 'Billing home' }]} />} about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} waits in ${count(open.length, 'queue')}` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
       {tab === 'revenue' ? <RevenueTab /> : tab === 'encounters' ? <EncountersTab /> : queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : <Queues all={empty ? all : open} loading={queues.isLoading} />}
     </Page>
   );

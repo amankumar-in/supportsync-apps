@@ -13,7 +13,7 @@ import type { Filter, RecordRow, Sort } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
-import { Cut, ListBar, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, ListSearch, Named, ViewSwitch } from '../../ui/ListBar';
 import { Icon } from '../../ui/Icon';
 import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { Service, useServiceName } from './Service';
@@ -139,21 +139,21 @@ function ChargeList() {
   const views = <ViewSwitch value={tab} onChange={go} views={[(approval || tab === 'approve') && view('approve', 'To approve', c?.to_approve), view('ready', 'Ready to bill', c?.ready), view('held', 'On hold', c?.held), view('missing', 'Missing'), view('deadline', 'Filing deadline', c?.deadline_risk, true), Boolean(c?.encounter_only || tab === 'encounter_only') && view('encounter_only', 'Reported only', c?.encounter_only), view('on_claim', 'On claim'), view('billed', 'Finished'), view('non_billable', 'Not billable'), view('all', 'All charges')]} />;
   const ready = (c?.ready ?? 0) + (approval ? 0 : c?.encounter_only ?? 0);
   return (
-    <Page className="ss-list">
-      <Head title="Charges" actions={<>
+    <Page className="ss-list ls-led">
+      <ListHead title="Charges" view={views} actions={<>
         <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('data.import') && can('service_line.create') && can('service_line.import') ? [{ key: 'import', label: 'Import charges', onClick: () => setImporting(true) }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
           ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Recheck held charges', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && <Button type="primary" className="ls-compact" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
-      </>} />
-      {tab === 'missing' ? <MissingCharges lead={views} /> : tab === 'non_billable' ? <NotBillable lead={views} onOpen={(id) => update({ charge: id })} /> : (
-        <>
-          <ListBar>
-            {views}
+      </>}>
+        {tab !== 'missing' && tab !== 'non_billable' && <>
             <ListSearch what="charges" value={text} onChange={setText} />
-            {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <><MoreFilters active={restOn}>{rest}</MoreFilters>{main}</>}
+            <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters>
             {about && <Button icon={<Icon name="close" />} iconPlacement="end" className="ls-on" onClick={() => narrow({ member: null, authorization: null, batch: null })}>{about}</Button>}
             {filtered && <Button type="text" onClick={() => { setText(''); narrow({ state: null, position: null, member: null, payer: null, program: null, staff: null, hold: null, authorization: null, batch: null, from: null, to: null }); }}>Clear</Button>}
-          </ListBar>
+        </>}
+      </ListHead>
+      {tab === 'missing' ? <MissingCharges /> : tab === 'non_billable' ? <NotBillable onOpen={(id) => update({ charge: id })} /> : (
+        <>
           {chosen.length > 0 && (
             <div className="ss-bulk-bar" role="region" aria-label="Actions for selected charges">
               <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.charge ?? 0), 0))}</b>

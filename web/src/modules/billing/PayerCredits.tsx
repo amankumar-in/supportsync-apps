@@ -8,14 +8,14 @@ import { ApiError } from '../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Cut, ListBar, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
+import { Cut, ListHead, Named, NewButton, ViewSwitch } from '../../ui/ListBar';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
 import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
 import { SecondPerson, useSecondPerson } from './SecondPerson';
-import { count, FormDialog, LoadError, money, Money, NoAccess, paths, ReasonField, required } from './shared';
+import { count, FormDialog, LoadError, money, Money, MoreFilters, NoAccess, paths, ReasonField, required } from './shared';
 import type { Charge, Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -51,12 +51,10 @@ export function UnappliedPage() {
   if (!allowed) return <Page><NoAccess what="see unapplied money" /></Page>;
   const all = q.data?.credits ?? []; const held = [...new Set(all.map((c) => c.payer_id))]; const wanted = payers.ids(payer); const rows = wanted ? all.filter((c) => wanted.includes(c.payer_id)) : all; const left = rows.reduce((s, c) => s + c.left_amount, 0);
   return (
-    <Page className="ss-list">
-      <Head title="Unapplied money" about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <NewButton words="Hold money" onClick={() => setAdding(true)} />} />
-      <ListBar>
-        <ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: tab === 'open' ? all.length : undefined }, { key: 'all', name: 'All amounts' }]} />
-        {(held.length > 1 || payer) && <PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} />}
-      </ListBar>
+    <Page className="ss-list ls-led">
+      <ListHead title="Unapplied money" view={<ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[{ key: 'open', name: 'Open', count: tab === 'open' ? all.length : undefined }, { key: 'all', name: 'All amounts' }]} />} about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <NewButton words="Hold money" onClick={() => setAdding(true)} />}>
+        {(held.length > 1 || payer) && <MoreFilters active={payer ? 1 : 0}><PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} /></MoreFilters>}
+      </ListHead>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load unapplied money" /> : (
         <DataTable<Credit> opens={{ to: (c) => paths.unappliedItem(c.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Why', 'Refund', 'Received']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'amount') }} locale={{ emptyText: <Nothing title={tab === 'open' ? 'All payer money is applied' : 'No unapplied money yet'} /> }} columns={[
           { title: 'Payer', key: 'p', render: (_, c) => <Named name={c.payer} number={c.number} /> }, { title: 'Why', key: 'w', className: 'ls-wide', render: (_, c) => <Cut>{KIND[c.kind] ?? c.kind}</Cut> },

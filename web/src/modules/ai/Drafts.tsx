@@ -32,6 +32,7 @@ export const PROPOSED = 'AI draft, not reviewed';
 
 export function useDrafts(record?: { type: string; id: string }) { const on = useAssistant().data?.problem === null; return useQuery({ queryKey: ['assistant', 'drafts', record?.type ?? null, record?.id ?? null], queryFn: () => act<{ drafts: Draft[] }>('list_ai_drafts', record ? { record_type: record.type, record_id: record.id } : {}), enabled: on, staleTime: 60_000 }); }
 /** Where a draft is reviewed. A visit summary opens where it stands. */
+export const draftPlace = (d: Draft): string => (d.kind === 'visit' ? `/appointments/${d.record_id}` : PLACE[d.kind]?.(d) ?? '/');
 const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up/${d.record_id}?draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
 
 export function DraftsCard() {
@@ -129,5 +130,20 @@ export function TextDraft({ kind, record, useLabel, onUse }: { kind: string; rec
       {onUse && d.content.use && <p className="ai-note">Using it puts the text in the field, where you can change it. It is not saved until you save.</p>}
       <Sources facts={d.content.facts} /><NotRead />
     </Card>
+  );
+}
+
+/** What the AI prepared for a visit, on the visit's own page and, in short, on the member's page: what happened last and what to ask, with its sources. It is reading matter; nothing is saved from it. */
+export function VisitPrepared({ visitId, memberId, short }: { visitId?: string; memberId?: string; short?: boolean }) {
+  const { message } = App.useApp(); const q = useDrafts(visitId ? { type: 'calendar_event', id: visitId } : undefined); const [busy, setBusy] = useState(false);
+  const d = q.data?.drafts.find((x) => x.kind === 'visit' && (visitId || x.member_id === memberId)) as Draft<Visit> | undefined; if (!d) return null; const c = d.content;
+  const remove = async () => { setBusy(true); try { await act('use_ai_draft', { id: d.id }); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not remove it.'); } finally { setBusy(false); } };
+  return (
+    <section className={short ? 'ai-prepared is-short' : 'ai-prepared'} aria-label={d.title}>
+      <header><h3 className="ai-title"><span className="ai-spark"><Spark /></span>{short ? d.title : 'Prepared for this visit'}</h3><span className="ai-note">{PROPOSED} · {d.made_from.charAt(0).toLowerCase() + d.made_from.slice(1)}</span>{!short && <Button type="text" size="small" loading={busy} onClick={() => void remove()}>Remove</Button>}</header>
+      <ul className="ai-points">{(short ? c.summary.slice(0, 2) : c.summary).map((s) => <li key={s}>{s}</li>)}</ul>
+      {!short && c.ask.length > 0 && <><h4 className="ai-sub">Ask today</h4><ul className="ai-points">{c.ask.map((s) => <li key={s}>{s}</li>)}</ul></>}
+      {short ? <p className="ai-go"><Link to={draftPlace(d as unknown as Draft)}>Open the visit</Link></p> : <Sources facts={c.facts} />}
+    </section>
   );
 }
