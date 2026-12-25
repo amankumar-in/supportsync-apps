@@ -7,7 +7,7 @@ import { askToWait } from './paused';
 import { askApproval } from './template-approval';
 import { activityHeader, signInUrl } from './activity';
 import { whenUnlocked } from './lock';
-import { lost, reached } from './connection';
+import { lost, nobody, reached } from './connection';
 import { announceChange, fillsPanel } from './refresh';
 import { showAtOnce } from './at-once';
 import { once, onlyAsks } from './once';
@@ -70,7 +70,7 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   } catch (e) {
     takeBack(); lost(e); throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
-  reached(); hearSpanish(response);
+  if (!nobody(response)) reached(); hearSpanish(response);
   if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, (rest.method ?? (json !== undefined ? 'POST' : 'GET')).toUpperCase());
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);

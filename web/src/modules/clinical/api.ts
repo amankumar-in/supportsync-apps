@@ -10,7 +10,7 @@ import type { Answers, DefinitionDiff, FormDefinition, FormEvaluation, PrintPayl
 const BASE = '/api/clinical';
 export const cGet = <T,>(path: string) => api<T>(`${BASE}${path}`);
 export const cPost = <T,>(path: string, json: unknown = {}) => api<T>(`${BASE}${path}`, { json });
-export const cPatch = <T,>(path: string, json: unknown = {}) => api<T>(`${BASE}${path}`, { json, method: 'PATCH' });
+export const cPatch = <T,>(path: string, json: unknown = {}, init: Pick<RequestInit, 'hold'> = {}) => api<T>(`${BASE}${path}`, { json, method: 'PATCH', ...init });
 export const cPut = <T,>(path: string, json: unknown = {}) => api<T>(`${BASE}${path}`, { json, method: 'PUT' });
 
 /** The server writes its messages for users, so they are shown as they are. */
