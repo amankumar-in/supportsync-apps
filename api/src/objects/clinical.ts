@@ -1189,6 +1189,12 @@ defineObject({
       // A note says what took place: a session on a later day has not been held. Imports keep what a prior system had.
       if (!ctx.system && next.session_date && (!existing || String(next.session_date) !== String(existing.session_date)) && String(next.session_date) > (await agencyToday(ctx))) throw fieldError('session_date', 'A session on a later day has not been held yet. Write the note when it is over.');
       if (existing && !isSystemWrite(next) && existing.supervisor_id !== ctx.userId && existing.created_by !== ctx.userId) throw badRequest('Only the supervisor who wrote this note can change it.');
+      // A note about a colleague is written by who supervises them, or who manages staff: it stands in their record (R-904).
+      if (!ctx.system && !isSystemWrite(next) && (!existing || next.supervisee_id !== existing.supervisee_id) && !ctx.can('workforce.manage')) {
+        const [theirs] = await ctx.query(`select 1 from o_supervision_assignment where agency_id = $1 and supervisee_id = $2 and supervisor_id = $3 and deleted_at is null and start_date <= $4::date and (end_date is null or end_date >= $4::date)
+            union all select 1 from staff_account where agency_id = $1 and user_id = $2 and supervisor_user_id = $3 limit 1`, [ctx.agencyId, next.supervisee_id, ctx.userId, await agencyToday(ctx)]);
+        if (!theirs) throw fieldError('supervisee_id', 'You can write a supervision note only about somebody you supervise.');
+      }
     },
   },
 });
