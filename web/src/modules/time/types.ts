@@ -6,11 +6,11 @@ import dayjs from 'dayjs';
 export type ClockState = { on: false } | { on: true; state: 'out' | 'work' | 'meal'; since: string | null; day: string; worked_ms: number; stale: boolean; meal_due: { meal: 1 | 2; by: string } | null };
 export interface Entry { id: string; user_id: string; day: string; kind: 'work' | 'meal'; start_at: string; end_at: string | null; status: 'open' | 'closed' | 'void'; source: string; void_reason: string | null }
 export interface Hours { regular: number; overtime: number; double: number }
-export interface Day { day: string; entries: Entry[]; minutes: number; hours: Hours; off: Array<{ kind: 'time_off' | 'holiday'; type: string; minutes: number }>; meals: Array<{ meal: 1 | 2; problem: 'missing' | 'late' | 'short' }>; decision: { premium: boolean; note: string | null; by_name: string } | null; missing_out: boolean }
+export interface Day { day: string; entries: Entry[]; minutes: number; hours: Hours; off: Array<{ kind: 'time_off' | 'holiday'; type: string; minutes: number }>; meals: Array<{ meal: 1 | 2; problem: 'missing' | 'late' | 'short' }>; decision: { premium: boolean; note: string | null; by_name: string } | null; missing_out: boolean; both: boolean }
 export interface Range { start: string; end: string }
 export interface CardSummary {
   id: string | null; user_id: string; name: string; status: string; period: Range; submitted_at: string | null; approved_at: string | null; approved_by: string | null; return_note: string | null; exported_at: string | null; reopened: boolean; exempt: boolean;
-  totals: Hours & { off: number; premiums: number; worked: number }; undecided: number; missing: number; requests: number;
+  totals: Hours & { off: number; premiums: number; worked: number }; undecided: number; missing: number; both: number; requests: number;
 }
 export interface Change { id: string; entry_id: string; action: 'add' | 'change' | 'void'; before: Partial<Entry> | null; after: Partial<Entry> | null; reason: string; by_name: string; at: string }
 export interface Correction { id: string; user_id: string; name: string; entry_id: string | null; action: 'add' | 'change' | 'void'; day: string; kind: string | null; start_at: string | null; end_at: string | null; reason: string; status: string; decided_by_name: string | null; note: string | null; old_start?: string | null; old_end?: string | null }
@@ -25,7 +25,7 @@ export interface Source { id: string; name: string; type: string; cost_code: str
 export interface GridRow { activity: string; funding_source_id: string; program_id: string | null; cost_code: string | null; note: string | null; minutes: Record<string, number> }
 export interface Program { id: string; name: string; code: string | null }
 export interface WeekView { days: string[]; today: string; mine: boolean; approver: boolean; clock: boolean; clocked: Record<string, number>; rows: GridRow[]; last_week: GridRow[]; from_notes: GridRow[]; sources: Source[]; programs: Program[]; locked: string[]; cost_codes: CostCodeOption[]; cost_defaults: CostCodeDefault[] }
-export interface Expense {
+export interface Expense { same_as: string | null;
   id: string; number: string; user_id: string; person: string; type: string; date: string; description: string; from_place: string | null; to_place: string | null; miles: number | null; rate: number | null; amount: number; funding_source_id: string; funding_source: string; funding_type: string; grant_id: string | null; program_id: string | null; program: string | null; cost_code: string | null;
   calendar_event_id: string | null; receipt_name: string | null; status: string; submitted_at: string | null; decided_at: string | null; decided_by: string | null; decision_note: string | null; exported_at: string | null; grant_expense_id: string | null;
 }

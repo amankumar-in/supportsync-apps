@@ -703,6 +703,9 @@ defineObject({
       const value = merged(next, existing);
       if (String(dayText(value('end_date'))) < String(dayText(value('start_date')))) throw badRequest('The last day cannot be before the first day.');
       if (existing && !own && existing.status !== 'pending') throw badRequest('This request has been decided. Cancel it and make a new one to change the dates.');
+      // The days stand on the calendar, where the same days cannot be asked twice and visits are found: a request is made and moved there, never as a plain record.
+      if (!own && !existing) throw badRequest('Ask for time off on the Time off page, so that it stands on the calendar.');
+      if (!own && existing && (['user_id', 'type', 'start_date', 'end_date'].some((k) => k in next && String(dayText(next[k]) ?? '').slice(0, 10 + (k.endsWith('date') ? 0 : 90)) !== String(dayText(existing[k]) ?? '').slice(0, 10 + (k.endsWith('date') ? 0 : 90))) || ('hours' in next && (next.hours == null ? null : Number(next.hours)) !== (existing.hours == null ? null : Number(existing.hours))))) throw badRequest('Change the days of time off on the calendar, or cancel the request and ask again.');
     },
   },
 });

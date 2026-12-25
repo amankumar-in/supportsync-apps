@@ -15,14 +15,15 @@ import { dropFromCard, putFromCard, unsplit } from './staff-time.js';
 import { entriesOf, historyOf, segmentOf, type Entry } from './entries.js';
 import { daysOf, mealFindings, minutesByDay, overtimeWeek, periodOf, weekStart, type Hours, type MealFinding, type Range, type TimeSettings, outsideHours } from './rules.js';
 import { zonedTime } from '../clinical/rules.js';
+import { readableDay } from '../workforce/logic.js';
 import { approverFor, assertMaySee, mayApprove, setupOf, staffRows, teamOf, timeSettings, type PersonSetup, type StaffRow } from './settings.js';
 
 export interface Off { kind: 'time_off' | 'holiday'; type: string; name: string | null; minutes: number }
 export interface MealDecision { premium: boolean; note: string | null; by_name: string }
-export interface Day { day: string; entries: Entry[]; minutes: number; hours: Hours; off: Off[]; meals: MealFinding[]; decision: MealDecision | null; missing_out: boolean }
+export interface Day { day: string; entries: Entry[]; minutes: number; hours: Hours; off: Off[]; meals: MealFinding[]; decision: MealDecision | null; missing_out: boolean; both: boolean }
 export interface Card {
   id: string | null; user_id: string; name: string; status: string; period: Range; days: Day[]; submitted_at: string | null; approved_at: string | null; approved_by: string | null; return_note: string | null; exported_at: string | null; reopened: boolean;
-  totals: { regular: number; overtime: number; double: number; off: number; premiums: number; worked: number }; undecided: number; missing: number; requests: number; exempt: boolean;
+  totals: { regular: number; overtime: number; double: number; off: number; premiums: number; worked: number }; undecided: number; missing: number; both: number; requests: number; exempt: boolean;
 }
 const iso = (v: unknown) => (v ? new Date(v as string).toISOString() : null);
 
@@ -58,13 +59,15 @@ export async function cardsFor(ctx: Ctx, people: StaffRow[], period: Range): Pro
     const days = daysOf(period.start, period.end).map((day): Day => {
       const own = mine.filter((e) => e.day === day); const decision = meals.find((m) => m.user_id === person.user_id && m.day === day);
       return { day, entries: own, minutes: minutes.get(day) ?? 0, hours: hours.get(day) ?? { regular: 0, overtime: 0, double: 0 }, off: off.get(person.user_id)!.get(day) ?? [], meals: s.meals === 'california' && !who.exempt ? mealFindings(own.map(segmentOf), waivers(who, day)) : [],
-        decision: decision ? { premium: decision.premium, note: decision.note, by_name: decision.by_name } : null, missing_out: own.some((e) => e.status === 'open' && at - Date.parse(e.start_at) > s.max_hours * 3_600_000) };
+        decision: decision ? { premium: decision.premium, note: decision.note, by_name: decision.by_name } : null, missing_out: own.some((e) => e.status === 'open' && at - Date.parse(e.start_at) > s.max_hours * 3_600_000),
+        // Off for the whole day and hours on the clock: one of the two is wrong, and both would be paid.
+        both: (minutes.get(day) ?? 0) > 0 && (off.get(person.user_id)!.get(day) ?? []).filter((o) => o.kind === 'time_off').reduce((n, o) => n + o.minutes, 0) >= s.day_hours * 60 };
     });
     const sum = (f: (d: Day) => number) => days.reduce((n, d) => n + f(d), 0);
     return {
       id: row ? String(row.id) : null, user_id: person.user_id, name: person.name, status: String(row?.status ?? 'open'), period, days, exempt: who.exempt, submitted_at: iso(row?.submitted_at), approved_at: iso(row?.approved_at), approved_by: (row?.approver as string | null) ?? null, return_note: (row?.return_note as string | null) ?? null,
       exported_at: iso(row?.exported_at), reopened: row?.reopened === true, totals: { regular: sum((d) => d.hours.regular), overtime: sum((d) => d.hours.overtime), double: sum((d) => d.hours.double), off: sum((d) => d.off.reduce((n, o) => n + o.minutes, 0)), premiums: sum((d) => (d.meals.length && d.decision?.premium ? 1 : 0)), worked: sum((d) => d.minutes) },
-      undecided: days.filter((d) => d.meals.length && !d.decision).length, missing: days.filter((d) => d.missing_out).length, requests: requests.find((r) => r.user_id === person.user_id)?.n ?? 0,
+      undecided: days.filter((d) => d.meals.length && !d.decision).length, missing: days.filter((d) => d.missing_out).length, both: days.filter((d) => d.both).length, requests: requests.find((r) => r.user_id === person.user_id)?.n ?? 0,
     };
   });
 }
@@ -150,6 +153,8 @@ export async function approveCard(ctx: Ctx, userId: string, day: string, note?: 
   if (card.days.some((d) => d.entries.some((e) => e.status === 'open'))) throw badRequest('This person is still clocked in, or a clock-out is missing.');
   if (card.requests) throw badRequest('Approve or deny the waiting hours first.');
   if (card.undecided) throw badRequest('Decide each meal period finding first.');
+  const twice = card.days.filter((d) => d.both).map((d) => readableDay(d.day));
+  if (twice.length) throw badRequest(`${twice.join(', ')}: a whole day of approved time off and hours worked. Cancel or shorten the time off, or correct the hours, so that the day is not paid twice.`);
   if (card.status !== 'submitted') { if (agencyToday(ctx) <= card.period.end) throw badRequest('This pay period has not ended and the card was not submitted.'); if (!note?.trim()) throw badRequest('The staff member did not submit this card. Enter a reason to approve it.'); }
   await save(ctx, card, { status: 'approved', approved_by: ctx.user.id, approved_at: now().toISOString(), return_note: null }, 'approve', 'Approved the time card', note?.trim() || undefined);
   await putFromCard(ctx, userId, card.days);

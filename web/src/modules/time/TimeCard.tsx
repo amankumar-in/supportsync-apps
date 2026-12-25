@@ -41,7 +41,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
   const week = dayjs(view.today).startOf('week'); const quiet = (d: Day) => !has(d) && !view.visits[d.day] && !view.requests.some((q) => q.day === d.day); const near = (d: Day) => !quiet(d) || (dayjs(d.day) >= week && dayjs(d.day) < week.add(7, 'day'));
   const rows = phone && !all ? card.days.filter(near) : card.days;
   const notes = (d: Day) => [
-    ...(d.missing_out ? [<Status key="m" tone="bad">Missing clock-out</Status>] : []), ...d.meals.map((m) => <Status key={m.meal} tone={d.decision ? 'none' : 'warn'}>{mealText(m)}</Status>), ...(d.meals.length && d.decision?.premium ? [<Status key="p" tone="none">Premium owed</Status>] : []),
+    ...(d.missing_out ? [<Status key="m" tone="bad">Missing clock-out</Status>] : []), ...(d.both ? [<Status key="b" tone="bad">Time off and hours on one day</Status>] : []), ...d.meals.map((m) => <Status key={m.meal} tone={d.decision ? 'none' : 'warn'}>{mealText(m)}</Status>), ...(d.meals.length && d.decision?.premium ? [<Status key="p" tone="none">Premium owed</Status>] : []),
     ...view.requests.filter((r) => r.day === d.day && r.status === 'pending').map((r) => <Status key={r.id} tone="info">Waiting for approval</Status>),
   ];
   return (
