@@ -31,7 +31,7 @@ interface AdminGroupDef { key: string; label: string; icon: IconName; descriptio
 const COMPLIANCE = ['compliance.manage', 'grievance.view', 'incident_report.view', 'privacy_incident.view', 'records_request.view', 'safety.lift_hold', 'phi.break_glass', 'privacy.grant_sensitive'];
 const PROGRAM = ['compliance.manage', 'compliance.legal_hold', 'privacy.access_review', 'privacy.grant_sensitive'];
 
-/** The main menu: twelve areas for daily work. The open area shows its daily pages under it, the rest under More. */
+/** The places of the app. Which of them stand in front follows the role (FRONT below); a place's pages are the tabs over its page, the ones used less than daily under More at the end of the row. */
 const AREAS: AreaDef[] = [
   { key: 'home', label: 'Home', icon: 'home', pages: [{ label: 'Home', path: '/', own: true }] },
   { key: 'inbox', label: 'Inbox', icon: 'inbox', pages: [
@@ -190,12 +190,33 @@ export function buildAdmin(objects: ObjectDef[], can: (permission: string) => bo
 }
 
 /** Admin is for people who configure the agency. */
-/** The icons in the top bar: where most people go many times a day, also while the menu is narrow. Only what the menu of this person has (PLAT-119). */
-export const shortcuts = (areas: NavArea[]) => ['inbox', 'tasks', 'calendar'].flatMap((key) => areas.find((a) => a.key === key) ?? []);
-/** The four areas in the bar of a phone follow the person's work: billing for who posts payments, referrals for who has no caseload; everybody else the calendar and members. */
-export function phoneAreas(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
-  const order = can('billing.post') && !can('note.create') ? ['home', 'tasks', 'billing', 'members', 'inbox'] : !can('member.view') ? ['home', 'tasks', 'calendar', 'partners', 'referrals', 'inbox'] : ['home', 'tasks', 'calendar', 'members', 'inbox'];
-  return order.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
+/** The places that stand in front in the menu, by the work of a role: at most seven (Shopify folds a menu after seven). Everything else the role may open stands under More,
+ *  so nobody loses a page: the menu decides what stands in front, the role decides what opens. An agency's own role takes the set of the role it was made from. */
+const FRONT: Record<string, string[]> = {
+  care_manager: ['home', 'inbox', 'calendar', 'members', 'referrals', 'documents'],
+  trainee: ['home', 'inbox', 'calendar', 'members', 'referrals', 'documents'],
+  intake_coordinator: ['home', 'inbox', 'calendar', 'members', 'referrals', 'documents'],
+  clinician: ['home', 'inbox', 'calendar', 'members', 'clinical', 'documents'],
+  nurse: ['home', 'inbox', 'calendar', 'members', 'clinical'],
+  prescriber: ['home', 'inbox', 'calendar', 'members', 'clinical'],
+  supervisor: ['home', 'inbox', 'calendar', 'members', 'referrals', 'clinical', 'reports'],
+  billing_specialist: ['home', 'inbox', 'members', 'billing', 'documents', 'reports'],
+  outreach_marketing: ['home', 'inbox', 'calendar', 'partners', 'referrals', 'reports'],
+  grants_manager: ['home', 'inbox', 'calendar', 'reports', 'staff'],
+  executive_director: ['home', 'inbox', 'calendar', 'reports', 'staff'],
+  privacy_officer: ['home', 'inbox', 'members', 'documents', 'reports'],
+  safety_administrator: ['home', 'inbox', 'members', 'documents', 'reports'],
+  auditor: ['home', 'members', 'documents', 'reports'],
+  agency_admin: ['home', 'inbox', 'calendar', 'members', 'billing', 'reports', 'staff'],
+};
+const SALES_FRONT = ['home', 'inbox', 'sales', 'calendar', 'documents', 'reports'];
+export function frontAreas(areas: NavArea[], role: { key: string; based_on?: string | null }, company = false): string[] {
+  const set = company ? SALES_FRONT : FRONT[role.key] ?? FRONT[role.based_on ?? ''] ?? FRONT.care_manager!;
+  return set.filter((key) => areas.some((a) => a.key === key));
+}
+/** The bar of a phone holds the first four places of the person's menu, then More. */
+export function phoneAreas(areas: NavArea[], front: string[]): NavArea[] {
+  return front.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
 }
 const configures = (can: (permission: string) => boolean) => ['setup.customize', 'setup.agency', 'setup.users', 'setup.roles'].some((p) => can(p));
 /** The Privacy Officer opens Admin too, with only the pages about privacy (PLAT-248). */

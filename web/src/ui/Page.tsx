@@ -13,9 +13,15 @@ import { useSize } from './size';
 
 export { Back };
 
-/** The page itself. `fill` is the canvas layout: it runs to the edge of the window. */
-export function Page({ children, className, fill }: { children: ReactNode; className?: string; fill?: boolean }) {
-  return <div className={[fill ? 'pg-fill' : 'ss-page', className].filter(Boolean).join(' ')}>{children}</div>;
+/** The page itself: one white sheet. `fill` is the canvas layout: it runs to the edge of the window. `open` is a page made of panels (Home, a person, a visit):
+ *  the panels are the sheets and stand on the paper, so each kind of thing has its own ground (Shopify: content in cards, nothing but the title on the background). */
+export function Page({ children, className, fill, open }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean }) {
+  return <div className={[fill ? 'pg-fill' : open ? 'ss-page pg-open' : 'ss-page', className].filter(Boolean).join(' ')}>{children}</div>;
+}
+
+/** One panel of an open page: a title, perhaps one quiet control at its right, and its content. `flush`: rows run from edge to edge. On a phone a panel runs from edge to edge of the screen. */
+export function Panel({ title, count, extra, children, className, flush, tone }: { title?: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string; flush?: boolean; /** `next`: the one panel of a page that says what to do now. */ tone?: 'next' }) {
+  return <section className={['pg-panel', flush && 'is-flush', tone && `is-${tone}`, className].filter(Boolean).join(' ')}>{(title || extra) && <header>{title && <h2>{title}{count !== undefined && <Count n={count} />}</h2>}{extra}</header>}<div className="pg-panel-body">{children}</div></section>;
 }
 
 /** What the agency app puts beside the title of a page: the star that makes it a favorite. */

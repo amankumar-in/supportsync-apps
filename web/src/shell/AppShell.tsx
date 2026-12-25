@@ -10,7 +10,7 @@ import { RouteBoundary } from './ErrorBoundary';
 import { OpeningReason } from '../modules/security/OpeningReason';
 import { SigningCheck } from '../modules/security/SigningCheck';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App as AntApp, Avatar, Button, Dropdown, Input, Spin, Tooltip, Watermark } from 'antd';
+import { Alert, App as AntApp, Button, Dropdown, Input, Spin, Watermark } from 'antd';
 import { leave, useOffline } from '../lib/offline';
 import { OfflineMark, useOfflineStore } from '../modules/offline/InApp';
 import '../styles/offline.css';
@@ -20,7 +20,6 @@ import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
-import { initials } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
 import { LockedPage } from './Locked';
 import '../modules';
@@ -35,14 +34,15 @@ import { Frame, type Menu, type MenuArea } from '../ui/Frame';
 import { SupportBar } from '../modules/security/SupportAccess';
 import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
-import { Icon, type IconName } from '../ui/Icon';
+import { Icon } from '../ui/Icon';
+import { Face } from '../ui/Face';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { SetupWatch } from './SetupWatch';
 import { useAskAdmin, useTurnedOff } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
-import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, permissionOfPage, phoneAreas, SETTINGS_SECTIONS, shortcuts } from './nav';
+import { buildAdmin, buildAreas, GROUPS, isAdmin, locate, permissionOfPage, frontAreas, phoneAreas, SETTINGS_SECTIONS } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
@@ -65,12 +65,6 @@ const ReportConcern = lazy(() => import('../modules/compliance/ReportConcern').t
 const SearchPage = lazy(() => import('./Search').then((m) => ({ default: m.SearchPage })));
 const BulkChangesPage = lazy(() => import('./BulkBar').then((m) => ({ default: m.BulkChangesPage })));
 const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ default: m.RecordPage })));
-
-/** An icon that leads somewhere: one link with a name, not a button inside a link. */
-function IconLink({ to, label, icon, on }: { to: string; label: string; icon: IconName; on: boolean }) {
-  const navigate = useNavigate();
-  return <Tooltip title={label}><Button type="text" href={to} icon={<Icon name={icon} size={20} />} aria-label={label} aria-current={on ? 'page' : undefined} className={on ? 'is-active' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} /></Tooltip>;
-}
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
@@ -119,7 +113,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const areas = useMemo(() => buildAreas(meta.objects, (p) => (p === 'feature.member_billing' ? memberBilling && (can('billing.post') || can('service_line.view')) : can(p)), isCompany(meta), meta.off), [meta, can, memberBilling]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]);
-  const admin = isAdmin(can);
+  const admin = isAdmin(can); const front = useMemo(() => frontAreas(areas, meta.role, isCompany(meta)), [areas, meta]);
   // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
   const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(areas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [areas, adminGroups, admin, meta]);
   const askAdmin = useAskAdmin(); const turnedOff = useTurnedOff(permissionOfPage(location.pathname));
@@ -151,7 +145,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   } : where.kind === 'settings' ? {
     label: 'Settings', back: home, area: location.pathname.split('/')[2] ?? 'profile',
     areas: SETTINGS_SECTIONS.map((x) => ({ key: x.key, label: x.label, icon: x.icon, path: `/settings/${x.key}`, pages: [] })),
-  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas, kept: (onGo) => <FavoriteLinks onGo={onGo} /> };
+  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas, front, kept: (onGo) => <FavoriteLinks onGo={onGo} /> };
   // The pages the search finds by their name and by the words people use for them (keywords in nav.tsx): the menu, and Admin for who has it.
   const findable = useMemo(() => [...areas.flatMap((a) => a.pages.map((p) => ({ label: p.label, under: a.label, path: p.path, words: p.keywords ?? '' }))), ...adminGroups.flatMap((g) => g.pages.map((p) => ({ label: p.label, under: `Admin, ${g.label}`, path: p.path, words: p.keywords ?? '' }))), ...SETTINGS_SECTIONS.map((x) => ({ label: x.label, under: 'Settings', path: `/settings/${x.key}`, words: '' }))], [areas, adminGroups]);
   // A star stands beside the title of every page that can be a favorite.
@@ -181,14 +175,12 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const mine = usePlaces();
   const accountMenu = {
     items: [
-      { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
+      { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span></div> },
       { type: 'divider' as const },
       { key: 'appearance', icon: <Icon name="dark" />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
       { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
       ...(agencies ? [{ key: 'agency', icon: <Icon name="swap" />, label: 'Switch agency', children: agencies }] : []),
-      { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
-      { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
-      ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
+      { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">My profile and settings</Link> },
       ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
@@ -211,28 +203,29 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, can)}
-      phoneMore={(
+      mainId="ss-main" going={<><SetupWatch /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, front)}
+      phoneMore={createMenu || undefined}
+      foot={(onGo) => (
         <>
-          {createMenu}
-          <HelpButton named />
-          {admin && where.kind !== 'admin' && <Link to="/admin"><Button icon={<Icon name="admin" />}>Admin</Button></Link>}
-          <Link to="/settings/profile"><Button icon={<Icon name="settings" />}>Settings</Button></Link>
+          <ul className="fr-areas">
+            <li><HelpButton line /></li>
+            {admin && where.kind !== 'admin' && <li><Link to="/admin" className="fr-area" title="Admin" onClick={onGo}><Icon name="admin" size={20} /><span>Admin</span></Link></li>}
+          </ul>
+          <Dropdown trigger={['click']} placement="topLeft" menu={accountMenu}>
+            <button type="button" className="fr-me" aria-label={`${meta.user.name}, ${meta.role.name}: profile, settings and sign out`}>
+              <Presence userId={meta.user.id}><Face name={meta.user.name} /></Presence>
+              <span><b>{meta.user.name}</b><small>{meta.role.name}</small></span>
+              <Icon name="more" size={16} />
+            </button>
+          </Dropdown>
         </>
       )}
       tools={(
         <>
           {can('feature.time_clock') && <ClockButton narrow={phone} />}
-          {!phone && where.kind === 'app' && <span className="fr-near">{shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}</span>}
-          {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
-          {!phone && <HelpButton />}
-          {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
-          {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
+          {assistantOn && <Button type="text" icon={<Spark />} aria-label="Ask the assistant" aria-expanded={assistant} className={`fr-named${assistant ? ' is-active' : ''}`} onClick={() => showAssistant(!assistant)}><span className="fr-tool-word">Ask</span></Button>}
           <OfflineMark />
           <Bell />
-          <Dropdown trigger={['click']} menu={accountMenu}>
-            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label={`Account ${initials(meta.user.name)}`}><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
-          </Dropdown>
         </>
       )}
       beside={assistantOn && assistant ? <AssistantPanel chat={chat} onClose={() => showAssistant(false)} /> : undefined}

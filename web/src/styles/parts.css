@@ -38,10 +38,10 @@
 .pg-block h2 { font-size: var(--ss-text-body); }
 .pg-section { margin-top: var(--ss-32); }
 .pg-main > .pg-section:first-child, .ss-page-head + .pg-section, .ant-tabs + .pg-section, .ant-tabs + * > .pg-section:first-child { margin-top: 0; }
-.pg-count { display: inline-block; margin-inline-start: var(--ss-8); padding: 0 6px; border-radius: 4px; background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.pg-count { display: inline-block; margin-inline-start: var(--ss-8); padding: 0 7px; border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .pg-count.is-fresh { background: var(--ss-coral-soft); color: var(--ss-coral-text); }
 .pg-count.is-late { background: var(--ss-bad-bg); color: var(--ss-bad); }
-.pg-tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: var(--ss-text-tag); font-weight: 600; line-height: 20px; white-space: nowrap; }
+.pg-tag { display: inline-block; padding: 1px 9px; border-radius: var(--ss-radius-pill); font-size: var(--ss-text-tag); font-weight: 600; line-height: 20px; white-space: nowrap; }
 .pg-tag.is-good { background: var(--ss-good-bg); color: var(--ss-good); }
 .pg-tag.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); }
 .pg-tag.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); }
@@ -286,3 +286,25 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .tk-covers button { display: grid; gap: var(--ss-4); width: 100%; padding: var(--ss-4); border: var(--ant-line-width) solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: none; color: var(--ss-ink); cursor: pointer; overflow-wrap: anywhere; }
 .tk-covers button[aria-pressed='true'] { border-color: var(--ant-color-primary); }
 .tk-covers img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+
+/* An open page: panels on the paper (ui/Page.tsx, Page open and Panel). Home, a person and a visit are built so; a list or a form stays one sheet. */
+.ss-page.pg-open { max-width: var(--ss-page-read); margin-inline: auto; padding-top: var(--ss-8); }
+.pg-open .pg-columns { gap: var(--ss-col); }
+.pg-open .pg-main, .pg-open .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-col); align-content: start; }
+.pg-panel { min-width: 0; border: 1px solid var(--ss-line); border-radius: var(--ss-radius-card); background: var(--ss-surface); box-shadow: var(--ss-shadow-card); }
+.pg-panel > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); min-height: 52px; box-sizing: border-box; padding: var(--ss-8) var(--ss-sheet) 0; }
+.pg-panel > header h2 { margin: 0; margin-inline-end: auto; color: var(--ss-ink); font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
+.pg-panel > header > a { font-weight: 500; }
+.pg-panel-body { padding: var(--ss-8) var(--ss-sheet) var(--ss-sheet); }
+.pg-panel > .pg-panel-body:first-child { padding-top: var(--ss-sheet); }
+.pg-panel.is-flush > .pg-panel-body { padding: var(--ss-4) 0 var(--ss-8); }
+.pg-panel.is-flush .pg-nothing { padding: var(--ss-16) var(--ss-sheet) var(--ss-24); }
+.pg-panel .pg-nothing { padding: var(--ss-8) 0; }
+/* The one panel that says what to do now: a coral line at its top, nothing louder. */
+.pg-panel.is-next { border-color: var(--ss-coral-soft); box-shadow: inset 0 2px 0 var(--ss-coral), var(--ss-shadow-card); }
+.pg-side .pg-panel > header h2 { font-size: var(--ss-text-body); }
+@media (max-width: 600px) {
+  .ss-page.pg-open { padding-inline: 0; padding-top: 0; }
+  .pg-open .pg-columns, .pg-open .pg-main, .pg-open .pg-side { gap: var(--ss-8); }
+  .pg-panel { border-inline: 0; border-radius: 0; box-shadow: none; }
+}

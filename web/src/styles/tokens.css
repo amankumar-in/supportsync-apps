@@ -3,44 +3,49 @@
 :root {
   color-scheme: light;
   /* Ink and surfaces */
-  --ss-ink: #0b1f3a; --ss-surface: #ffffff; --ss-surface-sunken: #f1f4f8; --ss-surface-raised: #ffffff; --ss-hover: #f6f8fb; --ss-selected: #e8edf5; --ss-line: #e3e8ef; --ss-rule: #d3dbe6; --ss-edge: #d0d7e1;
-  --ss-nav: #f7f9fc; --ss-nav-text: #33425a; --ss-avatar: #dfe6f0; --ss-avatar-text: #2b3b54;
+  --ss-ink: #18212f; --ss-canvas: #f3f1ed; --ss-surface: #ffffff; --ss-surface-sunken: #f5f3ef; --ss-surface-raised: #ffffff; --ss-hover: #f7f5f1; --ss-selected: #ebe8e2; --ss-line: #e9e6e0; --ss-rule: #dcd8d0; --ss-edge: #d2cdc4;
+  --ss-nav: #f3f1ed; --ss-nav-text: #414a59; --ss-avatar: #e4e0d9; --ss-avatar-text: #3a4352;
+  /* A person's initials: six quiet colors, chosen by the name (ui/Face.tsx). Never a status. */
+  --ss-face-1: #fbe3d6; --ss-face-1-text: #8a3a1c; --ss-face-2: #f3e7c4; --ss-face-2-text: #6b5300; --ss-face-3: #dcebdc; --ss-face-3-text: #27553a; --ss-face-4: #dbe8f6; --ss-face-4-text: #234b7a; --ss-face-5: #e7e0f3; --ss-face-5-text: #4d3a7a; --ss-face-6: #f6dde4; --ss-face-6-text: #7d2a45;
   /* Coral: where you are now, what is new, what AI or the system prepared. Never an error, never a total. */
   --ss-coral: #d4472f; --ss-coral-fill: #cc4029; --ss-coral-text: #a83420; --ss-coral-soft: #fadcd3; --ss-coral-tint: #fdf1ed;
   /* Status: words on a tint */
-  --ss-good: #187a4b; --ss-good-bg: #e6f4ec; --ss-warn: #8a5200; --ss-warn-bg: #fcefd6; --ss-bad: #b0163f; --ss-bad-bg: #fce8ed; --ss-bad-fill: #b0163f; --ss-info: #2258c9; --ss-info-bg: #eef3fd; --ss-none: #4f5d73; --ss-none-bg: #eef1f5;
+  --ss-good: #187a4b; --ss-good-bg: #e6f4ec; --ss-warn: #8a5200; --ss-warn-bg: #fcefd6; --ss-bad: #b0163f; --ss-bad-bg: #fce8ed; --ss-bad-fill: #b0163f; --ss-info: #2258c9; --ss-info-bg: #eef3fd; --ss-none: #566070; --ss-none-bg: #efece7;
   /* Charts, in this order. Checked for color blindness and contrast on both surfaces. */
   --ss-chart-1: #2a62d6; --ss-chart-2: #e2583c; --ss-chart-3: #0f9c8c; --ss-chart-4: #c48a10; --ss-chart-5: #8a4fb0; --ss-chart-6: #5f8f22; --ss-chart-7: #d0488a; --ss-chart-rest: #8391a6; --ss-chart-grid: #d6dde7; --ss-chart-base: #7f8ca1;
   /* Steps of one thing, such as days waiting: stronger as it gets older */
   --ss-chart-step-1: #9dbbf1; --ss-chart-step-2: #6b96e8; --ss-chart-step-3: #2a62d6; --ss-chart-step-4: #1a3f8f; --ss-chart-step-5: #0b1f3a;
   --ss-focus: #2258c9; --ss-mask: rgba(16, 28, 48, 0.5);
-  --ss-shadow: 0 0 0 1px rgba(16, 32, 56, 0.07), 0 4px 10px rgba(16, 32, 56, 0.07), 0 14px 32px rgba(16, 32, 56, 0.12);
+  --ss-shadow: 0 0 0 1px rgba(24, 33, 47, 0.06), 0 4px 10px rgba(24, 33, 47, 0.06), 0 14px 32px rgba(24, 33, 47, 0.1);
+  /* A panel lies on the page: a hairline and almost no shadow. */
+  --ss-shadow-card: 0 1px 2px rgba(24, 33, 47, 0.04);
   /* Text: six sizes on screens, one more in a document */
   --ss-font: 'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-title: 28px; --ss-line-title: 36px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
+  --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-greeting: 30px; --ss-line-greeting: 38px; --ss-text-title: 26px; --ss-line-title: 34px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
   /* Spaces */
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
   /* The page frame, the same on every screen: the title never moves */
-  --ss-menu: 232px; --ss-bar: 56px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
+  --ss-menu: 244px; --ss-bar: 60px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 32px; --ss-pad-top: 24px; --ss-side: 336px; --ss-col: 24px; --ss-page: 1520px; --ss-page-read: 1200px; --ss-sheet: 28px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
   --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
-  --ss-touch: 32px; --ss-radius: 6px;
+  --ss-touch: 32px; --ss-radius: 8px; --ss-radius-card: 14px; --ss-radius-pill: 999px; --ss-row: 52px; --ss-face: 36px; --ss-face-large: 56px;
   /* Older names, kept until the last screen that uses them has moved */
   --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: var(--ss-coral); --ss-accent-on-dark: #f08a74; --ss-frame: #0b1f3a; --ss-focus-on-dark: #8fb8f0; --ss-font-display: var(--ss-font);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ss-ink: #f2f5fa; --ss-surface: #111820; --ss-surface-sunken: #1a2430; --ss-surface-raised: #1a2430; --ss-hover: #18212d; --ss-selected: #212d3c; --ss-line: #26313f; --ss-rule: #33404f; --ss-edge: #3a475a;
-  --ss-nav: #0c1219; --ss-nav-text: #c3ccda; --ss-avatar: #2a3646; --ss-avatar-text: #d3dbe8;
+  --ss-ink: #f1f2f4; --ss-canvas: #121417; --ss-surface: #1b1e23; --ss-surface-sunken: #16181c; --ss-surface-raised: #23272d; --ss-hover: #21252b; --ss-selected: #2b3038; --ss-line: #2b2f36; --ss-rule: #383d46; --ss-edge: #434a55;
+  --ss-nav: #121417; --ss-nav-text: #c2c7cf; --ss-avatar: #2f343c; --ss-avatar-text: #d6dae0;
+  --ss-face-1: #4a2d22; --ss-face-1-text: #f6c1a8; --ss-face-2: #40371a; --ss-face-2-text: #ecd58c; --ss-face-3: #1f3a2a; --ss-face-3-text: #a9d9b9; --ss-face-4: #1f3350; --ss-face-4-text: #a9c8f0; --ss-face-5: #33294d; --ss-face-5-text: #cdbdf0; --ss-face-6: #4a2231; --ss-face-6-text: #f2b3c6;
   --ss-coral: #f0785f; --ss-coral-fill: #c9452e; --ss-coral-text: #ff9d87; --ss-coral-soft: #4a2a23; --ss-coral-tint: #2d1c19;
-  --ss-good: #5cc48d; --ss-good-bg: #12301f; --ss-warn: #e3ab4d; --ss-warn-bg: #332610; --ss-bad: #ff8fa6; --ss-bad-bg: #3b1622; --ss-bad-fill: #c22a53; --ss-info: #9dbdf8; --ss-info-bg: #17284a; --ss-none: #aab5c6; --ss-none-bg: #222d3a;
+  --ss-good: #5cc48d; --ss-good-bg: #12301f; --ss-warn: #e3ab4d; --ss-warn-bg: #332610; --ss-bad: #ff8fa6; --ss-bad-bg: #3b1622; --ss-bad-fill: #c22a53; --ss-info: #9dbdf8; --ss-info-bg: #17284a; --ss-none: #b0b6c0; --ss-none-bg: #2a2e35;
   --ss-chart-1: #4f86ee; --ss-chart-2: #e8694e; --ss-chart-3: #22a897; --ss-chart-4: #c79320; --ss-chart-5: #a87bd0; --ss-chart-6: #7ba83a; --ss-chart-7: #e067a0; --ss-chart-rest: #7c8aa0; --ss-chart-grid: #2c3848; --ss-chart-base: #6b7890;
   --ss-chart-step-1: #2f5296; --ss-chart-step-2: #4676d3; --ss-chart-step-3: #6f9cf3; --ss-chart-step-4: #a9c5f8; --ss-chart-step-5: #e3edff;
-  --ss-focus: #86adf5; --ss-mask: rgba(4, 8, 14, 0.66); --ss-frame: #0c1219;
-  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5);
+  --ss-focus: #86adf5; --ss-mask: rgba(4, 6, 10, 0.66); --ss-frame: #121417;
+  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5); --ss-shadow-card: none;
 }
 /* Tablet sideways */
-@media (max-width: 1220px) { :root { --ss-menu: 200px; --ss-pad: 28px; --ss-pad-top: 16px; --ss-side: 264px; --ss-col: 32px; --ss-touch: 40px; } }
+@media (max-width: 1220px) { :root { --ss-menu: 208px; --ss-pad: 20px; --ss-side: 288px; --ss-col: 20px; --ss-sheet: 20px; --ss-touch: 40px; } }
 /* Tablet upright: the menu is a rail and the right column goes under the main one */
 @media (max-width: 900px) { :root { --ss-menu: 88px; } }
 /* Phone: the menu is a bar at the bottom */
-@media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-text-title: 24px; --ss-line-title: 30px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }
+@media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-sheet: 16px; --ss-text-greeting: 24px; --ss-line-greeting: 30px; --ss-text-title: 22px; --ss-line-title: 28px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }

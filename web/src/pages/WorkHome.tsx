@@ -1,0 +1,102 @@
+// Home for people who work with members: what to do now. Precedents: Shopify's Home (status first, then what needs attention, nothing else on the background),
+// athenaOne's Today's appointments (a visit opens at its next step) and Linear's My issues (one list). The greeting says the day in one sentence; the next visit
+// carries the page's one solid button; everything that waits is one list in the order of time. Nothing is shown twice, and nothing the role may not see is asked for.
+import { Button, Skeleton, Switch } from 'antd';
+import dayjs from 'dayjs';
+import { Link, useNavigate } from 'react-router';
+import { agencyToday, formatClock, zoned } from '../lib/format';
+import { useMeta } from '../lib/meta';
+import { usePrivacy } from '../lib/privacy';
+import { count } from '../modules/eligibility/shared';
+import { DraftsCard } from '../modules/ai/Drafts';
+import { useMyDay, type Day } from '../modules/tasks/MyDay';
+import { Face } from '../ui/Face';
+import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
+import { MyWeek, MyWork, useLate, useMyWork } from './MyWork';
+import '../styles/home.css';
+
+type Visit = Day['appointments'][number];
+const OVER = ['completed', 'no_show', 'cancelled', 'cancelled_by_member', 'cancelled_by_agency', 'rescheduled'];
+/** Where a visit opens: its own page, at the step it has reached. One of a restricted case that is not opened goes through the calendar, which asks for the reason. */
+const pageOf = (a: Visit) => (a.restricted ? `/calendar?date=${zoned(a.start).format('YYYY-MM-DD')}&event=${a.event_id}` : `/appointments/${a.event_id}`);
+const minutes = (a: Visit) => Math.round((Date.parse(a.end) - Date.parse(a.start)) / 60_000);
+
+function VisitRow({ a, next }: { a: Visit; next: boolean }) {
+  const navigate = useNavigate(); const status = a.visit?.outcome ?? a.status; const note = a.note_id ?? a.visit?.note_id; const to = pageOf(a);
+  const going = ['checked_in', 'in_session'].includes(status); const over = OVER.includes(status);
+  // One step per row, and only where there is one to take: the row itself opens the visit.
+  const step = status === 'completed' && !note ? 'Write note' : going ? 'Continue' : next ? 'Open visit' : null;
+  return (
+    <li className={`hm-visit${next ? ' is-next' : ''}${over ? ' is-over' : ''}`}>
+      <time dateTime={a.start}>{a.all_day ? 'All day' : formatClock(a.start)}</time>
+      {a.member ? <Face name={a.member.name} /> : <span className="hm-visit-none" />}
+      <span className="hm-visit-who"><Link to={to}>{a.member?.name ?? a.title ?? 'Appointment'}</Link><small>{[a.member ? a.title : null, a.all_day ? null : `${minutes(a)} min`].filter(Boolean).join(' · ')}</small></span>
+      <span className="hm-visit-end">
+        {status === 'checked_in' && <Status tone="info">Checked in</Status>}{status === 'in_session' && <Status tone="info">In progress</Status>}{status === 'completed' && note && <Status tone="good">Done</Status>}
+        {status === 'no_show' && <Status tone="warn">No-show</Status>}{status.startsWith('cancelled') && <Status tone="none">Canceled</Status>}
+        {step && <Button type={next || going ? 'primary' : 'default'} onClick={() => navigate(to)}>{step}</Button>}
+      </span>
+    </li>
+  );
+}
+
+/** A person's first days: no members, no visits, nothing waiting. The page says where work will show and offers the three things worth doing first (Shopify's setup guide). */
+function FirstDays() {
+  return (
+    <Panel title="Getting started">
+      <ul className="hm-first">
+        <li><Link to="/calendar/availability"><b>Set your working hours</b><span>So that visits are booked when you work.</span></Link></li>
+        <li><Link to="/settings/signature"><b>Add your signature</b><span>You sign notes with it.</span></Link></li>
+        <li><Link to="/settings/notifications"><b>Choose your notifications</b><span>What reaches you by email or text.</span></Link></li>
+      </ul>
+    </Panel>
+  );
+}
+
+export function WorkHome() {
+  const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const [privacy, setPrivacy] = usePrivacy();
+  const at = day.dataUpdatedAt || Date.now(); const hour = zoned(new Date(at).toISOString()).hour();
+  const visits = (day.data?.appointments ?? []).filter((a) => a.kind !== 'event' || a.member); const open = visits.filter((a) => !OVER.includes(a.visit?.outcome ?? a.status));
+  // The next visit: the one going on, else the first that has not ended.
+  const next = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? open.filter((a) => !a.all_day && Date.parse(a.end) > at).sort((a, b) => a.start.localeCompare(b.start))[0] ?? null;
+  const w = work.data; const first = Boolean(w && day.data && w.caseload === 0 && !visits.length && late === 0);
+  const said = !day.data && schedule ? null : [
+    !schedule ? null : !visits.length ? 'No visits today.' : open.length === 0 ? `${count(visits.length, 'visit')} today, all done.` : `${count(visits.length, 'visit')} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
+    late === null ? null : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`,
+  ].filter(Boolean).join(' ');
+  return (
+    <Page open className="hm-page">
+      <header className="hm-hello">
+        <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
+        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said ?? '\u00a0'}</p>
+        <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
+      </header>
+      <Columns side={(
+        <>
+          {schedule && <Panel title="This week" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
+          {w && (
+            <Panel title="Your members">
+              <dl className="hm-facts">
+                <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>
+                {w.backup > 0 && <div><dt>As backup</dt><dd>{w.backup}</dd></div>}
+                {w.encounters && <div><dt>ECM encounters this month</dt><dd>{w.encounters.average} on average</dd></div>}
+              </dl>
+              {w.encounters && <p className="hm-quiet">The state expects an average of 3 or more for each member.</p>}
+              <label className="hm-switch"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Show initials only</span></label>
+            </Panel>
+          )}
+        </>
+      )}>
+        {schedule && (
+          <Panel title="Today’s visits" count={visits.length || undefined} flush extra={<Link to="/calendar/day-sheet">Day sheet</Link>}>
+            {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
+              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={a.id === next?.id} />)}</ol>
+                : <Nothing title="No visits today" action={<Link to="/calendar"><Button>Open calendar</Button></Link>} />}
+          </Panel>
+        )}
+        <DraftsCard />
+        {first ? <FirstDays /> : <MyWork />}
+      </Columns>
+    </Page>
+  );
+}

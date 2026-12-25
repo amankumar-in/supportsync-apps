@@ -21,6 +21,8 @@ export interface Menu {
   /** Under the areas: what this person keeps at hand. */ kept?: (onGo?: () => void) => ReactNode;
   /** Admin's groups: headings that open and close, not pages of their own. */
   groups?: boolean;
+  /** The places that stand in front for this person, in their order. The others stand under More. Without it, all of them. */
+  front?: string[];
 }
 
 /* What a page puts in the top bar: the way back and, on a member's records, who it is about once the head has scrolled away. */
@@ -62,27 +64,14 @@ function Fly({ area, page, open, onOpen, onGo, children }: { area: MenuArea; pag
   return <Dropdown open={open} onOpenChange={(o) => { if (!o) onOpen(false); }} trigger={['click']} placement="bottomLeft" menu={{ selectedKeys: page ? [page] : [], onClick: () => { onOpen(false); onGo?.(); }, items: shown(area).map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}>{children}</Dropdown>;
 }
 
-/** An area with pages below it shows an arrow, before it is opened too. The arrow opens and closes the list and leaves the page where it is; the name goes to the area. */
+/** A place in the menu: one line that opens it. Its pages stand as tabs over the page (PlaceTabs), never as a list in the menu, so the menu stays as short as the person's work.
+ *  In a menu with a way back (Settings) the lines are its pages. */
 function AreaItem({ area, here, page, onGo }: { area: MenuArea; here: boolean; page?: string; onGo?: () => void }) {
-  const [open, setOpen] = useState(here); const [more, setMore] = useState(false); const [fly, setFly] = useState(false);
-  useEffect(() => { if (here) setOpen(true); }, [here]);
-  const pages = shown(area); const daily = pages.filter((p) => !p.more); const rest = pages.filter((p) => p.more);
-  // The page you are on always shows, also when it lives under More.
-  const current = rest.find((p) => p.key === page); const listed = more ? pages : [...daily, ...(current ? [current] : [])];
   return (
     <li>
-      <div className="fr-row">
-        <Link to={area.path} title={area.label} className={`fr-area${here ? ' is-here' : ''}`} aria-current={here && !pages.some((p) => p.key === page) ? 'page' : undefined} onClick={onGo}>
-          <Icon name={area.icon} size={20} on={here} /><span>{area.label}</span>{area.fresh ? <em aria-label={`${area.fresh} new`}>{area.fresh}</em> : null}
-        </Link>
-        {pages.length > 0 && <Fly area={area} page={page} open={fly} onOpen={setFly} onGo={onGo}><button type="button" className="fr-open" aria-expanded={open || fly} aria-label={`${area.label}, pages`} onClick={(e) => { if (flies(e.currentTarget)) setFly(!fly); else setOpen(!open); }}><Icon name={open ? 'up' : 'down'} size={12} /></button></Fly>}
-      </div>
-      {open && pages.length > 0 && (
-        <ul className="fr-pages">
-          {listed.map((p) => <li key={p.key}><Link to={p.path} aria-current={p.key === page ? 'page' : undefined} onClick={onGo}>{p.label}</Link></li>)}
-          {rest.length > 0 && !(rest.length === 1 && current) && <li><button type="button" aria-expanded={more} onClick={() => setMore(!more)}>{more ? 'Less' : 'More'}<Icon name={more ? 'up' : 'down'} size={12} /></button></li>}
-        </ul>
-      )}
+      <Link to={area.path} title={area.label} className={`fr-area${here ? ' is-here' : ''}`} aria-current={here ? (!page || area.pages.some((p) => p.key === page && p.own) || area.pages.length < 2 ? 'page' : 'location') : undefined} onClick={onGo}>
+        <Icon name={area.icon} size={20} on={here} /><span>{area.label}</span>{area.fresh ? <em aria-label={`${area.fresh} new`}>{area.fresh}</em> : null}
+      </Link>
     </li>
   );
 }
@@ -100,43 +89,65 @@ function GroupItem({ area, here, page, all, onGo }: { area: MenuArea; here: bool
 }
 
 function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo?: () => void }) {
+  // The places of this person's work stand in front. Every other place they may open stands under More, and the one they are in shows while they are there.
+  const front = menu.front ? menu.areas.filter((a) => menu.front!.includes(a.key)) : menu.areas; const rest = menu.areas.filter((a) => !front.includes(a));
+  const [more, setMore] = useState(() => localStorage.getItem('supportsync.menu.more') === 'open'); const away = rest.find((a) => a.key === menu.area);
+  const flip = () => { setMore(!more); localStorage.setItem('supportsync.menu.more', more ? 'closed' : 'open'); };
+  const item = (a: MenuArea) => (menu.groups && a.pages.length ? <GroupItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} all={all} onGo={onGo} /> : <AreaItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} onGo={onGo} />);
   return (
     <>
       {menu.back && <Link to={menu.back.to} title={menu.back.label} className="fr-area fr-return" onClick={onGo}><Icon name="back" size={20} /><span>{menu.back.label}</span></Link>}
       {menu.find}
       <ul className="fr-areas">
-        {menu.areas.map((a) => (menu.groups && a.pages.length ? <GroupItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} all={all} onGo={onGo} /> : <AreaItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} onGo={onGo} />))}
+        {front.map(item)}
+        {!more && !all && away && item(away)}
       </ul>
+      {rest.length > 0 && (all ? <><h2 className="fr-rest-name">More</h2><ul className="fr-areas">{rest.map(item)}</ul></> : (
+        <>
+          <button type="button" className="fr-area fr-rest" title="More" aria-expanded={more} onClick={flip}><Icon name="more" size={20} /><span>More</span><Icon name={more ? 'up' : 'down'} size={12} className="fr-caret" /></button>
+          {more && <ul className="fr-areas">{rest.map(item)}</ul>}
+        </>
+      ))}
       {menu.empty}
       {menu.kept?.(onGo)}
     </>
   );
 }
 
-/** On a rail or a phone the menu shows no page names, so the top bar names the page and opens the area's other pages. */
+/** The pages of a place, as one row of tabs over the page. Those used less than daily stand under More at its end. A record has its way back instead, so the row is not shown there (frame.css). */
+function PlaceTabs({ menu }: { menu: Menu }) {
+  const area = menu.back || menu.groups ? undefined : menu.areas.find((a) => a.key === menu.area);
+  if (!area || area.pages.length < 2) return null;
+  const daily = area.pages.filter((p) => !p.more || p.key === menu.page); const rest = area.pages.filter((p) => p.more && p.key !== menu.page);
+  return (
+    <nav className="fr-tabs" aria-label={`${area.label}, pages`}>
+      <ul>
+        {daily.map((p) => <li key={p.key}><Link to={p.path} aria-current={p.key === menu.page ? 'page' : undefined}>{p.own ? area.label : p.label}</Link></li>)}
+        {rest.length > 0 && <li><Dropdown trigger={['click']} menu={{ items: rest.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}><button type="button">More<Icon name="down" size={12} /></button></Dropdown></li>}
+      </ul>
+    </nav>
+  );
+}
+
+/** On a phone there is no menu beside the page, so the top bar names the place. */
 function Whereabouts({ menu }: { menu: Menu }) {
   const area = menu.areas.find((a) => a.key === menu.area);
   if (!area) return null;
-  const page = area.pages.find((p) => p.key === menu.page);
-  const words = page && !page.own ? page.label : area.label; const name = <span>{words}</span>;
-  if (area.pages.length < 2) return <span className="fr-where">{name}</span>;
-  return (
-    <Dropdown trigger={['click']} menu={{ selectedKeys: menu.page ? [menu.page] : [], items: area.pages.map((p) => ({ key: p.key, label: <Link to={p.path}>{p.label}</Link> })) }}>
-      <button type="button" className="fr-where" aria-label={`${words}, other pages`}>{name}<Icon name="down" size={12} /></button>
-    </Dropdown>
-  );
+  return <span className="fr-where"><span>{area.label}</span></span>;
 }
 
 export interface FrameProps {
   menu: Menu;
   brand: { to: string; label: string; full: ReactNode; mark: ReactNode; /** Under the logo: whose workspace this is, or a way to change it. */ place?: ReactNode };
   search?: ReactNode; tools: ReactNode; create?: ReactNode;
+  /** The foot of the menu: help, setup and the person's own account, by name. */
+  foot?: (onGo?: () => void) => ReactNode;
   /** The bar at the bottom of a phone: up to four areas, the same in Admin and Settings, then More. */
   phone?: MenuArea[]; phoneMore?: ReactNode;
   mainId: string; beside?: ReactNode; /** Work that goes on over several pages, under the top bar. */ going?: ReactNode; children: ReactNode; className?: string;
 }
 
-export function Frame({ menu, brand, search, tools, create, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
+export function Frame({ menu, brand, search, tools, create, foot, phone: bottom = [], phoneMore, mainId, beside, going, children, className }: FrameProps) {
   const { pathname, search: asked } = useLocation(); const how = useNavigationType();
   const at = menu.areas.find((a) => a.key === menu.area); const place = nameOf(pathname) ?? at?.pages.find((p) => p.key === menu.page && !p.own)?.label ?? at?.label ?? null;
   useEffect(() => { visit(pathname, asked, place, how === 'REPLACE'); }, [pathname, asked, place, how]); useEffect(() => forget, []); useScrollPlace();
@@ -155,6 +166,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
         <Link to={brand.to} className="fr-brand" aria-label={brand.label}><span className="fr-logo">{brand.full}</span><span className="fr-mark">{brand.mark}</span></Link>
         {brand.place && <div className="fr-place">{brand.place}</div>}
         <nav aria-label={menu.label} className="fr-nav"><MenuList menu={menu} /></nav>
+        {foot && <div className="fr-foot">{foot()}</div>}
       </aside>
       <div className="fr-body">
         <header className={`ss-header fr-top${looking ? ' is-looking' : ''}`}>
@@ -171,7 +183,7 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
         <Notices />
         <div ref={setKeptSlot} className="fr-kept-place" />
         {going}
-        <main id={mainId} className="ss-content" tabIndex={-1}><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}>{children}</KeptSlot></BarSlot></Above></main>
+        <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}>{children}</KeptSlot></BarSlot></Above></main>
       </div>
       {beside}
       <nav className="fr-bottom" aria-label="Main">
@@ -180,7 +192,8 @@ export function Frame({ menu, brand, search, tools, create, phone: bottom = [], 
       </nav>
       <Drawer placement="bottom" open={more} onClose={() => setMore(false)} size="85%" className="fr-more" title={menu.label === 'Main' ? 'Menu' : menu.label}>
         {phoneMore && <div className="fr-more-own">{phoneMore}</div>}
-        <nav aria-label={`${menu.label}, all areas`} className="fr-nav"><MenuList menu={menu} onGo={() => setMore(false)} /></nav>
+        <nav aria-label={`${menu.label}, all areas`} className="fr-nav"><MenuList menu={menu} all onGo={() => setMore(false)} /></nav>
+        {foot && <div className="fr-foot">{foot(() => setMore(false))}</div>}
       </Drawer>
     </div>
   );
