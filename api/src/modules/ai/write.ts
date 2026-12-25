@@ -93,6 +93,9 @@ async function material(ctx: Ctx, i: Input): Promise<{ m: Material; ask: string 
 /** Numbers that the text has and the material does not: a date, an amount or a count that nobody gave. */
 export function newNumbers(text: string, given: unknown): string[] { const nums = (s: string) => (s.match(/\d+/g) ?? []).map((x) => x.replace(/^0+(?=\d)/, '')); const known = new Set(nums(JSON.stringify(given))); for (const x of [...known]) if (Number(x) >= 13 && Number(x) <= 23) known.add(String(Number(x) - 12)); return [...new Set(nums(text).filter((x) => !known.has(x)))]; }
 
+/** A template says the name, the time or the link through its fields: one that was lost or made up is sent back. */
+const changedFields = (from: string, to: string): string[] => { const of = (t: string) => new Set((t.match(/\{\{[^{}]+\}\}/g) ?? []).map((f) => f.replace(/\s/g, ''))); const was = of(from), now = of(to); const lost = [...was].filter((f) => !now.has(f)), added = [...now].filter((f) => !was.has(f)); return [...(lost.length ? [`Keep these fields exactly as written: ${lost.join(', ')}.`] : []), ...(added.length ? [`These fields were not in the words: ${added.join(', ')}.`] : [])]; };
+
 const LONG = 8000;
 const recordOf = (i: { place: string; record_id?: string | null }): ForRecord | null => (i.record_id && i.place === 'note' ? { object: 'note', id: i.record_id } : i.record_id && i.place === 'message' ? { object: 'conversation', id: i.record_id } : null);
 defineAction({
@@ -107,7 +110,7 @@ defineAction({
     const reader = readerOf(ctx); const around = Object.fromEntries(Object.entries(i.around ?? {}).filter(([, v]) => v.trim()).slice(0, 25)); if (i.place === 'note' && !i.words.trim() && !Object.keys(around).length) throw fieldError('words', 'Write or say a few words first.');
     const { m, ask } = await material(reader, { ...i, words: i.words.trim(), around }); const data = i.how === 'write' || !i.before ? m.data : { ...m.data, text_written_before: i.before };
     const how = i.how === 'shorter' ? ' Make the text written before about half as long and keep the facts that matter most.' : i.how === 'again' ? ' Write it in another way than the text written before.' : '';
-    const r = await generate(reader, { kind: `write_${i.place}`, about: recordOf(i), task: ask + how, form: '{"text": "the text for the field"}', material: { ...m, data }, schema: z.object({ text: z.string().max(LONG) }), check: (v) => { const bad = newNumbers(v.text, data); return bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []; } });
+    const r = await generate(reader, { kind: `write_${i.place}`, about: recordOf(i), task: ask + how, form: '{"text": "the text for the field"}', material: { ...m, data }, schema: z.object({ text: z.string().max(LONG) }), check: (v) => { const bad = newNumbers(v.text, data); return [...(bad.length ? [`These numbers are not in the data: ${bad.join(', ')}.`] : []), ...(i.place === 'template' ? changedFields(i.words, v.text) : [])]; } });
     if (!r.text.trim()) throw fieldError('words', 'There is not enough to write this from. Write or say a few words first.'); return { text: r.text.trim() };
   }, recordOf(i)),
 });

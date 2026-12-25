@@ -11,6 +11,12 @@ export function past(title: string): string {
   if (!ODD[w] && !REGULAR.has(w)) return `Looked at ${/^[A-Z][a-z]/.test(title) ? title[0]!.toLowerCase() + title.slice(1) : title}`;
   const done = ODD[w] ?? (/e$/.test(w) ? `${w}d` : /[^aeiou]y$/.test(w) ? `${w.slice(0, -1)}ied` : `${w}ed`); return done[0]!.toUpperCase() + done.slice(1) + m[2]!;
 }
+/** A step that did not work, so that it never reads as done: “Tried to send a message”. */
+export function tried(title: string): string {
+  const w = /^[A-Za-z]+(?:-[a-z]+)*/.exec(title)?.[0]?.toLowerCase() ?? ''; const small = (t: string) => (/^[A-Z][a-z]/.test(t) ? t[0]!.toLowerCase() + t.slice(1) : t);
+  if (SEE.test(title) || /^see\b/i.test(title) || (!ODD[w] && !REGULAR.has(w))) return `Tried to ${small(past(title)).replace(/^looked at\b/, 'look at').replace(/^checked\b/, 'check')}`;
+  return ODD[w] === 'Read' ? `Tried to read${title.slice(w.length)}` : `Tried to ${small(title)}`;
+}
 /** The owner wants no long dashes in what the assistant writes. */
 export const noDash = (s: string): string => s.replace(/(\d)\s*—\s*(\d)/g, '$1 to $2').replace(/\s*—\s*/g, ', ').replace(/, ([,.;:?!])/g, '$1');
 /** Words that say a person's gender. Without pronouns on the record they are a guess. */

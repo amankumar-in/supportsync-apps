@@ -16,6 +16,7 @@ import { assertAiOn, assertMembersOn, featureOf, membersRead, noting } from './g
 import { assertPace, endRun, startRun, type Outcome } from './log.js';
 import { mayReadOpened, readingOpened, tagsForAi, type ForRecord } from './opened.js';
 import { GENDERED, noDashes } from '../assistant/wording.js';
+import { madeUpQuotes, notOurWords, unknownNames } from './own-facts.js';
 import { aiText } from './texts.js';
 
 /** The person's access without the restricted records: those never go to an AI provider. Everything the AI reads is read with this. */
@@ -43,6 +44,8 @@ const RULES = `You write for staff of a California community care agency inside 
 export interface Material { /** What is sent, by name. */ data: Record<string, unknown>; /** False when a member in it has no pronouns on the record. */ pronouns: boolean; /** Used to pick a stable user key for the provider. */ zone?: string }
 const jsonIn = (text: string): unknown => { const a = text.indexOf('{'); const b = text.lastIndexOf('}'); if (a < 0 || b <= a) throw new Error('no JSON'); return JSON.parse(text.slice(a, b + 1)); };
 const LIMIT = 60_000;
+/** Their answer is in another language than the data. */
+const TRANSLATES = new Set(['translate_in_conversation', 'scribe_summary_es']);
 
 /** Asks once, checks the shape and the wording, and sends it back once or twice when something is wrong. `check` names problems in plain words for the model. */
 export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; form: string; material: Material; schema: z.ZodType<T>; check?: (v: T) => string[]; signal?: AbortSignal; /** The record the text is for. */ about?: ForRecord | null }): Promise<T> {
@@ -56,7 +59,13 @@ export async function generate<T>(ctx: Ctx, i: { kind: string; task: string; for
     for (let turn = 0; ; turn += 1) {
       const reply = await complete({ agencyId: ctx.agency.id, feature, messages, tools: [], userKey: ctx.membership.id, signal: i.signal ?? AbortSignal.timeout(180_000) }); used.input += reply.usage.input; used.cached += reply.usage.cached; used.output += reply.usage.output; model = reply.model;
       const text = reply.message.content ?? ''; let wrong: string[]; let value: T | null = null;
-      try { const p = i.schema.safeParse(noDashes(jsonIn(text))); if (p.success) { value = p.data; wrong = i.check?.(p.data) ?? []; if (!i.material.pronouns && GENDERED.test(JSON.stringify(p.data))) wrong.push('It has she, her, he, his, Ms. or Mr. The record does not hold the pronouns. Write the name or "they".'); } else wrong = p.error.issues.slice(0, 5).map((x) => `${x.path.join('.')}: ${x.message}`); } catch { wrong = ['It is not valid JSON.']; }
+      try { const p = i.schema.safeParse(noDashes(jsonIn(text))); if (p.success) { value = p.data; wrong = i.check?.(p.data) ?? []; if (!i.material.pronouns && GENDERED.test(JSON.stringify(p.data))) wrong.push('It has she, her, he, his, Ms. or Mr. The record does not hold the pronouns. Write the name or "they".');
+          if (!TRANSLATES.has(i.kind)) {
+            const quotes = madeUpQuotes(p.data, data); if (quotes.length) wrong.push(`These words stand in quotation marks but are not in the data: ${quotes.map((q) => `“${q}”`).join(', ')}. Quote exactly, or write it without quotation marks.`);
+            // Asked once: a name can be an office or a program that everybody knows.
+            if (turn === 0) { const names = unknownNames(p.data, data); if (names.length) wrong.push(`These names are not in the data: ${names.join(', ')}. Leave out every person who is not in the data.`); if (notOurWords(p.data, data)) wrong.push('Write member, not patient or client.'); }
+          }
+        } else wrong = p.error.issues.slice(0, 5).map((x) => `${x.path.join('.')}: ${x.message}`); } catch { wrong = ['It is not valid JSON.']; }
       if (!wrong.length && value !== null) { status = 'done'; outcome = 'answered'; return value; }
       if (turn >= 2) throw new HttpError(502, 'ai_failed', aiText('writing_failed'));
       messages.push({ role: 'assistant', content: text, ...(reply.message.reasoning_content ? { reasoning_content: reply.message.reasoning_content } : {}) }, { role: 'user', content: `Not usable yet:\n- ${wrong.join('\n- ')}\nSend the whole answer again without these problems.` });
