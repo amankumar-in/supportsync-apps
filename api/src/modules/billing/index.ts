@@ -40,6 +40,8 @@ async function runBillingJobs(): Promise<void> {
       for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => refusedFileClaims(await systemCtx(a.id))).catch((e: Error) => console.error('Claims of refused files could not be returned', a.id, e.name));
       const { runChargeUpkeep } = await import('./charge-work.js');
       for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => runChargeUpkeep(await systemCtx(a.id))).catch((e: Error) => console.error('Charge upkeep failed', a.id, e));
+      const { tellEndingContracts } = await import('./contract-ending.js');
+      for (const a of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => tellEndingContracts(await systemCtx(a.id))).catch((e: Error) => console.error('Notices of ending contracts failed', a.id, e));
       const { runStatusChecks } = await import('./status-inquiry.js');
       for (const a of await query<{ id: string }>(`select id from agency where (settings->'billing'->>'statusCheckAfterDays') is not null and ${moduleOn('id', 'billing')}`)) await inAgency(a.id, async () => runStatusChecks(await systemCtx(a.id))).catch((e: Error) => console.error('Claim status checks failed', a.id, e));
       // Last days on follow-up items, late payers and overpayments close to their return date.

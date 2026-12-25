@@ -8,6 +8,7 @@ import { overdueDaysSql } from '../casework/caseload-fields.js';
 import { caseCounts, OPEN_CASE } from '../workforce/caseloads.js';
 import { remindLateCosigns } from './note-corrections.js';
 import { atOnce, query } from '../../db/client.js';
+import { across, inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
@@ -189,6 +190,13 @@ export async function supervisionLog(ctx: Ctx, superviseeId: string, from?: stri
 
 // ----- Daily upkeep -----
 const lastRun = new Map<string, string>();
+/** The day's upkeep for every agency, run by the server itself: a consent ends and its reminder is made whether or not anybody opens a page that day. */
+export async function upkeepAllAgencies(): Promise<void> {
+  const { systemCtx } = await import('../workflow/store.js');
+  for (const a of await across('jobs', () => query<{ id: string }>(`select id from agency where coalesce(status, 'active') = 'active' order by created_at`))) {
+    await inAgency(a.id, async () => dailyUpkeep(await systemCtx(a.id))).catch((e: Error) => { lastRun.delete(a.id); console.error('Daily upkeep failed', a.id, e); });
+  }
+}
 /**
  * Reminders that depend on the calendar (consents ending, referrals with nothing back). Runs at most once a day per
  * agency, the first time someone opens a work list, and can be run by hand. A scheduler can call the same function.
