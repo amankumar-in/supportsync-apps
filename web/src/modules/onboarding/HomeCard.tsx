@@ -10,10 +10,16 @@ import type { StepsAnswer } from '../setup/home/SetupSteps';
 import type { ClientOnboarding } from './GettingStartedPage';
 import '../../styles/home.css';
 
+/** The agency's onboarding plan while it is not finished; null when there is none, undefined while that is not known. */
+export function useOpenPlan(enabled = true) {
+  const { data } = useQuery({ queryKey: ['onboarding', 'mine'], queryFn: () => api<ClientOnboarding>('/api/onboarding'), staleTime: 60_000, enabled });
+  return !data ? undefined : data.project && data.project.status !== 'complete' ? data.project : null;
+}
+
 export function OnboardingHomeLine() {
   const { data } = useQuery({ queryKey: ['onboarding', 'mine'], queryFn: () => api<ClientOnboarding>('/api/onboarding'), staleTime: 60_000 });
   const p = data?.project;
-  if (!p) return null;
+  if (!p || p.status === 'complete') return null;
   return (
     <Section title="Getting started" extra={<Link to="/getting-started"><Button size="small">Open plan</Button></Link>}>
       <div className="hm-start">
@@ -28,7 +34,9 @@ export function OnboardingHomeLine() {
 /** On top of the administrator's Home until the agency is set up: how far it is and the next step, so that a first day does not look like an empty one. */
 export function SetupHomeLine() {
   const { data } = useQuery({ queryKey: ['setup-steps'], queryFn: () => act<StepsAnswer>('show_setup_steps') });
-  if (!data || data.done >= data.total) return null;
+  const plan = useOpenPlan();
+  // While the onboarding plan is open it holds these steps, and is the one list with the one figure (R-053).
+  if (plan !== null || !data || data.done >= data.total) return null;
   const next = data.steps.find((s) => s.key === data.next);
   return (
     <Section title="Set up your agency" extra={<Link to="/admin?tab=steps"><Button size="small">All steps</Button></Link>}>

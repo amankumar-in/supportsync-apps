@@ -18,11 +18,11 @@ type P = { claim: Claim; onClose: () => void };
 const useDone = () => { const { message } = App.useApp(); const refresh = useBillingRefresh(); return (words: string) => { message.success(words); refresh(); }; };
 
 export function RecordSubmissionDialog({ claim, way, onClose }: P & { way: string }) {
-  const done = useDone(); const invoice = claim.form === 'invoice'; const first = invoice ? 'invoice' : way === 'paper' ? 'paper' : 'portal';
+  const done = useDone(); const invoice = claim.form === 'invoice'; const first = invoice ? 'invoice' : way === 'paper' ? 'paper' : way === 'edi_837p' ? 'edi_837p' : 'portal';
   return (
     <FormDialog<{ route: string; sentAt: string; payerClaimNumber?: string; reference?: string; proof?: ProofFile }> title="Record submission" ok="Record submission" initial={{ route: first, sentAt: new Date().toISOString() }} onClose={onClose}
       onSave={async (v) => { await billingPost(`/claims/${claim.id}/record-submission`, { route: v.route, sentAt: new Date(v.sentAt).toISOString(), payerClaimNumber: v.payerClaimNumber?.trim() || null, confirmation: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null }); done('Submission recorded'); }}>
-      {invoice ? <Form.Item name="route" hidden><Input /></Form.Item> : <Form.Item name="route" label="Submission method" required><Choose options={[{ value: 'portal', label: 'Payer’s website' }, { value: 'paper', label: claim.form === '837i' ? 'Paper UB-04' : 'Paper CMS-1500' }]} /></Form.Item>}
+      {invoice ? <Form.Item name="route" hidden><Input /></Form.Item> : <Form.Item name="route" label="Submission method" required><Choose options={[{ value: 'portal', label: 'Payer’s website' }, { value: 'paper', label: claim.form === '837i' ? 'Paper UB-04' : 'Paper CMS-1500' }, { value: 'edi_837p', label: 'Electronic, sent outside SupportSync' }]} /></Form.Item>}
       <Form.Item name="sentAt" label="Sent" rules={[{ required: true, message: 'Enter when it was sent.' }]}><DateInput what="Date submitted" max="today" showTime /></Form.Item>
       <Form.Item name="payerClaimNumber" label="Payer claim number"><Input maxLength={50} className="bl-mono" /></Form.Item>
       <ProofFields object="claim" record={claim.id} max={120} also="payerClaimNumber" />

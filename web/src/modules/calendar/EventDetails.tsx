@@ -1,6 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
-import { formatDate } from '../../lib/format';
+import { formatDate, formatDateTime } from '../../lib/format';
 import { VisitLocation } from './VisitLocation';
 import { count } from '../../lib/format';
 import { SafetyCheckIn } from './SafetyCheckIn';
@@ -352,6 +352,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {!off && care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent on file (${care.consent.type === 'telehealth_video' ? 'video' : 'phone'})`} description="Video and phone need separate consents." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
         {!off && care?.consent && !care.consent.on_file && event.member_id && <div className="ss-gap-top"><SendConsentButton memberId={event.member_id} preset={care.consent.type} size="small" label="Send consent" /></div>}
         {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled{event.reschedule_reason ? ` · ${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason}` : ''} · <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open original</a></Typography.Paragraph>}
+        {keptHere && <Typography.Paragraph type="secondary" className="cal-note">Available offline until {formatDateTime(keptHere.expiresAt)}</Typography.Paragraph>}
+        {!off && (data?.overlaps ?? []).map((words) => <Typography.Paragraph key={words} type="warning" className="cal-note">{words}</Typography.Paragraph>)}
         {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
         {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
         {(['lead', 'contact', 'organization', 'opportunity'] as const).filter((k) => event._labels?.[`${k}_id`]).map((k) => <Row key={k} icon={<UserOutlined />}><Link to={`/o/${k}/${String(event[`${k}_id`])}`} onClick={onClose}>{event._labels?.[`${k}_id`]}</Link></Row>)}

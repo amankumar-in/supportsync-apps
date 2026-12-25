@@ -90,7 +90,7 @@ export function useEvents(params: EventsParams | null) {
   });
 }
 export interface CareFacts { coverage: { check_id: string | null; status: string | null; active: boolean | null; headline: string | null; payer: string | null; checked_at: string | null } | null; can_check: boolean; needs?: Array<{ kind: 'consent' | 'form'; key: string; label: string; done: boolean; to: string | null }>; missed?: { missed: number; days: number; limit: number; reached: boolean } | null; missed_fee?: { amount: number } | null; charge?: { id: string; number: string; status: string } | null; home?: { address: string | null; confidential: boolean } | null; authorization?: { id: string; number: string; status: string; start: string | null; end: string | null; approved: number | null; left: number | null } | null; consent: { type: 'telehealth_video' | 'telehealth_audio'; on_file: boolean } | null }
-export const fetchEvent = (id: string) => cal<{ event: CalEvent; series: SeriesInfo | null; care?: CareFacts | null }>(`/api/calendar/events/${encodeURIComponent(id)}`);
+export const fetchEvent = (id: string) => cal<{ event: CalEvent; series: SeriesInfo | null; care?: CareFacts | null; overlaps?: string[] }>(`/api/calendar/events/${encodeURIComponent(id)}`);
 export function useEvent(id: string | null | undefined) {
   return useQuery({ queryKey: ['cal', 'event', id], queryFn: () => fetchEvent(id!), enabled: Boolean(id), staleTime: 10_000 });
 }

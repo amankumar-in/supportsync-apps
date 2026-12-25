@@ -106,8 +106,8 @@ const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { cons
   return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : name ? 'value' : 'act', 'data-empty': i > 0 && name && blank(shown(column, record, index)) ? true : undefined }) } as Columns<T>[number];
 }); };
 
-/** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
-const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total/i;
+/** Columns that are never put away: the row's name, whose it is, how it stands, money, the service that tells two lines of one member apart, and the actions at the end. */
+const STAYS = /status|stage|name|member$|next step|amount|balance|charge$|paid|payment|total|^service$/i;
 /** Put away last: what is due, by when, and figures. */
 const LATE = /approv|date of birth|due|deadline/i;
 /** 0 stays, 1 goes last, 2 goes first. */

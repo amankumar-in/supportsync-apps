@@ -11,7 +11,7 @@ import { openTags } from '../../db/scope.js';
 import { planService } from '../programs/services-list.js';
 
 const COPIED = ['direction', 'urgency', 'program_id', 'payer_id', 'received_at', 'referral_date', 'origin', 'arrived_by', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_kind', 'referrer_contracted', 'referral_type',
-  'member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'populations', 'reason', 'needs', 'member_aware', 'guardian_consent', 'owner_id', 'backup_owner_id', 'needs_authorization'];
+  'member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_county', 'person_language', 'populations', 'reason', 'needs', 'member_aware', 'guardian_consent', 'owner_id', 'backup_owner_id', 'needs_authorization'];
 
 defineAction({
   name: 'add_service_referrals', title: 'Add referrals for other services', effect: 'change', permission: ['referral.create'],

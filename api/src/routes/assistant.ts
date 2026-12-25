@@ -13,6 +13,8 @@ import { getRecord } from '../platform/engine.js';
 import '../modules/assistant/activity.js';
 import '../modules/assistant/filled.js';
 import { decide, isRunning, publicStep, reportCard, say, stopRun, takeCard, type Event } from '../modules/assistant/run.js';
+import { aiText } from '../modules/ai/texts.js';
+import { isAway } from '../modules/assistant/away.js';
 import { assertAssistant, assistantProblem } from '../modules/assistant/settings.js';
 import { SpeechBusy, transcribeLive } from '../modules/visits/speech.js';
 import { visitSettings } from '../modules/visits/settings.js';
@@ -36,7 +38,7 @@ export async function assistantRoutes(app: FastifyInstance) {
   app.get('/api/assistant', async (request) => {
     const ctx = await requireMember(request); const problem = await assistantProblem(ctx);
     // Sound is turned into words only by the agency's own speech service. No outside service hears it.
-    return { problem, /** Support access: questions about rules, without files, pages or sound. */ library_only: Boolean(ctx.support), dictation: !problem && !ctx.support && !(await voiceProblem(ctx.agency)), conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
+    return { problem, /** The AI service does not answer now: the buttons stay and say so. */ away: isAway() ? aiText('away') : null, /** Support access: questions about rules, without files, pages or sound. */ library_only: Boolean(ctx.support), dictation: !problem && !ctx.support && !(await voiceProblem(ctx.agency)), conversations: await query(`select id, title, updated_at from assistant_conversation where agency_id = $1 and user_id = $2 and deleted_at is null order by updated_at desc limit 60`, [ctx.agency.id, ctx.user.id]) };
   });
   app.get('/api/assistant/conversations/:id', async (request) => {
     const ctx = await requireMember(request); const c = await conversationOf(ctx, id.parse(request.params).id); const steps = await query<Step>(`select * from assistant_step where conversation_id = $1 and (effect = 'final' or card is not null) order by created_at`, [c.id]);

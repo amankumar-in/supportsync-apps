@@ -1,4 +1,5 @@
 // Outgoing referrals for the whole agency: a work queue split by state, with a board by status.
+import { EnteredInError } from '../../../platform/EnteredInError';
 import { Button, Input, Select, Tabs } from 'antd';
 import { useMemo, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
@@ -27,7 +28,7 @@ export function ReferralsOutPage() {
   const rows = pick[view]().filter(fits); const c = work.data?.counts; const services = (picklist('referral_out_service')?.options ?? []).map((o) => ({ value: o.value, label: o.label })); const tab = (key: View, label: string, n?: number, late?: boolean) => ({ key, label: <>{label}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
   return (
     <Page>
-      <Head title="Outgoing referrals" actions={can('referral_out.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => set('new', '1')}>New referral</Button>} />
+      <Head title="Outgoing referrals" actions={<><EnteredInError object="referral_out" />{can('referral_out.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => set('new', '1')}>New referral</Button>}</>} />
       <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
       <div className="ss-list-toolbar">
         <Input className="cr-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />

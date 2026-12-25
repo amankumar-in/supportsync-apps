@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Modal, Select, Skeleton } from 'antd';
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import { useOtherPrograms } from '../../../lib/offered';
@@ -12,6 +13,9 @@ import { useRefreshDocuments } from './data';
 
 interface Template { id: string; name: string; kind: string; body: string | null; language?: string | null }
 interface Merged { text: string; missing: string[]; held: Array<{ field: string; reason: string }> }
+
+/** The templates a letter or form can be made from: in use, and no paper to sign. */
+export const useLetterTemplates = (enabled = true) => useQuery({ queryKey: ['create-templates'], enabled, queryFn: () => api<{ records: Template[] }>('/api/o/document_template/query', { json: { filters: [{ field: 'status', op: 'eq', value: 'active' }], pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }).then((r) => r.records.filter((t) => t.kind !== 'signable')) });
 
 export function CreateDocument({ record, onClose, onDetails }: { record: { object: string; id: string }; onClose: (documentId?: string) => void; onDetails?: (documentId: string) => void }) {
   const { message } = App.useApp();
@@ -23,7 +27,7 @@ export function CreateDocument({ record, onClose, onDetails }: { record: { objec
   // The finished letter opens to be read, sent or downloaded; its details are one tap away.
   const [madeId, setMadeId] = useState<string | null>(null);
   const made = useQuery({ queryKey: ['documents', 'detail', madeId], enabled: Boolean(madeId), queryFn: () => getDetail(madeId!) });
-  const templates = useQuery({ queryKey: ['create-templates'], queryFn: () => api<{ records: Template[] }>('/api/o/document_template/query', { json: { filters: [{ field: 'status', op: 'eq', value: 'active' }], pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] } }).then((r) => r.records.filter((t) => t.kind !== 'signable')) });
+  const templates = useLetterTemplates();
   const others = useOtherPrograms('document_template', { member_id: record.object === 'member' ? record.id : null, episode_id: record.object === 'episode' ? record.id : null }); const offered = templates.data?.filter((t) => !others.has(t.id));
   const template = offered?.find((t) => t.id === id);
   const subject = record.object === 'member' ? { member_id: record.id } : record.object === 'episode' ? { episode_id: record.id } : { object: record.object, record_id: record.id };
@@ -54,7 +58,7 @@ export function CreateDocument({ record, onClose, onDetails }: { record: { objec
     <Modal open title="Create from template" width={640} onCancel={() => onClose()} destroyOnHidden
       footer={[<Button key="c" onClick={() => onClose()}>Cancel</Button>, <Button key="s" type="primary" disabled={!template || preview.isFetching || gaps} loading={busy} onClick={() => void make()}>{held.length ? 'Create without held details' : 'Create document'}</Button>]}>
       {problem && <p className="dx-problem" role="alert">{problem}</p>}
-      {templates.isLoading ? <Skeleton active /> : !offered?.length ? <p>No templates in use.{can('document_template.create') ? ' Add one under Admin, Document templates.' : ''}</p> : (
+      {templates.isLoading ? <Skeleton active /> : !offered?.length ? <p>No letter templates in use. {can('document_template.create') ? <>Add one under <Link to="/documents/templates">Document templates</Link>.</> : 'An administrator adds them under Admin, Document templates.'}</p> : (
         <Select className="ss-full" placeholder="Template" aria-label="Template" value={id} onChange={setId} showSearch={{ optionFilterProp: 'label' }} options={offered.map((t) => ({ value: t.id, label: t.name }))} />
       )}
       {preview.isFetching && <Skeleton active paragraph={{ rows: 2 }} />}

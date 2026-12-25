@@ -26,6 +26,7 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
   const amount = (name: keyof MemberBillingSettings, label: string, min = 0) => <Form.Item name={name} label={label} rules={[{ required: true, message: `${label} is required.` }]}><InputNumber className="ss-full" prefix="$" min={min} precision={2} /></Form.Item>;
   return (
     <div className="bl-setup-form">
+      {readOnly && <p className="bl-dialog-about">{data.settings.on ? 'An administrator changes these settings.' : 'Member billing is off. An administrator turns it on here.'}</p>}
       <Form form={form} layout="vertical" disabled={disabled} initialValues={data.settings}>
         <Section title="Bill members">
           {flip('on', 'Member billing', false, 'Members are never billed for covered Medi-Cal services, regardless of these settings.')}

@@ -42,6 +42,7 @@ import { checkLine, codeProgramOf, codeStatus, CUSTODY_TYPES, csOptionsClash, cs
 import { filingStatus, filingTerms } from './deadlines.js';
 import { applyVisit, evidenceMissing } from './visit-link.js';
 import { medicareCoverageOn, medicareFacts, payerRule } from './medicare.js';
+import { sameId } from '../eligibility/member-ids.js';
 import { cinWarning } from '../../lib/cin.js';
 import { familyOf, monthlyFacts, syncMonth } from './monthly-codes.js';
 import { DHCS_CODE_SOURCE, dhcsServiceCodes } from './reference.js';
@@ -543,12 +544,20 @@ export async function recheckLine(ctx: Ctx, lineId: string): Promise<RecordRow> 
   const edits = await codingFacts({ id: line.id, agencyId: ctx.agency.id, memberId: String(line.member_id), staffId: (line.rendering_user_id as string) ?? null, date: String(line.service_date).slice(0, 10), code: (line.service_code as string) ?? null, modifiers: modifiersOf(line), units: n(line.units) }, ((await find(ctx, 'payer', line.payer_id))?.coding_edits as CodingUse) ?? 'not_confirmed');
   const place = await addressFor(line); if (place) { patch.service_address = place; await query(`update o_service_line set service_address = $2 where id = $1`, [line.id, place]); }
   // The claim carries the coverage's member ID, or the member's CIN (claims.ts). Only the CIN has a form to check.
-  let cinProblem: string | null = null;
+  let cinProblem: string | null = null; let cinDiffers: 'hold' | 'warning' | null = null;
   if (String(payer?.type ?? '').startsWith('medi_cal')) {
     const cin = String((await find(ctx, 'member', line.member_id))?.cin ?? '');
-    if (cin && String(coverage?.member_number_text ?? cin) === cin) cinProblem = cinWarning(cin);
+    const onCoverage = String(coverage?.member_number_text ?? '');
+    if (cin && (!onCoverage || sameId(onCoverage, cin))) cinProblem = cinWarning(cin);
+    // The claim takes the coverage's number. One that has the form of a Medi-Cal ID and is not the member's is a wrong number on one of the two: the claim does not leave with it. Another kind of number (a plan's own) is only said.
+    else if (cin && onCoverage) cinDiffers = cinWarning(onCoverage) ? 'warning' : 'hold';
   }
   const extra = await agencyFindings(ctx, { ...line, ...patch }, { note, payerName: (payer?.name as string) ?? null, diagnoses });
+  // What the claim would stop at is said on the charge already (claim-scrub.ts: a missing charge is an error, a missing rendering provider a warning): a charge is not called ready before it.
+  if (cinDiffers) extra.findings.push({ code: 'member_id_differs', level: cinDiffers, reason: 'other', message: cinDiffers === 'hold' ? 'The member ID on the coverage is not the Medi-Cal ID (CIN) on the member. Correct the one that is wrong; the claim takes the number on the coverage.' : 'The member ID on the coverage is not the Medi-Cal ID (CIN) on the member. The claim takes the number on the coverage: confirm that it is the plan’s own ID.', owner: 'Billing specialist' });
+  { const amount = patch.charge !== undefined ? patch.charge : line.charge;
+    if (!encounterOnly && !line.self_pay && (amount === null || amount === undefined)) extra.findings.push({ code: 'amount_not_set', level: 'hold', reason: 'rate_not_set', message: 'The charge has no amount. Enter the price on the charge, or set the rate on the contract.', owner: 'Billing specialist' });
+    if (!line.rendering_user_id) extra.findings.push({ code: 'no_rendering_provider', level: 'warning', reason: 'other', message: 'No rendering provider is on the charge. Confirm the payer’s requirement.', owner: 'Billing specialist' }); }
   const others = await paidElsewhere(ctx, line);
   const noTelehealthRule = telehealthRuleMissing({ telehealth: Boolean(line.telehealth), payerType: payer ? String(payer.type ?? '') : null, medicare: Boolean(medicare), ecm: isEcmType(program?.type), byHand: overrides.includes('manual_coding'),
     method: String(line.contact_method ?? ''), ruleKinds: payerRules.map((r) => String(r.kind)), telehealthRate: Boolean(rate?.telehealth || codeRow?.telehealth) });

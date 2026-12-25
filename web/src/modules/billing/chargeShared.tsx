@@ -119,8 +119,8 @@ export function BillMemberDialog({ charge, onClose }: { charge: Charge; onClose:
       <Form.Item noStyle dependencies={['financial_class']}>{(f) => (f.getFieldValue('financial_class') !== 'sliding_fee' || (!fee && !fees.data?.scales) ? <Form.Item name="amount" label="Amount" rules={[{ required: true, message: 'Amount is required.' }]}><InputNumber className="ss-full" prefix="$" min={0.01} precision={2} /></Form.Item>
         : fee ? <div className="bl-worked"><b>{money(fee.amount)}</b><span>{fee.pays}, by the member’s sliding fee.</span></div> : <FormError>No sliding fee is set for this member on the date of service. <Link to={paths.memberAccount(String(charge.member_id))}>Set it on the account</Link></FormError>)}</Form.Item>
       <ReasonField placeholder="No coverage on the date of service" />
-      {/* The server asks for it when a plan covers the date of service. */}
-      {(charge.payer_id || charge.coverage_id) && <Form.Item name="anyway" valuePropName="checked"><Checkbox>Bill the member anyway, although a plan covers this date</Checkbox></Form.Item>}
+      {/* The server asks for it when a plan covers the date of service; it finds the plan by itself, so the tick is always offered. */}
+      <Form.Item name="anyway" valuePropName="checked"><Checkbox>Bill the member anyway, if a plan covers this date</Checkbox></Form.Item>
     </FormDialog>
   );
 }

@@ -49,6 +49,7 @@ export function ReferralVolume({ record, of = 'organization' }: { record: Record
 export const PartnerReferrals = ({ record }: { record: RecordRow }) => (
   <>
     <ReferralVolume record={record} />
+    <Related of={record} object="referral" field="source_organization_id" title="Referrals received" />
     <Related of={record} object="referral_out" field="organization_id" title="Outbound referrals" />
     <Related of={record} object="member" field="pcp_organization_id" title="Members with primary care here" />
   </>

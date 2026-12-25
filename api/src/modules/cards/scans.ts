@@ -195,14 +195,14 @@ export async function saveInsuranceCard(ctx: Ctx, input: { scan_id: string; memb
     const existing = await getRecord(ctx, 'coverage', input.coverage_id, { audit: false });
     if (existing.member_id !== memberId) throw fieldError('coverage_id', 'This coverage belongs to a different member.');
     if (!ctx.can('coverage.edit')) throw forbidden();
-    coverage = Object.keys(values).length ? await updateRecord(ctx, 'coverage', existing.id, values, { reason: 'From the insurance card' }) : existing;
+    coverage = Object.keys(values).length ? await updateRecord(ctx, 'coverage', existing.id, values, { decided: true, reason: 'From the insurance card' }) : existing;
   } else {
     if (!values.payer_id) throw fieldError('payer_id', 'Payer is required.');
     const [last] = await query<{ rank: number | null }>(`select max(rank)::int as rank from o_coverage where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(status, 'active') = 'active'`, [ctx.agency.id, memberId]);
-    coverage = await createRecord(ctx, 'coverage', { ...values, member_id: memberId, rank: Math.min(5, (last?.rank ?? 0) + 1) }, { reason: 'From the insurance card' });
+    coverage = await createRecord(ctx, 'coverage', { ...values, member_id: memberId, rank: Math.min(5, (last?.rank ?? 0) + 1) }, { decided: true, reason: 'From the insurance card' });
   }
   const own = Object.fromEntries(Object.entries(input.member_values ?? {}).filter(([, v]) => v));
-  if (Object.keys(own).length) await updateRecord(ctx, 'member', memberId, own, { reason: 'From the insurance card' });
+  if (Object.keys(own).length) await updateRecord(ctx, 'member', memberId, own, { decided: true, reason: 'From the insurance card' });
   const [payer] = await query<{ name: string }>(`select coalesce(short_name, name) as name from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, coverage.payer_id]);
   const files = await fileCards(ctx, scan, memberId, `${payer?.name ?? 'Insurance'} card`, [{ object: 'coverage', recordId: coverage.id }, { object: 'member', recordId: memberId }]);
   coverage = await updateRecord(ctx, 'coverage', coverage.id, { card_front_id: files.front.id, card_back_id: files.back?.id ?? null, card_taken_on: agencyToday(ctx) }, { system: true, reason: 'Insurance card photo' });

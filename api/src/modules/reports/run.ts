@@ -8,6 +8,7 @@
 // Nothing typed by a person is placed into SQL as text. Field names are looked up in the registry
 // (which only knows keys made of a-z, 0-9 and _), values are passed as query parameters, and
 // formulas are compiled from a parsed tree (see formula.ts).
+import { groupCodes } from '../billing/reference.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { query, timeLimit, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -1020,6 +1021,9 @@ async function assemble(
       // Counted, but named only for who may open it.
       const seen = await visibleNames(ctx, group.val.ref, [...values].filter(isUuid)); let closed = 0;
       for (const value of values) map.set(value, seen.has(value) ? seen.get(value) || 'Untitled' : `No access${(closed += 1) > 1 ? ` (${closed})` : ''}`);
+    } else if (group.val.field?.key === 'group_code') {
+      // The payer's two letters, in words.
+      for (const value of values) map.set(value, groupCodes[value]?.split(/[:.]/)[0] ?? value);
     } else if (group.val.picklist) {
       for (const option of picklists.get(group.val.picklist) ?? []) map.set(option.value, option.label);
     } else if (group.meta.kind === 'date') {

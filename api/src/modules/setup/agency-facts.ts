@@ -16,5 +16,7 @@ export async function agencyCounts<K extends AgencyCount>(agencyId: string, whic
 /** What the profile of an agency still lacks before a claim, a letter or a plan can use it. */
 export function profileLacks(a: { legal_name?: unknown; npi?: unknown; tax_id?: unknown; phone?: unknown; address?: unknown }): string[] {
   const address = (a.address ?? {}) as Record<string, unknown>;
-  return [!a.legal_name && 'legal name', !a.npi && 'NPI', !a.tax_id && 'tax ID', !a.phone && 'phone', !address.street && 'street address'].filter(Boolean) as string[];
+  return [!a.legal_name && 'legal name', !a.npi && 'NPI', !a.tax_id && 'tax ID', !a.phone && 'phone', !address.street && 'street address',
+    // A letter prints the whole line: a street without its city, state or ZIP code is an address nobody can answer to.
+    Boolean(address.street) && !address.city && 'city', Boolean(address.street) && !address.state && 'state', Boolean(address.street) && !address.zip && 'ZIP code'].filter(Boolean) as string[];
 }

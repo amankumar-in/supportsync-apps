@@ -5,6 +5,7 @@ import { api } from '../../../lib/api';
 import type { RecordRow } from '../../../lib/types';
 import { useClinical, type FormRow } from '../api';
 import type { JSONContent } from '@tiptap/core';
+import type { RemovedFile } from '../../documents/files/Misfiled';
 import type { Answers, FormDefinition } from '../forms-eval';
 
 export interface GoalLink { goal_id: string; intervention_ids?: string[]; progress_pct?: number | null; status?: string | null; progress_note?: string | null }
@@ -49,6 +50,7 @@ export interface NoteView {
   /** When the visit was booked; offered, never filled in. */ booked: { start: string; end: string } | null;
   /** What the charge would be, or what would hold it. */ billing: BillingOutlook | null;
   words: NoteWords; head: { agency: string; program: string | null; member: string | null; born: string | null; allergies: string | null }; /** What each next step became. */ work: Record<string, { task_id: string | null; status: string }>; /** Co-signs unless the author chooses someone else. */ supervisor: { id: string; name: string } | null;
+  /** Files taken off this note because they were about somebody else. */ removed?: RemovedFile[];
   note: NoteRow; template: { definition: FormDefinition; version: number } | null;
   goals: Array<{ id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string }>;
   warnings: OverlapWarning[]; aging: NoteAging | null; noPlan?: boolean; can: { edit: boolean; sign: boolean; cosign: boolean; amend: boolean; correct: boolean; close?: boolean };

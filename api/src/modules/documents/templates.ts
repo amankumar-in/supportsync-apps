@@ -18,6 +18,8 @@ import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './templa
 import { letterheadOf } from '../setup/brand.js';
 import { assertOffered } from '../setup/offered.js';
 import { sampleMergeData } from './sample.js';
+import { LETTER_STARTERS } from './letter-starters.js';
+import { faultSentence, templateFaults } from './template-check.js';
 
 export interface TemplateRow extends RecordRow {
   name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; version: number;
@@ -32,7 +34,7 @@ const bumpUse = (ctx: Ctx, id: string) => query(`update o_document_template set 
 
 // ---------- Letters and packets ----------
 
-export interface Preview { text: string; missing: string[]; fields: string[]; held: Array<{ field: string; reason: string }> }
+export interface Preview { text: string; missing: string[]; fields: string[]; held: Array<{ field: string; reason: string }>; /** What stops the text from being put in use: fields that do not exist and open blanks, in one sentence. */ stops: string | null; /** The paths of the fields that do not exist. */ unknown: string[] }
 
 /** The data for a preview or a letter the person has agreed to make with fields left out. */
 const shown = async (ctx: Ctx, subject: MergeSubject) => ({ ...(await buildMergeData(ctx, subject)), _accept_held: true }) as Record<string, unknown>;
@@ -42,8 +44,8 @@ export async function previewText(ctx: Ctx, body: string, subject: MergeSubject,
   const data = sample ? await sampleMergeData(ctx) : await shown(ctx, subject);
   if (marked) data._mark_gaps = true;
   const result = renderTemplate(body, data, String(data.today));
-  const held = heldFields(body, data);
-  return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held };
+  const held = heldFields(body, data); const faults = await templateFaults(ctx.agency.id, body);
+  return { ...result, missing: [...new Set([...result.missing, ...held.map((h) => h.field)])], fields: fieldsUsed(body), held, stops: faultSentence(faults), unknown: faults.unknown.map((f) => f.slice(2, -2)) };
 }
 
 /** What a person signs or consents to keeps the approved words. */
@@ -344,6 +346,24 @@ I understand that:
 
 This is a fictional example for testing. An agency replaces this text with wording its own counsel has approved.
 `;
+
+/** The letters to a member that an agency begins with. One that the agency had once, also under the same name and deleted since, is not brought again. Each is in use at once; a real agency sends it to a member only after an administrator approved its words (`assertWordingApproved`). */
+export async function addStarterLetters(ctx: Ctx): Promise<{ added: string[] }> {
+  const had = new Set((await query<{ name: string }>(`select name from o_document_template where agency_id = $1`, [ctx.agency.id])).map((t) => t.name)); const added: string[] = [];
+  for (const l of LETTER_STARTERS) {
+    if (!l.first || had.has(l.name)) continue;
+    await createRecord(ctx, 'document_template', { name: l.name, kind: 'letter', status: 'active', category: l.category, language: 'English', body: l.body, description: `${l.label}, as it comes with SupportSync. Change the words to your own.` }, { system: true });
+    added.push(l.name);
+  }
+  return { added };
+}
+/** Every agency that never had them gets the first letters, so that "Create from template" on a member is never empty. */
+export async function ensureStarterLetters(agencyId?: string): Promise<number> {
+  const names = LETTER_STARTERS.filter((l) => l.first).map((l) => l.name);
+  const agencies = await query<{ id: string }>(`select a.id from agency a where ($1::uuid is null or a.id = $1) and (select count(distinct t.name) from o_document_template t where t.agency_id = a.id and t.name = any($2::text[])) < $3`, [agencyId ?? null, names, names.length]);
+  const { systemCtx } = await import('../workflow/store.js'); for (const a of agencies) await addStarterLetters(await systemCtx(a.id));
+  return agencies.length;
+}
 
 /** Starter folders, one letter, one document to sign, and the worked PDF form example. Safe to run twice. */
 export async function createStarterContent(ctx: Ctx): Promise<{ created: string[] }> {

@@ -72,7 +72,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   if (body.existingMemberId) await assertNotThereYet(ctx, body.existingMemberId, body.programId!);
   const memberId = body.existingMemberId ?? (await createRecord(ctx, 'member', {
     ...(await mappedValues(ctx, 'member', lead)), first_name: lead.first_name, last_name: lastName, date_of_birth: dob, cin: opt(lead.cin), plan_member_id: opt(lead.plan_member_id), phone: opt(lead.phone), email: opt(lead.email), preferred_contact: opt(lead.preferred_contact), best_time: opt(lead.best_time),
-    ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), status: 'prospect',
+    ok_text: lead.do_not_contact === true ? false : lead.sms_ok ?? null, ok_email: lead.do_not_contact === true ? false : lead.email ? lead.consent_to_contact ?? null : null, ok_voicemail: lead.ok_voicemail ?? null, ok_mail: lead.ok_mail ?? null, street: opt(lead.street), unit: opt(lead.unit), city: opt(lead.city), state: opt(lead.state), zip: opt(lead.zip), county: opt(lead.county), spoken_language: opt(lead.language), written_language: opt(lead.language), status: 'prospect',
   })).id;
   if (body.existingMemberId) await fillOwn(ctx, 'member', memberId, lead);
   // What keeps the person safe goes along, also to someone already on file: it is added, never put in place of what is there.
@@ -96,7 +96,7 @@ async function toMember(ctx: Ctx, lead: RecordRow, body: Input): Promise<Record<
   const wanted = ORIGIN[String(lead.source)]; const origin = (await picklistOptions(ctx.agency.id, 'referral_origin')).some((o) => o.value === wanted) ? wanted : 'self_or_family';
   const referral = await createRecord(ctx, 'referral', {
     program_id: body.programId, payer_id: body.payerId, member_id: memberId, status: 'new', origin, arrived_by: ARRIVED[String(lead.source)], urgency: lead.rating === 'urgent' ? 'expedited' : 'routine', person_first_name: member.first_name, person_last_name: member.last_name,
-    person_dob: member.date_of_birth, person_cin: masked.includes('cin') ? undefined : opt(member.cin), person_phone: opt(member.phone), person_address: referralAddress(member), person_language: opt(member.spoken_language),
+    person_dob: member.date_of_birth, person_cin: masked.includes('cin') ? undefined : opt(member.cin), person_phone: opt(member.phone), person_address: referralAddress(member), person_county: opt(member.county), person_language: opt(member.spoken_language),
     source_organization_id: opt(lead.referred_by_org_id), source_contact_id: opt(lead.referred_by_contact_id), reason: keepsWords ? opt(lead.need) : undefined, notes: `Created from lead ${String(lead.number ?? '')}.`, owner_id: opt(lead.owner_id),
   });
   await updateRecord(ctx, 'lead', lead.id, { status: 'converted', converted_member_id: memberId, converted_referral_id: referral.id, converted_on: agencyToday(ctx) }, { system: true });
@@ -161,6 +161,8 @@ async function converted(ctx: Ctx, leadId: string, body: Input): Promise<Record<
     `insert into activity (agency_id, object, record_id, type, subject, body, meta, pinned, occurred_at, user_id, created_at, updated_at)
      select agency_id, $3, $4::uuid, type, subject, body, coalesce(meta, '{}'::jsonb) || '{"from_lead": true}'::jsonb, false, occurred_at, user_id, created_at, updated_at from activity where agency_id = $1 and object = 'lead' and record_id = $2 and deleted_at is null and type <> 'stage_change' and not id = any($5::uuid[])`,
     [ctx.agency.id, lead.id, target.object, target.id, attempts]));
+  // What the person asked for stands on the opportunity too, as its first entries: whoever works the sale reads it there.
+  if (result.opportunityId && target.object === 'organization') await query(`insert into activity_link (activity_id, agency_id, object, record_id) select a.id, a.agency_id, 'opportunity', $3::uuid from activity a where a.agency_id = $1 and a.object = 'organization' and a.record_id = $2 and a.deleted_at is null and a.meta ->> 'from_lead' = 'true' and exists (select 1 from activity l where l.agency_id = a.agency_id and l.object = 'lead' and l.record_id = $4 and l.occurred_at = a.occurred_at and l.type = a.type) on conflict do nothing`, [ctx.agency.id, target.id, result.opportunityId, lead.id]);
   await query(`update attachment set object = $3, record_id = $4 where agency_id = $1 and object = 'lead' and record_id = $2`, [ctx.agency.id, lead.id, target.object, target.id]);
   return result;
 }

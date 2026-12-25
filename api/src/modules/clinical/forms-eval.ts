@@ -1292,6 +1292,8 @@ export const answeredAmong = (keys: Set<string>, answers: Answers): Set<string> 
 export const sensitiveKeys = (def: FormDefinition): Set<string> => new Set(allFields(def).filter((f) => f.sensitive).map((f) => f.key));
 
 const readsHidden = (def: FormDefinition, when: Condition | undefined, only?: Set<string>) => { const hidden = madeFrom(def, only ?? sensitiveKeys(def)); return conditionFields(when).some((path) => hidden.fields.has(path.split('.')[0]!) || (path.startsWith('$score.') && hidden.scores.has(path.slice(7).split('.')[0]!))); };
+/** Whether a condition reads one of these answers, or something worked out from them. */
+export const readsAnswers = (def: FormDefinition, when: Condition | undefined, keys: Set<string>): boolean => readsHidden(def, when, keys);
 export const neutralWords = (severity: Severity, flag: string | null | undefined, lang: Lang) => {
   const safety = severity === 'critical' || severity === 'high' || flag === 'suicide_risk' || flag === 'safety';
   if (lang === 'es') return safety ? 'Hay una preocupación de seguridad en una respuesta restringida. Siga el protocolo de crisis y avise a su supervisor.' : 'Una respuesta restringida requiere seguimiento. Pregunte a su supervisor.';

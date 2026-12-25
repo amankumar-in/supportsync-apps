@@ -1,5 +1,6 @@
 // Completed forms. Without a form chosen: every response across members. With one: its own table with chosen questions as columns, a summary of
 // each question, and export. Precedents: Jotform Tables and REDCap's reports.
+import { EnteredInError } from '../../../platform/EnteredInError';
 import { count } from '../../../lib/format';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Popover, Select, Space, Tabs } from 'antd';
@@ -47,7 +48,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
   const query = useQuery({ queryKey: ['records', 'form_response', 'page', q, filters, page], queryFn: () => listRecords('form_response', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 }) });
   return (
     <Page>
-      <Head title="Form responses" tab="Form responses" back={{ to: '/forms', label: 'Assessments' }} />
+      <Head title="Form responses" tab="Form responses" back={{ to: '/forms', label: 'Assessments' }} actions={<EnteredInError object="form_response" />} />
       <div className="clb-filters">
         {choose}
         <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />

@@ -49,9 +49,22 @@ async function ask(ctx: Ctx, kind: Kind, r: RecordRow, step: string, subject: st
   if (due && toDay(task.due_date) !== due) await sysUpdate(ctx, 'task', task.id, { due_date: due }, 'The deadline changed');
 }
 const done = (ctx: Ctx, kind: Kind, id: string, step: string) => closeTask(ctx, key(kind, id, step));
+/** The review of the care plan is one task for the case. When a later transition joined it, closing this one leaves it open for that transition (R-1026). */
+async function passOn(ctx: Ctx, id: string, source: string): Promise<boolean> {
+  const [held] = await query<{ id: string; episode_id: string | null }>(`select id, episode_id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [ctx.agency.id, source]);
+  if (!held?.episode_id) return false;
+  const about = String((await getRecord(ctx, 'task', held.id, { system: true })).description ?? '');
+  const others = await query<{ id: string; number: string }>(`select id, number from o_transition_event where agency_id = $1 and episode_id = $2 and id <> $3 and deleted_at is null and coalesce(status, 'open') = 'open' order by created_at desc`, [ctx.agency.id, held.episode_id, id]);
+  const next = others.find((o) => about.includes(`Transition ${o.number}.`)); if (!next) return false;
+  await query(`update o_task set source_key = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, held.id, key(STAY, next.id, 'care_plan')]);
+  return true;
+}
 async function doneAll(ctx: Ctx, kind: Kind, id: string): Promise<void> {
   const rows = await query<{ source_key: string }>(`select distinct source_key from o_task where agency_id = $1 and starts_with(source_key, $2) and deleted_at is null and status not in ('done','cancelled')`, [ctx.agency.id, key(kind, id, '')]);
-  for (const r of rows) await closeTask(ctx, r.source_key);
+  for (const r of rows) {
+    if (kind === STAY && r.source_key === key(kind, id, 'care_plan') && await passOn(ctx, id, r.source_key)) continue;
+    await closeTask(ctx, r.source_key);
+  }
 }
 
 // ----- What the record already shows -----
