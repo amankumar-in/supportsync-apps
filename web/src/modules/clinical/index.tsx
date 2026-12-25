@@ -66,7 +66,7 @@ registerModule({
     { path: '/care-plans/start', element: page(() => import('./careplan/StartPlanPage'), 'StartPlanPage') },
     { path: '/care-plans/templates/:id', element: page(() => import('./careplan/PlanSetPage'), 'PlanSetPage') },
     { path: '/care-plans/:id', element: page(() => import('./careplan/CarePlanPage'), 'CarePlanPage') },
-    { path: '/care-plans/:id/thread', element: page(() => import('./careplan/ThreadPage'), 'CarePlanThreadPage') },
+    { path: '/care-plans/:id/thread', element: lazy(() => import('./careplan/ThreadPage').then((m) => ({ default: m.CarePlanThreadPage }))) },
     { path: '/care-plans/:id/print', element: page(() => import('./careplan/CarePlanPrintPage'), 'CarePlanPrintPage') },
     { path: '/referrals-out', element: page(() => import('./referrals/ReferralsOutPage'), 'ReferralsOutPage') },
     { path: '/referrals-out/:id', element: page(() => import('./referrals/ReferralPage'), 'ReferralOutPage') },

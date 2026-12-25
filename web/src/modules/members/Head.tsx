@@ -18,12 +18,15 @@ import { Status } from '../../ui/Page';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
+import { later } from '../../lib/ahead';
 import { useCase, useHolds } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
 import { MemberSummary } from './MemberSummary';
 import { allergyName, allergyWords } from '../../lib/allergy-words';
+
+const ChartSearchDrawer = later(() => import('./ChartSearchPage'), 'ChartSearchDrawer', true);
 
 /** Full years on a day. */
 export const yearsOld = (born: string, today: string) => Number(today.slice(0, 4)) - Number(born.slice(0, 4)) - (today.slice(5, 10) < born.slice(5, 10) ? 1 : 0);
@@ -134,12 +137,15 @@ function Buttons({ member }: { member: RecordRow }) {
   // A workflow step opens the log here with ?contact=1.
   const contactName = ep && !['referral', 'outreach'].includes(ep.stage) ? 'Log contact' : 'Log outreach attempt';
   const [contact, setContact] = useState(() => new URLSearchParams(window.location.search).get('contact') === '1');
+  // The old address of the chart search opens it here with ?find=<words>.
+  const [find, setFind] = useState<string | null>(() => { const f = new URLSearchParams(window.location.search).get('find'); return f === null ? null : f === '1' ? '' : f; });
   return (
     <>
       <MemberTodos memberId={member.id} memberName={String(member.first_name ?? member._name ?? 'this member')} />
       {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} aria-label={contactName} onClick={() => setContact(true)}><span className="pg-word">{contactName}</span></Button>}
-      <Link to={`/o/member/${member.id}/search`} aria-label="Search chart"><Button icon={<Icon name="search" />} tabIndex={-1} aria-hidden /></Link>
+      <Button icon={<Icon name="search" />} aria-label="Search chart" onClick={() => setFind('')} />
       <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<Icon name="note" />}>New note</Button></Link>
+      {find !== null && <ChartSearchDrawer id={member.id} first={find} onClose={() => setFind(null)} />}
       {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
   );

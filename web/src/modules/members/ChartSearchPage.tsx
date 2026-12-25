@@ -1,17 +1,18 @@
-// One box over a member's notes, completed forms and documents, with the words around each hit. Precedent: Chart Search in Epic.
+// One box over a member's notes, completed forms and documents, with the words around each hit: a panel on the member's page, opened by the
+// search button of its head. The old address /o/member/:id/search opens the member with the panel. Precedent: Chart Search in Epic.
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input, Skeleton, Tabs } from 'antd';
+import { Button, Drawer, Input, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
+import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { useRecord } from '../../lib/records';
 import { LeftOut } from '../../platform/LeftOut';
 import { Icon } from '../../ui/Icon';
 import { Count, Head, Nothing, Page } from '../../ui/Page';
+import { Stopped } from '../../platform/Stopped';
 import { act } from '../cards/data';
 import { errorText } from '../documents/api';
-import { MemberFacts } from './Head';
 
 interface Hit { kind: 'note' | 'form' | 'document'; id: string; title: string; on: string | null; by: string | null; snippet: string | null }
 const TO = { note: '/notes/', form: '/forms/responses/', document: '/o/document/' } as const;
@@ -19,19 +20,28 @@ const KINDS: Array<[Hit['kind'], string, string]> = [['note', 'Notes', 'note.vie
 /** The server puts each hit between [[ and ]]. */
 const Marked = ({ text }: { text: string }) => <>{text.split(/(\[\[.*?\]\])/).map((part, i) => (part.startsWith('[[') ? <mark key={i}>{part.slice(2, -2)}</mark> : part))}</>;
 
+/** The old address. Whoever can open the member gets the member's page with the panel; anybody else the answer the member gives. */
 export function ChartSearchPage() {
-  const { id = '' } = useParams(); const { can } = useMeta(); const [params, setParams] = useSearchParams(); const q = params.get('q') ?? ''; const tab = params.get('tab') ?? 'all'; const [text, setText] = useState(q);
-  const member = useRecord('member', id).data;
+  const { id = '' } = useParams(); const [params] = useSearchParams(); const member = useRecord('member', id);
+  if (member.data) return <Navigate to={`/o/member/${id}?find=${encodeURIComponent(params.get('q') ?? '') || '1'}`} replace />;
+  if (member.error) return <Stopped error={member.error} onRetry={() => void member.refetch()} />;
+  return <Page><Head title="Search chart" /><Skeleton active /></Page>;
+}
+
+export function ChartSearchDrawer({ id, first, onClose }: { id: string; first: string; onClose: () => void }) {
+  return <Drawer open onClose={onClose} title="Search chart" size={640} destroyOnHidden><ChartSearch id={id} first={first} /></Drawer>;
+}
+
+function ChartSearch({ id, first }: { id: string; first: string }) {
+  const { can } = useMeta(); const [q, setQ] = useState(first); const [tab, setTab] = useState('all'); const [text, setText] = useState(first);
   const found = useQuery({ queryKey: ['chart-search', id, q], enabled: q.trim().length > 1, queryFn: () => act<{ hits: Hit[]; more: boolean }>('search_chart', { member_id: id, q }) });
-  const put = (next: Record<string, string>) => setParams((p) => { const n = new URLSearchParams(p); for (const [k, v] of Object.entries(next)) { if (v) n.set(k, v); else n.delete(k); } return n; }, { replace: true });
   const hits = found.data?.hits ?? []; const kinds = KINDS.filter(([, , right]) => can(right)); const shown = tab === 'all' ? hits : hits.filter((h) => h.kind === tab);
   return (
-    <Page>
-      <Head title="Search chart" back={{ to: `/o/member/${id}`, label: String(member?._name ?? 'Member') }} about={<span className="pg-who"><Link to={`/o/member/${id}`}>{String(member?._name ?? 'Member')}</Link><MemberFacts id={id} /></span>} />
-      <Input.Search className="chs-box" size="large" autoFocus allowClear value={text} onChange={(e) => setText(e.target.value)} onSearch={(v) => put({ q: v.trim(), tab: '' })} loading={found.isFetching} placeholder="Notes, forms and documents" aria-label="Search this chart" />
+    <>
+      <Input.Search className="chs-box" size="large" autoFocus allowClear value={text} onChange={(e) => setText(e.target.value)} onSearch={(v) => { setQ(v.trim()); setTab('all'); }} loading={found.isFetching} placeholder="Notes, forms and documents" aria-label="Search this chart" />
       {!q ? null : found.error ? <Nothing title="The search did not run" action={<Button onClick={() => void found.refetch()}>Try again</Button>}>{errorText(found.error)}</Nothing> : !found.data ? <Skeleton active /> : (
         <>
-          {hits.length > 0 && <Tabs activeKey={tab} onChange={(v) => put({ tab: v === 'all' ? '' : v })} items={[['all', 'All', hits.length] as const, ...kinds.map(([key, label]) => [key, label, hits.filter((h) => h.kind === key).length] as const)].map(([key, label, n]) => ({ key, label: <>{label} <Count n={n} /></> }))} />}
+          {hits.length > 0 && <Tabs activeKey={tab} onChange={setTab} items={[['all', 'All', hits.length] as const, ...kinds.map(([key, label]) => [key, label, hits.filter((h) => h.kind === key).length] as const)].map(([key, label, n]) => ({ key, label: <>{label} <Count n={n} /></> }))} />}
           {shown.length === 0 ? <Nothing title={`Nothing found for “${q}”`} /> : (
             <ul className="chs-hits">{shown.map((h) => (
               <li key={`${h.kind}${h.id}`}><Link to={`${TO[h.kind]}${h.id}`}><Icon name={h.kind === 'note' ? 'note' : h.kind === 'form' ? 'assessment' : 'file'} />{h.title}</Link><small>{[h.on && formatDate(h.on), h.by].filter(Boolean).join(', ')}</small>{h.snippet && <p><Marked text={h.snippet} /></p>}</li>
@@ -41,6 +51,6 @@ export function ChartSearchPage() {
           <LeftOut what="Restricted records are not searched here." />
         </>
       )}
-    </Page>
+    </>
   );
 }
