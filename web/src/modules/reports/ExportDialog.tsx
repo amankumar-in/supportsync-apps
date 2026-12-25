@@ -19,7 +19,10 @@ export const PhiNote = () => <Alert className="ss-gap-bottom" type="warning" sho
 
 export function ExportDialog({ source, open, onClose }: { source: FileSource; open: boolean; onClose: () => void }) {
   const { message } = App.useApp(); const [form] = Form.useForm<Choices>(); const [busy, setBusy] = useState(false); const [slow, setSlow] = useState(false); const format = Form.useWatch('format', form) ?? 'xlsx';
-  const both = source.figures && source.records;
+  const both = source.figures && source.records; const contents = Form.useWatch('contents', form) ?? 'all';
+  // A CSV file holds one table, so it is either the records or the figures.
+  const oneTable = format === 'csv';
+  useEffect(() => { if (oneTable && both && form.getFieldValue('contents') === 'all') form.setFieldValue('contents', 'records'); }, [oneTable, both, form, contents]);
   const chosen = (v: Choices) => ({ ...source.body, format: v.format, contents: both ? v.contents : 'all', columns: source.columns, ...(v.format === 'csv' ? { encoding: v.encoding } : {}), ...(v.format === 'pdf' && (v.from || v.to) ? { pages: { from: v.from ?? 1, to: v.to ?? 9999 } } : {}) });
   const run = async (v: Choices) => {
     setBusy(true);
@@ -35,10 +38,10 @@ export function ExportDialog({ source, open, onClose }: { source: FileSource; op
     <Modal open={open} title="Export" width={480} onCancel={onClose} destroyOnHidden afterClose={() => setSlow(false)}
       footer={<><Button onClick={onClose}>Cancel</Button>{source.reportId && <Button loading={busy && slow} disabled={busy && !slow} onClick={() => void later()}>Run in the background</Button>}<Button type="primary" loading={busy && !slow} onClick={() => form.submit()}>Download</Button></>}>
       {slow && <Alert className="ss-gap-bottom" type="info" showIcon title="This report takes too long to wait for" description="Run it in the background. The file is then under Deliveries." />}
-      {source.phi && <PhiNote />}
+      {source.phi && !(both && contents === 'totals') && <PhiNote />}
       <Form form={form} layout="vertical" initialValues={{ format: 'xlsx', contents: 'all', encoding: 'utf-8' }} onFinish={(v) => void run(v)}>
         <Form.Item name="format" label="Format" rules={[{ required: true, message: 'Format is required.' }]}><Choose options={[{ value: 'xlsx', label: 'Excel' }, { value: 'csv', label: 'CSV' }, { value: 'pdf', label: 'PDF' }]} /></Form.Item>
-        {both && <Form.Item name="contents" label="Contents" rules={[{ required: true, message: 'Contents are required.' }]}><Choose options={[{ value: 'all', label: 'Figures and records' }, { value: 'records', label: 'Records only' }, { value: 'totals', label: 'Figures only' }]} /></Form.Item>}
+        {both && <Form.Item name="contents" label="Contents" rules={[{ required: true, message: 'Contents are required.' }]}><Choose options={[...(oneTable ? [] : [{ value: 'all', label: 'Figures and records' }]), { value: 'records', label: 'Records only' }, { value: 'totals', label: 'Figures only' }]} /></Form.Item>}
         {format === 'csv' && <Form.Item name="encoding" label="Text encoding"><Select options={[{ value: 'utf-8', label: 'Unicode (UTF-8)' }, { value: 'utf-16', label: 'Unicode (UTF-16), for older Excel' }, { value: 'windows-1252', label: 'Western European (Windows-1252)' }]} /></Form.Item>}
         {format === 'pdf' && <Form.Item label="Pages"><Space><Form.Item name="from" noStyle><InputNumber min={1} precision={0} placeholder="First" aria-label="First page" /></Form.Item>to<Form.Item name="to" noStyle dependencies={['from']} rules={[({ getFieldValue }) => ({ validator: async (_, v: number | null) => { if (v && getFieldValue('from') > v) throw new Error('The last page comes after the first one.'); } })]}><InputNumber min={1} precision={0} placeholder="Last" aria-label="Last page" /></Form.Item></Space></Form.Item>}
       </Form>
