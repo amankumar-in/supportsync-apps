@@ -129,15 +129,16 @@ export function Chosen({ def, ids, names, columns, sort, canEdit, canDelete, onI
     bulk && canDelete && { key: 'delete', label: 'Delete', icon: <Icon name="trash" />, danger: true, onClick: remove },
   ];
   const shown = items.filter((x) => x !== false); const files = can(`data.export&${def.key}.export`) ? [{ key: 'csv', label: 'Export CSV', onClick: () => exportAs('csv') }, { key: 'xlsx', label: 'Export Excel', onClick: () => exportAs('xlsx') }, { key: 'pdf', label: 'Export PDF', onClick: () => exportAs('pdf') }] : [];
-  const front = phone ? shown.slice(0, 1) : shown;
+  // On a phone the step of this kind of record (Check eligibility) stands in the bar, and the general ones go into More.
+  const front = phone ? shown.slice(0, own ? 0 : 1) : shown;
   return (
     <>
       <div className="ss-bulk-bar" role="region" aria-label="Actions for selected records">
         <b aria-live="polite">{formatNumber(ids.length)} selected</b>
         {all && <Button size="small" type="link" loading={all.busy} onClick={all.run}>Select all {formatNumber(all.total)}</Button>}
         {front.map((x) => <Button key={x.key} size="small" icon={x.icon} danger={x.danger} onClick={x.onClick}>{x.label}</Button>)}
-        {!phone && own}
-        {(files.length > 0 || (phone && shown.length > 1)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...(phone ? shown.slice(1) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}
+        {own}
+        {(files.length > 0 || (phone && shown.length > front.length)) && <Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: [...(phone ? shown.slice(front.length) : []), ...files] }}><Button size="small" icon={phone ? <Icon name="more" /> : <Icon name="download" />}>{phone ? 'More' : 'Export'}</Button></Dropdown>}
         <span className="ss-toolbar-spacer" />
         <Button size="small" type="text" onClick={clear}>Clear</Button>
       </div>
