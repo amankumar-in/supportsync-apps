@@ -1,6 +1,7 @@
 // Members and the work done for them: referrals, program episodes, outreach, authorizations,
 // notes and tasks. Names follow the research scope (Person, Episode, Referral, Outreach Attempt,
 // Authorization, Note, Task) so requirements trace to records one to one.
+import { coverageFits } from '../modules/eligibility/coverage-fits.js';
 import '../modules/casework/case-facts.js';
 import '../modules/billing/authorization-units.js';
 import { holdersOf } from '../platform/by-role.js';
@@ -428,6 +429,7 @@ defineObject({
   hooks: {
     beforeSave: async (ctx, next, existing) => {
       await fillCoverage(ctx, next, existing);
+      await coverageFits(ctx, next, existing);
       const start = (next.effective_date ?? existing?.effective_date) as string | undefined;
       const end = (next.end_date === undefined ? existing?.end_date : next.end_date) as string | null | undefined;
       if (start && end && end < start) throw badRequest('Coverage cannot end before it starts.');

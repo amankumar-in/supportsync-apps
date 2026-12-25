@@ -3,17 +3,11 @@
 // the Advance Beneficiary Notice, and billing Medicare before Medi-Cal. Payer-specific values (modifiers, place of
 // service, how a supervised service is reported) are data the agency enters from the payer's own rule; none is assumed.
 import type { Ctx } from '../../lib/context.js';
+import { cleanMbi, MBI } from '../../lib/mbi.js';
 import { ruleInForce } from './payer-rules.js';
 import { create, isoDate, rows, type Row } from './store.js';
 
-/**
- * The Medicare Beneficiary Identifier: 11 characters; positions 1, 4, 7, 10 and 11 are digits (the first is never 0);
- * positions 2, 5, 8 and 9 are letters; positions 3 and 6 are a letter or a digit; the letters S, L, O, I, B and Z are
- * never used. Source: CMS, "Understanding the Medicare Beneficiary Identifier (MBI) Format".
- */
-const L = '[AC-HJKMNP-RT-Y]';
-const MBI = new RegExp(`^[1-9]${L}(${L}|\\d)\\d${L}(${L}|\\d)\\d${L}${L}\\d\\d$`);
-export const cleanMbi = (value: unknown) => String(value ?? '').toUpperCase().replace(/[\s-]/g, '');
+export { cleanMbi };
 export function mbiProblem(value: unknown): 'missing' | 'looks_like_ssn' | 'bad_format' | null {
   const v = cleanMbi(value);
   if (!v) return 'missing';

@@ -195,8 +195,10 @@ export const changeSteps: Step<S>[] = [
   { key: 'other', label: 'Add the other coverage', primary: (r) => kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started'].includes(k)), open: (r, ctx) => isOpen(r) && edits(ctx) && ctx.can('coverage.create') && kindsOf(r).some((k) => ['new_other_coverage', 'medicare_started', 'medicare_advantage', 'dsnp'].includes(k)),
     asks: (r) => [ref('payer_id', 'Payer', 'payer', { required: true, help: r.new_plan_name ? `The payer names ${String(r.new_plan_name)}.` : undefined }), text('member_number', 'Member ID', { required: true, maxLength: 80 }), date('from', 'Effective date'), { ...num('rank', 'Payer order', { required: true, min: 1 }), initial: 1 }, { ...area('note', 'Note'), rows: 3 }],
     run: async (ctx, r, v) => {
-      const payer = await getRecord(ctx, 'payer', String(v.payer_id), { audit: false }); const made = await createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: payer.id, plan_name: payer.name, member_number_text: v.member_number, effective_date: v.from ?? null, rank: v.rank, status: 'active' }, { decided: true });
+      const payer = await getRecord(ctx, 'payer', String(v.payer_id), { audit: false });
+      // The coverage on file moves down first, so that the two never stand in one place of the order.
       if (r.coverage_id) { const c = await getRecord(ctx, 'coverage', String(r.coverage_id), { audit: false }); await updateRecord(ctx, 'coverage', c.id, { other_health_coverage: true, ...(Number(c.rank ?? 1) <= Number(v.rank) ? { rank: Math.min(5, Number(v.rank) + 1) } : {}) }, { decided: true, reason: `Coverage change ${String(r.number)}` }); }
+      const made = await createRecord(ctx, 'coverage', { member_id: r.member_id, payer_id: payer.id, plan_name: payer.name, member_number_text: v.member_number, effective_date: v.from ?? null, rank: v.rank, status: 'active' }, { decided: true });
       return resolve(ctx, r, 'confirmed', (v.note as string | null) ?? `Added ${String(payer.name)}`, { new_coverage_id: made.id });
     } },
   { key: 'recheck', label: 'Check again', open: (r, ctx) => isOpen(r) && ctx.can('eligibility.run'), asks: (_r, ctx) => [{ ...date('on', 'Date of service', { required: true }), initial: agencyToday(ctx) }],

@@ -1,6 +1,7 @@
 // The record engine: one implementation of list, search, filter, read, create, change, delete,
 // restore, bulk change and totals for every record type, with validation, permissions, record
 // access (own / team / all), masking of sensitive fields and a full audit trail.
+import { MBI } from '../lib/mbi.js';
 import { isOurKind, strangers } from './ours.js';
 import { matchKey, tagKeyReady } from '../db/tags.js';
 import { withWords } from './audit-words.js';
@@ -1011,8 +1012,8 @@ const patterns = {
   zip: /^\d{5}(-?\d{4})?$/,
   // A CIN of the wrong length is kept and warned about (lib/cin.ts), not refused.
   cin: /^[A-Z0-9]{1,20}$/,
-  // Eleven characters, warned about when not in Medicare's pattern (web lib/cin.ts). An old number built on a Social Security number (nine digits first) is refused.
-  mbi: /^(?!\d{9})[A-Z0-9]{11}$/,
+  // Medicare's own pattern (lib/mbi.ts), wherever the number is typed or read.
+  mbi: MBI,
   icd10: /^[A-TV-Z]\d[0-9A-Z](\.?[0-9A-Z]{1,4})?$/,
   hcpcs: /^[A-Z0-9]\d{3}[A-Z0-9]$/,
 };
@@ -1063,7 +1064,7 @@ async function coerce(ctx: Ctx, object: ResolvedObject, field: FieldDef, raw: un
         case 'npi': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!validNpi(value)) return fail('enter a valid 10-digit NPI.'); break;
         case 'ein': value = value.replace(fromOutside ? /\D/g : /[\s-]/g, ''); if (!/^\d{9}$/.test(value)) return fail('enter a 9-digit tax ID (EIN).'); break;
         case 'cin': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.cin.test(value)) return fail('use letters and digits only, for example 91234567A.'); break;
-        case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('enter the 11 characters on the Medicare card. A number built on a Social Security number is not used.'); break;
+        case 'mbi': value = value.toUpperCase().replace(/[\s-]/g, ''); if (!patterns.mbi.test(value)) return fail('this is not a Medicare number. Enter the 11 characters exactly as on the card, such as 1EG4TE5MK73. A number built on a Social Security number is not used.'); break;
         case 'zip': if (!patterns.zip.test(value)) return fail('enter a 5-digit or 9-digit ZIP code.'); break;
         case 'state': value = value.toUpperCase(); if (!patterns.state.test(value)) return fail('enter a 2-letter state code.'); break;
         case 'icd10': value = value.toUpperCase(); if (!patterns.icd10.test(value)) return fail('enter a valid ICD-10 code, for example F33.1.'); break;
@@ -1371,7 +1372,7 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
       if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. To change it, open the restricted records first.`); delete next[field.key];
     }
-    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, can: (permission) => ctx.can(permission) };
+    const hookCtx: HookContext = { agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query: q, system: options.system === true, incomplete: options.incomplete === true, can: (permission) => ctx.can(permission) };
     if (def.hooks?.beforeSave && !options.skipHooks) await def.hooks.beforeSave(hookCtx, next, existing);
     if (checked?.values) Object.assign(next, checked.values);
     if (!options.settled) for (const [field, own] of Object.entries(handKept.get(def.key) ?? {})) if (next[field] !== undefined && next[own] === undefined && dayOnly(next[field]) !== dayOnly(existing?.[field])) next[own] = next[field] || null;

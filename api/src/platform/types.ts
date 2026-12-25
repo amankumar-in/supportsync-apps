@@ -154,6 +154,8 @@ export interface HookContext {
   userName: string;
   /** True when a system process (an import, a migration, the case engine) saves, not a person's screen. */
   system?: boolean;
+  /** True when records of a prior system are moved in as they are: what does not fit is told afterwards, not refused. */
+  incomplete?: boolean;
   /** Whether the person saving has a named permission. */
   can: (permission: string) => boolean;
   /** Run SQL inside the same transaction as the save. */

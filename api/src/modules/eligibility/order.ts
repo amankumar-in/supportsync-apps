@@ -4,9 +4,13 @@ export interface CoverageWarning { key: string; message: string; coverage_ids: s
 
 const overlap = (a: CoverageFacts, b: CoverageFacts) => (a.from ?? '0000') <= (b.to ?? '9999') && (b.from ?? '0000') <= (a.to ?? '9999');
 const mediCal = (c: CoverageFacts) => c.type.startsWith('medi_cal');
+/** Coverage of the same kind cannot be twice in one place of the payer order. */
+export const payerKind = (type: string) => (type.startsWith('medi_cal') ? 'medi_cal' : type);
+/** Medicare with Medi-Cal is right in any order: the law says which pays first. */
+const lawDecides = (a: CoverageFacts, b: CoverageFacts) => (mediCal(a) && b.type.startsWith('medicare')) || (mediCal(b) && a.type.startsWith('medicare'));
 export function coverageWarnings(all: CoverageFacts[], today: string): CoverageWarning[] {
   const live = all.filter((c) => c.active); const now = live.filter((c) => (c.from ?? '0000') <= today && (c.to ?? '9999') >= today); const out: CoverageWarning[] = [];
-  live.forEach((a, i) => live.slice(i + 1).forEach((b) => { if ((a.rank ?? 1) === (b.rank ?? 1) && overlap(a, b)) out.push({ key: `rank:${a.id}:${b.id}`, message: `${a.name} and ${b.name} have the same payer order for the same dates.`, coverage_ids: [a.id, b.id] }); }));
+  live.forEach((a, i) => live.slice(i + 1).forEach((b) => { if ((a.rank ?? 1) === (b.rank ?? 1) && overlap(a, b) && !lawDecides(a, b)) out.push({ key: `rank:${a.id}:${b.id}`, message: `${a.name} and ${b.name} have the same payer order for the same dates.${payerKind(a.type) === payerKind(b.type) ? ' End the older one on the day before the newer one begins, or change the order of one.' : ''}`, coverage_ids: [a.id, b.id] }); }));
   // Medi-Cal pays after every other health coverage.
   for (const m of now.filter(mediCal)) for (const o of now.filter((c) => !mediCal(c) && !['grant', 'county', 'self_pay'].includes(c.type))) if ((o.rank ?? 1) > (m.rank ?? 1)) out.push({ key: `last:${m.id}:${o.id}`, message: `Medi-Cal pays last. ${o.name} is listed after ${m.name}.`, coverage_ids: [m.id, o.id] });
   // Medicare before Medi-Cal, and the questions about who pays before Medicare asked once somebody has both.

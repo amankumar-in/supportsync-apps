@@ -2,6 +2,7 @@
 // What can never be right (a second program, payer or service code) is refused with the one on file. What can be right for a while (two coverages or two authorizations
 // for the same days) is asked about: the person sees the other one, and the reason for going on stays in the audit trail.
 // Precedent: the coverage and authorization overlap warnings of Epic, and Salesforce's duplicate rules (block or allow with an alert).
+import { payerKind } from '../modules/eligibility/order.js';
 import { query } from '../db/client.js';
 import type { Ctx } from '../lib/context.js';
 import { HttpError, needs } from '../lib/errors.js';
@@ -31,9 +32,13 @@ export function installOnFile(): void {
   registerSaveCheck('coverage', async (ctx, input, id) => {
     const was = await before(ctx, 'o_coverage', id); const c = { ...was, ...input }; const from = day(c.effective_date); const to = day(c.end_date);
     if (!c.member_id || (c.status ?? 'active') !== 'active' || !changed(input, was, ['payer_id', 'rank', 'effective_date', 'end_date', 'status'], id)) return undefined;
-    const others = await onlySeen(ctx, 'coverage', await query<{ id: string; payer_id: string; payer: string; rank: string | null; from: string | null; to: string | null }>(
-      `select c.id, c.payer_id, coalesce(p.short_name, p.name) as payer, c.rank::text as rank, c.effective_date::text as from, c.end_date::text as to from o_coverage c left join o_payer p on p.id = c.payer_id
-        where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and ($3::uuid is null or c.id <> $3) and ${meets('c.effective_date', 'c.end_date', '$4', '$5')}`, [ctx.agency.id, c.member_id, id, from, to]));
+    const [mine] = await query<{ type: string | null }>(`select type from o_payer where agency_id = $1 and id = $2`, [ctx.agency.id, c.payer_id ?? null]);
+    const found = await query<{ id: string; payer_id: string; payer: string; type: string | null; rank: string | null; from: string | null; to: string | null }>(
+      `select c.id, c.payer_id, p.type, coalesce(p.short_name, p.name) as payer, c.rank::text as rank, c.effective_date::text as from, c.end_date::text as to from o_coverage c left join o_payer p on p.id = c.payer_id
+        where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and ($3::uuid is null or c.id <> $3) and ${meets('c.effective_date', 'c.end_date', '$4', '$5')}`, [ctx.agency.id, c.member_id, id, from, to]);
+    // The same kind in the same place of the order is refused by the record itself (objects/care.ts): nothing is asked first.
+    if (found.some((o) => Number(o.rank ?? 1) === Number(c.rank ?? 1) && payerKind(o.type ?? '') === payerKind(mine?.type ?? ''))) return undefined;
+    const others = await onlySeen(ctx, 'coverage', found);
     return askAbout(ctx, 'coverage', others.flatMap((o) => (o.payer_id === c.payer_id ? [{ id: o.id, text: `This member already has coverage with ${o.payer} for these days (${span(o.from, o.to)}).` }]
       : c.rank && Number(o.rank) === Number(c.rank) ? [{ id: o.id, text: `${o.payer} is already the ${Number(c.rank) === 1 ? 'primary' : Number(c.rank) === 2 ? 'secondary' : 'same'} coverage for these days (${span(o.from, o.to)}).` }] : [])));
   });

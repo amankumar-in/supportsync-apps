@@ -54,6 +54,18 @@ describe.skipIf(!url)('coverage changes with a database', () => {
     const detail = await step(cm, c.id, 'use', { aid_code: true }); expect(detail.record).toMatchObject({ status: 'resolved', outcome: 'confirmed' }); expect((await read('coverage', other.coverage)).aid_code).toBe('M1');
   });
 
+  it('refuses a second coverage of one kind in one place of the payer order, however it is written', async () => {
+    const p = await person(); const add = (v: Record<string, unknown>, opts: object = {}) => engine.createRecord(admin, 'coverage', { member_id: p.member, payer_id: newPlan, member_number_text: '91234567A', rank: 1, effective_date: '2026-12-01', ...v }, opts);
+    await expect(add({})).rejects.toThrow('same place of the payer order'); await expect(add({}, { decided: true })).rejects.toThrow('End it on 11/30/2026');
+    const second = await add({ rank: 2 }); await expect(engine.updateRecord(admin, 'coverage', second.id, { rank: 1 })).rejects.toThrow('same place');
+    const medicare = (await make('payer', { name: 'ZZTEST Medicare', type: 'medicare_b', status: 'active' })).id;
+    await expect(add({ payer_id: medicare, member_number_text: 'BADNUMBER' })).rejects.toThrow('not a Medicare number');
+    await add({ payer_id: medicare, member_number_text: '1EG4-TE5-MK73' });
+    // Ending the older one on the day before lets the new one take its place; what the product writes by itself is kept and told.
+    await engine.updateRecord(admin, 'coverage', p.coverage, { end_date: '2026-11-30', end_reason: 'Moved' }); await engine.updateRecord(admin, 'coverage', second.id, { rank: 1 });
+    await add({}, { system: true });
+  });
+
   it('speaks about the payer of the member’s care and names another payer’s answer', async () => {
     const { coverageStandings, eligibilityMarker } = await import('../../src/modules/eligibility/questions.js'); const p = await person(); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'unverified', on: null, covered: true });
     await byHand(cm, p, 'active'); expect(await eligibilityMarker(cm, p.member)).toMatchObject({ state: 'eligible', on: '2026-12-20' }); const second = await make('coverage', { member_id: p.member, payer_id: state, member_number_text: p.cin, effective_date: '2026-01-01', rank: 2, status: 'active' });
