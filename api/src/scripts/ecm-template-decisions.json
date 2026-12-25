@@ -153,7 +153,33 @@
    "task": {
     "create": true,
     "subject": "Clear up the member’s coverage or date of birth"
-   }
+   },
+   "next": [
+    {
+     "to": "b_endx",
+     "label": "unresolved",
+     "kind": "flow"
+    },
+    {
+     "to": "b_elig",
+     "label": "Resolved: check again",
+     "kind": "loop_back",
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.eligibility_verified_on",
+        "op": "relative",
+        "value": "this_month"
+       },
+       {
+        "field": "member.date_of_birth",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    }
+   ]
   },
   "b_excl": {
    "task": {
@@ -225,19 +251,121 @@
   "b_refsend": {
    "task": {
     "create": true,
-    "subject": "Review and send the referral to {{vars.plan}}"
+    "subject": "Review and send the referral to {{vars.plan}}",
+    "wasSent": "Was the referral sent to {{vars.plan}}?"
+   },
+   "completion": {
+    "mode": "record_event",
+    "allowManual": true,
+    "event": {
+     "object": "plan_form",
+     "on": "any",
+     "conditions": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "form_kind",
+        "op": "eq",
+        "value": "referral"
+       },
+       {
+        "field": "status",
+        "op": "in",
+        "value": [
+         "sent",
+         "acknowledged"
+        ]
+       }
+      ]
+     }
+    },
+    "note": "Completes when the plan’s referral form for this case is recorded as sent.",
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "authorization.status",
+        "op": "in",
+        "value": [
+         "pended",
+         "approved",
+         "partial",
+         "denied"
+        ]
+       }
+      ]
+     },
+     "on": "authorization.requested_on"
+    }
    }
   },
   "c_plan": {
    "task": {
     "create": true,
     "subject": "Plan the first contact: safe number, language and best time"
+   },
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "proof": {
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "subject.engagement_status",
+        "op": "in",
+        "value": [
+         "accepted",
+         "declined",
+         "excluded"
+        ]
+       },
+       {
+        "field": "last_outreach.outcome",
+        "op": "in",
+        "value": [
+         "reached",
+         "reached_helper",
+         "booked"
+        ]
+       }
+      ]
+     },
+     "pass": "c_d2"
+    }
    }
   },
   "c_attempt": {
    "task": {
     "create": true,
     "subject": "Contact the member and log the attempt"
+   },
+   "completion": {
+    "mode": "record_event",
+    "allowManual": false,
+    "event": {
+     "object": "outreach_attempt",
+     "on": "created"
+    },
+    "note": "Completes when an outreach attempt is logged for the episode.",
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.engagement_status",
+        "op": "in",
+        "value": [
+         "accepted",
+         "declined",
+         "excluded"
+        ]
+       }
+      ]
+     },
+     "pass": "c_d2"
+    }
    }
   },
   "c_d1": {
@@ -274,6 +402,59 @@
    "task": {
     "create": true,
     "subject": "Ask your supervisor to close the case as unable to reach"
+   },
+   "completion": {
+    "mode": "record_event",
+    "allowManual": true,
+    "event": {
+     "object": "review_item",
+     "on": "any",
+     "conditions": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "type",
+        "op": "eq",
+        "value": "unable_to_reach"
+       },
+       {
+        "field": "status",
+        "op": "in",
+        "value": [
+         "pending",
+         "approved"
+        ]
+       }
+      ]
+     }
+    },
+    "note": "Completes when “unable to reach” is proposed to the supervisor from the member’s contact log, with the attempts as evidence.",
+    "proof": {
+     "when": {
+      "match": "any",
+      "conditions": [
+       {
+        "field": "subject.engagement_status",
+        "op": "in",
+        "value": [
+         "accepted",
+         "declined",
+         "excluded"
+        ]
+       },
+       {
+        "field": "last_outreach.outcome",
+        "op": "in",
+        "value": [
+         "reached",
+         "reached_helper",
+         "booked"
+        ]
+       }
+      ]
+     },
+     "pass": "c_d2"
+    }
    }
   },
   "c_sup": {
@@ -323,6 +504,43 @@
    "task": {
     "create": true,
     "subject": "Answer the three questions that decide the consent form"
+   },
+   "completion": {
+    "mode": "field_value",
+    "allowManual": true,
+    "field": {
+     "match": "all",
+     "conditions": [
+      {
+       "field": "subject.ab133_managed_care",
+       "op": "is_not_empty"
+      },
+      {
+       "field": "subject.ab133_bh_services",
+       "op": "is_not_empty"
+      },
+      {
+       "field": "subject.ab133_ji_prerelease",
+       "op": "is_not_empty"
+      }
+     ]
+    },
+    "note": "The three answers are saved on the episode and decide the ASCMI form (any Yes: DHCS 0303; all No: DHCS 0309).",
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.consent_status",
+        "op": "in",
+        "value": [
+         "signed",
+         "declined"
+        ]
+       }
+      ]
+     }
+    }
    }
   },
   "d_signer": {
@@ -347,6 +565,46 @@
    "task": {
     "create": true,
     "subject": "Give the first {{vars.program}} service and sign the note"
+   },
+   "completion": {
+    "mode": "record_event",
+    "allowManual": true,
+    "event": {
+     "object": "note",
+     "on": "any",
+     "conditions": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "status",
+        "op": "in",
+        "value": [
+         "signed",
+         "amended"
+        ]
+       },
+       {
+        "field": "billable",
+        "op": "eq",
+        "value": true
+       }
+      ]
+     }
+    },
+    "note": "Completes when a signed, billable note is on the episode.",
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.stage",
+        "op": "eq",
+        "value": "enrolled"
+       }
+      ]
+     },
+     "on": "subject.enrolled_on"
+    }
    }
   },
   "d_enroll": {
@@ -577,12 +835,28 @@
    "task": {
     "create": true,
     "subject": "Find out the member’s date of birth for the assessment form"
+   },
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "member.date_of_birth",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    }
    }
   },
   "f_assess": {
    "task": {
     "create": true,
-    "subject": "Complete the assessment and send it for review"
+    "subject": "Complete the assessment and send it for review",
+    "noLaterThan": "subject.assessment_due"
    },
    "completion": {
     "mode": "field_value",
@@ -708,13 +982,15 @@
   "f_up": {
    "task": {
     "create": true,
-    "subject": "Send the assessment to {{vars.plan}}"
+    "subject": "Send the assessment to {{vars.plan}}",
+    "wasSent": "Was the assessment sent to {{vars.plan}}?"
    }
   },
   "g_draft": {
    "task": {
     "create": true,
-    "subject": "Write the care plan with the member and send it for review"
+    "subject": "Write the care plan with the member and send it for review",
+    "noLaterThan": "subject.care_plan_due"
    },
    "completion": {
     "mode": "field_value",
@@ -793,7 +1069,8 @@
   "g_up": {
    "task": {
     "create": true,
-    "subject": "Send the care plan to {{vars.plan}}"
+    "subject": "Send the care plan to {{vars.plan}}",
+    "wasSent": "Was the care plan sent to {{vars.plan}}?"
    }
   },
   "h_tr": {
@@ -812,6 +1089,22 @@
    "task": {
     "create": true,
     "subject": "Record which other service the member needs"
+   },
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "outgoing.id",
+        "op": "is_not_empty"
+       }
+      ]
+     },
+     "pass": "i_create"
+    }
    }
   },
   "i_share": {
@@ -865,11 +1158,30 @@
    "task": {
     "create": true,
     "subject": "Create the referral and send it"
-   }
+   },
+   "completion": {
+    "mode": "record_event",
+    "allowManual": true,
+    "event": {
+     "object": "referral_out",
+     "on": "any",
+     "conditions": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "sent_on",
+        "op": "is_not_empty"
+       }
+      ]
+     }
+    },
+    "note": "Completes when the outgoing referral is sent."
+   },
+   "conversionNote": "Completes when the outgoing referral is sent."
   },
   "i_status": {
    "task": {
-    "create": true,
+    "create": false,
     "subject": "Follow the referral until its outcome is known"
    },
    "completion": {
@@ -973,12 +1285,60 @@
    "task": {
     "create": true,
     "subject": "Prepare the renewal and update the care plan with the member"
+   },
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "renewal.status",
+        "op": "in",
+        "value": [
+         "submitted",
+         "pended",
+         "approved",
+         "partial",
+         "denied"
+        ]
+       }
+      ]
+     },
+     "on": "renewal.requested_on",
+     "pass": "l_submit"
+    }
    }
   },
   "l_grad": {
    "task": {
     "create": true,
     "subject": "Decide with the member whether to renew {{vars.program}}"
+   },
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "renewal.status",
+        "op": "in",
+        "value": [
+         "submitted",
+         "pended",
+         "approved",
+         "partial",
+         "denied"
+        ]
+       }
+      ]
+     },
+     "on": "renewal.requested_on",
+     "pass": "l_submit"
+    }
    }
   },
   "l_rev": {
@@ -1019,7 +1379,32 @@
      },
      "fresh": true
     }
-   ]
+   ],
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "note": "Answered when the supervisor decides the reauthorization packet in the review queue.",
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "renewal.status",
+        "op": "in",
+        "value": [
+         "submitted",
+         "pended",
+         "approved",
+         "partial",
+         "denied"
+        ]
+       }
+      ]
+     },
+     "on": "renewal.requested_on",
+     "pass": "l_submit"
+    }
+   }
   },
   "l_submit": {
    "task": {
@@ -1278,12 +1663,52 @@
    "task": {
     "create": true,
     "subject": "Review whether the member is ready to finish {{vars.program}}"
+   },
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.stage",
+        "op": "in",
+        "value": [
+         "closing",
+         "closed"
+        ]
+       }
+      ]
+     },
+     "pass": "n_reason"
+    }
    }
   },
   "n_dec": {
    "task": {
     "create": true,
     "subject": "Decide whether {{vars.program}} continues or ends"
+   },
+   "completion": {
+    "mode": "manual",
+    "allowManual": true,
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.stage",
+        "op": "in",
+        "value": [
+         "closing",
+         "closed"
+        ]
+       }
+      ]
+     },
+     "pass": "n_reason"
+    }
    }
   },
   "n_reason": {
@@ -1361,7 +1786,47 @@
   "n_send": {
    "task": {
     "create": true,
-    "subject": "Send {{vars.plan}} the request to end {{vars.program}}"
+    "subject": "Send {{vars.plan}} the request to end {{vars.program}}",
+    "wasSent": "Was the request to end {{vars.program}} sent to {{vars.plan}}?"
+   },
+   "completion": {
+    "mode": "record_event",
+    "allowManual": true,
+    "event": {
+     "object": "plan_form",
+     "on": "any",
+     "conditions": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "form_kind",
+        "op": "eq",
+        "value": "discontinuation"
+       },
+       {
+        "field": "status",
+        "op": "in",
+        "value": [
+         "sent",
+         "acknowledged"
+        ]
+       }
+      ]
+     }
+    },
+    "note": "Completes when the plan’s discontinuation request (Form E) for this case is recorded as sent.",
+    "proof": {
+     "when": {
+      "match": "all",
+      "conditions": [
+       {
+        "field": "subject.closure_plan_response_on",
+        "op": "is_not_empty"
+       }
+      ]
+     },
+     "on": "subject.closure_plan_response_on"
+    }
    }
   },
   "n_rec": {

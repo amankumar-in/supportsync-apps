@@ -57,6 +57,36 @@ describe.skipIf(!url)('names and answers in running cases', () => {
   }, 120_000);
   afterAll(async () => { clock?.setClockOffset(0); await db?.pool.end().catch(() => undefined); });
 
+  const look = (instance: string) => runtime.withInstance(instance, runtime.actorOf(ctx), (run) => run.reevaluate(null));
+  const atDay = async <T>(day: string, run: () => Promise<T>): Promise<T> => { clock.setClockOffset(new Date(`${day}T18:00:00Z`).getTime() - Date.now()); try { return await run(); } finally { clock.setClockOffset(new Date('2026-12-20T18:00:00Z').getTime() - Date.now()); } };
+
+  it('the plan’s decision proves that the referral was sent: the step closes with the proof, and stays open once a person opens it again', async () => {
+    const { member_id, episode_id } = await person(); const instance = await start(episode_id, 'b_refsend'); const open = await step(instance, 'b_refsend'); expect(open.status).toBe('available');
+    // A request that is only with the plan proves nothing.
+    const auth = await make('authorization', { member_id, episode_id, payer_id: plan, program_id: ecm, status: 'submitted', requested_on: '2026-12-03' }); await look(instance); expect((await step(instance, 'b_refsend')).status).toBe('available');
+    await common.sysUpdate(ctx, 'authorization', String(auth.id), { status: 'approved', decision_on: '2026-12-10', start_date: '2026-12-10', end_date: '2027-12-09', plan_reference: 'ZZTEST1' }); await runtime.idle(); await look(instance);
+    const done = await step(instance, 'b_refsend'); expect(done).toMatchObject({ status: 'done', note: expect.stringMatching(/^Authorization: Status, Approved/) }); expect(new Date(done.completed_at as unknown as string).toISOString().slice(0, 10)).toBe('2026-12-03'); expect((await task(open.task_id!)).status).toBe('done');
+    await runtime.withInstance(instance, runtime.actorOf(ctx), (run) => run.reopen(ctx, 'b_refsend', 'ZZTEST the plan has the wrong form')); await look(instance); expect((await step(instance, 'b_refsend')).status).toBe('available');
+  });
+
+  it('what nothing proves is asked once: was it sent?', async () => {
+    const say = (instance: string, given: { sent: boolean; on?: string }) => runtime.withInstance(instance, runtime.actorOf(ctx), (run) => run.answerSent(ctx, 'f_up', given)); const one = await person(); const two = await person(); const [a, b] = [await start(one.episode_id, 'f_up'), await start(two.episode_id, 'f_up')];
+    const before = await step(a, 'f_up'); const told = String((await task(before.task_id!)).subject); expect(told).toMatch(/^(Send|Upload)/); await look(a); expect((await step(a, 'f_up')).work).toBeNull(); await expect(say(a, { sent: true, on: '2027-03-02' })).rejects.toThrow(/cannot be in the future/);
+    await atDay('2027-03-01', async () => {
+      for (const i of [a, b]) await look(i); expect(await step(a, 'f_up')).toMatchObject({ work: 'was_sent', status: 'available' }); expect((await task(before.task_id!)).subject).toBe('Was the assessment sent to CenCal?');
+      await say(a, { sent: true, on: '2026-12-22' }); const done = await step(a, 'f_up'); expect(done).toMatchObject({ status: 'done', completed_by: ctx.user.id, note: 'Sent on Dec 22, 2026, as answered by Avery Quill. No confirmation number was given.' }); expect(new Date(done.completed_at as unknown as string).toISOString().slice(0, 10)).toBe('2026-12-22');
+      // Not yet: it is work again under its own name, and nobody is asked a second time.
+      await say(b, { sent: false }); await look(b); const still = await step(b, 'f_up'); expect(still).toMatchObject({ work: 'not_sent', status: 'available' }); expect((await task(still.task_id!)).subject).toBe(told);
+    });
+  });
+
+  it('the task of the care plan never stands later than the case’s own due date, and follows it', async () => {
+    const { episode_id } = await person(); await common.sysUpdate(ctx, 'episode', episode_id, { care_plan_due: '2026-12-22' }); const instance = await start(episode_id, 'g_draft'); const id = (await step(instance, 'g_draft')).task_id!; const due = async () => { const t = await task(id); return [String(t.due_date instanceof Date ? t.due_date.toISOString() : t.due_date).slice(0, 10), t.due_date_basis]; };
+    await look(instance); expect(await due()).toEqual(['2026-12-22', 'Due date of the case']); await common.sysUpdate(ctx, 'episode', episode_id, { care_plan_due: '2026-12-21' }); await runtime.idle(); await look(instance); expect(await due()).toEqual(['2026-12-21', 'Due date of the case']);
+    // A date that a person set stays.
+    await engine.updateRecord(ctx, 'task', id, { due_date: '2026-12-29' }); await runtime.idle(); await look(instance); expect((await due())[0]).toBe('2026-12-29');
+  });
+
   it('a returned plan is answered once, and sent again it waits for the next decision', async () => {
     const p = await person(); const i = await start(p.episode_id, 'g_rev'); const ask = (await step(i, 'g_rev')).task_id!; expect(await task(ask)).toMatchObject({ subject: 'Send the care plan for approval', assignee_id: ctx.user.id });
     clock.setClockOffset(new Date('2026-12-20T19:00:00Z').getTime() - Date.now());

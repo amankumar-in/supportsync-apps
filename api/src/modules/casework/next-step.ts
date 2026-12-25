@@ -1,18 +1,19 @@
 // The one next step of a case, shown first on the member's page. It is worked out from the records themselves, not from the dates copied to the
 // episode, so it never asks for work that is on file. When nothing certain can be said it says nothing: a wrong next step is worse than none.
-import { usDays } from '../../lib/words.js';
+import { count, usDays } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import type { Ctx } from '../../lib/context.js';
 import type { RecordRow } from '../../platform/types.js';
 import { finalPlanAssessment, assessmentSource } from '../planforms/assessment.js';
 import { lastContactSql } from './standing.js';
 import { enrollmentNeeds, type GapKey } from './gates.js';
+import { REACHED } from './contact.js';
 import { capacityWarnings } from '../programs/capacity.js';
 import { rulesFor } from './program-rules.js';
 import { needsReviewSql } from './case-facts.js';
 
 export type Tone = 'bad' | 'warn' | 'good' | 'here';
-export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
+export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** The day it is due, when it has one. */ due?: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null }
@@ -72,6 +73,16 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     // Coverage first: it can be settled without the member. Then what the member decides, then the first service.
     const order: GapKey[] = ['member', 'placement', 'contract', 'coverage', 'exclusion', 'qualification', 'agreement', 'consent', 'authorization', 'service']; const first = [...needs].sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))[0]!;
     const detail = `${first.words[0]!.toUpperCase()}${first.words.slice(1)}.${needs.length > 1 ? ` ${needs.length - 1} more before enrollment.` : ''}`;
+    // Nobody can say whether the member agrees before somebody reached them: until then the work is to reach them, or to give up with the supervisor's word.
+    if (first.key === 'agreement') {
+      const [last] = await query<{ outcome: string | null; on: string; n: number }>(`select outcome, to_char(agency_day(agency_id, attempted_at), 'YYYY-MM-DD') as on, (count(*) over ())::int as n from o_outreach_attempt where agency_id = $1 and episode_id = $2 and deleted_at is null order by attempted_at desc limit 1`, [ctx.agency.id, id]);
+      if (!last || !REACHED.includes(String(last.outcome))) {
+        const open = await query<{ key: string; task_id: string; due: string | null }>(`select s.step_key as key, s.task_id, to_char(t.due_date, 'YYYY-MM-DD') as due from wf_step s join wf_instance i on i.id = s.instance_id join o_task t on t.id = s.task_id where s.agency_id = $1 and i.subject_id = $2 and i.status = 'active' and s.step_key in ('c_utr', 'c_attempt') and s.status in ('available', 'in_progress')`, [ctx.agency.id, id]); const ask = open.find((s) => s.key === 'c_utr'); const next = open.find((s) => s.key === 'c_attempt');
+        const tried = last ? `${count(last.n, 'attempt')}, the last on ${usDays(last.on)}. ` : 'No attempt yet. ';
+        if (ask) return { key: 'unable_to_reach', tone: 'warn', title: 'Ask your supervisor to close the case as unable to reach', detail: `${tried}The attempts the plan asks for are made.`, link: `/tasks?task=${ask.task_id}`, action: 'Open task', due: ask.due };
+        return { key: 'reach', tone: next?.due && next.due < today ? 'bad' : 'warn', title: 'Contact the member', detail: `${tried}${detail}`, due: next?.due ?? null, link: `/o/member/${member}?contact=1`, action: 'Log contact', rule: 'enrollment.agreement' };
+      }
+    }
     return { key: first.key, tone: 'warn', ...enrollStep(member, id, rules.name)[first.key], detail, rule: `enrollment.${first.key}` };
   }
   if (stage !== 'enrolled') return null;
@@ -94,13 +105,13 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
       review: ['Assessment waiting for review', 'Open assessment'], returned: ['Correct the returned assessment', 'Open assessment'],
     };
     // A signed assessment lets the care plan start, so the plan is not held up by the review.
-    if (!(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: say[a.state]![0], detail: by(episode.assessment_due), link: a.state === 'none' && a.planName ? '#plan-forms' : link, action: a.state === 'none' && a.planName ? 'Open plan forms' : say[a.state]![1] };
+    if (!(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: say[a.state]![0], detail: by(episode.assessment_due), due: day(episode.assessment_due), link: a.state === 'none' && a.planName ? '#plan-forms' : link, action: a.state === 'none' && a.planName ? 'Open plan forms' : say[a.state]![1] };
   }
   if (rules.planClocks && p.state !== 'done' && seesPlans) {
     const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };
-    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], detail: by(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
+    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], detail: by(episode.care_plan_due), due: day(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
   }
-  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
+  if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', due: day(episode.next_contact_due), detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
   return null;
 }
 
