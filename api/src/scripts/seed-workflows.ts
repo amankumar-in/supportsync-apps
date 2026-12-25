@@ -3,6 +3,7 @@
 //   npx tsx --env-file-if-exists=.env src/scripts/seed-workflows.ts [agency-slug]
 import '../db/as-script.js';
 import '../objects/index.js';
+import { demoSeeded } from './demo-seeded.js';
 import { pool, query } from '../db/client.js';
 import { initWorkflowModule } from '../modules/workflow/index.js';
 import { idle } from '../modules/workflow/runtime.js';
@@ -10,6 +11,7 @@ import { seedWorkflowDefaults } from '../modules/workflow/seed.js';
 import { syncObjectTables } from '../platform/ddl.js';
 
 const slug = process.argv[2] ?? process.env.SEED_AGENCY_SLUG ?? 'demo-agency';
+if (!process.argv[2] && await demoSeeded(slug)) { await pool.end(); process.exit(0); }
 const [agency] = await query<{ id: string; name: string }>(`select id, name from agency where slug = $1`, [slug]);
 if (!agency) {
   console.error(`No agency with the web address name "${slug}".`);

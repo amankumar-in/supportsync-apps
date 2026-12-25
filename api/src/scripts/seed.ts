@@ -2,6 +2,7 @@
 // Sign-in details are read from SEED_ADMIN_EMAIL / SEED_ADMIN_PASSWORD (env), never written in the repository.
 import '../db/as-script.js';
 import '../objects/index.js';
+import { agencyMade } from './demo-seeded.js';
 import { randomBytes } from 'node:crypto';
 import { pool, query } from '../db/client.js';
 import { runMigrations } from '../db/migrate.js';
@@ -16,16 +17,15 @@ import { saveWorkforceSettings } from '../modules/workforce/settings.js';
 import { validateRegistry } from '../platform/registry.js';
 
 validateRegistry();
-await runMigrations();
-await syncObjectTables();
-
 const slug = process.env.SEED_AGENCY_SLUG ?? 'demo-agency';
-const existing = await query(`select 1 from agency where slug = $1`, [slug]);
-if (existing.length) {
+// Asked before the tables are looked at, which is heavy work for the database.
+if (await agencyMade(slug)) {
   console.log(`Agency ${slug} already exists; nothing to do.`);
   await pool.end();
   process.exit(0);
 }
+await runMigrations();
+await syncObjectTables();
 
 const email = process.env.SEED_ADMIN_EMAIL ?? 'admin@demo.supportsync.test';
 const password = process.env.SEED_ADMIN_PASSWORD ?? randomBytes(12).toString('base64url');

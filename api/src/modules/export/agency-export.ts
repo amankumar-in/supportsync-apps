@@ -77,7 +77,9 @@ export async function reconcileExport(agencyId: string): Promise<string[]> {
   const ctx = await systemCtx(agencyId); const wrong: string[] = [];
   await closedTags(async () => {
     // Only the record types this agency has something of: the others have nothing to lose on the way.
-    const objects = await agencyObjects(agencyId); const has = await query<{ key: string }>(objects.map((o) => `select '${o.key}' as key where exists (select 1 from ${tableOf(o)} where agency_id = $1 and deleted_at is null)`).join(' union all '), [agencyId]);
+    const objects = await agencyObjects(agencyId); const has: Array<{ key: string }> = [];
+    // A few types to a question: one question about all of them took the database a great deal of memory to plan.
+    for (let i = 0; i < objects.length; i += 25) has.push(...await query<{ key: string }>(objects.slice(i, i + 25).map((o) => `select '${o.key}' as key where exists (select 1 from ${tableOf(o)} where agency_id = $1 and deleted_at is null)`).join(' union all '), [agencyId]));
     const only = new Set(has.map((h) => h.key)); if (!only.size) return;
     const { entries } = await recordTables(ctx, { parts: ['records'], group_id: null, options: {} } as unknown as ExportRow, async () => {}, only); const files = new Map(entries.map((e) => [e.name, e.data]));
     for (const o of objects.filter((x) => only.has(x.key))) {

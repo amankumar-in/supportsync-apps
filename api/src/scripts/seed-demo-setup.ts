@@ -6,6 +6,7 @@
 // Usage: tsx --env-file-if-exists=.env src/scripts/seed-demo-setup.ts   (node dist/scripts/seed-demo-setup.js in production)
 import '../db/as-script.js';
 import '../objects/index.js';
+import { demoSeeded, markDemoSeeded } from './demo-seeded.js';
 import '../objects/clinical.js';
 import '../modules/workforce/objects-people.js';
 import '../modules/billing/index.js';
@@ -18,10 +19,11 @@ import { updateRecord } from '../platform/engine.js';
 import { systemCtx } from '../modules/workflow/store.js';
 
 const SYSTEM = Symbol.for('supportsync.system_write');
+const slug = process.env.SEED_AGENCY_SLUG ?? 'demo-agency';
+if (await demoSeeded(slug)) { await pool.end(); process.exit(0); }
 await runMigrations();
 await syncObjectTables();
 
-const slug = process.env.SEED_AGENCY_SLUG ?? 'demo-agency';
 const [agency] = await query<{ id: string; name: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null }>(`select id, name, legal_name, npi, tax_id, phone, address from agency where slug = $1`, [slug]);
 if (!agency) { console.log(`No agency ${slug}; run the demo seed first.`); await pool.end(); process.exit(0); }
 const done: string[] = [];
@@ -69,5 +71,6 @@ for (const [role, tags] of Object.entries(APPROVED)) for (const tag of tags) app
    and not exists (select 1 from tag_approval t where t.agency_id = $1 and t.tag = $2 and t.role_id = role.id) returning id`, [agency.id, tag, role, now()])).length;
 if (approvals) done.push(`${approvals} example approvals to open sensitive records`);
 
+await markDemoSeeded(agency.id);
 console.log(done.length ? `Demo set-up completed: ${done.join('; ')}.` : 'The demo set-up was already complete; nothing to do.');
 await pool.end();
