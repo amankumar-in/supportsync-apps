@@ -167,7 +167,7 @@ describe.skipIf(!url)('authorization for ECM services', () => {
     await expect(auth.recordDecision(admin, id, { decision: 'denied' })).rejects.toThrow(/reason the plan gave/);
     await auth.recordDecision(admin, id, { decision: 'denied', reason: 'Does not meet a Population of Focus on the plan’s records.' });
     expect(await engine.getRecord(admin, 'authorization', id, { system: true })).toMatchObject({ status: 'denied', decision_on: '2027-03-01' });
-    const [task] = await db.query<{ subject: string; assignee_id: string; priority: string }>(`select subject, assignee_id, priority from o_task where agency_id = $1 and episode_id = $2 and subject like 'Authorization denied%'`, [admin.agency.id, episodeId]);
+    const [task] = await db.query<{ subject: string; assignee_id: string; priority: string }>(`select subject, assignee_id, priority from o_task where agency_id = $1 and episode_id = $2 and subject like '%about the denied authorization%'`, [admin.agency.id, episodeId]);
     expect(task).toMatchObject({ assignee_id: admin.user.id, priority: 'high' });
     expect((await engine.getRecord(admin, 'episode', episodeId, { system: true })).stage).not.toBe('closed');
     // After a denial a new request can be made.

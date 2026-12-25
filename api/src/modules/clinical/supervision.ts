@@ -66,7 +66,7 @@ export async function decideReview(ctx: Ctx, itemId: string, decision: 'approved
   if (item.object === 'plan_form') { await (await import('../planforms/forms.js')).decideReview(ctx, recordId, decision, comment); return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) }; }
   if (item.object === 'form_response' && item.type !== 'screening_override') return reviewResponse(ctx, recordId, decision, comment);
   await closeReview(ctx, String(item.object), recordId, String(item.type), decision, comment);
-  if (decision === 'returned') await createTask(ctx, { subject: `Correct and send again: ${String(item.summary ?? item.number)}`, short: 'Correct what was returned', about: item.summary ? String(item.summary) : null, description: comment!.trim(), assignee_id: String(item.requested_by), member_id: item.member_id as string | null, episode_id: item.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:${String(item.object)}:${recordId}`, words: true });
+  if (decision === 'returned') await createTask(ctx, { subject: `Correct and send again: ${String(item.summary ?? 'your work')}`, short: 'Correct what was returned', about: item.summary ? String(item.summary) : null, description: comment!.trim(), assignee_id: String(item.requested_by), member_id: item.member_id as string | null, episode_id: item.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:${String(item.object)}:${recordId}`, words: true });
   return { item: await getRecord(ctx, 'review_item', itemId, { system: true }) };
 }
 

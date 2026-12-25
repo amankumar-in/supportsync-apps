@@ -150,11 +150,11 @@ describe.skipIf(!url)('names and answers in running cases', () => {
   });
 
   it('a denial asks one question: a new request takes the case back, an approval after an appeal goes on, and nothing ends by itself', async () => {
-    const p = await person(); const i = await start(p.episode_id, 'e_denrec'); const ask = (await step(i, 'e_denrec')).task_id!; expect(await task(ask)).toMatchObject({ subject: expect.stringMatching(/^Authorization denied: decide the next step with /), status: 'open' });
+    const p = await person(); const i = await start(p.episode_id, 'e_denrec'); const ask = (await step(i, 'e_denrec')).task_id!; expect(await task(ask)).toMatchObject({ subject: expect.stringMatching(/^Talk with .+ about the denied authorization and decide what comes next$/), status: 'open' });
     // The denial recorded on the authorization page asks for the same work: it joins the task that is there.
     const auth = await make('authorization', { ...p, payer_id: plan, program_id: ecm, type: 'initial', status: 'denied', decision_on: '2026-12-19' }); await runtime.idle();
     expect(await common.createTask(ctx, { subject: 'Talk with the member about the denied authorization and decide what comes next', assignee_id: ctx.user.id, due_date: '2026-12-21', ...p, source: 'Authorization', source_key: `authorization:${auth.id}:denied` })).toBeTruthy();
-    expect(await db.query(`select 1 from o_task where agency_id = $1 and episode_id = $2 and subject like 'Authorization denied%' and status = 'open'`, [ctx.agency.id, p.episode_id])).toHaveLength(1);
+    expect(await db.query(`select 1 from o_task where agency_id = $1 and episode_id = $2 and subject like '%about the denied authorization%' and status = 'open'`, [ctx.agency.id, p.episode_id])).toHaveLength(1);
     expect((await step(i, 'e_denrec')).status).toBe('available'); expect((await step(i, 'n_reason')).status).toBe('not_started');
     await answer(i, 'e_denrec', 'Send a new request'); await runtime.idle();
     // The old denial does not finish the new request.
