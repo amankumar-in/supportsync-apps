@@ -21,7 +21,7 @@ export function useMarkInError(object: string, id: string, onDone: () => void) {
     catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); }
   };
   const dialog = open && <Modal open title="Mark as entered in error" okText="Mark as entered in error" okButtonProps={{ danger: true }} confirmLoading={busy} onOk={() => form.submit()} onCancel={() => setOpen(false)} destroyOnHidden>
-    <p>It no longer counts anywhere and leaves the lists and the member website. It stays under “Entered in error” and cannot be brought back.</p>
+    <p>It no longer counts anywhere and leaves the lists and the member website. It stays under “Entered in error”, where it can be read with its papers, and cannot be brought back.</p>
     <Form form={form} layout="vertical" onFinish={(v) => void save(v as { reason: string })}>
       <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]} validateStatus={problem ? 'error' : undefined} help={problem ?? undefined}><Input.TextArea rows={3} maxLength={500} /></Form.Item>
     </Form>
@@ -38,7 +38,7 @@ export function EnteredInError({ object }: { object: string }) {
   return <>
     <Button onClick={() => setOpen(true)}>Entered in error</Button>
     <Modal open={open} width={900} title="Entered in error" footer={null} onCancel={() => setOpen(false)} destroyOnHidden>
-      <DataTable<RecordRow> rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} opens={null} cards={['Member', 'Marked', 'Reason']} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No records' }} columns={[
+      <DataTable<RecordRow> rowKey="id" loading={q.isLoading} dataSource={q.data?.records ?? []} opens={{ to: (r) => `/entered-in-error/${object}/${r.id}` }} cards={['Member', 'Marked', 'Reason']} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No records' }} columns={[
         { title: 'Record', key: 'name', render: (_, r) => <strong>{String(r._name ?? r.number ?? '')}</strong> },
         { title: 'Member', key: 'member', render: (_, r) => labels(r).member_id ?? labels(r).organization_id ?? '' },
         { title: 'Marked', key: 'at', render: (_, r) => <>{formatDateTime(String(r.error_at))}<br />{String(r.error_by_name ?? '')}</> },

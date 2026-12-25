@@ -133,7 +133,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         planForm && { tone: 'info', title: `Final copy of a plan form, version ${planForm.version}`, why: planForm.edition ? `Edition ${planForm.edition}` : undefined, action: <><Button size="small" onClick={() => navigate(`/plan-forms/${planForm.id}`)}>Open form</Button>{correctable && <Button size="small" onClick={() => setCorrecting(true)}>Correct this form</Button>}</> },
         q.data!.newer && { tone: 'info', title: `Replaced by ${q.data!.newer.name}`, action: <Button size="small" onClick={() => onMade?.(q.data!.newer!.id)}>Open</Button> },
         d.mismatch && { tone: 'bad', title: 'This file failed its integrity check', why: 'Stop and tell your administrator before using it.' },
-        d.deleted_at && { tone: 'warn', title: `In trash since ${formatDate(d.deleted_at)}` },
+        d.error_at ? { tone: 'warn', title: `Entered in error, ${formatDate(d.error_at)}`, why: 'It stays with its record.', action: d.error_object && d.error_record_id && <Button size="small" onClick={() => navigate(`/entered-in-error/${d.error_object}/${d.error_record_id}`)}>Open record</Button> } : d.deleted_at && { tone: 'warn', title: `In trash since ${formatDate(d.deleted_at)}` },
         lock && { tone: heldByOther ? 'warn' : 'info', title: `${lock.kind === 'checkout' ? 'Checked out' : 'Locked'} by ${lock.user_id === me ? 'you' : lock.name ?? 'another user'}${lock.until ? ` until ${formatDateTime(lock.until)}` : ''}` },
         locked && { tone: 'info', title: 'Locked record', why: d.lock_reason },
       ]} />

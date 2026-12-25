@@ -630,6 +630,7 @@ function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: S
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted || options.inError ? 't.deleted_at is not null' : 't.deleted_at is null'];
   // "Entered in error" is a list for everybody who reads the type; the other deleted records are for who may restore.
   if (options.inError) where.push(object.fields.some((f) => f.key === 'error_at') ? 't.error_at is not null' : 'false');
+  else if (options.deleted && object.fieldMap.has('error_at')) where.push('t.error_at is null');
   const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
@@ -858,13 +859,14 @@ export async function visibleNames(ctx: Ctx, key: string, ids: string[], options
   return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
 
-export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean; /** One covered field to give in full. Only for `showValue` (platform/shown-values.ts), which decides and logs. */ shown?: string } = {}): Promise<RecordRow> {
+export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean; /** Also one marked as entered in error, only to read (modules/clinical/entered-in-error.ts). */ inError?: boolean; /** One covered field to give in full. Only for `showValue` (platform/shown-values.ts), which decides and logs. */ shown?: string } = {}): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   if (!isUuid(id)) throw notFound(object.label);
   const sql = new Sql();
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`];
-  if (!options.deleted) where.push('t.deleted_at is null');
+  const marked = Boolean(options.inError) && whole.fieldMap.has('error_at');
+  if (!options.deleted) where.push(marked ? '(t.deleted_at is null or t.error_at is not null)' : 't.deleted_at is null');
   const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
@@ -1571,7 +1573,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 }
 
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
-  await getRecord(ctx, key, id);
+  await getRecord(ctx, key, id, { inError: true });
   const lines = await withWords(ctx.agency.id, await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
     `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action not in ('view', 'refused') order by at desc limit 500`,
     [ctx.agency.id, key, id],

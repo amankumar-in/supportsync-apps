@@ -25,6 +25,7 @@ import { chosenMember, maySaveBeyond } from '../../platform/lookup-purposes.js';
 import { refuseHeld } from '../../platform/holds.js';
 import { getObject } from '../../platform/registry.js';
 import { internal } from './internal.js';
+import { refuseSigned, whoIs } from './signed-papers.js';
 import { cleanName, extensionOf, keepBuffer, readStored, sealBlobs, sha256Of, type Received } from './storage.js';
 import { extractText } from './text.js';
 import './tables.js';
@@ -37,7 +38,7 @@ export interface DocumentRow {
   sensitive: boolean | null; document_date: string | null; expires_on: string | null; member_id: string | null; starred: boolean | null;
   kind: string; mime: string; extension: string | null; size: number; sha256: string; version: number; current_version_id: string | null; pages: number | null;
   locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null;
-  owner_id: string | null; created_at: string; created_by: string | null; updated_at: string; updated_by: string | null; deleted_at: string | null;
+  owner_id: string | null; created_at: string; created_by: string | null; updated_at: string; updated_by: string | null; deleted_at: string | null; /** With a record entered in error (signed-papers.ts). */ error_at?: string | null;
   custom: Record<string, unknown>; sensitive_tags?: string[] | null;
 }
 
@@ -186,7 +187,8 @@ async function listNow(ctx: Ctx, input: ListQuery) {
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
   const where = visibility(ctx, params, folders, { viaRecord: input.viaRecord, via: input.object && input.recordId ? { object: input.object, recordId: input.recordId } : undefined, closed: await closedByLinks(ctx) });
-  where.push(input.trash ? 'd.deleted_at is not null' : 'd.deleted_at is null');
+  // The paper of a record entered in error is no waste: it stands with that record only.
+  where.push(input.trash ? 'd.deleted_at is not null and d.error_at is null' : 'd.deleted_at is null');
   if (!input.trash && !input.ids) where.push(CURRENT_COPY);
   if (input.ids) where.push(`d.id = any(${params.p(input.ids)}::uuid[])`);
   if (input.ownerId) where.push(`coalesce(d.owner_id, d.created_by) = ${params.p(input.ownerId)}`);
@@ -258,6 +260,11 @@ async function listNow(ctx: Ctx, input: ListQuery) {
 export async function getDocument(ctx: Ctx, id: string, options: { deleted?: boolean; viaRecord?: boolean; via?: Via } = {}): Promise<DocumentRow> {
   if (!ctx.can('document.view')) throw forbidden('Your role does not allow you to see documents.');
   if (!isUuid(id)) throw notFound('Document');
+  if (options.deleted) {
+    // The paper of a record entered in error opens to whoever may read that record, and from nowhere else.
+    const [kept] = await query<{ error_object: string; error_record_id: string }>(`select error_object, error_record_id from o_document where id = $1 and agency_id = $2 and error_at is not null`, [id, ctx.agency.id]);
+    if (kept) { const via = { object: kept.error_object, recordId: kept.error_record_id }; await getRecord(ctx, via.object, via.recordId, { inError: true }).catch((e) => { throw ifMissing(notFound('Document'))(e); }); options = { ...options, viaRecord: true, via }; }
+  }
   const folders = await allFolders(ctx.agency.id);
   const params = new Params();
   const where = visibility(ctx, params, folders, { ...options, closed: await closedByLinks(ctx, id) });
@@ -459,6 +466,7 @@ export async function addVersion(ctx: Ctx, id: string, file: { sha256: string; s
   if (!ctx.can('document.edit')) throw forbidden();
   const doc = await getDocument(ctx, id);
   await assertChangeable(ctx, doc, 'replace');
+  await refuseSigned(whoIs(ctx), id, 'replace');
   await assertFileLevel(ctx, doc, 'editor');
   if (file.sha256 === doc.sha256 && restoredFrom === null) throw badRequest('This file is exactly the same as the current version, so no new version was added.');
   const at = now();
@@ -493,6 +501,7 @@ export async function updateDocument(ctx: Ctx, id: string, patch: DocumentPatch)
   // A star and a move change nothing in the file; everything else needs editing access to it.
   if (Object.keys(patch).some((k) => k !== 'starred')) await assertFileLevel(ctx, doc, 'editor');
   if (!doc.locked && Object.keys(patch).some((k) => !['starred', 'tags', 'folder_id'].includes(k))) await assertChangeable(ctx, doc, 'change');
+  if (patch.member_id !== undefined && (patch.member_id ?? null) !== (doc.member_id ?? null) && doc.member_id) await refuseSigned(whoIs(ctx), id, 'move to another member');
   if (patch.sensitive !== undefined && patch.sensitive !== Boolean(doc.sensitive) && !canSeeSensitive(ctx)) throw forbidden('Only people allowed to see sensitive information can mark or unmark a document as sensitive.');
   if (patch.name !== undefined) {
     // The file ending stays with the file: renaming never changes what kind of file it is.
@@ -557,6 +566,7 @@ export async function unlinkDocument(ctx: Ctx, id: string, object: string, recor
   const doc = await getDocument(ctx, id);
   // Taking the member or the Episode off a file would take it out of the hold.
   if (object === 'member' || object === 'episode') await refuseHeld(ctx, 'document', { id });
+  await refuseSigned(whoIs(ctx), id, 'take away', object === 'member' ? undefined : { object, id: recordId });
   await query(`delete from doc_link where agency_id = $1 and document_id = $2 and object = $3 and record_id = $4`, [ctx.agency.id, id, object, recordId]);
   if (object === 'member' && doc.member_id === recordId) await query(`update o_document set member_id = null where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
   await logAccess(ctx, doc, 'unlink', `Removed from ${an(getObject(object)?.label.toLowerCase() ?? 'record')}`);
@@ -572,6 +582,7 @@ export async function trashDocument(ctx: Ctx, id: string, reason?: string): Prom
     throw badRequest('Signed copies and finished forms cannot be deleted. If one is wrong, make a corrected version; the earlier copy stays on file.');
   }
   await assertChangeable(ctx, doc, 'delete');
+  await refuseSigned(whoIs(ctx), id, 'delete');
   await assertFileLevel(ctx, doc, 'editor');
   const open = await openTags('keeping', () => query(`select 1 from o_signature_request where agency_id = $1 and document_id = $2 and deleted_at is null and status in ('sent','viewed','partly_signed') limit 1`, [ctx.agency.id, id]));
   if (open.length) throw badRequest('This document is out for signature. Cancel the signature request first.');
@@ -585,6 +596,7 @@ export async function restoreDocument(ctx: Ctx, id: string): Promise<DocumentRow
   if (!ctx.can('document.delete') && !ctx.can('data.restore')) throw forbidden();
   const doc = await getDocument(ctx, id, { deleted: true });
   if (!doc.deleted_at) return doc;
+  if (doc.error_at) throw badRequest('This paper belongs to a record entered in error and stays with it.');
   // If its folder is gone, the file comes back at the top level rather than vanishing.
   const folder = doc.folder_id ? await query(`select 1 from o_document_folder where id = $1 and agency_id = $2 and deleted_at is null`, [doc.folder_id, ctx.agency.id]) : [1];
   await query(`update o_document set deleted_at = null, folder_id = $3, updated_at = $4, updated_by = $5 where id = $1 and agency_id = $2`, [id, ctx.agency.id, folder.length ? doc.folder_id : null, now(), ctx.user.id]);
@@ -627,7 +639,7 @@ export async function memberChecklist(ctx: Ctx, memberId: string): Promise<Check
 export async function storageUsage(ctx: Ctx) {
   const [stored] = await query<{ bytes: number; files: number }>(`select coalesce(sum(size), 0)::bigint as bytes, count(*)::int as files from doc_blob where agency_id = $1`, [ctx.agency.id]);
   const [docs] = await query<{ documents: number; trashed: number; versions: number }>(
-    `select count(*) filter (where deleted_at is null)::int as documents, count(*) filter (where deleted_at is not null)::int as trashed, (select count(*)::int from doc_version where agency_id = $1) as versions from o_document where agency_id = $1`, [ctx.agency.id]);
+    `select count(*) filter (where deleted_at is null)::int as documents, count(*) filter (where deleted_at is not null and error_at is null)::int as trashed, (select count(*)::int from doc_version where agency_id = $1) as versions from o_document where agency_id = $1`, [ctx.agency.id]);
   const byCategory = await query<{ category: string | null; bytes: number; documents: number }>(`select category, coalesce(sum(size), 0)::bigint as bytes, count(*)::int as documents from o_document where agency_id = $1 and deleted_at is null group by category order by 2 desc`, [ctx.agency.id]);
   const limit = Number((ctx.agency.settings.documents as { storage_limit_gb?: number } | undefined)?.storage_limit_gb ?? 0);
   return { bytes: Number(stored?.bytes ?? 0), files: stored?.files ?? 0, documents: docs?.documents ?? 0, trashed: docs?.trashed ?? 0, versions: docs?.versions ?? 0, byCategory: byCategory.map((r) => ({ ...r, bytes: Number(r.bytes) })), limitBytes: limit > 0 ? limit * 1024 ** 3 : null };

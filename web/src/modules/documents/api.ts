@@ -8,7 +8,7 @@ export interface DocumentRow {
   id: string; number: string; name: string; folder_id: string | null; folder_path?: string | null; category: string | null; description: string | null; tags: string[] | null; sensitive: boolean | null;
   sensitive_tags?: string[] | null; document_date: string | null; expires_on: string | null; member_id: string | null; member_name?: string | null; starred: boolean | null; kind: string; mime: string; extension: string | null; size: number; sha256: string;
   version: number; /** The plan's edition, on the final copy of a plan form. */ edition?: string | null; pages: number | null; signers?: string | null; locked_by?: string | null; mismatch?: boolean | null; locked: boolean | null; lock_reason: string | null; source: string | null; signature_status: string | null; superseded_by_id: string | null; owner_id: string | null;
-  created_at: string; created_by: string | null; updated_at: string; deleted_at: string | null; snippet?: string | null; link_count?: number; custom?: Record<string, unknown>;
+  created_at: string; created_by: string | null; updated_at: string; deleted_at: string | null; error_at?: string | null; error_object?: string | null; error_record_id?: string | null; snippet?: string | null; link_count?: number; custom?: Record<string, unknown>;
 }
 export type Level = 'uploader' | 'previewer' | 'viewer' | 'commenter' | 'viewer_uploader' | 'editor' | 'manager';
 export interface Folder { id: string; name: string; parent_id: string | null; description: string | null; color: string | null; restricted: boolean | null; starred: boolean | null; shared: boolean; level: Level | null; /** May add files, also without seeing what is in it. */ adds: boolean; count: number }
