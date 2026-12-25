@@ -11,7 +11,7 @@ import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, ifMissing } from '../../lib/errors.js';
-import { agencyPicklists, getRecord, picklistOptions, resolveObject } from '../../platform/engine.js';
+import { agencyPicklists, getRecord, picklistOptions, resolveObject, visitStatus } from '../../platform/engine.js';
 import type { FieldDef, ObjectDef, RecordRow } from '../../platform/types.js';
 import { sensitiveEpisodes } from '../members/episode-privacy.js';
 import { ageOn, decideContact, type ContactFacts, type DenyReason, type Item as Asked, type MemberFacts } from '../portal/access.js';
@@ -216,7 +216,7 @@ async function textOf(ctx: Ctx, item: Item, labels: Labels, request: RecordRow, 
   const source = SOURCES.find((s) => s.object === item.object); const { from, to, own } = windowOf(request);
   if (source?.rolled) {
     const rows = await rolledRows(ctx, source, String(request.member_id), { from, to, episodes, own }); const label = (list: string, v: unknown) => (v ? labels.get(list)?.get(String(v)) ?? '' : '');
-    if (item.object === 'calendar_event') return rows.map((r) => [`**${moment(ctx, r.start_at)}**`, `${[r.type, r.staff && `with ${r.staff}`, r.place ?? label('event_location_type', r.location_type)].filter(Boolean).join(', ')}`, r.attendance ? label('group_attendance', r.attendance) : label('appointment_status', r.status), r.cancel_reason && `Reason: ${label('appointment_cancel_reason', r.cancel_reason) || plain(String(r.cancel_reason))}`].filter(Boolean).join('\n')).join('\n');
+    if (item.object === 'calendar_event') return rows.map((r) => [`**${moment(ctx, r.start_at)}**`, `${[r.type, r.staff && `with ${r.staff}`, r.place ?? label('event_location_type', r.location_type)].filter(Boolean).join(', ')}`, r.attendance ? label('group_attendance', r.attendance) : visitStatus(label, { status: r.status, agency_status: r.agency_status }), r.cancel_reason && `Reason: ${label('appointment_cancel_reason', r.cancel_reason) || plain(String(r.cancel_reason))}`].filter(Boolean).join('\n')).join('\n');
     const def = await resolveObject(ctx.agency.id, item.object); const [head, ...rest] = source.rolled.fields.map((k) => def.fields.find((f) => f.key === k)).filter((f): f is FieldDef => Boolean(f));
     return rows.map((r) => `**${show(ctx, head!, r as RecordRow, labels) ?? 'No date'}**\n${rest.map((f) => { const t = show(ctx, f, r as RecordRow, labels); return t ? `${f.label}: ${plain(t)}` : ''; }).filter(Boolean).join('; ')}`).join('\n');
   }

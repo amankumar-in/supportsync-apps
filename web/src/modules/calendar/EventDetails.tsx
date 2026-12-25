@@ -263,7 +263,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             ) }]} />
           )}
           <Space size={4} wrap className="cal-details-tags">
-            {isAppointment && <StatusTag status={event.status} own={event.agency_status} />}
+            {isAppointment && <StatusTag of={event} />}
             {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
             {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
             {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}

@@ -382,9 +382,9 @@ describe.skipIf(!url)('video visits', () => {
     const seat = await visits.publicJoin(room, { name: 'Zed R.' });
     const c = await connect(seat.ticket); await c.until((m) => m.t === 'welcome');
     const mine = (await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!;
-    expect(mine).toMatchObject({ mine: true, memberName: 'Zztest Rivera', window: 'open', status: 'not_started', appointment: { status: 'scheduled', own: null } });
+    expect(mine).toMatchObject({ mine: true, memberName: 'Zztest Rivera', window: 'open', status: 'not_started', appointment: { status: 'scheduled', agency_status: null } });
     // Confirmed on the calendar is confirmed here, under the agency's own name for it when it has one.
-    await db.query(`update o_calendar_event set status = 'confirmed' where id = $1`, [eventId]); expect((await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!.appointment).toEqual({ status: 'confirmed', own: null }); await db.query(`update o_calendar_event set status = 'scheduled' where id = $1`, [eventId]);
+    await db.query(`update o_calendar_event set status = 'confirmed' where id = $1`, [eventId]); expect((await visits.queue(ana)).visits.find((x) => x.eventRef === eventId)!.appointment).toEqual({ status: 'confirmed', agency_status: null }); await db.query(`update o_calendar_event set status = 'scheduled' where id = $1`, [eventId]);
     expect((mine.waiting as Array<{ name: string }>).map((w) => w.name)).toEqual(['Zed R.']);
     expect((await visits.queue(outsider)).visits).toHaveLength(0);
     // The appointment's staff are told someone is waiting, with no health detail in the notification.

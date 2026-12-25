@@ -6,6 +6,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { formatClock } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
+import { useVisitStatus } from '../../lib/visit-status';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
@@ -52,12 +53,12 @@ export function VisitQueuePage() {
 
 /** What happens in the visit itself comes first; else the status of the appointment, in the words of the calendar and the day sheet. */
 function StateOf({ v, now }: { v: QueueVisit; now: number }): ReactNode {
-  const { option } = useMeta(); const at = v.appointment;
+  const said = useVisitStatus(); const at = v.appointment;
   if (v.waiting.length) return <Status tone="warn">{`Waiting ${since(v.waiting.reduce((a, w) => (w.since < a ? w.since : a), v.waiting[0]!.since), now)}`}</Status>;
   if (v.outcome) return <Status tone={v.outcome === 'Completed' ? 'good' : 'none'}>{v.outcome}</Status>;
   if (v.status === 'ended') return <Status tone="warn">Outcome not set</Status>;
   if (v.status === 'open') return <Status tone="info">In progress</Status>;
-  const words = at.own ?? option('appointment_status', at.status)?.label ?? 'Scheduled'; const late = ['scheduled', 'confirmed', 'checked_in'].includes(at.status) && new Date(v.start).getTime() < now;
+  const words = said(at).label || 'Scheduled'; const late = ['scheduled', 'confirmed', 'checked_in'].includes(at.status) && new Date(v.start).getTime() < now;
   return <><Status tone={at.status === 'completed' ? 'good' : at.status === 'no_show' ? 'bad' : 'none'}>{words}</Status>{late && <>{' '}<Status tone="bad">Not started</Status></>}</>;
 }
 function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; now: number; pending: boolean; error: unknown; retry: () => void }) {

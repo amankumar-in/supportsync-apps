@@ -11,7 +11,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { createRecord, deleteRecord, mayPutMembers, updateRecord, visibleIds } from '../../platform/engine.js';
+import { createRecord, deleteRecord, listWords, mayPutMembers, updateRecord, visibleIds, visitStatus } from '../../platform/engine.js';
 import { logChosen } from '../../platform/lookup-purposes.js';
 import { getObject } from '../../platform/registry.js';
 import { calendarLevel, canManageOthers, canOverrideConflicts, canWriteOn, ensurePersonalCalendar, eventAccess, isScheduler, loadCalendars, schedulingSettings, type CalendarRow, type Level } from './access.js';
@@ -395,7 +395,7 @@ async function bookingTasks(ctx: Ctx, row: EventRow, type: Record<string, unknow
   const due = localDate(new Date(Math.max(now().getTime(), row.start_at.getTime() - 2 * 86_400_000)), tz);
   const out: string[] = [];
   if (type.interpreter_task === true && row.interpreter_needed === true) {
-    const language = row.language ? String(row.language).replace(/_/g, ' ') : null;
+    const language = row.language ? (await listWords(ctx.agency.id))('language', row.language) : null;
     await createTask(ctx, { subject: `Arrange an interpreter${language ? ` (${language})` : ''} for the appointment on ${when}`, assignee_id: ctx.user.id, member_id: row.member_id, episode_id: row.episode_id, due_date: due, type: 'follow_up', source: 'Calendar', source_key: `interpreter:${row.id}` });
     out.push('Arrange an interpreter');
   }
@@ -606,7 +606,7 @@ export async function updateEvent(ctx: Ctx, id: string, input: Record<string, un
   await assertCanEdit(ctx, t.row);
   if (['self_pay', 'copay', 'payer_id', 'payer_2_id', 'payer_3_id', 'member_id', 'start_at', 'program_id'].some((k) => k in patch)) await assertVisitBilling(ctx, merged(ctx, t.row, patch).row);
   // Once an appointment has reached a locked status it is not moved or given to someone else; its status is changed first.
-  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before moving or reassigning it.`);
+  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status)) && movesIt(t.row, patch)) throw badRequest(`This appointment has the status “${visitStatus(await listWords(ctx.agency.id), t.row)}”. Change its status before moving or reassigning it.`);
   if (t.row.kind === 'out_of_office' || patch.kind === 'out_of_office') {
     if (patch.rrule) throw badRequest(TIME_OFF_ONCE);
     // Other days or another type is another request: the person's own waits for a decision again.
@@ -677,7 +677,7 @@ export async function deleteEvent(ctx: Ctx, id: string, options: WriteOptions = 
   if (!ctx.can('calendar_event.delete')) throw forbidden('Your role does not allow you to delete calendar entries.');
   const t = await target(ctx, id, options.occurrence);
   await assertCanEdit(ctx, t.row);
-  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status))) throw badRequest(`This appointment is ${String(t.row.status).replace(/_/g, ' ')}. Change its status before deleting it.`);
+  if (t.row.kind === 'appointment' && schedulingSettings(ctx.agency).locked_statuses.includes(String(t.row.status))) throw badRequest(`This appointment has the status “${visitStatus(await listWords(ctx.agency.id), t.row)}”. Change its status before deleting it.`);
   const undo = new UndoLog(ctx);
   const scope = options.scope ?? (t.row.rrule ? (t.key ? 'this' : 'all') : 'this');
   const remove = async (rowId: string) => { await undo.touch(rowId); await deleteRecord(ctx, 'calendar_event', rowId, { system: true }); };
@@ -777,7 +777,7 @@ export async function changeStatus(ctx: Ctx, id: string, action: string, input: 
     await save(ctx, row.id, { agency_status: input.agency_status ?? null }, undefined, input.version && row.id === id ? input.version : null);
     return finish(ctx, undo, `Changed the status of "${row.title}"`, [row.id]);
   }
-  if (!(input.from_note ? step.from : stepsFrom(ctx, action)).includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${row.status.replace(/_/g, ' ')}" cannot be ${step.label.toLowerCase()}.`);
+  if (!(input.from_note ? step.from : stepsFrom(ctx, action)).includes(row.status)) throw conflict(row.status === step.to ? 'This appointment already has that status.' : `An appointment that is "${visitStatus(await listWords(ctx.agency.id), row)}" cannot be ${step.label.toLowerCase()}.`);
   if (action === 'reopen' && !input.from_note) await refuseSigned(ctx, row);
   const at = now().toISOString();
   const patch: Record<string, unknown> = { status: step.to, agency_status: input.agency_status ?? null };
