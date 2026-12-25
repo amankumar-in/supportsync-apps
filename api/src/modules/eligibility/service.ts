@@ -10,7 +10,7 @@ import { jobMayRun, moduleOn } from '../platform-console/holdings.js';
 import { applyAnswer } from './apply.js';
 import { coverageInUseSql } from './in-use.js';
 import { belongsTo, identityDifferences } from './match.js';
-import { escalateChanges } from './reviews.js';
+import { escalateChanges, takeBack } from './reviews.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
 import { addDays as addCalendarDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { openCoverage } from '../billing/lines.js';
@@ -626,7 +626,7 @@ export async function recordManualCheck(ctx: Ctx, input: ManualInput): Promise<R
   }, { system: true });
 
   // The corrected check keeps its words and its result, and proves nothing any more: every reader of coverage asks for "active".
-  if (wrong) await updateRecord(ctx, 'eligibility_check', wrong.id, { replaced_by_id: check.id, active: null }, { system: true, reason: input.correctionReason!.trim() });
+  if (wrong) { await updateRecord(ctx, 'eligibility_check', wrong.id, { replaced_by_id: check.id, active: null }, { system: true, reason: input.correctionReason!.trim() }); await takeBack(ctx, wrong, input.correctionReason!.trim()); }
   const previous = await previousAnswer(ctx.agency.id, String(member.id), String(payer.id), check.id);
   const changes = compareResults(previous?.result ?? null, summaryLike, await coverageOnFile(ctx.agency.id, String(member.id), String(payer.id)));
   check = await updateRecord(ctx, 'eligibility_check', check.id, { previous_check_id: previous?.id ?? null, changes, has_changes: changes.length > 0, change_summary: changes.map((c) => c.message).join(' ').slice(0, 2000) || null }, { system: true });
@@ -1038,10 +1038,9 @@ export async function runFileWork(deps: ServiceDeps = {}, options: { agencyIds?:
   return out;
 }
 
-/** Every agency's coverages catch up with the checks on file (latest.ts). */
-async function catchUpAll(): Promise<void> {
-  const { catchUpVerifications } = await import('./latest.js');
-  for (const agency of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'eligibility')}`)) await inAgency(agency.id, async () => { const ctx = await systemContext(agency.id); if (ctx) await catchUpVerifications(ctx); });
+async function dropEmptyEverywhere(): Promise<void> {
+  const { dropEmptyChecks } = await import('./latest.js');
+  for (const agency of await query<{ id: string }>(`select id from agency where ${moduleOn('id', 'eligibility')}`)) await inAgency(agency.id, async () => { const ctx = await systemContext(agency.id); if (ctx) await dropEmptyChecks(ctx); });
 }
 
 export function startEligibilityJobs(log: { info: (o: object, m: string) => void; error: (o: object, m: string) => void }): void {
@@ -1054,7 +1053,7 @@ export function startEligibilityJobs(log: { info: (o: object, m: string) => void
     runRecheckRules().catch((error: Error) => log.error({ error: error.message }, 'Scheduled eligibility checks failed'));
     runQueuedChecks().catch((error: Error) => log.error({ error: error.message }, 'Waiting eligibility checks failed'));
     runFileWork().catch((error: Error) => log.error({ error: error.message }, 'Eligibility batch files failed'));
-    catchUpAll().catch((error: Error) => log.error({ error: error.message }, 'Coverage verifications could not catch up'));
+    dropEmptyEverywhere().catch((error: Error) => log.error({ error: error.message }, 'Coverage verifications could not catch up'));
     runAppointmentCheck().catch((error: Error) => log.error({ error: error.message }, 'Appointment eligibility check failed'));
   };
   resumeBatches().then((count) => { if (count) log.info({ batches: count }, 'Resumed eligibility batches'); }).catch((error: Error) => log.error({ error: error.message }, 'Could not resume eligibility batches'));

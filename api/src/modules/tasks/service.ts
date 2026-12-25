@@ -1,6 +1,7 @@
 // Tasks beyond the generic record: notifications when a task is given to someone or someone is mentioned,
 // reminders at the time a person chose, a morning summary of what is due, repeating tasks, restoring a
 // task you deleted, comments with @mentions, and the supervisor's workload view.
+import { lateTaskSql } from './standing.js';
 import { taskSeenSql } from './sensitive.js';
 import { addDays, dayIn as dayInZone } from '../../lib/agency-date.js';
 import { daysOff, offOn } from './away.js';
@@ -207,7 +208,7 @@ export async function taskCounts(agencyId: string, today: string, userIds?: stri
   return query<{ user_id: string; open: number; overdue: number; due_today: number; no_date: number; urgent: number; done_7d: number }>(
     `select m.user_id,
             count(t.id) filter (where t.status in ('open','in_progress','waiting'))::int as open,
-            count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.due_date < $2::date)::int as overdue,
+            count(t.id) filter (where ${lateTaskSql('t', '$2::date')})::int as overdue,
             count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.due_date = $2::date)::int as due_today,
             count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.due_date is null)::int as no_date,
             count(t.id) filter (where t.status in ('open','in_progress','waiting') and t.priority in ('urgent','high'))::int as urgent,

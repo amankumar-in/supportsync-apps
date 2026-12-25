@@ -18,7 +18,8 @@ import type { FieldDef, Filter, FilterSet, ObjectDef, RecordRow, SavedView, Sort
 import { itemsOf } from '../lib/types';
 import { BoardView } from './BoardView';
 import { ChangeOwner } from './ChangeOwner';
-import { FieldValue, recordPath } from './FieldValue';
+import { FieldValue, STANDS, recordPath } from './FieldValue';
+import { Face } from '../ui/Face';
 import { completeSets, countFilters, FilterBuilder, filterIsComplete } from './FilterBuilder';
 import { Chosen, useMayChoose } from './list/Chosen';
 import { sharesWithAll, ViewDialog } from './list/Views';
@@ -241,6 +242,10 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   const masked = (id: string) => hideNames && !shownRows.has(id);
   // Columns this person pinned follow the first one and stay in sight.
   const pinned = wide ? (pins[place] ?? []).filter((k) => shown.includes(k) && k !== shown[0]) : []; const inSight = pinned.length ? [shown[0]!, ...pinned, ...shown.slice(1).filter((k) => !pinned.includes(k))] : shown;
+  // A list of people shows each person's initials before the name (ui/Face.tsx): given name first, so the letters are the same wherever the person appears.
+  const faceOf = (record: RecordRow) => [...pair!].reverse().map((k) => record[k]).filter(Boolean).join(' ') || String(record._name ?? '');
+  // One column of a list carries the mark of how a row stands: the stage when the list has one, else the status. The others say it in words.
+  const marked = columns.find((k) => /stage/.test(k)) ?? columns.find((k) => STANDS.test(k));
   const nameOf = (record: RecordRow) => (masked(record.id) && initials(record.first_name, record.last_name)) || pair!.map((k) => record[k]).filter(Boolean).join(', ') || record._labels?.member_id || record._name || 'Open';
   const origin = useOrigin<RecordRow>(inRecord ? null : originGroup(object), (r) => r._name).map(({ filters: _f, onFilter: _o, ...c }) => ({ ...c, onCell: () => ({ 'data-label': c.title }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement> }));
   const own = listColumnFor(object); const useValues = own?.useValues ?? noValues; const values = useValues(useMemo(() => (data?.records ?? []).map((r) => r.id), [data]));
@@ -250,7 +255,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   /** A value, changed in its cell. The stage is moved on the board or the record, which ask for what the stage needs. */
   const cellOf = (field: FieldDef, record: RecordRow) => {
     if (masked(record.id) && PRIVATE.test(field.key) && record[field.key]) return <span className="ss-quiet">Hidden</span>;
-    const value = <FieldValue field={field} record={record} compact />; if (!inCell.has(field.key) || field.key === def.stageField || record._masked?.includes(field.key) || ['textarea', 'richtext', 'json'].includes(field.type)) return value;
+    const value = <FieldValue field={field} record={record} compact plain={STANDS.test(field.key) && field.key !== marked} />; if (!inCell.has(field.key) || field.key === def.stageField || record._masked?.includes(field.key) || ['textarea', 'richtext', 'json'].includes(field.type)) return value;
     const at = `${record.id}:${field.key}`; if (cell === at) return <FieldEditor def={def} field={field} record={record} onClose={() => setCell(null)} />;
     return <span className="rd-value">{value}<button type="button" className="rd-pencil" aria-label={`Edit ${field.label} of ${record._name || def.label.toLowerCase()}`} onClick={() => (field.key === 'owner_id' ? setOwned(record) : setCell(at))}><Icon name="edit" /></button></span>;
   };
@@ -261,7 +266,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
     if (pair && index === 0) return {
       key, title: def.label, sorter: { multiple: 1 }, sortOrder: sorted ? (sorted.dir === 'asc' ? 'ascend' : 'descend') : null, width: wide ? 220 : undefined, fixed: wide ? 'left' : undefined,
       onCell: () => ({ 'data-label': def.label, className: 'ss-cell-primary' }) as unknown as React.TdHTMLAttributes<HTMLTableCellElement>,
-      render: (_: unknown, record: RecordRow) => <span className="ls-name"><Link to={recordPath(object, record.id)} className="ss-row-link">{nameOf(record)}</Link>{columns.includes('number') && record.number ? <small>{String(record.number)}</small> : null}{masked(record.id) && <button type="button" className="ss-row-reveal" onClick={(e) => { e.stopPropagation(); setShownRows((all) => new Set(all).add(record.id)); }}>Show</button>}</span>,
+      render: (_: unknown, record: RecordRow) => <span className="ls-who"><Face name={faceOf(record)} /><span className="ls-name"><Link to={recordPath(object, record.id)} className="ss-row-link">{nameOf(record)}</Link>{columns.includes('number') && record.number ? <small>{String(record.number)}</small> : null}{masked(record.id) && <button type="button" className="ss-row-reveal" onClick={(e) => { e.stopPropagation(); setShownRows((all) => new Set(all).add(record.id)); }}>Show</button>}</span></span>,
     };
     return {
       key,

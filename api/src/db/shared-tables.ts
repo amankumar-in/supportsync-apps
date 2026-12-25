@@ -40,8 +40,13 @@ export const SHARED: Record<string, [who: Who, reason: string]> = {
   exchange_value_list: ['read', 'Code lists the state names in its layouts for plan files'],
   mig_template: ['everyone', 'Field matching for a prior system, without data'],
 
+  learning_video: ['ways', 'Videos of the learning site, the same for everybody'],
+  learning_set: ['ways', 'Courses and learning paths of the learning site'],
+  learning_progress: ['ways', 'What a person watched on the learning site, whichever agency they work for'],
+  learning_record: ['ways', 'Lessons a person finished'],
   platform_admin: ['ways', 'Operators'],
   pc_operator: ['ways', 'Operators and their permissions'],
+  pc_operator_paper: ['ways', 'Training certificates and signed agreements of Operators'],
   pc_confirm: ['ways', 'Password checks of Operators'],
   pc_request: ['ways', 'Requests for a new agency, before it exists'],
   pc_catalog_key: ['ways', 'Modules that packages were already told about'],

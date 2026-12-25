@@ -8,13 +8,11 @@ import { z } from 'zod';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden, logFailure, notFound } from '../../lib/errors.js';
+import { badRequest, forbidden, notFound } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-
-import { notifyUsers } from '../scheduling/notify.js';
 import { assertAdds } from './access.js';
-import { tellWatchers } from './folder-watch.js';
+import { forgetComments } from './comments.js';
 import { allFolders, assertChangeable, assertFileLevel, createDocument, createDocumentFromBuffer, freeName, getDocument, logAccess, assertTakesAway, type DocumentRow } from './files.js';
 import { refuseKept } from '../compliance/keeping.js';
 import { librarySettings } from './library-settings.js';
@@ -124,8 +122,9 @@ export async function purgeDocument(ctx: Ctx, id: string): Promise<void> {
   const used = await openTags('keeping', () => query(`select 1 from o_signature_request where agency_id = $1 and (document_id = $2 or signed_document_id = $2) union all select 1 from o_document_send where agency_id = $1 and document_id = $2 limit 1`, [ctx.agency.id, id]));
   if (used.length) throw badRequest('This document was sent or signed, so it stays on file.');
   const hashes = await query<{ sha256: string }>(`select sha256 from doc_version where agency_id = $1 and document_id = $2 union select sha256 from o_document where id = $2 and agency_id = $1`, [ctx.agency.id, id]);
-  for (const table of ['doc_version', 'doc_link', 'doc_text', 'doc_shortcut', 'doc_lock', 'doc_comment', 'doc_intake', 'doc_ocr']) await query(`delete from ${table} where agency_id = $1 and document_id = $2`, [ctx.agency.id, id]);
+  for (const table of ['doc_version', 'doc_link', 'doc_text', 'doc_shortcut', 'doc_lock', 'doc_intake', 'doc_ocr']) await query(`delete from ${table} where agency_id = $1 and document_id = $2`, [ctx.agency.id, id]);
   for (const table of ['doc_grant', 'doc_public_link', 'doc_access_request']) await query(`delete from ${table} where agency_id = $1 and target_type = 'file' and target_id = $2`, [ctx.agency.id, id]);
+  await forgetComments(ctx.agency.id, 'document', id);
   await query(`delete from o_document where agency_id = $1 and id = $2`, [ctx.agency.id, id]);
   for (const { sha256 } of hashes) await dropUnused(ctx, sha256);
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: 'document', recordId: id, recordLabel: doc.number, summary: 'Deleted permanently', ip: ctx.ip, userAgent: ctx.userAgent });
@@ -275,36 +274,6 @@ export async function redact(ctx: Ctx, id: string, pictures: Map<number, Buffer>
   return made;
 }
 
-// ---------- Comments ----------
-
-export const listComments = async (ctx: Ctx, id: string) => {
-  await getDocument(ctx, id);
-  return query(`select c.id, c.parent_id, c.body, c.page, c.created_by, u.name as by_name, c.created_at, c.resolved_at from doc_comment c left join "user" u on u.id = c.created_by where c.agency_id = $1 and c.document_id = $2 order by c.created_at`, [ctx.agency.id, id]);
-};
-
-export async function addComment(ctx: Ctx, id: string, body: string, parentId: string | null, mentions: string[], page: number | null) {
-  const doc = await getDocument(ctx, id);
-  await assertFileLevel(ctx, doc, 'commenter');
-  if (parentId && !(await query(`select 1 from doc_comment where id = $1 and agency_id = $2 and document_id = $3 and parent_id is null`, [parentId, ctx.agency.id, id])).length) throw badRequest('Reply to a comment on this document.');
-  // A mention reaches only staff of this agency, and tells them nothing the link's own rules would not.
-  const people = mentions.length ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and status = 'active' and user_id = any($2::text[])`, [ctx.agency.id, mentions])).map((m) => m.user_id) : [];
-  await query(`insert into doc_comment (agency_id, document_id, parent_id, body, mentions, page, created_by, created_at) values ($1,$2,$3,$4,$5,$6,$7,$8)`, [ctx.agency.id, id, parentId, body, people, page, ctx.user.id, now()]);
-  await tellWatchers(ctx.agency.id, id, 'comment', { id: ctx.user.id, name: ctx.user.name }).catch(logFailure('Folder notices'));
-  const thread = parentId ? (await query<{ created_by: string }>(`select created_by from doc_comment where agency_id = $1 and (id = $2 or parent_id = $2)`, [ctx.agency.id, parentId])).map((c) => c.created_by) : [doc.owner_id ?? doc.created_by ?? ''];
-  const link = `/documents?doc=${id}&tab=comments`;
-  const told = new Set(people.filter((p) => p !== ctx.user.id));
-  await notifyUsers(ctx.agency.id, [...told], { kind: 'action', title: `${ctx.user.name} mentioned you on a document`, link });
-  await notifyUsers(ctx.agency.id, [...new Set(thread)].filter((p) => p && p !== ctx.user.id && !told.has(p)), { kind: 'action', title: `${ctx.user.name} commented on a document`, link });
-  return listComments(ctx, id);
-}
-
-export async function resolveComment(ctx: Ctx, id: string, commentId: string, resolved: boolean) {
-  const doc = await getDocument(ctx, id);
-  await assertFileLevel(ctx, doc, 'commenter');
-  await query(`update doc_comment set resolved_at = $4, resolved_by = $5 where id = $1 and agency_id = $2 and document_id = $3 and parent_id is null`, [commentId, ctx.agency.id, id, resolved ? now() : null, resolved ? ctx.user.id : null]);
-  return listComments(ctx, id);
-}
-
 // ---------- Actions ----------
 
 const documentId = z.string().uuid().describe('The document.');
@@ -319,8 +288,5 @@ defineAction({ name: 'delete_document_permanently', title: 'Delete a document pe
 defineAction({ name: 'combine_documents', title: 'Combine documents into one PDF', effect: 'draft', permission: ['document.create'], description: 'Makes one PDF from PDFs and pictures, in the order given.', input: z.object({ document_ids: z.array(z.string().uuid()).min(2).max(50).describe('The documents, in order.'), name: z.string().trim().min(1, 'Name is required.').max(160).describe('Name of the new document.') }), run: (ctx, i) => combineDocuments(ctx, i.document_ids, i.name) });
 defineAction({ name: 'extract_document_pages', title: 'Save pages as a new document', effect: 'draft', permission: ['document.create'], description: 'Takes pages out of a PDF into a new document, in the order given, each turned if asked.', input: z.object({ document_id: documentId, pages: pageList.describe('Pages from 1, with rotation.'), name: z.string().max(160).optional().describe('Name of the new document.') }), run: (ctx, i) => extractPages(ctx, i.document_id, i.pages, i.name) });
 defineAction({ name: 'mark_up_document', title: 'Mark up a PDF', effect: 'draft', permission: ['document.create'], description: 'Draws highlights, boxes, lines, text, or stamps on a new copy of a PDF.', input: z.object({ document_id: documentId, marks: z.array(markSchema).min(1).max(300).describe('The marks.') }), run: (ctx, i) => annotate(ctx, i.document_id, i.marks) });
-defineAction({ name: 'list_document_comments', title: 'See comments on a document', effect: 'read', permission: ['document.view'], description: 'Comments, replies, and whether each is resolved.', input: z.object({ document_id: documentId }), run: (ctx, i) => listComments(ctx, i.document_id) });
-defineAction({ name: 'add_document_comment', title: 'Comment on a document', effect: 'change', permission: ['document.view'], description: 'Adds a comment or a reply and tells the people mentioned.', input: z.object({ document_id: documentId, body: z.string().trim().min(1, 'Comment is required.').max(4000).describe('The comment.'), parent_id: z.string().uuid().nullable().optional().describe('The comment replied to.'), mentions: z.array(z.string()).max(20).optional().describe('User IDs mentioned.'), page: z.number().int().min(1).nullable().optional().describe('Page it is about.') }), run: (ctx, i) => addComment(ctx, i.document_id, i.body, i.parent_id ?? null, i.mentions ?? [], i.page ?? null) });
-defineAction({ name: 'resolve_document_comment', title: 'Resolve a comment', effect: 'change', permission: ['document.view'], description: 'Marks a comment resolved, or opens it again.', input: z.object({ document_id: documentId, comment_id: z.string().uuid().describe('The comment.'), resolved: z.boolean().describe('False opens it again.') }), run: (ctx, i) => resolveComment(ctx, i.document_id, i.comment_id, i.resolved) });
 
 export { assertFolder };

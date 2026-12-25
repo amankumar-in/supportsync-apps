@@ -21,6 +21,7 @@ import { officerFor } from '../compliance/settings.js';
 import { proofWays, prove } from '../portal/step-up.js';
 import { systemCtx } from '../workflow/store.js';
 import { assertAgencyScope, consoleAudit, requireOperator, type Operator } from './access.js';
+import { operatorPaperRoutes } from './operator-papers.js';
 import { every, type Job } from '../../lib/jobs.js';
 
 registerDdl(
@@ -206,15 +207,7 @@ export async function supportRoutes(app: FastifyInstance) {
   });
   app.post<P>('/api/console/support-access/:id/end', async (request) => { const o = await requireOperator(request); const r = await byId(z.uuid().parse(request.params.id)); if (r.operator_id !== o.user.id) throw notFound('Support access'); await end(r, o.user.name); await consoleAudit(o, { action: 'support.end', area: 'support', agencyId: r.agency_id, target: nameOf(r), summary: `Support access ${nameOf(r)} was ended.` }); return { ok: true }; });
   app.post<P>('/api/console/support-access/:id/withdraw', async (request) => { const o = await requireOperator(request); const [r] = await query<Row>(`update pc_support_access set approved = false, decided_at = coalesce(decided_at, $3), decision_note = 'Withdrawn by SupportSync' where id = $1 and operator_id = $2 and opened_at is null returning *`, [z.uuid().parse(request.params.id), o.user.id, now()]); if (!r) throw notFound('Support access'); return { ok: true }; });
-  // What must be on record about an Operator. Only another Operator writes it, unless there is nobody else who could.
-  app.put<{ Params: { user: string } }>('/api/console/operators/:user/papers', async (request) => {
-    const o = await requireOperator(request, 'operators.manage'); const user = request.params.user; const day = z.iso.date('Enter a date.').nullish(); const b = z.object({ trained_on: day, confidentiality_on: day, contractor: z.boolean().default(false), subcontractor_on: day }).parse(request.body); const today = dayIn(DEFAULT_ZONE, now());
-    for (const k of ['trained_on', 'confidentiality_on', 'subcontractor_on'] as const) if (b[k] && b[k]! > today) throw fieldError(k, 'The date cannot be in the future.');
-    const others = await query(`select 1 from platform_admin a left join pc_operator p on p.user_id = a.user_id where a.user_id <> $1 and (a.role = 'admin' or 'operators.manage' = any(p.keys)) and (p.ends_on is null or p.ends_on >= $2)`, [o.user.id, today]); if (user === o.user.id && others.length) throw forbidden('Another Operator records this for you.');
-    const [was] = await query<{ name: string } & Papers>(`select u.name, p.trained_on::text, p.confidentiality_on::text, coalesce(p.contractor, false) as contractor, p.subcontractor_on::text from platform_admin a join "user" u on u.id = a.user_id left join pc_operator p on p.user_id = a.user_id where a.user_id = $1`, [user]); if (!was) throw notFound('Operator');
-    await query(`insert into pc_operator (user_id, trained_on, confidentiality_on, contractor, subcontractor_on, created_at, updated_at) values ($1,$2,$3,$4,$5,$6,$6) on conflict (user_id) do update set trained_on = excluded.trained_on, confidentiality_on = excluded.confidentiality_on, contractor = excluded.contractor, subcontractor_on = excluded.subcontractor_on, updated_at = excluded.updated_at`, [user, b.trained_on ?? null, b.confidentiality_on ?? null, b.contractor, b.subcontractor_on ?? null, now()]);
-    const { name, ...before } = was; await consoleAudit(o, { action: 'operator.papers', area: 'operators', target: user, summary: `Training and agreements of ${name} were recorded.`, before, after: b }); return { ok: true };
-  });
+  await operatorPaperRoutes(app);
 
   let timer: Job | null = null;
   app.addHook('onReady', async () => { if (process.env.DISABLE_JOBS === 'true' || process.env.NODE_ENV === 'test' || timer) return; timer = every(() => void runSupportJobs().catch(logFailure('Support access could not be checked')), 60_000); });

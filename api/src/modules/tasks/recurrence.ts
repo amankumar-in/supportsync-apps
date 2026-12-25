@@ -4,6 +4,7 @@
 //   FREQ=DAILY;INTERVAL=3;FROM=DONE           3 days after it was last completed
 // When a repeating task is completed, the next one is created with the next due date (like Todoist and Asana).
 // Pure functions: dates are plain YYYY-MM-DD days.
+import { usDays } from '../../lib/words.js';
 
 export type Freq = 'DAILY' | 'WEEKDAYS' | 'WEEKLY' | 'MONTHLY' | 'YEARLY';
 export interface Rule { freq: Freq; interval: number; byDay: number[]; byMonthDay: number | null; from: 'DUE' | 'DONE'; until: string | null; count: number | null; /** A day the agency is closed moves on to the next business day. */ workdays: boolean }
@@ -39,7 +40,7 @@ export function describeRule(rule: Rule | null): string {
   let text = rule.freq === 'WEEKDAYS' ? 'Every weekday' : n === 1 ? `Every ${unit}` : `Every ${n} ${unit}s`;
   if (rule.freq === 'WEEKLY' && rule.byDay.length) text += ` on ${listJoin(rule.byDay.map((d) => DAY_NAMES[d]!))}`;
   if (rule.freq === 'MONTHLY' && rule.byMonthDay) text += ` on the ${ordinal(rule.byMonthDay)}`;
-  if (rule.until) text += `, until ${rule.until}`;
+  if (rule.until) text += `, until ${usDays(String(rule.until))}`;
   if (rule.workdays) text += ', on business days';
   return text;
 }

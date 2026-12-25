@@ -37,6 +37,7 @@ export async function endAccess(agencyId: string, userId: string, by: { id: stri
   if (!elsewhere) await (await import('../../auth/sessions.js')).resetTwoStep(userId);
   await query(`update o_staff_profile set status = 'former', end_date = coalesce(end_date, agency_day($1, $3)), updated_at = $3 where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId, now()]);
   const ctx = await systemCtx(agencyId); await handToTakeover(ctx, userId); await tickSteps(ctx, userId);
+  const { CHECKLIST_DONE } = await import('./staff-facts.js'); await (await import('../../platform/facts.js')).settle(ctx, CHECKLIST_DONE, (await query<{ id: string }>(`select id from o_staff_checklist_run where agency_id = $1 and user_id = $2 and deleted_at is null`, [agencyId, userId])).map((r) => r.id));
   await afterLeaving(agencyId, userId, by?.id ?? null); await leaveQueues(agencyId, userId, by?.id ?? null);
   await (await import('../scheduling/interop.js')).revokeCalendarAccessOf(agencyId, userId, { id: by?.id ?? null, name: by?.name ?? 'SupportSync', ip: by?.ip ?? null });
 }

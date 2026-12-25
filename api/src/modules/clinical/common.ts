@@ -9,10 +9,11 @@ import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
+import { badRequest, fieldError, forbidden } from '../../lib/errors.js';
 import { SYSTEM_WRITE } from '../../objects/clinical.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, inOwnWords, updateRecord } from '../../platform/engine.js';
+import { opensRecord } from '../../platform/opens.js';
 import type { RecordRow } from '../../platform/types.js';
 import { addDays, ageOn, dayIn, resolveClinicalSettings, toDay, type ClinicalSettings } from './rules.js';
 
@@ -57,7 +58,9 @@ export async function quietCase(agencyId: string, episodeId: string): Promise<st
 export async function createTask(ctx: Ctx, input: TaskInput): Promise<RecordRow> {
   if (input.source_key) {
     const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done','cancelled') limit 1`, [ctx.agency.id, input.source_key]);
-    if (open[0]) return getRecord(ctx, 'task', open[0].id, { system: true });
+    // The same thing may already be asked for in other words, by the workflow of the case or another rule.
+    const id = open[0]?.id ?? await (await import('../tasks/same-work.js')).joinedTask(ctx, input);
+    if (id) return getRecord(ctx, 'task', id, { system: true });
   }
   // A plan form's title can tell what the case is about. The task of a restricted form names its number, and the words stand on the form.
   const form = input.source_key && /(?:plan_form|form_hold|form_hold_billing):([0-9a-f-]{36})/.exec(input.source_key)?.[1];
@@ -124,6 +127,8 @@ export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRo
   const reviewer = input.reviewer_id ?? named?.user ?? (role ? null : await supervisorOf(ctx, ctx.user.id, input.episode_id));
   const checklist = [...((input.checklist ?? []) as unknown[]), ...(settingsOf(ctx).reviewChecklists[input.type] ?? []).map((label) => ({ label, done: false, ask: true }))]; const lines = checklist.length ? checklist : null;
   if (reviewer === ctx.user.id) throw badRequest('You cannot review your own work. Choose another reviewer.');
+  // Whoever decides has to be able to read it: the case opens to them, with a tag through its own approval.
+  if (input.reviewer_id && input.episode_id && !quiet && !(await opensRecord(ctx.agency.id, input.reviewer_id, 'episode', input.episode_id))) throw fieldError('reviewer_id', 'That person cannot open this case. Choose a reviewer who can.');
   // A chosen person who cannot review would leave the work waiting for good.
   if (input.reviewer_id && !(await query(`select 1 from membership m join role r on r.id = m.role_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active' and 'notes.cosign' = any(held_permissions(m.agency_id, m.user_id))`, [ctx.agency.id, input.reviewer_id])).length) throw badRequest('That person cannot review or co-sign. Choose a supervisor.');
   const earlier = await query<{ id: string; status: string; round: number; history: unknown[] | null }>(
@@ -147,7 +152,7 @@ export async function openReview(ctx: Ctx, input: ReviewInput): Promise<RecordRo
   }
   const told = role ? (await query<{ user_id: string }>(`select user_id from membership where agency_id = $1 and role_id = $2 and status = 'active'`, [ctx.agency.id, role])).map((p) => p.user_id) : [reviewer];
   for (const who of told) await tellReviewer(ctx, who, item);
-  await closeTask(ctx, `review_return:${input.object}:${input.record_id}`);
+  await closeTask(ctx, `review_return:${input.object}:${input.record_id}`); await closeTask(ctx, `review_return:${input.object}:${input.record_id}:assessment`);
   return item;
 }
 

@@ -2,14 +2,15 @@
 // the order they act on it. The open episode's stage with what the next stage still needs (the same gates the record
 // enforces), the next three tasks, the consent and authorization summaries, the last contacts, the care team, and
 // every hold with its reason. Each part is read with the person's own access, so nothing they may not see appears.
+import { blockers, held, type Blocker } from '../billing/blockers.js';
 import { z } from 'zod';
 import { defineAction } from '../../platform/actions.js';
-import { finishedSql, newestSql } from '../eligibility/latest.js';
+import { answersForSql, finishedSql, newestSql } from '../eligibility/latest.js';
 import { clockSources } from './due-dates.js';
 import { contactSource } from './engine.js';
 import { ifMissing } from '../../lib/errors.js';
 import { addDays, agencyToday } from '../../lib/agency-date.js';
-import { count, longDay } from '../../lib/words.js';
+import { count, longDay, usDays } from '../../lib/words.js';
 import { authSettings } from './auth-use.js';
 import { query } from '../../db/client.js';
 import { caseDocuments } from './case-documents.js';
@@ -38,7 +39,7 @@ const safe = async <T>(fn: () => Promise<T>, fallback: T): Promise<T> => fn().ca
 /** A task whose day has passed comes before the step the records ask for. One answer for the member's page and for the assistant. */
 async function lateTask(ctx: Ctx, tasks: RecordRow[], today: string): Promise<NextStep | null> {
   const t = tasks.find((x) => x.due_date && String(day(x.due_date)) < today); if (!t) return null; const [who] = t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
-  return { key: 'late_task', tone: 'bad', title: String(t.subject), detail: `Due ${day(t.due_date)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
+  return { key: 'late_task', tone: 'bad', title: String(t.subject), detail: `Due ${usDays(day(t.due_date) ?? '')}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.`, link: `/tasks?task=${t.id}`, action: 'Open task' };
 }
 /** Without what belongs to a case this person may not open: a warning about it would tell that there is one. */
 const withoutClosed = (rows: RecordRow[]) => rows.filter((r) => (r._labels as Record<string, string> | undefined)?.episode_id !== RESTRICTED && (r._labels as Record<string, string> | undefined)?.program_id !== RESTRICTED);
@@ -89,7 +90,13 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
     next = needs.length ? { stage: 'assessed and planned', needs } : null;
   }
 
-  const tasks = await safe(async () => (await listRecords(ctx, 'task', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 })), { records: [] as RecordRow[], total: 0 } as { records: RecordRow[]; total: number });
+  // Urgent work stands first: the three shown are never three that leave an urgent one out.
+  const tasks = await safe(async () => {
+    const open: Array<{ field: string; op: 'eq' | 'in'; value: unknown }> = [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }];
+    const ask = (filters: typeof open) => listRecords(ctx, 'task', { filters, sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 3 });
+    const [all, urgent] = await Promise.all([ask(open), ask([...open, { field: 'priority', op: 'eq', value: 'urgent' }])]);
+    return { records: [...urgent.records, ...all.records.filter((t) => !urgent.records.some((u) => u.id === t.id))].slice(0, 3), total: all.total };
+  }, { records: [] as RecordRow[], total: 0 } as { records: RecordRow[]; total: number });
 
   const consents = await safe(async () => withoutClosed((await listRecords(ctx, 'consent', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records), [] as RecordRow[]);
   const ascmi = consents.find((c) => String(c.type ?? '').startsWith('ascmi')) ?? null;
@@ -111,7 +118,7 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   const outreach = current((a) => String(a.type) === 'outreach');
 
   const coverage = await safe(async () => (await query<{ active: boolean | null; payer_id: string | null; run_at: string; payer: string | null }>(
-    `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${newestSql('c')} limit 1`, [ctx.agency.id, memberId]))[0] ?? null, null);
+    `select c.active, c.payer_id, to_char(agency_day(c.agency_id, c.run_at), 'YYYY-MM-DD') as run_at, (select name from o_payer p where p.id = c.payer_id) as payer from o_eligibility_check c where c.agency_id = $1 and c.member_id = $2 and ${finishedSql('c')} order by ${answersForSql('c', '$3::uuid')} desc, ${newestSql('c')} limit 1`, [ctx.agency.id, memberId, episode?.payer_id ?? null]))[0] ?? null, null);
 
   // Last contacts: outreach attempts and signed notes together, newest first.
   const attempts = await safe(async () => (await listRecords(ctx, 'outreach_attempt', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 5 })).records, [] as RecordRow[]);
@@ -140,15 +147,20 @@ export async function caseOverview(ctx: Ctx, memberId: string) {
   if (episode && ['outreach', 'enrolled'].includes(String(stage)) && !episode.backup_care_manager_id && careManaged(await rulesFor(query, ctx.agency.id, episode.program_id))) holds.push({ kind: 'Care team', reason: 'No backup care manager.', link: `/o/episode/${String(episode.id)}?edit=1` });
   if (stage === 'enrolled' && (await rulesFor(query, ctx.agency.id, episode!.program_id)).ecm) { const [rec] = await query(`select 1 from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and service_key = 'recuperative_care' and coalesce(stage, '') not in ('closed') limit 1`, [ctx.agency.id, memberId]); if (rec) holds.push({ kind: 'Duplicate care', reason: 'The member also has recuperative care. Check that the two don’t cover the same work.', link: `/tasks?member=${memberId}` }); }
   const charges = await safe(async () => query<{ n: number }>(`select count(*)::int as n from o_service_line where agency_id = $1 and member_id = $2 and deleted_at is null and status = 'held'`, [ctx.agency.id, memberId]), [] as Array<{ n: number }>);
+  // A problem that holds several charges is said once, with whoever puts it right; the rest is one number.
+  const shared = (await safe(async () => blockers(ctx, { memberId }), [] as Blocker[])).filter((b) => b.kind !== 'charge'); const chargeList = ctx.can('service_line.view') ? `/billing/charges?show=held&member=${memberId}` : null;
+  for (const b of shared) holds.push({ kind: b.kind === 'authorization' ? 'Authorization' : 'Billing', reason: `${b.title}: ${held(b.charges)}.`, link: b.kind === 'authorization' ? `/o/member/${memberId}?tab=case#authorization` : chargeList, owner: b.owner });
+  const named = shared.length ? (await query<{ n: number }>(`select count(distinct l.id)::int as n from o_service_line l join billing_fix f on f.line_id = l.id and f.problem = any($3::text[]) where l.agency_id = $1 and l.member_id = $2 and l.deleted_at is null and l.status = 'held'`, [ctx.agency.id, memberId, shared.map((b) => b.key)]))[0]!.n : 0;
+  const rest = (charges[0]?.n ?? 0) - named;
   // The care team reads that money waits, as a number; the list of charges opens for who bills.
-  if ((charges[0]?.n ?? 0) > 0) holds.push({ kind: 'Billing', reason: `${charges[0]!.n} charge${charges[0]!.n === 1 ? ' is' : 's are'} on hold.`, link: ctx.can('service_line.view') ? `/billing/charges?show=held&member=${memberId}` : null });
+  if (rest > 0) holds.push({ kind: 'Billing', reason: `${rest}${named ? ' more' : ''} charge${rest === 1 ? ' is' : 's are'} on hold.`, link: chargeList });
   if (ctx.can('custody_stay.view')) { const { asksPlanAboutYouth } = await import('../programs/reentry.js'); const [stay] = await query<{ facility_type: string; plan_instruction: string | null; released_on: string | null; expected_release_on: string | null }>(`select facility_type, plan_instruction, to_char(released_on, 'YYYY-MM-DD') as released_on, to_char(expected_release_on, 'YYYY-MM-DD') as expected_release_on from o_custody_stay where agency_id = $1 and member_id = $2 and deleted_at is null and status <> 'transferred' and (status = 'in_custody' or released_on >= $3::date - 90) order by created_at desc limit 1`, [ctx.agency.id, memberId, today]); if (stay && asksPlanAboutYouth(stay, day(member.date_of_birth), today)) holds.push({ kind: 'Plan’s instruction', reason: 'The plan hasn’t said how to refer a youth or former foster youth leaving jail or state prison. Ask the plan, and don’t check any box that isn’t true.', link: '#custody' }); }
   if (member.safety_hold === true) holds.push({ kind: 'Safety', reason: 'Contact is restricted for this member.', link: null });
 
-  // The workflow step the case is on, if a workflow runs on it.
+  // The workflow step the case is on, if a workflow runs on it. A step whose task is open is that task, whatever words it carries, and is not told a second time.
   const steps = episode ? await safe(async () => query<{ title: string; owner_id: string | null; due_date: string | null }>(
-    `select s.title, s.owner_id, to_char(s.due_date, 'YYYY-MM-DD') as due_date from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active'
-      where i.subject_id = $1 and s.status in ('available','in_progress') and not coalesce(s.routine, false) order by s.due_date nulls last limit 3`, [episode.id]), []) : [];
+    `select coalesce(s.task_name, s.title) as title, s.owner_id, to_char(s.due_date, 'YYYY-MM-DD') as due_date from wf_step s join wf_instance i on i.id = s.instance_id and i.status = 'active'
+      where i.subject_id = $1 and s.status in ('available','in_progress') and not coalesce(s.routine, false) and not ($2::boolean and exists (select 1 from o_task t where t.id = s.task_id and t.deleted_at is null and t.status not in ('done', 'cancelled'))) order by s.due_date nulls last limit 3`, [episode.id, ctx.can('task.view')]), []) : [];
 
   return {
     member: { id: memberId, name: [member.first_name, member.last_name].filter(Boolean).join(' '), status: member.status, care_manager_id: member.care_manager_id ?? null },

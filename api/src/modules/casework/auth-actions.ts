@@ -8,6 +8,7 @@ import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
+import { askAgain } from './authorization.js';
 import { closeTask, createTask, todayOf } from '../clinical/common.js';
 import { addBusinessDays } from '../workflow/calendar.js';
 import { agencySetup } from '../workflow/store.js';
@@ -24,7 +25,7 @@ defineAction({
   run: async (ctx, i) => {
     edit(ctx); const a = await getRecord(ctx, 'authorization', i.authorization_id); if (['withdrawn', 'cancelled', 'denied', 'expired', 'replaced'].includes(String(a.status))) throw conflict('This authorization is already closed.');
     if ((await query(`select 1 from o_service_line l where l.agency_id = $1 and l.authorization_id = $2 and l.deleted_at is null and l.claim_id is not null and coalesce(l.auth_counted, false) limit 1`, [ctx.agency.id, a.id])).length) throw conflict('Claims were sent under this authorization, so it cannot be withdrawn. Record its end date instead.');
-    await updateRecord(ctx, 'authorization', a.id, { status: 'withdrawn', withdrawn_on: todayOf(ctx), withdrawn_reason: i.reason, decision_due: null, info_due: null }, { system: true, reason: i.reason }); await closeAll(ctx, a.id); return { authorization_id: a.id, status: 'withdrawn' };
+    await updateRecord(ctx, 'authorization', a.id, { status: 'withdrawn', withdrawn_on: todayOf(ctx), withdrawn_reason: i.reason, decision_due: null, info_due: null }, { system: true, reason: i.reason }); await closeAll(ctx, a.id); await askAgain(ctx, a); return { authorization_id: a.id, status: 'withdrawn' };
   },
 });
 

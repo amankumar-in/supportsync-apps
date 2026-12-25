@@ -5,9 +5,11 @@
 import { sealedJson, sealedObject } from '../../platform/sealed-tables.js';
 import { query, transaction } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
+import { settleAgency } from '../../platform/facts.js';
+import { systemCtx } from '../workflow/store.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
 import { An, an, count } from '../../lib/words.js';
 import { audit } from '../../platform/audit.js';
 import { registerDdl, tableOf } from '../../platform/ddl.js';
@@ -390,6 +392,8 @@ async function partOf(b: Batch): Promise<boolean> {
 }
 export async function finish(b: Batch, status: Status, problem: string | null, until: Date | null = null): Promise<void> {
   const [s] = await query<Batch>(`update import_batch set status = $2, problem = $3, finished_at = coalesce($4, finished_at), undo_until = coalesce($5, undo_until) where id = $1 and status = $6 returning *`, [b.id, status, problem, status === 'undone' ? null : now(), until, b.status]); if (!s || !['wizard', 'list'].includes(b.source)) return;
+  // An import tells nobody, so what other records keep of these facts is worked out here (platform/facts.ts).
+  if (status === 'done' || status === 'undone') await inAgency(b.agency_id, async () => settleAgency(await systemCtx(b.agency_id))).catch(logFailure('Working out the kept facts after an import'));
   const c = s.counts; const words = status === 'done' ? `${c.created ?? 0} added, ${c.updated ?? 0} updated, ${c.failed ?? 0} failed` : status === 'undone' ? `${c.undone ?? 0} undone, ${c.kept ?? 0} kept` : problem;
   await audit({ agencyId: b.agency_id, userId: b.created_by, userName: b.created_by_name, action: 'import', object: b.object, recordId: b.id, recordLabel: `Import ${b.number}`, summary: status === 'failed' ? 'An import stopped' : `Import finished: ${words}` });
   // Counts only: a notice never says who is in the file.

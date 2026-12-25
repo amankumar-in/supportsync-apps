@@ -6,6 +6,7 @@
 import type { FastifyRequest } from 'fastify';
 import { env } from '../env.js';
 import { HttpError } from './errors.js';
+import { isLearningRequest } from './learning-origin.js';
 import { isOwnPage } from './own-addresses.js';
 
 const own = new Set([...env.WEB_ORIGINS, env.BETTER_AUTH_URL].map((a) => new URL(a).origin));
@@ -24,7 +25,7 @@ export function dropForeignCookie(request: FastifyRequest): void {
   // The answer of a SAML provider is a form that its own page sends. It reads no cookie, and the browser that asked finishes the sign-in (auth/sso.ts).
   if (request.method === 'POST' && /^\/api\/auth\/sso\/acs\/[0-9a-f-]{36}$/.test(request.url)) { delete request.headers.cookie; return; }
   const changes = !['GET', 'HEAD', 'OPTIONS'].includes(request.method) || first(request.headers.upgrade) === 'websocket';
-  if (!changes || !fromElsewhere(request.headers)) return;
+  if (!changes || !fromElsewhere(request.headers) || isLearningRequest(request.url, first(request.headers.origin) ?? '')) return;
   if (signIn) throw otherSite();
   delete request.headers.cookie; foreign.add(request);
 }

@@ -433,6 +433,7 @@ describe.skipIf(!url)('billing with a database', () => {
     await make('eligibility_check', { member_id: m.member.id, payer_id: payer.id, coverage_id: m.coverage.id, service_date: '2026-12-01', active: true, status: 'active', run_at: '2026-12-01T17:00:00Z' });
     const c = (await signedNote(m.member.id, { service_date: '2026-12-01' })).line!;
     const built = await claims.buildClaims(ctx, { memberId: m.member.id });
+    // The verification of November was on file before the first check: the check of December does not take it away.
     expect(built.claims).toHaveLength(2);
     const november = built.claims.find((x) => x.claim_period === '2026-11')!;
     expect(november).toMatchObject({ status: 'draft', total_charge: 125, line_count: 2, service_from: '2026-11-03', service_to: '2026-11-10', frequency: '1', scrub_passed: true, diagnosis_codes: 'Z59.00', authorization_number: m.authorization!.plan_reference, prepared_by: ctx.user.id, filing_deadline: '2027-05-31' });
@@ -1441,7 +1442,7 @@ describe.skipIf(!url)('billing with a database', () => {
     expect(made).toMatchObject({ status: 'ready', balance: 65, total_sent: 0 });
     // A second run the same day makes nothing new; sending by email is refused without consent, and never when the member said no.
     expect((await stm.statementRun(ctx, { memberIds: [m.id] })).skipped[0]!.reason).toMatch(/already made/);
-    await expect(stm.deliverStatement(ctx, made.id, 'email')).rejects.toThrow(/no email address/);
+    await expect(stm.deliverStatement(ctx, made.id, 'email')).rejects.toThrow(/not agreed to email/);
     await expect(stm.deliverStatement(ctx, made.id, 'fax', { fax: '555' })).rejects.toThrow(/area code/);
     const sent = await stm.deliverStatement(ctx, made.id, 'print');
     expect(sent.status).toBe('sent');

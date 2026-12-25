@@ -34,7 +34,8 @@ async function claimState(ctx: Ctx, line: RecordRow): Promise<{ live: string | n
   const [c] = line.claim_id ? await rows(ctx, 'claim', 't.id = $2', [line.claim_id], 'limit 1') : [];
   if (c && ['voided', 'superseded'].includes(String(c.status))) return { live: null, sentBefore: true };
   if (c) { const returning = (await rows(ctx, 'overpayment_case', `t.claim_id = $2 and t.status in ('open', 'confirmed', 'notice_sent')`, [c.id], 'limit 1')).length > 0; return { live: returning ? null : String(c.number), sentBefore: true }; }
-  const [past] = await rows(ctx, 'claim', `t.status in ('voided', 'superseded') and t.snapshot::text like $2`, [`%${String(line.number)}%`], 'limit 1'); return { live: null, sentBefore: Boolean(past) };
+  // What was approved on a claim is stored encrypted, so it is read here and not searched by the database.
+  const past = await rows(ctx, 'claim', `t.status in ('voided', 'superseded') and t.member_id = $2`, [line.member_id]); return { live: null, sentBefore: past.some((x) => JSON.stringify(x.snapshot ?? null).includes(`"${String(line.number)}"`)) };
 }
 async function apply(ctx: Ctx, line: RecordRow, s: Share[], reason: string): Promise<void> {
   await update(ctx, 'service_line', line.id, { funding: wholePlan(s) ? null : s, funding_request: null }, `Funding: ${fundingWords(s)}. ${reason}`);

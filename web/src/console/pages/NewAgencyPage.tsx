@@ -6,6 +6,8 @@ import { useConsole, useOperator, useOptions, type ConsoleOptions } from '../api
 import { PageHead, Problem, QueryState } from '../bits';
 import { useSave } from '../useSave';
 import type { TenantRequest } from './RequestsPage';
+import { PasskeysCard } from '../../modules/setup/PasskeysCard';
+import { TwoStepCard } from '../../modules/setup/TwoStepCard';
 import { DayInput } from '../DayInput';
 import { Page, Section } from '../../ui/Page';
 import { Icon } from '../../ui/Icon';
@@ -52,6 +54,28 @@ function orderedCells(custom: Record<string, unknown> | null | undefined, option
   return plans.flatMap((planId) => programs.map((program) => ({ planId, program })));
 }
 
+/** The plans of the sale and of the demo agency. A plan sold without a program named is a row that asks for the program. */
+function startingCells(request: TenantRequest | null, options: ConsoleOptions): Array<{ planId: string; program?: string }> {
+  const out: Array<{ planId: string; program?: string }> = [...orderedCells(request?.custom, options)];
+  for (const c of request?.sale?.cells ?? []) if (!out.some((x) => x.planId === c.planId && x.program === c.program)) out.push(c);
+  const sold = request?.custom?.c_health_plans;
+  for (const id of Array.isArray(sold) ? sold.map((x) => String(x).toUpperCase()) : []) if (options.plans.some((o) => o.value === id) && !out.some((x) => x.planId === id)) out.push({ planId: id });
+  return out;
+}
+
+/** A real agency is made only by an Operator who can go on working on it, so what is missing is said, and done, before the form is sent. */
+function BeforeRealAgency() {
+  const me = useOperator();
+  const before = me.data?.beforeReal;
+  if (!before || (!before.papers && !before.twoStep)) return null;
+  return (
+    <Section title="Needed before a real agency is created">
+      {before.papers && <Alert type="warning" showIcon className="ss-gap-bottom" title={before.papers} description={before.ownPapers ? 'No other Operator can record it, so you record your own, with the papers attached.' : 'Another Operator records it for you.'} action={<Link to="/console/operators">Open Operators</Link>} />}
+      {before.twoStep && <><Alert type="warning" showIcon className="ss-gap-bottom" title={before.twoStep} description="Once a real agency exists, the console opens only with a second step." />{me.data!.twoStep.passkeys && <PasskeysCard />}<TwoStepCard /><Button className="ss-gap-top" loading={me.isFetching} onClick={() => void me.refetch()}>Check again</Button></>}
+    </Section>
+  );
+}
+
 function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; request: TenantRequest | null; onMade: (made: Made) => void }) {
   const [form] = Form.useForm();
   const [slugTouched, setSlugTouched] = useState(false);
@@ -59,12 +83,17 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
   const packs = useConsole<{ packs: Array<{ id: string; name: string; latest: number | null }> }>(['packs'], '/api/console/packs', { enabled: useOperator().data?.keys.includes('packs.manage') ?? false }).data?.packs ?? [];
   const kind = Form.useWatch('kind', form) as string | undefined;
   const production = kind === 'production';
+  const before = useOperator().data?.beforeReal;
+  const blocked = production && Boolean(before?.papers || before?.twoStep);
+  const sale = request?.sale ?? null;
   const temporary = kind === 'demo' || kind === 'trial';
   const name = request?.organization ?? '';
   const demo = request?.kind === 'demo';
   const initial = {
     kind: request ? (demo ? 'demo' : 'production') : 'production', name: demo && name ? `${name} demo` : name, slug: slugOf(demo && name ? `${name} demo` : name), timezone: 'America/Los_Angeles', packageKey: options.packages.find((p) => p.active)?.key,
-    adminName: request?.contact_name ?? '', adminEmail: request?.contact_email ?? '', endsOn: demo ? plusDays(request?.details.days ?? 14) : undefined, demoRecords: true, onboarding: true, cells: orderedCells(request?.custom, options),
+    adminName: request?.contact_name ?? '', adminEmail: request?.contact_email ?? '', endsOn: demo ? plusDays(request?.details.days ?? 14) : undefined, demoRecords: true, onboarding: true, cells: startingCells(request, options),
+    legalName: sale?.legalName ?? '', npi: sale?.npi ?? '', orderReference: sale?.orderReference ?? '', baaReference: sale?.baaReference ?? '', baaSignedOn: sale?.baaSignedOn ?? '',
+    packageFrom: sale?.termStart ?? '', packageTo: sale?.termEnd ?? '', targetOn: sale?.goLiveOn && sale.goLiveOn > plusDays(0) ? sale.goLiveOn : '',
   };
   const submit = async (v: Record<string, unknown>) => {
     const { adminName, adminEmail, ...rest } = v as { adminName?: string; adminEmail?: string };
@@ -74,6 +103,8 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
   };
   const need = (message: string) => [{ required: true, message }];
   return (
+    <>
+    {production && <BeforeRealAgency />}
     <Form form={form} layout="vertical" initialValues={initial} onFinish={(v) => void submit(v)} scrollToFirstError className="pc-form"
       onValuesChange={(changed: { name?: string }) => { if (changed.name !== undefined && !slugTouched) form.setFieldValue('slug', slugOf(changed.name)); }}>
       <Problem error={problem} />
@@ -97,6 +128,7 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
           <Col xs={12} md={6}><Form.Item name="packageTo" label="Ends"><DayInput /></Form.Item></Col>
           {production && <Col xs={24} md={12}><Form.Item name="orderReference" label="Signed order reference" rules={need('Signed order reference is required.')}><Input maxLength={200} /></Form.Item></Col>}
           {production && <Col xs={24} md={12}><Form.Item name="baaReference" label="Business associate agreement reference"><Input maxLength={200} /></Form.Item></Col>}
+          {production && <Col xs={24} md={12}><Form.Item name="baaSignedOn" label="BAA signed on"><DayInput /></Form.Item></Col>}
         </Row>
       </Section>
       <Section title="First administrator" >
@@ -127,7 +159,8 @@ function AgencyForm({ options, request, onMade }: { options: ConsoleOptions; req
           <Form.Item name="targetOn" label="Go-live date" className="pc-short"><DayInput /></Form.Item>
         </Section>
       )}
-      <Space><Button type="primary" htmlType="submit" size="large" loading={busy}>Create agency</Button><Link to="/console/agencies"><Button size="large">Cancel</Button></Link></Space>
+      <Space><Button type="primary" htmlType="submit" size="large" loading={busy} disabled={blocked}>Create agency</Button><Link to="/console/agencies"><Button size="large">Cancel</Button></Link></Space>
     </Form>
+    </>
   );
 }

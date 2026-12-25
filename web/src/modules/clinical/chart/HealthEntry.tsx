@@ -1,5 +1,6 @@
 // One line of the health record, opened: its facts, what was done with it and how it changed, and the steps from here. Precedents: the detail pane of a
 // medication or problem in Epic (facts, history, "Discontinue"), athenahealth's problem detail.
+import { EmptyRow } from '../../../platform/TabParts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, Modal, Radio, Select, Skeleton } from 'antd';
 import { useState, type ReactNode } from 'react';
@@ -73,11 +74,11 @@ export function StopMedication({ med, onClose, onDone }: { med: RecordRow; onClo
 /** Nothing to list is a statement too: who said so, by whom it was recorded and when. */
 /** An empty part of the record says whether somebody asked: "None reported" with the name and the day, or "Not asked". */
 export type AskedPart = 'problems' | 'labs' | 'immunizations' | 'procedure' | 'family' | 'social' | 'stays';
-export function EmptyPart({ part, none, memberId, may, onChanged }: { part: AskedPart; none: ChartView['none']; memberId: string; may: boolean; onChanged: () => void }) {
+export function EmptyPart({ part, name, none, memberId, may, onChanged, add }: { part: AskedPart; name: string; none: ChartView['none']; memberId: string; may: boolean; onChanged: () => void; add: Array<{ key: string; label: string; onClick: () => void }> }) {
   const [open, setOpen] = useState(false); const said = none[part];
   return (
     <>
-      <p className="hr-said">{said ? <><b>None reported</b><span>Recorded by {said.by}, {formatDate(said.on)}</span></> : <b>Not asked</b>}{may && <Button type="link" size="small" onClick={() => setOpen(true)}>{said ? 'Ask again' : 'Record none'}</Button>}</p>
+      <EmptyRow name={name} state={said ? `None reported, recorded by ${said.by}, ${formatDate(said.on)}` : 'Not asked'} items={[...add, ...(may ? [{ key: 'none', label: said ? 'Ask again' : 'Record none', onClick: () => setOpen(true) }] : [])]} />
       {open && <NoneDialog kind={part} memberId={memberId} onClose={() => setOpen(false)} onDone={() => { setOpen(false); onChanged(); }} />}
     </>
   );
