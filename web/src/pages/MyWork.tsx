@@ -110,6 +110,10 @@ export function MyWork() {
     try { await api(`/api/o/task/${String(i.row.id)}`, { method: 'PATCH', json: { status: 'done' } }); void message.success('Completed'); setOpenKey(null); refresh(); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not complete.'); }
   };
+  const acknowledge = async (i: Item) => {
+    try { await api(`/api/intake/referrals/${String(i.row.id)}/claim`, { method: 'POST' }); void message.success('Acknowledged'); setOpenKey(null); refresh(); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not acknowledge.'); }
+  };
   const memberOf = (i: Item) => (i.row.member_id ? String(i.row.member_id) : null);
   const caseLink = (i: Item) => (i.row.episode_id ? `/o/episode/${String(i.row.episode_id)}` : i.section === 'acknowledge' ? `/o/referral/${String(i.row.id)}` : memberOf(i) ? `/o/member/${memberOf(i)}` : null);
 
@@ -127,7 +131,8 @@ export function MyWork() {
       {i.section === 'noContact' && <span>{[i.row.attempts_by_method ? `Attempts: ${String(i.row.attempts_by_method)}` : 'No attempts yet', i.row.engagement_status ? option('engagement_status', String(i.row.engagement_status))?.label : null, i.row.next_attempt_on ? `next attempt ${dayjs(String(i.row.next_attempt_on)).format('MMM D')}` : null].filter(Boolean).join(' · ')}</span>}
       {i.section === 'clocks' && <span>{String(i.row.clock ?? '')}{i.row.confirmed ? '' : '. Not confirmed.'}</span>}
       <div className="mw-do">
-        {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>Open case</Button>}
+        {i.section === 'acknowledge' && <Button type="primary" onClick={() => void acknowledge(i)}>Acknowledge</Button>}
+        {caseLink(i) && <Button onClick={() => navigate(caseLink(i)!)}>{i.section === 'acknowledge' ? 'Open referral' : 'Open case'}</Button>}
         {i.section === 'tasks' && <Button icon={<Icon name="check" />} onClick={() => void complete(i)}>Complete</Button>}
         {i.section === 'clocks' && i.row.task_id && <Button onClick={() => navigate(`/tasks?task=${String(i.row.task_id)}`)}>Open step</Button>}
         {memberOf(i) && <Button icon={<Icon name="phone" />} onClick={() => navigate(`/o/member/${memberOf(i)}?group=case&contact=1`)}>Log outreach attempt</Button>}

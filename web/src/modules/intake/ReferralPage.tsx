@@ -72,7 +72,7 @@ const AFTER = ['source_organization_id', 'source_contact_id', 'referrer_name', '
 export function ReferralPage() {
   const { id = '' } = useParams();
   const { message } = App.useApp();
-  const { object, field, option, personName, can, picklist } = useMeta();
+  const { object, field, option, personName, can, picklist, meta } = useMeta();
   const navigate = useNavigate();
   const client = useQueryClient();
   const def = object('referral');
@@ -133,6 +133,7 @@ export function ReferralPage() {
     r.acknowledge_by && !r.acknowledged_at ? `Acknowledge by ${formatDate(String(r.acknowledge_by))}` : '',
     r.status === 'declined' && r.decline_reason ? `Decline reason: ${String(r.decline_reason)}` : ''].filter(Boolean).join(' · ');
   const items = editable ? [
+    !r.acknowledged_at && r.owner_id === meta?.user.id && ['new', 'in_review'].includes(String(r.status)) && { key: 'claim', label: 'Acknowledge', onClick: () => void act('Acknowledged', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     !r.owner_id && { key: 'claim', label: 'Claim', onClick: () => void act('Claimed', () => api(`/api/intake/referrals/${id}/claim`, { method: 'POST' })) },
     { key: 'assign', label: 'Change owner', onClick: () => { setOwner((r.owner_id as string) ?? null); setBackup((r.backup_owner_id as string) ?? null); setDialog('assign'); } },
     { key: 'guided', label: step === null ? 'Guided intake' : 'Show the whole referral', onClick: () => goStep(step === null ? firstOpen() : null) },
