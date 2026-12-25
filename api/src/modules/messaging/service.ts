@@ -51,6 +51,7 @@ import { addOpenMinutes } from './hours.js';
 import { numberFor } from './numbers.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import './tables.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
 const T = 'o_conversation';
 
@@ -286,7 +287,7 @@ export async function listThreads(ctx: Ctx, input: ListInput) {
   const from = `${T} t left join lateral (select max(last_read_at) as last_read_at, max(mentioned_at) as mentioned_at from msg_participant mp where mp.thread_id = t.id and mp.user_id = $2) me on true`;
   const [rows, total] = await Promise.all([
     query<ThreadRow & { unread: boolean; crisis: string | null; assignee_name: string | null; queue_name: string | null; person_name: string | null; person_kind: string | null; member_name: string | null; has_attachments: boolean }>(
-      `select t.*, ${unreadExpr} as unread, case when ${crisis} then (select cl.name from msg_thread_link cl join o_task ck on ck.id = cl.record_id where cl.thread_id = t.id and cl.object = 'task' and ck.source = '${CRISIS}' order by cl.created_at desc limit 1) end as crisis, au.name as assignee_name, q.name as queue_name, pp.name as person_name, pp.kind as person_kind, case when pp.kind = 'helper' or pp.kind is null then nullif(trim(concat_ws(' ', mm.first_name, mm.last_name)), '') end as member_name,
+      `select t.*, ${unreadExpr} as unread, case when ${crisis} then (select cl.name from msg_thread_link cl join o_task ck on ck.id = cl.record_id where cl.thread_id = t.id and cl.object = 'task' and ck.source = '${CRISIS}' order by cl.created_at desc limit 1) end as crisis, au.name as assignee_name, q.name as queue_name, case when pp.kind = 'member' and mm.id is not null then ${calledNameSql('mm')} else pp.name end as person_name, pp.kind as person_kind, case when pp.kind = 'helper' or pp.kind is null then ${calledNameSql('mm')} end as member_name,
               exists (select 1 from msg_message am where am.thread_id = t.id and jsonb_array_length(am.attachments) > 0) as has_attachments
          from ${from} left join "user" au on au.id = t.assignee_id left join o_message_queue q on q.id = t.queue_id left join o_member mm on mm.id = t.member_id
          left join lateral (select name, kind from msg_participant x where x.thread_id = t.id and x.kind <> 'staff' order by x.is_primary desc, x.created_at asc limit 1) pp on true
@@ -374,7 +375,7 @@ export async function threadDetail(ctx: Ctx, id: string) {
   const lastEmail = messages.findLast((m) => m.channel === 'email' && m.direction === 'in');
   const others = lastEmail ? await othersOn(ctx.agency, lastEmail.cc, lastEmail.from_address) : [];
   const drafts = await query<{ id: string; user_id: string; user_name: string; shared: boolean; content: unknown; version: number; updated_at: Date }>(`select d.id, d.user_id, u.name as user_name, d.shared, d.content, d.version, d.updated_at from msg_draft d join "user" u on u.id = d.user_id where d.thread_id = $1 and (d.user_id = $2 or d.shared) order by d.updated_at desc`, [id, ctx.user.id]);
-  const [about] = !primary && thread.member_id ? await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where id = $1`, [thread.member_id]) : [];
+  const [about] = !primary && thread.member_id ? await query<{ name: string }>(`select ${calledNameSql('o_member')} as name from o_member where id = $1`, [thread.member_id]) : [];
   const helper = primary?.kind === 'helper' && primary.ref_id ? await loadPerson(ctx.agency.id, 'member_contact', primary.ref_id) : primary?.ref_object === 'care_team_member' && primary.ref_id ? await loadPerson(ctx.agency.id, 'care_team_member', primary.ref_id) : null;
   // The agency's own fields, as this person's role sees them.
   const own = (await objectFor(ctx, 'conversation')).fields.filter((f) => f.custom); const record = own.length ? await getRecord(ctx, 'conversation', id, { system: true, audit: false }) as Record<string, unknown> : {};

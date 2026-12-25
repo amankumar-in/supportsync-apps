@@ -14,6 +14,7 @@ import { assertExport } from '../../platform/record-rights.js';
 import { measureReports, resultsCsv, type Result } from './submission.js';
 import { OPEN_CASE } from '../workforce/caseloads.js';
 import { load, measure, MEASURES, rateOf, type Line, type Measure } from './measures.js';
+import { goesBySql, memberNamesSql } from '../../platform/member-name.js';
 
 registerDdl(
   `create table if not exists quality_entry (id uuid primary key default gen_random_uuid(), agency_id uuid not null references agency(id) on delete cascade, member_id uuid not null, measure text not null, kind text not null, day date not null, reason text not null, details text, created_by text not null, created_at timestamptz not null, voided_by text, voided_at timestamptz)`,
@@ -77,7 +78,7 @@ defineAction({
 defineAction({
   name: 'list_caseload_care_gaps', title: 'List care gaps of my caseload', effect: 'read', permission: ['member.view'], description: 'The quality measures of this year that members of the cases you lead or back up have not met yet, for My Work.', input: z.object({}),
   run: async (ctx) => {
-    const mine = await query<{ id: string; first_name: string | null; last_name: string | null }>(`select distinct m.id, m.first_name, m.last_name from o_episode e join o_member m on m.id = e.member_id and m.deleted_at is null where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`, [ctx.agency.id, ctx.user.id]);
+    const mine = await query<{ id: string; first_name: string | null; last_name: string | null }>(`select distinct m.id, ${goesBySql('m')} as first_name, m.last_name, ${memberNamesSql('m')} from o_episode e join o_member m on m.id = e.member_id and m.deleted_at is null where e.agency_id = $1 and ${OPEN_CASE} and (e.care_manager_id = $2 or e.backup_care_manager_id = $2)`, [ctx.agency.id, ctx.user.id]);
     const open = await visibleIds(ctx, 'member', mine.map((m) => m.id)); const people = mine.filter((m) => open.has(m.id));
     if (!people.length) return { gaps: [] };
     const s = settingsOfQuality(ctx); const y = agencyToday(ctx).slice(0, 4); const d = await load(ctx, `${y}-01-01`, `${y}-12-31`);

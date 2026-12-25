@@ -21,6 +21,7 @@ import { isDvService } from '../programs/services-list.js';
 import { expand } from './rrule.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, toLocal, weekdayOf } from './tz.js';
 import { readsStaffPrivate } from '../../platform/engine.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
 export interface EventRow {
   id: string; agency_id: string; owner_id: string | null; created_by: string | null; created_at: Date; updated_at: Date; deleted_at: Date | null; custom: Record<string, unknown>;
@@ -222,7 +223,7 @@ export async function loadLabels(agencyId: string, rows: EventRow[], extraUsers:
   const uuids = (set: Set<string>) => [...set].filter((v) => /^[0-9a-f-]{36}$/i.test(v));
   const [u, m, t, s, r, p] = await Promise.all([
     users.size ? query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [[...users]]) : [],
-    members.size ? query<{ id: string; name: string; phone: string | null; phone_alt: string | null }>(`select id, coalesce(nullif(preferred_name, ''), first_name) || ' ' || last_name as name, phone, phone_alt from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(members)]) : [],
+    members.size ? query<{ id: string; name: string; phone: string | null; phone_alt: string | null }>(`select id, ${calledNameSql('o_member')} as name, phone, phone_alt from o_member where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(members)]) : [],
     types.size ? query<{ id: string; name: string; color: string | null }>(`select id, name, color from o_appointment_type where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(types)]) : [],
     sites.size ? query<{ id: string; name: string }>(`select id, name from o_site where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(sites)]) : [],
     resources.size ? query<{ id: string; name: string }>(`select id, name from o_schedule_resource where agency_id = $1 and id = any($2::uuid[])`, [agencyId, uuids(resources)]) : [],

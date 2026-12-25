@@ -7,8 +7,9 @@ import { ruleShort } from '../clinical/documentation-rules.js';
 import { FOLLOW_UP_SHORT } from '../clinical/instruments.js';
 import { EARLIER, type Earlier } from './earlier-sentences.js';
 import { namedSubject, unnamedSubject } from './subject.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
-interface Open { id: string; agency_id: string; subject: string; member_id: string | null; episode_id: string | null; description: string | null; source: string | null; rich: boolean; name: string | null }
+interface Open { id: string; agency_id: string; subject: string; member_id: string | null; episode_id: string | null; description: string | null; source: string | null; rich: boolean; name: string | null; called: string | null }
 const NUMBER = '[A-Z]{1,6}-[0-9]+';
 const words = (was: string) => was.replace(/\{[^}]+\}/g, '').length;
 
@@ -41,11 +42,11 @@ function ours(sentence: string): ReturnType<typeof today> {
 export async function shortWordsOnFile(): Promise<number> {
   const kind = new Map(allObjects().filter((o) => o.numberPrefix).map((o) => [o.numberPrefix!, o.label])); let done = 0;
   for (const a of await query<{ id: string }>(`select id from agency order by created_at`)) await inAgency(a.id, async () => {
-    const open = await query<Open>(`select t.id, t.agency_id, t.subject, t.member_id, t.episode_id, t.description, t.source, t.description_rich is not null as rich, trim(concat_ws(' ', m.first_name, m.last_name)) as name
+    const open = await query<Open>(`select t.id, t.agency_id, t.subject, t.member_id, t.episode_id, t.description, t.source, t.description_rich is not null as rich, trim(concat_ws(' ', m.first_name, m.last_name)) as name, ${calledNameSql('m')} as called
       from o_task t left join o_member m on m.id = t.member_id and m.agency_id = t.agency_id
       where t.agency_id = $1 and t.short is null and t.deleted_at is null and t.status not in ('done', 'cancelled') and t.source_key is not null and coalesce(t.source, 'person') not in ('person', 'manual', 'workflow') and coalesce(cardinality(t.episode_tags), 0) = 0`, [a.id]);
     for (const t of open) {
-      const said = unnamedSubject(t.subject, t.name); const rule = t.source === 'Documentation rule' ? /^Complete (.+)$/.exec(said)?.[1] : null;
+      const said = unnamedSubject(t.subject, [t.called, t.name]); const rule = t.source === 'Documentation rule' ? /^Complete (.+)$/.exec(said)?.[1] : null;
       const now = rule ? { subject: said, short: ruleShort(rule), number: null, about: rule } : today(said); if (!now) continue;
       const fact = now.number ? `${kind.get(now.number.split('-')[0]!) ?? 'Number'}: ${now.number}` : null; const told = !now.number || Boolean(t.description?.includes(now.number));
       // Formatted details are not rewritten here: where they lack the number, the sentence keeps it.

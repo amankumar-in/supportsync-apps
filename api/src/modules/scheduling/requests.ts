@@ -18,6 +18,7 @@ import { buildIcs } from './ics.js';
 import { formatWhen, messageMember, notifyUsers, toIcsEvent, eventLink, type MemberMessageResult } from './notify.js';
 import { requestWords, type RequestOutcome } from './message-language.js';
 import { queueOutbox } from './tables.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
 interface Contact { first_name?: string; last_name?: string; email?: string; phone?: string }
 interface RequestRow { id: string; member_id: string; reason: string | null; preferred: string | null; status: string; event_id: string | null; created_at: Date; asked_by: string | null; answer_note: string | null }
@@ -60,7 +61,7 @@ export async function listRequests(ctx: Ctx) {
   const rows = await loadRows(ctx.agency.id, at, new Date(at.getTime() + 365 * 86_400_000), { where: `t.status = 'requested'` });
   const shown = (await presentAll(ctx, rows.map((row) => asInstance(row)))).filter((e) => e.can_edit && e.access === 'details');
   const asked = ctx.can('appointment_request.view') ? await query<RequestRow & { member_name: string; phone: string | null }>(
-    `select r.id, r.member_id, r.reason, r.preferred, r.status, r.event_id, r.created_at, r.asked_by, r.answer_note, m.first_name || ' ' || m.last_name as member_name, m.phone
+    `select r.id, r.member_id, r.reason, r.preferred, r.status, r.event_id, r.created_at, r.asked_by, r.answer_note, ${calledNameSql('m')} as member_name, m.phone
        from o_appointment_request r join o_member m on m.id = r.member_id and m.deleted_at is null where r.agency_id = $1 and r.deleted_at is null and r.status in ('open', 'proposed') order by r.created_at`, [ctx.agency.id]) : [];
   const seen = await visibleMembers(ctx, asked.map((a) => a.member_id));
   const out = shown.filter((e) => !e.request_id).map((e) => ({
