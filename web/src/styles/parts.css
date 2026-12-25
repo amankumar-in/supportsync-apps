@@ -343,6 +343,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .mh-mark.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); font-weight: 600; }
 .mh-mark.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; }
 .mh-case b { color: var(--ss-ink); font-weight: 600; }
+/* On a phone the head is short: the date of birth leaves the line with the age and stands among the facts that slide (finish.css). */
+.mh-born-apart { display: none; }
 .mh p.mh-marks:empty { display: none; }
 .cs-case-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 /* Even steps down a record: nothing empty takes room, and the parts of the facts column stand one line apart. */
