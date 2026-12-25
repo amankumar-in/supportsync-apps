@@ -1,6 +1,6 @@
 // What a case keeps of facts that other records hold: the last contact, the next one, the outreach made, the day coverage was verified, the ASCMI consent, and the days the first assessment and the first
 // care plan were finished. Each is worked out from the notes, attempts, checks, consents, forms and plans themselves (platform/facts.ts), so the case, the lists, the reports and the workflow show one value.
-import { query } from '../../db/client.js';
+import { atOnce, query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { both, defineCopy, settle, type Change } from '../../platform/facts.js';
 import { finishedSql, newestSql } from '../eligibility/latest.js';
@@ -13,8 +13,8 @@ export const contactDaysSql = (e: string): string => `coalesce((select nullif(ca
   from o_program p where p.agency_id = ${e}.agency_id and p.id = ${e}.program_id), ${NEXT_CONTACT_DAYS})::int`;
 /** When a person last spoke with or saw the member: proven by a signed note or an attempt that reached them, or the day a prior system gave. */
 const lastSql = (e: string): string => `greatest(${provenContactSql(e)}, ${e}.prior_contact_on)`;
-/** The next contact: a day that a person chose and that still lies after the last contact, else the program's number of days after it. */
-const nextSql = (e: string): string => `case when ${e}.next_contact_set > coalesce(${lastSql(e)}, '-infinity'::date) then ${e}.next_contact_set else ${lastSql(e)} + ${contactDaysSql(e)} end`;
+/** The next contact: a day that a person chose and that still lies after the last contact, else the program's number of days after it. Nobody is due for a contact on a closed case; reopened, it has its date again. */
+const nextSql = (e: string): string => `case when ${e}.stage = 'closed' then null when ${e}.next_contact_set > coalesce(${lastSql(e)}, '-infinity'::date) then ${e}.next_contact_set else ${lastSql(e)} + ${contactDaysSql(e)} end`;
 const open = (e: string) => `coalesce(${e}.stage, 'referral') <> 'closed'`;
 
 /** The first assessment of the case that is finished: the agency's own form once a reviewer approved it, or the plan's form once it is final. A form without a case belongs to the case that was open that day. */
@@ -41,12 +41,12 @@ const own = (...fields: string[]) => (c: Change) => (c.type === 'created' || c.t
 
 export const CONTACT = 'case_contact', OUTREACH = 'case_outreach', ANSWERS = 'case_answers', DONE = 'case_done';
 defineCopy({
-  key: CONTACT, reason: 'Contacts on file', object: 'episode', sets: { last_contact_on: lastSql, next_contact_due: nextSql }, byHand: { next_contact_due: 'next_contact_set' },
-  follows: { episode: own('acuity', 'program_id', 'next_contact_due', 'next_contact_set', 'prior_contact_on'), note: (c) => both(c, 'episode_id'), outreach_attempt: (c) => both(c, 'episode_id'),
+  key: CONTACT, reason: 'Contacts on file', object: 'episode', first: keepByHand, sets: { last_contact_on: lastSql, next_contact_due: nextSql }, byHand: { next_contact_due: 'next_contact_set' },
+  follows: { episode: own('stage', 'acuity', 'program_id', 'next_contact_due', 'next_contact_set', 'prior_contact_on'), note: (c) => both(c, 'episode_id'), outreach_attempt: (c) => both(c, 'episode_id'),
     program: (c) => (Object.keys(c.changes).some((k) => k.startsWith('contact_days_')) ? casesIn(c, c.record.id) : []) },
 });
 defineCopy({
-  key: OUTREACH, reason: 'Outreach on file', object: 'episode',
+  key: OUTREACH, reason: 'Outreach on file', object: 'episode', first: keepByHand,
   sets: { outreach_attempts: (e) => attempts(e, 'count(*)'), outreach_in_person: (e) => attempts(e, `count(*) filter (where o.method in (${IN_PERSON_METHODS.map((m) => `'${m}'`).join(', ')}))`),
     outreach_started_on: (e) => `coalesce(${e}.outreach_started_set, ${attempts(e, 'min(agency_day(o.agency_id, o.attempted_at))')})` },
   byHand: { outreach_started_on: 'outreach_started_set' },
@@ -56,12 +56,12 @@ defineCopy({
   follows: { episode: own('populations', 'hard_to_reach', 'program_id', 'payer_id', 'outreach_started_on'), outreach_attempt: (c) => both(c, 'episode_id'), program_rule: (c) => casesIn(c, c.record.program_id), member: (c) => (c.changes.interpreter_needed ? casesOf(c, c.record.id) : []) },
 });
 defineCopy({
-  key: ANSWERS, reason: 'Coverage checks and consents on file', object: 'episode', when: open,
+  key: ANSWERS, reason: 'Coverage checks and consents on file', object: 'episode', first: keepByHand, when: open,
   sets: { eligibility_verified_on: verifiedSql, consent_status: (e) => consentSql(e, `case when k.status = 'declined' then 'declined' else 'signed' end`), consent_recorded_on: (e) => consentSql(e, 'coalesce(k.signed_on, k.declined_on, agency_day(k.agency_id, k.created_at))') },
   follows: { episode: own('member_id'), eligibility_check: (c) => casesOf(c, c.record.member_id), consent: (c) => (String(c.record.type ?? '').startsWith('ascmi') ? casesOf(c, c.record.member_id) : []) },
 });
 defineCopy({
-  key: DONE, reason: 'Finished assessment and care plan on file', object: 'episode', sets: { assessment_done: assessedSql, care_plan_done: plannedSql }, byHand: { assessment_done: 'assessment_set', care_plan_done: 'care_plan_set' },
+  key: DONE, reason: 'Finished assessment and care plan on file', object: 'episode', first: keepByHand, sets: { assessment_done: assessedSql, care_plan_done: plannedSql }, byHand: { assessment_done: 'assessment_set', care_plan_done: 'care_plan_set' },
   follows: { episode: own('assessment_done', 'care_plan_done'), form_response: async (c) => (c.record.category !== 'assessment' ? [] : [...both(c, 'episode_id'), ...(c.record.episode_id ? [] : await casesOf(c, c.record.member_id))]), care_plan: (c) => both(c, 'episode_id'), plan_form: (c) => both(c, 'episode_id') },
 });
 
@@ -69,21 +69,20 @@ defineCopy({
 export const settleCase = async (...args: [Parameters<typeof settle>[0], string]): Promise<void> => { for (const key of [CONTACT, OUTREACH]) await settle(args[0], key, [args[1]]); };
 
 /**
- * Once, for cases from before these fields followed their source: a date that nothing on file proves was put there by a person or came with an import, and stays as that. Without it the first start would
- * lose the date. Whether a person chose the next contact is asked of the history: what the product wrote by itself gave a reason there.
+ * Once in each agency, for cases from before these fields followed their source: a date that nothing on file proves was put there by a person or came with an import, and stays as that. Without it the
+ * first working out would lose the date, so every copy asks for it first (`first`). Whether a person chose the next contact is asked of the history: what the product wrote by itself gave a reason there.
  */
 const IMPORTED = `exists (select 1 from import_external_id x where x.agency_id = e.agency_id and x.object = 'episode' and x.record_key = e.id::text)`;
-export async function keepWhatWasPutByHand(): Promise<number> {
-  const { inAgency } = await import('../../db/scope.js'); let kept = 0;
-  for (const a of await query<{ id: string }>(`select id from agency where coalesce(settings #>> '{case_facts}', '') <> 'on'`)) await inAgency(a.id, async () => {
-    const byPerson = (field: string) => `(${IMPORTED} or exists (select 1 from audit_log l where l.agency_id = e.agency_id and l.object = 'episode' and l.record_id = e.id::text and l.user_id not like 'system%' and l.reason is null and l.changes ? '${field}'))`;
-    const rows = await query<{ id: string }>(
+export async function keepByHand(agencyId: string): Promise<void> {
+  if ((await query(`select 1 from agency where id = $1 and settings #>> '{case_facts}' = 'on'`, [agencyId])).length) return;
+  const byPerson = (field: string) => `(${IMPORTED} or exists (select 1 from audit_log l where l.agency_id = e.agency_id and l.object = 'episode' and l.record_id = e.id::text and l.user_id not like 'system%' and l.reason is null and l.changes ? '${field}'))`;
+  await atOnce(async () => {
+    await query(
       `update o_episode e set next_contact_set = coalesce(e.next_contact_set, case when e.next_contact_due > coalesce(${provenContactSql('e')}, '-infinity'::date) and e.next_contact_due is distinct from ${provenContactSql('e')} + ${contactDaysSql('e')} and (${provenContactSql('e')} is null or ${byPerson('next_contact_due')}) then e.next_contact_due end),
          prior_contact_on = coalesce(e.prior_contact_on, case when ${provenContactSql('e')} is null and ${IMPORTED} then e.last_contact_on end),
          assessment_set = coalesce(e.assessment_set, case when ${assessedSql('e')} is null then e.assessment_done end), care_plan_set = coalesce(e.care_plan_set, case when ${plannedSql('e')} is null then e.care_plan_done end),
          outreach_started_set = coalesce(e.outreach_started_set, case when e.outreach_started_on is distinct from ${attempts('e', 'min(agency_day(o.agency_id, o.attempted_at))')} then e.outreach_started_on end)
-        where e.agency_id = $1 and (e.next_contact_due is not null or e.last_contact_on is not null or e.assessment_done is not null or e.care_plan_done is not null or e.outreach_started_on is not null) returning e.id`, [a.id]);
-    await query(`update agency set settings = jsonb_set(settings, '{case_facts}', '"on"') where id = $1`, [a.id]); kept += rows.length;
+        where e.agency_id = $1 and (e.next_contact_due is not null or e.last_contact_on is not null or e.assessment_done is not null or e.care_plan_done is not null or e.outreach_started_on is not null)`, [agencyId]);
+    await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{case_facts}', '"on"') where id = $1`, [agencyId]);
   });
-  return kept;
 }

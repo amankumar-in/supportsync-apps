@@ -54,8 +54,17 @@ describe.skipIf(!url)('copies of facts', () => {
   it('an import tells nobody and is caught up with; what was wrong on file is put right, and what a person entered stays', async () => {
     const e = await kase({ assessment_done: '2025-11-02' }, { quiet: true }); await note(e, '2026-06-07', {}, { quiet: true }); expect(await kept(e.id, 'last_contact_on')).toEqual([null]); expect(await facts.settleAgency(ctx)).toBeGreaterThan(0); expect(await kept(e.id, 'last_contact_on', 'assessment_done')).toEqual(['2026-06-07', '2025-11-02']);
     await db.query(`update o_episode set last_contact_on = '2026-06-18', outreach_attempts = 9, assessment_set = null, care_plan_done = '2025-12-01' where id = $1`, [e.id]);
-    await (await import('../../src/modules/casework/case-facts.js')).keepWhatWasPutByHand(); await facts.settleAgency(ctx); expect(await kept(e.id, 'last_contact_on', 'outreach_attempts', 'assessment_done', 'care_plan_done')).toEqual(['2026-06-07', 0, '2025-11-02', '2025-12-01']);
+    await db.query(`update agency set settings = settings - 'case_facts' where id = $1`, [ctx.agency.id]);
+    // While the dates that a person entered cannot be kept, nothing of the agency is worked out again: neither at the start and at night, nor after a change of one record.
+    const copy = facts.allCopies().filter((c) => c.first); const first = copy.map((c) => c.first!); for (const c of copy) c.first = async () => { throw new Error('ZZTEST not kept'); };
+    await expect(facts.settleEverywhere()).rejects.toThrow('ZZTEST not kept'); await expect(facts.settle(ctx, 'case_done', [e.id])).rejects.toThrow('ZZTEST not kept'); expect(await kept(e.id, 'care_plan_done')).toEqual(['2025-12-01']); copy.forEach((c, n) => { c.first = first[n]; });
+    await facts.settleAgency(ctx); expect(await kept(e.id, 'last_contact_on', 'outreach_attempts', 'assessment_done', 'care_plan_done')).toEqual(['2026-06-07', 0, '2025-11-02', '2025-12-01']);
     expect(await facts.settleAgency(ctx)).toBe(0);
+  });
+  it('a closed case is due for no contact, and has its date again when it is reopened', async () => {
+    const e = await kase(); await note(e, '2026-06-05'); const [due] = await kept(e.id, 'next_contact_due'); expect(due).toBeTruthy();
+    await db.query(`update o_episode set stage = 'closed' where id = $1`, [e.id]); await facts.settle(ctx, 'case_contact', [e.id]); expect(await kept(e.id, 'last_contact_on', 'next_contact_due')).toEqual(['2026-06-05', null]);
+    await db.query(`update o_episode set stage = 'enrolled' where id = $1`, [e.id]); await facts.settle(ctx, 'case_contact', [e.id]); expect(await kept(e.id, 'next_contact_due')).toEqual([due]);
   });
   it('the first approved assessment is the one that counts, not the last', async () => {
     const e = await kase(); const form = (on: string, review: string) => make('form_response', { member_id: e.member_id, episode_id: e.id, category: 'assessment', form_name: 'ZZTEST Assessment', status: 'signed', review_status: review, administered_on: on });

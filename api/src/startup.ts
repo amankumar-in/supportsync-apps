@@ -46,7 +46,6 @@ import { adoptOpenInvitations } from './modules/workforce/access.js';
 import { closeRemovedAreas } from './modules/workforce/removed-areas.js';
 import { adoptTimeOff } from './modules/workforce/time-off.js';
 import { tagsCatchUp } from './modules/security/sensitive-records.js';
-import { keepWhatWasPutByHand } from './modules/casework/case-facts.js';
 import { settleEverywhere } from './platform/facts.js';
 import { repairSignatureNames } from './platform/signatures.js';
 
@@ -120,8 +119,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'referral_acceptance', failed: 'Older outgoing referrals could not be given their acceptance date', run: fillAcceptanceDates },
   { key: 'partner_agreements', failed: 'Agreements of organizations could not be made records', run: adoptAgreements },
   { key: 'need_categories', failed: 'Starter need categories could not be made', run: () => ensureNeeds() },
-  // Copies of facts on other records (platform/facts.ts), after every step that moves such a record.
-  { key: 'case_dates_by_hand', failed: 'Dates that staff entered on cases could not be kept', run: keepWhatWasPutByHand },
+  // Copies of facts on other records (platform/facts.ts), after every step that moves such a record. What a person entered by hand is kept first, agency by agency; where that fails, nothing of the agency is touched.
   { key: 'kept_facts', failed: 'Facts kept on cases and authorizations could not be worked out again', run: settleEverywhere },
   // The diagnosis codes that ship with the product, once per edition.
   { key: 'diagnosis_codes', failed: 'Diagnosis codes could not be loaded', run: ensureCodes, later: true },

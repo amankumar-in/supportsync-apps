@@ -18,6 +18,7 @@ export interface Copy {
   /** The record type that keeps them. */ object: string;
   /** Field by field: the SQL that works it out, for the alias of the record's own row. */ sets?: Record<string, (row: string) => string>;
   /** Fields that SQL cannot work out: rules that lie in code. */ work?: (ctx: Ctx, row: RecordRow) => Promise<Record<string, unknown>>; workSets?: string[];
+  /** What has to stand on the record before the copies of an agency are worked out for the first time, such as a date that a person put there. While it fails, nothing of that agency is worked out again, whoever asks. */ first?: (agencyId: string) => Promise<void>;
   /** Only these rows follow. A closed case keeps what it had. */ when?: (row: string) => string;
   /** People and other steps set these fields too; this only puts right what the followed records rule out. */ rule?: boolean;
   /** A person may set the date themself: what they put stands in the field named here, and is one of the sources. */ byHand?: Record<string, string>;
@@ -35,6 +36,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stri
 export async function settle(ctx: Ctx, key: string, ids?: Array<string | null | undefined>, options: { quiet?: boolean } = {}): Promise<number> {
   const copy = copies.get(key); if (!copy) throw new Error(`No copy is called "${key}"`);
   const list = ids ? [...new Set(ids.filter((x): x is string => Boolean(x)))] : null; if (list && !list.length) return 0;
+  await copy.first?.(ctx.agency.id);
   // A copy counts every record, also one that this person may not open: it is a day or a number and says nothing of what stands behind it.
   return openTags('follow-up', async () => {
     const where = `t.agency_id = $1 and t.deleted_at is null and ($2::uuid[] is null or t.id = any($2::uuid[]))${copy.when ? ` and (${copy.when('t')})` : ''}`; const patches = new Map<string, Record<string, unknown>>();
