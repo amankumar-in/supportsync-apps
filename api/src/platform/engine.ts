@@ -268,7 +268,7 @@ const covered = (ctx: Ctx, object: string, field: string, column: string, alias:
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't', whole = false): string {
   const col = asked(ctx, object, field, system, alias);
-  if (field.sealed && !whole) throw badRequest(`“${field.label}” is stored encrypted, so ${object.plural.toLowerCase()} cannot be sorted or counted by it.`);
+  if ((field.sealed || field.findBy) && !whole) throw badRequest(`“${field.label}” is stored encrypted, so ${object.plural.toLowerCase()} cannot be sorted or counted by it.`);
   return col;
 }
 function asked(ctx: Ctx, object: ResolvedObject, field: FieldDef, system: boolean, alias: string): string {
@@ -401,7 +401,7 @@ function filterSql(object: ResolvedObject, filter: Filter & { op: Filter['op'] |
     const found = [idsP, agencyP].filter((x) => !said.includes(x)).reduce((all, x) => `(${x} is not null and ${all})`, said); return filter.op === 'not_in' ? `not (${found})` : `(${found})`;
   }
   const field = fieldFor(object, filter.field);
-  const col = askable(ctx, object, field, system, alias, true); if (field.sealed) return sealedFilter(field, ctx.agency.id, filter, col, `${alias}."${field.key}__match"`, (v) => sql.p(v));
+  const col = askable(ctx, object, field, system, alias, true); if (field.findBy) return field.findBy(alias, ctx.agency.id, filter, (v) => sql.p(v)); if (field.sealed) return sealedFilter(field, ctx.agency.id, filter, col, `${alias}."${field.key}__match"`, (v) => sql.p(v));
   const isArray = field.type === 'multipicklist' || field.type === 'tags';
   const isText = ['text', 'textarea', 'richtext', 'email', 'phone', 'url', 'autonumber', 'picklist', 'user'].includes(field.type);
   let value = filter.value;

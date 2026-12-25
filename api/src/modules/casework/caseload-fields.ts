@@ -7,6 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { date, num, pick, text, user } from '../../objects/helpers.js';
 import { listRecords } from '../../platform/engine.js';
 import type { FieldDef } from '../../platform/types.js';
+import { sealedFilter } from '../../platform/sealed-fields.js';
 import { lastContactSql, authInEffectSql, unitsLeftSql } from './standing.js';
 import { attemptCountsSql } from '../programs/outreach.js';
 
@@ -54,6 +55,13 @@ export const caseloadFields: FieldDef[] = [
 export const memberOverdueField: FieldDef = worked(num('contact_overdue_days', 'Contact overdue (days)'),
   (m) => `(select max(${overdueDaysSql('oe')}) from o_episode oe where oe.agency_id = ${m}.agency_id and oe.member_id = ${m}.id)`);
 
+/** A member by a plan's number on one of their coverages. The number is kept encrypted: only the whole number finds them, by its key. */
+const planNumber: NonNullable<FieldDef['findBy']> = (m, agencyId, filter, p) => {
+  const without = ['ne', 'not_in', 'not_contains', 'is_empty'].includes(filter.op); const any = ['is_empty', 'is_not_empty'].includes(filter.op);
+  const same = sealedFilter({ key: 'member_number_text', label: 'Policy or plan number', sealed: true }, agencyId, { op: any ? 'is_not_empty' : without ? (filter.op === 'not_in' ? 'in' : filter.op === 'not_contains' ? 'contains' : 'eq') : filter.op, value: filter.value }, 'pn.member_number_text', 'pn.member_number_text__match', p);
+  return `${without ? 'not ' : ''}exists (select 1 from o_coverage pn where pn.agency_id = ${m}.agency_id and pn.member_id = ${m}.id and pn.deleted_at is null and ${same})`;
+};
+
 /** What the member list says about coverage and cases (MEMB-001). Tagged cases are hidden by the database itself, so they are not named here. */
 const openCases = (m: string, column: string, join = '') => `(select ${column} from o_episode me ${join} where me.agency_id = ${m}.agency_id and me.member_id = ${m}.id and ${OPEN_CASE('me')})`;
 export const memberListFields: FieldDef[] = [
@@ -61,7 +69,7 @@ export const memberListFields: FieldDef[] = [
     and (cv.end_date is null or cv.end_date >= ${todaySql(m)}) order by cv.effective_date desc nulls last, cv.created_at desc limit 1)`),
   worked(text('programs', 'Programs'), (m) => openCases(m, `string_agg(distinct ${programNameSql('mp', 'me.member_id', 'me')}, ', ')`, 'join o_program mp on mp.agency_id = me.agency_id and mp.id = me.program_id')),
   // The extra fields of an advanced search (MEMB-003): a plan's member number, and the people around the member.
-  worked(text('policy_numbers', 'Policy or plan number'), (m) => `(select string_agg(pn.member_number_text, ', ') from (select distinct on (pn.member_number_text__match) pn.member_number_text from o_coverage pn where pn.agency_id = ${m}.agency_id and pn.member_id = ${m}.id and pn.deleted_at is null and pn.member_number_text is not null) pn)`),
+  { ...worked(text('policy_numbers', 'Policy or plan number', { help: 'Found by the whole number.' }), (m) => `(select string_agg(pn.member_number_text, ', ') from (select distinct on (pn.member_number_text__match) pn.member_number_text from o_coverage pn where pn.agency_id = ${m}.agency_id and pn.member_id = ${m}.id and pn.deleted_at is null and pn.member_number_text is not null) pn)`), findBy: planNumber },
   worked(text('family_names', 'Family or helper'), (m) => `(select string_agg(fc.first_name || ' ' || fc.last_name, ', ' order by fc.last_name) from o_member_contact fc where fc.agency_id = ${m}.agency_id and fc.member_id = ${m}.id and fc.deleted_at is null)`),
   worked(text('attempts_by_method', 'Outreach attempts'), (m) => openCases(m, `nullif(string_agg(${attemptsByMethodSql('me')}, '; '), '')`)),
   worked(text('case_stages', 'Case stage'), (m) => openCases(m, "string_agg(distinct initcap(coalesce(me.stage, 'referral')), ', ')")),

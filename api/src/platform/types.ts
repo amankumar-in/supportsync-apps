@@ -112,6 +112,8 @@ export interface FieldDef {
   rollup?: { object: string; field: string; op: 'count' | 'sum' | 'avg' | 'min' | 'max'; of?: string; filters?: Filter[]; match?: 'and' | 'or' };
   /** Set by `linkComputed`: the SQL of a worked-out field, the record types and custom fields it reads, and why it cannot work. */
   sql?: (alias: string) => string;
+  /** A worked-out field over encrypted values: the condition that finds a record by one whole value, which the column itself cannot answer. */
+  findBy?: (alias: string, agencyId: string, filter: { op: string; value?: unknown }, p: (value: unknown) => string) => string;
   needs?: () => { types: Set<string>; fields: FieldDef[] };
   problem?: string;
 }
