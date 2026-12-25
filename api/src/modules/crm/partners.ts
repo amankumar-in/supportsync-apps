@@ -23,12 +23,12 @@ export const bandOf = (n: number) => (n === 0 ? 'none' : n < MIN_SUPPRESSION_THR
 /** Works out the volume shown on partner lists. Only the band and the month of the last referral leave the care side. Without an organization: all of them (daily). */
 export async function refreshVolume(organizationId?: string): Promise<void> {
   await query(
-    `update o_organization o set referral_volume = x.band, last_referral_on = x.last from (
-       select id, ${BAND} as band, last from (
+    `update o_organization o set referrals_12m = x.n, referral_volume = x.band, last_referral_on = x.last from (
+       select id, n, ${BAND} as band, last from (
          select o.id, count(r.id) filter (where r.received_at >= $1::timestamptz - interval '12 months')::int as n, date_trunc('month', max(agency_day(o.agency_id, r.received_at)))::date as last
            from o_organization o left join o_referral r on r.agency_id = o.agency_id and r.source_organization_id = o.id and r.deleted_at is null and r.sensitive_tags is null and coalesce(r.direction, 'in') <> 'out'
           where o.deleted_at is null ${organizationId ? 'and o.id = $2' : ''} group by o.id) c) x
-      where x.id = o.id and (o.referral_volume is distinct from x.band or o.last_referral_on is distinct from x.last)`, organizationId ? [now(), organizationId] : [now()]);
+      where x.id = o.id and (o.referrals_12m is distinct from x.n or o.referral_volume is distinct from x.band or o.last_referral_on is distinct from x.last)`, organizationId ? [now(), organizationId] : [now()]);
 }
 
 export async function partnerVolume(ctx: Ctx, organizationId: string, of: 'organization' | 'contact' = 'organization') {
