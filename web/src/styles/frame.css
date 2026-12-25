@@ -117,13 +117,13 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-top-mark img { height: 100%; }
 .fr-slot { display: contents; }
 .fr-back, .fr-where { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: var(--ss-touch); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; font-weight: 500; white-space: nowrap; cursor: pointer; }
-.fr-back { flex: 0 0 auto; max-width: 24%; }
+.fr-back { flex: 0 0 auto; }
 .fr-back:hover, button.fr-where:hover { color: var(--ss-ink); }
 .fr-back span, .fr-where span { overflow: hidden; text-overflow: ellipsis; }
 /* The way to a page: the area and the page of the menu above it */
-.fr-crumbs { flex: 0 1 auto; min-width: 0; overflow: hidden; }
+.fr-crumbs { flex: none; }
 .fr-crumbs ol { display: flex; margin: 0; padding: 0; list-style: none; white-space: nowrap; }
-.fr-crumbs li { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.fr-crumbs li { flex: none; }
 .fr-crumbs li::before { content: '/'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
 .fr-crumbs li:first-child::before { content: none; }
 .fr-back:not(.is-bare) + .fr-crumbs { padding-inline-start: var(--ss-12); border-inline-start: 1px solid var(--ss-line); }
@@ -265,6 +265,15 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 /* The mark, the star and a three-dot button are drawn small; a finger may land around them. */
 @media (pointer: coarse) { .fr-top-mark, .fr-star, .ant-btn-icon-only:not(.ant-btn-compact-item) { position: relative; } .fr-top-mark::after, .ant-btn-icon-only:not(.ant-btn-compact-item)::after { content: ''; position: absolute; inset: -10px -7px; } .ant-table-wrapper .ant-btn-icon-only { min-width: 44px; } .ant-drawer-close { position: relative; } .ant-drawer-close::after { content: ''; position: absolute; inset: -6px; } .ant-tabs-top > .ant-tabs-nav .ant-tabs-tab { min-width: 44px; min-height: 44px; justify-content: center; } }
 
+/* No room for the whole way (ui/Frame.tsx sets this): the search becomes its sign, then the path keeps the arrow and its last word. */
+@media (min-width: 601px) {
+  .fr-top[data-tight]:not(.is-looking) .fr-search { display: none; }
+  .fr-top[data-tight] .fr-look { display: inline-flex; }
+  .fr-top[data-tight].is-looking .fr-search { display: block; flex: 1; max-width: 24rem; }
+  .fr-top[data-tight='2']:has(.fr-crumbs) .fr-back:not(.is-bare) > span { display: none; }
+  .fr-top[data-tight='2'] .fr-crumbs li:not(:last-child) { display: none; }
+  .fr-top[data-tight='2'] .fr-crumbs li::before { content: none; }
+}
 /* The page in the top bar (Linear's and Attio's headers): its actions before the app's own tools, a thin line between the two, and its name once the head has scrolled away.
    The search gives way first; when it is not enough, the page takes its actions back (ui/Page.tsx, Head). */
 .fr-acts { display: flex; flex: 0 1 auto; min-width: 0; overflow: clip; overflow-clip-margin: 4px; }
