@@ -105,8 +105,8 @@ function ClaimList() {
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} number={[r.number, kindOf(r)].filter(Boolean).join(', ')} /> },
     checksFirst
       ? { title: 'Checks', key: 'checks', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut title={finding(r)}><ScrubTag claim={r} /> {finding(r)}</Cut> }
-      : tab === 'all' ? { title: 'Next step', key: 'next', className: 'ls-wide ls-tight', render: (_: unknown, r: Claim) => <Cut>{nextStep(r)}</Cut> }
-      : { title: 'Last answer', key: 'answer', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut>{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) ?? '' : '')}</Cut> },
+      : tab === 'all' ? { title: 'Next step', key: 'next', className: 'ls-wide', render: (_: unknown, r: Claim) => <Cut>{nextStep(r)}</Cut> }
+      : { title: 'Last answer', key: 'answer', className: 'ls-wide', render: (_: unknown, r: Claim) => { const said = r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) : r.status === 'submitted' ? 'No answer yet' : ''); return phone && r.status === 'submitted' && !r.last_status ? <span className="ls-next"><Cut>{said}</Cut><small><AgeTag since={r.submitted_at} /></small></span> : <Cut>{said ?? ''}</Cut>; } },
     ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <PickTag list="claim_status" value={r.status} /> }] : []),
     ...(tab === 'submitted' || tab === 'no_response' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => <AgeTag since={r.submitted_at} /> }] : []),
     ...(before ? [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Claim) => <DeadlineTag date={r.filing_deadline} warnDays={warnDays} /> }] : []),

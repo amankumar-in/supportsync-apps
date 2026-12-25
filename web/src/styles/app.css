@@ -855,8 +855,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   th.ls-wide { min-width: 16rem; }
 }
 @media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } }
-/* A wide column beside three figures gives way first. */
-@media (min-width: 768px) and (max-width: 1279px) { th.ls-wide.ls-tight { min-width: 10rem; } }
+/* On a queue beside several figures the wide column gives way before a figure is cut off. */
+@media (min-width: 768px) and (max-width: 1279px) { .ss-list th.ls-wide { min-width: 10rem; } }
 /* The work queues follow the same row: 49 px high, a second fact beside the first in gray, a long text cut with dots. */
 @media (min-width: 768px) {
   .ss-list .ant-table-wrapper:not(.ss-stack) .ant-table-tbody > tr > td { height: 49px; }
