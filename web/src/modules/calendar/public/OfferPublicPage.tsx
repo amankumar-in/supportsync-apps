@@ -12,11 +12,11 @@ import { LanguageSwitch } from './PublicFrame';
 import '../../../styles/calendar-public.css';
 import { useSpanish } from '../../../lib/spanish';
 
-interface Offer { language: 'en' | 'es'; agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; start: string; end: string; time_zone: string; status: 'offered' | 'accepted' | 'filled' | 'expired' }
+interface Offer { language: 'en' | 'es'; agency: { name: string; branding?: { primaryColor?: string | null; logoUrl?: string | null } | null }; start: string; end: string; time_zone: string; status: 'offered' | 'accepted' | 'filled' | 'expired' | 'withdrawn' }
 
 const W = {
-  en: { gone: 'This offer is not available', goneSub: 'It may have expired. Please call the agency.', wrong: 'Something went wrong. Please try again.', yours: 'The time is yours', onWay: 'A confirmation is on its way.', filled: 'Someone else took this time', filledSub: 'You are still on the waiting list, and we will let you know about the next opening.', expired: 'This offer has expired', expiredSub: 'You are still on the waiting list.', title: 'An earlier time is open', firstGets: 'The first person to accept gets it.', take: 'Book this time' },
-  es: { gone: 'Esta oferta no está disponible', goneSub: 'Puede que haya vencido. Llame a la agencia.', wrong: 'Algo salió mal. Inténtelo de nuevo.', yours: 'La cita es suya', onWay: 'Le enviaremos una confirmación.', filled: 'Otra persona tomó este horario', filledSub: 'Usted sigue en la lista de espera. Le avisaremos cuando haya otro horario.', expired: 'Esta oferta venció', expiredSub: 'Usted sigue en la lista de espera.', title: 'Hay un horario más temprano', firstGets: 'Lo obtiene la primera persona que lo acepte.', take: 'Reservar este horario' },
+  en: { gone: 'This offer is not available', goneSub: 'It may have expired. Please call the agency.', wrong: 'Something went wrong. Please try again.', yours: 'You have this appointment', filled: 'Someone else took this time', filledSub: 'You are still on the waiting list, and we will let you know about the next opening.', expired: 'This offer has expired', expiredSub: 'You are still on the waiting list.', title: 'An earlier time is open', firstGets: 'The first person to accept gets it.', take: 'Book this time' },
+  es: { gone: 'Esta oferta no está disponible', goneSub: 'Puede que haya vencido. Llame a la agencia.', wrong: 'Algo salió mal. Inténtelo de nuevo.', yours: 'Usted tiene esta cita', filled: 'Otra persona tomó este horario', filledSub: 'Usted sigue en la lista de espera. Le avisaremos cuando haya otro horario.', expired: 'Esta oferta venció', expiredSub: 'Usted sigue en la lista de espera.', title: 'Hay un horario más temprano', firstGets: 'Lo obtiene la primera persona que lo acepte.', take: 'Reservar este horario' },
 };
 
 export function OfferPublicPage() {
@@ -38,8 +38,9 @@ export function OfferPublicPage() {
       <main className="calp-shell" lang={lang}>
         <Card className="calp-card calp-narrow">
           <div className="calp-lang"><LanguageSwitch lang={lang} setLang={setPicked} /></div>
-          {o.status === 'accepted' ? <Result status="success" title={t.yours} subTitle={`${when} (${zoneName(tz, lang)}). ${t.onWay}`} />
+          {o.status === 'accepted' ? <Result status="success" title={t.yours} subTitle={`${when} (${zoneName(tz, lang)}).`} />
             : o.status === 'filled' ? <Result status="info" title={t.filled} subTitle={t.filledSub} />
+            : o.status === 'withdrawn' ? <Result status="info" title={t.gone} subTitle={t.goneSub} />
             : o.status === 'expired' ? <Result status="warning" title={t.expired} subTitle={t.expiredSub} />
             : (
               <>
