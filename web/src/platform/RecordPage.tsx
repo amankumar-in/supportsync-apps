@@ -17,7 +17,7 @@ import { useDeleteRecord, useRecord } from '../lib/records';
 import { restore, useUndo } from '../lib/undo';
 import type { FieldDef, ObjectDef, RecordRow } from '../lib/types';
 import { Icon } from '../ui/Icon';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Panel, Side } from '../ui/Page';
+import { Columns, Count, Facts, Head, MoreActions, Nothing, Side } from '../ui/Page';
 import { extrasFor, layoutFor, type RecordHead } from '../modules/registry';
 import { ChartPaper } from '../modules/clinical/ChartPaper';
 import { useSendForReview } from './SendForReview';
@@ -216,11 +216,11 @@ function RecordPageInner({ object: objectProp, extras, own: stay }: { object?: s
           {/* A fact stands once: the Details tab already lists these. */}
           {highlightFields.length > 0 && !detailsOpen && <Side title="Key facts"><Facts items={highlightFields.map((field) => [field.label, <FieldValue key={field.key} field={field} record={record} compact />])} />{own?.facts}</Side>}
           {extra.side}
-          {!leads && <Side title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Side>}
+          {!leads && <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="side" />}
         </>
       )}>
         {def.stageField && !own?.without?.includes('stages') && <StagePath def={def} record={record} canEdit={canEdit} />}
-        <GroupedTabs record={record} object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <Panel title="Activity"><ActivityTimeline object={object} id={id} canAdd={canEdit} /></Panel> : undefined} />
+        <GroupedTabs record={record} object={object} tabKey={tabKey} subKey={sub} onChange={setTab} items={items} after={leads ? <ActivityTimeline object={object} id={id} canAdd={canEdit} frame="panel" /> : undefined} />
       </Columns>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
       <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />

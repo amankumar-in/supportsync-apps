@@ -27,7 +27,7 @@ export function Meet({ object, recordId, onDone }: { object: string; recordId: s
     ...(email ? { attendees: [{ type: 'guest', email, name: String(guest?._name ?? '') }] } : {}),
   };
   const person = object === 'lead' ? { object: 'lead' as const, id: recordId } : contactId ? { object: 'contact' as const, id: contactId } : null; const link = Boolean(person) && can('booking_page.view');
-  const button = <Button icon={<Icon name="calendar" />} aria-label="Schedule meeting" onClick={link ? undefined : () => setOpen('meeting')} />;
+  const button = <Button size="small" icon={<Icon name="calendar" />} aria-label="Schedule meeting" onClick={link ? undefined : () => setOpen('meeting')} />;
   const done = () => { setOpen(null); onDone(); };
   return (
     <>
