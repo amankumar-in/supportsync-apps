@@ -373,7 +373,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
   // A list that is a tab of its own page keeps its actions; a list inside one record does not.
   const more = <MoreActions items={items} folded={!noCreate && !(embedded && fixedFilters) ? listActionFor(object) : undefined} />;
   // Inside a record the solid button belongs to the record.
-  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} onClick={() => { setEditing(null); setFormOpen(true); }}>New {def.label.toLowerCase()}</Button>;
+  const create = !noCreate && !def.kept && can(`${object}.create`) && <Button type={embedded ? 'default' : 'primary'} icon={<Icon name="plus" />} className={wide || embedded ? undefined : 'ls-plus'} aria-label={`New ${def.label.toLowerCase()}`} onClick={() => { setEditing(null); setFormOpen(true); }}>{(wide || embedded) && `New ${def.label.toLowerCase()}`}</Button>;
   /** What an empty list offers. */
   const importItem = items.find((x) => x && 'key' in x && x.key === 'import') as { onClick: () => void } | undefined; const begin = create || (importItem && !inRecord) ? <span className="ls-first">{create}{importItem && !inRecord && !embedded && <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button>}</span> : undefined;
   const mayChoose = useMayChoose(def); const rowSize = rowSizes[place] ?? (embedded ? 'small' : 'middle');
@@ -393,8 +393,9 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
         open={filterOpen} onOpen={setFilterOpen} title="Filters"
         content={<FilterBuilder start object={object} filters={filters} match={match} within={within} onChange={(f, m, w) => { setFilters(f); setMatch(m); setWithin(w); setPage(1); }} />}
       >
-        <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined}>Filter{filterCount > 0 && <b>{filterCount}</b>}</Button>
+        <Button icon={<Icon name="filter" />} className={filterCount ? 'ls-on' : undefined} aria-label="Filter"><span className="ls-word">Filter</span>{filterCount > 0 && <b>{filterCount}</b>}</Button>
       </Drop>
+      <span className="ls-sort-slot" />
       {!inRecord && wide && <QuickFilters def={def} filters={filters} match={match} onChange={(f) => { setFilters(f); setPage(1); }} />}</>}
       {dirty && urlState && viewId !== 'viewed' && (
         <Space.Compact>
@@ -407,7 +408,7 @@ export function ObjectListPage({ object, fixedFilters, embedded, defaults, defau
         <Segmented value={layout} onChange={(value) => setLayout(value as 'table' | 'board')} options={[{ value: 'table', label: 'Table' }, { value: 'board', label: 'Board' }]} aria-label="Layout" />
       )}
       {roomy && layout === 'table' && <Button icon={<Icon name="view" />} className={beside ? 'ls-on' : undefined} aria-pressed={beside} aria-label="Preview panel" title="Preview panel" onClick={() => setAside(!beside)} />}
-      {<Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<ColumnChooser def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
+      {(wide || layout === 'board') && <Drop end title={layout === 'board' ? 'Card fields' : 'Columns'} content={<ColumnChooser def={def} columns={columns} pinned={wide && layout === 'table' ? { of: pinned, first: shown[0]!, set: (next) => setPins({ ...pins, [place]: next }) } : undefined} rows={layout === 'table' && wide ? { size: rowSize, set: (size) => setRowSizes({ ...rowSizes, [place]: size }) } : undefined} group={group} onGroup={inRecord || layout === 'board' ? undefined : (g) => { setGroup(g); setPage(1); }} onReset={() => { chooseColumns(def.listColumns); changeWidths({}); }} onChange={chooseColumns} />}>
         <Button icon={<Icon name="columns" />} aria-label={layout === 'board' ? 'Card fields' : 'Choose columns'} title="Choose columns" />
       </Drop>}
       {embedded && !few && !def.route && <Link to={`/o/${object}?${(fixedFilters ?? []).filter((f) => f.op === 'eq').map((f) => `f=${f.field}:${String(f.value)}`).join('&')}`}><Button type="link">View all</Button></Link>}

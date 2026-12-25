@@ -11,6 +11,8 @@
 // opens nothing. A table without rows has no heads: it is only its `emptyText`. Ant's own Table is not to be imported anywhere else (eslint.config.js).
 import { w } from '../lib/own-words';
 import { Dropdown, Button, Skeleton, Table, type TableProps } from 'antd';
+import { createPortal } from 'react-dom';
+import type React from 'react';
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 import type { TableRef } from 'antd/es/table';
 import { useNavigate } from 'react-router';
@@ -101,9 +103,13 @@ const shown = <T,>(column: Columns<T>[number], record: T, index?: number): unkno
 /** A fact that is not there. On a phone its line is left out: "Not set" ten times is no information. */
 const NOTHING = /^(|not set|none|not recorded|-|–|—)$/i;
 const blank = (node: unknown): boolean => node === null || node === undefined || node === false || (typeof node === 'string' ? NOTHING.test(node.trim()) : isValidElement(node) && typeof (node.props as { children?: unknown }).children === 'string' && NOTHING.test(((node.props as { children: string }).children).trim()));
-const stacked = <T,>(columns: Columns<T>, order: string[]): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; return (head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : []).map((column, i) => {
+const stacked = <T,>(columns: Columns<T>, order: string[], short = false): Columns<T> => { const at = (c: Columns<T>[number]) => { const i = order.indexOf(String(c.title)); return i < 0 ? order.length - (/^(status|stage)$/i.test(String(c.title)) ? 0.5 : 0) : i; }; const [head, ...rest] = columns; const list = head ? [head, ...rest.sort((a, b) => at(a) - at(b))] : [];
+  // A row that opens something is two lines on a phone (Gmail's and Linear's phone lists): the name with how it stands at the right, under it the one thing to know, and nothing else. The rest is on what opens.
+  const word = (c: Columns<T>[number]) => (typeof c.title === 'string' ? c.title : ''); const right = short ? list.find((c, i) => i > 0 && /^(status|stage)$/i.test(word(c))) ?? list.find((c, i) => i > 0 && /amount|balance|total|paid/i.test(word(c))) : undefined;
+  const under = short ? list.find((c, i) => i > 0 && c !== right && word(c) && word(c) !== 'Actions') : undefined;
+  return list.map((column, i) => {
   const name = typeof column.title === 'string' && column.title !== 'Actions' ? column.title : ''; const { onCell } = column;
-  return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : name ? 'value' : 'act', 'data-empty': i > 0 && name && blank(shown(column, record, index)) ? true : undefined }) } as Columns<T>[number];
+  return { ...column, fixed: undefined, width: undefined, responsive: undefined, ellipsis: false, align: undefined, onCell: (record, index) => ({ ...onCell?.(record, index), 'data-label': i === 0 ? undefined : name, 'data-place': i === 0 ? 'first' : column === right ? 'right' : column === under ? 'under' : name ? (short ? 'more' : 'value') : 'act', 'data-empty': i > 0 && name && blank(shown(column, record, index)) ? true : undefined }) } as Columns<T>[number];
 }); };
 
 /** Columns that are never put away: the row's name, whose it is, how it stands, money, and the actions at the end. */
@@ -125,10 +131,19 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const [spills, setSpills] = useState(false); const sideways = Boolean(scroll?.x) || spills; const set = !phone && widths && Object.keys(widths.of).length > 0 ? widths.of : null; const fits = sideways && !phone && !set;
   // On a phone no table scrolls sideways: a row is a short block, its name first and its values with their column names under it.
   const stack = phone && (props.columns?.length ?? 0) > 2 && !props.virtual && !props.columns?.some((c) => 'children' in c);
+  const short = stack && opens !== null && !aside;
+  // Choosing several rows on a phone starts with a long press on one (Gmail). Until then no row gives its left edge to a checkbox.
+  const chosen = props.rowSelection?.selectedRowKeys?.length ?? 0; const [choosing, setChoosing] = useState(false); const press = useRef<number | undefined>(undefined);
+  useEffect(() => { if (!chosen) setChoosing(false); }, [chosen]);
+  const keyOf = (record: T) => (typeof props.rowKey === 'function' ? props.rowKey(record) : (record as Record<string, unknown>)[String(props.rowKey ?? 'key')]) as React.Key;
+  const held = (record: T) => { const pick = props.rowSelection; if (!short || !pick?.onChange || pick.getCheckboxProps?.(record)?.disabled) return {}; const end = () => window.clearTimeout(press.current);
+    return { onTouchStart: () => { end(); press.current = window.setTimeout(() => { setChoosing(true); const keys = pick.selectedRowKeys ?? []; const key = keyOf(record); if (!keys.includes(key)) pick.onChange!([...keys, key], [record], { type: 'single' }); }, 550); }, onTouchEnd: end, onTouchMove: end, onTouchCancel: end }; };
+  const [slot, setSlot] = useState<Element | null>(null);
+  useEffect(() => { const found = stack ? table.current?.nativeElement.closest('.ss-page, .pg')?.querySelector('.ls-sort-slot') ?? null : null; if (found !== slot) setSlot(found); });
   const sized = (list: Columns<T> | undefined) => (phone || !widths ? list : list?.map((c) => (c.key === undefined || 'children' in c ? c : { ...c, ...(set ? { width: set[String(c.key)] ?? c.width ?? 160, ellipsis: false } : {}), onHeaderCell: () => ({ 'data-col': String(c.key), 'data-name': typeof c.title === 'string' ? c.title : undefined, widths: typeof c.title === 'string' ? widths : undefined }) }) as Columns<T>[number]));
   const across = set ? (props.columns ?? []).reduce((n, c) => n + (set[String(c.key)] ?? (typeof c.width === 'number' ? c.width : 160)), 0) : 0;
   const table = useRef<TableRef>(null); const [slides, setSlides] = useState(false); const [away, setAway] = useState<number[]>([]); const [all, setAll] = useState(false); const width = useRef(0); const drawnAs = useRef('');
-  const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? []) : props.columns);
+  const drawn = named(fits && props.columns ? fitted(props.columns) : stack ? stacked(props.columns ?? [], cards ?? [], short) : props.columns);
   const foldable = fits && !props.summary && !drawn?.some((c) => 'children' in c) ? (drawn ?? []).map((c, i) => [i, foldRank(c, i)] as const).filter(([, r]) => r > 0).sort((a, b) => b[1] - a[1] || b[0] - a[0]).map(([i]) => i) : [];
   const put = new Set(all ? [] : away.filter((i) => foldable.includes(i)));
   const columns = put.size ? drawn!.filter((_, i) => !put.has(i)) : drawn;
@@ -191,16 +206,18 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   const hidden = [...put].sort((a, b) => a - b).map((i) => String(drawn![i]!.title));
   return (
     <>
-      {sorts.length > 0 && <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>}
+      {sorts.length > 0 && (slot
+        ? createPortal(<Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button icon={<Icon name="sort" />} aria-label={sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'} className={sorted ? 'ls-on' : undefined} /></Dropdown>, slot)
+        : <div className="ss-sort"><Dropdown classNames={{ root: 'ss-sheet' }} trigger={['click']} menu={{ items: sorts.map((t) => ({ key: t, label: t, onClick: () => sortBy(t) })), selectedKeys: sorted ? [sorted] : [] }}><Button type="text" size="small" icon={<Icon name="sort" />}>{sorted ? `Sorted by ${sorted.toLowerCase()}` : 'Sort'}</Button></Dropdown></div>)}
       <Table<T>
-        showSorterTooltip={false} {...props} ref={table} className={[props.className, stack && 'ss-stack', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        showSorterTooltip={false} {...props} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}
         onRow={(record, index) => {
           const own = onRow?.(record, index) ?? {};
           const open = rowOpens(record, opens);
-          return { onContextMenu: menuOf, ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
+          return { onContextMenu: menuOf, ...held(record), ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
         }}
       />
       {(hidden.length > 0 || (all && away.length > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}
