@@ -59,7 +59,7 @@ const FOLLOW: Record<string, string> = { lead: 'next_follow_up', contact: 'next_
 export async function afterEntry(ctx: Ctx, object: string, record: RecordRow, id: string, input: LogInput, meta: Record<string, unknown>): Promise<void> {
   if (!CRM_OBJECTS.includes(object)) return;
   for (const other of input.also ?? []) if (other.id !== record.id) await query(`insert into activity_link (activity_id, agency_id, object, record_id) values ($1,$2,$3,$4) on conflict do nothing`, [id, ctx.agency.id, other.object, other.id]);
-  if (meta.held) await createTask(ctx, { subject: 'Review a partner note that may hold member details', assignee_id: await officerFor(ctx.agency.id), due_date: agencyToday(ctx), source: 'crm', source_key: noteKey(id), links: { [`${object}_id`]: record.id } });
+  if (meta.held) await createTask(ctx, { subject: 'Check a partner note that may hold member details', short: 'Check a partner note', assignee_id: await officerFor(ctx.agency.id), due_date: agencyToday(ctx), source: 'crm', source_key: noteKey(id), links: { [`${object}_id`]: record.id } });
   const contact = CONTACTS.includes(input.type); let next = input.next_on ?? null;
   // A partner with a visit rhythm gets the next visit planned from this one.
   if (contact && !next && object === 'organization' && ['visit', 'meeting', 'presentation'].includes(input.type) && Number(record.visit_every_days) > 0) {

@@ -49,7 +49,7 @@ export async function myDay(ctx: Ctx, date?: string | null) {
     const params: unknown[] = [ctx.agency.id, me, day]; const seenTasks = taskSeenSql(ctx, 't', (value) => `$${params.push(value)}`);
     // “Was it sent?” only asks to record something: real work stands before it, as in what leads a member (casework/lead.ts).
     const rows = await query<Record<string, unknown>>(
-      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
+      `select t.id, t.subject, t.short, t.about, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.status, t.member_id, t.source_key
          from o_task t where t.agency_id = $1 and t.assignee_id = $2 and ${dueNowSql('t', '$3::date')} and ${seenTasks}
         order by (t.priority is not distinct from 'urgent') desc, exists (select 1 from wf_step s where s.agency_id = t.agency_id and s.task_id = t.id and s.work = 'was_sent'), ${TASK_ORDER('t')} limit 200`, params);
     // The numbers are counted, not taken from the 200 lines that are shown: somebody with 1,207 late tasks reads 1,207.
@@ -57,7 +57,7 @@ export async function myDay(ctx: Ctx, date?: string | null) {
     const memberIds = [...new Set(rows.map((r) => r.member_id).filter(Boolean))] as string[];
     const seen = memberIds.length && ctx.can('member.view') ? await visibleIds(ctx, 'member', memberIds) : new Set<string>();
     const names = seen.size ? await query<{ id: string; name: string }>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, [...seen]]) : [];
-    tasks = rows.map((r) => ({ kind: 'task', id: r.id, subject: r.subject, due_date: r.due_date, due_time: r.due_time ?? null, priority: r.priority, status: r.status, overdue: String(r.due_date) < day,
+    tasks = rows.map((r) => ({ kind: 'task', id: r.id, subject: r.subject, short: r.short ?? null, about: r.about ?? null, due_date: r.due_date, due_time: r.due_time ?? null, priority: r.priority, status: r.status, overdue: String(r.due_date) < day,
       member: r.member_id && seen.has(String(r.member_id)) ? { id: r.member_id, name: names.find((n) => n.id === r.member_id)?.name ?? '' } : null }));
   }
   return { date: day, time_zone: tz, appointments, tasks, counts: { appointments: appointments.length, video_visits: appointments.filter((a) => a.kind === 'video_visit').length, tasks_due: counted.due, tasks_overdue: counted.late } };

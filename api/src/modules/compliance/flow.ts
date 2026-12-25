@@ -6,8 +6,9 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
+import { getObject } from '../../platform/registry.js';
 import type { FieldDef, RecordRow } from '../../platform/types.js';
-import { closeTask, createTask, notify, sysUpdate } from '../clinical/common.js';
+import { closeTask, createTask, notify, sysUpdate, said, type Said } from '../clinical/common.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { textToPdf } from '../documents/pdf.js';
 import { agencyToday } from '../../lib/agency-date.js';
@@ -34,10 +35,10 @@ export const manages = (ctx: Ctx) => ctx.can('compliance.manage');
 export const PATHS: Record<string, string> = { grievance: '/compliance/grievances', incident_report: '/compliance/incidents', privacy_incident: '/compliance/privacy', records_request: '/compliance/records', corrective_action: '/o/corrective_action', corrective_plan: '/compliance/plans', chart_audit: '/compliance/audits', compliance_duty: '/o/compliance_duty', legal_hold: '/compliance/holds', retention_rule: '/compliance/retention' };
 export const pathOf = (object: string, id: string) => `${PATHS[object] ?? '/compliance'}/${id}`;
 
-/** A task for a compliance item. It names the item by its number only and stays off the member's record. */
-export const giveTask = async (ctx: Ctx, object: string, r: Pick<RecordRow, 'id'> & { number?: unknown }, step: string, subject: string, assignee: string | null | undefined, due: string | null, priority = 'normal') => {
+/** A task for a compliance item. The sentence says what to do, the item's number stands inside, and it names nobody and stays off the member's record. */
+export const giveTask = async (ctx: Ctx, object: string, r: Pick<RecordRow, 'id'> & { number?: unknown }, step: string, words: Said, assignee: string | null | undefined, due: string | null, priority = 'normal') => {
   if (!assignee) return;
-  await createTask(ctx, { subject: `${subject} ${String(r.number ?? '')}`.trim(), assignee_id: assignee, due_date: due, source: 'Compliance', source_key: `${object}:${r.id}:${step}`, priority });
+  await createTask(ctx, { ...said(words), lines: r.number ? [[getObject(object)?.label ?? 'Number', String(r.number)]] : undefined, assignee_id: assignee, due_date: due, source: 'Compliance', source_key: `${object}:${r.id}:${step}`, priority });
 };
 export const endTask = (ctx: Ctx, object: string, id: string, step: string) => closeTask(ctx, `${object}:${id}:${step}`);
 export async function endAllTasks(ctx: Ctx, object: string, id: string): Promise<void> {

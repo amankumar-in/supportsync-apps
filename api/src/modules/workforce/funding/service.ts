@@ -57,7 +57,7 @@ export async function ensureDeliverableTask(ctx: Ctx, deliverable: RecordRow, gr
     return;
   }
   const task = await createRecord(ctx, 'task', {
-    subject: `Grant deliverable: ${String(deliverable.title)}`.slice(0, 250), type: 'deadline', status: 'open', priority: 'normal', due_date: due, assignee_id: deliverable.assignee_id ?? ctx.user.id,
+    subject: `Finish the grant deliverable: ${String(deliverable.title)}`.slice(0, 250), short: 'Finish a grant deliverable', about: String(deliverable.title).slice(0, 80), type: 'deadline', status: 'open', priority: 'normal', due_date: due, assignee_id: deliverable.assignee_id ?? ctx.user.id,
     labels: ['Grant'], description: `Grant: ${grant.name}\nOpen it from Funding to record what was delivered.`, source: 'Funding', source_key: taskKey(deliverable.id),
   }, { system: true });
   await sysUpdate(ctx, 'grant_deliverable', deliverable.id, { task_id: task.id });

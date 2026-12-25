@@ -59,7 +59,7 @@ export async function answerCheckIn(view: View, id: string, input: { step: Exclu
   const note = fits(input.note?.trim() ?? '', 1000, 'note') || null;
   if (!input.ok && !note) throw badRequest(view.lang === 'es' ? 'Díganos qué cambió.' : 'Tell us what changed.');
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'visit_checkin', detail: { visit: id, step: input.step, ok: input.ok, note } });
-  if (!input.ok) await followUp(view, 'Check what the member reported while checking in', `${WHAT[input.step]}: ${note}\nVisit on ${formatWhen(new Date(now_.start), now_.time_zone).text}.`, 'follow_up', `checkin:${id}:${input.step}:${now().toISOString().slice(0, 16)}`);
+  if (!input.ok) await followUp(view, ['Check what the member reported while checking in', 'Check the check-in answers'], `${WHAT[input.step]}: ${note}\nVisit on ${formatWhen(new Date(now_.start), now_.time_zone).text}.`, 'follow_up', `checkin:${id}:${input.step}:${now().toISOString().slice(0, 16)}`);
   return checkIn(view, id);
 }
 

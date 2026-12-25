@@ -97,7 +97,7 @@ export function installMedicationSafety(): void {
     const [member] = await query<{ name: string }>(`select trim(concat_ws(' ', first_name, last_name)) as name from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, a.member_id]);
     const assignee = met.find((r) => r.prescriber_id)?.prescriber_id ?? (await medManager(ctx.agency.id)) ?? ctx.user.id;
     await createTask(ctx, {
-      subject: `Check the medications of ${member?.name ?? 'a member'} against a new allergy`, member_id: String(a.member_id), assignee_id: assignee, priority: 'high', source: 'Medications', source_key: `allergy:${a.id}:medications`,
+      subject: `Check the medications of ${member?.name ?? 'a member'} against a new allergy`, short: 'Check for a new allergy', member_id: String(a.member_id), assignee_id: assignee, priority: 'high', source: 'Medications', source_key: `allergy:${a.id}:medications`,
       lines: [['Allergy', String(a.allergen)], ['Medications it concerns', names.join(', ')], { open: 'Open health record', to: `/o/member/${String(a.member_id)}?tab=chart-health` }],
     });
   });

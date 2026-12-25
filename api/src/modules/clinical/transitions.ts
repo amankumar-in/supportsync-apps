@@ -25,18 +25,18 @@ import { leadFor, startStay } from './tcs.js';
 export const ENDING_TYPES = ['plan_change', 'coverage_loss', 'moved_away', 'incarceration', 'provider_change', 'death'];
 const STAY_TYPES = ['ed_visit', 'hospital_admission', 'psychiatric_admission', 'snf', 'residential_treatment'];
 
-export interface TemplateTask { subject: string; dueDays: number; priority?: 'normal' | 'high'; /** For a date that is the plan’s or the state’s: what it is and where it comes from. */ label?: string; source?: string }
+export interface TemplateTask { subject: string; short?: string; dueDays: number; priority?: 'normal' | 'high'; /** For a date that is the plan’s or the state’s: what it is and where it comes from. */ label?: string; source?: string }
 /** Follow-up tasks made when a transition is recorded, unless the agency wrote its own for that kind. Due dates count from the day it happened. */
 export const DEFAULT_TASKS: Record<string, TemplateTask[]> = {
-  custody_release: [{ subject: 'Contact the member after release from custody', dueDays: 2, priority: 'high' }, { subject: 'Check coverage is active again and help with reinstatement if it is not', dueDays: 5 }, { subject: 'Help the member with medicines, appointments and a place to stay', dueDays: 7 }],
-  housing_change: [{ subject: 'Confirm where the member is staying and how to reach them', dueDays: 3, priority: 'high' }, { subject: 'Update the member’s address and safe ways to contact them', dueDays: 3 }],
-  plan_change: [{ subject: 'Confirm the member’s new health plan with an eligibility check', dueDays: 2, priority: 'high' }, { subject: 'Tell the member what happens to their ECM with the new plan', dueDays: 5 }],
-  coverage_loss: [{ subject: 'Confirm the loss of coverage with an eligibility check', dueDays: 2, priority: 'high' }, { subject: 'Help the member with renewal or reinstatement', dueDays: 5, priority: 'high' }],
-  moved_away: [{ subject: 'Confirm the member’s new address and county', dueDays: 3, priority: 'high' }, { subject: 'Help the member connect with services where they now live', dueDays: 10 }],
-  incarceration: [{ subject: 'Confirm the custody status and the expected release date, from a named source', dueDays: 3, priority: 'high' }],
-  provider_change: [{ subject: 'Confirm with the plan which ECM provider now serves the member', dueDays: 3, priority: 'high' }, { subject: 'Prepare a warm handoff to the new provider, with the member’s permission', dueDays: 7 }, { subject: 'Check the plan has put the requested change of ECM provider in place', dueDays: 30, label: 'Plan’s deadline: change of ECM provider', source: 'State guidance: plans put a requested change of ECM provider in place within 30 days' }],
-  death: [{ subject: 'Confirm the death from a named source and record the date', dueDays: 1, priority: 'high' }, { subject: 'Tell the care team, and cancel the member’s future appointments', dueDays: 1, priority: 'high' }],
-  other: [{ subject: 'Follow up with the member after the change', dueDays: 3, priority: 'high' }],
+  custody_release: [{ subject: 'Contact the member after release from custody', short: 'Contact after release', dueDays: 2, priority: 'high' }, { subject: 'Check that coverage is active again, and help get it back if not', short: 'Check coverage is active', dueDays: 5 }, { subject: 'Help the member with medicines, appointments and a place to stay', short: 'Help with the first needs', dueDays: 7 }],
+  housing_change: [{ subject: 'Find out where the member is staying and how to stay in touch', short: 'Confirm the current address', dueDays: 3, priority: 'high' }, { subject: 'Update the member’s address and safe ways to contact them', short: 'Update address and contacts', dueDays: 3 }],
+  plan_change: [{ subject: 'Confirm the member’s new health plan with an eligibility check', short: 'Check the new health plan', dueDays: 2, priority: 'high' }, { subject: 'Tell the member what happens to ECM with the new plan', short: 'Explain what happens to ECM', dueDays: 5 }],
+  coverage_loss: [{ subject: 'Check whether the member lost coverage', short: 'Check the loss of coverage', dueDays: 2, priority: 'high' }, { subject: 'Help the member renew coverage or get it back', short: 'Help get coverage back', dueDays: 5, priority: 'high' }],
+  moved_away: [{ subject: 'Confirm the member’s new address and county', short: 'Confirm the new address', dueDays: 3, priority: 'high' }, { subject: 'Help the member find services near the new home', short: 'Find services near the home', dueDays: 10 }],
+  incarceration: [{ subject: 'Confirm the custody status and the expected release date, from a named source', short: 'Confirm the release date', dueDays: 3, priority: 'high' }],
+  provider_change: [{ subject: 'Ask the plan which ECM provider now serves the member', short: 'Ask who the new provider is', dueDays: 3, priority: 'high' }, { subject: 'Prepare a warm handoff to the new provider, with the member’s permission', short: 'Prepare the handoff', dueDays: 7 }, { subject: 'Check that the plan changed the ECM provider', short: 'Check the provider change', dueDays: 30, label: 'Plan’s deadline: change of ECM provider', source: 'State guidance: plans put a requested change of ECM provider in place within 30 days' }],
+  death: [{ subject: 'Confirm the death with a named person and record the date', short: 'Confirm the date of death', dueDays: 1, priority: 'high' }, { subject: 'Tell the care team, and cancel the member’s future appointments', short: 'Inform team, cancel visits', dueDays: 1, priority: 'high' }],
+  other: [{ subject: 'Follow up with the member after the change', short: 'Follow up after the change', dueDays: 3, priority: 'high' }],
 };
 
 /** What the state's guidance says about a change that may end ECM here. Shown as information; it creates nothing. */
@@ -57,6 +57,9 @@ function templateFor(ctx: Ctx, type: string): TemplateTask[] {
   const own = settingsOf(ctx).transitionTasks?.[type];
   return Array.isArray(own) && own.length ? own : DEFAULT_TASKS[type] ?? [];
 }
+
+/** An agency’s own list may have kept a sentence of ours: its short words are found by it. */
+const shortOf = (subject: string): string | undefined => Object.values(DEFAULT_TASKS).flat().find((t) => t.subject === subject)?.short;
 
 const RELEASE_CONTACT = DEFAULT_TASKS.custody_release![0]!;
 /** Days after a release until the member must be contacted, as the agency set it. Null when the agency took this task out. */
@@ -108,16 +111,16 @@ onRecordEvent(async (event) => {
   for (const [index, t] of templateFor(ctx, type).entries()) {
     if (stay && ((type === 'custody_release' && t.subject === RELEASE_CONTACT.subject) || (type === 'incarceration' && index === 0 && t.subject === DEFAULT_TASKS.incarceration![0]!.subject && stay.expected_release_on))) continue;
     const due = addDays(happened, t.dueDays);
-    const task = await createTask(ctx, { ...base, subject: about(t.subject), due_date: due, priority: t.priority ?? 'normal', type: 'follow_up', ...(t.label && t.source ? { deadline: { label: t.label, source: t.source } } : {}), description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
+    const task = await createTask(ctx, { ...base, subject: about(t.subject), short: about(t.short ?? shortOf(t.subject) ?? '') || null, due_date: due, priority: t.priority ?? 'normal', type: 'follow_up', ...(t.label && t.source ? { deadline: { label: t.label, source: t.source } } : {}), description: `Transition ${String(record.number)}${backup ? '. The backup named on the transition is watching this task.' : ''}`, source_key: `transition:${String(record.id)}:t${index}` });
     made.push(String(task.id));
   }
   // A transition triggers a care plan review. Where the change may end ECM here, a person decides that first.
   if (ENDING_TYPES.includes(type)) {
-    const task = await createTask(ctx, { ...base, subject: type === 'death' ? 'Close the case: the member has died' : about('Decide with your supervisor whether ECM with this agency ends'), due_date: today, priority: 'high', type: 'follow_up',
+    const task = await createTask(ctx, { ...base, subject: type === 'death' ? 'Close the case: the member has died' : about('Decide with your supervisor whether ECM with this agency ends'), short: type === 'death' ? 'Close the case' : about('Decide whether ECM ends'), due_date: today, priority: 'high', type: 'follow_up',
       description: about(`${facts.join(' ')} If ECM ends, start the closing steps on the case; if it continues, review the care plan.`).trim(), source_key: `transition:${String(record.id)}:decide` });
     made.push(String(task.id));
   } else if (base.episode_id) {
-    const task = await createTask(ctx, { ...base, subject: 'Review the care plan after the transition', due_date: addDays(today, settingsOf(ctx).transitionFollowUpDays), priority: 'normal', type: 'follow_up', description: `Transition ${String(record.number)}. A transition is a reason to review the care plan with the member. Start a new version if goals or services change; signed versions stay as they are.`, source_key: `transition:${String(record.id)}:care_plan` });
+    const task = await createTask(ctx, { ...base, subject: 'Review the care plan after the care transition', short: 'Review the care plan', due_date: addDays(today, settingsOf(ctx).transitionFollowUpDays), priority: 'normal', type: 'follow_up', description: `Transition ${String(record.number)}. A transition is a reason to review the care plan with the member. Start a new version if goals or services change; signed versions stay as they are.`, source_key: `transition:${String(record.id)}:care_plan` });
     made.push(String(task.id));
   }
   if (backup && made.length) await query(`update o_task set watcher_ids = coalesce(watcher_ids, '[]'::jsonb) || $3::jsonb where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, made, JSON.stringify([backup])]).catch(logFailure('Adding the backup care manager to transition tasks'));

@@ -75,7 +75,7 @@ export async function agreementUpkeep(ctx: Ctx): Promise<void> {
   const label = await picklistOptions(ctx.agency.id, 'partner_agreement_type');
   for (const a of rows) {
     const key = `partner_agreement:${a.id}`; if (a.renewed || a.expires_on > near) { if (a.open) await closeTask(ctx, key); continue; }
-    if (!a.asked) await createTask(ctx, { subject: `Renew the agreement with ${a.name}: ${label.find((o) => o.value === a.type)?.label ?? 'Agreement'}`, due_date: a.expires_on, assignee_id: (await officerFor(ctx.agency.id)) ?? a.owner_id, source: 'crm', source_key: key, links: { organization_id: a.organization_id } });
+    if (!a.asked) await createTask(ctx, { subject: `Renew the agreement with ${a.name}: ${label.find((o) => o.value === a.type)?.label ?? 'Agreement'}`, short: 'Renew the agreement', about: a.name, due_date: a.expires_on, assignee_id: (await officerFor(ctx.agency.id)) ?? a.owner_id, source: 'crm', source_key: key, links: { organization_id: a.organization_id } });
   }
 }
 

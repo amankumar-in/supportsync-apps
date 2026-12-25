@@ -418,7 +418,7 @@ export async function decideApproval(ctx: Ctx, id: string, decision: 'approved' 
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   const saved = await set(ctx, id, { status: decision === 'approved' ? 'approved' : 'in_progress', review_status: decision, reviewed_by: ctx.user.id, reviewed_by_name: ctx.user.name, reviewed_at: now(), review_comment: comment?.trim() || null });
   await closeReview(ctx, 'case_closing', id, 'closure_request', decision, comment);
-  if (decision === 'returned' && row.review_requested_by) await createTask(ctx, { subject: 'Change the closing and send it for approval again', description: comment ?? null, assignee_id: String(row.review_requested_by), member_id: String(row.member_id), episode_id: String(row.episode_id), type: 'review', priority: 'high', due_date: todayOf(ctx), source: 'Review', source_key: `closing-returned:${id}` });
+  if (decision === 'returned' && row.review_requested_by) await createTask(ctx, { subject: 'Correct the closing and send it for approval again', short: 'Correct the closing', description: comment ?? null, assignee_id: String(row.review_requested_by), member_id: String(row.member_id), episode_id: String(row.episode_id), type: 'review', priority: 'high', due_date: todayOf(ctx), source: 'Review', source_key: `closing-returned:${id}` });
   return saved;
 }
 
@@ -534,7 +534,7 @@ export async function makeGraduationReviews(): Promise<number> {
     const [has] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [e.agency_id, key]);
     if (has) return;
     const ctx = await systemCtx(e.agency_id);
-    await createRecord(ctx, 'task', { subject: `Graduation review for ${e.number}: is the member ready to step down?`, description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
+    await createRecord(ctx, 'task', { subject: 'Decide with the member whether to finish the program', short: 'Do the graduation review', description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
     await notify(e.agency_id, e.care_manager_id, { title: `A graduation review is due for ${e.number}`, body: e.why, link: `/o/episode/${e.id}`, kind: 'action' });
     made += 1;
   });

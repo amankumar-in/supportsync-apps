@@ -28,7 +28,7 @@ async function draftOf(ctx: Ctx, d: { record_id?: string | null; after_item?: st
   const first = await madeBy(ctx, d.after_item); if (!first) throw badRequest('The start of this draft hasn’t synced yet.');
   if (!first.record_id) throw conflict('The start of this draft isn’t saved yet. Review it first.'); if (d.record_id && d.record_id !== first.record_id) throw badRequest('These words belong to another draft.'); return { id: first.record_id, version: first.version?.toISOString() };
 }
-const draft = { record_id: z.uuid().nullish(), after_item: z.uuid().nullish(), version: z.iso.datetime({ offset: true }).nullish() };
+const draft = { record_id: z.uuid().nullish(), after_item: z.uuid().nullish(), version: z.iso.datetime({ offset: true }).nullish(), /** What the changed fields held when the device last had them, so that the end of the visit is no conflict (platform/typed-over.ts). */ was: z.record(z.string(), z.unknown()).nullish() };
 const versionOf = (r: Record<string, unknown>) => new Date(r.updated_at as string).toISOString();
 
 registerOfflineKind({
@@ -62,7 +62,7 @@ registerOfflineKind({
     if (given) {
       const note = await getRecord(ctx, 'note', given.id); if (note.member_id !== d.member_id) throw badRequest('This note belongs to another member.');
       if (!at.over && given.version && given.version !== versionOf(note) && (await already(ctx, note, d))) return { object: 'note', id: given.id, version: versionOf(note) };
-      await requirePen(anyWindow(ctx), 'note', given.id, undefined); const saved = await saveDraft(ctx, given.id, d.patch, { version: at.over ? undefined : given.version, keepVersion: true, parts: d.parts }); return { object: 'note', id: given.id, version: versionOf(saved.note) };
+      await requirePen(anyWindow(ctx), 'note', given.id, undefined); const saved = await saveDraft(ctx, given.id, d.patch, { version: at.over ? undefined : given.version, was: at.over || !d.record_id || d.after_item ? undefined : d.was ?? undefined, keepVersion: true, parts: d.parts }); return { object: 'note', id: given.id, version: versionOf(saved.note) };
     }
     let facts: Record<string, unknown> = {}; let visit: string | null = null;
     if (d.event_id) {
@@ -90,7 +90,7 @@ registerOfflineKind({
     const given = await draftOf(ctx, d); if (given) { const r = await getRecord(ctx, 'form_response', given.id); if (r.member_id !== d.member_id) throw badRequest('This form belongs to another member.'); await requirePen(anyWindow(ctx), 'form_response', given.id, undefined); }
     if (given && !at.over && d.version) { const r = await getRecord(ctx, 'form_response', given.id); if (Object.entries(d.answers).every(([k, v]) => same((r.answers as Record<string, unknown> | null)?.[k], v))) return { object: 'form_response', id: given.id, version: versionOf(r) }; }
     const id = given?.id ?? (await startResponse(ctx, { formId: d.form_id, memberId: d.member_id, episodeId: d.episode_id, language: d.language })).response.id;
-    const { response } = await saveResponse(ctx, String(id), d.answers, { merge: true, version: at.over ? undefined : given?.version }); return { object: 'form_response', id: String(id), version: versionOf(response) };
+    const { response } = await saveResponse(ctx, String(id), d.answers, { merge: true, version: at.over ? undefined : given?.version, was: at.over || !d.record_id || d.after_item ? undefined : d.was ?? undefined }); return { object: 'form_response', id: String(id), version: versionOf(response) };
   },
 });
 

@@ -28,7 +28,7 @@ async function openTasks(ctx: Ctx, memberId: string): Promise<Ranked[]> {
 }
 async function fromTask(x: Ranked, today: string): Promise<Lead> {
   const t = x.task; const late = Boolean(x.due && x.due < today); const [who] = late && t.assignee_id ? await query<{ name: string }>(`select name from "user" where id = $1`, [t.assignee_id]) : [];
-  return { key: late ? 'late_task' : 'task', tone: late ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` : null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null };
+  return { key: late ? 'late_task' : 'task', tone: late ? 'bad' : x.due === today ? 'warn' : 'here', title: String(t.subject), short: t.short ? String(t.short) : null, detail: late ? `Due ${usDays(x.due!)}${t.assignee_id ? `, ${who?.name ?? 'Unknown person'}` : ', not assigned'}.` : null, link: `/tasks?task=${String(t.id)}`, action: 'Open task', due: x.due, name: (t._labels as Record<string, string | null> | undefined)?.member_id ?? null };
 }
 
 /** What leads this member. `episode` is the open case, when there is one. */

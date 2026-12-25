@@ -131,6 +131,15 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(print.signatures[0]!.name).toBe('Casey Caremanager'); expect(print.amendments).toHaveLength(1);
     });
 
+    it('an open form goes on saving after the app or a colleague added answers, and asks only when both changed the same one', async () => {
+      const created = await forms.createForm(admin, { key: 'zz_open', name: 'ZZ open', category: 'intake', definition: { schema: 1, key: 'zz_open', title: 'ZZ open', languages: ['en'], pages: [{ key: 'p', sections: [{ key: 's', fields: ['a', 'b', 'c'].map((key) => ({ key, type: 'short_text' as const, label: `Question ${key}` })) }] }] } }); await forms.publishForm(admin, created.form.id, 'First version');
+      const opened = (await forms.startResponse(manager, { formId: created.form.id, memberId: member.id })).response; const version = new Date(opened.updated_at as string).toISOString(); const was = { a: 'one' };
+      await forms.saveResponse(manager, opened.id, { a: 'one', b: 'from the session' }, {});
+      const saved = await forms.saveResponse(manager, opened.id, { a: 'one and more', c: 'typed' }, { version, was }); expect(saved.response.answers).toEqual({ a: 'one and more', b: 'from the session', c: 'typed' });
+      const twice = await error(() => forms.saveResponse(manager, opened.id, { b: 'mine' }, { version, was: { b: 'earlier' } })); expect(twice).toMatchObject({ statusCode: 409 }); expect((await forms.getResponse(manager, opened.id)).response.answers).toMatchObject({ b: 'from the session' });
+      await db.query(`delete from o_form_response where id = $1`, [opened.id]);
+    });
+
     it('responses keep the version they were answered on when the form changes', async () => {
       const created = await forms.createForm(admin, { key: 'zz_intake', name: 'ZZ intake', category: 'intake', definition: { schema: 1, key: 'zz_intake', title: 'ZZ intake', languages: ['en'], pages: [{ key: 'p', sections: [{ key: 's', fields: [{ key: 'phone', type: 'phone', label: 'Best phone number' }] }] }], settings: { whoMayFill: ['staff', 'member'] }, prefill: [{ field: 'phone', source: 'member.phone' }], writeback: [{ field: 'phone', target: 'member.phone', mode: 'overwrite' }] } });
       const formId = created.form.id;
@@ -414,6 +423,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const { id } = await act('open_group_notes', { event_id: instance_id }); expect(await act('open_group_notes', { event_id: instance_id })).toEqual({ id, started: false }); expect((await error(() => groups.createGroupNotes(manager, id))).message).toMatch(/Take attendance first: 3 people have no attendance/); expect((await act('get_group_notes', { id })).time).toEqual({ start: '14:00', end: '15:00' }); expect((await error(() => act('save_group_notes', { id, end: '13:00' }))).message).toMatch(/before the start/);
       await act('save_group_notes', { id, template_form_id: null, core_services: ['health_promotion'], narrative: 'The group practiced calm-down routines.', people: [{ member_id: member.id, narrative: 'Shared an example from home.' }, { member_id: second.id, narrative: 'Left at the break.', minutes: 30 }] });
       const stamp = (v: unknown) => new Date(v as string).toISOString(); let version = stamp((await act('get_group_notes', { id })).version); for (const minutes of [31, 30]) version = stamp((await act('save_group_notes', { id, version, people: [{ member_id: second.id, minutes }] })).version);
+      // Two windows write about two people: both stay, and the first window hears that something is new.
+      const known = { people: { [member.id]: { narrative: 'Shared an example from home.' } } }; const old = version; await act('save_group_notes', { id, version, people: [{ member_id: second.id, narrative: 'Left early.' }] });
+      expect(await act('save_group_notes', { id, version: old, was: known, people: [{ member_id: member.id, narrative: 'Shared an example from home.' }] })).toMatchObject({ newer: true }); await act('save_group_notes', { id, people: [{ member_id: second.id, narrative: 'Left at the break.' }] });
       expect((await error(() => act('save_group_notes', { id, people: [{ member_id: late.id, narrative: 'x' }] }))).message).toMatch(/not on the roster/);
       await act('confirm_group_roll_call', { event_id: instance_id, topic: 'Routines', marks: [{ member_id: member.id, attendance: 'attended' }, { member_id: second.id, attendance: 'left_early' }, { member_id: absent.id, attendance: 'absent' }] });
       expect((await groups.createGroupNotes(manager, id)).created).toBe(2); expect((await groups.createGroupNotes(manager, id)).created).toBe(0); // running again makes no duplicates
@@ -772,7 +784,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       const release = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'custody_release', admit_date: daysAgo(1), source: 'facility', source_detail: 'ZZTEST county jail discharge planner', backup_user_id: supervisor.user.id });
       const tasks = await openTasks(`transition:${release.id}:%`);
       expect(tasks.map((t) => t.subject)).not.toContain('Contact the member after release from custody'); expect((await db.query<{ subject: string }>(`select t.subject from o_task t join o_transition_event e on t.source_key = 'custody:' || e.custody_stay_id || ':first' where e.id = $1`, [release.id])).map((t) => t.subject)).toEqual(['Contact the member after release from custody']);
-      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Check coverage is active again and help with reinstatement if it is not', 'Review the care plan after the transition']));
+      expect(tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Check that coverage is active again, and help get it back if not', 'Review the care plan after the care transition']));
       const saved = await engine.getRecord(manager, 'transition_event', release.id, { system: true });
       expect(saved).toMatchObject({ ends_service: false, owner_user_id: manager.user.id });
       expect(String(saved.follow_up_due)).toBe(rules.addDays(daysAgo(1), 7));
@@ -806,7 +818,7 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
       expect(guide.endsEcm).toBe(true);
       expect(guide.information.join(' ')).toMatch(/automatically authorize ECM/);
       expect(guide.tasks.map((t) => t.subject)).toEqual(expect.arrayContaining(['Decide with your supervisor whether ECM with this agency ends', expect.stringMatching(/new health plan with an eligibility check$/)]));
-      expect(guide.tasks.some((t) => t.subject === 'Review the care plan after the transition')).toBe(false);
+      expect(guide.tasks.some((t) => t.subject === 'Review the care plan after the care transition')).toBe(false);
       expect((await db.query<{ n: number }>(`select count(*)::int as n from o_authorization where agency_id = $1 and member_id = $2 and deleted_at is null`, [manager.agency.id, member.id]))[0]!.n).toBe(before[0]!.n);
       expect((await engine.getRecord(manager, 'episode', episode.id, { system: true })).payer_id).toBe(episode.payer_id);
       // The agency's own template replaces the built-in tasks for that kind.
@@ -839,9 +851,9 @@ describe.skipIf(!url)('clinical workflows with a database', () => {
     it('a discharge sets the 7-day follow-up, raises tasks, and a medication review updates the list', async () => {
       const event = await engine.createRecord(manager, 'transition_event', { member_id: member.id, episode_id: episode.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: daysAgo(6), discharge_date: daysAgo(2) });
       expect(String(event.follow_up_due)).toBe(rules.addDays(daysAgo(2), 7));
-      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Confirm the provider visit after discharge took place', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Review the transition for closing', 'Screen the transition for risk']);
+      expect((await openTasks(`transition:${event.id}:%`)).map((t) => t.subject).sort()).toEqual(['Check that the provider visit after discharge took place', 'Check whether the care transition can be closed', expect.stringMatching(/^Follow up with .+ after discharge$/), 'Get the discharge summary', expect.stringMatching(/^Review .+’s medications after discharge$/), 'Screen the care transition for risk']);
       // The care plan review of an earlier transition is still open on this case: one task, with both transitions on it.
-      const reviews = await db.query<{ description: string }>(`select description from o_task where agency_id = $1 and episode_id = $2 and subject = 'Review the care plan after the transition' and status = 'open' and deleted_at is null`, [admin.agency.id, episode.id]);
+      const reviews = await db.query<{ description: string }>(`select description from o_task where agency_id = $1 and episode_id = $2 and subject = 'Review the care plan after the care transition' and status = 'open' and deleted_at is null`, [admin.agency.id, episode.id]);
       expect(reviews).toHaveLength(1); expect(reviews[0]!.description).toContain(`Transition ${String(event.number)}`);
       expect((await error(() => engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'ed_visit', admit_date: today, discharge_date: daysAgo(1) }))).message).toMatch(/before the admission date/);
       const again = await engine.createRecord(manager, 'transition_event', { member_id: member.id, type: 'hospital_admission', facility: 'Zztest Regional', admit_date: today });

@@ -132,7 +132,7 @@ defineAction({
     const who = await leastBusy(ctx.agency.id, people);
     const number = i.referral_number?.trim() || null;
     const request = await createRecord(ctx, 'crm_request', { subject: number ? `Question about referral ${number}` : 'Question about a referral', type: 'referral_status', organization_id: org.id, contact_id: i.contact_id ?? null, description: i.question, due_on: addDays(agencyToday(ctx), 2), owner_id: who?.user_id ?? ctx.user.id });
-    await createTask(ctx, { subject: `Answer a partner’s question: ${String(request.number)}`, assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_request:${request.id}`, links: { organization_id: org.id } });
+    await createTask(ctx, { subject: 'Answer the partner’s question', short: 'Answer the partner’s question', lines: [['Request', String(request.number)]], assignee_id: who?.user_id ?? null, due_date: addDays(agencyToday(ctx), 2), source: 'crm', source_key: `crm_request:${request.id}`, links: { organization_id: org.id } });
     return { id: request.id, number: request.number };
   },
 });
@@ -158,7 +158,7 @@ export function installPartners(): void {
     if (object === 'crm_gift' && (type === 'created' || changes.status?.to === 'reviewed')) {
       if (type === 'created') {
         const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
-        await createTask(ctx, { subject: 'Review a gift or thing of value with the agency’s lawyer', assignee_id: admin?.user_id ?? null, due_date: addDays(agencyToday(ctx), 7), source: 'crm', source_key: `crm_gift:${record.id}`, links: { organization_id: String(record.organization_id) } });
+        await createTask(ctx, { subject: 'Review a gift or thing of value with the agency’s lawyer', short: 'Review a gift', assignee_id: admin?.user_id ?? null, due_date: addDays(agencyToday(ctx), 7), source: 'crm', source_key: `crm_gift:${record.id}`, links: { organization_id: String(record.organization_id) } });
       } else for (const t of await query<{ id: string }>(`select id from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, `crm_gift:${record.id}`])) await updateRecord(ctx, 'task', t.id, { status: 'done' }, { system: true });
     }
   });

@@ -36,7 +36,7 @@ const toPrivacy = (object: 'incident_report' | 'grievance'): Step => ({
 /** The task for the outside reports still to make, due with the first of them. */
 async function askForReports(ctx: Ctx, r: RecordRow, list: OutsideReport[], who: string | null): Promise<void> {
   const open = openReports({ ...r, outside_reports: list }); if (!open.length) { await endTask(ctx, IR, r.id, 'outside'); return; }
-  await giveTask(ctx, IR, r, 'outside', open.length > 1 ? 'Make the outside reports for' : 'Make the outside report for', who, open[0]!.due ? dayIn(ctx.agency.timezone, new Date(open[0]!.due)) : null, 'urgent');
+  await giveTask(ctx, IR, r, 'outside', [open.length > 1 ? 'Report the incident to the outside agencies' : 'Report the incident to the outside agency', 'Report the incident outside'], who, open[0]!.due ? dayIn(ctx.agency.timezone, new Date(open[0]!.due)) : null, 'urgent');
 }
 const nameOf = (x: OutsideReport) => x.to ?? 'Mandated report';
 
@@ -62,7 +62,7 @@ export const incidentSteps: Step[] = [
       const direct = !supervisor || supervisor === r.subject_user_id || supervisor === r.created_by;
       const who = direct ? officer : supervisor; const outside = openReports({ ...r, outside_reports: list }).length > 0;
       await endAllTasks(ctx, IR, r.id);
-      await giveTask(ctx, IR, r, 'review', 'Review incident report', who, agencyToday(ctx), serious(r) ? 'urgent' : 'high');
+      await giveTask(ctx, IR, r, 'review', ['Review the incident report', 'Review the incident report'], who, agencyToday(ctx), serious(r) ? 'urgent' : 'high');
       await tell(ctx, who, IR, r.id);
       // Whoever makes the outside reports hears of them at once: their clocks do not wait for the review.
       if (outside) await askForReports(ctx, r, list, officer);
@@ -77,7 +77,7 @@ export const incidentSteps: Step[] = [
       if (r.created_by === ctx.user.id) throw badRequest('You cannot review your own report.');
       const officer = (r.assigned_to as string) ?? (await officerFor(ctx.agency.id, [r.subject_user_id as string]));
       await endTask(ctx, IR, r.id, 'review');
-      await giveTask(ctx, IR, r, 'compliance', 'Complete compliance review of', officer, null, serious(r) ? 'urgent' : 'normal'); await tell(ctx, officer, IR, r.id);
+      await giveTask(ctx, IR, r, 'compliance', ['Complete the compliance review of the incident', 'Do the compliance review'], officer, null, serious(r) ? 'urgent' : 'normal'); await tell(ctx, officer, IR, r.id);
       return { patch: { status: 'compliance_review', supervisor_note: v.supervisor_note, supervisor_at: now().toISOString(), supervisor_id: ctx.user.id, assigned_to: officer, owner_id: officer ?? r.owner_id } };
     },
   },
@@ -132,7 +132,7 @@ export const incidentSteps: Step[] = [
   },
   {
     key: 'return', label: 'Return to reporter', open: (r, ctx) => ['submitted', 'compliance_review'].includes(String(r.status)) && (r.supervisor_id === ctx.user.id || compliance(r, ctx)) && r.created_by !== ctx.user.id, asks: () => [area('return_reason', 'What is missing', { required: true })],
-    run: async (ctx, r, v) => { await endAllTasks(ctx, IR, r.id); await giveTask(ctx, IR, r, 'complete', 'Complete incident report', String(r.created_by), agencyToday(ctx)); await tell(ctx, String(r.created_by), IR, r.id); return { patch: { status: 'returned', return_reason: v.return_reason }, note: String(v.return_reason) }; },
+    run: async (ctx, r, v) => { await endAllTasks(ctx, IR, r.id); await giveTask(ctx, IR, r, 'complete', ['Complete the incident report', 'Complete the incident report'], String(r.created_by), agencyToday(ctx)); await tell(ctx, String(r.created_by), IR, r.id); return { patch: { status: 'returned', return_reason: v.return_reason }, note: String(v.return_reason) }; },
   },
   {
     key: 'addendum', label: 'Add addendum', open: (r, ctx) => !['draft', 'returned'].includes(String(r.status)) && (r.created_by === ctx.user.id || r.supervisor_id === ctx.user.id || compliance(r, ctx)), asks: () => [{ ...area('text', 'Addendum', { required: true }), rows: 4 }],
@@ -146,5 +146,5 @@ export const incidentSteps: Step[] = [
 ];
 
 export async function onIncident(ctx: Ctx, r: RecordRow): Promise<void> {
-  if (r.status === 'draft') await giveTask(ctx, IR, r, 'complete', 'Submit incident report', String(r.created_by), agencyToday(ctx));
+  if (r.status === 'draft') await giveTask(ctx, IR, r, 'complete', ['Submit the incident report', 'Submit the incident report'], String(r.created_by), agencyToday(ctx));
 }

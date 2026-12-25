@@ -789,7 +789,7 @@ async function sendBatch(ctx: Ctx, batchId: string, input: { reference?: string 
 /** Nobody has to look for a file that did not go or that the payer refused: the billing owner gets a task and hears of it. */
 export async function reportFailure(ctx: Ctx, batch: Row, why: string, refused = false): Promise<void> {
   const people = await billingPeople(ctx, { payerId: batch.payer_id }); const owner = people[0] ?? ctx.user.id;
-  await createTask(ctx, { subject: `${refused ? `Send the claims of batch ${batch.number} in a new batch` : `Send batch ${batch.number} again`}: ${why}`.slice(0, 240), assignee_id: owner, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `billing_batch:${batch.id}:failed` });
+  await createTask(ctx, { subject: `${refused ? 'Send these claims in a new batch' : 'Send this claim batch again'}: ${why}`.slice(0, 240), short: refused ? 'Send claims in a new batch' : 'Send the batch again', lines: [['Batch', String(batch.number)]], assignee_id: owner, due_date: today(ctx), priority: 'high', source: 'Billing', source_key: `billing_batch:${batch.id}:failed` });
   for (const who of new Set([owner, ...people, String(batch.created_by ?? '')])) if (who) await notify(ctx, who, refused ? `The payer refused batch ${batch.number}` : `Batch ${batch.number} was not sent`, refused ? 'Open it to see why. Its claims can go in a new batch.' : 'Open it to see why and send it again.', `/billing/batches/${batch.id}`);
 }
 

@@ -33,7 +33,7 @@ export async function part2Arrived(ctx: Ctx): Promise<void> {
   const [a] = await query<{ settings: Settings }>(`select settings from agency where id = $1`, [ctx.agency.id]); if (part2Mode(a?.settings)) return;
   const [{ officerFor }, { createTask }, { systemCtxFor }, { nextBusinessDay }] = await Promise.all([import('../compliance/settings.js'), import('../clinical/common.js'), import('../workflow/store.js'), import('../foster/placements.js')]);
   const officer = await officerFor(ctx.agency.id); if (!officer) return;
-  await createTask(await systemCtxFor(ctx.agency), { subject: 'Decide whether your agency needs Part 2 mode', assignee_id: officer, due_date: await nextBusinessDay(ctx), source: 'Compliance', source_key: `part2_mode:${ctx.agency.id}:decide` });
+  await createTask(await systemCtxFor(ctx.agency), { subject: 'Decide whether your agency needs Part 2 mode', short: 'Decide on Part 2 mode', assignee_id: officer, due_date: await nextBusinessDay(ctx), source: 'Compliance', source_key: `part2_mode:${ctx.agency.id}:decide` });
 }
 
 /** Every notification goes through this rule, whichever part of the product writes it, and gets neutral words when it opens a record with a sensitive tag (its title could be the subject of a

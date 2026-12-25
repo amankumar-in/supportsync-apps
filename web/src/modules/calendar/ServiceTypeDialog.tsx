@@ -4,7 +4,7 @@ import { Form, Modal, Select } from 'antd';
 import { useState } from 'react';
 import { api } from '../../lib/api';
 import { useCalActions } from './actions';
-import { calendarApi } from './api';
+import { calendarApi, openedAs } from './api';
 import type { CalEvent } from './types';
 
 export function ServiceTypeDialog({ event, onClose }: { event: CalEvent; onClose: () => void }) {
@@ -14,7 +14,7 @@ export function ServiceTypeDialog({ event, onClose }: { event: CalEvent; onClose
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const done = await actions.run({ request: (extra) => calendarApi.update(event.instance_id, { eligibility_service_type: code ?? null }, { ...extra, version: event.version }), done: 'Service type changed' });
+    const done = await actions.run({ request: (extra) => calendarApi.update(event.instance_id, { eligibility_service_type: code ?? null }, { ...extra, ...openedAs(event, { eligibility_service_type: code }) }), done: 'Service type changed' });
     setBusy(false);
     if (done) onClose();
   };

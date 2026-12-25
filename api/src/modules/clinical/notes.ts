@@ -5,8 +5,9 @@ import { stillToCome } from '../../lib/agency-date.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
-import { openSuggestions } from '../documents/words.js';
+import { openSuggestions, plainOf } from '../documents/words.js';
 import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
+import { meetTyped } from '../../platform/typed-over.js';
 import { refuseOthersPen } from './pen.js';
 import { composeMentalStatus, cosignFor, freezeIfDue, isOffered, planCheck, refuseFrozen, riskTask, ruleFor, ruleProblems, rulesView, templateFits, templateRefusal, withTypeDefaults, type TemplateQuery } from './note-rules.js';
 import { assertTraineeSupervised } from './note-corrections.js';
@@ -16,7 +17,7 @@ import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { assertCan } from '../../lib/context.js';
-import { badRequest, forbidden, HttpError, logFailure, notFound, ifMissing, fits } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, HttpError, logFailure, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { visitOfOpenNote, visitProblems, visitSigned } from '../scheduling/one-visit.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
@@ -172,22 +173,46 @@ async function intoTemplate(ctx: Ctx, existing: RecordRow, patch: Record<string,
   return { field: `content.${first.key}`, content: { [first.key]: words }, doc: (await noteWords(ctx, existing)).parts[`note:${existing.id}:narrative`] ?? null };
 }
 
+/** What an open page sends with its words: the version it knows, and what the fields it changed held then. */
+type DraftOptions = { version?: string; was?: Record<string, unknown>; keepVersion?: boolean; parts?: NotePart[] };
+/** Kept in step with the visit by scheduling/one-visit.ts. A time that somebody typed stays as typed, also when the visit ended meanwhile. */
+const OF_THE_VISIT = ['service_date', 'start_time', 'end_time', 'duration_minutes', 'encounter_status'];
+const minutes = (t: unknown): number | null => { const m = /^(\d{2}):(\d{2})/.exec(String(t ?? '')); return m ? Number(m[1]) * 60 + Number(m[2]) : null; };
+/** The note changed while its page was open: the visit ended on the phone, a session added its words. What was typed goes on top of the note as it stands now, and only the same words changed twice ask. */
+function onTop(existing: RecordRow, patch: Record<string, unknown>, options: DraftOptions): Record<string, unknown> {
+  if (!options.was) return patch;
+  const { values, clash } = meetTyped(options.was, existing, patch); const asks = clash.filter((path) => !OF_THE_VISIT.includes(path));
+  if (asks.length) throw conflict('Someone else changed the same words while you were writing.');
+  // The length follows a typed start or end, whichever side the other time came from.
+  if ((values.start_time !== undefined || values.end_time !== undefined) && !('duration_minutes' in values && 'start_time' in values && 'end_time' in values)) { const from = minutes(values.start_time ?? existing.start_time); const to = minutes(values.end_time ?? existing.end_time); if (from !== null && to !== null && to > from) values.duration_minutes = to - from; }
+  return values;
+}
+/** Words that came from elsewhere stand under the typed ones; the kept form of the text gets them too, or it would no longer fit its words. */
+function withAdded(parts: NotePart[], values: Record<string, unknown>): NotePart[] {
+  return parts.map((p) => { const [name, key] = p.field.split('.') as [string, string?]; const whole = String((key ? (values.content as Answers | undefined)?.[key] : values[name]) ?? ''); const typed = plainOf(p.doc); if (whole === typed || !whole.startsWith(typed)) return p;
+    return { ...p, doc: [...p.doc, ...whole.slice(typed.length).replace(/^\n/, '').trimEnd().split('\n').map((l) => (l ? { type: 'paragraph', content: [{ type: 'text', text: l }] } : { type: 'paragraph' }))] as NotePart['doc'] }; });
+}
+
 /** Saves a draft. Called by autosave every few seconds; a copy goes into the version history every few minutes. */
-export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unknown>, options: { version?: string; keepVersion?: boolean; parts?: NotePart[] } = {}) {
+export async function saveDraft(ctx: Ctx, id: string, given: Record<string, unknown>, options: DraftOptions = {}) {
+  // Between reading and writing the visit can end once more: then the words go on top of that.
+  for (let left = 3; ; left -= 1) { const read: { version?: string } = {}; try { return await saveOnTop(ctx, id, given, options, read); } catch (error) { if (!left || !options.was || !(error instanceof HttpError) || error.statusCode !== 409 || !read.version || new Date((await loadNote(ctx, id)).updated_at).toISOString() === read.version) throw error; } }
+}
+async function saveOnTop(ctx: Ctx, id: string, given: Record<string, unknown>, options: DraftOptions, read: { version?: string }) {
   assertCan(ctx, 'note.edit');
-  const existing = await loadNote(ctx, id);
+  const existing = await loadNote(ctx, id); read.version = new Date(existing.updated_at).toISOString();
   if (existing.status !== 'draft') throw badRequest(existing.status === 'pending_cosign' ? 'This note is waiting for a co-signature and is locked.' : 'This note is signed and locked. Add an amendment instead of changing it.');
   refuseFrozen(await freezeIfDue(ctx, existing));
-  const patch = wordsToFields(existing, given, options.parts ?? []); const restricted = (patch.sensitive ?? existing.sensitive) === true;
+  const patch = onTop(existing, wordsToFields(existing, given, options.parts ?? []), options); const parts = withAdded(options.parts ?? [], patch); const restricted = (patch.sensitive ?? existing.sensitive) === true;
   if (patch.next_steps !== undefined || (patch.sensitive === true && existing.next_steps)) patch.next_steps = await checkSteps(ctx, patch.next_steps ?? existing.next_steps, restricted, existing.member_id);
   if (patch.attached !== undefined || (patch.sensitive === true && existing.attached)) patch.attached = await checkAttached(ctx, existing.member_id, patch.attached ?? existing.attached, restricted);
   const moved = await intoTemplate(ctx, existing, patch); if (moved) patch.content = moved.content;
   const links = await checkGoalLinks(ctx, existing.member_id, patch.goal_links);
   const full = await withTemplate(ctx, { ...patch, ...(links ? { goal_links: links } : {}) }, existing);
   const { template_version, ...rest } = full;
-  let note = await updateRecord(ctx, 'note', id, rest, { version: options.version });
+  let note = await updateRecord(ctx, 'note', id, rest, { version: options.was ? read.version : options.version });
   if (template_version && Number(template_version) !== Number(existing.template_version ?? 0)) note = await sysUpdate(ctx, 'note', id, { template_version });
-  await keepWords(ctx, id, options.parts ?? []); if (moved?.doc) await keepWords(ctx, id, [{ field: moved.field, doc: moved.doc }]);
+  await keepWords(ctx, id, parts); if (moved?.doc) await keepWords(ctx, id, [{ field: moved.field, doc: moved.doc }]);
   // The autosave time is not an edit: it is stamped without touching "last changed" or the audit trail.
   const savedAt = now();
   await query(`update o_note set autosaved_at = $3 where id = $1 and agency_id = $2`, [id, ctx.agency.id, savedAt]);
@@ -356,7 +381,7 @@ export async function returnNote(ctx: Ctx, id: string, comment: string) {
   if (comment.trim().length < 3) throw badRequest('Enter what needs to change.');
   const saved = await sysUpdate(ctx, 'note', id, { status: 'draft', signed_at: null, signed_by: null, signer_name: null, signature_credentials: null, content_hash: null, returned_at: now().toISOString(), return_comment: comment.trim() }, 'Returned for changes');
   await closeReview(ctx, 'note', id, 'cosign', 'returned', comment);
-  await createTask(ctx, { subject: `Note returned for changes: ${note.number}`, description: comment.trim(), assignee_id: String(note.author_id), member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'review', priority: 'high', source: 'Co-signature', source_key: `note_return:${id}` });
+  await createTask(ctx, { subject: 'Correct the note: it was returned with comments', short: 'Correct the note', lines: [['Note', String(note.number)], comment.trim()], assignee_id: String(note.author_id), member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'review', priority: 'high', source: 'Co-signature', source_key: `note_return:${id}` });
   return { note: saved };
 }
 

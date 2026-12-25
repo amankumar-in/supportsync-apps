@@ -96,12 +96,12 @@ async function enrollFromService(ctx: Ctx, episode: RecordRow, serviceDate: stri
     const reason = (error as Error).message;
     const open = await query(`select 1 from o_task where agency_id = $1 and episode_id = $2 and (subject like 'Enrollment on hold:%' or subject like 'Enrollment is waiting%') and status in ('open','in_progress','waiting') and deleted_at is null limit 1`, [ctx.agency.id, episode.id]);
     if (!open.length) await createRecord(ctx, 'task', {
-      subject: 'Enrollment on hold: record the missing items', type: 'follow_up', priority: 'high', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
+      subject: 'Enrollment on hold: record the missing items', short: 'Add what enrollment needs', type: 'follow_up', priority: 'high', status: 'open', assignee_id: owner, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case',
       description: `Note ${noteNumber} on ${serviceDate} would be the first ECM service, but the member cannot be enrolled yet. ${reason}`,
     }, { ...SYS, reason: 'Enrollment gate' });
     return;
   }
-  await createTask(ctx, { subject: `Confirm enrollment: first ECM service on ${serviceDate}`, type: 'review', assignee_id: owner, member_id: episode.member_id as string, episode_id: String(episode.id), due_date: todayIn(ctx), source: 'Case', source_key: `episode:${String(episode.id)}:enroll`,
+  await createTask(ctx, { subject: `Confirm the enrollment: the first ECM service was on ${serviceDate}`, short: 'Confirm the enrollment', type: 'review', assignee_id: owner, member_id: episode.member_id as string, episode_id: String(episode.id), due_date: todayIn(ctx), source: 'Case', source_key: `episode:${String(episode.id)}:enroll`,
     description: `The member agreed to ECM, and note ${noteNumber} on ${serviceDate} is the first ECM service. Confirm the enrollment on the case. If that service was still outreach, correct the note.` });
 }
 
@@ -178,9 +178,9 @@ async function carryCareTeam(ctx: Ctx, episode: RecordRow, changes: Record<strin
 
 const TELL_BY: Record<string, string> = { phone: 'by phone', letter: 'by letter', text: 'by text message', visit: 'at a visit', portal: 'on the member website' };
 /** The agency chooses, for each program, how members hear of a new care manager (PROG-121). */
-async function tellNewLead(ctx: Ctx, episode: RecordRow): Promise<{ subject: string; description?: string }> {
+async function tellNewLead(ctx: Ctx, episode: RecordRow): Promise<{ subject: string; short: string; description?: string }> {
   const [p] = await query<{ by: string | null }>(`select new_lead_notice as by from o_program where id = $1 and agency_id = $2`, [episode.program_id, ctx.agency.id]); const [s] = await query<{ name: string; phone: string | null }>(`select u.name, s.phone from "user" u left join staff_account s on s.user_id = u.id and s.agency_id = $2 where u.id = $1`, [episode.care_manager_id, ctx.agency.id]);
-  return { subject: `Tell the member who their new care manager is${p?.by && TELL_BY[p.by] ? `, ${TELL_BY[p.by]}` : ''}`, ...(s ? { description: `New care manager: ${[s.name, s.phone].filter(Boolean).join(', ')}` } : {}) };
+  return { subject: `Tell the member who their new care manager is${p?.by && TELL_BY[p.by] ? `, ${TELL_BY[p.by]}` : ''}`, short: 'Share the new care manager', ...(s ? { description: `New care manager: ${[s.name, s.phone].filter(Boolean).join(', ')}` } : {}) };
 }
 
 export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<string, { from: unknown; to: unknown }>, created: boolean) {
@@ -211,7 +211,7 @@ export async function onEpisode(ctx: Ctx, episode: RecordRow, changes: Record<st
   // An enrolled case has a backup on record (MEMB-157): somebody is asked to name one.
   if (changes.stage?.to === 'enrolled' && !episode.backup_care_manager_id) {
     const to = (episode.supervisor_id as string | null) ?? (episode.care_manager_id as string | null);
-    if (to) await createTask(ctx, { subject: 'Name a backup care manager', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: episode.id, source: 'system', source_key: `episode:${episode.id}:backup` });
+    if (to) await createTask(ctx, { subject: 'Name a backup care manager', short: 'Name a backup care manager', assignee_id: to, due_date: todayIn(ctx), member_id: String(episode.member_id), episode_id: episode.id, source: 'system', source_key: `episode:${episode.id}:backup` });
   }
   if (changes.backup_care_manager_id?.to) await closeTask(ctx, `episode:${episode.id}:backup`);
   if (changes.engagement_status?.to === 'accepted' && !episode.engagement_status_date) patch.engagement_status_date = todayIn(ctx);
@@ -225,7 +225,7 @@ async function afterDecline(ctx: Ctx, episode: RecordRow, attempt: RecordRow) {
   for (const t of tasks) await updateRecord(ctx, 'task', t.id, { status: 'cancelled', cancel_reason: 'The member declined' }, { system: true, reason: 'The member declined' });
   await query(`update portal_todo set status = 'cancelled', cancel_reason = 'No longer needed', updated_at = $3 where agency_id = $1 and episode_id = $2 and status in ('open', 'reported', 'returned')`, [ctx.agency.id, episode.id, now()]);
   const lead = (episode.care_manager_id as string | null) ?? (attempt.staff_id as string | null) ?? ctx.user.id;
-  if (attempt.wants_other_programs === true) await createTask(ctx, { subject: 'Offer other programs, and start a referral out if wanted', assignee_id: lead, due_date: addDays(todayIn(ctx), 7), member_id: String(attempt.member_id), episode_id: String(episode.id), source: 'outreach_attempt', source_key: `decline:${String(episode.id)}:other-programs` });
+  if (attempt.wants_other_programs === true) await createTask(ctx, { subject: 'Offer the member other programs, and send a referral if one fits', short: 'Offer other programs', assignee_id: lead, due_date: addDays(todayIn(ctx), 7), member_id: String(attempt.member_id), episode_id: String(episode.id), source: 'outreach_attempt', source_key: `decline:${String(episode.id)}:other-programs` });
 }
 
 export async function onOutreach(ctx: Ctx, attempt: RecordRow) {
@@ -281,7 +281,7 @@ export async function onAuthorization(ctx: Ctx, auth: RecordRow, changes: Record
 /** The plan asks for the care management plan again with each renewal: one task, due by the same clock as the first one, counted from the renewal's decision (PROG-077). */
 async function planAfterRenewal(ctx: Ctx, episode: RecordRow, auth: RecordRow): Promise<void> {
   const due = await renewedPlanDue(ctx, episode, day(auth.decision_on)); if (!due) return;
-  await createTask(ctx, { subject: 'Update the care plan for the renewed authorization', assignee_id: (episode.care_manager_id as string | null) ?? null, due_date: due, member_id: String(episode.member_id), episode_id: String(episode.id), source: 'Authorization', source_key: `authorization:${String(auth.id)}:care-plan` });
+  await createTask(ctx, { subject: 'Update the care plan for the renewed authorization', short: 'Update the care plan', assignee_id: (episode.care_manager_id as string | null) ?? null, due_date: due, member_id: String(episode.member_id), episode_id: String(episode.id), source: 'Authorization', source_key: `authorization:${String(auth.id)}:care-plan` });
 }
 
 export async function onEligibility(ctx: Ctx, check: RecordRow) {
@@ -298,7 +298,7 @@ async function askAboutSharing(ctx: Ctx, episode: RecordRow) {
   if (typeof episode.member_id !== 'string' || !(await rulesFor(query, ctx.agency.id, episode.program_id)).ascmi) return;
   const [on] = await openTags('consent check', () => query(`select 1 from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type like 'ascmi%' and status in ('active', 'expiring', 'declined') limit 1`, [ctx.agency.id, episode.member_id]));
   if (on) return;
-  await createTask(ctx, { subject: 'Ask about the ASCMI sharing form and record yes or no', type: 'signature_needed', assignee_id: (episode.care_manager_id as string | null) ?? null, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case', source_key: `consent_offer:${episode.member_id}` });
+  await createTask(ctx, { subject: 'Ask the member about the ASCMI consent and record yes or no', short: 'Ask about the ASCMI consent', type: 'signature_needed', assignee_id: (episode.care_manager_id as string | null) ?? null, member_id: episode.member_id, episode_id: episode.id, due_date: todayIn(ctx), source: 'Case', source_key: `consent_offer:${episode.member_id}` });
 }
 
 export async function onConsent(ctx: Ctx, consent: RecordRow) {

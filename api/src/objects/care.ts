@@ -1001,7 +1001,11 @@ defineObject({
   description: 'Tasks',
   nameField: 'subject',
   fields: [
-    text('subject', 'Subject', { required: true, searchable: true }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority'),
+    text('subject', 'Subject', { required: true, searchable: true }),
+    // A few words for a row that already names the person ('Send the renewal'), written where the sentence is written (clinical/common.ts). Empty for a sentence that a person typed.
+    text('short', 'Short words', { readOnly: true, maxLength: 40 }),
+    // Which one it is, for a row that has no member to name ('Monthly ECM report' beside 'Prepare the report').
+    text('about', 'About', { readOnly: true, maxLength: 80 }), pick('type', 'Type', 'task_type', { default: 'to_do' }), pick('status', 'Status', 'task_status', { default: 'open', required: true }), pick('priority', 'Priority', 'priority'),
     date('due_date', 'Due date', { quickAdd: true }), text('due_date_basis', 'Due date basis', { readOnly: true }),
     text('deadline_label', 'Deadline rests on', { readOnly: true }), text('deadline_source', 'Deadline source', { readOnly: true }),
     // Set by snoozing, extending and escalation (modules/tasks/overdue.ts). None of them moves the due date.
@@ -1098,6 +1102,8 @@ defineObject({
       if (next.remind_at !== undefined && next.remind_at !== existing?.remind_at) next.reminded_at = null;
       if (next.recurrence !== undefined && next.recurrence !== null && next.recurrence !== '' && !parseRule(String(next.recurrence))) throw badRequest('Choose how often the task repeats.');
       if (next.watcher_ids !== undefined && next.watcher_ids !== null && (!Array.isArray(next.watcher_ids) || (next.watcher_ids as unknown[]).some((v) => typeof v !== 'string') || (next.watcher_ids as unknown[]).length > 50)) throw badRequest('Followers must be people in the agency.');
+      // Other words are another task: the short ones go with the sentence they were written for.
+      if (existing && next.subject !== undefined && next.subject !== existing.subject && next.short === undefined) next.short = null;
       await quietTask(ctx, next, existing);
       if (!existing && ctx.system && next.member_id && next.subject && next.source && next.source !== 'person') next.subject = await namedSubject(ctx, next);
       await taskOfCase(ctx, next, existing);
