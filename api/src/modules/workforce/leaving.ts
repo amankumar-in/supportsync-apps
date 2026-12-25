@@ -116,7 +116,7 @@ const SOON = 7;
 export async function endDatedAccess(agencyId: string, today: string): Promise<{ ended: number; told: number }> {
   let ended = 0; let told = 0; const tellAdmins = async (not: string, title: string, link: string) => { await notifyUsers(agencyId, await adminsOf(agencyId, not), { kind: 'info', title, link }); };
   const people = await query<{ user_id: string; name: string; email: string; ends: string }>(`select m.user_id, u.name, u.email, x.ends::text as ends from membership m join "user" u on u.id = m.user_id join role r on r.id = m.role_id left join o_staff_profile p on p.agency_id = m.agency_id and p.user_id = m.user_id and p.deleted_at is null
-      cross join lateral (select least(m.access_ends_on, p.end_date) as ends) x where m.agency_id = $1 and m.status = 'active' and x.ends <= $2::date`, [agencyId, addDays(today, SOON)]);
+      cross join lateral (select least(m.access_ends_on, p.end_date) as ends) x where m.agency_id = $1 and m.status in ('active', 'invited') and x.ends <= $2::date`, [agencyId, addDays(today, SOON)]);
   for (const p of people) {
     const link = `/workforce/staff/${p.user_id}?tab=access`;
     if (p.ends < today) {
