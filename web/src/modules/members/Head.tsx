@@ -143,7 +143,10 @@ function Folded({ member }: { member: RecordRow }) {
 
 function Standing({ member }: { member: RecordRow }) {
   const { option } = useMeta(); if (!member.status) return null;
-  return <Status tone={member.status === 'active' ? 'good' : 'none'}>{option('member_status', member.status)?.label ?? String(member.status)}</Status>;
+  // Somebody inactive says since when and why, here where it is asked.
+  const why = member.status === 'inactive' && member.inactive_reason ? option('member_inactive_reason', String(member.inactive_reason))?.label : null;
+  const since = member.status === 'inactive' && member.inactive_on ? ` since ${formatDate(member.inactive_on)}` : '';
+  return <Status tone={member.status === 'active' ? 'good' : 'none'}>{option('member_status', member.status)?.label ?? String(member.status)}{since}{why ? `: ${why}` : ''}</Status>;
 }
 const Photo = ({ member }: { member: RecordRow }) => <MemberPhoto member={member} canEdit={useMeta().can('member.edit')} />;
 

@@ -1,7 +1,7 @@
 // The fields of a record: the filled ones, by section, each changed where it stands (precedent: Salesforce inline edit). The form in Edit holds the same rules.
 import { formatDateTime, youngerThan } from '../lib/format';
 import { App, Button, Collapse, Descriptions, Tooltip, Typography } from 'antd';
-import { useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { ApiError } from '../lib/api';
 import { SYSTEM_FIELDS, useMeta } from '../lib/meta';
 import { usePreference } from '../lib/preference';
@@ -41,6 +41,8 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
   const parent = field.dependsOn && def.fields.find((f) => f.key === field.dependsOn!.field); const at = parent ? record[parent.key] : undefined;
   const stages = field.picklist && !parent ? inStage(picklist(field.picklist)?.options, record.stage) : null;
   const among = !parent ? (stages ? { among: stages } : {}) : at === undefined || at === null || at === '' ? { first: parent.label } : { among: field.dependsOn!.map[String(at)] ?? null };
+  // The pencil is pressed to type: the cursor is in the field as soon as it opens.
+  const box = useRef<HTMLDivElement>(null); useEffect(() => { box.current?.querySelector<HTMLElement>('input:not([type="hidden"]), textarea, [contenteditable="true"]')?.focus(); }, []);
   const apply = async () => {
     const next = value === undefined || value === '' ? null : value;
     if (isNeeded(field, record) && (next === null || (Array.isArray(next) && !next.length))) { setError(`${field.label} is required.`); return; }
@@ -64,7 +66,7 @@ export function FieldEditor({ def, field, record, onClose }: { def: ObjectDef; f
     if (e.key === 'Enter' && el.tagName !== 'TEXTAREA') { e.preventDefault(); void apply(); }
   };
   return (
-    <div className="rd-edit" data-own-action onKeyDown={keys} role="group" aria-label={field.label}>
+    <div ref={box} className="rd-edit" data-own-action onKeyDown={keys} role="group" aria-label={field.label}>
       <FieldInput id={`rd-${field.key}`} field={field} {...among} value={value as never} initialLabel={record._labels?.[field.key]} onChange={(v: unknown) => { setValue(v); setError(null); }} />
       {error && <p className="rd-error" role="alert">{error}</p>}
       <div><Button size="small" type="primary" loading={save.isPending} onClick={() => void apply()}>Save</Button><Button size="small" disabled={save.isPending} onClick={onClose}>Cancel</Button></div>
