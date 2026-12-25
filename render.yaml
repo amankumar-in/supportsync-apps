@@ -1,0 +1,84 @@
+# SupportSync on Render: the database, the server with its disk for uploaded files, and the staff and member pages.
+# A push to main goes online by itself; each part builds only when its own folder changed.
+# Secrets are made by Render (generateValue) or entered in its dashboard (sync: false). None stands in this file.
+databases:
+  - name: supportsync-db
+    databaseName: supportsync
+    plan: basic-256mb
+    postgresMajorVersion: '17'
+    region: oregon
+
+services:
+  # The server. Its disk keeps uploaded files across releases; with a disk Render stops the old copy before it starts the new one.
+  - type: web
+    name: supportsync-api
+    runtime: node
+    region: oregon
+    plan: standard
+    rootDir: api
+    buildCommand: npm ci --include=dev && npm run build
+    # The demonstration agency is made once, after the first start has made the tables and the database accounts. Both scripts do nothing when it exists.
+    startCommand: sh -c 'node dist/index.js & server=$!; (sleep 90; node dist/scripts/seed.js && node dist/scripts/seed-workflows.js && node dist/scripts/seed-demo-setup.js) & wait $server'
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - api/**
+    disk:
+      name: supportsync-files
+      mountPath: /var/data
+      sizeGB: 5
+    envVars:
+      - key: NODE_VERSION
+        value: '22'
+      - key: NODE_ENV
+        value: production
+      - key: HOST
+        value: 0.0.0.0
+      - key: DATABASE_URL
+        fromDatabase:
+          name: supportsync-db
+          property: connectionString
+      - key: DATABASE_POOL
+        value: '10'
+      - key: UPLOAD_DIR
+        value: /var/data/uploads
+      - key: BETTER_AUTH_SECRET
+        generateValue: true
+      - key: SENSITIVE_RECORDS_KEY
+        generateValue: true
+      - key: CALENDAR_TOKEN_KEY
+        generateValue: true
+      - key: BETTER_AUTH_URL
+        sync: false
+      - key: WEB_ORIGINS
+        sync: false
+      - key: ELIGIBILITY_TRANSPORT
+        value: simulator
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        generateValue: true
+      - key: PLATFORM_ADMIN_EMAIL
+        sync: false
+
+  # The pages, served by nginx with the settings of web/server/site.conf.
+  - type: web
+    name: supportsync-web
+    runtime: docker
+    region: oregon
+    plan: starter
+    rootDir: web
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /up
+    autoDeployTrigger: commit
+    buildFilter:
+      paths:
+        - web/**
+    envVars:
+      - key: PORT
+        value: '80'
+      - key: VITE_API_URL
+        sync: false
+      - key: PREVIOUS_SITE_URL
+        sync: false
