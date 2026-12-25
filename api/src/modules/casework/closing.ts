@@ -14,7 +14,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
-import { onRecordEvent, createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { onRecordEvent, createRecord, getRecord, listWords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { closeReview, closeTask, createTask, openReview, supervisorOf, todayOf } from '../clinical/common.js';
 import { addCalendarDays, calendarDaysBetween } from '../workflow/calendar.js';
@@ -186,7 +186,7 @@ export async function reviewFacts(ctx: Ctx, closingId: string): Promise<Array<{ 
   const episode = await getRecord(ctx, 'episode', row.episode_id, { system: true }); const hidden = hiddenFrom(ctx, row); const work = await openWork(ctx, episode); const form = await formState(ctx, row, episode);
   const against = await contradictions(ctx, episode, row.dhcs_reason); const steps = await programSteps(ctx, episode); const n = notice(row.end_date, form.sentOn, todayOf(ctx), await noticeDays(ctx, episode));
   const missing = gaps(row, work, form, n, against, steps).forApproval; const visits = await visitsAfter(ctx, episode, row.end_date); const zone = ctx.agency.timezone;
-  const day = (d: string | null) => (d ? usDay(d) : null); const reason = reasonByCode(row.dhcs_reason);
+  const words = await listWords(ctx.agency.id); const day = (d: string | null) => (d ? usDay(d) : null); const reason = reasonByCode(row.dhcs_reason);
   const lines: Array<[string, string | null]> = [
     ['Case', String(episode.number)], ['Why the review started', row.started_from], ['Decision', row.decision === 'discontinue' ? 'End services' : row.decision === 'continue' ? 'Continue services' : null], ['Reason for the decision', row.decision_reason],
     ['Reason services end', reason ? reason.label : null], ['Details', hidden ? 'Restricted' : row.dhcs_detail], ['Does not fit the record', against.join(' ') || null],
@@ -196,7 +196,7 @@ export async function reviewFacts(ctx: Ctx, closingId: string): Promise<Array<{ 
     ['Open tasks', work.tasks.length ? work.tasks.map((t) => `${t.subject}${row.task_outcomes[t.id] ? ` (${row.task_outcomes[t.id]!.action === 'reassign' ? 'reassigned' : row.task_outcomes[t.id]!.action === 'cancel' ? 'canceled' : 'done'})` : ' (no outcome yet)'}`).join('; ') : 'None'],
     ['Open outgoing referrals', work.referrals.length ? work.referrals.map((r) => `${r.number}${row.referral_outcomes[r.id] ? '' : ' (no outcome yet)'}`).join('; ') : 'None'],
     ['Visits after the last day', visits.length ? visits.map((v) => `${v.title}, ${usDay(dayIn(zone, v.start_at))}${v.repeats ? ' (repeats)' : ''}`).join('; ') : row.end_date ? 'None' : null],
-    ['Plan’s discontinuation request', form.required ? (form.form ? `${form.form.number ?? 'Form'}: ${String(form.form.status).replace(/_/g, ' ')}` : 'Not started') : null],
+    ['Plan’s discontinuation request', form.required ? (form.form ? `${form.form.number ?? 'Form'}: ${words('plan_form_status', form.form.status)}` : 'Not started') : null],
     ['Still missing', missing.length ? missing.join('; ') : null],
   ];
   return lines.filter(([, to]) => to !== null && String(to).trim() !== '').map(([label, to]) => ({ field: label.toLowerCase().replace(/[^a-z]+/g, '_'), label, from: null, to }));

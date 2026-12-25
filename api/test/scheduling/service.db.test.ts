@@ -242,6 +242,8 @@ describe.skipIf(!url)('scheduling with a database', () => {
   });
 
   it('a visit is one thread: its note opens and closes with it, follows its times, waits for it before the signature, and then has the last word', async () => {
+    // A member of its own: the other tests count the visits of theirs.
+    const memberId = (await make('member', { first_name: 'Zztest', last_name: 'Thread', date_of_birth: '1980-02-02', care_manager_id: ana.user.id })).id;
     const notes = await import('../../src/modules/clinical/notes.js'); const { runAction } = await import('../../src/platform/actions.js'); const step = (name: string, event_id: string) => runAction(ana, name, { event_id }) as Promise<any>;
     const book = async (day: number, h: number, place = 'phone') => String((await actions.createEvent(ana, { kind: 'appointment', title: 'Visit', appointment_type_id: typeId, member_id: memberId, start_at: at(day, h), end_at: at(day, h + 1), location_type: place, override_reason: 'Test' }, { override_reason: 'Test' })).event!.id);
     const read = async (id: string) => { const n = await engine.getRecord(ana, 'note', id); return { ...n, start_time: n.start_time ? String(n.start_time).slice(0, 5) : null, end_time: n.end_time ? String(n.end_time).slice(0, 5) : null } as Record<string, any>; };
@@ -261,7 +263,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     // Closed the next morning: nobody measured the end, so nothing is made up.
     const late = await book(9, 14); setNow(at(9, 14)); setNow(at(9, 14, 1)); const l = await step('start_visit', late); setNow(at(10, 8)); await step('end_visit', late); expect(await read(l.note_id)).toMatchObject({ start_time: '14:01', end_time: null, duration_minutes: null });
     // Written with its times without pressing start or end: the signature completes the visit. A day ahead is refused, and so is a visit that was missed.
-    const quiet = await book(10, 9); setNow(at(10, 9, 3)); const q = await step('start_visit', quiet); await notes.saveDraft(ana, q.note_id, { narrative: 'ZZTEST call.', start_time: '09:03', end_time: '09:20', duration_minutes: 17 }); await expect(notes.signNote(ana, q.note_id)).rejects.toThrow(/still ahead/); setNow(at(10, 9, 30)); await notes.signNote(ana, q.note_id); expect(await status(quiet)).toMatchObject({ status: 'completed' }); expect((await status(quiet)).completed_at.toISOString()).toBe(at(10, 9, 20));
+    const quiet = await book(10, 13); setNow(at(10, 13, 3)); const q = await step('start_visit', quiet); await notes.saveDraft(ana, q.note_id, { narrative: 'ZZTEST call.', start_time: '13:03', end_time: '13:20', duration_minutes: 17 }); await expect(notes.signNote(ana, q.note_id)).rejects.toThrow(/still ahead/); setNow(at(10, 13, 30)); await notes.signNote(ana, q.note_id); expect(await status(quiet)).toMatchObject({ status: 'completed' }); expect((await status(quiet)).completed_at.toISOString()).toBe(at(10, 13, 20));
     const { note: ahead } = await notes.createNote(ana, { member_id: memberId, type: 'phone_contact', contact_method: 'phone', service_date: '2027-03-12', start_time: '09:00', end_time: '09:20', narrative: 'ZZTEST' }); await expect(notes.signNote(ana, ahead.id)).rejects.toThrow(/Mar 12, 2027, which is still ahead/);
     const missed = await book(11, 9); setNow(at(11, 9)); const m = await step('start_visit', missed); await notes.saveDraft(ana, m.note_id, { narrative: 'ZZTEST nobody answered.' }); await actions.changeStatus(ana, missed, 'reopen'); await actions.changeStatus(ana, missed, 'no_show'); expect(await read(m.note_id)).toMatchObject({ encounter_status: 'no_show', start_time: null });
     await db.query(`delete from o_note where id = any($1::uuid[])`, [[noteId, l.note_id, q.note_id, ahead.id, m.note_id]]); await db.query(`delete from o_calendar_event where id = any($1::uuid[])`, [[one, late, quiet, missed]]); setNow('2027-02-25T18:00:00Z');
@@ -876,7 +878,7 @@ describe.skipIf(!url)('scheduling with a database', () => {
     expect(booked.event).toMatchObject({ interpreter_needed: true, language: 'spanish', transportation_needed: true });
     expect(booked.tasks).toEqual(['Arrange an interpreter', 'Request a ride']);
     const tasks = await db.query<{ subject: string; assignee_id: string; member_id: string }>(`select subject, assignee_id, member_id from o_task where agency_id = $1 and source_key in ($2, $3) order by subject`, [ana.agency.id, `interpreter:${booked.event!.id}`, `ride:${booked.event!.id}`]);
-    expect(tasks.map((t) => t.subject)).toEqual([expect.stringMatching(/^Arrange an interpreter \(spanish\) for the appointment on /), expect.stringMatching(/^Request a ride for the appointment on /)]);
+    expect(tasks.map((t) => t.subject)).toEqual([expect.stringMatching(/^Arrange an interpreter \(Spanish\) for the appointment on /), expect.stringMatching(/^Request a ride for the appointment on /)]);
     expect(tasks.every((t) => t.assignee_id === ana.user.id && t.member_id === maria.id)).toBe(true);
     // A type that does not ask for them makes none.
     const plain = await actions.createEvent(ana, { kind: 'appointment', appointment_type_id: typeId, member_id: maria.id, start_at: at(13, 9, 0, 4), end_at: at(13, 10, 0, 4), transportation_needed: true }, { override_reason: 'Test' });

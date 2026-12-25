@@ -3,7 +3,7 @@
 import { HEALTH_TYPES } from '../workforce/objects-people.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { missedFee, missedVisits, visitNeeds } from './visit-rules.js';
-import { getRecord, resolveObject } from '../../platform/engine.js';
+import { getRecord, resolveObject, visitStatus } from '../../platform/engine.js';
 import { count } from '../../lib/words.js';
 import { query } from '../../db/client.js';
 import { addDays } from '../../lib/agency-date.js';
@@ -197,14 +197,14 @@ export async function agenda(ctx: Ctx, date: string, days: number, staffIds: str
 }
 
 /** A printable list for one day: CSV text with one row per entry. */
-export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz: string, h24 = false): string {
+export function daySheetCsv(days: Array<{ date: string; events: unknown[] }>, tz: string, words: (list: string, value: unknown) => string, h24 = false): string {
   const cell = (v: unknown) => { const s = v === null || v === undefined ? '' : String(v); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
   const time = (iso: unknown) => new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: h24 ? '2-digit' : 'numeric', minute: '2-digit', ...(h24 ? { hourCycle: 'h23' as const } : {}) }).format(new Date(String(iso)));
   const lines = [['Date', 'Start', 'End', 'Title', 'Member', 'Staff', 'Type', 'Status', 'Where', 'Room'].join(',')];
   for (const day of days) {
     for (const e of day.events as Array<Record<string, unknown>>) {
       const labels = (e._labels ?? {}) as Record<string, unknown>;
-      lines.push([day.date, e.all_day ? 'All day' : time(e.start_at), e.all_day ? '' : time(e.end_at), e.title, labels.member_id, labels.staff_id, labels.appointment_type_id, String(e.status ?? '').replace(/_/g, ' '), labels.site_id ?? String(e.location_type ?? '').replace(/_/g, ' '), labels.room_id].map(cell).join(','));
+      lines.push([day.date, e.all_day ? 'All day' : time(e.start_at), e.all_day ? '' : time(e.end_at), e.title, labels.member_id, labels.staff_id, labels.appointment_type_id, visitStatus(words, { status: e.status, agency_status: e.agency_status }), labels.site_id ?? words('event_location_type', e.location_type), labels.room_id].map(cell).join(','));
     }
   }
   return lines.join('\r\n') + '\r\n';

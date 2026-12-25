@@ -6,7 +6,7 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden } from '../../lib/errors.js';
-import { getRecord, listRecords, visibleIds } from '../../platform/engine.js';
+import { getRecord, listRecords, listWords, visibleIds } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { ageOn } from '../clinical/rules.js';
 import { closeTask, createTask, sysCreate, sysUpdate } from '../clinical/common.js';
@@ -89,7 +89,7 @@ export async function recordDose(ctx: Ctx, input: DoseInput): Promise<RecordRow>
   if (supply && units + wasted > Number(supply.on_hand)) throw badRequest(`Only ${Number(supply.on_hand)} left in ${supply.number}.`);
 
   const vital = readings ? await sysCreate(ctx, 'vital_sign', { member_id: o.member_id, taken_at: at.toISOString(), taken_by: ctx.user.id, ...readings, notes: `Before ${o.name}, ${o.number}` }) : null;
-  const unit = String(o.dose_unit).replace(/_/g, ' ');
+  const unit = (await listWords(ctx.agency.id))('med_unit', o.dose_unit);
   let dose: RecordRow;
   try {
     dose = await sysCreate(ctx, DOSE, {

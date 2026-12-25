@@ -146,12 +146,35 @@ describe.skipIf(!url)('front desk', () => {
     const own = config.keyedStatuses([{ label: 'With the nurse', color: 'purple', base: 'checked_in', active: true }], []); expect(own[0]!.key).toBe('with_the_nurse');
     expect(config.keyedStatuses([], own)).toMatchObject([{ key: 'with_the_nurse', active: false }]);
     expect(() => config.checkedRules({ complete: ['requested'] })).toThrow(); expect(config.checkedRules({ start: ['checked_in'] })).toEqual({ start: ['checked_in'] });
-    await set({ agency_statuses: own, status_rules: { start: ['checked_in'] } });
+    await set({ agency_statuses: own, status_rules: { start: ['checked_in'] } }); engine.invalidateAgencySetup(admin.agency.id);
     const id = await visit(14, 9, await member('Juniper')); setNow(at(14, 9));
     await expect(actions.changeStatus(ana, id, 'start')).rejects.toThrow('cannot be started');
     await run(ana, 'set_appointment_status', { event_id: id, status: 'with_the_nurse' }); expect(await event(id)).toMatchObject({ status: 'checked_in', agency_status: 'with_the_nurse' });
     await actions.changeStatus(ana, id, 'start'); expect(await event(id)).toMatchObject({ status: 'in_session', agency_status: null });
     await set({ agency_statuses: [], status_rules: {} });
+  });
+
+  it('says the agency’s own status the same way everywhere, until the visit moves on by any hand', async () => {
+    const config = await import('../../src/modules/scheduling/status-config.js'); const queries = await import('../../src/modules/scheduling/queries.js'); const { roomBoard } = await import('../../src/modules/scheduling/board.js');
+    const own = config.keyedStatuses([{ label: 'In the lobby', color: 'purple', base: 'checked_in', active: true }], []); await set({ agency_statuses: own }); engine.invalidateAgencySetup(admin.agency.id);
+    const who = await member('Lobelia'); const id = await visit(14, 11, who); setNow(at(14, 11)); await run(ana, 'set_appointment_status', { event_id: id, status: own[0]!.key }); const words = await engine.listWords(admin.agency.id);
+    const day = await queries.agenda(admin, '2027-05-14', 1, [ana.user.id]); expect(queries.daySheetCsv(day.days, day.time_zone, words)).toContain('In the lobby');
+    const places = await roomBoard(admin); expect([...places.unplaced, ...places.locations.flatMap((l) => l.members)].find((m) => m.event_id === id)).toMatchObject({ status: 'checked_in', agency_status: 'in_the_lobby' });
+    expect((await engine.agencyPicklists(admin.agency.id)).find((l) => l.key === 'appointment_agency_status')!.options).toMatchObject([{ value: 'in_the_lobby', label: 'In the lobby', color: 'purple' }]);
+    const { relatedActivity } = await import('../../src/modules/casework/activity.js'); expect((await relatedActivity(admin, 'member', who)).map((e) => JSON.stringify(e.meta)).join()).toContain('(in the lobby)');
+    // Whoever moves the fixed status (a reply to a text, a signed note), the own one that stood on the old one goes.
+    await engine.updateRecord(ana, 'calendar_event', id, { title: 'Visit at home' }, { system: true }); expect(await event(id)).toMatchObject({ agency_status: 'in_the_lobby' });
+    await engine.updateRecord(ana, 'calendar_event', id, { status: 'in_session' }, { system: true }); expect(await event(id)).toMatchObject({ status: 'in_session', agency_status: null });
+    await set({ agency_statuses: [] }); engine.invalidateAgencySetup(admin.agency.id);
+  });
+
+  it('calls a value by the agency’s name in a record’s name and in the texts of the server', async () => {
+    const options = (await engine.picklistOptions(admin.agency.id, 'outreach_method')).map((o) => (o.value === 'in_person' ? { ...o, label: 'Face to face' } : o));
+    await db.query(`insert into picklist_override (agency_id, key, options) values ($1, 'outreach_method', $2)`, [admin.agency.id, JSON.stringify(options)]); engine.invalidateAgencySetup(admin.agency.id);
+    expect((await engine.listWords(admin.agency.id))('outreach_method', 'in_person')).toBe('Face to face');
+    const def = (await import('../../src/platform/registry.js')).getObject('outreach_attempt')!; const [row] = await db.query<{ name: string }>(`select ${engine.nameExpr(def)} as name from (select $1::uuid as agency_id, 'in_person'::text as method, 'spoke_with_member'::text as outcome, null::text as outcome_own) t`, [admin.agency.id]);
+    expect(row!.name).toMatch(/^Face to face /);
+    await db.query(`delete from picklist_override where agency_id = $1 and key = 'outreach_method'`, [admin.agency.id]); engine.invalidateAgencySetup(admin.agency.id);
   });
 
   it('keeps each call to a member, closes the recall with the booking and opens it again when the visit is cancelled', async () => {

@@ -13,7 +13,7 @@ export interface LookContext {
   calendarById: Map<string, CalendarInfo>;
   /** The person's own color choices for calendars (saved filters). */
   calendarColors: Record<string, string>;
-  statusLabel: (status: string) => string;
+  statusLabel: (event: CalEvent) => string;
 }
 
 export const CANCELLED = ['cancelled_by_member', 'cancelled_by_agency', 'cancelled', 'rescheduled'];
@@ -73,7 +73,7 @@ export function eventLabel(event: CalEvent, ctx: LookContext): string {
     if (member) parts.push(`Member: ${member}`);
     const staff = event._labels?.staff_id;
     if (staff) parts.push(`Staff: ${staff}`);
-    if (event.kind === 'appointment' && event.status) parts.push(`Status: ${ctx.statusLabel(event.status)}`);
+    if (event.kind === 'appointment' && event.status) parts.push(`Status: ${ctx.statusLabel(event)}`);
     const where = event._labels?.room_id ?? event.address ?? (event.location_type === 'telehealth' ? 'Video visit' : event.location_type === 'phone' ? 'Phone call' : null);
     if (where) parts.push(`Where: ${where}`);
     if (event.is_recurring || event.occurrence) parts.push('Repeats');

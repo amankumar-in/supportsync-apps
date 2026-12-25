@@ -59,7 +59,7 @@ export function SearchResults({ results, total, loading, error, look, term, onOp
                 <span className="cal-mv-dot" aria-hidden />
                 <span className="cal-sv-time">{e.all_day ? 'All day' : timeRange(e.start_at, e.end_at, look.tz, look.format)}</span>
                 <span className="cal-sv-title">{e.title || '(No title)'}{e._labels?.member_id && <Typography.Text type="secondary"> · {e._labels.member_id}</Typography.Text>}{e._labels?.staff_id && <Typography.Text type="secondary"> · {e._labels.staff_id}</Typography.Text>}</span>
-                {e.kind === 'appointment' && <StatusTag status={e.status} />}
+                {e.kind === 'appointment' && <StatusTag of={e} />}
               </button>
               {mayDelete(e) && <Tooltip title="Delete"><Button type="text" icon={<DeleteOutlined />} aria-label={`Delete ${eventLabel(e, look)}`} onClick={() => void actions.deleteEvent(e)} /></Tooltip>}
             </div>
