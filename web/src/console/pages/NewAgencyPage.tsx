@@ -65,7 +65,7 @@ function startingCells(request: TenantRequest | null, options: ConsoleOptions): 
 
 /** A real agency is made only by an Operator who can go on working on it, so what is missing is said, and done, before the form is sent. */
 function BeforeRealAgency() {
-  const me = useOperator();
+  const me = useOperator(true);
   const before = me.data?.beforeReal;
   if (!before || (!before.papers && !before.twoStep)) return null;
   return (

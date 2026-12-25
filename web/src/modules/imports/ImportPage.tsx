@@ -1,5 +1,6 @@
 // One import from its file to its result: match columns, review rows, import, and undo. Precedents: Flatfile and Airtable for
 // the matching and the review sheet, Salesforce Data Import Wizard for the steps, HubSpot for the result and the history.
+import { useMeta } from '../../lib/meta';
 import { PauseOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Grid, Progress, Space, Steps, Tabs, Typography } from 'antd';
@@ -53,10 +54,10 @@ function Review({ view }: { view: View }) {
   );
 }
 function Outcome({ view }: { view: View }) {
-  const { batch: b } = view; const { step, busy, problem } = useStep(b.id); const { modal } = App.useApp(); const [tab, setTab] = useState<string | null>(null);
+  const { batch: b } = view; const { step, busy, problem } = useStep(b.id); const { modal } = App.useApp(); const { can } = useMeta(); const [tab, setTab] = useState<string | null>(null);
   const working = ['running', 'undoing', 'paused'].includes(b.status); const left = b.status === 'undoing' ? sum(b, 'created', 'updated') : sum(b, 'create', 'update', 'working'); const all = b.status === 'undoing' ? left + sum(b, 'undone', 'kept') : left + sum(b, 'created', 'updated', 'failed', 'unchanged', 'skipped');
   const tabs: Array<[string, string, RowState[]]> = [['created', 'Added', ['created']], ['updated', 'Updated', ['updated']], ['undone', 'Undone', ['undone']], ['kept', 'Kept', ['kept']], ['failed', b.source === 'list' ? 'Not updated' : 'Not imported', ['failed', 'error', 'duplicate']], ['skipped', 'Skipped', ['skipped', 'skip', 'same', 'unchanged']]]; const shown = tabs.filter(([, , s]) => sum(b, ...s)); const current = shown.find((t) => t[0] === tab) ?? shown[0];
-  const canUndo = ['done', 'cancelled'].includes(b.status) && b.undo_until && !b.rows_removed_at && b.object !== 'staff' && sum(b, 'created', 'updated') > 0;
+  const canUndo = ['done', 'cancelled'].includes(b.status) && b.undo_until && !b.rows_removed_at && b.object !== 'staff' && sum(b, 'created', 'updated') > 0 && (sum(b, 'created') === 0 || can(`${b.object}.delete`));
   const undo = () => modal.confirm({ title: b.source === 'list' ? 'Undo this update?' : 'Undo this import?', content: `${b.source === 'list' ? '' : `${sum(b, 'created')} added records are deleted and `}${sum(b, 'updated')} updated records get their earlier values back. Records changed or used since are kept.`, okText: b.source === 'list' ? 'Undo update' : 'Undo import', okButtonProps: { danger: true }, cancelText: 'Keep', onOk: () => step('undo_import') });
   return (
     <>

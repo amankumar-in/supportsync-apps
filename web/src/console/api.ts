@@ -65,4 +65,5 @@ export interface Module { key: string; name: string; description: string; neverG
 export interface Package { key: string; version: number; name: string; description: string | null; modules: string[]; active: boolean; created_at: string | null; created_by_name: string | null; agencies: number }
 export interface ConsoleOptions { plans: ConsoleOption[]; programs: ConsoleOption[]; kinds: ConsoleOption[]; packages: Package[]; modules: Module[]; operators: Array<{ id: string; name: string }>; keys: Record<string, string> }
 export const useOptions = () => useConsole<ConsoleOptions>(['options'], '/api/console/options', { staleTime: 60_000 });
-export const useOperator = () => useConsole<OperatorMe>(['me'], '/api/console/me', { retry: false, staleTime: 60_000 });
+/** `watch`: a page that waits for this Operator to set up a second step asks again by itself, so its warning goes when that is done (R-188). */
+export const useOperator = (watch = false) => useConsole<OperatorMe>(['me'], '/api/console/me', { retry: false, staleTime: 60_000, refetchInterval: watch ? (q) => (q.state.data?.beforeReal.twoStep ? 3000 : false) : false });

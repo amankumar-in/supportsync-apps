@@ -82,8 +82,9 @@ function PersonPanel({ row, period, onClose }: { row: Row; period: string; onClo
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true); setProblem(null);
     try {
-      if ((v.quota ?? null) !== row.quota) await act('save_forecast_entry', { period, user_id: row.user_id, kind: 'quota', amount: v.quota ?? null });
+      // The adjustment first: it is the one that can be refused, and then nothing is saved.
       if ((v.adjustment ?? null) !== (row.adjusted?.amount ?? null) || (v.adjustment != null && (v.note ?? '') !== (row.adjusted?.note ?? ''))) await act('save_forecast_entry', { period, user_id: row.user_id, kind: 'adjustment', amount: v.adjustment ?? null, note: v.adjustment == null ? null : v.note });
+      if ((v.quota ?? null) !== row.quota) await act('save_forecast_entry', { period, user_id: row.user_id, kind: 'quota', amount: v.quota ?? null });
       message.success('Forecast saved'); await client.invalidateQueries({ queryKey: ['forecast'] }); await client.invalidateQueries({ queryKey: ['forecast-of'] }); onClose();
     } catch (e) {
       if (e instanceof ApiError && e.fields.some((x) => x.path === 'note')) form.setFields([{ name: 'note', errors: [e.fields.find((x) => x.path === 'note')!.message] }]); else setProblem(e instanceof Error ? e.message : 'Could not save the forecast.');
