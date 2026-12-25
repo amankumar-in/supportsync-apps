@@ -136,7 +136,7 @@ function ChargeList() {
     canEdit && byHand.length > 0 && { key: 'release', label: 'Release from hold', onClick: () => setAsk('release') }, mayDecide && canEdit && held.length > 0 && { key: 'accept', label: 'Accept a check', onClick: () => setAsk('accept') }, canEdit && { key: 'not_billable', label: 'Mark not billable', disabled: !open.length, onClick: () => setAsk('not_billable') },
   ].filter((x) => x !== false);
   const view = (t: Tab, name: string, n?: number, late?: boolean) => ({ key: t, name, count: n, late });
-  const views = <ViewSwitch value={tab} onChange={go} views={[(approval || tab === 'approve') && view('approve', 'To approve', c?.to_approve), view('ready', 'Ready to bill', c?.ready), view('held', 'On hold', c?.held), view('missing', 'Missing'), view('deadline', 'Filing deadline', c?.deadline_risk, true), Boolean(c?.encounter_only || tab === 'encounter_only') && view('encounter_only', 'Reported only', c?.encounter_only), view('on_claim', 'On claim'), view('billed', 'Finished'), view('non_billable', 'Not billable'), view('all', 'All charges')]} />;
+  const views = <ViewSwitch value={tab} onChange={go} views={[(approval || tab === 'approve') && view('approve', 'To approve', c?.to_approve), view('ready', 'Ready to bill', c?.ready), view('held', 'On hold', c?.held), view('missing', 'Missing'), view('deadline', 'Filing deadline', c?.deadline_risk, true), Boolean(c?.encounter_only || tab === 'encounter_only') && view('encounter_only', 'Reported only', c?.encounter_only), view('on_claim', 'On claim', c?.on_claim), view('billed', 'Finished', c?.billed), view('non_billable', 'Not billable'), view('all', 'All charges', c?.total)]} />;
   const ready = (c?.ready ?? 0) + (approval ? 0 : c?.encounter_only ?? 0);
   return (
     <Page className="ss-list ls-led">
@@ -165,7 +165,7 @@ function ChargeList() {
             </div>
           )}
           {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load charges" /> : (
-            <DataTable<Charge> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ run: (r) => update({ charge: r.id }), to: (r) => `${paths.charges}?tab=${tab}&charge=${r.id}` }} cards={tab === 'held' ? ['What is missing', 'On hold', 'Date of service'] : ['Date of service', 'Service', 'Charge amount']}
+            <DataTable<Charge> when={(r) => formatDate(r.service_date)} rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ run: (r) => update({ charge: r.id }), to: (r) => `${paths.charges}?tab=${tab}&charge=${r.id}` }} cards={tab === 'held' ? ['What is missing', 'On hold', 'Date of service'] : ['Date of service', 'Service', 'Charge amount']}
               rowSelection={canEdit || canBuild ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
               locale={{ emptyText: <Nothing title={filtered ? 'No charges found' : EMPTY[tab]} /> }} pagination={{ current: page, pageSize, total: list.data?.total ?? 0, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: (list.data?.total ?? 0) <= 25, onChange: (n, size) => { setPage(size === pageSize ? n : 1); setPageSize(size); }, showTotal: (n) => count(n, 'charge') }} />
           )}

@@ -446,6 +446,7 @@ export async function billingRoutes(app: FastifyInstance) {
     const settings = billingSettings(ctx);
     const counts = await query<Row>(
       `select count(*) filter (where status = 'ready' and claim_id is null and ($4::boolean is not true or approved_at is not null))::int as ready, count(*) filter (where status in ('ready', 'encounter_only') and claim_id is null and approved_at is null and $4::boolean)::int as to_approve, count(*) filter (where status = 'encounter_only' and claim_id is null)::int as encounter_only, count(*) filter (where status = 'held')::int as held,
+              count(*) filter (where status = 'on_claim')::int as on_claim, count(*) filter (where status in ('paid', 'denied', 'written_off'))::int as billed, count(*)::int as total,
               count(*) filter (where status in ('ready', 'held', 'encounter_only') and claim_id is null and filing_deadline is not null and filing_deadline <= ($2::date + ${payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3')}))::int as deadline_risk,
               coalesce(sum(charge) filter (where status in ('ready', 'encounter_only') and claim_id is null and ($4::boolean is not true or approved_at is not null)), 0)::float as ready_amount, coalesce(sum(charge) filter (where status = 'held'), 0)::float as held_amount
          from o_service_line where agency_id = $1 and deleted_at is null`, [ctx.agency.id, day, settings.filingWarnDays, settings.chargeApproval]);

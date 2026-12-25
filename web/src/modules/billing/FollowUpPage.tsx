@@ -80,7 +80,7 @@ function Worklist() {
     ...(tab === 'open' || tab === 'closed' || tab === 'appealed' ? [{ title: 'Type', key: 'type', render: (_: unknown, r: WorkItem) => pick('work_item_type', r.type) }] : []),
     { title: 'Assigned to', key: 'owner', render: (_, r) => label(r, 'assignee_id', 'Unassigned') }, { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') }, { title: 'Claim', key: 'claim', render: (_, r) => label(r, 'claim_id', '') },
   ];
-  const view = (t: FollowUpTab, name: string, late?: boolean) => ({ key: t, name, late, count: t === 'closed' ? undefined : t === 'rejection' && can('claim.view') ? everyRejection.data?.claims : n(t) });
+  const view = (t: FollowUpTab, name: string, late?: boolean) => ({ key: t, name, late, count: t === 'rejection' && can('claim.view') ? everyRejection.data?.claims : n(t) });
   const menu = [
     ...files('work_item', listParams, ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'payer_reason_text', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id', 'follow_up_on', 'outcome', 'recovered'],
       ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id']), ...(can('denial_playbook.view') ? [{ key: 'playbook', label: 'Playbook', onClick: () => navigate(paths.playbook) }] : []), { type: 'divider' as const },
@@ -104,7 +104,7 @@ function Worklist() {
         </div>
       )}
       {grouped ? <RejectionList query={rejections} filtered={filtered} /> : list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load follow-up" /> : (
-        <DataTable<WorkItem> rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={[tab === 'closed' ? 'Payer’s reason' : 'What to do', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
+        <DataTable<WorkItem> when={(r) => label(r, 'claim_id', '')} rowKey="id" loading={list.isLoading} dataSource={rows} columns={columns} scroll={{ x: 'max-content' }} opens={{ to: (r) => paths.followUpItem(r.id) }} cards={[tab === 'closed' ? 'Payer’s reason' : 'What to do', tab === 'closed' ? 'Outcome' : tab === 'appealed' ? 'Next follow-up' : 'Deadline', 'Amount']}
           onChange={(_, __, s, extra) => { if (extra.action !== 'sort' || Array.isArray(s)) return; update({ sort: s.order ? `${s.order === 'descend' ? '-' : ''}${String(s.columnKey)}` : null }); }}
           rowSelection={canEdit || can('billing.correct') || can('billing.request_write_off') ? { selectedRowKeys: chosen.map((r) => r.id), preserveSelectedRowKeys: true, onChange: (_, picked) => setChosen(picked.filter(Boolean)), getCheckboxProps: (r) => ({ 'aria-label': `Select ${r.number}` }) as unknown as Record<string, unknown> } : undefined}
           locale={{ emptyText: <Nothing title={filtered ? 'Nothing found' : EMPTY[tab]} /> }}

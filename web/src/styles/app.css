@@ -888,6 +888,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-short tbody > tr > td[data-place='first'] .ls-name > small { display: none; }
 .ss-short tbody > tr > td[data-place='under'] :is(span, a, div):not(.ant-tag, .pg-tag) { overflow: hidden; white-space: nowrap !important; text-overflow: ellipsis !important; }
 .ss-short tbody > tr > td[data-place='under'] .ls-next > small { flex: none; }
+/* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
+.ss-short tbody > tr > td[data-place='first'] > .ant-table-row-expand-icon-spaced { display: none; }
+.ss-short tbody > tr > td[data-place='first']:has(> .ant-table-row-expand-icon:not(.ant-table-row-expand-icon-spaced)) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
+.ss-short tbody > tr.ant-table-row-level-1 > td:is([data-place='first'], [data-place='under']) { padding-inline-start: var(--ss-16) !important; }
 .ss-short tbody > tr > td[data-place='first'] .ss-row-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .ss-short:not(.ss-choosing) tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 0; }
 .ss-short:not(.ss-choosing) tbody > tr > .ant-table-selection-column { display: none; }
@@ -932,7 +936,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .fr-name-slot > .ls-view > small { display: none; }
   .fr-name-slot > .ls-plus { order: 5; flex: none; }
   .fr-name-slot > .ant-btn:not(.ls-plus) { order: 4; flex: none; margin-inline-start: auto; border: 0; box-shadow: none; background: none; color: var(--ss-ink); }
-  .ls-led > .ss-list-toolbar:not(:has(> :not(.ss-toolbar-spacer, .ls-sort-slot:empty))) { min-height: 0; margin: 0; }
+  .ls-led > .ss-list-toolbar.is-bare { min-height: 0; margin: 0; }
   .fr-top.is-looking .fr-name-slot > * { display: none; }
   .ls-led > .ss-list-toolbar { min-height: var(--ss-touch); margin-bottom: 0; }
   .ls-led > .ss-list-toolbar > .ls-quiet { flex: 1 1 0; min-width: 0; padding-inline: 0; }

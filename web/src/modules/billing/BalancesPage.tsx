@@ -23,9 +23,10 @@ interface Requests { requests: Pending[]; canApprove: boolean; twoPeople: boolea
 export function BalancesPage() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const canAsk = can('billing.request_write_off'); const canDecide = can('billing.write_off'); const lists = can('service_line.view');
   const pending = useBilling<Requests>(['write-offs-pending'], '/write-offs/pending', { enabled: canAsk || canDecide }); const tab = params.get('tab') === 'approve' || !lists ? 'approve' : 'open';
+  const unpaid = useQuery({ queryKey: ['billing', 'open-balances'], queryFn: () => act<{ balances: Balance[] }>('list_open_balances', {}), enabled: lists }).data?.balances.length;
   if (!lists && !canAsk && !canDecide) return <Page><NoAccess what="see open balances" /></Page>;
   const waiting = pending.data?.requests.length ?? 0;
-  const views = <ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[lists && { key: 'open', name: 'Not paid' }, (canAsk || canDecide) && { key: 'approve', name: 'To approve', count: waiting }]} />;
+  const views = <ViewSwitch value={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} views={[lists && { key: 'open', name: 'Not paid', count: unpaid }, (canAsk || canDecide) && { key: 'approve', name: 'To approve', count: waiting }]} />;
   return <Page className="ss-list ls-led">{tab === 'open' ? <Open canAsk={canAsk} views={views} /> : <><ListHead title="Open balances" view={views} /><ToApprove query={pending} /></>}</Page>;
 }
 
@@ -49,7 +50,7 @@ function Open({ canAsk, views }: { canAsk: boolean; views: ReactNode }) {
       </ListHead>
       {picked.length > 0 && <div className="ss-bulk-bar" role="region" aria-label="Actions for selected balances"><b>{picked.length} selected, {money(sum)}</b><Button size="small" onClick={() => setAsking(true)}>Request write-off</Button><span className="ss-toolbar-spacer" /><Button size="small" type="text" onClick={() => setChosen([])}>Clear</Button></div>}
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load open balances" /> : (
-        <DataTable<Balance> opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : `${paths.charges}?tab=all&charge=${r.id}`) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Owed by']} locale={{ emptyText: <Nothing title={on ? 'Nothing found' : 'No open balances'} /> }}
+        <DataTable<Balance> when={(r) => formatDate(r.service_date)} opens={{ to: (r) => (r.claim_id ? paths.claim(r.claim_id) : `${paths.charges}?tab=all&charge=${r.id}`) }} rowKey="id" loading={list.isPending} dataSource={rows} scroll={{ x: 'max-content' }} cards={['What to do', 'Owed by']} locale={{ emptyText: <Nothing title={on ? 'Nothing found' : 'No open balances'} /> }}
           rowSelection={canAsk ? { selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), preserveSelectedRowKeys: true, getCheckboxProps: (r) => ({ 'aria-label': `Select charge ${r.number}` }) as unknown as Record<string, unknown> } : undefined} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (k) => amounts ? `${count(k, 'balance')}, ${money(list.data?.total ?? 0)}` : count(k, 'balance') }} columns={[
             { title: 'Member', key: 'm', render: (_, r) => <Named name={r.member_name} number={r.number} />, sorter: (a, b) => a.member_name.localeCompare(b.member_name) },
             { title: 'What to do', key: 'w', className: 'ls-wide', render: (_, r) => <Cut>{todo(r)}</Cut> },

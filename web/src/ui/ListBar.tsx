@@ -2,7 +2,7 @@
 // icons, and nothing with a border. On a phone the top bar names the view and adds, and one quiet row stands under the tabs. The
 // record lists (platform/ObjectListPage.tsx) and the work queues look the same because both use these parts.
 import { Button, Dropdown, Input } from 'antd';
-import { useContext, useState, type ReactNode } from 'react';
+import { useContext, useLayoutEffect, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { w } from '../lib/own-words';
 import { formatNumber } from '../lib/format';
@@ -48,13 +48,22 @@ export function ListHead({ title, view, actions, about, status, back, children }
   /** Search and Filter. */ children?: ReactNode;
 }) {
   const inBar = Boolean(useContext(ActsSlot).el); const name = useContext(NameSlot);
-  // A phone's list without search or filter has no row for its dots: they stand in the top bar, beside the plus.
-  const up = name && !children && !status;
+  // A phone's list without search or filter to show has no row for its dots: they stand in the top bar, beside the plus. What shows is
+  // asked from the screen, because a list with nothing in it puts its search away.
+  const [row, setRow] = useState<HTMLDivElement | null>(null); const [bare, setBare] = useState(false);
+  useLayoutEffect(() => {
+    if (!name || !row) return undefined;
+    // What stands before the spacer is the list's own tools; the actions come after it.
+    const see = () => { const all = [...row.children]; setBare(!all.slice(0, all.findIndex((el) => el.matches('.ss-toolbar-spacer'))).some((el) => el.getBoundingClientRect().width > 0)); };
+    see(); const watch = new MutationObserver(see); watch.observe(row.parentElement ?? row, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [name, row]);
+  const up = Boolean(name) && bare;
   return (
     <>
       <Head title={title} back={back} actions={inBar ? actions : undefined} />
-      <div className="ss-list-toolbar">{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && !up && actions}</div>
-      {!inBar && up && actions ? createPortal(actions, name) : null}
+      <div ref={setRow} className={up ? 'ss-list-toolbar is-bare' : 'ss-list-toolbar'}>{view}{status}{children}<span className="ls-sort-slot" /><span className="ss-toolbar-spacer" />{!inBar && !up && actions}</div>
+      {!inBar && up && actions ? createPortal(actions, name!) : null}
       {about && <p className="ls-about">{about}</p>}
     </>
   );
