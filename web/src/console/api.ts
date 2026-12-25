@@ -2,7 +2,7 @@
 // and no agency is ever named in the request (Operators do not belong to an agency).
 import { useQuery, type UseQueryOptions } from '@tanstack/react-query';
 import { API_URL } from '../config';
-import { ApiError } from '../lib/api';
+import { ApiError, fileNameOf } from '../lib/api';
 
 export { ApiError };
 
@@ -42,7 +42,7 @@ export async function cdownload(path: string, json?: unknown, fallbackName = 'do
     const body = await response.json().catch(() => null);
     throw new ApiError(response.status, body?.code ?? 'error', body?.message ?? 'The download failed. Please try again.');
   }
-  const name = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1] ?? fallbackName;
+  const name = fileNameOf(response.headers.get('content-disposition')) ?? fallbackName;
   const url = URL.createObjectURL(await response.blob());
   const link = document.createElement('a');
   link.href = url;
@@ -58,7 +58,7 @@ export function useConsole<T>(key: unknown[], path: string, options: Partial<Use
   return useQuery<T>({ queryKey: ['console', ...key], queryFn: () => capi<T>(path), ...options });
 }
 
-export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null; twoStep: { /** What this sign-in still lacks, in words. */ missing: string | null; off: boolean; passkeys: boolean }; company: { id: string; slug: string } | null }
+export interface OperatorMe { user: { id: string; name: string; email: string }; role: string; title: string | null; keys: string[]; scopeAgencyId: string | null; twoStep: { /** What this sign-in still lacks, in words. */ missing: string | null; off: boolean; passkeys: boolean }; /** What a real agency needs of this Operator before one is made. */ beforeReal: { papers: string | null; ownPapers: boolean; twoStep: string | null }; company: { id: string; slug: string } | null }
 
 export interface ConsoleOption { value: string; label: string }
 export interface Module { key: string; name: string; description: string; neverGated?: boolean; finishable?: boolean; scope: 'tenant' | 'cell' | 'seat' }

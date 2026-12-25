@@ -12,7 +12,9 @@ import { REQUEST_AREAS, RequestStatus, Thread, type SetupRequest } from '../../m
 import { DayInput } from '../DayInput';
 import '../../styles/setup.css';
 
-export interface TenantRequest { custom: Record<string, unknown> | null; id: string; kind: 'demo' | 'agency'; status: 'open' | 'done' | 'declined'; opportunity_id: string | null; opportunity_name: string | null; opportunity_number: string | null; organization: string | null; contact_name: string | null; contact_email: string | null; details: { days?: number; note?: string | null }; tenant_id: string | null; tenant_name: string | null; requested_by_name: string | null; requested_at: string; decided_by_name: string | null; decided_at: string | null; note: string | null }
+/** What a won sale already knows about the agency to be made (tenants/sale-facts.ts). */
+export interface SaleFacts { orderReference: string | null; baaReference: string | null; baaSignedOn: string | null; legalName: string | null; npi: string | null; termStart: string | null; termEnd: string | null; goLiveOn: string | null; cells: Array<{ planId: string; program: string }> }
+export interface TenantRequest { sale?: SaleFacts | null; custom: Record<string, unknown> | null; id: string; kind: 'demo' | 'agency'; status: 'open' | 'done' | 'declined'; opportunity_id: string | null; opportunity_name: string | null; opportunity_number: string | null; organization: string | null; contact_name: string | null; contact_email: string | null; details: { days?: number; note?: string | null }; tenant_id: string | null; tenant_name: string | null; requested_by_name: string | null; requested_at: string; decided_by_name: string | null; decided_at: string | null; note: string | null }
 
 export function RequestsPage() {
   const me = useOperator().data; const may = Boolean(me?.keys.includes('entitlements.edit') || me?.keys.includes('readiness.manage')); const [params, setParams] = useSearchParams(); const asks = useConsole<{ requests: SetupRequest[] }>(['setup-requests'], '/api/console/setup-requests', { enabled: may }); const open = asks.data?.requests.filter((r) => !r.closed_at).length ?? 0;
