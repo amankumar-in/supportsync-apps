@@ -18,7 +18,7 @@ async function besideRecuperativeCare(ctx: Ctx, memberId: string): Promise<void>
       where e.agency_id = $1 and e.member_id = $2 and e.deleted_at is null and e.stage = 'enrolled' order by r.created_at desc limit 1`, [ctx.agency.id, memberId]);
   for (const r of rows) {
     const key = `episode:${r.id}:recuperative`; if (await asked(ctx, key)) continue;
-    await createTask(ctx, { subject: `Compare ECM and recuperative care for ${r.number}`, assignee_id: r.lead, member_id: memberId, episode_id: r.id, source: 'Case', source_key: key, description: `The member also has recuperative care (${r.other}). Check that the two do not cover the same work. Both stay open until you decide.` });
+    await createTask(ctx, { subject: 'Compare ECM and recuperative care for the case', lines: [['Case', String(r.number)], `The member also has recuperative care (${r.other}). Check that the two do not cover the same work. Both stay open until you decide.`], assignee_id: r.lead, member_id: memberId, episode_id: r.id, source: 'Case', source_key: key, });
   }
 }
 async function besideHealthWorker(ctx: Ctx, episode: RecordRow): Promise<void> {
@@ -30,8 +30,8 @@ async function besideHealthWorker(ctx: Ctx, episode: RecordRow): Promise<void> {
   if (!lines.length) return; const { recheckWhere } = await import('../billing/lines.js'); await recheckWhere(ctx, 't.id = any($2::uuid[])', [lines.map((l) => l.id)]);
   const key = `episode:${episode.id}:chw-overlap:${from ?? 'unknown'}`; if (await asked(ctx, key)) return; const { billingOwner } = await import('../billing/visit-link.js');
   const days = [...new Set(lines.map((l) => l.on))]; const shown = days.slice(0, 5).map(usDay).join(', ');
-  await createTask(ctx, { subject: `Review community health worker charges beside ECM ${String(episode.number)}`, assignee_id: await billingOwner(ctx), member_id: String(episode.member_id), episode_id: episode.id, source: 'Billing', source_key: key,
-    description: `${from ? `ECM starts ${usDay(from)}.` : 'The ECM start date is not recorded, so the overlap is not known.'} Community health worker services are charged for ${shown}${days.length > 5 ? ` and ${days.length - 5} more days` : ''}. ECM covers this work unless the plan says the service is separate.` });
+  await createTask(ctx, { subject: 'Review community health worker charges beside ECM', lines: [['Case', String(episode.number)], `${from ? `ECM starts ${usDay(from)}.` : 'The ECM start date is not recorded, so the overlap is not known.'} Community health worker services are charged for ${shown}${days.length > 5 ? ` and ${days.length - 5} more days` : ''}. ECM covers this work unless the plan says the service is separate.`], assignee_id: await billingOwner(ctx), member_id: String(episode.member_id), episode_id: episode.id, source: 'Billing', source_key: key,
+    });
 }
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (object !== 'episode' || type === 'deleted' || !record.member_id) return;

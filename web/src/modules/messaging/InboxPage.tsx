@@ -40,7 +40,7 @@ const SORTS = [{ value: 'newest', label: 'Newest first' }, { value: 'oldest', la
 const EMPTY_TEXT: Record<View, string> = {
   mine: 'No conversations assigned to you', unassigned: 'No unassigned conversations', team: 'No team inbox conversations', all: 'No conversations yet',
   waiting: 'No conversations waiting for a reply', closed: 'No closed conversations', snoozed: 'No snoozed conversations', mentions: 'No mentions', shared: 'No shared conversations', unmatched: 'No unmatched conversations', escalated: 'No escalated conversations',
-  sent: 'No sent messages', scheduled: 'No scheduled messages', failed: 'No undelivered messages', spam: 'No spam', trash: 'No conversations in the trash',
+  sent: 'No sent messages', scheduled: 'No scheduled messages', failed: 'No unsent or undelivered messages', spam: 'No spam', trash: 'No conversations in the trash',
 };
 
 function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }: { t: Thread; active: boolean; cursor: boolean; selected: boolean; onOpen: () => void; onSelect: (checked: boolean, shift: boolean) => void; selectable: boolean }) {
@@ -58,6 +58,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
         <span className="msg-row-tags">
           {t.crisis ? <Tag color="red" variant="solid" icon={<Icon name="warning" size={12} />}>{t.crisis}</Tag> : null}
           {t.channel && <span className="msg-row-channel">{channelIcon(t.channel)} {CHANNEL_LABELS[t.channel] ?? ''}</span>}
+          {t.words_only ? <span className="msg-quiet">Not read for danger by AI</span> : null}
           <SlaTag sla={t.sla} />{t.escalated_at ? <Tag color="red" variant="filled">Escalated</Tag> : null}
           {t.waiting_since && t.status !== 'closed' ? <span className="msg-quiet">Needs reply · {waitWords(t.waiting_since)}</span>
             : t.status === 'pending' ? <span className="msg-quiet">Waiting for their reply · {waitWords(t.last_message_at ?? t.created_at)}</span> : null}

@@ -1,4 +1,5 @@
 import { Stopped } from './Stopped';
+import { useMarkInError } from './EnteredInError';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
 import { App, Badge, Button, Select, Skeleton, Tabs } from 'antd';
@@ -103,12 +104,16 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const { data: record, isLoading, error, refetch } = useRecord(object, id); useSeen(object, record?.id);
   const sendFor = useSendForReview(object, record?.id); const sensitive = useSensitiveTags(object, record ? { id, memberId: record.member_id, tags: record.sensitive_tags } : null, !def?.addOnly);
   const remove = useDeleteRecord(object);
+  const goBack = useNavigate(); const inError = useMarkInError(object, id, () => goBack(def ? listPath(def) : '/'));
   // ?edit=1 opens the form straight away (workflow steps link here to record what the step needs).
   // The address decides: a link to ?edit=1 opens the form even when the page is already showing, and closing or saving
   // takes edit=1 out of the address, so a reload does not open it again.
   const editOpen = searchParams.get('edit') === '1';
   const setEditOpen = (open: boolean) => { const next = new URLSearchParams(searchParams); if (open) next.set('edit', '1'); else { next.delete('edit'); next.delete('field'); } setSearchParams(next, { replace: true }); };
-  const [cloneOpen, setCloneOpen] = useState(false); const [chartPaper, setChartPaper] = useState(false); const [ownerOpen, setOwnerOpen] = useState(false);
+  const [cloneOpen, setCloneOpen] = useState(false); const [correcting, setCorrecting] = useState(false); const [chartPaper, setChartPaper] = useState(false); const [ownerOpen, setOwnerOpen] = useState(false);
+  // Who may not change a record asks the care manager of its member to (the task form, filled in).
+  const aboutId = object === 'member' ? id : typeof record?.member_id === 'string' ? record.member_id : undefined;
+  const about = useRecord('member', aboutId && object !== 'member' && can('member.view') ? aboutId : undefined).data;
   const counts = useQuery({ queryKey: ['related-counts', object, id], queryFn: () => api<{ counts: Record<string, number> }>(`/api/o/${object}/${id}/related-counts`), enabled: Boolean(def?.related?.length) && Boolean(record) });
 
   const kind = def?.label; const number = record?.number ? String(record.number) : '';
@@ -127,6 +132,8 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   }
 
   const canEdit = can(`${object}.edit`) && !def.addOnly;
+  const manager = (object === 'member' ? record : about)?.care_manager_id as string | undefined; const mayAsk = !canEdit && !def.addOnly && Boolean(aboutId) && can('task.create') && can('task.view');
+  const wrong = def.fields.find((f) => f.key === searchParams.get('field'))?.label;
   const canDelete = can(`${object}.delete`) && !def.addOnly && !def.neverDeleted;
   const parts = [...extrasFor(object).map((fn) => fn(record, def, can)), ...(extras ? [extras(record, def)] : [])];
   const extra: RecordPageExtras = {
@@ -166,7 +173,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       // Documents get the file browser (upload, preview, versions), scoped to this record.
       children: rel.object === 'document'
         ? <RecordFiles object={object} id={id} label={String(record._name ?? def.label)} />
-        : <ObjectListPage object={rel.object} embedded fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
+        : <ObjectListPage object={rel.object} embedded meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} defaults={{ [rel.field]: id, ...inherited(other) }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />,
     };
   });
 
@@ -177,6 +184,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const toMenu = Boolean(extra.tabs?.find((t) => t.key === tabKey)?.ownWork);
   return (
     <div className="ss-page ss-record">
+      {inError.dialog}
       <Head
         back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={person || record._name || 'Untitled'} photo={own?.photo} status={own?.status ?? <AfterOutage object={object} record={record} />}
         about={own?.about ?? (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : def.label)}
@@ -185,18 +193,20 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             <MoreActions
               folded={own && <>{own.folded}{extra.actions}</>}
               items={[
+                ...(mayAsk && searchParams.get('edit') !== '1' ? [{ key: 'correct', icon: <Icon name="edit" />, label: 'Ask for a correction', onClick: () => setCorrecting(true) }] : []),
                 ...((own || toMenu) && canEdit ? [{ key: 'edit', icon: <Icon name="edit" />, label: 'Edit', onClick: () => setEditOpen(true) }] : []),
                 ...(can(`${object}.create`) && !def?.noClone && !def.kept && !own?.without?.includes('clone') ? [{ key: 'clone', icon: <Icon name="copy" />, label: 'Clone', onClick: () => setCloneOpen(true) }] : []),
                 ...(object === 'member' && can('feature.print') ? [{ key: 'face-sheet', icon: <Icon name="print" />, label: 'Face sheet', onClick: () => navigate(`/o/member/${id}/face-sheet`) }, { key: 'chart-paper', icon: <Icon name="print" />, label: 'Print chart', onClick: () => setChartPaper(true) }] : []),
                 ...(canEdit ? [{ key: 'owner', icon: <Icon name="swap" />, label: 'Change owner', onClick: () => setOwnerOpen(true) }] : []),
                 ...(can(`${object}.print`) ? [{ key: 'print', icon: <Icon name="print" />, label: 'Print', onClick: () => navigate(`/o/${object}/${id}/print`) }] : []),
-                ...sensitive.items, ...sendFor.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
+                ...sensitive.items, ...sendFor.items, ...inError.items, ...(can('feature.print') ? [{ key: 'activity', icon: <Icon name="print" />, label: 'Print activity', onClick: () => navigate(`/o/${object}/${id}/activity-print`) }] : []),
                 ...(canDelete && !own?.without?.includes('delete') ? [{ type: 'divider' as const }, { key: 'delete', icon: <Icon name="trash" />, danger: true, label: 'Delete', onClick: confirmDelete }] : []),
               ]}
             >
               {!own && extra.actions}
             </MoreActions>
             {own ? own.buttons : canEdit && !toMenu && <Button type="primary" onClick={() => setEditOpen(true)}>Edit</Button>}
+            {mayAsk && searchParams.get('edit') === '1' && <Button onClick={() => setCorrecting(true)}>Ask for a correction</Button>}
           </>
         )}
       />
@@ -223,7 +233,9 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
         />
       </Columns>
       {sensitive.dialog}{sendFor.dialog}{chartPaper && <ChartPaper memberId={record.id} onClose={() => setChartPaper(false)} />}<ChangeOwner def={def} record={record} open={ownerOpen} onClose={() => setOwnerOpen(false)} />
-      <RecordForm object={object} open={editOpen} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
+      <RecordForm object={object} open={editOpen && canEdit} focus={searchParams.get('field')} record={record} onClose={() => setEditOpen(false)} />
+      {mayAsk && <RecordForm object="task" open={correcting} title="Ask for a correction" focus="subject" onClose={() => setCorrecting(false)}
+        defaults={{ member_id: aboutId, assignee_id: manager, subject: wrong ? `Correct the ${wrong.toLowerCase()} on the ${def.label.toLowerCase()} record: ` : `Correct the ${def.label.toLowerCase()} record: ` }} onSaved={() => setCorrecting(false)} />}
       <RecordForm object={object} open={cloneOpen} defaults={cloneDefaults} defaultLabels={record._labels} title={`Clone ${def.label.toLowerCase()}`} onClose={() => setCloneOpen(false)} onSaved={(saved) => navigate(`/o/${object}/${saved.id}`)} />
     </div>
   );

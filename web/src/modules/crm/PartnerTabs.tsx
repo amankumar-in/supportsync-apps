@@ -49,6 +49,7 @@ export function ReferralVolume({ record, of = 'organization' }: { record: Record
 export const PartnerReferrals = ({ record }: { record: RecordRow }) => (
   <>
     <ReferralVolume record={record} />
+    <Related of={record} object="referral" field="source_organization_id" title="Referrals received" />
     <Related of={record} object="referral_out" field="organization_id" title="Outbound referrals" />
     <Related of={record} object="member" field="pcp_organization_id" title="Members with primary care here" />
   </>
@@ -57,8 +58,8 @@ export const PartnerReferrals = ({ record }: { record: RecordRow }) => (
 /** A partner asks about someone they referred. The care team answers from its own side; nothing about the member stands here. */
 export function SendToCareTeam({ organizationId, organizationName, contactId, contactName }: { organizationId: string; organizationName: string; contactId?: string; contactName?: string }) {
   const [open, setOpen] = useState(false); const [busy, setBusy] = useState(false); const [form] = Form.useForm<{ contact_id?: string; referral_number?: string; question: string }>();
-  const { message } = App.useApp(); const { can } = useMeta(); const invalidate = useInvalidateRecords();
-  if (!can('crm_request.create')) return null;
+  const { message } = App.useApp(); const { can, meta } = useMeta(); const invalidate = useInvalidateRecords();
+  if (!can('crm_request.create') || meta.salesWorkspace) return null;
   const send = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true);
     try { await act('send_to_care_team', { organization_id: organizationId, contact_id: v.contact_id ?? null, referral_number: v.referral_number?.trim() || null, question: v.question }); message.success('Sent to the care team'); invalidate(); setOpen(false); }

@@ -218,5 +218,5 @@ onRecordEvent(async (e) => {
   const key = `referral:${e.record.id}:dob`;
   if (e.record.person_dob) await closeTask(e.ctx, key);
   // A linked member's birth date is on the member; a referral from the system's own work has nobody to ask yet.
-  else if (e.type === 'created' && e.record.direction !== 'out' && !e.record.member_id && e.record.owner_id && !e.ctx.user.id.startsWith('system')) await createTask(e.ctx, { subject: `Find the date of birth for referral ${e.record.number}`, assignee_id: (e.record.owner_id as string) ?? null, source: 'intake', source_key: key, links: { referral_id: e.record.id } });
+  else if (e.type === 'created' && e.record.direction !== 'out' && !e.record.member_id && e.record.owner_id && !e.ctx.user.id.startsWith('system')) await createTask(e.ctx, { subject: 'Find the date of birth for the referral', lines: [['Referral', String(e.record.number)]], assignee_id: (e.record.owner_id as string) ?? null, source: 'intake', source_key: key, links: { referral_id: e.record.id } });
 });

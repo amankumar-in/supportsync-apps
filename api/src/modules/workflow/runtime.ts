@@ -1311,7 +1311,7 @@ export function canTick(def: StepDef): boolean {
 }
 
 /** How a step that no person ticks is finished, said to somebody who tries. */
-const provedHow = (def: StepDef): string => `completes automatically when it’s on record.${typeof def.guidance?.conversionNote === 'string' ? ` ${def.guidance.conversionNote}` : ''}`;
+const provedHow = (def: StepDef): string => { const note = def.guidance?.conversionNote ?? def.completion.note; return `completes automatically when it’s on record.${typeof note === 'string' ? ` ${note}` : ''}`; };
 
 export interface WorkflowEvent {
   type: 'created' | 'updated' | 'deleted' | 'restored';

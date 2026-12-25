@@ -6,6 +6,7 @@
 // The software never signs for a person: nothing here makes a signature, typed name or tick on a
 // signer's behalf. A signature is accepted only from the signer's own session, and verbal consent
 // is recorded as verbal consent (with the staff member and witness named), never as a signature.
+import { blanksIn } from '../consents/blanks.js';
 import { reachesOutside } from '../platform-console/outside.js';
 import { keepFile } from '../../platform/kept-files.js';
 import { button, type Mail, mailIn, small } from '../messaging/mail.js';
@@ -296,6 +297,8 @@ export async function signablePdf(ctx: Ctx, doc: DocumentRow): Promise<DocumentR
 /** What a signable template must carry before it is used, and the reviews real members need (FORM-188 to FORM-191). Consent forms are held to the same rules when their wording is approved. */
 async function templateGate(ctx: Ctx, template: Awaited<ReturnType<typeof getTemplate>>, memberId: string | null, episodeId: string | null = null) {
   await assertWordingApproved(ctx, template, { memberId, episodeId });
+  // What the author left for the agency to fill in never goes to a signature, as on the consent's own way (`wordingProblem`).
+  { const blanks = blanksIn({ body: template.body ?? '' }); if (blanks.length) throw badRequest(`“${template.name}” still has blanks to fill: ${blanks.join(', ')}.${ctx.can('setup.customize') ? '' : ' An administrator fills them in on the template.'}`); }
   if (template.kind !== 'signable' || template.consent_type) return;
   const facts = { title: template.name, body: template.body, file: Boolean(template.blank_document_id), summary: template.summary, what_it_means: template.what_it_means, check_question: template.check_question, check_options: template.check_options, check_answer: template.check_answer, font_size: template.font_size, release: template.category === 'release' };
   const problem = signableProblem(facts) ?? releaseProblem(facts);
@@ -593,6 +596,8 @@ export async function notifySigner(ctx: { agency: AgencyRow }, request: RequestR
     await query(`update sig_signer set status = case when status = 'waiting' then 'sent' else status end, last_notified_at = $2 where id = $1`, [signer.id, now()]);
     return { signer_id: signer.id, url: null, delivered: true };
   }
+  // A reminder that cannot leave would only end the link that somebody was handed.
+  if (reminder && (signer.email || signer.phone) && !await reachesOutside(ctx.agency.id, signer.email ? 'email' : 'text')) return { signer_id: signer.id, url: null, delivered: false, off: true };
   const expires = request.expires_at ? new Date(request.expires_at) : new Date(now().getTime() + 30 * 86400_000);
   const { token, hash } = newToken();
   const url = signingUrl(token);
@@ -806,22 +811,24 @@ export async function remind(ctx: Ctx, id: string) {
   if (!['sent', 'viewed', 'partly_signed'].includes(request.status)) throw badRequest('This request is not waiting for signatures.');
   const waiting = await loadSigners(ctx.agency.id, id);
   for (const signer of waiting) if (activeSigners(turns(waiting), request.order_mode).includes(signer.id) && await paperOnly(ctx.agency, signer)) throw paperError();
-  const count = await sendReminders(ctx.agency, request, { by: ctx.user.id, by_name: ctx.user.name });
+  const { count, off } = await sendReminders(ctx.agency, request, { by: ctx.user.id, by_name: ctx.user.name });
+  if (!count && off) throw badRequest('Not sent, email is off. A link handed over before still works.');
   if (!count) throw badRequest('No one could be reminded: the current signers have no address on file, haven’t agreed to messages, or have a safety hold. They can sign on the member website, in person, or on paper.');
   return { reminded: count };
 }
 
-async function sendReminders(agency: AgencyRow, request: RequestRow, by: Record<string, unknown>): Promise<number> {
+async function sendReminders(agency: AgencyRow, request: RequestRow, by: Record<string, unknown>): Promise<{ count: number; off: boolean }> {
   const signers = await loadSigners(agency.id, request.id);
   const active = new Set(activeSigners(turns(signers), request.order_mode));
-  let count = 0;
+  let count = 0; let off = false;
   for (const signer of signers) {
     if (!active.has(signer.id) || signer.wants_paper_at || signer.role === 'in_person') continue;
     const result = await notifySigner({ agency }, request, signer, true);
+    off ||= Boolean(result.off);
     if (result.delivered) { count++; await record(agency.id, request.id, signer.id, 'reminded', by); }
   }
   await query(`update o_signature_request set last_reminded_at = $2 where id = $1`, [request.id, now()]);
-  return count;
+  return { count, off };
 }
 
 export async function voidRequest(ctx: Ctx, id: string, reason: string) {
@@ -1507,7 +1514,7 @@ export async function signatureSweep(): Promise<{ expired: number; reminded: num
     // Several documents sent together are signed one after another, so only the first that is still open is mentioned.
     if (request.payload && (request.payload as Packet).packet && (await packetOpen(request.agency_id, (request.payload as Packet).packet!))[0]?.id !== request.id) return;
     const [agency] = await query<AgencyRow>(`select * from agency where id = $1`, [request.agency_id]);
-    if (agency) reminded += await sendReminders(agency, request, { by_name: 'SupportSync (automatic reminder)' });
+    if (agency) reminded += (await sendReminders(agency, request, { by_name: 'SupportSync (automatic reminder)' })).count;
   });
   // Signed by everyone, but the seal could not be made then.
   const unsealed = await query<{ id: string; agency_id: string; signer_id: string }>(`select r.id, r.agency_id, (select s.id from sig_signer s where s.request_id = r.id order by s.signed_at desc nulls last limit 1) as signer_id from o_signature_request r

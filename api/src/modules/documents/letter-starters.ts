@@ -8,7 +8,7 @@ const TO_MEMBER = `{{today | longdate}}
 {{member.full_name}}
 {{member.address}}
 
-Dear {{member.preferred_name | default:"member"}},
+Dear {{#if member.preferred_name}}{{member.preferred_name}}{{else}}{{member.first_name}} {{member.last_name}}{{/if}},
 `;
 const TO_PROVIDER = `{{today | longdate}}
 
@@ -34,9 +34,9 @@ const CHART = `{{#if member.problems}}## Active problems
 {{table member.allergies: allergen = "Allergen"; reaction = "Reaction"; severity = "Severity"}}{{/if}}
 `;
 
-export interface LetterStarter { key: string; label: string; name: string; category: string; body: string }
+export interface LetterStarter { key: string; label: string; name: string; category: string; body: string; /** A letter to the member that every agency begins with (`ensureStarterLetters` in templates.ts). */ first?: boolean }
 export const LETTER_STARTERS: LetterStarter[] = [
-  { key: 'visit_summary', label: 'Visit summary for the member', name: 'Visit summary', category: 'correspondence', body: `# Summary of your visit
+  { key: 'visit_summary', first: true, label: 'Visit summary for the member', name: 'Visit summary', category: 'correspondence', body: `# Summary of your visit
 
 ${TO_MEMBER}
 Thank you for meeting with me. This is what we talked about and what happens next.
@@ -89,12 +89,62 @@ These are the results of your recent tests.
 
 {{#if agency.phone}}Call us at {{agency.phone | phone}} if you have a question about a result.{{/if}}
 ${SIGNED}` },
-  { key: 'missed', label: 'Missed appointment letter', name: 'Missed appointment', category: 'correspondence', body: `${TO_MEMBER}
+  { key: 'welcome', first: true, label: 'Welcome letter', name: 'Welcome letter', category: 'correspondence', body: `# Welcome to {{agency.name}}
+
+${TO_MEMBER}
+Thank you for talking with us. I am {{staff.name}}, and I will be working with you.
+
+{{#if episode.program}}You are enrolled in {{episode.program}}.{{/if}}
+
+## What happens next
+- 
+
+## How to reach us
+{{#if agency.phone}}- Phone: {{agency.phone | phone}}{{/if}}
+{{#if staff.phone}}- My number: {{staff.phone | phone}}{{/if}}
+{{#if agency.address}}- Address: {{agency.address}}{{/if}}
+${SIGNED}` },
+  { key: 'appointment', first: true, label: 'Appointment letter', name: 'Appointment letter', category: 'correspondence', body: `# Your appointment
+
+${TO_MEMBER}
+This letter confirms your appointment with us.
+
+**Date and time:** 
+
+**Where:** 
+
+**With:** {{staff.name}}
+
+**What to bring:** 
+
+{{#if agency.phone}}If this time does not work for you, please call us at {{agency.phone | phone}} and we will find another one.{{/if}}
+${SIGNED}` },
+  { key: 'no_contact', first: true, label: 'Letter after no contact', name: 'We have not been able to reach you', category: 'correspondence', body: `${TO_MEMBER}
+I have tried to reach you and have not been able to. I would still like to talk with you.
+
+{{#if agency.phone}}Please call us at {{agency.phone | phone}}.{{/if}}{{#if staff.phone}} You can also call me at {{staff.phone | phone}}.{{/if}}
+
+If your phone number or address has changed, please tell us so that we can keep in touch.
+${SIGNED}` },
+  { key: 'housing_support', first: true, label: 'Housing support letter', name: 'Housing support letter', category: 'correspondence', body: `{{today | longdate}}
+
+To whom it may concern,
+
+I am writing at the request of {{member.full_name}}.
+
+{{member.full_name}} works with {{agency.name}}, and we are helping with the search for housing.
+
+**What this letter is for**
+
+
+{{#if agency.phone}}If you have a question about this letter, please call us at {{agency.phone | phone}}.{{/if}}
+${SIGNED}` },
+  { key: 'missed', first: true, label: 'Missed appointment letter', name: 'Missed appointment', category: 'correspondence', body: `${TO_MEMBER}
 We missed you at your appointment. We would like to find another time that works for you.
 
 {{#if agency.phone}}Please call us at {{agency.phone | phone}}.{{/if}}
 ${SIGNED}` },
-  { key: 'closing', label: 'End of services letter', name: 'End of services', category: 'correspondence', body: `${TO_MEMBER}
+  { key: 'closing', first: true, label: 'End of services letter', name: 'End of services', category: 'correspondence', body: `${TO_MEMBER}
 {{#if episode.closed_on}}Your services with {{agency.name}} end on {{episode.closed_on | longdate}}.{{else}}Your services with {{agency.name}} are ending.{{/if}}
 
 **Why**

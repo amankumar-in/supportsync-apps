@@ -39,10 +39,17 @@ async function where(agency: AgencyRow, row: Booked, lang: MailLang): Promise<Fa
   if (row.location_type === 'member_home') return [{ label, value: es ? 'En su casa' : 'Your home' }];
   const place = await officeAddress(agency.id, row); return place ? [{ label, value: place, url: `https://www.google.com/maps/search/?${new URLSearchParams({ api: '1', query: place })}` }] : [];
 }
+/** Who the person will see, by first name only. Not told where the place is not told either: a restricted case, a service that must stay secret, a neutral sender. */
+export async function staffFirstName(agency: AgencyRow, row: Booked): Promise<string | null> {
+  if (!row.staff_id || (row.sensitive_tags as string[] | null)?.length || isDvService(row.group_service as string | null) || messagingSettings(agency).displayName !== agency.name) return null;
+  const [staff] = await query<{ name: string }>(`select name from "user" where id = $1`, [row.staff_id]);
+  return staff?.name.split(/\s+/).find((word) => !word.endsWith('.')) ?? null;
+}
 /** Day, time, who and where, in the way that somebody reads who has to be there. */
 export async function dayCard(agency: AgencyRow, row: Booked, o: { lang: MailLang; zone: string; start?: Date; host?: string | null; off?: boolean; said?: boolean }): Promise<MailBlock> {
   const start = o.start ?? row.start_at; const end = new Date(start.getTime() + (row.end_at.getTime() - row.start_at.getTime()));
-  const facts = [...(o.host ? [{ label: o.lang === 'es' ? 'Con' : 'With', value: o.host }] : []), ...(o.off ? [] : await where(agency, row, o.lang))];
+  const host = o.host ?? (o.off ? null : await staffFirstName(agency, row));
+  const facts = [...(host ? [{ label: o.lang === 'es' ? 'Con' : 'With', value: host }] : []), ...(o.off ? [] : await where(agency, row, o.lang))];
   return { kind: 'day', start: start.toISOString(), end: end.toISOString(), zone: o.zone, ...(row.all_day ? { allDay: true } : {}), ...(o.off ? { off: true } : {}), ...(o.said ? { said: true } : {}), ...(facts.length ? { facts } : {}) };
 }
 /** The entry it makes is named without a word of what it is about, as in the calendar file. */

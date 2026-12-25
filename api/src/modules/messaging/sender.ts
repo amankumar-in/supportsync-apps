@@ -57,7 +57,7 @@ async function finish(row: OutboxRow, status: 'sent' | 'delivered' | 'failed' | 
   // A password reset link is a key to the account: once the email has gone (or failed for good), do not keep it.
   // The same for a sign-in code, whether it went or not.
   if ((row.kind === 'password_reset' && good) || row.kind === 'booking_code' || row.meta.secret === true) {
-    await query(`update outbox_message set meta = meta - 'mail', body = $2 where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
+    await query(`update outbox_message set meta = meta - 'mail', body = $2, subject = regexp_replace(subject, '[0-9]{4,}', '••••', 'g') where id = $1`, [row.id, row.kind === 'booking_code' ? 'Booking code (removed from the record).' : row.meta.secret === true && row.kind === 'conversation' ? 'Secure email link (removed from the record).' : row.meta.secret === true ? 'Sign-in code (removed from the record).' : 'Password reset link (removed from the record after sending).']);
   }
   const messageId = typeof row.meta.message_id === 'string' ? row.meta.message_id : null;
   if (messageId) {
@@ -286,7 +286,7 @@ export async function housekeeping(): Promise<void> {
   const woke = await query<{ id: string; agency_id: string; assignee_id: string | null; subject: string; unanswered: boolean }>(`update o_conversation set snoozed_until = null, updated_at = $1 where snoozed_until <= $1 and deleted_at is null returning id, agency_id, assignee_id, subject, (last_inbound_at is null or last_inbound_at < last_message_at) as unanswered`, [at]);
   for (const t of woke) await inAgency(t.agency_id, async () => {
     await addEvent(t.agency_id, t.id, 'The snooze ended.', null);
-    await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: `${t.unanswered ? 'No reply yet' : 'Back in your inbox'}: ${t.subject}`, link: `/inbox?c=${t.id}` });
+    await notify(t.agency_id, t.assignee_id, { event: 'message.unsnoozed', kind: 'message', title: t.unanswered ? 'No reply yet in a conversation you snoozed' : 'A snoozed conversation is back in your inbox', link: `/inbox?c=${t.id}` });
   });
   const waiting = await query<{ id: string; agency_id: string; assignee_id: string | null; queue_id: string | null; member_id: string | null; subject: string; waiting_since: Date; first_response_due_at: Date; notified: string | null; notified_for: string | null; waiting_key: string }>(
     `select id, agency_id, assignee_id, queue_id, member_id, subject, waiting_since, first_response_due_at, custom->>'sla_notified' as notified, custom->>'sla_notified_for' as notified_for, waiting_since::text as waiting_key from o_conversation
@@ -297,13 +297,13 @@ export async function housekeeping(): Promise<void> {
     if (t.notified_for === t.waiting_key && (t.notified === sla.state || t.notified === 'breached')) return;
     await query(`update o_conversation set custom = coalesce(custom, '{}'::jsonb) || jsonb_build_object('sla_notified', $2::text, 'sla_notified_for', waiting_since::text) where id = $1`, [t.id, sla.state]);
     const who = t.assignee_id ? [t.assignee_id] : t.queue_id ? ((await query<{ member_ids: string[] | null }>(`select member_ids from o_message_queue where id = $1`, [t.queue_id]))[0]?.member_ids ?? []) : [];
-    await notifyMany(t.agency_id, who, { event: 'message.sla', kind: 'message', urgent: sla.state === 'breached', title: sla.state === 'breached' ? `Reply overdue: ${t.subject}` : `Reply due in ${Math.max(1, sla.minutesLeft ?? 0)} min: ${t.subject}`, link: `/inbox?c=${t.id}` });
+    await notifyMany(t.agency_id, who, { event: 'message.sla', kind: 'message', urgent: sla.state === 'breached', title: sla.state === 'breached' ? 'A reply is overdue' : `Reply due in ${Math.max(1, sla.minutesLeft ?? 0)} min`, link: `/inbox?c=${t.id}` });
     if (sla.state !== 'breached') return;
     // A member who waits past the target is the supervisor's concern too: of the person it is assigned to, else of the agency.
     const boss = t.member_id ? await supervisorFor(t.agency_id, t.assignee_id ?? (await query<{ cm: string | null }>(`select care_manager_id as cm from o_member where id = $1`, [t.member_id]))[0]?.cm) : null;
     if (t.member_id) await query(`update o_conversation set escalated_at = $2 where id = $1`, [t.id, at]);
     await addEvent(t.agency_id, t.id, `The reply target for this conversation has passed.${boss ? ' The supervisor was told.' : ''}`, null);
-    if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: `A member is waiting past the reply target: ${t.subject}`, link: `/inbox?view=escalated&c=${t.id}` });
+    if (boss && !who.includes(boss)) await notify(t.agency_id, boss, { event: 'message.escalated', kind: 'message', urgent: true, title: 'A member is waiting past the reply target', link: `/inbox?view=escalated&c=${t.id}` });
   });
   await urgentFollowUps().catch(logFailure('Unanswered urgent messages'));
   const ruled = await query<{ agency_id: string }>(`select distinct agency_id from msg_rule where active and "when"->>'trigger' = 'unanswered'`);

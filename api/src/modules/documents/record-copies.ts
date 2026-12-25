@@ -15,6 +15,7 @@ import { documentToPdf, plainBlocks, type Block, type DocumentPdf } from './doc-
 import { textToPdf } from './pdf.js';
 import type { DocNode } from './signed-doc.js';
 import { allFields, evaluateForm, isSignature } from '../clinical/forms-eval.js';
+import { removedFrom, removedLine, withoutRemoved } from './misfiled.js';
 import { filledPdf } from '../forms/own-pdf.js';
 import { outageOf } from '../compliance/outages.js';
 import { letterheadOf } from '../setup/brand.js';
@@ -37,6 +38,9 @@ const signed = (ctx: Ctx, what: string, name: unknown, credentials: unknown, whe
 async function labels(ctx: Ctx) { const lists = new Map((await agencyPicklists(ctx.agency.id)).map((p) => [p.key, p.options])); return (list: string, v: unknown): string => (Array.isArray(v) ? v : [v]).filter((x) => x !== null && x !== undefined && x !== '').map((x) => lists.get(list)?.find((o) => o.value === x)?.label ?? String(x)).join(', '); }
 async function who(ctx: Ctx, memberId: string): Promise<string> { const m = await getRecord(ctx, 'member', memberId, { system: true }); return join(line('Member', `${m.first_name} ${m.last_name}`), line('Date of birth', day(m.date_of_birth)), line('Medi-Cal ID', m.medi_cal_id ?? m.cin), line('Member number', m.number)); }
 const names = async (ids: unknown[]) => new Map((await query<{ id: string; name: string }>(`select id, name from "user" where id = any($1::text[])`, [ids.filter(Boolean)])).map((u) => [u.id, u.name]));
+
+/** A file that was taken off a finished record because it was about somebody else makes a new copy, without its name. */
+const REMOVED_FILES = (object: string, table: string): string => `coalesce((select ':files' || count(*) from removed_file rf where rf.object = '${object}' and rf.record_id = ${table}.id having count(*) > 0), '')`;
 
 export const KINDS: Record<string, Kind> = {
   care_plan: {
@@ -74,9 +78,9 @@ export const KINDS: Record<string, Kind> = {
     },
   },
   note: {
-    label: 'Note', find: `select id::text, status || ':' || jsonb_array_length(case when jsonb_typeof(amendments) = 'array' then amendments else '[]'::jsonb end) as version from o_note where agency_id = $1 and deleted_at is null and signed_at is not null and status in ('signed', 'amended', 'superseded', 'entered_in_error')`,
+    label: 'Note', find: `select id::text, status || ':' || jsonb_array_length(case when jsonb_typeof(amendments) = 'array' then amendments else '[]'::jsonb end) || ${REMOVED_FILES('note', 'o_note')} as version from o_note where agency_id = $1 and deleted_at is null and signed_at is not null and status in ('signed', 'amended', 'superseded', 'entered_in_error')`,
     make: async (ctx, id) => {
-      const n = await getRecord(ctx, 'note', id, { system: true }); const L = await labels(ctx); const N = (n._labels ?? {}) as Row; const links = (n.goal_links ?? []) as Row[]; const steps = ((n.next_steps ?? []) as Row[]).filter((x) => x.text); const files = (n.attached ?? []) as Row[]; const amendments = (n.amendments ?? []) as Row[];
+      const n = await getRecord(ctx, 'note', id, { system: true }); const L = await labels(ctx); const N = (n._labels ?? {}) as Row; const links = (n.goal_links ?? []) as Row[]; const steps = ((n.next_steps ?? []) as Row[]).filter((x) => x.text); const files = (await withoutRemoved(ctx.agency.id, n.attached) ?? []) as Row[]; const removed = await removedFrom(ctx.agency.id, 'note', id); const amendments = (n.amendments ?? []) as Row[];
       const goals = links.length ? await query<Row>(`select id::text, goal from o_care_plan_goal where id = any($1::uuid[])`, [links.map((l) => l.goal_id)]) : []; const staff = await names([n.author_id, ...steps.map((x) => x.assignee_id)]); const m = n.member_id ? await getRecord(ctx, 'member', String(n.member_id), { system: true }) : null;
       const { noteWords, noteHead } = await import('../clinical/note-document.js'); const { withoutComments } = await import('./words.js'); const [head, kept] = [await noteHead({ ...ctx, can: () => true } as Ctx, n), withoutComments((await noteWords(ctx, n)).parts)]; const blocks: Block[] = [];
       const title = (text: string) => blocks.push({ kind: 'heading', text }); const part = (name: string, field: string, text: unknown, large = false) => { if (String(text ?? '').trim()) { title(name); blocks.push({ kind: 'words', blocks: kept[`note:${id}:${field}`] ?? plainBlocks(text), large }); } };
@@ -91,6 +95,7 @@ export const KINDS: Record<string, Kind> = {
       } else { if (n.narrative) part('Narrative', 'narrative', n.narrative); else if (!n.shared_section) { title('Narrative'); blocks.push({ kind: 'about', text: 'Not recorded' }); } part('Member response', 'member_response', n.member_response, true); part('Plan', 'plan', n.plan); }
       if (steps.length) { title('Next steps'); blocks.push({ kind: 'table', head: ['Step', 'Who', 'Due'], share: [58, 24, 18], rows: steps.map((x) => [String(x.text), x.kind === 'member' ? 'The member' : x.kind === 'contact' ? `${staff.get(x.assignee_id ?? n.author_id) ?? 'Staff'}, with ${x.contact_name ?? 'the care team'}` : staff.get(x.assignee_id ?? n.author_id) ?? 'Staff', x.due_date ? day(x.due_date) : 'No date']) }); }
       if (files.length) { title('Attached'); blocks.push({ kind: 'words', blocks: plainBlocks(files.map((f) => f.label).join('\n')) }); }
+      for (const r of removed) blocks.push({ kind: 'about', text: removedLine(day(agencyDay(ctx, r.removed_at)), r.removed_by_name) });
       title('Signatures'); blocks.push({ kind: 'signatures', people: [{ name: `${n.signer_name ?? staff.get(String(n.author_id)) ?? ''}${n.signature_credentials ? `, ${n.signature_credentials}` : ''}`, role: 'Author', lines: [`Signed ${at(ctx, n.signed_at)}${asWhat(n.signed_as)}`], signed: true }, ...(n.cosigned_at ? [{ name: `${n.cosigner_name ?? ''}${n.cosigner_credentials ? `, ${n.cosigner_credentials}` : ''}`, role: 'Co-signature', lines: [`Signed ${at(ctx, n.cosigned_at)}${asWhat(n.cosigned_as)}`, ...(n.cosign_comment ? [String(n.cosign_comment)] : [])], signed: true }] : [])] });
       if ((n.ai_origin as Row | null)?.approved_by) blocks.push({ kind: 'about', text: `Drafted with AI, reviewed by ${(n.ai_origin as Row).approved_by}.` });
       if (amendments.length) { title('Added after signing'); for (const x of amendments) blocks.push({ kind: 'words', lead: x.kind === 'addendum' ? 'Addendum.' : 'Amendment.', blocks: plainBlocks(x.text) }, { kind: 'about', text: `${x.by_name}${x.credentials ? `, ${x.credentials}` : ''}, ${at(ctx, x.at)}. Reason: ${x.reason}` }); }
@@ -101,7 +106,7 @@ export const KINDS: Record<string, Kind> = {
     },
   },
   form_response: {
-    label: 'Completed form', find: `select id::text, status || ':' || jsonb_array_length(case when jsonb_typeof(amendments) = 'array' then amendments else '[]'::jsonb end) as version from o_form_response where agency_id = $1 and deleted_at is null and practice_mode is not true and (signed_at is not null and status in ('signed', 'amended') or status <> 'draft' and signature_status is null and verified and exists (select 1 from o_form_definition f where f.id = o_form_response.form_id and jsonb_array_length(coalesce(f.rules->'pdf'->'fields', '[]'::jsonb)) > 0))`,
+    label: 'Completed form', find: `select id::text, status || ':' || jsonb_array_length(case when jsonb_typeof(amendments) = 'array' then amendments else '[]'::jsonb end) || ${REMOVED_FILES('form_response', 'o_form_response')} as version from o_form_response where agency_id = $1 and deleted_at is null and practice_mode is not true and (signed_at is not null and status in ('signed', 'amended') or status <> 'draft' and signature_status is null and verified and exists (select 1 from o_form_definition f where f.id = o_form_response.form_id and jsonb_array_length(coalesce(f.rules->'pdf'->'fields', '[]'::jsonb)) > 0))`,
     make: async (ctx, id) => {
       const r = await getRecord(ctx, 'form_response', id, { system: true });
       // Signed by the member on the agency's own PDF: that signed copy is on file already, and this one lists the answers. Completed a moment ago with a signature still to be asked for: no copy yet.

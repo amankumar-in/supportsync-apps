@@ -25,7 +25,7 @@ import { busyFor, holidaysBetween, loadEventRow, loadSchedules, oneBookingAtATim
 import { requireBookingCode, sendBookingCode } from './booking-verify.js';
 import { buildIcs } from './ics.js';
 import { formatWhen, eventLink, loadMemberContact, messageLanguage, messageMember, notifyUsers, toIcsEvent } from './notify.js';
-import { bookerMail, contactMail, officeAddress, videoLink } from './appointment-mail.js';
+import { bookerMail, contactMail, officeAddress, staffFirstName, videoLink } from './appointment-mail.js';
 import { tidyStops } from './message-language.js';
 import { ensureSchedulingTables, queueOutbox } from './tables.js';
 import { addDays, fromLocal, isValidTimeZone, localDate, parseDate, startOfDay, weekdayOf } from './tz.js';
@@ -328,7 +328,7 @@ export async function publicContactRequest(agencySlug: string, pageSlug: string,
   }
   wroteHere({ name: [firstName, lastName].filter(Boolean).join(' '), phone, email, where: 'Contact request on your booking page', link: { open: 'Open lead', to: `/o/lead/${leadId}` }, links: { lead_id: leadId }, staffId: owner, closed: await isRestricted(agency.id, 'lead', leadId) });
   // About a program with a tag the approved person hears of it as the lead is saved, without a name (intake/restricted.ts).
-  if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: `Contact request: ${organization || [firstName, lastName].filter(Boolean).join(' ')}`, body: page.name, link: `/o/lead/${leadId}` });
+  if (!(await isRestricted(agency.id, 'lead', leadId))) await notifyUsers(agency.id, page.staff_ids ?? [], { kind: 'booking', title: 'New contact request', body: page.name, link: `/o/lead/${leadId}` });
   const contactWords = bookingWords(page.translations, bookingLanguage(input.language)).contact_message?.trim() || page.contact_message?.trim();
   if (EMAIL.test(email)) {
     const { subject, mail } = contactMail(agency.name, firstName, bookingLanguage(input.language) ?? 'en', contactWords);
@@ -476,7 +476,7 @@ async function publicAppointment(agency: AgencyRow, row: EventRow, page: PageRow
     agency: { name: agency.name, phone: agency.phone, branding: agency.branding ?? {} }, language, status: row.status, start: row.start_at.toISOString(), end: row.end_at.toISOString(), time_zone: row.time_zone || agency.timezone,
     video_url: ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(row.status) && row.end_at.getTime() > at ? videoLink(row) : null,
     demo: await demoOf(agency, page?.slug, row),
-    location_type: row.location_type, place, confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
+    location_type: row.location_type, place, staff_name: await staffFirstName(agency, row), confirmed: row.confirmation_status === 'confirmed' || row.status === 'confirmed',
     // A time staff offered for a request: the person accepts or declines it here.
     proposed: open && row.status === 'requested' && Boolean(row.proposed_at),
     can_confirm: open && row.status === 'scheduled', can_cancel: open && (page ? page.allow_cancel !== false && beforeCutoff : true), can_reschedule: open && Boolean(page) && page!.allow_reschedule !== false && beforeCutoff,

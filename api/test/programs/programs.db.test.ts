@@ -216,7 +216,7 @@ describe.skipIf(!url)('programs and health plans', () => {
     const admin = (await ctxForUser(fresh2.id, await addUserToAgency({ agencyId: fresh2.id, roleId: fresh2.roles.agency_admin!, name: 'Rae Admin', email: `rae@${slug}.test`, password: 'violet-Harbor-lamp-1!' })))!;
     const made = await engine.createRecord(admin, 'program', { name: 'ZZTEST after release', type: 'reentry' }); const before = await engine.createRecord(admin, 'program', { name: 'ZZTEST before release', type: 'prerelease' });
     const flow = (program: string) => db.query<{ template_key: string; name: string }>(`select template_key, name from wf_definition where agency_id = $1 and program_id = $2`, [fresh2.id, program]);
-    await expect.poll(() => flow(made.id), { timeout: 20_000 }).toEqual([{ template_key: 'cencal_ecm', name: 'CenCal Health ECM after release' }]); expect(await flow(before.id)).toEqual([]);
+    await expect.poll(() => flow(made.id), { timeout: 20_000 }).toEqual([{ template_key: 'cencal_ecm', name: 'Enhanced Care Management after release' }]); expect(await flow(before.id)).toEqual([]);
   });
 
   it('asks a person once about ECM beside recuperative care, and about health worker charges when an ECM start is entered late or moved back', async () => {

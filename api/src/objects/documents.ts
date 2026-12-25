@@ -40,7 +40,7 @@ definePicklist('document_category', 'Document category', [
 // Locked: the software sets and reads these.
 definePicklist('document_kind', 'Document type', [
   c('file', 'Uploaded file'), c('generated', 'Made from a template'), c('form_draft', 'Form draft (not checked yet)', 'orange'), c('form_final', 'Finished form', 'green'),
-  c('manual_item', 'Form completed by hand'), c('copy_sheet', 'Copy sheet'), c('paper_signature', 'Paper signature scan', 'green'), c('evidence', 'Proof'),
+  c('manual_item', 'Form completed by hand'), c('copy_sheet', 'Copy sheet'), c('paper_signature', 'Paper signature scan', 'green'), c('evidence', 'Proof'), c('lab_report', 'Lab or imaging report'),
   c('signed', 'Signed copy', 'green'), c('blank', 'Blank form'), c('record_copy', 'Copy of a finished record', 'green'),
 ], true);
 definePicklist('document_template_kind', 'Template type', [
@@ -99,7 +99,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'document', taggable: true, label: 'Document', kept: true, plural: 'Documents', group: 'documents', icon: 'file', numberPrefix: 'DOC', phi: true, route: '/documents',
+  key: 'document', taggable: true, unsealed: ['error_object', 'error_record_id'], label: 'Document', kept: true, plural: 'Documents', group: 'documents', icon: 'file', numberPrefix: 'DOC', phi: true, route: '/documents',
   description: 'Agency documents',
   nameField: 'name',
   fields: [
@@ -114,6 +114,8 @@ defineObject({
     text('lock_reason', 'Lock reason', { readOnly: true }), text('source', 'Source', { readOnly: true }),
     text('signature_status', 'Signature status', { readOnly: true }), ref('superseded_by_id', 'Superseded by', 'document', { readOnly: true }),
     text('trashed_from_folder', 'Original folder', { readOnly: true }),
+    // The paper of a record entered in error stays with it: out of the chart and the Trash, open only from that record (modules/clinical/entered-in-error.ts).
+    datetime('error_at', 'Entered in error on', { readOnly: true }), text('error_object', 'Kind of record entered in error', { readOnly: true }), text('error_record_id', 'Record entered in error', { readOnly: true }),
   ],
   sections: [
     { key: 'main', label: 'Document', columns: 2, fields: ['number', 'name', 'folder_id', 'category', 'member_id', 'description', 'tags', 'sensitive', 'document_date', 'expires_on', 'owner_id'] },
@@ -124,11 +126,16 @@ defineObject({
   // A fixed copy of a record is seen by the people who may open that record.
   rowFilter: (ctx, p) => copyClause(ctx, 't', p),
   hooks: {
+    async beforeDelete(ctx, raw) {
+      if (raw.locked) throw badRequest('Signed copies and finished forms cannot be deleted.');
+      await (await import('../modules/documents/signed-papers.js')).refuseSigned(ctx, raw.id, 'delete');
+    },
     async beforeSave(ctx, next, existing) {
       const own = takeInternal(next);
       if (existing && next.folder_id !== undefined) await refuseLeaving(ctx.agencyId, existing.folder_id as string | null, (next.folder_id as string | null) ?? null);
       if (!existing && !own) throw badRequest('To add a document, upload a file on the Documents page.');
       if (typeof next.name === 'string') next.name = next.name.replace(/[\u0000-\u001f\\/]/g, '-').trim().slice(0, 200); // eslint-disable-line no-control-regex
+      if (existing?.member_id && !own && !ctx.system && next.member_id !== undefined && (next.member_id ?? null) !== existing.member_id) await (await import('../modules/documents/signed-papers.js')).refuseSigned(ctx, existing.id, 'move to another member');
       if (existing?.locked && !own) {
         const allowed = new Set(['folder_id', 'tags', 'starred', 'description', 'owner_id']);
         const blocked = Object.keys(next).filter((key) => !allowed.has(key) && JSON.stringify(next[key] ?? null) !== JSON.stringify(existing[key] ?? null));
@@ -199,6 +206,8 @@ defineObject({
       }
       const kind = String(value('kind') ?? 'letter');
       if (value('status') === 'active') {
+        // A letter with a field that does not exist or a blank nobody filled in is not put in use (modules/documents/template-check.ts). What the product itself saves is not asked again.
+        if (!ctx.system && (next.body !== undefined || next.status !== undefined || next.kind !== undefined)) await (await import('../modules/documents/template-check.js')).refuseFaults(ctx.agencyId, { kind, consent_type: value('consent_type'), body: value('body') });
         if (kind === 'pdf_form' ? !value('blank_document_id') || !Array.isArray(value('mapping')) || !(value('mapping') as unknown[]).length : !String(value('body') ?? '').trim() && !(kind === 'signable' && value('blank_document_id'))) {
           if (kind === 'pdf_form') throw badRequest('Add the blank form and its mapping before putting this template in use.');
           throw fieldError('body', 'Write the text before putting this template in use.');
@@ -246,7 +255,7 @@ defineObject({
     bool('require_explanation', 'Require explanation'), json('explanation', 'Explanation', { readOnly: true }), json('payload', 'Signed payload', { readOnly: true }), json('keys', 'Links', { readOnly: true, ownScreen: true }),
     bool('verbal_allowed', 'Verbal consent allowed'), pick('category', 'Signed copy category', 'document_category'),
     text('source_sha256', 'Source hash', { readOnly: true }), text('signed_sha256', 'Signed copy hash', { readOnly: true }),
-    ref('signed_document_id', 'Signed copy', 'document', { readOnly: true }), text('progress', 'Progress', { readOnly: true }),
+    ref('signed_document_id', 'Signed copy', 'document', { readOnly: true }), text('progress', 'Progress', { readOnly: true }), datetime('error_at', 'Entered in error on', { readOnly: true }),
     datetime('sent_at', 'Date sent', { readOnly: true }), datetime('completed_at', 'Completion date', { readOnly: true }), datetime('voided_at', 'Void date', { readOnly: true }),
     text('void_reason', 'Void reason', { readOnly: true }), datetime('last_reminded_at', 'Last reminder date', { readOnly: true }),
     json('parts', 'Documents in the request', { readOnly: true }), num('first_reminder_days', 'First reminder (days)', { min: 0, max: 60 }), num('expiry_warning_days', 'Expiry warning (days before)', { min: 0, max: 60 }), bool('may_pass_on', 'Signer may pass it on'), datetime('expiry_warned_at', 'Expiry warning sent', { readOnly: true }),

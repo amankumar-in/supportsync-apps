@@ -111,6 +111,8 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
         toast(spec.done ?? 'Saved', result.undo_id);
         if (result.warnings?.length && !extra.override_reason) notification.warning({ title: 'Saved with warnings', description: result.warnings.map((w) => w.message).join(' ') });
         if (result.skipped_holidays?.length) notification.info({ title: 'Holidays skipped', description: `Skipped: ${result.skipped_holidays.map((s) => `${shortDate(s.date)} (${s.holiday})`).join(', ')}.` });
+        if (result.affected?.length) notification.warning({ title: `${result.affected.length} ${result.affected.length === 1 ? 'visit stands' : 'visits stand'} on these days`, description: `Rebook or hand over: ${result.affected.slice(0, 5).map((e) => shortDate(e.start_at.slice(0, 10))).join(', ')}${result.affected.length > 5 ? '…' : ''}.` });
+        if (result.ends_with_authorization) notification.info({ title: `The visits stop on ${shortDate(result.ends_with_authorization)}, when the authorization ends.`, duration: 8 });
         if (result.follow_up_task_id) notification.info({ title: 'Follow-up task created' });
         if (result.missed_alert) notification.warning({ title: 'Repeated missed appointments', description: `${result.missed_alert.missed} in the last ${result.missed_alert.days} days. A review task was created.` });
         refresh();
@@ -183,7 +185,7 @@ export function CalActionsProvider({ children }: { children: ReactNode }) {
     if (action === 'check_in' && event.member_id && !event.is_group && boot?.agency_settings.check_in_details !== false) { setCheckIn(event); return; }
     const labels: Record<string, [string, string]> = { approve: ['scheduled', 'Approved'], confirm: ['confirmed', 'Confirmed'], check_in: ['checked_in', 'Checked in'], start: ['in_session', 'Session started'], complete: ['completed', 'Completed'], reopen: ['scheduled', 'Reopened'] };
     const [status, done] = labels[action] ?? [event.status, 'Status changed'];
-    await run({ request: () => calendarApi.status(event.instance_id, action), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status } : e)), done });
+    await run({ request: (extra) => calendarApi.status(event.instance_id, action, { override_reason: extra.override_reason }), optimistic: (events) => events.map((e) => (e.instance_id === event.instance_id ? { ...e, status } : e)), done });
   }, [run, boot?.agency_settings.check_in_details]);
 
   const duplicateEvent = useCallback((event: CalEvent, calendarId?: string) => run({ request: (extra) => calendarApi.duplicate(event.instance_id, { calendar_id: calendarId, override_reason: extra.override_reason ?? null }), done: calendarId ? 'Copied to calendar' : 'Duplicated' }), [run]);

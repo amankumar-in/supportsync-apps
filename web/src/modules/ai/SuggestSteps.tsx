@@ -3,7 +3,7 @@ import { CheckOutlined, CloseOutlined } from '@ant-design/icons';
 import { App, Button, Popover } from 'antd';
 import { useState } from 'react';
 import { act } from '../cards/data';
-import { Spark } from '../assistant/Panel';
+import { AiButton } from './AiButton';
 
 interface Step { text: string; from: 'note' | 'goal'; source: string }
 interface Props { recordId: string; field: string; name: string; value: string; onChange: (v: string) => void; around?: () => Record<string, string>; goals?: () => unknown[] }
@@ -23,7 +23,7 @@ export function SuggestSteps({ recordId, field, name, value, onChange, around, g
           <Button size="small" icon={<CheckOutlined />} onClick={() => { keep([s]); drop(s); }}>Keep</Button><Button size="small" type="text" icon={<CloseOutlined />} aria-label={`Remove: ${s.text}`} onClick={() => drop(s)} /></li>)}</ul>
         {steps.length > 1 && <Button type="link" size="small" onClick={() => { keep(steps); setSteps(null); }}>Keep all {steps.length}</Button>}
       </>}>
-      <Button size="small" icon={<Spark />} loading={busy} onClick={(e) => { e.stopPropagation(); void run(); }}>Suggest next steps</Button>
+      <AiButton size="small" loading={busy} onClick={(e) => { e.stopPropagation(); void run(); }}>Suggest next steps</AiButton>
     </Popover>
   );
 }

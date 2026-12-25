@@ -12,7 +12,7 @@ export const SHOWN = 'supportsync:shown';
 export const REFUSED = 'supportsync:refused';
 let sending = 0;
 export const changeSent = (by: 1 | -1) => { sending += by; };
-const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|run-widget|test|ecm-summary|signal|heartbeat|preferences|directions|how-counted)$|^\/api\/auth\/|^\/api\/public\/secure-email\/|^\/api\/portal\/recovery\/start$|^\/api\/reports\/schedules\/recipients$/;
+const READS = /\/(query|aggregate|lookup|check|preview|options|read|presence|typing|draft|entries|run|run-widget|test|ecm-summary|signal|heartbeat|preferences|directions|how-counted|conflicts|free-busy|search|find-time|calendar\/settings)$|^\/api\/auth\/|^\/api\/public\/secure-email\/|^\/api\/portal\/recovery\/start$|^\/api\/reports\/schedules\/recipients$/;
 
 // What a panel asks to fill itself (`useQuery`) is a question, also when it is sent as a POST. Without this its own answer would reload the page, which asks again, without end.
 let filling = false;

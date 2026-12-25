@@ -28,7 +28,7 @@ import { adoptAgreements } from './modules/partners/agreements.js';
 import { ensureNeeds } from './modules/resources/needs.js';
 import { adoptPortalRequests } from './modules/compliance/member-app.js';
 import { completeStandardRoles } from './modules/setup/standard-roles.js';
-import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, grantRecordRights, keepIntakeMailboxRoles, keepEligibilityRights, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
+import { closeAuditToSupervisors, leaveHoldsToSafety, grantModulePermissions, keepPlanFormRoles, keepPlanFileRoles, keepReportApprovers, removeReferralsFromPartnerRole, keepPortalContentRoles, keepAutomationRoles, grantRecordRights, keepIntakeMailboxRoles, keepEligibilityRights, keepTaskRights, keepMemberMessageRoles, keepTaskRoles, keepFundingRoles } from './modules/compliance/role-sync.js';
 import { grantExportOfHealthLeads, grantImportPermissions } from './modules/imports/permissions.js';
 import { removeAuditorsFromChat } from './modules/messaging/chat.js';
 import { moveDiscreet } from './modules/messaging/discreet.js';
@@ -86,6 +86,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'report_approvers', failed: 'Roles that approve reports could not be kept', run: keepReportApprovers },
   { key: 'intake_mailbox_roles', failed: 'Roles for the intake mailbox could not be kept', run: keepIntakeMailboxRoles },
   { key: 'eligibility_rights', failed: 'Roles could not keep their eligibility rights', run: keepEligibilityRights },
+  { key: 'task_rights', failed: 'Roles could not keep their task rights', run: keepTaskRights },
   { key: 'task_roles', failed: 'Roles for tasks could not be kept', run: keepTaskRoles },
   { key: 'funding_roles', failed: 'Roles for funding and contracts could not be kept', run: keepFundingRoles },
   { key: 'member_message_roles', failed: 'Roles for member messages could not be kept', run: keepMemberMessageRoles },
@@ -103,6 +104,7 @@ export const START_STEPS: StartStep[] = [
   { key: 'removed_areas', failed: 'Removed areas could not be closed', run: closeRemovedAreas },
   { key: 'plan_library', failed: 'The care plan library could not be made', run: () => ensurePlanLibrary() },
   { key: 'consent_forms', failed: 'Starter consent forms could not be added', run: () => ensureStarterConsentForms() },
+  { key: 'starter_letters', failed: 'Starter letters could not be added', run: async () => { await (await import('./modules/documents/templates.js')).ensureStarterLetters(); } },
   { key: 'consent_blanks', failed: 'The blanks of consent forms could not be filled in from the agency’s records', run: fillKnownEverywhere },
   { key: 'website_name', failed: 'The member website could not be renamed in consent wording', run: renameMemberWebsite },
   { key: 'app_messages', failed: 'Older member website messages could not be moved to the Inbox', run: moveOldAppMessages },

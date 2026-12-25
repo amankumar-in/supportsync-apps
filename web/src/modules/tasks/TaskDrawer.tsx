@@ -24,7 +24,7 @@ import { EditableValue, isFilled } from '../../platform/RecordDetails';
 import type { RecordRow } from '../../lib/types';
 import { StepDrawer } from '../workflow/runtime/StepDrawer';
 import { useStepActions } from '../workflow/runtime/StepActions';
-import { describeRepeat, formatRepeat, parseRepeat, isSafety, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
+import { describeRepeat, formatRepeat, parseRepeat, endsAlarm, isSafety, sourceLabel, WEEKDAY_NAMES, WEEKDAY_SHORT, type RepeatRule, type TaskRow, complianceTarget, useOff } from './taskUtils';
 import { useRun } from './run';
 import { NoteEditor } from '../../platform/NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from '../../platform/Talk';
@@ -124,7 +124,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
   // Status: the five fixed ones, with the agency's own statuses (Task settings) listed under the one they belong to.
   const setup = useQuery({ queryKey: ['tasks', 'setup'], queryFn: () => api<{ statuses: Array<{ key: string; label: string; category: string; active: boolean }> }>('/api/tasks/setup') });
   // Completing and canceling are offered only to a role that may (TASK-241); what the task already is stays shown.
-  const fixed = (picklist('task_status')?.options ?? []).filter((o) => o.value === t?.status || ((o.value !== 'done' || can('task.complete')) && (o.value !== 'cancelled' || can('task.cancel'))));
+  const fixed = (picklist('task_status')?.options ?? []).filter((o) => o.value === t?.status || (t && isSafety(t) && !endsAlarm(can) ? o.value === 'in_progress' : (o.value !== 'done' || can('task.complete')) && (o.value !== 'cancelled' || can('task.cancel'))));
   const statusOptions = fixed.map((o) => {
     const own = (setup.data?.statuses ?? []).filter((x) => x.category === o.value && (x.active || x.key === t?.status_detail));
     return own.length ? { label: o.label, options: [{ value: o.value, label: o.label }, ...own.map((x) => ({ value: `detail:${x.key}`, label: x.label }))] } : { value: o.value, label: o.label };
@@ -221,9 +221,9 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
             <Button icon={<Icon name="more" />} aria-label="More actions" />
           </Dropdown>
-          {editable && (done || fromWorkflow || can('task.complete')) && (
+          {editable && (done || fromWorkflow || can('task.complete')) && (!safety || endsAlarm(can)) && (
             <Button type={done || safety ? 'default' : 'primary'} icon={work ? undefined : <CheckOutlined />} autoFocus={Boolean(inRun)} onClick={() => (work ? go(work.path) : fromWorkflow ? setStepOpen(true) : void save({ status: done ? 'open' : 'done' }, done ? 'Reopened' : 'Completed'))}>
-              {work ? work.label : fromWorkflow ? (step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
+              {work ? work.label : fromWorkflow ? (done ? 'Open step' : step.data?.asksSent ? 'Answer' : 'Complete step') : done ? 'Reopen' : 'Mark complete'}
             </Button>
           )}
         </Space>
@@ -246,7 +246,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             complianceTarget(t.source_key, t.member_id) ? { tone: 'info' as const, title: t.source_key?.startsWith('card_scan:') ? 'Insurance card' : t.source_key?.startsWith('todo') ? 'Member website to-do' : ['Billing', 'Eligibility', 'Foster care', 'Medications', 'Orders', 'Prescribing', 'Assessment', 'Plan form'].includes(String(t.source)) ? String(t.source) : t.source === 'Member website' ? 'Medications' : 'Compliance', action: <Link to={complianceTarget(t.source_key, t.member_id)!}><Button size="small">Open item</Button></Link> } : null,
           ]} />
           {safety && <TaskCrisis taskId={t.id} onChanged={() => void task.refetch()} />}
-          {safety && <RichTextView html={rich} />}
+          {safety && rich && <RichTextView html={rich} />}
           {editable && !done && !safety && t.status !== 'cancelled' && <div className="tk-wait"><TaskWait taskId={t.id} size="small" overdue={Boolean(t.due_date) && String(t.due_date).slice(0, 10) < agencyToday()} onDone={() => void task.refetch()} /></div>}
           {t.member_id && can('member.view') && <MemberWork task={t} />}
           {editable && !done && !safety && t.status !== 'cancelled' && t.member_id && can('member.view') && <div className="tk-wait"><StartSigningButton memberId={t.member_id} object="task" recordId={t.id} size="small">Request signature</StartSigningButton></div>}

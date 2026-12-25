@@ -62,7 +62,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
     <div className="cl-member-forms">
       {planIsAssessment && source.data?.episodeId && (
         <div className="cl-plan-assessment">
-          <Notice of={[{ tone: 'info', title: `${source.data.planName} has its own comprehensive assessment form`, why: source.data.done ? `Completed: ${source.data.done.number}` : undefined }]} />
+          <Notice of={[{ tone: 'info', title: source.data.carried ? `Assessed on ${source.data.planName}’s assessment form` : `${source.data.planName} has its own comprehensive assessment form`, why: source.data.done ? `Completed: ${source.data.done.number}` : undefined }]} />
           <PlanFormsCard subject={{ episodeId: source.data.episodeId }} kinds={['assessment']} title="Comprehensive assessment" />
         </div>
       )}
@@ -86,7 +86,7 @@ export function MemberAssessmentsTab({ member }: { member?: RecordRow }) {
       <MeasuresCard memberId={memberId} assigning={asked === 'measure'} onAssigned={done} />
       <TransitionCard memberId={memberId} deciding={asked === 'transition'} onDecided={done} />
       <RiskCard memberId={memberId} />
-      {(start || (wanted && can('form_response.create'))) && <StartFormModal open formKey={wanted} episodeId={wanted ? params.get('episode') ?? undefined : undefined} hideKeys={planIsAssessment ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={stop} />}
+      {(start || (wanted && can('form_response.create'))) && <StartFormModal open formKey={wanted} episodeId={wanted ? params.get('episode') ?? undefined : undefined} hideKeys={planIsAssessment && !source.data?.carried ? ['ecm_comprehensive_assessment'] : undefined} memberId={memberId} memberName={member?._name as string | undefined} onClose={stop} />}
     </div>
   );
 }

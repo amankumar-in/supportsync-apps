@@ -1,6 +1,8 @@
 // What keeps charges from being billed, one entry per problem: a provider whose enrollment with a payer is not active, a case without an authorization, a contract that is not finished. A problem has one owner
 // and at most one task, and says how many charges and how much money wait for it, wherever it is shown: Billing home, payer enrollment, the member's case, a person's fixes and their tasks. The checks write one
 // line per charge and code (billing_fix); this file says which lines are the same problem. Precedent: the hold buckets of athenahealth's claim worklists, where one fix releases every claim that waits for it.
+import { taskLines, type Line } from '../../platform/task-lines.js';
+import { authorizationToLink } from '../casework/auth-use.js';
 import { query } from '../../db/client.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import type { Ctx } from '../../lib/context.js';
@@ -35,12 +37,12 @@ export function problemOf(line: Record<string, unknown>, code: string): string {
 /** Only charges that are on hold now: a line stays behind when its charge was voided, billed or deleted without another check. */
 const FROM = `billing_fix f join o_service_line l on l.id = f.line_id and l.deleted_at is null and l.status = 'held'`;
 
-export interface Blocker { key: string; kind: BlockerKind; title: string; charges: number; amount: number; oldest: string; owner_id: string | null; owner: string | null; member_id: string | null; episode_id: string | null; payer_id: string | null; payer: string | null; user_id: string | null; person: string | null; contract_id: string | null; codes: string[]; /** Nothing to do here: the plan is deciding. */ waits: boolean }
+export interface Blocker { key: string; kind: BlockerKind; title: string; charges: number; amount: number; oldest: string; owner_id: string | null; owner: string | null; member_id: string | null; episode_id: string | null; payer_id: string | null; payer: string | null; user_id: string | null; person: string | null; contract_id: string | null; codes: string[]; /** Nothing to do here: the plan is deciding. */ waits: boolean; /** The authorization on which the held services can be linked now. */ link_to: string | null }
 export interface BlockerFilter { keys?: string[]; memberId?: string; userId?: string; ownerId?: string; kind?: BlockerKind }
 
 /** The problems that hold charges, the one with most money first. Who may see money and names is the caller's to decide. */
 export async function blockers(ctx: Ctx, filter: BlockerFilter = {}): Promise<Blocker[]> {
-  const rows = await query<Omit<Blocker, 'kind' | 'title' | 'waits'> & { contract: string | null; message: string }>(
+  const rows = await query<Omit<Blocker, 'kind' | 'title' | 'waits' | 'link_to'> & { contract: string | null; message: string }>(
     `select f.problem as key, count(distinct l.id)::int as charges, (select sum(x.charge) from o_service_line x where x.id = any(array_agg(distinct l.id)))::float as amount, to_char(min(l.service_date), 'YYYY-MM-DD') as oldest, (array_agg(f.owner_id order by f.created_at) filter (where f.owner_id is not null))[1] as owner_id,
             (array_agg(l.member_id))[1] as member_id, (array_agg(l.episode_id))[1] as episode_id, (array_agg(l.payer_id))[1] as payer_id, (array_agg(l.rendering_user_id))[1] as user_id, (array_agg(l.contract_id))[1] as contract_id,
             array_agg(distinct f.code) as codes, (array_agg(f.message order by f.created_at))[1] as message,
@@ -50,12 +52,13 @@ export async function blockers(ctx: Ctx, filter: BlockerFilter = {}): Promise<Bl
        from ${FROM}
       where f.agency_id = $1 and f.problem is not null and ($2::text[] is null or f.problem = any($2::text[])) and ($3::uuid is null or l.member_id = $3::uuid) and ($4::text is null or (f.problem like 'enrollment:%' and l.rendering_user_id = $4)) and ($5::text is null or f.owner_id = $5) and ($6::text is null or split_part(f.problem, ':', 1) = $6)
       group by f.problem order by 3 desc nulls last, 1`, [ctx.agency.id, filter.keys ?? null, filter.memberId ?? null, filter.userId ?? null, filter.ownerId ?? null, filter.kind ?? null]);
-  return rows.map(({ contract, message, ...r }) => {
+  return Promise.all(rows.map(async ({ contract, message, ...r }) => {
     const kind = r.key.split(':')[0] as BlockerKind; const { payer, person } = r; const plan = payer ?? 'the payer'; const ask = r.codes.some((c) => TO_GET.includes(c));
     const title = kind === 'authorization' ? (ask ? `Get an authorization from ${plan}` : r.codes.includes(TO_LINK) ? `Link services to the authorization from ${plan}` : `${plan} is deciding on the authorization`)
       : kind === 'enrollment' ? `Complete ${person ?? 'the provider'}’s enrollment with ${plan}` : kind === 'contract' ? `Finish the payer contract setup for ${contract ?? plan}` : message;
-    return { ...r, amount: r.amount ?? 0, kind, title, waits: kind === 'authorization' && !ask && !r.codes.includes(TO_LINK) };
-  });
+    return { ...r, amount: r.amount ?? 0, kind, title, waits: kind === 'authorization' && !ask && !r.codes.includes(TO_LINK),
+      link_to: kind === 'authorization' && !ask && r.codes.includes(TO_LINK) && r.member_id && r.payer_id ? await authorizationToLink(ctx, r.member_id, r.payer_id) : null };
+  }));
 }
 export const held = (n: number): string => `${count(n, 'charge')} on hold`;
 
@@ -69,7 +72,7 @@ async function askedElsewhere(ctx: Ctx, b: Pick<Blocker, 'kind' | 'member_id' | 
   return null;
 }
 const WAITING = /: \d[\d,]* charges? on hold$/;
-const says = async (ctx: Ctx, task: Asked | { id: string; subject: string }, words: string): Promise<void> => { const subject = words.slice(0, 250); if (task.subject !== subject) await updateRecord(ctx, 'task', task.id, { subject }, { system: true, quiet: true, reason: 'The number of charges on hold changed' }); };
+const says = async (ctx: Ctx, task: Asked | { id: string; subject: string }, words: string, lines?: Line[]): Promise<void> => { const subject = words.slice(0, 250); if (task.subject !== subject) await updateRecord(ctx, 'task', task.id, { subject, ...(lines ? { description_rich: taskLines(lines) } : {}) }, { system: true, quiet: true, reason: 'The number of charges on hold changed' }); };
 /** The key of such a problem holds the case, or the member when the charge stands on no case. */
 const memberOfCase = async (ctx: Ctx, id: string): Promise<string> => (await query<{ member_id: string }>(`select member_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, id]))[0]?.member_id ?? id;
 /** Brings the one task of each problem in line with what still waits: made, counted again, or closed. What belongs to a single charge stands together in its owner's list of billing fixes (lines.ts). */
@@ -85,9 +88,12 @@ export async function syncBlockers(ctx: Ctx, keys: Iterable<string>): Promise<vo
       if (other && WAITING.test(other.subject)) await says(ctx, other, other.subject.replace(WAITING, '')); continue;
     }
     const other = await askedElsewhere(ctx, b); if (other) { await says(ctx, other, `${other.subject.replace(WAITING, '')}: ${held(b.charges)}`); if (open) await closeTask(ctx, taskKey(key)); continue; }
-    const subject = `${b.title}: ${held(b.charges)}`.slice(0, 250); if (open) { await says(ctx, open, subject); continue; }
+    const subject = `${b.title}: ${held(b.charges)}`.slice(0, 250);
+    // Linking is done on the authorization itself, so the task leads there.
+    const lines: Line[] | undefined = b.link_to ? ['The charges are checked again when the services are linked.', { open: 'Link services to the authorization', to: `/o/authorization/${b.link_to}` }] : undefined;
+    if (open) { await says(ctx, open, subject, lines); continue; }
     await createTask(ctx, { subject, assignee_id: b.owner_id, ...(b.kind === 'authorization' ? { member_id: b.member_id, episode_id: b.episode_id } : {}), due_date: agencyToday(ctx), priority: b.kind === 'authorization' ? 'normal' : 'high', type: 'to_do', source: 'Billing', source_key: taskKey(key),
-      description: b.kind === 'contract' ? 'The charges are checked again when the contract is saved in Billing setup > Payer contracts.' : 'The charges are checked again by themselves when it is recorded.' });
+      ...(lines ? { lines } : {}), description: b.kind === 'contract' ? 'The charges are checked again when the contract is saved in Billing setup > Payer contracts.' : 'The charges are checked again by themselves when it is recorded.' });
   }
 }
 /** Every problem of the agency: each day, for a task that was closed or made elsewhere meanwhile. */

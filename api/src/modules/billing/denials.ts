@@ -291,8 +291,8 @@ export async function askForAmendment(ctx: Ctx, itemId: string, what: string): P
   if (!note) throw badRequest('The note behind this charge was not found.');
   if (!note.author_id) throw badRequest('The note has no author on record. Ask a supervisor who should amend it.');
   const task = await createTask(ctx, {
-    subject: `Add an amendment to note ${note.number}: billing needs a correction`, priority: 'high', assignee_id: note.author_id, member_id: (item.member_id as string | null) ?? null, type: 'follow_up',
-    description: `${what.trim()}\n\nThe signed note stays as it is. Open the note and add an amendment. Billing follow-up ${String(item.number ?? '')} is waiting for it.`, source: 'billing_follow_up', source_key: `amend:${itemId}:${note.id}`,
+    subject: 'Add an amendment to the note: billing needs a correction', lines: [['Note', String(note.number)], `${what.trim()}\n\nThe signed note stays as it is. Open the note and add an amendment. Billing follow-up ${String(item.number ?? '')} is waiting for it.`], priority: 'high', assignee_id: note.author_id, member_id: (item.member_id as string | null) ?? null, type: 'follow_up',
+    source: 'billing_follow_up', source_key: `amend:${itemId}:${note.id}`,
   });
   const saved = await update(ctx, 'work_item', itemId, { status: item.status === 'open' ? 'working' : item.status, action_taken: logged(ctx, item, 'Asked the care team for a fix', `Asked the author of note ${note.number} for an amendment: ${what.trim()}`) }, 'Amendment requested from the note’s author');
   await notify(ctx.agency.id, note.author_id, { title: `Billing needs an amendment to note ${note.number}`, body: 'A task with the details is on your task list.', link: `/notes/${note.id}`, kind: 'action' });

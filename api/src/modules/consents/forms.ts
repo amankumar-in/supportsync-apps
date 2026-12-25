@@ -107,7 +107,7 @@ export function wordingProblem(form: ConsentForm, language: FormLanguage, draftO
   if (!form.active) return `${form.name} is not in use.`;
   if (w.status === 'missing' || needed(form.entries).some((e) => !w.texts[e.key]?.trim())) return language === 'english' ? `${form.name} has no text.` : `${form.name} has no Spanish translation.`;
   const blanks = blanksIn(w.texts);
-  if (blanks.length) return `${form.name} still has blanks to fill: ${blanks.join(', ')}.`;
+  if (blanks.length) return `${form.name} still has blanks to fill: ${blanks.join(', ')}. An administrator fills them in under Admin, Consent forms.`;
   if (form.state && language === 'english' && w.status === 'changed') return `The state published a new edition of ${form.name} (${form.edition}). An administrator approves it before anyone signs it.`;
   if (w.status !== 'approved' && !draftOk) return language === 'english' ? `The wording of ${form.name} is not approved.` : `The Spanish translation of ${form.name} is not approved.`;
   return null;
@@ -161,7 +161,7 @@ async function putAnswers(ctx: Ctx, form: ConsentForm, language: FormLanguage, a
 }
 /** What the agency's own records answer needs nobody to type it. Runs when forms are added and at start-up, and touches only wording that still has the blank. */
 async function fillKnownBlanks(ctx: Ctx): Promise<number> {
-  const known = await knownBlanks(ctx.agency); let filled = 0; if (!Object.keys(known).length) return 0;
+  const known = await knownBlanks(ctx.agency); let filled = 0;
   for (const form of await allForms(ctx.agency.id)) for (const language of form.state ? [] : FORM_LANGUAGES) {
     const answers = knownAnswers(known, language); if (!blanksIn(form.wording[language].texts).some((b) => answers[b])) continue;
     await putAnswers(ctx, form, language, answers); filled += 1;
@@ -179,7 +179,7 @@ export async function fillBlanks(ctx: Ctx, input: BlanksInput) {
   const form = await getForm(ctx.agency.id, input.form_key); if (form.state) throw badRequest('The state writes this form. Its text cannot be changed.');
   const given = Object.fromEntries(input.answers.map((a) => [a.blank, a.text.trim()]));
   blanksIn(form.wording[input.language].texts).forEach((blank, i) => {
-    if (!given[blank]) throw fieldError(`answers.${i}`, `${blank.slice(1, -1).charAt(0)}${blank.slice(2, -1).toLowerCase()} is required.`);
+    if (!given[blank]) throw fieldError(`answers.${i}`, `${blank.slice(1, -1).charAt(0)}${blank.slice(2, -1).toLowerCase().replace(/medi-cal/g, 'Medi-Cal')} is required.`);
     if (/[[\]{}]/.test(given[blank])) throw fieldError(`answers.${i}`, 'Leave out square and curly brackets.');
   });
   await putAnswers(ctx, form, input.language, Object.fromEntries(Object.entries(given).map(([b, t]) => [b, printed(b, input.language, t)])));

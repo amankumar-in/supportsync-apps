@@ -6,6 +6,7 @@ import { stillToCome } from '../../lib/agency-date.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
+import { removedFrom, withoutRemoved } from '../documents/misfiled.js';
 import { openSuggestions } from '../documents/words.js';
 import { billingOutlook, bookedTime, changesBilling, checkAttached, checkSteps, keepWords, noteHead, noteWords, stepsToWork, stepWork, wordsForVersion, wordsHash, wordsToFields, type NotePart } from './note-document.js';
 import { refuseOthersPen } from './pen.js';
@@ -20,7 +21,7 @@ import { assertCan } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { agreedBy } from '../billing/lines.js';
 import { billingSettings } from '../billing/store.js';
-import { createRecord, getRecord, openSql, resolveObject, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, openSql, resolveObject, updateRecord, registerPresenter } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answers, type FormDefinition } from './forms-eval.js';
 import { listForms, publishedForm } from './forms.js';
@@ -87,6 +88,9 @@ async function lacksPlan(ctx: Ctx, note: Record<string, unknown>): Promise<boole
   return (await query(`select 1 from o_episode e join o_program p on p.id = e.program_id where e.agency_id = $1 and e.id = $2 and e.stage = 'enrolled' and (${isEcmSql('p')} or p.type = 'ccm') and not exists (select 1 from o_care_plan c where c.episode_id = e.id and c.deleted_at is null and c.status = 'active')`, [ctx.agency.id, note.episode_id])).length > 0;
 }
 
+// A signed note keeps its words. The name of a file that was taken off it, because it was about somebody else, is read nowhere any more.
+registerPresenter('note', async (ctx, rows) => { for (const row of rows) if (Array.isArray(row.attached)) row.attached = await withoutRemoved(ctx.agency.id, row.attached); });
+
 export async function getNote(ctx: Ctx, id: string) {
   const note = await freezeIfDue(ctx, await loadNote(ctx, id, true));
   const template = await templateOf(ctx, note).catch(ifMissing(null));
@@ -98,6 +102,7 @@ export async function getNote(ctx: Ctx, id: string) {
   const [booked, billing, words, head, work, supervisor] = await Promise.all([bookedTime(ctx, note), billingOutlook(ctx, note), noteWords(ctx, note), noteHead(ctx, note), stepWork(ctx, note), note.status === 'draft' ? cosignPerson(ctx, (note.cosigner_id as string | null) ?? (await supervisorOf(ctx, String(note.author_id), note.episode_id as string | null))) : null]);
   return {
     ecmEpisodes: ecm.map((e) => e.id), booked, billing, words, head, /** The task or to-do each next step became. */ work, /** Who co-signs unless the author chooses someone else. */ supervisor: supervisor && supervisor.id !== note.author_id ? supervisor : null,
+    /** Files taken off this note because they were filed under the wrong person. */ removed: (await removedFrom(ctx.agency.id, 'note', note.id)).map((r) => ({ at: r.removed_at, by: r.removed_by_name })),
     note, template: template ? { definition: template.def, version: template.version } : null, goals,
     warnings: note.status === 'draft' ? await overlapWarnings(ctx, note) : [], aging, noPlan: note.status === 'draft' && (await planCheck(ctx, note)) === 'warn' && (await lacksPlan(ctx, note)),
     rules: await rulesView(ctx, note, template?.def ?? null),
@@ -213,6 +218,7 @@ export async function noteVersions(ctx: Ctx, id: string) {
   const versions = await query<{ snapshot: Record<string, unknown> | null }>(`select v.id, v.version, v.reason, v.saved_at, v.saved_by, u.name as saved_by_name, v.snapshot from o_note_version v left join "user" u on u.id = v.saved_by where v.agency_id = $1 and v.note_id = $2 and v.deleted_at is null order by v.version desc`, [ctx.agency.id, id]);
   // What this person may not read on the note is not told by an earlier version of it either.
   const closed = new Set([...hiddenFields(ctx, await resolveObject(ctx.agency.id, 'note')), ...((note._masked as string[] | undefined) ?? [])]);
+  for (const v of versions) if (v.snapshot?.attached) v.snapshot = { ...v.snapshot, attached: await withoutRemoved(ctx.agency.id, v.snapshot.attached) };
   const open = (part: unknown) => Object.fromEntries(Object.entries((part ?? {}) as Record<string, unknown>).filter(([k]) => !closed.has(k.split('.')[0]!)));
   return { versions: closed.size ? versions.map((v) => ({ ...v, snapshot: v.snapshot && { ...open(v.snapshot), ...(v.snapshot.words ? { words: open(v.snapshot.words) } : {}) } })) : versions };
 }
@@ -358,7 +364,7 @@ export async function returnNote(ctx: Ctx, id: string, comment: string) {
   if (comment.trim().length < 3) throw badRequest('Enter what needs to change.');
   const saved = await sysUpdate(ctx, 'note', id, { status: 'draft', signed_at: null, signed_by: null, signer_name: null, signature_credentials: null, content_hash: null, returned_at: now().toISOString(), return_comment: comment.trim() }, 'Returned for changes');
   await closeReview(ctx, 'note', id, 'cosign', 'returned', comment);
-  await createTask(ctx, { subject: `Note returned for changes: ${note.number}`, description: comment.trim(), assignee_id: String(note.author_id), member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'review', priority: 'high', source: 'Co-signature', source_key: `note_return:${id}` });
+  await createTask(ctx, { subject: 'Note returned for changes', lines: [['Note', String(note.number)], comment.trim()], assignee_id: String(note.author_id), member_id: String(note.member_id), episode_id: note.episode_id as string | null, type: 'review', priority: 'high', source: 'Co-signature', source_key: `note_return:${id}` });
   return { note: saved };
 }
 
@@ -375,7 +381,9 @@ export async function amendNote(ctx: Ctx, id: string, input: { kind?: 'amendment
   return { note: saved };
 }
 
-const unchanged = async (ctx: Ctx, note: RecordRow): Promise<boolean> => noteContentHash(note) === note.content_hash && (!note.words_hash || (await wordsHash(ctx, note)) === note.words_hash);
+/** What was signed is compared as it stands on file, with the files that were taken off since because they were about somebody else. */
+const asSigned = async (ctx: Ctx, note: RecordRow): Promise<Record<string, unknown>> => ({ ...note, ...(await query<Record<string, unknown>>(`select attached from o_note where agency_id = $1 and id = $2`, [ctx.agency.id, note.id]))[0] });
+const unchanged = async (ctx: Ctx, note: RecordRow): Promise<boolean> => noteContentHash(await asSigned(ctx, note)) === note.content_hash && (!note.words_hash || (await wordsHash(ctx, note)) === note.words_hash);
 /** Checks that a signed note still matches what was signed and that the amendment chain is unbroken. */
 export async function verifyNote(ctx: Ctx, id: string) {
   const note = await loadNote(ctx, id);

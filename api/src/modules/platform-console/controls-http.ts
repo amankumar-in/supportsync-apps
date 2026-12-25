@@ -10,6 +10,7 @@ import { query } from '../../db/client.js';
 import { across } from '../../db/scope.js';
 import { CASES, KINDS } from '../ai/evaluation-cases.js';
 import { approveEvaluation, currentVersion, evaluateChange, listEvaluations, startEvaluation } from '../ai/evaluation.js';
+import { aiAway, AWAY_WORDS } from '../assistant/away.js';
 import { processor, providerReady } from '../assistant/provider.js';
 import { DEFAULT_ZONE, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
@@ -58,7 +59,8 @@ export async function controlRoutes(app: FastifyInstance) {
   app.delete<P>('/api/console/flags/:key', async (request) => { await archiveFlag(await flags(request), request.params.key!); return { ok: true }; });
 
   // ---- versions of the AI ----
-  app.get('/api/console/ai', async (request) => { await requireOperator(request); const v = await currentVersion(); const runs = await listEvaluations(); return { current: { ...v, provider: processor().name, connected: providerReady(), approved: runs.find((r) => r.model === v.model && r.config === v.config && r.approved_at) ?? null }, runs, cases: CASES.map(({ key, name, kind, must }) => ({ key, name, kind: KINDS[kind], must })) }; });
+  const awayNow = () => { const a = aiAway(); return a && { why: AWAY_WORDS[a.why], since: a.since, next: a.next }; };
+  app.get('/api/console/ai', async (request) => { await requireOperator(request); const v = await currentVersion(); const runs = await listEvaluations(); return { current: { ...v, provider: processor().name, connected: providerReady(), away: awayNow(), approved: runs.find((r) => r.model === v.model && r.config === v.config && r.approved_at) ?? null }, runs, cases: CASES.map(({ key, name, kind, must }) => ({ key, name, kind: KINDS[kind], must })) }; });
   const forAll = async (request: FastifyRequest, key: string) => { const o = await requireOperator(request, key); if (o.scopeAgencyId) throw badRequest('Your Operator account is limited to one agency.'); return o; };
   app.post('/api/console/ai/evaluations', async (request, reply) => { const o = await forAll(request, 'readiness.manage'); const id = await startEvaluation(app, o.user.name); await consoleAudit(o, { action: 'ai.evaluate', area: 'ai', target: id, summary: 'Started an evaluation of the AI' }); return reply.code(201).send({ id }); });
   app.post<P>('/api/console/ai/evaluations/:id/approve', async (request) => { const o = await forAll(request, 'readiness.manage'); await requireConfirmed(request, o); await approveEvaluation(o, z.uuid().parse(request.params.id), z.object({ note: z.string().max(1000).default('') }).parse(request.body ?? {}).note); return { ok: true }; });

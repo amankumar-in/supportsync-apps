@@ -71,7 +71,7 @@ defineAction({
     if (i.note.length < 3) throw fieldError('note', i.outcome === 'failed' ? 'What went wrong is required.' : 'How it was confirmed is required.');
     await sysUpdate(ctx, D, d.id, { delivery: i.outcome, delivery_on: i.on, delivery_by: ctx.user.id, delivery_note: i.note });
     const key = `disclosure:${d.id}:resend`;
-    if (i.outcome === 'failed') await createTask(ctx, { subject: `Send disclosure ${String(d.number)} again`, assignee_id: (d.disclosed_by as string | null) ?? ctx.user.id, due_date: agencyToday(ctx), member_id: String(d.member_id), episode_id: (d.episode_id as string | null) ?? null, source: 'Disclosure log', source_key: key }); else await closeTask(ctx, key);
+    if (i.outcome === 'failed') await createTask(ctx, { subject: 'Send the disclosure again', lines: [['Disclosure', String(d.number)]], assignee_id: (d.disclosed_by as string | null) ?? ctx.user.id, due_date: agencyToday(ctx), member_id: String(d.member_id), episode_id: (d.episode_id as string | null) ?? null, source: 'Disclosure log', source_key: key }); else await closeTask(ctx, key);
     return { id: d.id, delivery: i.outcome };
   },
 });

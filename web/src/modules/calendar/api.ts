@@ -1,4 +1,5 @@
 // Calls to /api/calendar/*. The contract is docs/api/calendar.md.
+import { announceChange, fillsPanel } from '../../lib/refresh';
 import { restrictedHeader } from '../../lib/restricted';
 import { keepTyped } from '../../lib/typed';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,11 +17,11 @@ export class ConflictError extends ApiError {
 }
 
 export async function cal<T>(path: string, init: { method?: string; json?: unknown; signal?: AbortSignal } = {}): Promise<T> {
-  const agency = activeAgency.get();
+  const agency = activeAgency.get(); const asks = fillsPanel(); const method = (init.method ?? (init.json !== undefined ? 'POST' : 'GET')).toUpperCase();
   let response: Response;
   try {
     response = await fetch(`${API_URL}${path}`, {
-      credentials: 'include', method: init.method ?? (init.json !== undefined ? 'POST' : 'GET'), signal: init.signal,
+      credentials: 'include', method, signal: init.signal,
       headers: { ...(init.json !== undefined ? { 'Content-Type': 'application/json' } : {}), ...(agency ? { 'x-agency-id': agency } : {}), ...activityHeader(), ...restrictedHeader() },
       ...(init.json !== undefined ? { body: JSON.stringify(init.json) } : {}),
     });
@@ -28,6 +29,8 @@ export async function cal<T>(path: string, init: { method?: string; json?: unkno
     if ((error as Error).name === 'AbortError') throw error;
     throw new ApiError(0, 'offline', 'Could not reach the server. Check your connection and try again.');
   }
+  // Like `api`: what was changed here is read again everywhere on the page, such as the counts on tabs.
+  if (response.ok && !asks && !response.headers.get('x-unchanged')) announceChange(path, method);
   if (response.status === 204) return undefined as T;
   const body = await response.json().catch(() => null);
   if (!response.ok) {
@@ -87,7 +90,7 @@ export function useEvents(params: EventsParams | null) {
   });
 }
 export interface CareFacts { coverage: { check_id: string | null; status: string | null; active: boolean | null; headline: string | null; payer: string | null; checked_at: string | null } | null; can_check: boolean; needs?: Array<{ kind: 'consent' | 'form'; key: string; label: string; done: boolean; to: string | null }>; missed?: { missed: number; days: number; limit: number; reached: boolean } | null; missed_fee?: { amount: number } | null; charge?: { id: string; number: string; status: string } | null; home?: { address: string | null; confidential: boolean } | null; authorization?: { id: string; number: string; status: string; start: string | null; end: string | null; approved: number | null; left: number | null } | null; consent: { type: 'telehealth_video' | 'telehealth_audio'; on_file: boolean } | null }
-export const fetchEvent = (id: string) => cal<{ event: CalEvent; series: SeriesInfo | null; care?: CareFacts | null }>(`/api/calendar/events/${encodeURIComponent(id)}`);
+export const fetchEvent = (id: string) => cal<{ event: CalEvent; series: SeriesInfo | null; care?: CareFacts | null; overlaps?: string[] }>(`/api/calendar/events/${encodeURIComponent(id)}`);
 export function useEvent(id: string | null | undefined) {
   return useQuery({ queryKey: ['cal', 'event', id], queryFn: () => fetchEvent(id!), enabled: Boolean(id), staleTime: 10_000 });
 }
@@ -108,7 +111,7 @@ export const calendarApi = {
   move: (id: string, body: Record<string, unknown>, extra: WriteExtra = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/move`, { json: { ...body, ...extra } }),
   remove: (id: string, extra: { scope?: string; notify?: boolean } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}${qs({ scope: extra.scope, notify: extra.notify ? 'true' : undefined })}`, { method: 'DELETE' }),
   duplicate: (id: string, body: Record<string, unknown> = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/duplicate`, { json: body }),
-  status: (id: string, action: string, body: { reason?: string | null; note?: string | null; contact_confirmed?: boolean } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/status`, { json: { action, ...body } }),
+  status: (id: string, action: string, body: { reason?: string | null; note?: string | null; contact_confirmed?: boolean; override_reason?: string | null } = {}) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/status`, { json: { action, ...body } }),
   cancel: (id: string, body: { reason: string; note?: string | null; cancelled_by: 'member' | 'staff' | 'agency'; scope?: string; notify?: boolean }) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/cancel`, { json: body }),
   reschedule: (id: string, body: Record<string, unknown>) => cal<ActionResult>(`/api/calendar/events/${enc(id)}/reschedule`, { json: body }),
   note: (id: string, memberId?: string) => cal<{ note: { id: string }; created: boolean; event: CalEvent }>(`/api/calendar/events/${enc(id)}/note`, { json: memberId ? { member_id: memberId } : {} }),

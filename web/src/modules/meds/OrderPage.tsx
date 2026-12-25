@@ -37,7 +37,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
   const r = d.record; const { can, option, personName } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const file = useFile();
   const [open, setOpen] = useState<'result' | 'review' | null>(null); const [dialog, setDialog] = useState<Dialog | null>(null); const [trend, setTrend] = useState<string | null>(null); const [old, setOld] = useState(false);
   const items = (r.items as Item[] | null) ?? []; const answers = (r.answers as Array<{ question: string; answer: string }> | null) ?? []; const diagnoses = (r.diagnoses as Array<{ id: string; code: string | null; description: string }> | null) ?? [];
-  const results = d.results.filter((x) => old || !x.replaced_by_id); const current = d.results.filter((x) => !x.replaced_by_id); const status = String(r.status); const type = String(r.type);
+  const results = d.results.filter((x) => old || !x.replaced_by_id); const current = d.results.filter((x) => !x.replaced_by_id); const report = current.find((x) => x.document_id)?.document_id ?? null; const status = String(r.status); const type = String(r.type);
   const overdue = Boolean(r.due_on) && String(r.due_on).slice(0, 10) < agencyToday() && !['completed', 'cancelled', 'final', 'corrected'].includes(status);
   const critical = current.filter((x) => x.flag === 'critical' && x.review === 'needed');
   const start = (s: OpenStep) => setDialog({ ...s, run: async (values) => { const done = await api<{ go?: string | null }>(`/api/orders/${r.id}/steps/${s.key}`, { json: values }); void message.success('Saved'); if (done.go) navigate(done.go); } });
@@ -136,6 +136,7 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
             d.lab && ['Electronic ordering', <span key="e">Not connected{d.lab.agreement && <small className="md-small">Interface agreement signed {formatDate(d.lab.agreement.signed_on)} by {d.lab.agreement.signed_by}</small>}</span>],
             Boolean(labelOf(r, 'episode_id')) && ['Episode', labelOf(r, 'episode_id')], Boolean(labelOf(r, 'monitoring_id')) && ['Monitoring rule', labelOf(r, 'monitoring_id')],
             Boolean(labelOf(r, 'document_id')) && ['Order on file', <Button key="f" type="link" className="md-link" onClick={() => file(`/api/documents/${String(r.document_id)}/content`)}>{labelOf(r, 'document_id')}</Button>],
+            Boolean(report) && [type === 'imaging' ? 'Report' : 'Lab report', <Button key="lr" type="link" className="md-link" onClick={() => file(`/api/documents/${report!}/content`)}>Open report</Button>],
             repeat && ['Standing order', repeat], Boolean(r.next_on) && ['Next order date', formatDate(r.next_on)], Boolean(r.completed_on) && ['Completed', formatDate(r.completed_on)],
             Boolean(r.sensitive) && ['Restricted', 'Yes'], Boolean(r.notes) && ['Notes', String(r.notes)],
           ]} />

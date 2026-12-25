@@ -1,3 +1,4 @@
+import { handedBack, handedKind, whenLocked } from './handed';
 import { API_URL } from '../config';
 import { waitFor } from './waiting';
 import { confirmIdentity } from './identity';
@@ -55,7 +56,9 @@ const OWN_401 = ['wrong_password', 'password_needed', 'identity_required'];
 type Init = RequestInit & { json?: unknown };
 export function api<T>(path: string, init: Init = {}): Promise<T> {
   const method = (init.method ?? (init.json !== undefined ? 'POST' : 'GET')).toUpperCase();
-  if (method === 'GET' || init.body !== undefined || init.signal || init.keepalive || onlyAsks(path)) return send<T>(path, init);
+  if (method === 'GET' || init.keepalive || onlyAsks(path)) return send<T>(path, init);
+  // A file, or work that can be canceled: a key of its own, so that it waits for a new version like every save. It is not shared with a second press.
+  if (init.body !== undefined || init.signal) return send<T>(path, init, crypto.randomUUID());
   return once(`${method} ${path} ${activeAgency.get() ?? ''} ${JSON.stringify(init.headers ?? null)} ${JSON.stringify(init.json ?? null)}`, (key) => send<T>(path, init, key));
 }
 
@@ -94,7 +97,10 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
     const wrongWay = response.status === 403 ? { passkey_needed: 'passkey', sso_needed: 'sso', sso_elsewhere: 'agency' }[String(body?.code)] : undefined;
     if (wrongWay) { void fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).finally(() => location.assign(signInUrl(wrongWay))); }
     // This sign-in was handed to someone who signs: nothing opens until the staff member unlocks it.
-    if (response.status === 423 && body?.code === 'handed_over' && location.pathname !== '/sign/unlock') location.assign('/sign/unlock');
+    // A member who goes back in the browser comes to their form again, never to a page of staff (lib/handed.ts).
+    if (response.status === 423 && body?.code === 'handed_over') { const to = whenLocked(location.pathname); if (to) location.replace(to); }
+    // The handed page is gone (its link ended): staff are no longer led back to it.
+    if ((response.status === 404 || response.status === 410) && path.startsWith('/api/public/') && handedKind(location.pathname)) handedBack();
     // Something is being signed: the person confirms who they are, and the same request goes again.
     if (response.status === 403 && body?.code === 'identity_needed') { if (await confirmIdentity((body.fields as Array<{ path: string }> | undefined)?.some((f) => f.path === 'meaning'))) return send<T>(path, init, key); throw new ApiError(403, 'not_signed', 'Not signed.'); }
     // A restricted record says why it is opened first.

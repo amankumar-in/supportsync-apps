@@ -18,6 +18,7 @@ import { notifyMany, registerNotificationEvent } from '../messaging/notify.js';
 import './tables.js';
 import { parseTemplate } from './template.js';
 import { getTemplate } from './templates.js';
+import { refuseFaults } from './template-check.js';
 
 registerDdl(
   `create table if not exists doc_template_next (
@@ -62,6 +63,7 @@ defineAction({
   input: z.object({ template_id, starts_on: z.iso.date().nullable().optional().describe('The first day of the new version (YYYY-MM-DD). Leave empty for now.') }),
   run: async (ctx, i) => {
     const t = await getTemplate(ctx, i.template_id); const next = await nextOf(ctx, t.id); if (!next) throw badRequest('This template has no draft.');
+    await refuseFaults(ctx.agency.id, { ...t, ...next.values });
     if (i.starts_on && i.starts_on > agencyToday(ctx)) {
       await query(`update doc_template_next set starts_on = $3, published_by = $4 where agency_id = $1 and template_id = $2`, [ctx.agency.id, t.id, i.starts_on, ctx.user.id]);
       await log(ctx, t, `Published the next version from ${usDay(i.starts_on)}`); return { starts_on: i.starts_on };
@@ -77,6 +79,7 @@ defineAction({
   run: async (ctx, i) => {
     const t = await getTemplate(ctx, i.template_id); const next = i.draft ? await nextOf(ctx, t.id) : null; if (i.draft && !next) throw badRequest('This template has no draft.'); const v = { ...t, ...next?.values } as Record<string, unknown>;
     if (!String(v.body ?? '').trim() && !t.blank_document_id) throw badRequest('This template has no text yet.');
+    await refuseFaults(ctx.agency.id, v, 'be approved');
     if (String(v.language ?? 'English').toLowerCase() !== 'english' && !(i.translator_review ?? String(v.translator_review ?? '')).trim()) throw fieldError('translator_review', 'Enter who reviewed the translation.');
     const set = { approved_at: now().toISOString(), approved_by: ctx.user.id, ...(i.lawyer_approval ? { lawyer_approval: i.lawyer_approval } : {}), ...(i.translator_review ? { translator_review: i.translator_review } : {}) };
     if (next) await query(`update doc_template_next set values = values || $3::jsonb where agency_id = $1 and template_id = $2`, [ctx.agency.id, t.id, JSON.stringify(set)]); else await updateRecord(ctx, 'document_template', t.id, internal(set), { system: true });

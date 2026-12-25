@@ -8,6 +8,8 @@
 // Nothing typed by a person is placed into SQL as text. Field names are looked up in the registry
 // (which only knows keys made of a-z, 0-9 and _), values are passed as query parameters, and
 // formulas are compiled from a parsed tree (see formula.ts).
+import { titlesHiddenSql } from '../../platform/change-gate.js';
+import { groupCodes } from '../billing/reference.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { query, timeLimit, transaction } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
@@ -164,7 +166,12 @@ class Builder {
   }
 
   /** A program beside a member counts as empty for whoever may not read its name. */
-  private column(object: ResolvedObject, field: FieldDef, alias: string): string { return this.options.system ? columnExpr(field, alias) : programColumn(this.ctx, object, field, alias); }
+  private column(object: ResolvedObject, field: FieldDef, alias: string): string {
+    if (this.options.system) return columnExpr(field, alias);
+    // The audit trail keeps the name a record had that day: where the record hides it from this person now, the entry says it no more.
+    const kept = object.key === 'audit_entry' && ['record_label', 'summary', 'reason'].includes(field.key) ? titlesHiddenSql(this.ctx, `${alias}.record_type`, `${alias}.record_id`) : null; const column = programColumn(this.ctx, object, field, alias);
+    return kept ? `(case when not ${kept} then ${column} end)` : column;
+  }
 
   private join(path: string, from: string, source: ResolvedObject, field: FieldDef, target: ResolvedObject): string {
     const existing = this.aliases.get(path);
@@ -1020,6 +1027,9 @@ async function assemble(
       // Counted, but named only for who may open it.
       const seen = await visibleNames(ctx, group.val.ref, [...values].filter(isUuid)); let closed = 0;
       for (const value of values) map.set(value, seen.has(value) ? seen.get(value) || 'Untitled' : `No access${(closed += 1) > 1 ? ` (${closed})` : ''}`);
+    } else if (group.val.field?.key === 'group_code') {
+      // The payer's two letters, in words.
+      for (const value of values) map.set(value, groupCodes[value]?.split(/[:.]/)[0] ?? value);
     } else if (group.val.picklist) {
       for (const option of picklists.get(group.val.picklist) ?? []) map.set(option.value, option.label);
     } else if (group.meta.kind === 'date') {

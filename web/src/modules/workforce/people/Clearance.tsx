@@ -14,7 +14,7 @@ import { Why } from '../../../platform/Why';
 
 type Mode = 'block' | 'warn' | 'off';
 interface Item { key: string; label: string; mode: Mode; ok: boolean; why: string | null; until: string | null; override: { reason: string; until: string; by: string } | null }
-interface Answer { needed: boolean; cleared: boolean; enforced: boolean; mayOverride: boolean; items: Item[] }
+interface Answer { needed: boolean; cleared: boolean; enforced: boolean; mayOverride: boolean; recordedBy: string | null; items: Item[] }
 
 const LISTS = ['oig', 'sam', 'medi_cal'];
 /** What a met item says, and what the way to record a missing one is called. */
@@ -25,7 +25,7 @@ const WHERE: Record<string, string> = { hipaa: '?tab=training', oig: '/workforce
 
 export function ClearanceCard({ userId }: { userId: string }) {
   const q = useQuery({ queryKey: ['staff-clearance', userId], queryFn: () => act<Answer>('get_staff_clearance', { user_id: userId }), retry: false });
-  const [allow, setAllow] = useState<Item | null>(null);
+  const [allow, setAllow] = useState<Item | null>(null); const [all, setAll] = useState(false);
   const d = q.data; if (!d?.needed) return null;
   return (
     <Card size="small" title="Clearance to work with members" extra={<Status tone={d.cleared ? 'good' : d.enforced ? 'bad' : 'warn'}>{d.cleared ? 'Cleared' : 'Not cleared'}</Status>}>
@@ -39,12 +39,22 @@ export function ClearanceCard({ userId }: { userId: string }) {
               {i.ok ? <Status tone="good">{met(i.key, i.until)}</Status> : i.override ? <Status tone="warn">{`Override until ${formatDate(i.override.until)}`}</Status>
                 : <Status tone={i.mode === 'block' ? 'bad' : 'warn'}>{i.why}</Status>}
               {i.override && <Typography.Text type="secondary">{i.override.by}: {i.override.reason}</Typography.Text>}
+              {!i.ok && !i.override && !d.mayOverride && (i.key === 'hipaa' ? <Link to="/workforce/training">Take the training</Link>
+                : <Typography.Text type="secondary">{`Ask ${d.recordedBy ?? 'your administrator'} to record it`}</Typography.Text>)}
               {!i.ok && !i.override && <Why rule={`clearance.${i.key}`} />}{!i.ok && !i.override && d.mayOverride && <Link to={WHERE[i.key] ?? '?tab=credentials'} aria-label={`${record(i.key)}: ${i.label}`}>{record(i.key)}</Link>}
               {!i.ok && !i.override && d.mayOverride && <Button type="link" size="small" onClick={() => setAllow(i)}>Temporary override</Button>}
             </span>
           </li>
         ))}
       </ul>
+      {d.mayOverride && d.items.filter((i) => i.mode === 'block' && !i.ok && !i.override).length > 1 && <Button onClick={() => setAll(true)}>Override everything missing</Button>}
+      {all && (
+        <Ask title="Temporary override: everything missing" ok="Save override" done="Override recorded" onClose={() => setAll(false)}
+          run={(v) => act('override_staff_clearance', { user_id: userId, reason: v.reason, ends_on: v.ends_on })}>
+          <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
+          <Form.Item name="ends_on" label="Ends on" rules={[{ required: true, message: 'End date is required.' }]}><DateInput /></Form.Item>
+        </Ask>
+      )}
       {allow && (
         <Ask title={`Temporary override: ${allow.label}`} ok="Save override" done="Override recorded" onClose={() => setAllow(null)}
           run={(v) => api('/api/o/clearance_override', { json: { user_id: userId, item: allow.key, reason: v.reason, ends_on: v.ends_on } })}>

@@ -552,7 +552,7 @@ export async function makeGraduationReviews(): Promise<number> {
     const [has] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [e.agency_id, key]);
     if (has) return;
     const ctx = await systemCtx(e.agency_id);
-    await createRecord(ctx, 'task', { subject: `Graduation review for ${e.number}: is the member ready to step down?`, description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
+    await createRecord(ctx, 'task', { subject: 'Graduation review: is the member ready to step down?', description: `Case ${e.number}. ${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
     await notify(e.agency_id, e.care_manager_id, { title: `A graduation review is due for ${e.number}`, body: e.why, link: `/o/episode/${e.id}`, kind: 'action' });
     made += 1;
   });

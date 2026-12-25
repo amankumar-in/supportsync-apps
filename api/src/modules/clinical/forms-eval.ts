@@ -925,7 +925,7 @@ export function richWords(value: unknown): string {
 // Evaluating a whole form
 // ---------------------------------------------------------------------------------------------
 
-export interface FiredAlert { key: string; severity: Severity; message: string; flag: string | null; task: TaskTemplate | null; notifySupervisor: boolean; /** Its rule reads a sensitive question: what is written for others to see uses neutral words. */ restricted?: boolean }
+export interface FiredAlert { key: string; severity: Severity; message: string; flag: string | null; task: TaskTemplate | null; notifySupervisor: boolean; /** Its rule reads a sensitive question: what is written for others to see uses neutral words. */ restricted?: boolean; /** Its rule reads a sensitive question among others, and the others alone make it true: it says nothing about the sensitive one, so it keeps its words for everybody. */ open?: true }
 export interface FormEvaluation {
   /** Answers after hidden fields are removed and calculated fields are added. */
   values: Answers;
@@ -1134,7 +1134,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
 
   const alerts: FiredAlert[] = [];
   for (const rule of def.alerts ?? []) {
-    if (testCondition(rule.when, scope)) alerts.push({ key: rule.key, severity: rule.severity, message: tr(rule.message, lang), flag: rule.flag ?? null, task: rule.task ?? null, notifySupervisor: Boolean(rule.notifySupervisor), ...(readsHidden(def, rule.when) ? { restricted: true } : {}) });
+    if (testCondition(rule.when, scope)) alerts.push({ key: rule.key, severity: rule.severity, message: tr(rule.message, lang), flag: rule.flag ?? null, task: rule.task ?? null, notifySupervisor: Boolean(rule.notifySupervisor), ...(!readsHidden(def, rule.when) ? {} : standsWithout(def, rule.when, scope) ? { open: true as const } : { restricted: true }) });
   }
 
   return {
@@ -1292,6 +1292,16 @@ export const answeredAmong = (keys: Set<string>, answers: Answers): Set<string> 
 export const sensitiveKeys = (def: FormDefinition): Set<string> => new Set(allFields(def).filter((f) => f.sensitive).map((f) => f.key));
 
 const readsHidden = (def: FormDefinition, when: Condition | undefined, only?: Set<string>) => { const hidden = madeFrom(def, only ?? sensitiveKeys(def)); return conditionFields(when).some((path) => hidden.fields.has(path.split('.')[0]!) || (path.startsWith('$score.') && hidden.scores.has(path.slice(7).split('.')[0]!))); };
+/** Whether a rule is true by its readable parts alone: one branch of an "any" that reads no sensitive answer is true, or every part of an "all" is true that way. A part that reads a sensitive answer never counts, and neither does a "not" around one. */
+function standsWithout(def: FormDefinition, when: Condition | undefined, scope: Scope): boolean {
+  if (!when) return true;
+  if (!readsHidden(def, when)) return testCondition(when, scope);
+  if ('any' in when) return when.any.some((c) => standsWithout(def, c, scope));
+  if ('all' in when) return when.all.every((c) => standsWithout(def, c, scope));
+  return false;
+}
+/** Whether a condition reads one of these answers, or something worked out from them. */
+export const readsAnswers = (def: FormDefinition, when: Condition | undefined, keys: Set<string>): boolean => readsHidden(def, when, keys);
 export const neutralWords = (severity: Severity, flag: string | null | undefined, lang: Lang) => {
   const safety = severity === 'critical' || severity === 'high' || flag === 'suicide_risk' || flag === 'safety';
   if (lang === 'es') return safety ? 'Hay una preocupación de seguridad en una respuesta restringida. Siga el protocolo de crisis y avise a su supervisor.' : 'Una respuesta restringida requiere seguimiento. Pregunte a su supervisor.';
@@ -1300,7 +1310,7 @@ export const neutralWords = (severity: Severity, flag: string | null | undefined
 export function neutralAlerts<T extends { key: string; severity: Severity; message: string; flag?: string | null }>(def: FormDefinition, alerts: T[], lang: Lang = 'en', only?: Set<string>): T[] {
   const out: T[] = [];
   for (const alert of alerts) {
-    if (!readsHidden(def, def.alerts?.find((r) => r.key === alert.key)?.when, only)) { out.push(alert); continue; }
+    if (('open' in alert && alert.open === true) || !readsHidden(def, def.alerts?.find((r) => r.key === alert.key)?.when, only)) { out.push(alert); continue; }
     const message = neutralWords(alert.severity, alert.flag, lang);
     // The task a rule asks for names the answer too.
     if (!out.some((a) => a.message === message && a.flag === alert.flag)) out.push({ ...alert, message, ...('task' in alert ? { task: null } : {}) });

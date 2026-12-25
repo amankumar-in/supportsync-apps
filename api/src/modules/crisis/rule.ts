@@ -1,17 +1,43 @@
 // The urgent tasks that a possible crisis makes. They close only with a word on what was done, or as a false alarm with the reason; the assistant never closes one.
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { assistantScope } from '../assistant/scope.js';
-import type { Danger } from './words.js';
+import { CLOSES_ALARM, closesAlarms, CRISIS } from '../../platform/alarm.js';
+import { ableTo } from '../../platform/by-role.js';
+import type { HookContext } from '../../platform/types.js';
+import { DANGERS, type Danger } from './words.js';
 
-/** The source of such a task. The mark on a conversation and on the member stands as long as one of them is open. */
-export const CRISIS = 'Safety check';
+export { CRISIS };
 export const OPEN_TASK = `('open','in_progress','waiting')`;
 /** An answer on a form that is about somebody's safety and cannot wait. Its follow-up is a safety task, whoever filled in the form. */
 export const dangerAnswer = (flag: string | null | undefined, severity: string | null | undefined, urgent: boolean): boolean =>
   severity === 'critical' || (urgent && ['suicide_risk', 'harm_to_others_risk', 'safety_concern', 'need_safety'].includes(flag ?? ''));
+/** What stands on a mark of this task, read from its first line ("Why: Possible overdose. Found by ..."). */
+export function markOfDetails(details: unknown): { kind: Danger; mark: string } | null {
+  const text = String(details ?? ''); const hits = (Object.entries(DANGERS) as Array<[Danger, { mark: string }]>).map(([kind, d]) => ({ kind, mark: d.mark, at: text.indexOf(`${d.mark}.`) })).filter((x) => x.at >= 0).sort((a, b) => a.at - b.at);
+  return hits[0] ? { kind: hits[0].kind, mark: hits[0].mark } : null;
+}
+/** Who may close this alarm: somebody who does care work and has the task or may open the member. */
+async function mayClose(ctx: HookContext, task: Record<string, unknown>): Promise<boolean> {
+  if (!closesAlarms(ctx)) return false; if (task.assignee_id === ctx.userId) return true;
+  const { closedLink } = await import('../tasks/access.js'); return (await closedLink(ctx.agencyId, ctx.userId, task)) === null;
+}
+const CARE_TEAM_ONLY = 'Only the care team can close or change this task. You can say that you are on it, or give it to somebody of the care team.';
+/** What everybody who sees the task may do: start, and hand it on. */
+const FOR_EVERYBODY = new Set(['status', 'status_detail', 'assignee_id', 'owner_id', 'watcher_ids', 'reminded_at']);
 /** Asked on every save of a task (objects/care.ts). */
-export function assertCrisisWords(next: Record<string, unknown>, existing: Record<string, unknown> | null): void {
+export async function assertCrisisWords(ctx: HookContext, next: Record<string, unknown>, existing: Record<string, unknown> | null): Promise<void> {
   if (existing?.source !== CRISIS) return;
+  // The product's own steps are asked by the person who caused them (a signed note closes the task), and not at all when nobody did.
+  if (!ctx.userId.startsWith('system') && !(await mayClose(ctx, existing))) {
+    const changed = Object.keys(next).filter((k) => next[k] !== undefined && JSON.stringify(next[k]) !== JSON.stringify(existing[k]));
+    if (['done', 'cancelled'].includes(String(next.status ?? existing.status)) || (!ctx.system && changed.some((k) => !FOR_EVERYBODY.has(k)))) throw forbidden(CARE_TEAM_ONLY);
+    // An alarm never lacks a hand of the care team: it is not taken from them, and it is handed only to them.
+    if (changed.includes('assignee_id') && !ctx.system && !closesAlarms(ctx)) {
+      const team = new Set((await Promise.all(CLOSES_ALARM.map((p) => ableTo(ctx.agencyId, p)))).flat()); const [from, to] = [existing.assignee_id, next.assignee_id].map((v) => (typeof v === 'string' && v ? v : null));
+      if (from && from !== ctx.userId && team.has(from)) throw forbidden('This task stays with the care team. Say that you are on it, and you get a task of your own.');
+      if (!to || !team.has(to)) throw forbidden('Give this task to somebody of the care team.');
+    }
+  }
   // It is not put off, and it stays what it is, or the mark would go without a word.
   if (next.snoozed_until || next.working_date) throw badRequest('A safety task cannot be put off. Hand it to somebody who can act now.');
   if ((next.source !== undefined && next.source !== existing.source) || (next.source_key !== undefined && next.source_key !== existing.source_key)) throw badRequest('This safety task stays one until it is closed.');

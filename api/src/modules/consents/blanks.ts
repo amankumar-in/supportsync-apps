@@ -40,7 +40,8 @@ const SERVICES: Record<'ecm' | 'cs', Pair> = { ecm: { english: 'Enhanced Care Ma
 
 /** What the agency has on record: the services it runs, the notice it has in effect and how long it keeps recordings. */
 export async function knownBlanks(agency: Pick<AgencyRow, 'id' | 'settings'>): Promise<Record<string, Pair>> {
-  const out: Record<string, Pair> = {};
+  // The state's model consent says to fill its example and change nothing else: our standard one stands there from the start, so no script is read with a placeholder.
+  const out: Record<string, Pair> = { examples: KINDS.examples!.propose! };
   const programs = await query<{ type: string | null }>(`select distinct type from o_program where agency_id = $1 and deleted_at is null and coalesce(status, 'active') = 'active'`, [agency.id]);
   const runs = [programs.some((p) => isEcmType(p.type)) && SERVICES.ecm, programs.some((p) => p.type === 'cs') && SERVICES.cs].filter((s): s is Pair => Boolean(s));
   if (runs.length) out.service = { english: runs.map((s) => s.english).join(' and '), spanish: runs.map((s) => s.spanish).join(' y ') };
@@ -55,7 +56,7 @@ export async function knownBlanks(agency: Pick<AgencyRow, 'id' | 'settings'>): P
   return out;
 }
 
-const plainWords = (blank: string) => { const w = blank.slice(1, -1).toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
+const plainWords = (blank: string) => { const w = blank.slice(1, -1).toLowerCase().replace(/medi-cal/g, 'Medi-Cal'); return w.charAt(0).toUpperCase() + w.slice(1); };
 /** Each blank of a text as a question, in the order of the text. */
 export function blankQuestions(texts: Texts, language: Language, known: Record<string, Pair>): Blank[] {
   return blanksIn(texts).map((blank) => {

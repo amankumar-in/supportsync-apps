@@ -278,4 +278,23 @@ describe.skipIf(!url)('records with a sensitive tag', () => {
     // The supervisor of the case is approved: the work moves to them with its date, and the question is closed.
     await decide('clin', true); expect(await now()).toMatchObject({ to: 'clin', due: '2026-01-05', asks: ['done'] });
   });
+
+  it('marks a restricted record as entered in error, keeps its reason and paper restricted, and opens both only with a reason', async () => {
+    const files = await import('../../src/modules/documents/files.js'); const mine = await make('member', { first_name: 'Zztest', last_name: 'Fifth', date_of_birth: '1980-01-01', status: 'active', care_manager_id: people.ana!.id, owner_id: people.ana!.id });
+    const consent = await make('consent', { member_id: mine, type: 'release_of_information', recipient_name: 'ZZTEST Clinic', title: `${MARK} consent`, sensitive_tags: ['hiv'] });
+    const paper = await scope.inAgency(agencyId, async () => scope.openTags('keeping', async () => {
+      const id = (await files.createDocumentFromBuffer(sys, Buffer.from('ZZTEST restricted paper'), { name: `${MARK} paper.txt`, mime: 'text/plain', memberId: mine })).id; await db.query(`update o_document set sensitive_tags = '{hiv}' where id = $1`, [id]);
+      await db.query(`update o_consent set document_id = $2, signed_on = '2026-01-02', status = 'active', sensitive_tags = '{hiv}' where id = $1`, [consent, id]); return id;
+    }));
+    expect((await act('officer', 'decide_tag_approval', { tag: 'hiv', user_id: people.ana!.id, approved: true })).s).toBe(200); const what = { object: 'consent', record_id: consent };
+    await db.query(`update role set permissions = array_append(permissions, 'consent.delete') where id = $1`, [roles.care_manager]);
+    const early = await act('ana', 'mark_entered_in_error', { ...what, reason: `${MARK} reason` }); expect(early.s).toBeGreaterThanOrEqual(400);
+    const opened = await act('ana', 'open_restricted_records', { member_id: mine, ...REASON }); expect(opened.s).toBe(200); const h = { 'x-restricted-open': opened.b.id };
+    const marked = await act('ana', 'mark_entered_in_error', { ...what, reason: `${MARK} reason` }, h); expect(marked.s, marked.text.slice(0, 300)).toBe(200);
+    const kept = (await raw.query(`select error_reason like '{{sealed1:%' as sealed, error_at from o_consent where id = $1`, [consent])).rows[0]; expect(kept.error_at).not.toBeNull(); expect(kept.sealed).toBe(true);
+    // Without opening it: neither the record, nor its paper, nor a word of the reason.
+    const shut = await act('ana', 'show_entered_in_error', what); expect(shut.s).toBeGreaterThanOrEqual(400); expect(shut.text).not.toContain(MARK); expect((await call('ana', 'GET', `/api/documents/${paper}/content`)).s).toBeGreaterThanOrEqual(400);
+    expect((await act('nell', 'show_entered_in_error', what, h)).s).toBeGreaterThanOrEqual(400);
+    const shown = await act('ana', 'show_entered_in_error', what, h); expect(shown.s, shown.text.slice(0, 300)).toBe(200); expect(shown.b.record.error_reason).toBe(`${MARK} reason`); expect(shown.b.papers.map((d: any) => d.id)).toEqual([paper]);
+  });
 });

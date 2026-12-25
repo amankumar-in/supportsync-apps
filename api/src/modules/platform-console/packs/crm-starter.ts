@@ -24,8 +24,8 @@ export const CRM_SECTIONS: PackContent['sections'] = {
   ],
   saved_views: [
     view('lead', 'New and not contacted', [{ field: 'status', op: 'in', value: ['new', 'attempting'] }], ['name', 'source', 'phone', 'owner_id', 'created_at'], { field: 'created_at', dir: 'asc' }, 10),
-    view('organization', 'Follow-up overdue', [{ field: 'next_follow_up', op: 'relative', value: 'past' }], ['name', 'tier', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'], { field: 'next_follow_up', dir: 'asc' }, 10),
-    view('organization', 'Top partners', [{ field: 'tier', op: 'in', value: ['a_top_partner'] }], ['name', 'type', 'last_contact_date', 'next_follow_up', 'referral_volume', 'owner_id'], { field: 'last_contact_date', dir: 'asc' }, 20),
+    view('organization', 'Follow-up overdue', [{ field: 'next_follow_up', op: 'relative', value: 'past' }], ['name', 'tier', 'last_contact_date', 'next_follow_up', 'referrals_12m', 'referral_volume', 'owner_id'], { field: 'next_follow_up', dir: 'asc' }, 10),
+    view('organization', 'Top partners', [{ field: 'tier', op: 'in', value: ['a_top_partner'] }], ['name', 'type', 'last_contact_date', 'next_follow_up', 'referrals_12m', 'referral_volume', 'owner_id'], { field: 'last_contact_date', dir: 'asc' }, 20),
     view('opportunity', 'No next step', [{ field: 'next_step_date', op: 'is_empty' }, { field: 'result', op: 'is_empty' }], ['name', 'organization_id', 'stage', 'amount', 'close_date', 'owner_id'], { field: 'close_date', dir: 'asc' }, 10),
   ],
   automation_rules: [

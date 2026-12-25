@@ -1,6 +1,7 @@
 // One signature request. A draft is prepared on the canvas (Prepare.tsx); once sent, this is where it stands, what is in the way,
 // and what can still be done about it. Precedent: the DocuSign envelope page.
 import { historyItem } from '../../../platform/FieldValue';
+import { handOver } from '../../../lib/handed';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Drawer, Dropdown, Form, Input, Modal, Select, Skeleton, Upload, type MenuProps } from 'antd';
 import { useEffect, useState } from 'react';
@@ -109,7 +110,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
     ...(s.not_before && s.status === 'waiting' && !s.active ? [{ key: 'now', label: 'Ask now', onClick: () => void run('now', async () => { await post(`/signers/${s.id}/ask-now`); done(`${s.name} was asked`); }) }] : []),
     ...(s.active && s.kind !== 'staff' && detail.paper_only.includes(s.id) ? [{ key: 'paper', label: 'Record paper signature', onClick: () => ask({ kind: 'paper', signer: s }) }] : []),
     ...(s.active && s.kind !== 'staff' && !detail.paper_only.includes(s.id) ? [
-      { key: 'here', label: 'Sign in person', onClick: () => void run('here', async () => { void navigate((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) },
+      { key: 'here', label: 'Sign in person', onClick: () => void run('here', async () => { handOver((await post<{ url: string }>(`/signers/${s.id}/in-person`)).url); }) },
       ...(s.role !== 'in_person' ? [{ key: 'link', label: s.email || s.phone ? 'Send a new link' : 'Get a new link', onClick: () => void run('link', async () => { setLinks([{ ...(await post<LinkResult>(`/signers/${s.id}/link`)), name: s.name }]); onChanged(); }) }] : []),
       ...(s.kind === 'member' || s.kind === 'helper' ? [{ key: 'explain', label: 'Record explanation', onClick: () => ask({ kind: 'explain', signer: s }) }] : []),
       ...(request.verbal_allowed ? [{ key: 'verbal', label: 'Record verbal consent', onClick: () => ask({ kind: 'verbal', signer: s }) }] : []),
@@ -148,7 +149,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
             : request.signed_document_id ? <Button type="primary" onClick={() => void navigate(`/documents?doc=${request.signed_document_id}`)}>Open signed copy</Button>
               : nothingWent && manage && first ? <>
                 {first.kind === 'member' && request.member_id && /agreed to text/i.test(first.not_sent ?? '') && <Button data-saves onClick={() => void navigate(`/o/member/${request.member_id}?tab=messages`)}>Get text agreement</Button>}
-                <Button type="primary" loading={busy === 'here'} onClick={() => void run('here', async () => { void navigate((await post<{ url: string }>(`/signers/${first.id}/in-person`)).url); })}>Sign in person</Button>
+                <Button type="primary" loading={busy === 'here'} onClick={() => void run('here', async () => { handOver((await post<{ url: string }>(`/signers/${first.id}/in-person`)).url); })}>Sign in person</Button>
               </>
               : open && manage && !nothingWent && !waiting.some((s) => detail.paper_only.includes(s.id)) ? <Button data-saves loading={busy === 'remind'} onClick={() => void run('remind', async () => { const r = await post<{ reminded: number }>('/remind'); done(`Reminder sent to ${r.reminded} ${r.reminded === 1 ? 'person' : 'people'}`); })}>Send reminder</Button> : null}
         </>} />

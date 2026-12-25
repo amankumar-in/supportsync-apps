@@ -1,6 +1,7 @@
 // The unfiled queue, as in a scanning station: scans, faxes, email, dictation text and uploads without a home land
 // here; a person splits, turns, and reorders pages and files each result. A scanned cover sheet of ours files its packet
 // by itself, inside its own agency only, and is marked for a person to check.
+import { refuseSigned, whoIs } from './signed-papers.js';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { readFile } from 'node:fs/promises';
@@ -177,6 +178,7 @@ export async function splitUnfiled(ctx: Ctx, documentId: string, parts: Array<Fi
   assertFiler(ctx);
   const doc = await getDocument(ctx, documentId);
   const made: DocumentRow[] = [];
+  await refuseSigned(whoIs(ctx), documentId, 'split');
   for (const [index, part] of parts.entries()) if (!part.pages.length) throw badRequest(`Part ${index + 1} has no pages.`);
   for (const [index, part] of parts.entries()) {
     const piece = await extractPages(ctx, documentId, part.pages.map((page) => ({ page })), part.name?.trim() || `${doc.name.replace(/\.pdf$/i, '')} ${index + 1}`);
@@ -196,6 +198,7 @@ export async function mergeUnfiled(ctx: Ctx, ids: string[], name: string): Promi
   const rows = await query<{ document_id: string; source: Source; sender: string | null; received_at: string }>(`select document_id, source, sender, received_at from doc_intake where agency_id = $1 and document_id = any($2::uuid[]) and filed_at is null order by received_at`, [ctx.agency.id, ids]);
   if (rows.length !== new Set(ids).size) throw badRequest('One of these documents was filed in the meantime. Choose again.');
   if (rows.length < 2) throw badRequest('Choose at least two documents.');
+  for (const id of ids) await refuseSigned(whoIs(ctx), id, 'merge');
   const merged = await combineDocuments(ctx, ids, name);
   await query(`insert into doc_intake (document_id, agency_id, source, sender, received_at) values ($1,$2,$3,$4,$5)`, [merged.id, ctx.agency.id, rows[0]!.source, rows.find((r) => r.sender)?.sender ?? null, rows[0]!.received_at]);
   for (const id of ids) {

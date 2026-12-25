@@ -10,6 +10,7 @@ import { mayOpenTags } from './sensitive.js';
 import { htmlWords, safeHtml } from '../lib/safe-html.js';
 import { agencyToday } from '../lib/agency-date.js';
 import { reachOf, isTrainee } from './staff-roles.js';
+import { alarmSql, CALL_CARE_TEAM, CRISIS, isAlarm, readsAlarms } from './alarm.js';
 import { besideProgramSql, keptProgram, mayNameProgram, programIdSql, RESTRICTED, seesCodes, taggedPrograms } from './program-name.js';
 import { withOwnWords, type Noun, type OwnWords } from '../lib/nouns.js';
 import { addDays, dayIn } from '../lib/agency-date.js';
@@ -256,8 +257,14 @@ async function closedCases(agencyId: string, object: { fields: FieldDef[] }, row
   const links = caseLinks(object).map(([k, table]) => ({ table, ids: [...new Set(rows.map((r) => r[k]).filter((v): v is string => typeof v === 'string'))] })).filter((l) => l.ids.length); if (!links.length) return new Set();
   const open = new Set((await Promise.all(links.map((l) => query<{ id: string }>(`select id from ${l.table} where agency_id = $1 and id = any($2::uuid[])`, [agencyId, l.ids])))).flat().map((r) => r.id)); return new Set(links.flatMap((l) => l.ids).filter((x) => !open.has(x)));
 }
-export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.byAnswers && !(ctx.can('phi.sensitive') && !assistantScope()) ? `(case when ${alias}.score_restricted is not true then ${columnExpr(field, alias)} end)` : field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
+export const programColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias = 't'): string => (field.inAlarm && !readsAlarms(ctx) ? (field.inAlarm === 'subject' ? `(case when ${alias}.source = '${CRISIS}' then '${CALL_CARE_TEAM}' else ${columnExpr(field, alias)} end)` : `(case when not ${alarmSql(alias)} then ${plainColumn(ctx, object, field, alias)} end)`) : plainColumn(ctx, object, field, alias));
+const plainColumn = (ctx: Pick<Ctx, 'can'>, object: { fields: FieldDef[] }, field: FieldDef, alias: string): string => (field.byAnswers && !(ctx.can('phi.sensitive') && !assistantScope()) ? `(case when ${alias}.score_restricted is not true then ${columnExpr(field, alias)} end)` : field.apart ? `(case when ${apartSql(field, alias)} then null else ${columnExpr(field, alias)} end)` : field.withCase ? `(case when ${caseLinks(object).map(([k, table]) => `(${alias}.${k} is null or exists (select 1 from ${table} wc where wc.id = ${alias}.${k}))`).join(' and ')} then ${columnExpr(field, alias)} end)` : field.withProgram && !seesCodes(ctx) ? besideProgramSql(columnExpr(field, alias), `${alias}.program_id`, `${alias}.member_id`) : field.ref === 'program' && field.type === 'lookup' && !field.custom && object.fields.some((f) => f.key === 'member_id')
   ? programIdSql(columnExpr(field, alias), `${alias}.member_id`, object.fields.some((f) => f.key === 'sensitive_tags') ? alias : undefined) : columnExpr(field, alias));
+type Cover = (ctx: Ctx, column: string, alias: string) => string;
+const covers = new Map<string, Cover>();
+/** For words that a presenter hides from some people: what a filter, a sort order or a search reads in their place, so that they are not found either. */
+export const registerWordCover = (object: string, field: string, cover: Cover): void => { covers.set(`${object}.${field}`, cover); };
+const covered = (ctx: Ctx, object: string, field: string, column: string, alias: string): string => covers.get(`${object}.${field}`)?.(ctx, column, alias) ?? column;
 /** The column as this person may ask about it. A value that is masked on the screen must not come out through a filter, a sort order or a total: a sensitive field is refused, and a restricted code counts as empty. */
 function askable(ctx: Ctx, object: ResolvedObject, field: FieldDef, system = false, alias = 't', whole = false): string {
   const col = asked(ctx, object, field, system, alias);
@@ -270,7 +277,7 @@ function asked(ctx: Ctx, object: ResolvedObject, field: FieldDef, system: boolea
   if (!system && field.privateOf && !readsStaffPrivate(ctx)) throw badRequest(`Your role cannot filter, sort or count by ${field.label.toLowerCase()}.`);
   if (!system && field.seenWith && !seesField(ctx, field)) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   if (!system && isCovered(field)) throw forbidden(`“${field.label}” is protected, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
-  const col = system ? columnExpr(field, alias) : programColumn(ctx, object, field, alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
+  const col = system ? columnExpr(field, alias) : covered(ctx, object.key, field.key, programColumn(ctx, object, field, alias), alias); if (system || ctx.can('phi.sensitive') || !(field.sensitive || field.restrictedBy)) return col;
   if (field.sensitive) throw forbidden(`Your role does not show “${field.label}”, so ${object.plural.toLowerCase()} cannot be filtered, sorted or counted by it.`);
   return `(case when upper(${col}) = any(coalesce(${alias}."${field.restrictedBy}", '{}')) then null else ${col} end)`;
 }
@@ -564,6 +571,8 @@ export async function assertFilterValues(ctx: Ctx, object: string, filters: Arra
 }
 
 export interface ListOptions {
+  /** Only records marked as entered in error. */
+  inError?: boolean;
   q?: string;
   /** The words may also be the name of the record's member: a picker of records that are named by a number. */
   memberToo?: boolean;
@@ -599,7 +608,7 @@ const BORN = /^(?:(\d{1,2})[/-](\d{1,2})[/-](\d{4})|(\d{4})-(\d{2})-(\d{2}))$/;
  *  Words in quotes stand together. A phone number is found however it is written, and a date of birth as it is written on a card (03/14/1961). */
 function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<ListOptions, 'memberToo' | 'how'>, sql: Sql): string[] {
   const open = object.fields.filter((f) => !f.sensitive); const searched = open.filter((f) => f.searchable && !f.sealed); const numbers = open.filter((f) => f.searchable && f.sealed === true);
-  const fields = searched.map((f) => `${f.apart ? programColumn(ctx, object, f) : columnExpr(f)}::text`); fields.push(nameExpr(object.base, 't', true));
+  const fields = searched.map((f) => `${covered(ctx, object.key, f.key, f.apart ? programColumn(ctx, object, f) : columnExpr(f), 't')}::text`); fields.push(covered(ctx, object.key, object.base.nameField ?? '', nameExpr(object.base, 't', true), 't'));
   if (options.memberToo) fields.push(`(select ${nameExpr(getObject('member')!, 'r', true)} from ${tableOf(getObject('member')!)} r where r.id = t.member_id)`);
   const phones = open.filter((f) => f.type === 'phone' && !f.custom && (f.searchable || f.key === 'phone')).map((f) => `regexp_replace(coalesce(${columnExpr(f)}, ''), '\\D', '', 'g')`);
   const people = open.filter((f) => ['first_name', 'last_name', 'preferred_name', 'person_first_name', 'person_last_name'].includes(f.key)).map((f) => ({ first: f.key !== 'last_name' && f.key !== 'person_last_name', col: `lower(coalesce(${columnExpr(f)}, ''))` }));
@@ -626,7 +635,10 @@ function wordsSql(ctx: Ctx, object: ResolvedObject, q: string, options: Pick<Lis
 }
 
 function whereSql(ctx: Ctx, object: ResolvedObject, options: ListOptions, sql: Sql): string {
-  const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted ? 't.deleted_at is not null' : 't.deleted_at is null'];
+  const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, options.deleted || options.inError ? 't.deleted_at is not null' : 't.deleted_at is null'];
+  // "Entered in error" is a list for everybody who reads the type; the other deleted records are for who may restore.
+  if (options.inError) where.push(object.fields.some((f) => f.key === 'error_at') ? 't.error_at is not null' : 'false');
+  else if (options.deleted && object.fieldMap.has('error_at')) where.push('t.error_at is null');
   const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
@@ -719,6 +731,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
   const apart = system ? null : await apartRows(ctx.agency.id, object, rows);
   for (const row of rows) {
     const quietCase = Boolean(kept?.size && caseLinks(object).some(([k]) => kept.has(String(row[k]))));
+    const alarm = !system && isAlarm(row) && !readsAlarms(ctx);
     const told = coded ? !mayNameProgram(coded.get(String(row.program_id)), [row.member_id as string | null]) : false;
     const custom = (row.custom ?? {}) as Record<string, unknown>;
     const record: Record<string, unknown> = Object.fromEntries(Object.entries(row).filter(([k]) => k !== 'custom' && !k.startsWith('=') && !k.endsWith('__match')));
@@ -731,6 +744,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
         masked.push(field.key);
       }
       if (((told && field.withProgram) || (quietCase && field.withCase)) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
+      if (alarm && field.inAlarm && record[field.key] != null) { if (field.inAlarm !== 'subject') { record[field.key] = null; masked.push(field.key); } else if (row.source === CRISIS) record[field.key] = record._name = CALL_CARE_TEAM; }
       if (field.privateOf && record[field.key] != null && keptPrivate(ctx, field, record)) { record[field.key] = null; masked.push(field.key); }
       if (field.apart && apart?.has(row) && record[field.key] != null) { record[field.key] = null; masked.push(field.key); }
       const value = record[field.key];
@@ -782,7 +796,7 @@ export async function listRecords(ctx: Ctx, key: string, options: ListOptions = 
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   options = await withGroups(ctx, askedOf(ctx, whole, options), options.system, key);
-  if (options.deleted && !options.system && !ctx.can('data.restore')) throw forbidden();
+  if (options.deleted && !options.inError && !options.system && !ctx.can('data.restore')) throw forbidden();
   const page = Math.max(1, Math.floor(options.page ?? 1));
   const pageSize = Math.min(Math.max(1, Math.floor(options.pageSize ?? 25)), 10000);
   const sql = new Sql();
@@ -856,13 +870,14 @@ export async function visibleNames(ctx: Ctx, key: string, ids: string[], options
   return new Map(rows.map((r) => [r.id, r._name ?? '']));
 }
 
-export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean; /** One covered field to give in full. Only for `showValue` (platform/shown-values.ts), which decides and logs. */ shown?: string } = {}): Promise<RecordRow> {
+export async function getRecord(ctx: Ctx, key: string, id: string, options: { system?: boolean; audit?: boolean; deleted?: boolean; /** Also one marked as entered in error, only to read (modules/clinical/entered-in-error.ts). */ inError?: boolean; /** One covered field to give in full. Only for `showValue` (platform/shown-values.ts), which decides and logs. */ shown?: string } = {}): Promise<RecordRow> {
   const whole = await resolveObject(ctx.agency.id, key); const object = options.system ? whole : fieldsFor(ctx, whole);
   if (!options.system) assertObjectPermission(ctx, object, 'view');
   if (!isUuid(id)) throw notFound(object.label);
   const sql = new Sql();
   const where = [`t.agency_id = ${sql.p(ctx.agency.id)}`, `t.id = ${sql.p(id)}`];
-  if (!options.deleted) where.push('t.deleted_at is null');
+  const marked = Boolean(options.inError) && whole.fieldMap.has('error_at');
+  if (!options.deleted) where.push(marked ? '(t.deleted_at is null or t.error_at is not null)' : 't.deleted_at is null');
   const access = options.system ? null : accessSql(ctx, sql, object.base);
   if (access) where.push(access);
   const restricted = options.system ? null : restrictedSql(ctx, object.base, sql);
@@ -1347,6 +1362,10 @@ async function write(ctx: Ctx, key: string, id: string | null, input: Record<str
     if (existing?.program_id && !options.system && !seesCodes(ctx)) for (const field of object.fields.filter((f) => f.withProgram && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
       if (await keptProgram(ctx.agency.id, existing, null) === 'open') break; if (next[field.key] !== null && next[field.key] !== '') throw fieldError(field.key, `${field.label} belongs to a restricted program. Only billing staff or someone who opened the restricted records can change it.`); delete next[field.key];
     }
+    // Whoever may not read what an alarm is about gets those fields empty: sent back like that they change nothing, and other words are the care team's to write.
+    if (existing && !options.system && isAlarm(existing) && !readsAlarms(ctx)) for (const field of object.fields.filter((f) => f.inAlarm && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key]))) {
+      const v = next[field.key]; if (v !== null && v !== '' && v !== CALL_CARE_TEAM && !(Array.isArray(v) && !v.length)) throw forbidden('Only the care team can close or change this task. You can say that you are on it, or give it to somebody of the care team.'); delete next[field.key];
+    }
     const words = existing && !options.system ? object.fields.filter((f) => f.withCase && next[f.key] !== undefined && JSON.stringify(next[f.key]) !== JSON.stringify(existing[f.key])) : [];
     if (words.length && (await closedCases(ctx.agency.id, object, [existing!])).size) for (const field of words) {
       if (existing![field.key] == null) continue; const v = next[field.key]; if (v !== null && v !== '' && !(Array.isArray(v) && !v.length)) throw fieldError(field.key, `${field.label} belongs to a restricted case. To change it, open the restricted records first.`); delete next[field.key];
@@ -1535,18 +1554,19 @@ export async function fieldProblem(ctx: Ctx, key: string, path: string, value: u
   return null;
 }
 
-export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions = {}): Promise<void> {
+export async function deleteRecord(ctx: Ctx, key: string, id: string, options: WriteOptions & { /** Marked as entered in error (modules/clinical/entered-in-error.ts): also what is kept once signed, and the record says why. */ inError?: boolean } = {}): Promise<void> {
   const object = await resolveObject(ctx.agency.id, key);
-  if (!options.system) { assertObjectPermission(ctx, object, 'delete'); if (object.base.neverDeleted) throw badRequest(object.base.neverDeleted); }
+  if (!options.system) { assertObjectPermission(ctx, object, 'delete'); if (object.base.neverDeleted && !options.inError) throw badRequest(object.base.neverDeleted); }
   const record = await getRecord(ctx, key, id, { system: options.system });
   // A legal hold keeps the member's records, whoever asks for the deletion.
   if (object.base.phi) await refuseHeld(ctx, key, record);
-  if (object.base.hooks?.beforeDelete && !options.skipHooks) {
+  if (object.base.hooks?.beforeDelete && !options.skipHooks && !options.inError) {
     const [raw] = await query<RecordRow>(`select * from ${tableOf(object.base)} where id = $1 and agency_id = $2`, [id, ctx.agency.id]);
     await object.base.hooks.beforeDelete({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, query, can: (permission) => ctx.can(permission) }, raw!);
   }
   await query(`update ${tableOf(object.base)} set deleted_at = $3, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.id]);
-  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });
+  if (options.inError) await query(`update ${tableOf(object.base)} set error_at = $3, error_by_name = $4, error_reason = $5 where id = $1 and agency_id = $2`, [id, ctx.agency.id, now(), ctx.user.name, options.reason]);
+  await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'delete', summary: options.inError ? 'Marked as entered in error' : undefined, object: key, recordId: id, recordLabel: String(record._name ?? ''), reason: options.reason, ip: ctx.ip, userAgent: ctx.userAgent });
   await emit({ type: 'deleted', ctx, object: key, record, previous: record, changes: {} });
 }
 
@@ -1559,7 +1579,8 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
   const object = await resolveObject(ctx.agency.id, key);
   // Whoever deleted it can take that back for ten minutes; later an administrator restores it.
   if (!ctx.can('data.restore')) { const [own] = await query(`select 1 as ok from ${tableOf(object.base)} where id = $1 and agency_id = $2 and updated_by = $3 and deleted_at > $4`, [id, ctx.agency.id, ctx.user.id, new Date(now().getTime() - 10 * 60_000)]); if (!own) throw forbidden(); }
-  await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
+  const there = await getRecord(ctx, key, id, { deleted: true }); const since = restorableSince(ctx); // Only what this person may open.
+  if (there.error_at) throw badRequest('A record marked as entered in error stays that way. Enter it again correctly.');
   const rows = await query(`update ${tableOf(object.base)} set deleted_at = null, updated_at = $3, updated_by = $4 where id = $1 and agency_id = $2 and deleted_at is not null and ($5::timestamptz is null or deleted_at >= $5) returning id`, [id, ctx.agency.id, now(), ctx.user.id, since]);
   if (!rows.length) throw since ? badRequest('This record can no longer be restored.') : notFound(object.label);
   const record = await getRecord(ctx, key, id, { system: true });
@@ -1569,7 +1590,7 @@ export async function restoreRecord(ctx: Ctx, key: string, id: string): Promise<
 }
 
 export async function recordHistory(ctx: Ctx, key: string, id: string) {
-  await getRecord(ctx, key, id);
+  await getRecord(ctx, key, id, { inError: true });
   const lines = await withWords(ctx.agency.id, await query<{ changes: Record<string, unknown> | null; reason: string | null }>(
     `select id, at, user_id, user_name, action, summary, coalesce(sealed_changes, changes) as changes, reason from audit_log where agency_id = $1 and object = $2 and record_id = $3 and action not in ('view', 'refused') order by at desc limit 500`,
     [ctx.agency.id, key, id],

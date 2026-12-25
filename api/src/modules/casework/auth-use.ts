@@ -96,6 +96,15 @@ export async function dropFlag(ctx: Ctx, lineId: string, reason: string): Promis
 /** Whether a service flagged earlier still waits for a person to link it. A later approval alone does not clear it. */
 export async function openFlagFor(ctx: Ctx, lineId: string): Promise<{ id: string } | null> { const [f] = await query<{ id: string }>(`select id from o_auth_flag where agency_id = $1 and service_line_id = $2 and deleted_at is null and state = 'open' limit 1`, [ctx.agency.id, lineId]); return f ?? null; }
 
+/** The approved authorization on which services of this member and payer that wait to be linked can be linked: the page that has the button. */
+export async function authorizationToLink(ctx: Ctx, memberId: string, payerId: string): Promise<string | null> {
+  const [found] = await query<{ id: string }>(
+    `select a.id from o_authorization a join o_auth_flag f on f.agency_id = a.agency_id and f.member_id = a.member_id and f.payer_id = a.payer_id and f.deleted_at is null and f.state = 'open' join o_service_line l on l.id = f.service_line_id
+      where a.agency_id = $1 and a.member_id = $2 and a.payer_id = $3 and a.deleted_at is null and a.status in ('approved', 'partial') and (a.start_date is null or f.service_date >= a.start_date) and (a.end_date is null or f.service_date <= a.end_date) and (a.service_code is null or l.service_code = a.service_code) and coalesce(l.is_outreach, false) = coalesce(a.type = 'outreach', false)
+      order by f.service_date limit 1`, [ctx.agency.id, memberId, payerId]);
+  return found?.id ?? null;
+}
+
 /** Open flags whose service falls inside an approved authorization. */
 async function couldCover(ctx: Ctx, a: RecordRow) {
   return query<{ id: string; on: string; charge: string; code: string | null; units: number; outreach: boolean }>(
@@ -174,7 +183,7 @@ export async function flagUnits(): Promise<number> {
     const ctx = await systemCtx(a.agency_id); const supervisor = a.owner ? await supervisorOf(ctx, a.owner, a.episode_id) : null; const { billingPeople } = await import('../billing/payer-rules.js'); const billing = await billingPeople(ctx, { payerId: a.payer_id, programId: a.program_id });
     await sysUpdate(ctx, 'authorization', a.id, { units_alerted_on: dayIn(a.timezone, now()) }, `${percent}% of the units are used`); await publish(a.agency_id, 'authorization.alert_sent', { object: 'authorization', id: a.id });
     for (const id of uniq([a.owner, supervisor, ...billing].filter((x): x is string => Boolean(x)))) await notify(a.agency_id, id, { title: `Authorization ${a.number}: ${count(a.approved - a.used, 'unit')} left of ${a.approved}`, body: 'Ask the plan for more units, or start the renewal.', link: `/o/authorization/${a.id}`, kind: 'action' });
-    if (a.owner) await createTask(ctx, { subject: `Ask the plan for more units on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: addDays(dayIn(a.timezone, now()), 3), priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:units` });
+    if (a.owner) await createTask(ctx, { subject: 'Ask the plan for more units', lines: [['Authorization', String(a.number)]], assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: addDays(dayIn(a.timezone, now()), 3), priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:units` });
     told += 1;
   });
   return told;
@@ -182,7 +191,7 @@ export async function flagUnits(): Promise<number> {
 /** One renewal task at the first reminder, due by the payer's own lead time before the period ends (ELIG-208, ELIG-209). */
 export async function renewalTask(agencyId: string, a: { id: string; number: string; member_id: string; end_date: string; owner: string | null; today: string }): Promise<void> {
   if (!a.owner) return; const ctx = await systemCtx(agencyId); const [r] = await query<{ lead: number | null; episode_id: string | null; backup: string | null }>(`select p.renewal_lead_days::int as lead, a.episode_id, e.backup_care_manager_id as backup from o_authorization a join o_payer p on p.id = a.payer_id left join o_episode e on e.id = a.episode_id where a.id = $1`, [a.id]);
-  const due = addDays(a.end_date, -(r?.lead ?? 10)); const task = await createTask(ctx, { subject: `Send the renewal of ${a.number} to the plan`, assignee_id: a.owner, member_id: a.member_id, episode_id: r?.episode_id ?? null, due_date: due, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:renew`, description: `It ends on ${a.end_date.slice(5, 7)}/${a.end_date.slice(8, 10)}/${a.end_date.slice(0, 4)}. The plan wants a renewal ${count(r?.lead ?? 10, 'day')} before that.` });
+  const due = addDays(a.end_date, -(r?.lead ?? 10)); const task = await createTask(ctx, { subject: 'Send the authorization renewal to the plan', lines: [['Authorization', String(a.number)], `It ends on ${a.end_date.slice(5, 7)}/${a.end_date.slice(8, 10)}/${a.end_date.slice(0, 4)}. The plan wants a renewal ${count(r?.lead ?? 10, 'day')} before that.`], assignee_id: a.owner, member_id: a.member_id, episode_id: r?.episode_id ?? null, due_date: due, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:renew`, });
   if (r?.backup) await updateRecord(ctx, 'task', task.id, { watcher_ids: uniq([...((task.watcher_ids as string[] | null) ?? []), r.backup]) }, { system: true }).catch(logFailure('Adding the backup to an authorization task'));
 }
 export const endRenewalTask = (ctx: Ctx, authorizationId: string) => closeTask(ctx, `authorization:${authorizationId}:renew`);

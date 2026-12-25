@@ -18,7 +18,7 @@ export interface Thread {
   queue_id: string | null; queue_name?: string | null; tags: string[] | null; member_id: string | null; linked_object: string | null; linked_id: string | null; linked_name: string | null; external_address: string | null;
   /** Only on a conversation with a sensitive tag. */ sensitive_tags?: string[] | null;
   episode_id?: string | null; forced_level?: string | null; sensitive: boolean | null; replies_off: boolean | null; snoozed_until: string | null; snoozed: boolean; last_message_at: string | null; last_inbound_at: string | null; last_preview: string | null; waiting_since: string | null;
-  message_count: number | null; created_at: string; unread?: boolean; /** What it may be, in words, while the mark of a possible crisis stands. */ crisis?: string | null; person_name?: string | null; person_kind?: string | null; /** The member a helper writes about. */ member_name?: string | null; spam_at?: string | null; trashed_at?: string | null; escalated_at?: string | null; has_attachments?: boolean; merged_into_id: string | null;
+  message_count: number | null; created_at: string; unread?: boolean; /** What it may be, in words, while the mark of a possible crisis stands. */ crisis?: string | null; /** Nobody has opened a message that AI did not read for danger. */ words_only?: boolean; person_name?: string | null; person_kind?: string | null; /** The member a helper writes about. */ member_name?: string | null; spam_at?: string | null; trashed_at?: string | null; escalated_at?: string | null; has_attachments?: boolean; merged_into_id: string | null;
   sla: { state: SlaState; dueAt: string | null; minutesLeft: number | null };
 }
 /** Somebody who gets a copy of an email. */
@@ -31,10 +31,10 @@ export interface Message {
   cc?: Copy[] | null; bcc?: Copy[] | null; doc?: JSONContent | null; quoted?: JSONContent | null; template_id?: string | null;
 }
 export interface Participant { id: string; kind: string; user_id: string | null; ref_object: string | null; ref_id: string | null; name: string; phone: string | null; email: string | null; is_primary: boolean; follower: boolean; last_read_at: string | null }
-export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean; ownWords?: string | null }
+export interface ChannelOption { channel: Channel; label: string; available: boolean; reasons: string[]; /** The page where the first reason is put right, and what it takes to open it. */ fix?: { label: string; to: string; may: string } | null; note: string | null; address: string | null; holdUntil: string | null; simulated: boolean; ownWords?: string | null }
 export interface ThreadDetail {
   /** The agency's own fields and their values. */ custom: Record<string, unknown>;
-  crisis?: OpenCrisis | null; care_warning: string | null; about_member: string | null; sensitive_because: string | null; thread: Thread; participants: Participant[]; messages: Message[]; links: Array<{ object: string; record_id: string; name: string | null }>;
+  words_only?: boolean; crisis?: OpenCrisis | null; care_warning: string | null; about_member: string | null; sensitive_because: string | null; thread: Thread; participants: Participant[]; messages: Message[]; links: Array<{ object: string; record_id: string; name: string | null }>;
   presence: Array<{ user_id: string; user_name: string | null; state: 'viewing' | 'replying'; at: string }>; queue: { id: string; name: string; first_response_minutes: number | null } | null;
   channels: ChannelOption[]; person: { object: string; id: string; name: string; language: string | null; safetyHold: boolean; memberId: string | null; memberName: string | null; kind: string } | null; primaryParticipantId: string | null;
   /** Who else is on the last email, for Reply all. */ others: Copy[]; replySubject: string | null; drafts: Array<{ id: string; user_id: string; user_name: string; shared: boolean; content: Record<string, unknown>; version: number; updated_at: string }>;
@@ -63,7 +63,7 @@ export interface SendResult {
 
 /** How a person said that they want no more messages. */
 export const OPT_OUT_METHODS: Record<string, string> = { voice: 'By phone', in_person: 'In person', app: 'In the member website', writing: 'In writing' };
-export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for their reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions', shared: 'Shared with me', unmatched: 'Unmatched', escalated: 'Escalated', sent: 'Sent', scheduled: 'Scheduled', failed: 'Not delivered', spam: 'Spam', trash: 'Trash' };
+export const VIEW_LABELS: Record<View, string> = { mine: 'Mine', unassigned: 'Unassigned', team: 'My team', all: 'All', waiting: 'Waiting for their reply', closed: 'Closed', snoozed: 'Snoozed', mentions: 'Mentions', shared: 'Shared with me', unmatched: 'Unmatched', escalated: 'Escalated', sent: 'Sent', scheduled: 'Scheduled', failed: 'Not sent or delivered', spam: 'Spam', trash: 'Trash' };
 export const CHANNEL_LABELS: Record<string, string> = { secure: 'Secure message', sms: 'Text message', email: 'Email', note: 'Internal note', call: 'Call', fax: 'Fax', voicemail: 'Voicemail', todo: 'Member to-do', event: 'Activity' };
 export const PURPOSE_LABELS: Record<Purpose, string> = { operational: 'Operational notice', action_prompt: 'Action prompt', secure_prompt: 'Secure message prompt', sensitive: 'Sensitive' };
 export const PURPOSE_HELP: Record<Purpose, string> = {
@@ -157,6 +157,9 @@ export function smsCount(text: string): { length: number; segments: number; wide
 export async function uploadFile(file: File, scope: 'conversation' | 'chat', recordId?: string | null): Promise<Attachment> {
   return api<Attachment>('/api/messaging/files', { json: { upload_id: await handOver(file), scope, ...(recordId ? { recordId } : {}) } });
 }
+
+/** Who may open this conversation and its member: only they are offered, wherever a colleague is brought in. */
+export const useColleagues = (threadId: string, on: boolean) => useQuery({ queryKey: ['messaging', 'colleagues', threadId], enabled: on, staleTime: 60_000, queryFn: () => api<{ ids: string[] }>(`/api/messaging/threads/${threadId}/colleagues`) });
 
 /** One refusal at a time: the server puts first what stops everything, then what the person can put right. The next one shows when this one is solved; the preview lists every rule. */
 export const firstReason = (reasons: string[] | null | undefined): string => reasons?.[0] ?? 'The message was not sent.';

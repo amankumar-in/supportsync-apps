@@ -309,7 +309,7 @@ export interface BusyEvent extends Interval {
 }
 
 export interface ConflictInput {
-  candidate: Interval & { id?: string | null; staff_ids: string[]; resource_ids: string[]; member_ids: string[]; all_day?: boolean; buffer_before_min?: number; buffer_after_min?: number };
+  candidate: Interval & { id?: string | null; staff_ids: string[]; resource_ids: string[]; member_ids: string[]; all_day?: boolean; buffer_before_min?: number; buffer_after_min?: number; travel_before_min?: number; travel_after_min?: number };
   /** Events that take up time (not cancelled, not marked "free"), around the candidate. */
   others: BusyEvent[];
   /** Working time per staff id; a missing or null entry means no working hours are set. */
@@ -331,11 +331,14 @@ export function detectConflicts(input: ConflictInput): ConflictWarning[] {
     const otherPadded = { start: other.start - (other.buffer_before_min ?? 0) * MIN, end: other.end + (other.buffer_after_min ?? 0) * MIN };
     const direct = overlaps(c, other);
     const near = !direct && (overlaps(padded, other) || overlaps(c, otherPadded));
-    if (!direct && !near) continue;
+    // The way there and back is taken too.
+    const travel = !direct && overlaps({ start: c.start - (c.travel_before_min ?? 0) * MIN, end: c.end + (c.travel_after_min ?? 0) * MIN }, other);
+    if (!direct && !near && !travel) continue;
     for (const staff of c.staff_ids) {
       if (!other.staff_ids.includes(staff)) continue;
       if (other.kind === 'out_of_office') { if (direct) out.push({ code: 'time_off', message: `${name(staff)} is out of the office at this time.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id }); }
       else if (direct) out.push({ code: 'staff_double_booked', message: `${name(staff)} already has "${other.title}" at this time.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id });
+      else if (travel) out.push({ code: 'buffer', message: `${name(staff)}: the travel time runs into “${other.title}”.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id });
       else out.push({ code: 'buffer', message: `${name(staff)}: “${other.title}” is within the buffer time set for this appointment type.`, subject_id: staff, subject_name: input.names?.[staff], event_id: other.id });
     }
     if (!direct) continue;

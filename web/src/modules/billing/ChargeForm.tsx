@@ -20,6 +20,7 @@ import type { Charge } from './types';
 
 export interface DiagnosisChoice { code: string; description: string; source: string; from_plan: boolean; to: string | null; social: boolean }
 interface Defaults {
+  /** The member is marked self-pay and the agency bills members. */ member_pays?: boolean;
   episode_id: string | null; program_id: string | null; payer_id: string | null; site_id: string | null; place_of_service: string | null; rendering_user_id: string | null; supervising_user_id: string | null; referring_provider: { id: string; name: string } | null; more_cases: boolean; diagnoses: DiagnosisChoice[];
   names: { episode: string | null; program: string | null; site: string | null };
   coverages: Array<{ id: string; payer_id: string; payer: string; rank: number | null; member_number: string | null }>; authorizations: Array<{ id: string; number: string; payer_id: string | null; payer: string | null; start_date: string | null; end_date: string | null; service_code: string | null; units_authorized: number | null; units_used: number | null }>;
@@ -141,7 +142,7 @@ interface NewValues {
   charge?: number | null; line_note?: string | null; claim_form?: string | null; telehealth?: boolean; is_outreach?: boolean; no_claim?: boolean;
 }
 interface CodeRow extends RecordRow { code?: string; modifiers?: string | null; description?: string | null }
-const OTHER = 'other';
+const OTHER = 'other'; const MEMBER = 'member';
 /** Kept for the next charge of the same visit when several are entered one after another. */
 const PER_LINE: Partial<NewValues> = { service_code: undefined, revenue_code: undefined, modifiers: [], units: null, minutes: null, charge: null, start_time: null, end_time: null, line_note: null };
 
@@ -162,7 +163,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
     if (!d) return; const free = (k: keyof NewValues) => !given.current.has(k) && !form.isFieldTouched(k); const next: Partial<NewValues> = {};
     const fill = <K extends keyof NewValues>(k: K, v: NewValues[K]) => { if (free(k)) next[k] = v; };
     fill('episode_id', d.episode_id); fill('program_id', d.program_id); fill('site_id', d.site_id); fill('place_of_service', d.place_of_service); fill('rendering_user_id', d.rendering_user_id); fill('supervising_user_id', d.supervising_user_id); fill('referring_provider_id', d.referring_provider?.id ?? null);
-    const payer = (form.getFieldValue('payer_id') as string | null) ?? d.payer_id; if (free('coverage')) { const c = d.coverages.find((x) => x.payer_id === payer); next.coverage = c?.id ?? (payer ? OTHER : null); if (!c) next.payer_id = payer; }
+    const payer = (form.getFieldValue('payer_id') as string | null) ?? d.payer_id; if (free('coverage')) { const c = d.coverages.find((x) => x.payer_id === payer); next.coverage = c?.id ?? (d.member_pays ? MEMBER : payer ? OTHER : null); if (!c && !d.member_pays) next.payer_id = payer; }
     set(next); // eslint-disable-next-line react-hooks/exhaustive-deps -- runs when the answer for this member and date arrives
   }, [d]);
   const coverage = d?.coverages.find((c) => c.id === w?.coverage) ?? null; const payerId = coverage?.payer_id ?? w?.payer_id ?? null; const code = w?.service_code || w?.revenue_code || '';
@@ -202,8 +203,8 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
       }
       const { charge } = await billingPost<{ charge: Charge }>('/charges', {
         member_id: v.member_id, service_date: v.service_date, service_to: v.service_to || null, service_code: v.service_code?.toUpperCase() || null, revenue_code: v.revenue_code || null, modifiers: upper(v.modifiers), ...((typedUnits || given.current.has('units')) && v.units !== null && v.units !== undefined ? { units: v.units } : {}), minutes: v.minutes ?? null, start_time: v.start_time ?? null, end_time: v.end_time ?? null,
-        payer_id: payerId, coverage_id: coverage?.id ?? null, authorization_id: v.authorization_id ?? null, program_id: v.program_id ?? null, episode_id: v.episode_id ?? null, site_id: v.site_id ?? null, place_of_service: v.place_of_service ?? null, diagnoses: upper(v.diagnoses), rendering_user_id: v.rendering_user_id ?? null, supervising_user_id: v.supervising_user_id ?? null, referring_provider_id: v.referring_provider_id ?? null,
-        line_note: v.line_note?.trim() || null, claim_form: v.claim_form || null, no_claim: Boolean(v.no_claim), ...(v.charge !== null && v.charge !== undefined ? { charge: v.charge } : {}), telehealth: Boolean(v.telehealth), is_outreach: Boolean(v.is_outreach), ...(visit ? { calendar_event_id: visit.event_id } : {}),
+        payer_id: v.coverage === MEMBER ? null : payerId, coverage_id: coverage?.id ?? null, authorization_id: v.authorization_id ?? null, program_id: v.program_id ?? null, episode_id: v.episode_id ?? null, site_id: v.site_id ?? null, place_of_service: v.place_of_service ?? null, diagnoses: upper(v.diagnoses), rendering_user_id: v.rendering_user_id ?? null, supervising_user_id: v.supervising_user_id ?? null, referring_provider_id: v.referring_provider_id ?? null,
+        line_note: v.line_note?.trim() || null, claim_form: v.claim_form || null, no_claim: Boolean(v.no_claim), ...(v.coverage === MEMBER ? { member_pays: true } : {}), ...(v.charge !== null && v.charge !== undefined ? { charge: v.charge } : {}), telehealth: Boolean(v.telehealth), is_outreach: Boolean(v.is_outreach), ...(visit ? { calendar_event_id: visit.event_id } : {}),
       });
       message.success(`Charge ${charge.number} saved${charge.status === 'held' ? ', on hold' : charge.status === 'ready' ? ', ready to bill' : ''}`); refresh(); onCreated?.(charge);
       if (more) { setTypedUnits(false); set(PER_LINE); form.setFields([...Object.keys(PER_LINE)].map((name) => ({ name: name as never, touched: false, errors: [] }))); setBusy(null); } else onClose();
@@ -249,7 +250,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
         </div>
         <h3>Payer</h3>
         <Form.Item name="coverage" label="Coverage" extra={member && d && !d.coverages.length ? 'No active coverage on this date.' : undefined}>
-          <Choose placeholder={member ? 'Select' : 'Choose the member first'} disabled={!member} options={[...(d?.coverages ?? []).map((c) => ({ value: c.id, label: c.payer, note: [['', 'Primary', 'Secondary', 'Tertiary'][c.rank ?? 1], c.member_number].filter(Boolean).join(', ') })), { value: OTHER, label: 'Another payer', note: 'Without coverage on file' }]} />
+          <Choose placeholder={member ? 'Select' : 'Choose the member first'} disabled={!member} options={[...(d?.coverages ?? []).map((c) => ({ value: c.id, label: c.payer, note: [['', 'Primary', 'Secondary', 'Tertiary'][c.rank ?? 1], c.member_number].filter(Boolean).join(', ') })), ...(d?.member_pays ? [{ value: MEMBER, label: 'The member pays', note: 'Self-pay, no claim' }] : []), { value: OTHER, label: 'Another payer', note: 'Without coverage on file' }]} />
         </Form.Item>
         {w?.coverage === OTHER && <Form.Item name="payer_id" label="Payer" rules={[required('Payer')]}><LookupInput object="payer" /></Form.Item>}
         <Form.Item name="authorization_id" label="Authorization"><Select allowClear placeholder={auths.length ? 'Select' : 'None covers this date'} disabled={!auths.length} showSearch={searchBox(auths.length)} options={auths.map((a) => ({ value: a.id, label: `${a.number}${a.units_authorized ? `, ${a.units_used ?? 0} of ${a.units_authorized} units used` : ''}${a.end_date ? `, to ${formatDate(a.end_date)}` : ''}` }))} /></Form.Item>

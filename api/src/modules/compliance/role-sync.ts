@@ -39,6 +39,13 @@ export async function grantModulePermissions(): Promise<void> {
   });
 }
 
+/** Changing anybody's task came with editing tasks. A role the agency made, or changed, keeps that; only the untouched billing role starts without it. Once per agency. */
+export async function keepTaskRights(): Promise<void> {
+  await query(`update role r set permissions = r.permissions || 'task.edit_others'::text from agency a where a.id = r.agency_id and 'task.edit' = any(r.permissions) and not 'task.edit_others' = any(r.permissions) and not coalesce((a.settings->>'taskRightsKept')::boolean, false)
+    and (r.key <> 'billing_specialist' or not r.system or exists (select 1 from setup_change s where s.agency_id = r.agency_id and s.kind = 'role' and s.item = r.id::text))`);
+  await query(`update agency set settings = jsonb_set(coalesce(settings, '{}'::jsonb), '{taskRightsKept}', 'true'::jsonb) where not coalesce((settings->>'taskRightsKept')::boolean, false)`);
+}
+
 /** Running a check once covered recording one by hand and reading the messages; editing authorizations and sending claims covered the rest. A role an agency made keeps what it could do; from then on the agency splits it as it likes. */
 export async function keepEligibilityRights(): Promise<void> {
   const splits: Array<[string, string]> = [['eligibility.evidence', `'eligibility.run' = any(r.permissions)`], ['eligibility.messages', `'eligibility.run' = any(r.permissions)`], ['authorization.link', `'authorization.edit' = any(r.permissions)`],

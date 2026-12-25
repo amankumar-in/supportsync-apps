@@ -4,7 +4,7 @@ import { paths } from './shared';
 import type { Finding } from './types';
 
 /** What a finding can point at. */
-export interface FixRefs { id: string; member_id: string | null; note_id: string | null; outreach_attempt_id?: string | null; authorization_id: string | null; contract_id: string | null; coverage_id?: string | null; episode_id?: string | null; rendering_user_id: string | null }
+export interface FixRefs { id: string; member_id: string | null; note_id: string | null; outreach_attempt_id?: string | null; authorization_id: string | null; contract_id: string | null; coverage_id?: string | null; episode_id?: string | null; rendering_user_id: string | null; service_date?: string | null }
 /** `field` is a field of the charge itself; `to` is a page, opened at the field where it has one. */
 export interface Fix { label: string; to?: string; field?: string }
 
@@ -24,11 +24,12 @@ export function fixFor(finding: Pick<Finding, 'code'>, line: FixRefs, o: { /** T
   if (code.startsWith('agency_rule:')) return line.note_id && !o.canCorrect ? { label: 'Note', to: `/notes/${line.note_id}` } : o.canCorrect ? { label: 'Correct charge', field: 'service_code' } : null;
   if (code.startsWith('group_hold:')) return { label: 'Holds', to: `${paths.charges}?tab=holds` };
   if (own) return o.canCorrect ? { label: 'Correct charge', field: own.charge } : line.note_id ? { label: 'Note', to: `/notes/${line.note_id}?field=${own.note}` } : line.outreach_attempt_id ? { label: 'Outreach attempt', to: `/o/outreach_attempt/${line.outreach_attempt_id}?edit=1&field=${own.note}` } : null;
+  if (code === 'member_address_incomplete') return line.member_id ? { label: 'Member', to: `/o/member/${line.member_id}` } : null;
   if (code === 'units_not_confirmed') return { label: 'Notes to code', to: '/notes?tab=code' };
   if (code === 'note_not_signed' || code === 'trainee_review' || code === 'participation_evidence' || code === 'consent_missing') return line.note_id ? { label: 'Note', to: `/notes/${line.note_id}${code === 'participation_evidence' ? '?field=participants' : ''}` } : line.outreach_attempt_id ? { label: 'Outreach attempt', to: `/o/outreach_attempt/${line.outreach_attempt_id}` } : null;
-  if (COVERAGE.includes(code)) return code === 'coverage_not_verified' ? { label: 'Check coverage', to: `/eligibility?member=${line.member_id}` } : line.coverage_id && code.startsWith('mbi') ? { label: 'Coverage', to: `/o/coverage/${line.coverage_id}?edit=1&field=member_number_text` } : { label: 'Coverage', to: `/eligibility?member=${line.member_id}` };
-  if (['no_authorization', 'authorization_to_link'].includes(code)) return { label: 'Authorizations', to: `/o/member/${line.member_id}?tab=case#authorization` };
-  if (['outside_authorization_dates', 'authorization_units_used_up', 'pending_authorization', 'authorization_other_provider', 'authorization_provider_name'].includes(code)) return line.authorization_id ? { label: 'Authorization', to: `/o/authorization/${line.authorization_id}` } : { label: 'Authorizations', to: `/o/member/${line.member_id}?tab=case#authorization` };
+  if (COVERAGE.includes(code)) return code === 'coverage_not_verified' ? { label: 'Check coverage', to: `/eligibility?member=${line.member_id}${line.service_date ? `&date=${String(line.service_date).slice(0, 10)}` : ''}` } : line.coverage_id && code.startsWith('mbi') ? { label: 'Coverage', to: `/o/coverage/${line.coverage_id}?edit=1&field=member_number_text` } : { label: 'Coverage', to: `/eligibility?member=${line.member_id}` };
+  if (['no_authorization', 'authorization_to_link'].includes(code)) return line.authorization_id && code === 'authorization_to_link' ? { label: 'Authorization', to: `/o/authorization/${line.authorization_id}` } : { label: 'Authorizations', to: `/o/member/${line.member_id}?tab=case-authorization` };
+  if (['outside_authorization_dates', 'authorization_units_used_up', 'pending_authorization', 'authorization_other_provider', 'authorization_provider_name'].includes(code)) return line.authorization_id ? { label: 'Authorization', to: `/o/authorization/${line.authorization_id}` } : { label: 'Authorizations', to: `/o/member/${line.member_id}?tab=case-authorization` };
   if (TERMS.includes(code)) return { label: 'Contract', to: paths.setupAt('contracts', line.contract_id ? String(line.contract_id) : undefined) };
   if (STAFF.includes(code)) return line.rendering_user_id ? { label: 'Staff member', to: `/workforce/staff/${line.rendering_user_id}` } : { label: 'Staff', to: '/workforce/staff' };
   if (code === 'member_not_enrolled' && line.episode_id) return { label: 'Case', to: `/o/member/${line.member_id}?tab=case` };

@@ -16,7 +16,7 @@ import { JOINED_PACKS, RETIRED, withViews } from './library-views.js';
 import type { ChartType, DashboardDefinition, GroupSpec, ReportDefinition, ReportFilter, WidgetSpec } from './types.js';
 
 /** Raised when ready-made reports or dashboards improve; untouched copies are brought up to date (see refreshUntouched). */
-export const LIBRARY_VERSION = 18;
+export const LIBRARY_VERSION = 19;
 
 interface LibraryPack { key: string; name: string; description: string; period: string; items: string[]; /** Added when the period is a year or longer. */ yearItems?: string[] }
 interface LibraryDashboard { key: string; name: string; description: string; roles: string[]; definition: DashboardDefinition }
@@ -101,7 +101,7 @@ const ALL_REPORTS: LibraryReport[] = [
   report('outreach_attempts_success', 'Outreach attempts and success rate', 'Referrals and outreach', 'Outreach attempts by method and how often the member or a helper was reached.', {
     object: 'outreach_attempt', filters: ATTEMPT_COUNTS, rows: [g('method')],
     measures: [count('Attempts', undefined, 'attempts'), count('Reached', [f('outcome', 'in', REACHED_OUTCOMES)], 'reached'), rate('success', 'Success rate', 'reached', 'attempts')],
-    sort: { by: 'attempts', dir: 'desc' }, chart: chart('bar', 'attempts'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
+    sort: { by: 'attempts', dir: 'desc' }, chart: chart('table'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
   }),
   report('outreach_by_outcome', 'Outreach attempts by outcome', 'Referrals and outreach', 'What happened on each outreach attempt, by method.', {
     object: 'outreach_attempt', filters: ATTEMPT_COUNTS, rows: [g('outcome')], cols: [g('method')], measures: [count('Attempts')], chart: chart('heatmap'), dashboardFields: { date: 'attempted_at', careManager: 'staff_id' },
@@ -290,13 +290,15 @@ const figure = (libraryKey: string, title: string, measure: string, more: Partia
 const tasks = (): Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'> => ({ id: `w${(widgetSerial += 1)}`, kind: 'tasks', title: 'My next tasks' });
 
 /** Lays widgets out left to right on a 12-column grid: metrics are 3 wide and 2 tall, everything else 6 wide and 5 tall. */
+/** Charts with one bar for each of many values need the taller tile; the others would stand in a hole. */
+const MANY_BARS = ['revenue_by_status', 'claims_by_status', 'charges_by_status', 'referrals_by_source', 'closure_reasons', 'adjustments_by_reason'];
 function layout(widgets: Array<Omit<WidgetSpec, 'x' | 'y' | 'w' | 'h'>>): WidgetSpec[] {
   let x = 0;
   let y = 0;
   let rowHeight = 0;
   return widgets.map((widget) => {
     const w = widget.kind === 'metric' ? 3 : 6;
-    const h = widget.kind === 'metric' ? 2 : 5;
+    const h = widget.kind === 'metric' ? 2 : MANY_BARS.includes(widget.libraryKey ?? '') ? 5 : 4;
     if (x + w > 12) { x = 0; y += rowHeight; rowHeight = 0; }
     const placed = { ...widget, x, y, w, h };
     x += w;

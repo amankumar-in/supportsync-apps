@@ -114,6 +114,8 @@ async function createTables(): Promise<void> {
 
 const agencyCache = new Map<string, { row: AgencyRow; at: number }>();
 
+/** After a change that has to count at once, such as turning AI off. */
+export const forgetAgency = (agencyId: string): void => { agencyCache.delete(agencyId); };
 export async function loadAgency(agencyId: string): Promise<AgencyRow | null> {
   const hit = agencyCache.get(agencyId);
   if (hit && Date.now() - hit.at < 60_000) return hit.row;

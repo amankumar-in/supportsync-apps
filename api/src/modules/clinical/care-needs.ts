@@ -8,16 +8,16 @@ import { readsAnswers } from './forms.js';
 
 type Row = Record<string, any>;
 /** One answer that shows a need. `area` is the part of the assessment; `crisis` asks for a safety plan and not only for care. */
-export interface Evidence { area: string; words: string; crisis?: boolean; /** The answer itself is restricted. */ restricted?: boolean }
+export interface Evidence { area: string; words: string; crisis?: boolean; /** The answer itself is restricted. */ restricted?: boolean; /** The questions a restricted line is read from. */ fields?: string[] }
 export interface Finding { area: string; crisis?: boolean; label: string; quote: string | null; path: string | null }
 
 const yes = (v: unknown) => v === true || v === 'yes'; const no = (v: unknown) => v === false || v === 'no'; const has = (v: unknown, item: string) => Array.isArray(v) && v.includes(item);
 /** Pure: what the answers of the comprehensive assessment show by themselves. An answer that can go either way, such as staying with others, is not read as a need. */
 export function evidenceIn(a: Row): Evidence[] {
   const rows: Array<[boolean, Evidence]> = [
-    [yes(a.suicide_thoughts), { area: 'behavioral', words: 'Thoughts of suicide or self-harm in the past month', crisis: true, restricted: true }],
+    [yes(a.suicide_thoughts), { area: 'behavioral', words: 'Thoughts of suicide or self-harm in the past month', crisis: true, restricted: true, fields: ['suicide_thoughts'] }],
     [yes(a.mh_hospital_past_year), { area: 'behavioral', words: 'Psychiatric hospital stay or crisis visit in the past year' }],
-    [yes(a.overdose_history), { area: 'substance', words: 'An overdose', restricted: true }],
+    [yes(a.overdose_history), { area: 'substance', words: 'An overdose', restricted: true, fields: ['overdose_history'] }],
     [a.housing_situation === 'shelter', { area: 'housing', words: 'Lives in a shelter' }],
     [a.housing_situation === 'outside_in_a_vehicle_or_a_place_not_meant_for_living', { area: 'housing', words: 'Lives outside, in a vehicle or a place not meant for living' }],
     [a.housing_situation === 'own_or_rent_at_risk_of_losing_it', { area: 'housing', words: 'At risk of losing the home' }],
@@ -26,7 +26,7 @@ export function evidenceIn(a: Row): Evidence[] {
     [yes(a.benefits_help), { area: 'income', words: 'Needs help with benefits' }], [yes(a.utilities_trouble), { area: 'income', words: 'Trouble paying utilities' }],
     [yes(a.medication_trouble), { area: 'medications', words: 'Trouble getting or taking medications' }], [yes(a.dental_trouble), { area: 'oral', words: 'Trouble with teeth, gums, dentures, eating or chewing' }],
     [yes(a.memory_concerns), { area: 'cognitive', words: 'Concerns about memory, confusion or decision-making' }], [yes(a.serious_illness), { area: 'palliative', words: 'A serious or life-limiting illness' }],
-    [no(a.feels_safe), { area: 'safety', words: 'Does not feel safe at home', restricted: true }], [yes(a.abuse_concern) || yes(a.ltss_6a) || yes(a.ltss_6b), { area: 'safety', words: 'Concern about abuse, neglect or exploitation', restricted: true }],
+    [no(a.feels_safe), { area: 'safety', words: 'Does not feel safe at home', restricted: true, fields: ['feels_safe'] }], [yes(a.abuse_concern) || yes(a.ltss_6a) || yes(a.ltss_6b), { area: 'safety', words: 'Concern about abuse, neglect or exploitation', restricted: true, fields: ['abuse_concern', 'ltss_6a', 'ltss_6b'] }],
   ];
   return rows.filter(([on]) => on).map(([, e]) => e);
 }

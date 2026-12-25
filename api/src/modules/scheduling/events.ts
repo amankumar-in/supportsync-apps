@@ -405,7 +405,7 @@ export interface Candidate {
   start: Date; end: Date; all_day?: boolean; kind: string; show_as?: string | null;
   staff_ids: string[]; resource_ids: string[]; member_ids: string[];
   appointment_type_id?: string | null; authorization_id?: string | null; occurrence?: string | null;
-  program_id?: string | null; site_id?: string | null; room_id?: string | null; service_code?: string | null;
+  program_id?: string | null; site_id?: string | null; room_id?: string | null; service_code?: string | null; travel_minutes_before?: number; travel_minutes_after?: number;
 }
 
 export function partiesOf(row: Pick<EventRow, 'staff_id' | 'attendees' | 'room_id' | 'resource_ids' | 'member_id' | 'member_ids' | 'roster'>): { staff_ids: string[]; resource_ids: string[]; member_ids: string[] } {
@@ -536,7 +536,7 @@ export async function conflictsFor(ctx: Ctx, candidates: Candidate[]): Promise<C
       }
     }
     const found = detectConflicts({
-      candidate: { id: c.id ?? null, start: c.start.getTime(), end: c.end.getTime(), staff_ids: c.staff_ids, resource_ids: c.resource_ids.filter((id) => !shareable.has(id)), member_ids: c.member_ids, all_day: c.all_day, buffer_before_min: Number(type?.buffer_before ?? 0), buffer_after_min: Number(type?.buffer_after ?? 0) },
+      candidate: { id: c.id ?? null, start: c.start.getTime(), end: c.end.getTime(), staff_ids: c.staff_ids, resource_ids: c.resource_ids.filter((id) => !shareable.has(id)), member_ids: c.member_ids, all_day: c.all_day, buffer_before_min: Number(type?.buffer_before ?? 0), buffer_after_min: Number(type?.buffer_after ?? 0), travel_before_min: Number(c.travel_minutes_before ?? 0), travel_after_min: Number(c.travel_minutes_after ?? 0) },
       others, working: Object.fromEntries(Object.entries(working).map(([id, blocks]) => [id, blocks as Interval[] | null])), holidays, tz, names, limits,
     });
     if (auth && c.kind === 'appointment') {

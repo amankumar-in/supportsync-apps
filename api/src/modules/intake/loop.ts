@@ -285,7 +285,7 @@ defineAction({
   input: z.object({ referral_id: uuid, reason: z.string().trim().min(3, 'Referral reason is required.').max(4000).describe('Why the person is referred again.') }),
   run: async (ctx, i) => {
     const r = await load(ctx, i.referral_id); if (live(await entriesOf(ctx.agency.id, i.referral_id)).at(-1)?.status !== 'loop_closed') throw conflict('This referral is still open. Record its next status instead.');
-    const keep = ['program_id', 'payer_id', 'member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_language', 'origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_kind', 'referral_type', 'needs_authorization'];
+    const keep = ['program_id', 'payer_id', 'member_id', 'person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'person_phone', 'person_phone_unknown', 'person_address', 'person_county', 'person_language', 'origin', 'source_organization_id', 'source_contact_id', 'referrer_name', 'referrer_title', 'referrer_npi', 'referrer_phone', 'referrer_email', 'referrer_relationship', 'referrer_kind', 'referral_type', 'needs_authorization'];
     const { createRecord } = await import('../../platform/engine.js'); const made = await createRecord(ctx, 'referral', { ...Object.fromEntries(keep.filter((k) => r[k] !== null && r[k] !== undefined).map((k) => [k, r[k]])), direction: 'in', status: 'new', reason: i.reason, received_at: now().toISOString(), referral_date: todayOf(ctx), re_referral_of_id: r.id });
     return { referral_id: made.id, number: made.number };
   },
@@ -311,6 +311,6 @@ export async function closeWithCase(ctx: Ctx, referralId: string, endDate: strin
   const before = live(await entriesOf(ctx.agency.id, referralId)); const decision = await decisionOn(ctx, r); const at = later(endDate, before.at(-1)?.on_date, decision.on, startOf(ctx, r));
   if (closure === '7' || before.at(-1)?.status === 'loop_closed') return; const { problems } = check(ctx, r, before, { status: 'loop_closed', on: at, closure_reason: closure }, decision);
   // Without the plan's decision no status may be reported yet. The case still closes, and someone is asked to finish the referral.
-  if (problems.length) { await createTask(ctx, { subject: `Close the loop on referral ${String(r.number)}: ${problems[0]}`, assignee_id: (r.owner_id as string | null) ?? ctx.user.id, due_date: todayOf(ctx), member_id: r.member_id as string, source: 'Referrals', source_key: `referral:${referralId}:loop` }); return; }
+  if (problems.length) { await createTask(ctx, { subject: `Close the loop on the referral: ${problems[0]}`, lines: [['Referral', String(r.number)]], assignee_id: (r.owner_id as string | null) ?? ctx.user.id, due_date: todayOf(ctx), member_id: r.member_id as string, source: 'Referrals', source_key: `referral:${referralId}:loop` }); return; }
   await write(ctx, referralId, { status: 'loop_closed', on: at, closure_reason: closure, note: 'The case closed' });
 }

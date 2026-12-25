@@ -7,14 +7,16 @@ import { HttpError } from '../../lib/errors.js';
 import { defineAction, fieldError } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
 import { featureOf } from '../ai/gate.js';
+import { aiText } from '../ai/texts.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { notifyUsers } from '../scheduling/notify.js';
 import { PLANS, PROGRAMS } from '../platform-console/registry.js';
 import { aiSwitchesOf, AI_FEATURES, setOwnAiSwitch, type AiFeature } from '../platform-console/switches.js';
-import { versionProblem } from '../ai/evaluation.js';
+import { VERSION_WAITS, versionProblem } from '../ai/evaluation.js';
 import { aiVersion } from '../ai/version.js';
 import { processorProblem } from '../platform-console/processors.js';
 import { isFictionalOnly } from '../platform-console/tenant-info.js';
+import { isAway } from './away.js';
 import { processor, providerReady } from './provider.js';
 
 export interface AssistantSettings { on: boolean; roles_off: string[]; monthly_tokens: number }
@@ -54,7 +56,8 @@ export async function assistantProblem(ctx: Ctx, feature: AiFeature = 'assistant
   if (feature !== 'danger' && await usedTokens(ctx.agency.id, new Date(now().getTime() - 86_400_000), ctx.user.id) >= DAILY_TOKENS_PER_PERSON) return 'You have reached today’s limit for the assistant.';
   return null;
 }
-export async function assertAssistant(ctx: Ctx, feature: AiFeature = 'assistant'): Promise<void> { const why = await assistantProblem(ctx, feature); if (why) throw new HttpError(403, 'assistant_off', why); }
+/** Off is a choice or a rule (`assistant_off`). Away passes by itself (`ai_away`): what must not be missed is asked again, and a person is told meanwhile. */
+export async function assertAssistant(ctx: Ctx, feature: AiFeature = 'assistant'): Promise<void> { const why = await assistantProblem(ctx, feature); if (why) throw why === VERSION_WAITS ? new HttpError(503, 'ai_away', why) : new HttpError(403, 'assistant_off', why); if (isAway()) throw new HttpError(503, 'ai_away', aiText('away')); }
 
 defineAction({
   name: 'get_assistant_settings', title: 'Get assistant settings', effect: 'read', permission: ['setup.agency'], description: 'Whether AI is on, for which roles, each AI feature and the health plans and programs it is off for, the monthly limit and use, and the AI provider.', input: z.object({}),
@@ -71,7 +74,7 @@ defineAction({
   input: z.object({ on: z.boolean().describe('Whether staff can use the assistant.'), roles_off: z.array(z.string().max(80)).max(60).describe('Keys of the roles that cannot use it.'), monthly_tokens: z.number().int().min(1_000_000, 'Use at least 1 million.').max(5_000_000_000).describe('Most tokens the agency may use in a calendar month.') }),
   run: async (ctx, i) => {
     const known = new Set((await query<{ key: string }>(`select key from role where agency_id = $1`, [ctx.agency.id])).map((r) => r.key)); if (i.roles_off.some((r) => !known.has(r))) throw fieldError('roles_off', 'Choose roles from the list.'); const before = assistantSettings(ctx.agency);
-    await query(`update agency set settings = settings || $2::jsonb, updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify({ assistant: i }), now()]);
+    await query(`update agency set settings = settings || $2::jsonb, updated_at = $3 where id = $1`, [ctx.agency.id, JSON.stringify({ assistant: i }), now()]); (await import('../workflow/store.js')).forgetAgency(ctx.agency.id);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'setup', summary: before.on !== i.on ? `Turned the assistant ${i.on ? 'on' : 'off'}` : 'Changed the assistant’s settings', changes: Object.fromEntries((['on', 'roles_off', 'monthly_tokens'] as const).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(i[k])).map((k) => [k, { from: before[k], to: i[k] }])), ip: ctx.ip });
     return { settings: i };
   },

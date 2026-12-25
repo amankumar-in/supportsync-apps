@@ -39,9 +39,10 @@ export function taskSeenSql(ctx: Ctx, alias: string, p: (value: unknown) => stri
 
 /** Work on an incident, a grievance or a referral that has no member yet says what it is about in its own words. It is seen by who works on it, their supervisor and who works that register. */
 function registerTaskSql(ctx: Ctx, alias: string, p: (value: unknown) => string): string | null {
-  if (ctx.support) return null;
+  // A figure of late work counts every register, as a number: no words and no record go with it (R-2600).
+  if (ctx.support || ctx.countsRegisterWork) return null;
   const compliance = `coalesce(${alias}.source, '') = 'Compliance'`;
-  const referral = `(coalesce(${alias}.source, '') = 'intake' or coalesce(${alias}.source_key, '') like 'referral%')`;
+  const referral = `(coalesce(${alias}.source, '') = 'intake' or coalesce(${alias}.source_key, '') like 'referral%' or ${alias}.referral_id is not null)`;
   const closed = [...(ctx.can('compliance.manage') ? [] : [compliance]), ...(ctx.can('member.view') && ctx.can('referral.view') ? [] : [referral])];
   if (!closed.length) return null;
   const me = p(ctx.user.id);

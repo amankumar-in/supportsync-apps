@@ -194,7 +194,13 @@ function Calendar() {
   // Someone with no working hours on file has no slots to offer, only an empty day.
   const hoursOf = mode === 'staff' ? events.data?.working_hours : hours.data?.working_hours;
   const openSlots = useMemo(() => (open.data?.staff ?? []).filter((x) => hoursOf?.[x.staff_id]).flatMap((x) => x.slots.map((slot) => ({ staff_id: x.staff_id, ...slot }))), [open.data, hoursOf]);
-  const tasks = useMemo(() => (showTasks || showExpirations ? events.data?.tasks ?? [] : []), [events.data, showTasks, showExpirations]);
+  // The grid is for visits: finished tasks stay off it, and the workflow steps of one day are one line with their number.
+  const tasks = useMemo(() => {
+    const open = (showTasks || showExpirations ? events.data?.tasks ?? [] : []).filter((t) => !t.done);
+    const steps = new Map<string, CalEvent[]>(); for (const t of open) if (t.workflow_step && t.start_date) steps.set(t.start_date, [...(steps.get(t.start_date) ?? []), t]);
+    const folded = [...steps.values()].filter((list) => list.length > 1); const gone = new Set(folded.flat().map((t) => t.id));
+    return [...open.filter((t) => !gone.has(t.id)), ...folded.map((list) => ({ ...list[0]!, id: `task_steps_${list[0]!.start_date}`, task_id: undefined, title: `${list.length} workflow steps`, all_day: true, member_id: null, priority: null, link: '/tasks' }))];
+  }, [events.data, showTasks, showExpirations]);
   const holidays = useMemo(() => (showHolidays ? events.data?.holidays ?? [] : []), [events.data, showHolidays]);
 
   const look: LookContext = useMemo(() => ({

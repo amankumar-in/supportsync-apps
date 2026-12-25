@@ -3,6 +3,7 @@
 // written up in docs/api/billing.md.
 import { fixLines, held } from '../modules/billing/blockers.js';
 import { dayRowId } from '../modules/scheduling/actions.js';
+import '../modules/billing/known-plans.js';
 import '../modules/billing/payer-credit.js';
 import '../modules/billing/member-refunds.js';
 import '../modules/billing/sliding-fee.js';
@@ -366,10 +367,18 @@ export async function billingRoutes(app: FastifyInstance) {
       diagnoses: z.array(z.string().max(8)).max(4).optional(), rendering_user_id: z.string().nullable().optional(), charge: z.number().min(0).nullable().optional(), is_outreach: z.boolean().optional(), telehealth: z.boolean().optional(),
       start_time: z.string().nullable().optional(), end_time: z.string().nullable().optional(), calendar_event_id: z.string().min(36).max(60).nullable().optional(),
       service_to: date.nullable().optional(), line_note: z.string().trim().max(80, 'A line note has at most 80 characters.').nullable().optional(), site_id: id.nullable().optional(), supervising_user_id: z.string().max(64).nullable().optional(), referring_provider_id: id.nullable().optional(),
-      authorization_id: id.nullable().optional(), coverage_id: id.nullable().optional(), claim_form: z.enum(['837p', '837i']).nullable().optional(), no_claim: z.boolean().optional(),
+      authorization_id: id.nullable().optional(), coverage_id: id.nullable().optional(), claim_form: z.enum(['837p', '837i']).nullable().optional(), no_claim: z.boolean().optional(), member_pays: z.boolean().optional(),
     }).parse(request.body);
     reply.code(201);
-    return { charge: await lines.createCharge(ctx, body.calendar_event_id ? { ...body, calendar_event_id: await dayRowId(ctx, body.calendar_event_id) } : body) };
+    const { member_pays: memberPays, ...charge } = body; const given = charge.calendar_event_id ? { ...charge, calendar_event_id: await dayRowId(ctx, charge.calendar_event_id) } : charge;
+    // A member who pays themselves: the charge is theirs from the start, by the same step as "Bill member" with all its checks, and both happen or neither.
+    if (memberPays) {
+      if (!(await getRecord(ctx, 'member', given.member_id)).self_pay) throw badRequest('This member is not marked self-pay. Save the charge for its payer, then use “Bill member” on the charge.');
+      if (!(Number(given.charge) > 0)) throw fieldError('charge', 'Enter what the member is charged.');
+      const { atOnce } = await import('../db/client.js'); const { markSelfPay } = await import('../modules/billing/member-billing.js');
+      return { charge: await atOnce(async () => { const made = await lines.createCharge(ctx, { ...given, payer_id: null, coverage_id: null, authorization_id: null, member_pays: true }); return markSelfPay(ctx, made.id, { financialClass: 'self_pay', amount: given.charge, reason: 'The member pays for their own services (marked self-pay, no health plan).' }); }) };
+    }
+    return { charge: await lines.createCharge(ctx, given) };
   });
 
   app.post<{ Params: { id: string } }>('/api/billing/charges/from-note/:id', async (request) => {
@@ -583,7 +592,7 @@ export async function billingRoutes(app: FastifyInstance) {
 
   app.post<{ Params: { id: string } }>('/api/billing/claims/:id/record-submission', async (request, reply) => {
     const ctx = await member(request, 'billing.submit');
-    const body = z.object({ route: z.enum(['portal', 'paper', 'invoice']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), confirmation: z.string().max(120).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body);
+    const body = z.object({ route: z.enum(['portal', 'paper', 'invoice', 'edi_837p']), payerClaimNumber: z.string().trim().max(50).nullable().optional(), sentAt: z.string().datetime({ offset: true }).nullable().optional(), confirmation: z.string().max(120).nullable().optional(), proofDocumentId: z.string().uuid().nullable().optional() }).parse(request.body);
     reply.code(201);
     return claims.recordManualSubmission(ctx, params(request), body);
   });

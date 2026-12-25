@@ -32,12 +32,12 @@ export function installMeds(): void {
     // The medication list was changed somewhere else, such as a medication review, while an order still says the old thing.
     if (object === 'medication' && type === 'updated' && !ownChange.has(record.id) && ['dose', 'frequency', 'route', 'name', 'status'].some((k) => changes[k])) {
       for (const o of await query<{ id: string; number: string; member_id: string; episode_id: string | null }>(`select id, number, member_id, episode_id from o_med_order where agency_id = $1 and medication_id = $2 and deleted_at is null and status in ('active','held')`, [ctx.agency.id, record.id]))
-        await createTask(ctx, { subject: `Compare ${o.number} with the changed medication list`, member_id: o.member_id, episode_id: o.episode_id, assignee_id: await medManager(ctx.agency.id), due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:changed` });
+        await createTask(ctx, { subject: 'Compare the medication order with the changed medication list', lines: [['Medication order', String(o.number)]], member_id: o.member_id, episode_id: o.episode_id, assignee_id: await medManager(ctx.agency.id), due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:changed` });
     }
     // The care of a member ends: nobody keeps giving medications to a closed case without a decision.
     if (object === 'episode' && type === 'updated' && changes.stage && record.stage === 'closed') {
       for (const o of await query<{ id: string; number: string; member_id: string }>(`select id, number, member_id from o_med_order where agency_id = $1 and episode_id = $2 and deleted_at is null and status in ('unsigned','unchecked','active','held')`, [ctx.agency.id, record.id]))
-        await createTask(ctx, { subject: `Stop ${o.number} or record who continues it`, member_id: o.member_id, assignee_id: await medManager(ctx.agency.id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:closing` });
+        await createTask(ctx, { subject: 'Stop the medication order or record who continues it', lines: [['Medication order', String(o.number)]], member_id: o.member_id, assignee_id: await medManager(ctx.agency.id), due_date: agencyToday(ctx), priority: 'urgent', source: 'Medications', source_key: `${MED_ORDER}:${o.id}:closing` });
     }
   });
 }
@@ -55,7 +55,7 @@ export async function runMedsNow(agencyId: string): Promise<void> {
     } else if (held !== (o.status === 'held')) await sysUpdate(ctx, MED_ORDER, o.id, { status: held ? 'held' : 'active' }, held ? 'Hold began' : 'Hold ended');
   }
   for (const d of await query<{ id: string; given_by: string; member_id: string; number: string }>(`select d.id, d.given_by, d.member_id, o.number from o_med_dose d join o_med_order o on o.id = d.order_id where d.agency_id = $1 and d.deleted_at is null and d.corrected is not true and d.follow_up_at <= $2 and d.effect is null`, [agencyId, at]))
-    await createTask(ctx, { subject: `Record the effect of the as-needed dose of ${d.number}`, member_id: d.member_id, assignee_id: d.given_by, due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${DOSE}:${d.id}:effect` });
+    await createTask(ctx, { subject: 'Record the effect of the as-needed dose', lines: [['Dose', String(d.number)]], member_id: d.member_id, assignee_id: d.given_by, due_date: agencyToday(ctx), priority: 'high', source: 'Medications', source_key: `${DOSE}:${d.id}:effect` });
 }
 
 /** Once a day. Safe to run again. */

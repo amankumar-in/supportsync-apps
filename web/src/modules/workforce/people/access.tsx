@@ -89,7 +89,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const activate = () => modal.confirm({ title: `Activate ${a.name}?`, content: `They can sign in again as ${a.role_name}.`, okText: 'Activate', onOk: () => save('status', { status: 'active' }, 'Access activated') });
   const reset = async ({ identityCheck }: { identityCheck: string }) => { if (await run('reset', async () => setCode({ ...(await api<{ code: string; link?: string }>(`/api/setup/users/${a.membership_id}/reset-password`, { json: { signOutEverywhere: true, identityCheck } })), label: 'Recovery code' }), 'Password reset')) setResetting(false); };
   const cancel = () => modal.confirm({ title: 'Cancel invitation?', content: 'The link stops working. The staff record stays.', okText: 'Cancel invitation', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => run('invite', () => api(`/api/workforce/staff/${userId}/invitation`, { method: 'DELETE' }), 'Invitation canceled') });
-  const renew = () => run('invite', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/invitation`, { json: {} })), label: 'Enrollment code' }), 'New invitation sent');
+  const renew = () => run('invite', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/invitation`, { json: {} })), label: 'Enrollment code' }), meta.emailArrives ? 'New invitation sent' : 'New invitation created. No email is sent from here.');
   const recode = () => run('code', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/enrollment-code`, { json: {} })), label: 'Enrollment code' }), 'New code created');
 
   return (
@@ -98,7 +98,7 @@ export function AccessTab({ userId }: { userId: string }) {
       {code?.link && <Alert type="info" showIcon title="No email was sent" description={<>Give {a.name} this link and the code. The link works once, for 30 minutes.<Typography.Paragraph copyable className="ss-gap-top">{code.link}</Typography.Paragraph></>} />}
       <Modal open={resetting} title={`Reset the password of ${a.name}?`} okText="Send link and create code" confirmLoading={busy === 'reset'} onCancel={() => setResetting(false)} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v) => void reset(v)}>
-          <Form.Item name="identityCheck" label="How did you check who this person is?" extra={`${a.name} is signed out everywhere and gets a link at ${a.email}. The link works for 30 minutes and needs the code that you see next.`} rules={[{ required: true, message: 'Identity check is required.' }]}>
+          <Form.Item name="identityCheck" label="How did you check who this person is?" extra={`${a.name} is signed out everywhere and ${meta.emailArrives ? `gets a link at ${a.email}` : 'you get a link to hand over'}. The link works for 30 minutes and needs the code that you see next.`} rules={[{ required: true, message: 'Identity check is required.' }]}>
             <Radio.Group options={[{ value: 'in_person', label: 'In person' }, { value: 'video_with_colleague', label: 'Video call with a colleague who knows them' }]} />
           </Form.Item>
         </Form>

@@ -55,7 +55,7 @@ describe.skipIf(!url)('a possible crisis', () => {
 
   it('tells the care manager, the backup and the supervisor at once, puts the conversation at the top, and closes only with a word on what was done', async () => {
     const m = await member(); const calm = await member(); const { threadId } = await text(m, 'i dont want to live anymore. nothing helps'); await text(calm, 'Thanks, see you Tuesday');
-    const made = await tasks(m.id); expect(made.map((t) => t.assignee_id).sort()).toEqual([people.ana!.id, people.ben!.id, people.sam!.id].sort()); expect(made[0]).toMatchObject({ priority: 'urgent', status: 'open' }); expect(made[0].subject).toBe(`Call ZZTEST Crisis ${n - 1} now: may be thinking of suicide`); expect(made[0].description_rich).toContain('nothing helps');
+    const made = await tasks(m.id); expect(made.map((t) => t.assignee_id).sort()).toEqual([people.ana!.id, people.ben!.id, people.sam!.id].sort()); expect(made[0]).toMatchObject({ priority: 'urgent', status: 'open' }); expect(made[0].subject).toBe(`Call ZZTEST Crisis ${n - 1} now`); expect(made[0].description_rich).toContain('nothing helps');
     for (const who of ['ana', 'ben', 'sam']) { const got = await notices(people[who]!.id); expect(got).toHaveLength(1); expect(JSON.stringify(got)).not.toMatch(/Crisis \d|suicid/); expect(got[0].link).toContain('/tasks?task='); }
     // The newer ordinary message stands below it.
     const list = (await request('ana', 'POST', '/api/messaging/threads/query', { view: 'all' })).b.threads; expect(list[0]).toMatchObject({ id: threadId, crisis: 'Possible suicide risk' }); expect(list[1].crisis).toBeNull();
@@ -74,7 +74,7 @@ describe.skipIf(!url)('a possible crisis', () => {
     const silent = await request('ana', 'PATCH', `/api/o/task/${mine.id}`, { status: 'done' }); expect(silent).toMatchObject({ s: 428, b: { code: 'what_was_done' } });
     expect((await request('ana', 'PATCH', `/api/o/task/${mine.id}`, { status: 'done', outcome: 'Reached them by phone. Their sister is with them.' })).s).toBe(200);
     await expect.poll(async () => (await tasks(m.id)).map((t) => [t.status, t.outcome])).toEqual(Array(3).fill(['done', 'Reached them by phone. Their sister is with them.']));
-    const after = (await request('ana', 'GET', `/api/messaging/threads/${threadId}`)).b; expect(after.crisis).toBeNull(); expect(after.messages.some((x: any) => x.channel === 'event' && x.body.includes('Their sister is with them'))).toBe(true); expect((await request('ana', 'PATCH', `/api/messaging/threads/${threadId}`, { status: 'closed' })).s).toBe(200);
+    const after = (await request('ana', 'GET', `/api/messaging/threads/${threadId}`)).b; expect(after.crisis).toBeNull(); expect(after.messages.some((x: any) => x.channel === 'event' && x.body.includes('closed this and wrote down what was done'))).toBe(true); expect((await request('ana', 'PATCH', `/api/messaging/threads/${threadId}`, { status: 'closed' })).s).toBe(200);
   });
 
   it('reads for meaning when the words say nothing, and goes on without the AI', async () => {

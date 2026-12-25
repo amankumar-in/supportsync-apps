@@ -1,4 +1,5 @@
 // What was asked of one member, with its link and state, and the time points of forms that repeat.
+import { handOver } from '../../../lib/handed';
 import { App, Button, Modal } from 'antd';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -29,7 +30,7 @@ export function MemberForms({ memberId, memberName }: { memberId: string; member
   const give = async (a: Assignment, kiosk: boolean) => {
     try {
       const r = await api<{ path: string; code: string | null }>('/api/actions/create_assignment_link', { json: { assignment_id: a.id, kiosk } });
-      if (kiosk) navigate(`${r.path}?kiosk=1`); else setLink(await withQr(r.path, r.code));
+      if (kiosk) handOver(`${r.path}?kiosk=1`); else setLink(await withQr(r.path, r.code));
     } catch (e) { void message.error(errorText(e)); }
   };
   const cancel = (a: Assignment) => modal.confirm({ title: `Cancel ${a.name}?`, content: 'The link stops working, and unsubmitted forms are removed.', okText: 'Cancel forms', cancelText: 'Keep', okButtonProps: { danger: true }, onOk: () => api('/api/actions/cancel_form_assignment', { json: { assignment_id: a.id } }).then(() => q.refetch()).catch((e: unknown) => void message.error(errorText(e))) });

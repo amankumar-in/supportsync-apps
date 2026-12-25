@@ -18,7 +18,7 @@ import { now } from '../../lib/clock.js';
 import { assertRoleInUse } from '../clinical/trainees.js';
 import { assertCan, type Ctx } from '../../lib/context.js';
 import { agencyToday } from '../../lib/agency-date.js';
-import { badRequest, conflict, fieldErrors, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, fieldErrors, forbidden, notFound, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, picklistOptions, updateRecord } from '../../platform/engine.js';
 import { limitsOf } from '../../platform/staff-roles.js';
@@ -227,6 +227,7 @@ async function joined(inv: OpenInvitation, user: { id: string; name: string }, s
   const at = now(); await queryAs('member-website', `update portal_recovery set used_at = $2 where user_id = $1 and channel = 'join' and used_at is null`, [user.id, at]);
   await query(`insert into membership (agency_id, user_id, role_id, created_at, updated_at) values ($1,$2,$3,$4,$4) on conflict (agency_id, user_id) do update set status = 'active', updated_at = excluded.updated_at`, [inv.agency_id, user.id, inv.role_id, at]);
   await ensureProfiles(inv.agency_id); await audit({ agencyId: inv.agency_id, userId: user.id, userName: user.name, action: 'setup', object: 'user', recordId: user.id, summary });
+  await (await import('./clearance-actions.js')).tellIfNotCleared(inv.agency_id, user.id).catch(logFailure('Telling who can clear a new person'));
 }
 
 export async function acceptInvitation(token: string, input: { name?: string; password?: string; code?: string }) {

@@ -65,12 +65,14 @@ export function TemplatePage() {
   useEffect(() => { const timer = setTimeout(() => setShown(t?.body ?? ''), 500); return () => clearTimeout(timer); }, [t?.body]);
   const preview = useQuery({
     queryKey: ['template-preview', id, shown, member], retry: false, enabled: Boolean(shown) && t?.kind !== 'pdf_form',
-    queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }> }>('/api/documents/templates/preview', { json: { body: shown, member_id: member, sample: !member } }),
+    queryFn: () => api<{ text: string; missing: string[]; held: Array<{ field: string; reason: string }>; stops: string | null; unknown: string[] }>('/api/documents/templates/preview', { json: { body: shown, member_id: member, sample: !member } }),
   });
 
   const filed = useQuery({ queryKey: ['template-folders'], enabled: editable, queryFn: () => api<{ records: Array<{ folder: string | null }> }>('/api/o/document_template/query', { json: { pageSize: 200 } }).then((r) => [...new Set(r.records.flatMap((x) => (x.folder ? [x.folder] : [])))].sort((a, b) => a.localeCompare(b))) }); const folders = filed.data ?? [];
   const link = useQuery({ queryKey: ['template-open-link', id], enabled: t?.status === 'active' && editable && t.kind !== 'pdf_form', queryFn: () => api<{ active: boolean; used: number }>(`/api/esign/templates/${id}/link`) });
   // The same page that is printed, sent or signed.
+  // What stops a letter, or a paper to sign that is no consent form, from being put in use: a field that does not exist, a blank nobody filled in.
+  const stops = t && (t.kind === 'letter' || (t.kind === 'signable' && !t.consent_type)) ? preview.data?.stops ?? null : null;
   const paper = useQuery({
     queryKey: ['template-paper', id, shown, member, t?.font_size], retry: false, gcTime: 0, placeholderData: keepPreviousData, enabled: Boolean(shown.trim()) && t?.kind !== 'pdf_form' && preview.isSuccess,
     queryFn: async () => (await fetchBytes('/api/documents/templates/preview-pdf', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ body: shown, member_id: member, sample: !member, name: t?.name, font_size: t?.font_size ?? undefined }) })).data,
@@ -149,6 +151,7 @@ export function TemplatePage() {
             {can('member.view') && <LookupInput object="member" value={member ?? undefined} onChange={(v) => setMember(v ?? null)} placeholder="Sample person" />}
             {preview.error ? <p className="dx-problem" role="alert">{errorText(preview.error)}</p> : preview.data ? (
               <>
+                {stops && <p className="dx-problem" role="alert">{t.status === 'active' && !next && !dirty ? 'To correct' : 'Before this template can be in use'}: {stops}</p>}
                 {preview.data.held.length > 0 && <p className="dx-problem">Not printed: {preview.data.held.map((h) => h.field).join(', ')}. {preview.data.held[0]!.reason}</p>}
                 {member && preview.data.missing.length > 0 && <p className="dx-quiet">Not on file: {preview.data.missing.join(', ')}</p>}
                 {paper.data ? <PdfPages data={paper.data} className="dx-template-paper" /> : paper.error ? <p className="dx-problem" role="alert">{errorText(paper.error)}</p> : <Skeleton active />}
@@ -168,7 +171,7 @@ export function TemplatePage() {
             {t.kind === 'letter' && <Form.Item label="Language"><Select showSearch={{ optionFilterProp: 'label' }} value={t.language ?? 'English'} onChange={(v) => set({ language: v })} options={(picklist('language')?.options ?? []).map((o) => ({ value: o.label, label: o.label }))} /></Form.Item>}
             <Form.Item label="Programs" htmlFor="dt-programs"><ListInput id="dt-programs" listOf="program" placeholder="Every program" disabled={!editable} value={t.program_ids} onChange={(program_ids) => set({ program_ids })} /></Form.Item>
             <Form.Item label="Roles" htmlFor="dt-roles"><ListInput id="dt-roles" listOf="role" placeholder="Every role" disabled={!editable} value={t.role_ids} onChange={(role_ids) => set({ role_ids })} /></Form.Item>
-            <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} /></Form.Item>
+            <Form.Item label="Text" required {...red('body')}><MergeEditor value={t.body ?? ''} onChange={(body) => set({ body })} groups={fields.data ?? NONE} label="Text" disabled={!editable} wrong={stops ? preview.data?.unknown : undefined} /></Form.Item>
             <Form.Item label="Font size" required={signable} {...red('font_size')}><InputNumber min={9} max={18} precision={0} value={t.font_size ?? 11} onChange={(v) => set({ font_size: v ?? 11 })} /></Form.Item>
             {signable && (
               <>

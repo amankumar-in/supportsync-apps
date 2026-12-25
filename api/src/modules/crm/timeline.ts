@@ -40,15 +40,24 @@ export async function crmTimeline(ctx: Ctx, object: string, id: string, most = 5
   const related = (kind: string, verb: string, rid: string, at: string, by: string | null, text: string, link: string, extra: object = {}): Entry => ({ id: `${kind}:${rid}`, type: 'related', subject: null, body: null, pinned: false, occurred_at: at, user_id: null, user_name: by, created_at: at, updated_at: at, meta: { related: true, kind, verb, text, link, ...extra } });
   const labels = (r: RecordRow, k: string) => (r._labels as Record<string, string> | undefined)?.[k] ?? people.get(String(r[k])) ?? null;
 
+  // What is linked to the record, or to one of the people and opportunities that stand under it: a demo is booked with a contact and belongs to the organization too.
+  const linked = async (key: 'task' | 'calendar_event', sort: string, pageSize: number) => {
+    const found = new Map<string, RecordRow>();
+    for (const of of new Set(parts.map((p) => p.object))) {
+      const { records } = await listRecords(ctx, key, { filters: [{ field: TASK_LINK[of]!, op: 'in', value: parts.filter((p) => p.object === of).map((p) => p.id) }], sort: [{ field: sort, dir: 'desc' }], pageSize });
+      for (const r of records) found.set(r.id, r);
+    }
+    return [...found.values()];
+  };
   if (ctx.can('task.view')) {
-    const { records } = await listRecords(ctx, 'task', { filters: [{ field: TASK_LINK[object]!, op: 'eq', value: id }], sort: [{ field: 'updated_at', dir: 'desc' }], pageSize: 200 });
+    const records = await linked('task', 'updated_at', 200);
     for (const t of records) {
       if (t.status === 'done') { if (t.completed_at) entries.push(related('task', 'finished a task', t.id, iso(t.completed_at)!, labels(t, 'completed_by'), String(t.subject), `/o/task/${t.id}`)); }
       else if (t.status !== 'cancelled') { const due = day(t.due_date); upcoming.push({ kind: 'task', id: t.id, subject: String(t.subject), at: due, all_day: true, overdue: Boolean(due && due < today), person: labels(t, 'assignee_id'), link: `/o/task/${t.id}` }); }
     }
   }
   if (ctx.can('calendar_event.view')) {
-    const { records } = await listRecords(ctx, 'calendar_event', { filters: [{ field: TASK_LINK[object]!, op: 'eq', value: id }], sort: [{ field: 'start_at', dir: 'desc' }], pageSize: 100 });
+    const records = await linked('calendar_event', 'start_at', 100);
     for (const e of records) {
       const over = new Date(String(e.end_at ?? e.start_at)) < now(); const off = String(e.status).startsWith('cancel');
       if (!over && !off) upcoming.push({ kind: 'meeting', id: e.id, subject: String(e.title), at: iso(e.start_at), all_day: e.all_day === true, overdue: false, person: labels(e, 'staff_id'), link: `/o/calendar_event/${e.id}` });

@@ -1,5 +1,6 @@
 // Medications and orders in Admin: which programs give medications, the agency's own time limits, when members see results, the
 // labs it has an interface agreement with, checks that come due while a member takes a medication, and what staff can order.
+import { useOpened } from '../../lib/opened';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, InputNumber, Modal, Select, Skeleton, Tabs } from 'antd';
 import { useState } from 'react';
@@ -75,8 +76,8 @@ function OrderSets({ onOpen }: { onOpen: ((r: RecordRow) => void) | null }) {
 }
 
 function SetDialog({ record, onClose }: { record: RecordRow | null; onClose: () => void }) {
-  const [form] = Form.useForm(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | null>(null); const type = (Form.useWatch('type', form) as string | undefined) ?? String(record?.type ?? 'lab'); const { items } = useSets();
-  const save = async (v: Record<string, unknown>) => { setBusy(true); setFailed(null); try { if (record) await api(`/api/o/order_set/${record.id}`, { method: 'PATCH', json: v }); else await api('/api/o/order_set', { json: v }); void message.success('Order set saved'); onClose(); } catch (e) { setFailed(problem(e)); } finally { setBusy(false); } };
+  const [form] = Form.useForm(); const { message } = App.useApp(); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | null>(null); const type = (Form.useWatch('type', form) as string | undefined) ?? String(record?.type ?? 'lab'); const { items } = useSets(); const asOpened = useOpened(record);
+  const save = async (v: Record<string, unknown>) => { setBusy(true); setFailed(null); try { if (record) await api(`/api/o/order_set/${record.id}`, { method: 'PATCH', json: asOpened(v) }); else await api('/api/o/order_set', { json: v }); void message.success('Order set saved'); onClose(); } catch (e) { setFailed(problem(e)); } finally { setBusy(false); } };
   return (
     <Modal open title={record ? 'Edit order set' : 'New order set'} okText="Save order set" okButtonProps={{ loading: busy }} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={record ? { name: record.name, type: record.type, item_ids: record.item_ids ?? [], reason: record.reason, active: record.active !== false } : { type: 'lab', active: true }} onFinish={(v) => void save(v as Record<string, unknown>)}>

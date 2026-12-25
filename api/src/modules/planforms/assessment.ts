@@ -5,7 +5,7 @@
 import { query } from '../../db/client.js';
 import { formSetFor } from './maps.js';
 
-export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }> }
+export interface AssessmentSource { source: 'plan' | 'agency'; planName: string | null; episodeId: string | null; forms: Array<{ id: string; title: string }>; /** The agency's own form is the one asked, but this case was assessed on the plan's: that one counts. */ carried?: boolean }
 
 export async function assessmentSource(agencyId: string, ref: { episodeId?: string | null; memberId?: string | null }): Promise<AssessmentSource> {
   const [episode] = ref.episodeId
@@ -16,8 +16,16 @@ export async function assessmentSource(agencyId: string, ref: { episodeId?: stri
   const none: AssessmentSource = { source: 'agency', planName: null, episodeId: episode?.id ?? null, forms: [] };
   if (!episode?.payer_id) return none;
   const [payer] = await query<Record<string, unknown>>(`select * from o_payer where agency_id = $1 and id = $2 and deleted_at is null`, [agencyId, episode.payer_id]);
-  if (!payer || payer.assessment_source === 'agency_form') return none;
+  if (!payer) return none;
   const set = formSetFor(payer);
+  // One signed assessment counts everywhere: the plan's form that was made final counts also where the agency's own is asked, unless the agency's own is signed too.
+  if (payer.assessment_source === 'agency_form') {
+    if (!(await finalPlanAssessment(agencyId, episode.id))) return none;
+    const [own] = await query(`select 1 from o_form_response r join o_episode e on e.agency_id = r.agency_id and e.member_id = r.member_id where r.agency_id = $1 and e.id = $2 and r.deleted_at is null and r.category = 'assessment' and r.status in ('signed', 'amended') and (r.episode_id = e.id or r.episode_id is null) limit 1`, [agencyId, episode.id]);
+    if (own) return none;
+    // The finished form is the proof of which plan's it is, also where the payer record names no form set.
+    return { source: 'plan', planName: set?.plan ?? String(payer.short_name || payer.name), episodeId: episode.id, forms: [], carried: true };
+  }
   const forms = (set?.forms ?? []).filter((f) => f.kind === 'assessment').map((f) => ({ id: f.id, title: f.title }));
   // Choosing the plan's form for a payer that publishes none changes nothing: there is no form to use.
   return forms.length ? { source: 'plan', planName: set!.plan, episodeId: episode.id, forms } : none;

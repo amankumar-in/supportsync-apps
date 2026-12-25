@@ -13,7 +13,7 @@ import { now } from '../../lib/clock.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
 import { badRequest, forbidden, HttpError, notFound } from '../../lib/errors.js';
 import { assertAdds, atLeast, folderAccess } from './access.js';
-import { addVersion, allFolders, assertRecordAccess, createDocument, findSameName, freeName, logAccess, memberOfRecord, type DocumentRow } from './files.js';
+import { addVersion, allFolders, assertRecordAccess, assertWhose, createDocument, findSameName, freeName, logAccess, memberOfRecord, type DocumentRow } from './files.js';
 import { librarySettings } from './library-settings.js';
 import { checkFileType, cleanName, discard, keepBlob, tooLarge, type Received } from './storage.js';
 
@@ -37,7 +37,7 @@ function ownerOf(fields: Record<string, string>): { object: string; recordId: st
 /** Checked once before any file of an upload is read into the store: the folder, the record, and the marks asked for. */
 export async function uploadHome(ctx: Ctx, fields: Record<string, string>) {
   if (!ctx.can('document.create')) throw forbidden('Your role does not allow you to add documents.');
-  const link = ownerOf(fields);
+  const link = ownerOf(fields); if (!link && fields.unfiled !== 'true') assertWhose(fields.category);
   const folderId = fields.folder_id || null;
   if (folderId) {
     const folders = await allFolders(ctx.agency.id);
@@ -78,6 +78,8 @@ export async function storeUpload(ctx: Ctx, file: { name: string; received: Rece
       ...kept, name: existing ? await freeName(ctx, name, folderId, link) : name, mime: type.mime, folderId, category: fields.category || null, description: fields.description?.trim() || null,
       tags: fields.tags ? fields.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30) : [], sensitive: fields.sensitive === 'true',
       expiresOn: dateField(fields.expires_on), documentDate: dateField(fields.document_date), links: link ? [link] : [], source: fields.source === 'scan' ? 'scan' : 'upload', ...(fields.kind === 'evidence' ? { kind: 'evidence' } : {}),
+      // A lab's report, attached on the result form: it holds the values, so it is closed like the results from the upload on (`copyClause`).
+      ...(fields.kind === 'lab_report' && link?.object === 'clinical_order' ? { kind: 'lab_report' } : {}),
     });
     await logAccess(ctx, document, 'upload', 'Uploaded');
     return { name, status: 'uploaded', document };

@@ -22,8 +22,8 @@ import { AnswerReport } from './AnswerReport';
 
 const ReportAnswer = lazy(() => import('../reports/ReportAnswer').then((m) => ({ default: m.ReportAnswer })));
 
-export interface Overview { problem: string | null; dictation: boolean; /** Support access: questions about rules only. */ library_only?: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
-export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000 });
+export interface Overview { problem: string | null; /** While the AI service is away: the sentence that says so. */ away: string | null; dictation: boolean; /** Support access: questions about rules only. */ library_only?: boolean; conversations: Array<{ id: string; title: string; updated_at: string }> }
+export const useAssistant = () => useQuery({ queryKey: ['assistant'], queryFn: () => api<Overview>('/api/assistant'), staleTime: 60_000, refetchInterval: (q) => (q.state.data?.away ? 60_000 : 5 * 60_000) });
 export const Spark = () => <Icon name="ai" size={20} className="ss-icon-ai" />;
 const said = (e: unknown) => (e instanceof ApiError ? e.message : 'Something went wrong. Please try again.');
 
@@ -197,10 +197,10 @@ function AboutRules() {
   );
 }
 
-function Composer({ chat, dictation, library, asking, dropped }: { chat: Chat; dictation: boolean; library: boolean; asking: boolean; dropped: { files: FileList } | null }) {
+function Composer({ chat, away, dictation, library, asking, dropped }: { chat: Chat; away: string | null; dictation: boolean; library: boolean; asking: boolean; dropped: { files: FileList } | null }) {
   const { message } = App.useApp(); const [text, setText] = useState(''); const [files, setFiles] = useState<Array<{ key: number; name: string; id: string | null }>>([]);
   const box = useRef<InputRef>(null); const chooser = useRef<HTMLInputElement>(null); const counter = useRef(0);
-  const uploading = files.some((f) => !f.id); const ready = !chat.busy && !uploading && (text.trim() !== '' || files.length > 0);
+  const uploading = files.some((f) => !f.id); const ready = !away && !chat.busy && !uploading && (text.trim() !== '' || files.length > 0);
   useEffect(() => { box.current?.focus(); }, [chat.id]);
   const { listening, start, stop: hush } = useDictation((words) => setText((t) => `${t}${t && !t.endsWith(' ') ? ' ' : ''}${words}`));
   const send = () => { if (!ready) return; hush(); const words = text.trim() || 'Read the attached file.'; const sent = files.map((f) => ({ id: f.id!, name: f.name })); setText(''); setFiles([]); void chat.say(words, sent); };
@@ -216,6 +216,7 @@ function Composer({ chat, dictation, library, asking, dropped }: { chat: Chat; d
   const listen = () => { if (listening) hush(); else { void start(); box.current?.focus(); } };
   return (
     <div className="as-foot" data-own-mic>
+      {away && <p className="as-away" role="status">{away}</p>}
       <div className="as-box">
         {files.length > 0 && <div className="as-files">{files.map((f) => <Tag key={f.key} closable onClose={() => setFiles((all) => all.filter((x) => x.key !== f.key))} icon={f.id ? <PaperClipOutlined /> : <LoadingOutlined />}>{f.name}</Tag>)}</div>}
         <Input.TextArea ref={box as never} variant="borderless" autoSize={{ minRows: 2, maxRows: 8 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to the assistant" placeholder={listening ? 'Listening' : asking ? 'Type an answer' : library ? 'Ask about a rule' : 'Ask a question or give an instruction'}
@@ -260,7 +261,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
         <>
           <div className="as-scroll" ref={scroller} onScroll={() => { const s = scroller.current; if (s) follow.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>
             {chat.loading ? <Skeleton active paragraph={{ rows: 4 }} title={false} /> : !chat.items.length && !chat.busy ? (
-              <div className="as-ideas">{(overview.data?.library_only ? RULE_IDEAS : ideasFor(pathname)).map((x) => <Button key={x} onClick={() => void chat.say(x)}>{x}</Button>)}</div>
+              <div className="as-ideas">{(overview.data?.library_only ? RULE_IDEAS : ideasFor(pathname)).map((x) => <Button key={x} disabled={Boolean(overview.data?.away)} onClick={() => void chat.say(x)}>{x}</Button>)}</div>
             ) : (
               <div className="as-talk" role="log" aria-live="polite">
                 {blocks.map((b, i) => {
@@ -281,7 +282,7 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
             )}
             <div ref={end} />
           </div>
-          <Composer chat={chat} dictation={overview.data?.dictation === true} library={overview.data?.library_only === true} asking={asking} dropped={dropped} />
+          <Composer chat={chat} away={overview.data?.away ?? null} dictation={overview.data?.dictation === true} library={overview.data?.library_only === true} asking={asking} dropped={dropped} />
         </>
       )}
     </aside>

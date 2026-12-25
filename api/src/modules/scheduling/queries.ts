@@ -51,15 +51,15 @@ export interface EventQuery {
 async function tasksInRange(ctx: Ctx, fromDate: string, toDate: string, staffIds?: string[]): Promise<Array<Record<string, unknown>>> {
   const assignees = ctx.can('task.view') ? (staffIds?.length ? staffIds : [ctx.user.id]) : [ctx.user.id];
   const args: unknown[] = [ctx.agency.id, fromDate, toDate, assignees];
-  const rows = await query<{ id: string; subject: string; status: string; priority: string | null; due_date: string; due_time: string | null; assignee_id: string | null; member_id: string | null; type: string | null }>(
-    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type from o_task t where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) and ${taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`)} order by due_date, due_time nulls first limit 2000`,
+  const rows = await query<{ id: string; subject: string; status: string; priority: string | null; due_date: string; due_time: string | null; assignee_id: string | null; member_id: string | null; type: string | null; source: string | null }>(
+    `select id, subject, status, priority, due_date, due_time, assignee_id, member_id, type, source from o_task t where agency_id = $1 and deleted_at is null and due_date >= $2::date and due_date <= $3::date and assignee_id = any($4::text[]) and ${taskSeenSql(ctx, 't', (v) => `$${args.push(v)}`)} order by due_date, due_time nulls first limit 2000`,
     args);
   const tz = ctx.agency.timezone;
   return rows.map((t) => {
     const time = t.due_time ? parseTime(t.due_time) : null;
     const start = time ? fromLocal({ ...parseDate(t.due_date), h: time.h, mi: time.mi, s: 0 }, tz) : null;
     return { id: `task_${t.id}`, task_id: t.id, kind: 'task', title: t.subject, status: t.status, priority: t.priority, all_day: !time, start_date: t.due_date, end_date: t.due_date,
-      start_at: (start ?? startOfDay(t.due_date, tz)).toISOString(), end_at: (start ? new Date(start.getTime() + 30 * 60000) : new Date(startOfDay(t.due_date, tz).getTime() + 86_400_000)).toISOString(), staff_id: t.assignee_id, member_id: ctx.can('member.view') ? t.member_id : null, done: ['done', 'cancelled'].includes(t.status) };
+      start_at: (start ?? startOfDay(t.due_date, tz)).toISOString(), end_at: (start ? new Date(start.getTime() + 30 * 60000) : new Date(startOfDay(t.due_date, tz).getTime() + 86_400_000)).toISOString(), staff_id: t.assignee_id, member_id: ctx.can('member.view') ? t.member_id : null, done: ['done', 'cancelled'].includes(t.status), workflow_step: t.source === 'workflow' };
   });
 }
 
@@ -107,7 +107,7 @@ export async function listEvents(ctx: Ctx, q: EventQuery) {
 }
 
 /** One event with everything the editor needs: the series it belongs to and a plain description of how it repeats. */
-export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null) {
+export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null, also: { overlaps?: boolean } = {}) {
   const row = await freshRow(ctx.agency.id, id);
   if (!row) throw notFound('Calendar entry');
   let instance: Instance = { row, start: row.start_at, end: row.end_at, key: null, seriesId: row.rrule ? row.id : row.series_id && row.original_start ? row.series_id : null, exception: Boolean(row.series_id && row.original_start) };
@@ -122,7 +122,10 @@ export async function getEvent(ctx: Ctx, id: string, occurrence?: string | null)
   const master = row.rrule ? row : row.series_id ? await loadEventRow(ctx.agency.id, row.series_id) : null;
   const series = master?.rrule ? { id: master.id, rrule: master.rrule, description: describeRRule(master.rrule, toLocal(master.start_at, master.time_zone || ctx.agency.timezone)), start_at: master.start_at.toISOString(), end_at: master.end_at.toISOString(), exdates: master.exdates ?? [], version: master.updated_at.toISOString(), exceptions: await seriesExceptions(ctx, master) } : null;
   if (event.access === 'details') Object.assign(event._labels as object, await moreLabels(ctx, row));
-  return { event, series, care: event.access === 'details' ? await careFacts(ctx, row) : null };
+  // Two visits at one time are told when booking; whoever opens the visit later reads it too (the day sheet marks the same rows).
+  const off = ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled', 'no_show'].includes(String(row.status ?? '')); const { conflictsFor, partiesOf } = await import('./events.js');
+  const overlaps = also.overlaps && event.access === 'details' && row.kind === 'appointment' && !off ? (await conflictsFor(ctx, [{ ...partiesOf(row), id: row.id, seriesId: instance.seriesId, occurrence: instance.key, start: instance.start, end: instance.end, kind: 'appointment', show_as: row.show_as }]).catch((e: unknown) => { console.error('Reading the overlaps of a visit failed', e); return [] as Awaited<ReturnType<typeof conflictsFor>>; })).filter((w) => w.code === 'staff_double_booked' || w.code === 'member_double_booked').map((w) => w.message) : [];
+  return { event, series, care: event.access === 'details' ? await careFacts(ctx, row) : null, overlaps };
 }
 
 /** Names the lists leave out: payers, the referring provider and the agency's own linked records. */

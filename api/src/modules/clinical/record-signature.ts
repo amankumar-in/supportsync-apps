@@ -123,6 +123,6 @@ onRequestCompleted(async (ctx, request) => {
 onRequestDeclined(async (ctx, request, signer, reason) => {
   if (!ours(request)) return; const kind = request.related_object as Kind; const r = await getRecord(ctx, kind, String(request.related_id), { system: true });
   if (kind === 'care_plan' && !r.member_signed_at) await sysUpdate(ctx, 'care_plan', r.id, { member_declined_signature: true, member_decline_reason: 'declined', member_signature_note: reason?.trim() || null });
-  await createTask(ctx, { subject: `Follow up on the declined signature: ${TITLE[kind].toLowerCase()} ${r.number}`, assignee_id: request.owner_id as string | null, member_id: String(r.member_id), episode_id: r.episode_id as string | null, type: 'follow_up', due_date: todayOf(ctx), source: TITLE[kind], source_key: `${kind}:${r.id}:member_declined`, words: true });
+  await createTask(ctx, { subject: `Follow up on the declined signature: ${TITLE[kind].toLowerCase()}`, lines: [[`${TITLE[kind]}`, String(r.number)]], assignee_id: request.owner_id as string | null, member_id: String(r.member_id), episode_id: r.episode_id as string | null, type: 'follow_up', due_date: todayOf(ctx), source: TITLE[kind], source_key: `${kind}:${r.id}:member_declined`, words: true });
   void signer;
 });

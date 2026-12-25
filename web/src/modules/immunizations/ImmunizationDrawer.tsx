@@ -1,5 +1,6 @@
 // Add or change one immunization. What is asked follows who gave it: here (everything the state registry needs), elsewhere,
 // declined, or due. Precedent: the vaccine administration form of Office Practicum and athenaOne.
+import { useOpened } from '../../lib/opened';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, AutoComplete, Button, Drawer, Form, Input, InputNumber, Segmented, Select, Typography } from 'antd';
 import { useState } from 'react';
@@ -13,14 +14,14 @@ import '../../styles/immunizations.css';
 
 const DATES = ['given_on', 'expires_on', 'vis_given_on', 'next_due'];
 export function ImmunizationDrawer({ member, record, onClose, onSaved }: { member: RecordRow; record?: RecordRow; onClose: () => void; onSaved: () => void }) {
-  const { picklist, meta, can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [q, setQ] = useState('');
+  const { picklist, meta, can } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [q, setQ] = useState(''); const asOpened = useOpened(record);
   const status = (Form.useWatch('status', form) as string | undefined) ?? String(record?.status ?? 'given'); const vaccines = useQuery({ queryKey: ['vaccines', q], queryFn: () => act<{ vaccines: Array<{ cvx: string; name: string; group: string }> }>('find_vaccines', q ? { q } : {}) });
   const opts = (k: string) => (picklist(k)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label })); const need = (label: string) => [{ required: true, message: `${label} is required.` }]; const readOnly = Boolean(record && !can('immunization.edit'));
   const initial = record ? { ...record, ...Object.fromEntries(DATES.map((d) => [d, record[d] ? String(record[d]).slice(0, 10) : undefined])) } : { status: 'given', given_on: agencyToday(), given_by: meta.user.id, amount_unit: 'mL', source: 'other', site_id: member.site_id ?? undefined };
   const save = async () => {
     const v = await form.validateFields().catch(() => null); if (!v) return; setBusy(true);
     const values: Record<string, unknown> = Object.fromEntries(Object.entries(v).map(([k, x]) => [k, x === undefined || x === '' ? null : x])); if (!record || record.status !== v.status) values.source = v.status === 'given' ? 'other' : v.source ?? 'member';
-    try { await api(`/api/o/immunization${record ? `/${record.id}` : ''}`, { method: record ? 'PATCH' : 'POST', json: record ? values : { member_id: member.id, ...values } }); void client.invalidateQueries({ queryKey: ['immunization-registry'] }); onSaved(); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); setBusy(false); }
+    try { await api(`/api/o/immunization${record ? `/${record.id}` : ''}`, { method: record ? 'PATCH' : 'POST', json: record ? asOpened(values) : { member_id: member.id, ...values } }); void client.invalidateQueries({ queryKey: ['immunization-registry'] }); onSaved(); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Not saved.'); setBusy(false); }
   };
   const remove = () => modal.confirm({ title: `Delete ${String(record!.vaccine)}?`, content: 'A vaccine already reported is also removed from the state registry.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { await api(`/api/o/immunization/${record!.id}`, { method: 'DELETE' }); void client.invalidateQueries({ queryKey: ['immunization-registry'] }); onSaved(); } });
   const here = status === 'given';

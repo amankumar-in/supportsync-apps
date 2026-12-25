@@ -105,7 +105,9 @@ export function CaseOverview({ member }: { member: RecordRow }) {
     ...(ep.supervisor_id ? [[personName(ep.supervisor_id), 'Supervisor'] as [ReactNode, string]] : []),
     ...d.team.map((t) => [t.user_id ? personName(t.user_id) : t.name, [label('care_team_role', t.role), t.organization, t.phone ? formatPhone(t.phone) : null].filter(Boolean).join(', ')] as [ReactNode, string]),
   ];
-  const named = team.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
+  // One person once, with everything they are on this case.
+  const people = team.reduce<Array<[ReactNode, string]>>((all, [n, role]) => { const same = n === 'Unassigned' ? undefined : all.find(([m]) => m === n); if (same) same[1] = [same[1], role].filter(Boolean).join(', '); else all.push([n, role]); return all; }, []);
+  const named = people.filter(([n]) => n && n !== 'Unassigned').map(([n]) => String(n));
   return (
     <div className="cs">
       <NextStep d={d} onEnroll={() => setEnrolling(true)} busy={busy} />
@@ -175,7 +177,7 @@ export function CaseOverview({ member }: { member: RecordRow }) {
         </Fold>
         {ep.ecm && can('note.view') && <CoreServicesFold episodeId={String(ep.id)} today={d.today} />}
         <Fold title="Care team" summary={named.length ? named.join(', ') : 'No one assigned'}>
-          <Facts items={team.map(([name, role]) => [role || 'Care team', name])} />
+          <Facts items={people.map(([name, role]) => [role || 'Care team', name])} />
           <div className="cs-team-actions">{can('episode.edit') && <Button size="small" onClick={() => setAssigning('assign')}>Change care manager</Button>}<Button size="small" type="link" onClick={() => setAssigning('request')}>Member asked for a change</Button></div>
         </Fold>
       </Folds>

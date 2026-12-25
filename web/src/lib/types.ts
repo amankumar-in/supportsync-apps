@@ -36,6 +36,8 @@ export interface Person { id: string; name: string; email: string; image: string
 export interface Meta {
   /** An outside auditor nobody has approved: nothing is open yet. */
   auditorWaiting?: boolean;
+  /** Reads and changes nothing (an outside auditor, support). */
+  readsOnly?: boolean;
   user: { id: string; name: string; email: string };
   /** The agency's own nouns, null for the standard ones (lib/own-words.ts). */ words: OwnWords | null;
   agency: { id: string; name: string; slug: string; timezone: string; legal_name: string | null; npi: string | null; tax_id: string | null; phone: string | null; address: Record<string, string> | null; branding: { primaryColor?: string; iconUrl?: string; logoNamed?: boolean; logoUrl?: string; appName?: string; printLogo?: boolean; printHeader?: string; printFooter?: string }; settings: Record<string, unknown> };
@@ -43,6 +45,8 @@ export interface Meta {
   agencies: Array<{ id: string; name: string; slug: string }>;
   membership: { id: string; team_id?: string | null; title: string | null; credentials: string | null; preferences: Record<string, unknown> };
   role: { id: string; key: string; based_on?: string | null; name: string; record_access: string; /** Supervised: never prints, downloads or exports. */ trainee?: boolean };
+  /** An email of this agency really arrives: false in a demo or without a connection. */ emailArrives?: boolean;
+  /** SupportSync’s own sales agency. */ salesWorkspace?: boolean;
   /** Why member records are closed to this person (clearance to work with members). */ notCleared?: string | null;
   /** Times in which staff worked without the system (platform/AfterOutage.tsx). */ outages?: Array<{ from: string; to: string }>;
   permissions: string[];

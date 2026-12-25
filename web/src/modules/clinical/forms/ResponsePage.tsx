@@ -3,6 +3,8 @@
 // corrected and a reassessment starts. Nothing is sent or signed without a person pressing a button. Precedents: Epic NoteWriter (write, sign, lock,
 // addendum) and its flowsheets (required and incomplete); Jotform and REDCap for carried answers and corrections. The owner approved the picture of this
 // page on 2026-12-23.
+import { handOver } from '../../../lib/handed';
+import { useMarkInError } from '../../../platform/EnteredInError';
 import { LanguageChoice } from '../LanguageChoice';
 import { ReferralFromForm } from '../referrals/FromForm';
 import { useSensitiveTags } from '../../../platform/SensitiveTags';
@@ -98,7 +100,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const born = member?.date_of_birth ? String(member.date_of_birth).slice(0, 10) : null;
   const ctx = useMemo(() => ({ member: { age: born ? ageOn(born, agencyToday()) : null, sex_at_birth: member?.sex_at_birth ?? null } }), [born, member]);
   const local = useFormEvaluation(def, answers, { ctx, lang });
-  const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null), [local, view.evaluation, answers, r.status, r.scores]);
+  // The same work on the answers as they were last saved: what differs from it is what this person typed since, and that is told at once beside the server's part.
+  const savedAnswers = useMemo(() => r.answers ?? {}, [r.answers]); const asSaved = useFormEvaluation(def, savedAnswers, { ctx, lang });
+  const evaluation = useMemo(() => withHiddenAnswers(local, view.evaluation, answers, r.status === 'draft' ? null : r.scores as FormEvaluation['scores'] | null, { def, saved: asSaved, lang }), [local, view.evaluation, answers, r.status, r.scores, def, asSaved, lang]);
   // A finished form that could not be scored says so nowhere twice: only a draft shows a score still to come.
   const scores = Object.values(evaluation?.scores ?? {}).filter((x) => r.status === 'draft' || x.restricted || x.value !== null);
   const versionRef = useRef<string | undefined>(r.updated_at as string | undefined);
@@ -238,7 +242,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     catch (e) { void message.error(errorText(e)); }
   };
   const signHere = async () => {
-    try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); window.location.assign(x.url); }
+    try { const x = await api<{ url: string }>('/api/actions/sign_form_in_person', { json: { response_id: r.id } }); handOver(x.url); }
     catch (e) { void message.error(errorText(e)); }
   };
   const giveSource = (answerSource: string) => void act('source', () => cPatch<ResponseView>(`/responses/${r.id}`, { answers, answerSource, version: versionRef.current }));
@@ -261,6 +265,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   ]);
   const words = new Map(((r.unanswered as Unanswered[] | null) ?? []).map((u) => [u.field, unansweredWords(u)]));
   const narrow = useSize() !== 'web'; const [overriding, setOverriding] = useState(false); const back = useWayBack(belongsTo(r, can) ?? (['assessment', 'instrument'].includes(r.category) ? { to: '/forms', label: 'Assessments' } : { to: '/forms/responses', label: 'Form responses' }));
+  const inError = useMarkInError('form_response', r.id, () => { window.location.assign('/forms/responses'); });
   const memberName = (r._labels as Record<string, string> | undefined)?.member_id;
 
   // ----- The sections: the form's pages, or the titled sections of its only page -----
@@ -402,9 +407,10 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
     <ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}>
       <Page className="rs">
         {editable && evaluation && r.category === 'assessment' && <OpenQuestions shown={listing} needed={evaluation.errors.map((e) => ({ field: e.field, message: e.message }))} open={open} busy={busy === 'complete'} onClose={() => setListing(false)} onGo={(f) => { setListing(false); goTo(f); }} onDone={(list) => void complete(list)} />}
+        {inError.dialog}
         <Head title={title} tab={title} status={<ResponseStatus r={{ ...r, fill_source: undefined, practice_mode: false }} />} back={back}
           about={<span className="pg-who"><MemberLink id={r.member_id} name={memberName} /><MemberFacts id={r.member_id} />{r.due_date && r.status === 'draft' ? <span>Due {formatDate(r.due_date)}</span> : null}<span>{r.number}</span></span>}
-          actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={menu}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
+          actions={<ConfigProvider componentDisabled={reading && r.status === 'draft' ? true : undefined}><MoreActions items={[...menu, ...(r.status === 'draft' ? [] : inError.items)]}>{step === 'approve' ? <Button onClick={() => void decide('returned')}>Return</Button> : correcting ? <Button onClick={() => { setCorrecting(false); setAnswers(r.answers ?? {}); setShowErrors(false); }}>Cancel</Button> : null}</MoreActions>{main}</ConfigProvider>} />
         <Notice of={[penSituation]} />{sensitive.dialog}<Notice of={notices} />
         <Columns document side={side}>
           {bar}

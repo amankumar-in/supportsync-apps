@@ -27,6 +27,7 @@ import { checkInHere, checkInPage } from '../modules/scheduling/kiosk.js';
 import { feedbackPage, giveFeedback } from '../modules/scheduling/feedback.js';
 import { checkedRules, keyedStatuses, renameStatuses } from '../modules/scheduling/status-config.js';
 import { stepsFrom } from '../modules/scheduling/actions.js';
+import '../modules/scheduling/standing-visits.js';
 import { acceptProposal, bulkReassign, cancelEvent, changeRoster, changeStatus, createEvent, decideTimeOff, deleteEvent, duplicateEvent, keptDays, rescheduleEvent, rsvp, ScheduleConflict, scheduleConflictBody, startNote, STATUS_ACTIONS, undoAction, updateEvent, waitlistMatches, type WriteOptions } from '../modules/scheduling/actions.js';
 import { validateBlock, validateHours } from '../modules/scheduling/availability.js';
 import { bookingAnalytics, bookingPageUrl, createBookingLink, offerSlot, publicAcceptOffer, publicAppointmentAction, publicAppointmentIcs, publicAppointmentView, publicBook, publicBookingCode, publicContactRequest, publicScreen, publicOffer, publicPage, publicRescheduleSlots, publicSlots, requestConfirmation } from '../modules/scheduling/booking.js';
@@ -286,7 +287,7 @@ export async function calendarRoutes(app: FastifyInstance) {
   app.get('/api/calendar/events/:id', async (request) => {
     const ctx = await requireMember(request);
     const ref = eventRef(request);
-    const result = await getEvent(ctx, ref.id, ref.occurrence);
+    const result = await getEvent(ctx, ref.id, ref.occurrence, { overlaps: true });
     const row = await loadEventRow(ctx.agency.id, ref.id);
     if (row?.member_id) await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'view', object: 'calendar_event', recordId: ref.id, recordLabel: row.title, ip: ctx.ip, userAgent: ctx.userAgent });
     return result;
@@ -363,7 +364,7 @@ export async function calendarRoutes(app: FastifyInstance) {
     normalizeEvent(next, existing, ctx.agency.timezone);
     const row = { ...(existing ?? {}), ...next } as EventRow;
     row.start_at = new Date(row.start_at); row.end_at = new Date(row.end_at);
-    const base = { ...partiesOf(row), kind: row.kind ?? 'appointment', show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, id: existing?.id ?? null, seriesId: existing?.rrule ? existing.id : existing?.series_id ?? null };
+    const base = { ...partiesOf(row), kind: row.kind ?? 'appointment', show_as: row.show_as, all_day: row.all_day === true, appointment_type_id: row.appointment_type_id, authorization_id: row.authorization_id, travel_minutes_before: Number(row.travel_minutes_before ?? 0), travel_minutes_after: Number(row.travel_minutes_after ?? 0), id: existing?.id ?? null, seriesId: existing?.rrule ? existing.id : existing?.series_id ?? null };
     let candidates: Candidate[] = [{ ...base, start: row.start_at, end: row.end_at }];
     if (row.rrule && !body.occurrence) {
       const tz = row.time_zone || ctx.agency.timezone;
@@ -447,11 +448,11 @@ export async function calendarRoutes(app: FastifyInstance) {
     const ref = eventRef(request, body.occurrence);
     return withWarnings(reply, async () => { const result = await duplicateEvent(ctx, ref.id, { ...body, occurrence: ref.occurrence }, { override_reason: body.override_reason }); reply.code(201); return result; });
   });
-  app.post('/api/calendar/events/:id/status', async (request) => {
+  app.post('/api/calendar/events/:id/status', async (request, reply) => {
     const ctx = await requireMember(request);
-    const body = z.object({ action: z.enum(STATUS_ACTIONS as [string, ...string[]]), occurrence, reason: z.string().max(100).nullish(), note: z.string().max(1000).nullish(), version: z.string().nullish(), location_id: z.string().uuid().nullish(), contact_confirmed: z.boolean().optional() }).parse(request.body);
+    const body = z.object({ action: z.enum(STATUS_ACTIONS as [string, ...string[]]), occurrence, reason: z.string().max(100).nullish(), note: z.string().max(1000).nullish(), version: z.string().nullish(), location_id: z.string().uuid().nullish(), contact_confirmed: z.boolean().optional(), override_reason: writeOptions.override_reason }).parse(request.body);
     const ref = eventRef(request, body.occurrence);
-    return changeStatus(ctx, ref.id, body.action, { ...body, occurrence: ref.occurrence });
+    return withWarnings(reply, () => changeStatus(ctx, ref.id, body.action, { ...body, occurrence: ref.occurrence }));
   });
   // ----- Coverage for a day's appointments (the day sheet's column; module 05 runs the checks) -----
   app.get('/api/calendar/day-coverage', async (request) => {

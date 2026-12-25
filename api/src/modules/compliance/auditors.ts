@@ -1,6 +1,7 @@
 // Access of an outside auditor: approved in writing by the privacy officer for named programs, a period of records and a last day (COMP-227).
 // Without such an approval the role opens nothing. An auditor reads: no change, no export, no report, no download, and each view is in the audit trail.
 // Precedents: EpicCare Link access for external reviewers (a chosen set of patients, an end date) and the read-only auditor seat of Credible.
+import { readableTitles } from '../../platform/change-gate.js';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { openTags } from '../../db/scope.js';
@@ -112,6 +113,6 @@ defineAction({
   name: 'show_auditor_views', title: 'What an auditor opened', effect: 'read', permission: ['privacy.grant_sensitive'], description: 'Every record, list and page that an auditor opened during one approval.', input: z.object({ access_id: z.uuid().describe('The approval.') }),
   run: async (ctx, i) => {
     mayApprove(ctx); const [a] = await query<{ user_id: string; approved_at: Date; ended_at: Date | null }>(`select user_id, approved_at, ended_at from auditor_access where agency_id = $1 and id = $2`, [ctx.agency.id, i.access_id]); if (!a) throw badRequest('This approval was not found.');
-    return { entries: await query(`select at, action, object, record_id, record_label, summary from audit_log where agency_id = $1 and user_id = $2 and at >= $3 and ($4::timestamptz is null or at <= $4) order by at desc limit 1000`, [ctx.agency.id, a.user_id, a.approved_at, a.ended_at]) };
+    return { entries: await readableTitles(ctx, await query<Record<string, unknown>>(`select at, action, object, record_id, record_label, summary from audit_log where agency_id = $1 and user_id = $2 and at >= $3 and ($4::timestamptz is null or at <= $4) order by at desc limit 1000`, [ctx.agency.id, a.user_id, a.approved_at, a.ended_at])) };
   },
 });

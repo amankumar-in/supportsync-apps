@@ -94,15 +94,17 @@ function Waitlist() {
 
 /** Open times that fit one waiting member, with Book and Offer. */
 function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => void; onDone: () => void }) {
-  const { tz, format, staffById } = useCalContext();
-  const { option } = useMeta();
+  const { tz, format, staffById, boot } = useCalContext();
+  const { option, picklist } = useMeta();
   const actions = useCalActions();
   const refresh = useRefreshCalendar();
   const { message, modal } = App.useApp();
   const [channel, setChannel] = useState<'sms' | 'email' | undefined>();
   const [staff, setStaff] = useState<string | null>(null); const [picked, setPicked] = useState<Slot | null>(null);
   const params = new URLSearchParams();
-  if (entry.appointment_type_id) params.set('appointment_type_id', entry.appointment_type_id);
+  // A visit always says what kind it is and where, also when the waitlist entry never did.
+  const [typeId, setTypeId] = useState<string | null>(entry.appointment_type_id ?? null); const [where, setWhere] = useState<string | null>(null);
+  if (typeId) params.set('appointment_type_id', typeId);
   if (entry.preferred_staff?.length) params.set('staff_ids', entry.preferred_staff.join(','));
   if (entry.preferred_days?.length) params.set('weekdays', entry.preferred_days.join(','));
   if (entry.time_from) params.set('time_from', entry.time_from.slice(0, 5));
@@ -123,12 +125,14 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
     return (r.staff[0]?.slots ?? []).map((x) => ({ start: x.start_at, end: x.end_at }));
   };
   const book = async (staffId: string, slot: { start_at: string; end_at: string }) => {
-    const result = await actions.run({ request: (extra) => cal(`/api/calendar/waitlist/${entry.id}/book`, { json: { event: { start_at: slot.start_at, end_at: slot.end_at, staff_id: staffId, appointment_type_id: entry.appointment_type_id, site_id: entry.site_id, kind: 'appointment' }, override_reason: extra.override_reason ?? null, notify: true } }), done: 'Booked from the waitlist' });
+    if (!typeId) { void message.warning('Appointment type is required.'); return; }
+    if (!where && !entry.site_id && entry.modality !== 'video' && entry.modality !== 'phone') { void message.warning('Location is required.'); return; }
+    const result = await actions.run({ request: (extra) => cal(`/api/calendar/waitlist/${entry.id}/book`, { json: { event: { start_at: slot.start_at, end_at: slot.end_at, staff_id: staffId, appointment_type_id: typeId, site_id: entry.site_id, ...(where ? { location_type: where } : entry.modality === 'video' ? { location_type: 'telehealth' } : entry.modality === 'phone' ? { location_type: 'phone' } : {}), kind: 'appointment' }, override_reason: extra.override_reason ?? null, notify: true } }), done: 'Booked from the waitlist' });
     if (result) onDone();
   };
   const offer = async (staffId: string, slot: { start_at: string; end_at: string }) => {
     try {
-      const r = await cal<{ results: Array<{ offered: boolean; reason?: string; channel?: string; send_after?: string | null }> }>('/api/calendar/waitlist/offer', { json: { entry_ids: [entry.id], slot: { ...slot, staff_id: staffId, appointment_type_id: entry.appointment_type_id, site_id: entry.site_id }, channel } });
+      const r = await cal<{ results: Array<{ offered: boolean; reason?: string; channel?: string; send_after?: string | null }> }>('/api/calendar/waitlist/offer', { json: { entry_ids: [entry.id], slot: { ...slot, staff_id: staffId, appointment_type_id: typeId, site_id: entry.site_id }, channel } });
       const first = r.results[0];
       if (first?.offered) { const by = first.channel === 'sms' ? 'text' : 'email'; const later = first.send_after && Date.parse(first.send_after) > Date.now(); if (later) void message.info(`The offer goes out by ${by} on ${formatDateTime(first.send_after)}`, 8); else void message.success(`Offer sent by ${by}`); refresh(); onDone(); }
       else {
@@ -139,6 +143,10 @@ function MatchDrawer({ entry, onClose, onDone }: { entry: Entry; onClose: () => 
   return (
     <Drawer open onClose={onClose} title={`Open times for ${entry._labels?.member_id ?? 'this member'}`} size={900} destroyOnHidden extra={<Select placeholder="Offer channel" allowClear value={channel} onChange={setChannel} options={[{ value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} aria-label="Send offers by" className="calf-channel" />}>
       <MemberContact memberId={entry.member_id} />
+      <Space wrap className="ss-gap-bottom">
+        {!entry.appointment_type_id && <Select className="calf-staff-select" placeholder="Appointment type" aria-label="Appointment type" value={typeId ?? undefined} onChange={(v) => { setTypeId(v); setPicked(null); }} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />}
+        <Select allowClear className="calf-staff-select" placeholder="Location" aria-label="Location" value={where ?? undefined} onChange={(v) => setWhere(v ?? null)} options={(picklist('event_location_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />
+      </Space>
       {slots.data?.language && <Alert className="ss-gap-bottom" type={slots.data.language_matched ? 'info' : 'warning'} showIcon title={slots.data.language_matched ? `Showing staff who speak ${option('language', slots.data.language)?.label ?? slots.data.language}.` : `No staff have ${option('language', slots.data.language)?.label ?? slots.data.language} listed on their profile, so everyone is shown. Arrange an interpreter.`} />}
       {slots.error ? <Alert type="error" showIcon title={errorText(slots.error)} /> : slots.isPending ? <Skeleton active /> : !withTimes.length ? (slots.data?.no_hours ? <Empty description="No staff have working hours set"><Link to="/calendar/availability"><Button type="primary">Set working hours</Button></Link></Empty> : <Empty description="No open times in the next 45 days" />) : (
         <>

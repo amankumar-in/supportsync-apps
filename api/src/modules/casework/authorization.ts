@@ -17,7 +17,7 @@ import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, needs } from '../../lib/errors.js';
-import { createRecord, getRecord, updateRecord } from '../../platform/engine.js';
+import { createRecord, getRecord, registerPresenter, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { todayOf } from '../clinical/common.js';
 import { notify } from '../messaging/notify.js';
@@ -496,7 +496,7 @@ export async function flagLateDecisions(): Promise<number> {
       ? { event: 'authorization.decision_late', kind: 'warning', title: `The plan’s decision on ${a.number} is overdue`, body: 'Check the plan’s portal and record the decision, or call the plan.', link: `/o/authorization/${a.id}` }
       : { event: 'authorization.reply_late', kind: 'warning', title: `A reply to the plan on ${a.number} is overdue`, body: 'The plan asked for more information and the reply date has passed.', link: `/o/authorization/${a.id}` });
     // Late is the plan's fault and the agency's work: somebody has to ask (ELIG-185).
-    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: `Ask the plan for its decision on ${a.number}`, assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.missed, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
+    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: 'Ask the plan for its decision on the authorization', lines: [['Authorization', String(a.number)]], assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.missed, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
     await query(`update o_authorization set decision_overdue_flagged_at = $2 where id = $1`, [a.id, now()]);
   });
   return late.length;
@@ -549,3 +549,7 @@ export async function saveAlertDays(ctx: Ctx, days: number[], unitPercent?: numb
   await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'update', object: 'agency', recordId: ctx.agency.id, recordLabel: 'Authorization reminders', summary: `Reminders before an authorization ends set to ${clean.join(', ')} days`, ip: ctx.ip, userAgent: ctx.userAgent });
   return { days: clean };
 }
+
+/** How it was sent is shown as the words it was chosen by. A plan file says its own. */
+const SENT_BY: Record<string, string> = { portal: 'Plan portal', x12_278: 'Electronic (278)', fax: 'Fax', secure_email: 'Secure email', phone: 'Phone', mail: 'Mail', in_person: 'In person' };
+registerPresenter('authorization', async (_ctx, rows) => { for (const row of rows) { const said = SENT_BY[String(row.submitted_via)]; if (said) row._labels = { ...(row._labels as Record<string, string> | undefined), submitted_via: said }; } });

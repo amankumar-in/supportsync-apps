@@ -6,7 +6,7 @@ import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { defineAction } from '../../platform/actions.js';
 import { audit } from '../../platform/audit.js';
-import { onRecordEvent } from '../../platform/engine.js';
+import { createRecord, onRecordEvent } from '../../platform/engine.js';
 import { agencyToday } from '../../lib/agency-date.js';
 import { closeTask, createTask } from '../clinical/common.js';
 import { agencyClearance, clearanceFor, clearanceRules, CLEARANCE_ITEMS, forViewer } from './clearance.js';
@@ -43,6 +43,22 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (who) await createTask(ctx, { subject: `Review a possible exclusion list match, screening ${String(record.number)}`, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key });
 });
 
+// Somebody who needs clearance and lacks it opens no member, so whoever can clear them is told, and the task closes by itself once nothing is missing.
+export async function tellIfNotCleared(agencyId: string, userId: string): Promise<void> {
+  const c = (await clearanceFor(agencyId, [userId])).get(userId);
+  const ctx = await (await import('../workflow/store.js')).systemCtx(agencyId); const key = `clearance:${userId}:clear`;
+  if (!c || !c.enforced || c.cleared) return closeTask(ctx, key);
+  const [person] = await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2 and m.status = 'active'`, [agencyId, userId]);
+  if (!person) return closeTask(ctx, key);
+  const [who] = await ableTo(agencyId, 'credentialing.manage', { first: ['agency_admin'], not: userId });
+  if (who) await createTask(ctx, { subject: `Clear ${person.name} to work with members`, assignee_id: who, due_date: agencyToday(ctx), priority: 'high', source: 'system', source_key: key,
+    lines: [['Missing', forViewer(c, false).missing.map((i) => i.label).join('; ')], { open: 'Open staff page', to: `/workforce/staff/${userId}` }] });
+}
+onRecordEvent(async ({ object, record }) => {
+  if (!['staff_profile', 'staff_credential', 'exclusion_screening', 'training_completion', 'clearance_override'].includes(object) || !record.user_id) return;
+  await tellIfNotCleared(String(record.agency_id), String(record.user_id));
+});
+
 const manages = (ctx: Ctx) => ctx.can('credentialing.manage') || ctx.can('workforce.manage') || ctx.can('workforce.hr');
 /** Who may read one person's clearance: the person, their supervisor, and who manages staff or credentials. */
 async function mayRead(ctx: Ctx, userId: string): Promise<boolean> {
@@ -58,7 +74,26 @@ defineAction({
     if (!await mayRead(ctx, i.user_id)) throw forbidden('You can see your own clearance and that of the people you supervise.');
     const c = (await clearanceFor(ctx.agency.id, [i.user_id])).get(i.user_id);
     if (!c) throw badRequest('That person does not work here.');
-    return { ...forViewer(c, i.user_id === ctx.user.id || ctx.can('workforce.hr')), mayOverride: ctx.can('credentialing.manage') && i.user_id !== ctx.user.id };
+    // Who records what is missing, so that the person knows whom to ask.
+    const [recorder] = await ableTo(ctx.agency.id, 'credentialing.manage', { first: ['agency_admin'], not: i.user_id });
+    const [named] = recorder ? await query<{ name: string }>(`select u.name from membership m join "user" u on u.id = m.user_id where m.agency_id = $1 and m.user_id = $2`, [ctx.agency.id, recorder]) : [];
+    return { recordedBy: named?.name ?? null, ...forViewer(c, i.user_id === ctx.user.id || ctx.can('workforce.hr')), mayOverride: ctx.can('credentialing.manage') && i.user_id !== ctx.user.id };
+  },
+});
+
+defineAction({
+  name: 'override_staff_clearance', title: 'Allow a staff member to work with members while requirements are missing', effect: 'final', permission: ['credentialing.manage'],
+  description: 'Records a temporary override, with one reason and end date, for every requirement the person still lacks.',
+  input: z.object({
+    user_id: z.string().min(1, 'Choose a staff member.').describe('The staff member.'),
+    reason: z.string().trim().min(1, 'Reason is required.').max(1000).describe('Why the person may work before the requirements are on file.'),
+    ends_on: z.string().min(1, 'End date is required.').describe('Last day of the override, as YYYY-MM-DD.'),
+  }),
+  run: async (ctx, i) => {
+    const missing = (await clearanceFor(ctx.agency.id, [i.user_id])).get(i.user_id)?.missing ?? [];
+    if (!missing.length) throw badRequest('Nothing is missing for that person.');
+    for (const item of missing) await createRecord(ctx, 'clearance_override', { user_id: i.user_id, item: item.key, reason: i.reason, ends_on: i.ends_on });
+    return { overridden: missing.length };
   },
 });
 

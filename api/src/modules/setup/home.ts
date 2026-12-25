@@ -15,9 +15,10 @@ import { messagingSettings } from '../messaging/settings.js';
 import { templateCounts } from '../messaging/template-versions.js';
 import { agencyCounts, profileLacks } from './agency-facts.js';
 import { ableTo } from '../../platform/by-role.js';
+import { agencyClearance } from '../workforce/clearance.js';
 
-interface Facts { sites: number; programs: number; payers: number; staff: number; invited: number; roles: number; layouts: number; lists: number; fields: number; templates: number; approved: number; rules: number; workflows: number; holidays: number; referrers: number; packages: string[]; security: boolean }
-interface Step { key: string; group: string; label: string; to: string; permission: string; /** What stands there now, and whether that finishes the step. A step without proof is finished by the person. */ now: (ctx: Ctx, f: Facts) => { done: boolean; words: string } }
+interface Facts { sites: number; programs: number; payers: number; staff: number; invited: number; roles: number; layouts: number; lists: number; fields: number; templates: number; approved: number; rules: number; workflows: number; holidays: number; referrers: number; packages: string[]; security: boolean; clearance: Awaited<ReturnType<typeof agencyClearance>> }
+interface Step { key: string; group: string; label: string; to: string; permission: string; /** What stands there now, and whether that finishes the step. A step without proof is finished by the person. */ now: (ctx: Ctx, f: Facts) => { done: boolean; words: string; to?: string } }
 const lacks = (ctx: Ctx) => profileLacks(ctx.agency);
 const some = (n: number, noun: string, zero: string) => ({ done: n > 0, words: n ? count(n, noun) : zero });
 export const STEPS: Step[] = [
@@ -29,6 +30,11 @@ export const STEPS: Step[] = [
   { key: 'programs', group: 'Your services', label: 'Programs', to: '/o/program', permission: 'program.view', now: (_c, f) => some(f.programs, 'active program', 'No active programs') },
   { key: 'payers', group: 'Your services', label: 'Health plans and other payers', to: '/o/payer', permission: 'payer.view', now: (_c, f) => some(f.payers, 'payer', 'No payers') },
   { key: 'staff', group: 'Your team', label: 'Staff', to: '/workforce/staff', permission: 'setup.users', now: (_c, f) => ({ done: f.staff + f.invited > 1, words: `${count(f.staff, 'person', 'people')}${f.invited ? `, ${f.invited} invited` : ''}` }) },
+  { key: 'clearance', group: 'Your team', label: 'Clearance of staff', to: '/workforce/settings', permission: 'workforce.manage', now: (_c, f) => {
+    const { enforced, blocked } = f.clearance; const names = blocked.map((b) => b.name).join(', ');
+    if (!enforced) return { done: false, words: blocked.length ? `Not enforced. Not cleared: ${names}` : 'Not enforced' };
+    return blocked.length ? { done: false, words: `Not cleared, so they open no member: ${names}`, to: `/workforce/staff/${blocked[0]!.user_id}` } : { done: true, words: 'Enforced, nobody is stopped' };
+  } },
   { key: 'referral_backup', group: 'Your team', label: 'Two people for referrals', to: '/workforce/staff', permission: 'setup.users', now: (_c, f) => ({ done: f.referrers > 1, words: f.referrers > 1 ? `${f.referrers} people` : 'A referral has no backup owner' }) },
   { key: 'roles', group: 'Your team', label: 'Roles and permissions', to: '/setup/roles', permission: 'setup.roles', now: (_c, f) => ({ done: f.roles > 0, words: f.roles ? `${count(f.roles, 'role')} changed or added` : 'Shipped roles' }) },
   { key: 'security', group: 'Your team', label: 'Sign-in and sessions', to: '/admin/security', permission: 'setup.users', now: (_c, f) => ({ done: f.security, words: f.security ? 'Set by your agency' : 'Shipped rules' }) },
@@ -45,12 +51,12 @@ async function factsOf(ctx: Ctx): Promise<Facts> {
     (select count(distinct item)::int from setup_change where agency_id = $1 and kind = 'role' and user_id is not null) as roles, ${n('from object_override where agency_id = $1')} as layouts, ${n('from picklist_override where agency_id = $1')} as lists, ${n('from custom_field where agency_id = $1 and deleted_at is null')} as fields,
     ${n('from auto_rule where agency_id = $1 and deleted_at is null and enabled')} as rules, ${n(`from wf_definition where agency_id = $1 and status = 'active' and published_version is not null`)} as workflows, ${live('agency_holiday')} as holidays`, [ctx.agency.id]);
   const packages = (await queryAs<{ name: string }>('controls', `select distinct p.name from pc_pack_install i join pc_pack p on p.id = i.pack_id where i.agency_id = $1 and i.status = 'applied' order by 1`, [ctx.agency.id])).map((x) => x.name);
-  return { ...r!, ...(await agencyCounts(ctx.agency.id, ['sites', 'programs', 'payers', 'staff', 'invited'])), ...(await templateCounts(ctx)), packages, referrers: (await ableTo(ctx.agency.id, 'referral.edit')).length, security: Boolean((ctx.agency.settings as Record<string, unknown> | null)?.security) };
+  return { ...r!, ...(await agencyCounts(ctx.agency.id, ['sites', 'programs', 'payers', 'staff', 'invited'])), ...(await templateCounts(ctx)), packages, referrers: (await ableTo(ctx.agency.id, 'referral.edit')).length, security: Boolean((ctx.agency.settings as Record<string, unknown> | null)?.security), clearance: await agencyClearance(ctx.agency.id) };
 }
 const marks = (ctx: Ctx) => ((ctx.agency.settings as { setup_steps?: Record<string, { by: string; at: string }> } | null)?.setup_steps ?? {});
 export async function setupSteps(ctx: Ctx) {
   const f = await factsOf(ctx); const mine = marks(ctx);
-  const steps = STEPS.filter((s) => ctx.can(s.permission)).map((s) => { const at = s.now(ctx, f); const mark = at.done ? null : mine[s.key] ?? null; return { key: s.key, group: s.group, label: s.label, to: s.to, done: at.done || Boolean(mark), words: at.words, kept_by: mark?.by ?? null, kept_at: mark?.at ?? null, can_mark: !at.done }; });
+  const steps = STEPS.filter((s) => ctx.can(s.permission)).map((s) => { const at = s.now(ctx, f); const mark = at.done ? null : mine[s.key] ?? null; return { key: s.key, group: s.group, label: s.label, to: at.to ?? s.to, done: at.done || Boolean(mark), words: at.words, kept_by: mark?.by ?? null, kept_at: mark?.at ?? null, can_mark: !at.done }; });
   return { steps, done: steps.filter((s) => s.done).length, total: steps.length, next: steps.find((s) => !s.done)?.key ?? null };
 }
 const admins = (ctx: Ctx) => { if (!['setup.agency', 'setup.customize', 'setup.users', 'setup.roles'].some((p) => ctx.can(p))) throw forbidden('Only administrators can open Admin.'); };

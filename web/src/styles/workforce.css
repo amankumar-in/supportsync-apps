@@ -107,3 +107,6 @@
 .wf-plain-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .wf-code-select { min-width: 220px; }
 .wf-choices { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); }
+
+/* The choosing fields of the directory, held behind one button on a phone. */
+.wf-filters-held { flex-direction: column; align-items: stretch; width: 260px; }

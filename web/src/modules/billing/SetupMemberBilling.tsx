@@ -11,9 +11,8 @@ import { SetupPage } from './setupShared';
 import { SlidingScales } from './SlidingFee';
 
 export function SetupMemberBilling() {
-  const { can } = useMeta(); const readOnly = !can('setup.agency');
   const query = useBilling<SettingsView>(['member-billing-settings'], '/member-billing/settings');
-  return <SetupPage title="Member billing"><Loaded query={query} rows={8} title="Could not load member billing setup">{(data) => <SettingsForm data={data} readOnly={readOnly} />}</Loaded></SetupPage>;
+  return <SetupPage title="Member billing"><Loaded query={query} rows={8} title="Could not load member billing setup">{(data) => <SettingsForm data={data} readOnly={!data.can_edit} />}</Loaded></SetupPage>;
 }
 function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolean }) {
   const { message } = App.useApp(); const refresh = useBillingRefresh(); const { refresh: refreshMeta } = useMeta(); const [form] = Form.useForm<MemberBillingSettings>(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
@@ -26,6 +25,7 @@ function SettingsForm({ data, readOnly }: { data: SettingsView; readOnly: boolea
   const amount = (name: keyof MemberBillingSettings, label: string, min = 0) => <Form.Item name={name} label={label} rules={[{ required: true, message: `${label} is required.` }]}><InputNumber className="ss-full" prefix="$" min={min} precision={2} /></Form.Item>;
   return (
     <div className="bl-setup-form">
+      {readOnly && <p className="bl-dialog-about">{data.settings.on ? 'An administrator changes these settings.' : 'Member billing is off. An administrator turns it on here.'}</p>}
       <Form form={form} layout="vertical" disabled={disabled} initialValues={data.settings}>
         <Section title="Bill members">
           {flip('on', 'Member billing', false, 'Members are never billed for covered Medi-Cal services, regardless of these settings.')}

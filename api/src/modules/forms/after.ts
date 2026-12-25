@@ -84,7 +84,7 @@ async function askSignature(ctx: Ctx, response: RecordRow, def: FormDefinition, 
   // The page to be signed holds every answer. One marked restricted makes the file restricted, and the signed copy takes that from it.
   if (made && allFields(def).some((f) => f.sensitive && !isEmpty(evaluation.values[f.key]))) await query(`update o_document set sensitive = true where id = $1 and agency_id = $2`, [made.document_id, ctx.agency.id]);
   // A signature that cannot be asked for is work for a person, never a form that quietly counts as signed.
-  if (!made) await createTask(ctx, { subject: `Get the signature for ${response.number}`, assignee_id: String(response.created_by), member_id: String(response.member_id), episode_id: (response.episode_id as string | null) ?? null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${response.id}:sign` });
+  if (!made) await createTask(ctx, { subject: 'Get the signature on the form', lines: [['Form', String(response.number)]], assignee_id: String(response.created_by), member_id: String(response.member_id), episode_id: (response.episode_id as string | null) ?? null, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), source: 'Form signature', source_key: `form_response:${response.id}:sign` });
   return sysUpdate(ctx, 'form_response', response.id, { signature_status: 'waiting', signature_request_id: made?.id ?? null });
 }
 

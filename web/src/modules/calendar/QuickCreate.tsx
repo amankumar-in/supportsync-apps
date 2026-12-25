@@ -23,7 +23,8 @@ const KIND_LABELS: Record<QuickKind, string> = { appointment: 'Appointment', eve
 
 export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft: QuickDraft; onClose: () => void; onMore: (draft: Partial<Draft>) => void; phone?: boolean; onTimes?: (day: Day, startMin: number, endMin: number, allDay: boolean) => void }) {
   const { boot, tz, format, typeById } = useCalContext();
-  const { can } = useMeta();
+  const { can, picklist } = useMeta();
+  const [offType, setOffType] = useState<string | null>(null);
   const actions = useCalActions();
   const { message, modal } = App.useApp();
   const invalidate = useInvalidateRecords();
@@ -76,7 +77,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     else if (['out_of_office', 'focus_time', 'blocked'].includes(kind)) base.staff_id = kind === 'blocked' && draft.room_id ? null : staffId;
     if (draft.room_id) base.room_id = draft.room_id;
     if (draft.calendar_id) base.calendar_id = draft.calendar_id;
-    if (kind === 'out_of_office') base.auto_decline = true;
+    if (kind === 'out_of_office') Object.assign(base, { auto_decline: true, time_off_type: offType });
     return base;
   };
 
@@ -86,6 +87,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
     if (kind === 'task' && !title.trim()) { titleRef.current?.focus(); void message.warning('Task title is required.'); return; }
     if (kind === 'appointment' && !memberId) { setMemberMissing(true); void message.warning('Member is required. Use Event for a meeting without a member.'); return; }
     if (backwards) return;
+    if (kind === 'out_of_office' && !offType) { void message.warning('Time off type is required.'); return; }
     if (kind === 'appointment' && !allDay) {
       const start = new Date(String(payload().start_at));
       if (start.getTime() < Date.now() && !(await confirmPast(modal, whenLabel(start, tz, format)))) return;
@@ -154,6 +156,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
           <StaffSelect value={staffId} onChange={(v: never) => setStaffId(v)} placeholder={kind === 'task' ? 'Assigned to' : 'Staff'} allowClear={false} />
         )}
         {kind === 'task' && <RecordSelect object="member" value={memberId} label={memberName} placeholder="Member" onChange={(v: never) => setMemberId(v as string | null)} onLabel={(_, name) => setMemberName(name)} />}
+        {kind === 'out_of_office' && <Select className="ss-full" placeholder="Time off type" aria-label="Time off type" value={offType ?? undefined} onChange={(t) => setOffType(t)} options={(picklist('time_off_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} />}
         {kind === 'out_of_office' && <Typography.Text type="secondary" className="cal-note">New invitations are declined during this time.{boot?.agency_settings.time_off_needs_approval ? ' Requires supervisor approval.' : ''}</Typography.Text>}
         {warnings.length > 0 && (
           <div className="cal-quick-warn" role="status">

@@ -4,14 +4,15 @@ import { App, Button, Input, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { act } from '../../lib/act';
-import { formatDate } from '../../lib/format';
+import { count, formatDate } from '../../lib/format';
+
 import { DataTable } from '../../platform/DataTable';
 import { Head, MoreActions, Nothing, Notice, Page } from '../../ui/Page';
 import { Choose } from '../../ui/Choose';
 import '../../styles/setup.css';
 
 interface Line { item: string; kind: 'name' | 'label' | 'help' | 'value'; place: string; english: string; members: boolean; text: string | null; state: 'missing' | 'changed' | 'done'; was: string | null; by: string | null; at: string | null }
-interface Data { languages: Array<{ value: string; label: string; missing: number }>; choices: Array<{ value: string; label: string }>; language: string | null; lines: Line[] }
+interface Data { unnamed: number; languages: Array<{ value: string; label: string; missing: number }>; choices: Array<{ value: string; label: string }>; language: string | null; lines: Line[] }
 const KIND: Record<Line['kind'], string> = { name: 'Name', label: 'Field label', help: 'Help text', value: 'Picklist value' };
 
 export function LanguagesPage() {
@@ -28,7 +29,8 @@ export function LanguagesPage() {
   </>;
   return <Page>
     <Head title="Languages" tab="Languages" actions={actions} />
-    <Notice of={[(problem || q.error) && { tone: 'bad', title: problem ?? (q.error as Error).message }]} />
+    <Notice of={[(problem || q.error) && { tone: 'bad', title: problem ?? (q.error as Error).message },
+      data?.unnamed ? { tone: 'warn', title: `${count(data.unnamed, 'appointment type')} without a Spanish name: members who read Spanish see English`, action: <Link to="/o/appointment_type">Open appointment types</Link> } : null]} />
     {!data ? !q.error && <Skeleton active /> : <>
       <div className="ss-list-toolbar">
         {data.languages.length > 0 && <Choose label="Language" value={data.language ?? ''} onChange={go} options={data.languages.map((l) => ({ value: l.value, label: l.missing ? `${l.label} (${l.missing} to translate)` : l.label }))} />}

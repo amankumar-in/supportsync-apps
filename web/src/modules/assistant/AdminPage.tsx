@@ -41,7 +41,7 @@ function SettingsTab() {
       {data.problem && s.on && <Notice of={[{ tone: 'warn', title: data.problem }]} />}
       <Section title="Use">
         <Form form={form} layout="vertical" requiredMark={false} onFinish={(v) => void save(v)} initialValues={{ on: s.on, roles: data.roles.map((r) => r.key).filter((k) => !s.roles_off.includes(k)), millions: s.monthly_tokens / 1_000_000 }}>
-          <Form.Item name="on" label="All AI features" valuePropName="checked"><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
+          <Form.Item name="on" label="All AI features" valuePropName="checked" extra="When off, messages from members are checked for danger by their words only. Hints without clear words are not found. Such a message says “Not read for danger by AI” in the inbox until someone opens it."><Switch checkedChildren="On" unCheckedChildren="Off" /></Form.Item>
           <Form.Item name="roles" label="Roles that can use them"><Checkbox.Group className="as-roles" options={data.roles.map((r) => ({ value: r.key, label: r.name }))} /></Form.Item>
           <Form.Item name="millions" label="Monthly limit" rules={[{ required: true, message: 'Monthly limit is required.' }]} extra="Prepared drafts stop at 90% of the limit, writing with AI at 95%, everything else at 100%."><InputNumber min={1} max={5000} precision={0} suffix="million tokens" className="as-limit" /></Form.Item>
           <p className="ss-quiet">Used this month: {millions(data.used)} tokens</p><Progress percent={share} status={share >= 80 ? 'exception' : 'normal'} size="small" aria-label="Share of the monthly limit used" />

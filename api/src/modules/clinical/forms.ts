@@ -41,9 +41,8 @@ import { addDays, addMonths, hashOf, toDay, type Amendment } from './rules.js';
 import * as toc from './transition-tool.js';
 import { needsFrom, recommendedLevel } from './needs.js';
 import { transitionTool } from './transition-tool-form.js';
-import { tellTeam } from '../crisis/crisis.js';
+import { joinSafety, tellTeam } from '../crisis/crisis.js';
 import { CRISIS, dangerAnswer } from '../crisis/rule.js';
-import { taskLines } from '../../platform/task-lines.js';
 import { asShipped } from '../workflow/store.js';
 
 export const standardForms: StandardForm[] = [...standardInstruments, ...noteTemplates, ...standardAssessments, ...standardPlans, { definition: transitionTool, category: 'other' }];
@@ -586,6 +585,24 @@ async function inRole(ctx: Ctx, roleKey: string, episodeId: string | null): Prom
   return row?.user_id ?? null;
 }
 
+/** The task to check a form that a member sent in. */
+async function askToCheck(row: { id: string; agency_id: string; created_by: string | null; number: string; member_id: string; episode_id: string | null }, at: Date, today: string, urgent: boolean, who: string): Promise<void> {
+  await query(
+    `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
+     values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
+    [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Review the form the member submitted (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
+      `${who}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
+  );
+}
+/** A safety task about this member was closed: a form of theirs that it carried, and that nobody checked yet, now gets its own task. */
+export async function reviewAfterSafety(agencyId: string, memberId: string): Promise<void> {
+  const rows = await query<{ id: string; agency_id: string; created_by: string | null; number: string; member_id: string; episode_id: string | null }>(
+    `select r.id, r.agency_id, r.created_by, r.number, r.member_id, r.episode_id from o_form_response r where r.agency_id = $1 and r.member_id = $2 and r.deleted_at is null and r.status = 'completed' and r.fill_source = 'member' and r.verified is not true
+        and not exists (select 1 from o_task t where t.agency_id = r.agency_id and t.source_key = 'form_response:' || r.id || ':verify' and t.deleted_at is null)`, [agencyId, memberId]);
+  if (!rows.length) return; const [agency] = await query<{ timezone: string }>(`select timezone from agency where id = $1`, [agencyId]); const at = now();
+  for (const row of rows) await askToCheck(row, at, dayIn(agency?.timezone, at), false, 'The member or a helper completed this form');
+}
+
 /** The follow-up tasks and supervisor notice a form's rules ask for. Raised once, when the answers arrive. */
 export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: FormEvaluation, authorId: string, onlyCrisis = false) {
   // An answer about self-harm, or a stop for a crisis, does not wait for the form to be completed: the worker may stop half way,
@@ -609,15 +626,20 @@ export async function raiseFollowUps(ctx: Ctx, response: RecordRow, evaluation: 
     const key = `form_response:${String(response.id)}:${item.key}`;
     const [had] = await query<{ id: string }>(`select id from o_task where agency_id = $1 and (source_key = $2 or starts_with(source_key, $2 || ':')) and deleted_at is null limit 1`, [ctx.agency.id, key]);
     if (had) continue;
-    fresh.push(item);
     const assignee = item.urgent && named ? named : await taskAssignee(ctx, item.task.assignTo, authorId, episodeId);
     // About somebody's safety: the crisis module's task, with its mark, its place on Home and its word on what was done.
     const danger = dangerAnswer(evaluation.alerts.find((a) => a.key === item.key)?.flag, item.severity, item.urgent) || (item.key.startsWith('stop_') && evaluation.stop?.outcome === 'crisis');
+    const subject = item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? 'Follow up today on a safety concern in a restricted answer' : 'Follow up on a restricted answer') : tr(item.task.subject);
+    // One safety task for a person about a member: the alarm they already hold takes this follow-up with it.
+    // It counts as new, for the notice to the supervisor, only when it was put there now: a later save finds it standing.
+    const joined = danger && assignee ? await joinSafety(ctx.agency.id, String(response.member_id), assignee, String(response.id), ['To do', subject], true) : null;
+    if (joined) { if (joined === 'added') fresh.push(item); continue; }
+    fresh.push(item);
     const made = await createTask(ctx, {
       // A task is read by whoever sees the list, so its subject never says what a sensitive answer was.
-      subject: item.restricted ? (item.severity === 'critical' || item.severity === 'high' ? 'Follow up today on a safety concern in a restricted answer' : 'Follow up on a restricted answer') : tr(item.task.subject), priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
+      subject: danger && !item.restricted ? 'Follow up now on a safety answer' : subject, priority: item.urgent ? 'urgent' : item.task.priority ?? 'high', type: item.task.type ?? 'follow_up', assignee_id: assignee, member_id: String(response.member_id), episode_id: episodeId,
       due_date: item.task.dueInHours ? addDays(todayOf(ctx), Math.floor(item.task.dueInHours / 24)) : todayOf(ctx),
-      description: `From ${response.form_name} (${response.number}). Open the completed form for the details.`, ...(danger ? { description_rich: taskLines([['From', `${String(response.form_name)} (${String(response.number)})`], { open: 'Open form', to: `/forms/responses/${String(response.id)}` }]) } : {}),
+      lines: [danger && !item.restricted ? ['Why', tr(item.task.subject)] : null, ['From', `${String(response.form_name)} (${String(response.number)})`], { open: 'Open form', to: `/forms/responses/${String(response.id)}` }],
       // The last part of a safety task's key is its holder, as the crisis module reads it.
       source: danger ? CRISIS : 'Form result', source_key: danger ? `${key}:${assignee ?? ''}` : key,
     });
@@ -782,7 +804,7 @@ export async function reviewResponse(ctx: Ctx, id: string, decision: 'approved' 
     ...(reopen ? { status: 'draft', completed_at: null, history: [...((response.history ?? []) as Snapshot[]), { at: now().toISOString(), by: ctx.user.id, by_name: ctx.user.name, answers: response.answers, source: 'returned' }] } : {}) });
   await closeReview(ctx, 'form_response', id, response.category === 'assessment' ? 'assessment' : 'other', decision, comment);
   if (decision === 'returned') {
-    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes: ${response.number}`, description: comment ?? null, assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}${response.category === 'assessment' ? ':assessment' : ''}` });
+    await createTask(ctx, { subject: `${response.category === 'assessment' ? 'Assessment' : 'Form'} returned for changes`, lines: [[`${response.category === 'assessment' ? 'Assessment' : 'Form'}`, String(response.number)], comment ?? null], assignee_id: String(response.signed_by ?? response.completed_by ?? response.created_by), member_id: String(response.member_id), episode_id: response.episode_id as string | null, type: 'review', priority: 'high', source: 'Review', source_key: `review_return:form_response:${id}${response.category === 'assessment' ? ':assessment' : ''}` });
   }
   return { response: saved };
 }
@@ -803,8 +825,11 @@ export async function assessmentsDue(ctx: Ctx, options: { withinDays?: number; m
   const mine = options.mine ? `and e.care_manager_id = $${params.push(ctx.user.id)}` : '';
   const openCases = openSql(ctx, 'episode', 'e.id', (v) => `$${params.push(v)}`); const openAnswers = openSql(ctx, 'form_response', 'r.id', (v) => `$${params.push(v)}`);
   const episodes = await query<Record<string, unknown>>(
-    `select e.id as episode_id, e.number as episode_number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.assessment_due as due_date, 'initial' as kind, null::uuid as response_id
+    `select e.id as episode_id, e.number as episode_number, e.member_id, m.first_name, m.last_name, e.care_manager_id, e.assessment_due as due_date,
+            -- A signed assessment that waits for its reviewer is not work for the care manager: the row says what it waits for and opens the form.
+            case when w.id is not null then 'in_review' else 'initial' end as kind, w.id as response_id
        from o_episode e join o_member m on m.id = e.member_id
+       left join lateral (select r.id from o_form_response r where r.agency_id = e.agency_id and r.episode_id = e.id and r.deleted_at is null and r.category = 'assessment' and r.status in ('signed', 'amended') and r.review_status = 'pending' and r.practice_mode is not true order by r.signed_at limit 1) w on true
       where e.agency_id = $1 and e.deleted_at is null and e.stage not in ('closed') and e.assessment_done is null and e.assessment_due is not null and e.assessment_due <= $2::date ${mine} and ${openCases}
      union all
      select r.episode_id, e.number, r.member_id, m.first_name, m.last_name, e.care_manager_id, r.next_due, 'reassessment', r.id
@@ -1079,14 +1104,16 @@ export async function saveFor(row: FillRow, def: FormDefinition, answers: Answer
   await audit({ agencyId: row.agency_id, userName: how === 'link' ? 'Member (form link)' : options.helper ? `${options.helper} (helper, member website)` : 'Member (member website)', action: 'update', object: 'form_response', recordId: row.id, recordLabel: `${row.number} ${row.form_name}`, summary: how === 'link' ? 'The member sent in the form through a link' : `${options.helper ? 'A helper' : 'The member'} sent in the form on the member website`, changes: Object.fromEntries(Object.keys({ ...before, ...clean }).filter((k) => JSON.stringify(row.answers?.[k] ?? before[k] ?? null) !== JSON.stringify(final[k] ?? null)).map((k) => [k, { from: row.answers?.[k] ?? before[k] ?? null, to: final[k] ?? null }])) });
   // Staff follow-up: check the answers, and act on anything urgent. Task text carries no clinical detail.
   const urgent = evaluation.alerts.some((a) => a.severity === 'critical') || evaluation.stop?.severity === 'critical';
-  await query(
-    `insert into o_task (agency_id, owner_id, created_at, created_by, updated_at, updated_by, subject, type, status, priority, due_date, assignee_id, member_id, episode_id, description, source, source_key)
-     values ($1,$2,$3,$2,$3,$2,$4,'review','open',$5,$6::date,$2,$7,$8,$9,'Member form',$10)`,
-    [row.agency_id, row.created_by, at, urgent ? `Urgent: review the form the member sent in (${row.number})` : `Review the form the member submitted (${row.number})`, urgent ? 'urgent' : 'normal', today, row.member_id, row.episode_id,
-      `${options.helper ? 'A helper completed this form for the member' : 'The member completed this form'}. Check the answers, then choose what is saved to their record.`, `form_response:${row.id}:verify`],
-  );
-  if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$4,'Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at, await inOwnWords(row.agency_id, 'A form a member sent in needs your attention today')]);
   await listen(evaluation);
-  const after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation, how === 'member_website');
+  // Whoever holds a safety task about this answer reads there that the form is to be checked: one task, not two. The task to check it comes when the safety task is closed (reviewAfterSafety).
+  const askStaff = async () => {
+    const withAlarm = urgent && row.created_by ? ((await joinSafety(row.agency_id, row.member_id, row.created_by, row.id, ['Then', 'Check the answers of the form, and choose what is saved to the record.']).catch(logFailure('Joining a form to its safety task'))) ?? false) : false;
+    if (withAlarm) return;
+    await askToCheck(row, at, today, urgent, options.helper ? 'A helper completed this form for the member' : 'The member completed this form');
+    if (urgent) await query(`insert into notification (agency_id, user_id, kind, title, body, link, created_at) values ($1,$2,'action',$4,'Open your tasks to see it.','/tasks',$3)`, [row.agency_id, row.created_by, at, await inOwnWords(row.agency_id, 'A form a member sent in needs your attention today')]);
+  };
+  // The safety tasks of the form's own rules are made in afterMember: the question whether one of them carries the check comes after it, whatever happens there.
+  let after: Awaited<ReturnType<typeof import('../forms/after.js')['afterMember']>>;
+  try { after = await (await import('../forms/after.js')).afterMember(row.agency_id, row.id, def, evaluation, how === 'member_website'); } finally { await askStaff(); }
   return { saved: true, submitted: true, closing: evaluation.closing, sign: after.sign, ...(how === 'member_website' ? { request: after.request } : {}) };
 }

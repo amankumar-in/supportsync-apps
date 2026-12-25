@@ -1,6 +1,6 @@
 // Sends the person who referred a secure link with the status, and shows when it was sent and opened.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Tooltip } from 'antd';
+import { App, Button, Tooltip, Typography } from 'antd';
 import { act } from '../../lib/act';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,7 +15,11 @@ export function SendReferrerStatus({ referralId, updated }: { referralId: string
   const last = d.sends[0];
   const send = () => modal.confirm({
     title: 'Send the status to the referrer?', content: `${d.to} gets a link that shows the status (${d.status}), the referral number and the date received. The email includes no names.`, okText: 'Send',
-    onOk: async () => { try { await act('send_referrer_status', { referral_id: referralId }); message.success('Status sent'); void q.refetch(); } catch (e) { message.error((e as Error).message); } },
+    onOk: async () => { try {
+      const r = await act<{ link?: string }>('send_referrer_status', { referral_id: referralId }); void q.refetch();
+      if (r.link) modal.info({ title: 'No email is sent from here', content: <><p>Give {d.to} this link.</p><Typography.Paragraph copyable>{r.link}</Typography.Paragraph></> });
+      else message.success('Status sent');
+    } catch (e) { message.error((e as Error).message); } },
   });
   return (
     <Tooltip title={d.why ?? (last ? `Sent ${formatDateTime(last.sent_at)}. ${last.opened_at ? `Opened ${formatDateTime(last.opened_at)}` : 'Not opened'}` : null)}>

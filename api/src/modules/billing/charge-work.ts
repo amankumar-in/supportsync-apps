@@ -60,7 +60,7 @@ defineAction({
   name: 'get_charge_defaults', title: 'Get charge defaults', effect: 'read', permission: ['service_line.create'], description: 'For a member and date of service: the open case, program, site, place of service, staff, referring and supervising provider, coverages in order, authorizations that cover the date and the diagnosis codes on file with their source.',
   input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), date: day.describe('Date of service.') }),
   run: async (ctx, i) => {
-    await getRecord(ctx, 'member', i.member_id);
+    const person = await getRecord(ctx, 'member', i.member_id);
     const episodes = await rows(ctx, 'episode', `t.member_id = $2 and coalesce(t.stage, '') not in ('declined') and (t.enrolled_on is null or t.enrolled_on <= $3) and (t.closed_on is null or t.closed_on >= $3) and ${tagsSql('t')}`, [i.member_id, i.date], 'order by t.created_at desc'); const episode = episodes.length === 1 ? episodes[0]! : null;
     const coverages = await query<Row>(`select c.id, c.payer_id, p.name as payer, c.rank, c.member_number_text as member_number from o_coverage c left join o_payer p on p.id = c.payer_id where c.agency_id = $1 and c.member_id = $2 and c.deleted_at is null and coalesce(c.status, 'active') = 'active' and c.effective_date <= $3 and (c.end_date is null or c.end_date >= $3) order by coalesce(c.rank, 1), c.effective_date desc limit 3`, [ctx.agency.id, i.member_id, i.date]);
     const first = episode?.payer_id ? await resolveCoverage(ctx, i.member_id, i.date, String(episode.payer_id)) : null;
@@ -69,6 +69,7 @@ defineAction({
     const authorizations = await query<Row>(`select a.id, coalesce(a.plan_reference, a.number) as number, a.payer_id, p.name as payer, a.start_date::text as start_date, a.end_date::text as end_date, a.service_code, a.units_authorized::float as units_authorized, a.units_used::float as units_used from o_authorization a left join o_payer p on p.id = a.payer_id
       where a.agency_id = $1 and a.member_id = $2 and a.deleted_at is null and a.status in ('approved', 'partial') and (a.start_date is null or a.start_date <= $3) and (a.end_date is null or a.end_date >= $3) order by a.end_date nulls last`, [ctx.agency.id, i.member_id, i.date]);
     return {
+      member_pays: Boolean(person.self_pay) && (await import('./member-billing.js')).memberBillingSettings(ctx).on,
       episode_id: episode?.id ?? null, program_id: episode?.program_id ?? null, payer_id: first?.payer_id ?? coverages[0]?.payer_id ?? null, site_id: site?.id ?? null, place_of_service: site?.place_of_service ?? null, rendering_user_id: staff,
       supervising_user_id: await supervisorOfRecord(ctx.agency.id, staff, i.date), referring_provider: referral ?? null, coverages, authorizations, diagnoses: await diagnosisChoices(ctx, i.member_id, i.date), more_cases: episodes.length > 1,
       names: { episode: episode ? String(episode.number ?? '') : null, program: await programName(ctx.agency.id, episode?.program_id as string | null, i.member_id), site: site?.name ?? null },
@@ -164,7 +165,7 @@ defineAction({
     else if (i.outcome === 'not_billable') { mustBeOpen(target); await setNonBillable(ctx, String(target.id), i.reason); }
     else {
       const note = await find(ctx, 'note', target.note_id); if (!note) throw badRequest('This charge has no note. Correct its times on the charge.');
-      await createTask(ctx, { subject: `Correct the time on note ${String(note.number)}`, description: i.reason, assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
+      await createTask(ctx, { subject: 'Correct the time on the note', lines: [['Note', String(note.number)], i.reason], assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
     }
     await logBilling(ctx, `Overlapping services reviewed: ${group.map((l) => l.number).join(', ')}. ${i.outcome === 'all_valid' ? 'All valid' : i.outcome === 'not_billable' ? `${target.number} is not billable` : `Time of ${target.number} to correct`}. ${i.reason}`, 'service_line', String(line.id));
     for (const l of group) if (l.id !== target.id || i.outcome !== 'not_billable') await recheckLine(ctx, String(l.id));
@@ -311,7 +312,22 @@ export async function escalateHolds(ctx: Ctx): Promise<number> {
   return old.length;
 }
 /** Everything about charges that happens by the clock. Called on a timer; one server at a time. */
-export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await (await import('./member-names.js')).fillMemberNames(ctx); await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await (await import('./blockers.js')).syncAllBlockers(ctx); await escalateHolds(ctx); await askForNewCodes(ctx); await (await import('./plan-contacts.js')).compareReturnFiles(ctx); }
+/** A sent file leaves "waiting for the acknowledgment" by its 999. Where none came and the payer has answered every claim in it, the answers say that the file arrived. */
+export async function closeAnsweredFiles(ctx: Ctx): Promise<number> {
+  // An answer counts only where it is on record for this sending: on the submission itself, or on the claim after this file went and with no later sending of that claim. A status answer that says the payer cannot find the claim (A4), or that does not mention it, is no answer: it means the file did not arrive. A claim that was voided, replaced or taken back says nothing about the payer, so its file goes on waiting.
+  const done = await query<{ id: string }>(`select b.id from o_billing_batch b where b.agency_id = $1 and b.deleted_at is null and b.status = 'transmitted'
+      and exists (select 1 from o_claim_submission s where s.agency_id = b.agency_id and s.deleted_at is null and s.batch_id in (b.id::text, b.number))
+      and not exists (select 1 from o_claim_submission s left join o_claim c on c.id = s.claim_id and c.agency_id = s.agency_id and c.deleted_at is null
+        where s.agency_id = b.agency_id and s.deleted_at is null and s.batch_id in (b.id::text, b.number)
+          and not (s.ack_277_at is not null or s.answered_on is not null
+            or (s.sent_at is not null and (coalesce(c.adjudicated_at >= s.sent_at, false)
+                or (coalesce(c.last_status_at >= s.sent_at, false) and (select q.category is not null and q.category <> 'A4' from o_claim_status_inquiry q where q.agency_id = c.agency_id and q.claim_id = c.id and q.deleted_at is null and q.answered_at >= s.sent_at order by q.answered_at desc limit 1)))
+              and not exists (select 1 from o_claim_submission later where later.agency_id = s.agency_id and later.claim_id = s.claim_id and later.deleted_at is null and later.id <> s.id and later.sent_at > s.sent_at))))`, [ctx.agency.id]);
+  for (const b of done) await update(ctx, 'billing_batch', b.id, { status: 'acknowledged', ack_999_result: 'No acknowledgment file (999) arrived. The payer answered every claim in this file.' }, 'Every claim in the file has the payer’s answer');
+  return done.length;
+}
+
+export async function runChargeUpkeep(ctx: Ctx): Promise<void> { await closeAnsweredFiles(ctx).catch((e: Error) => console.error('Closing answered files failed', e)); /* A charge that was called ready without its checks (an import, older data) and has no amount is checked now. */ await (await import('./lines.js')).recheckWhere(ctx, `t.status = 'ready' and t.charge is null and t.self_pay is not true`, []).catch((e: Error) => console.error('Rechecking charges without an amount failed', e)); await (await import('./member-names.js')).fillMemberNames(ctx); await (await import('./claim-record.js')).fillClaimFinders(ctx); const { endPastHolds } = await import('./agency-checks.js'); await endPastHolds(ctx); await (await import('./blockers.js')).syncAllBlockers(ctx); await escalateHolds(ctx); await askForNewCodes(ctx); await (await import('./plan-contacts.js')).compareReturnFiles(ctx); }
 
 /** Once a year, from August 1: the diagnosis code release of October 1 has to be in place, and codes in use that end need another one (BILL-037). */
 export async function askForNewCodes(ctx: Ctx): Promise<boolean> {

@@ -1,5 +1,6 @@
 // One outgoing referral: where it stands, what the plan or the organization answered, what was shared, and the one next step.
 // Precedents: the case page of Unite Us (history of who recorded what) and the referral page of Salesforce Health Cloud.
+import { useMarkInError } from '../../../platform/EnteredInError';
 import { App, Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -42,6 +43,7 @@ function View({ r }: { r: RecordRow }) {
   const waiting = tracked && live && !r.authorization_decision_on; const follow = day(r.follow_up_date); const late = live && follow !== null && follow < today; const sensitive = useSensitiveTags('referral_out', { id: r.id, memberId: r.member_id, tags: r.sensitive_tags });
   const forwarded = r.forwarded as { organization: string; phone: string | null; reason: string; by_name: string; on: string } | null;
   const history = [...((r.status_history ?? []) as OwnEntry[])].reverse(); const statusList = tracked ? 'referral_loop_status' : 'referral_out_status'; const suggestion = live && edit ? guide?.suggestion : null; const link = (field: string, object: string) => (r[field] ? <Link to={recordPath(object, String(r[field]))}>{r._labels?.[field] ?? 'Open'}</Link> : null); const started = [link('goal_id', 'care_plan_goal'), link('note_id', 'note'), link('referral_id', 'referral'), link('screening_response_id', 'form_response')].filter(Boolean);
+  const leave = useNavigate(); const inError = useMarkInError('referral_out', r.id, () => leave('/referrals-out'));
   const remove = () => modal.confirm({ title: `Delete the draft referral ${String(r.number ?? '')}?`, content: 'It was not sent to anybody.', okText: 'Delete draft', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/o/referral_out/${r.id}`, { method: 'DELETE' }); refresh(); navigate('/referrals-out'); } catch (e) { message.error(errorText(e)); } } });
   const items = [
     ...(edit && !draft ? [{ key: 'e', label: 'Edit details', onClick: () => setAsk('edit') }] : []), ...(live && can('referral_out.create') ? [{ key: 'o', label: 'Refer to another organization', onClick: () => setAsk('again') }] : []), ...sensitive.items,
@@ -52,7 +54,7 @@ function View({ r }: { r: RecordRow }) {
       <RecordBack object="referral_out" record={r} {...BACK} />
       <Head tab="Outgoing referral" title={[label('referral_out_service', r.service), r.organization_name].filter(Boolean).join(', ')} status={<StateTag r={{ ...r }} />}
         about={<span className="pg-who"><MemberLink id={String(r.member_id)} name={r._labels?.member_id} /><MemberFacts id={String(r.member_id)} /><span>{String(r.number ?? '')}</span></span>}
-        actions={<>{items.length > 0 && <MoreActions items={items} />}
+        actions={<>{inError.dialog}{(items.length > 0 || !!r.sent_on) && <MoreActions items={[...items, ...(r.sent_on ? inError.items : [])]} />}
           {draft && edit && <Button type="primary" onClick={() => setAsk('send')}>Complete and send</Button>}
           {live && edit && <><Button data-saves onClick={() => setAsk('follow')}>Record follow-up</Button>{waiting ? <Button type="primary" onClick={() => setAsk({ plan: 'answer' })}>Record plan decision</Button> : <Button type="primary" onClick={() => setAsk('status')}>Record status</Button>}</>}
           {closed && can('referral_out.create') && <Button type="primary" onClick={() => setAsk('again')}>Refer again</Button>}</>} />

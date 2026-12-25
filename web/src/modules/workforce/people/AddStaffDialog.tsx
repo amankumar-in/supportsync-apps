@@ -50,7 +50,7 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
   if (added) {
     return (
       <Modal open title={`${added.name} added`} onCancel={onClose} footer={<><Button onClick={onClose}>Close</Button><Button type="primary" onClick={() => { onClose(); navigate(`/workforce/staff/${added.user_id}`); }}>Open staff record</Button></>}>
-        <Typography.Paragraph>{added.name} gets this link by email. It expires {formatDate(added.expires_at)}.</Typography.Paragraph>
+        <Typography.Paragraph>{meta.emailArrives ? `${added.name} gets this link by email.` : `No email is sent from here. Give ${added.name} this link and the code.`} It expires {formatDate(added.expires_at)}.</Typography.Paragraph>
         <InvitationLink token={added.token} />
         {added.code && <div className="ss-gap-top"><CodeOnce code={added.code} label="Enrollment code" /></div>}
       </Modal>

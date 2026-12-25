@@ -10,7 +10,7 @@ import { FieldInput, LookupInput, PicklistInput, UserInput } from '../../platfor
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { Icon } from '../../ui/Icon';
 import { Facts, Section, Status } from '../../ui/Page';
-import { type Bootstrap, errorText, type Thread, type ThreadDetail } from './data';
+import { type Bootstrap, errorText, type Thread, type ThreadDetail, useColleagues } from './data';
 import { ContactPermissions, useCommunicationLog } from './Permissions';
 import { listRecords } from '../../lib/records';
 
@@ -59,6 +59,7 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
   const call = async (run: () => Promise<unknown>, done: string) => { try { await run(); message.success(done); onChanged(); } catch (e) { message.error(errorText(e)); } };
   const staff = detail.participants.filter((p) => p.kind === 'staff'); const outside = detail.participants.filter((p) => p.kind !== 'staff');
   const away = (id: string, name: string) => <Button size="small" type="text" icon={<Icon name="close" />} aria-label={`Remove ${name}`} onClick={() => void call(() => api(`/api/messaging/threads/${t.id}/participants/${id}`, { method: 'DELETE' }), 'Removed')} />;
+  const colleagues = useColleagues(t.id, canEdit);
   const add = () => void call(() => api(`/api/messaging/threads/${t.id}/participants`, { json: { userId: follower } }), 'Added').then(() => setFollower(undefined));
   return (
     <>
@@ -78,7 +79,7 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
       {detail.person && <ContactPermissions object={detail.person.object} id={detail.person.id} canEdit={canEdit} onChanged={onChanged} />}
       <Section title="Followers">
         <ul className="msg-people">{staff.map((p) => <li key={p.id}><span>{p.name}</span>{canEdit && staff.length > 1 && away(p.id, p.name)}</li>)}</ul>
-        {canEdit && <Space.Compact className="ss-full ss-gap-top"><UserInput aria-label="Add staff" value={follower} onChange={(v) => setFollower(v as string | undefined)} /><Button disabled={!follower} onClick={add}>Add</Button></Space.Compact>}
+        {canEdit && <Space.Compact className="ss-full ss-gap-top"><UserInput aria-label="Add staff" only={colleagues.data?.ids ?? []} value={follower} onChange={(v) => setFollower(v as string | undefined)} /><Button disabled={!follower} onClick={add}>Add</Button></Space.Compact>}
       </Section>
       <Section title="Linked records">
         <ul className="msg-people">

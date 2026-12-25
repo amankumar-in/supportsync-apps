@@ -42,6 +42,8 @@ export interface FieldDef {
   byAnswers?: boolean;
   /** Words about the case a record belongs to, on a type that stays readable when the case is restricted (a task): empty for whoever did not open the case (`episode_id` or `referral_id`). */
   withCase?: boolean;
+  /** Says what an urgent safety task is about (platform/alarm.ts): empty for whoever may not open notes. 'subject' reads "Urgent: call the care team" instead. */
+  inAlarm?: true | 'subject';
   /** Left off forms and pages until an admin switches it on. Imports and the record still keep it. */
   offByDefault?: boolean;
   /** Stored encrypted, on every record. A number (true) is found by the whole number only, through its key in `<field>__match` (db/tags.ts, `matchKey`); it answers no other filter, no sort order and no total.

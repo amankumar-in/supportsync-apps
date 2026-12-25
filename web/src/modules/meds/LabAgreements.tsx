@@ -1,5 +1,6 @@
 // The labs the agency has a signed interface agreement with. A lab gets an electronic connection only after one is on file; no
 // connection exists yet, so every lab reads Not connected and orders go by requisition (CLIN-242).
+import { useOpened } from '../../lib/opened';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Upload } from 'antd';
 import { useState } from 'react';
@@ -32,7 +33,7 @@ export function Agreements({ onOpen }: { onOpen: ((r: RecordRow) => void) | null
 }
 
 export function AgreementDialog({ record, onClose }: { record: RecordRow | null; onClose: () => void }) {
-  const [form] = Form.useForm(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | null>(null); const [picked, setPicked] = useState<File | null>(null);
+  const [form] = Form.useForm(); const { message, modal } = App.useApp(); const [busy, setBusy] = useState(false); const [failed, setFailed] = useState<string | null>(null); const [picked, setPicked] = useState<File | null>(null); const asOpened = useOpened(record);
   const save = async (v: Record<string, unknown>) => {
     setBusy(true); setFailed(null);
     try {
@@ -43,7 +44,7 @@ export function AgreementDialog({ record, onClose }: { record: RecordRow | null;
         if (!document_id) throw new Error('The file could not be saved.');
       }
       const body = { ...v, document_id };
-      if (record) await api(`/api/o/lab_agreement/${record.id}`, { method: 'PATCH', json: body }); else await api('/api/o/lab_agreement', { json: body });
+      if (record) await api(`/api/o/lab_agreement/${record.id}`, { method: 'PATCH', json: asOpened(body) }); else await api('/api/o/lab_agreement', { json: body });
       void message.success('Agreement saved'); onClose();
     } catch (e) { setFailed(problem(e, e instanceof Error ? e.message : undefined)); } finally { setBusy(false); }
   };
