@@ -38,6 +38,8 @@ describe.skipIf(!url)('outside auditors', () => {
     expect(await list('member')).toEqual([id.member_in]); expect(await list('episode')).toEqual([id.episode_in]); expect(await list('note')).toEqual([id.note_in]);
     for (const [object, key] of [['member', 'member_out'], ['episode', 'episode_both'], ['note', 'note_both'], ['note', 'note_late'], ['note', 'note_out']]) expect((await call('auditor', 'GET', `/api/o/${object}/${id[key!]}`)).s, key).toBe(404);
     expect((await call('auditor', 'GET', `/api/o/note/${id.note_in}`)).s).toBe(200);
+    // The role grants the credentialing register to read; reading it is no change.
+    expect((await call('auditor', 'GET', '/api/workforce/credentials')).s).toBe(200);
   });
   it('keeps the auditor out of staff chat: no channel, no name in a list, no notice', async () => {
     expect((await call('auditor', 'GET', '/api/chat/channels')).s).toBe(403); expect((await call('auditor', 'POST', '/api/chat/direct', { userIds: [people.worker!.id] })).s).toBe(403);
