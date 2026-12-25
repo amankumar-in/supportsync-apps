@@ -74,8 +74,8 @@ function List() {
               { title: 'Check or transfer', key: 'ref', render: (_, r) => (r.payment_reference ? `${pick('payment_method', r.payment_method) ?? ''} ${r.payment_reference}`.trim() : '') },
               { title: 'Paid on', key: 'd', render: (_, r) => <span className="ss-keep">{formatDate(r.payment_date)}</span> },
               { title: 'Source', key: 'src', render: (_, r) => pick('remit_source', r.source) },
-              ...(phone && tab === 'post' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, r: Remittance) => <PickTag list="remit_status" value={r.status} fallback="New" /> }]),
-              ...(tab === 'deposit' ? [{ title: 'Deposit', key: 'b', align: 'right' as const, render: (_: unknown, r: Remittance) => (r.deposit_amount === null || r.deposit_amount === undefined ? 'None yet' : <Money value={r.deposit_amount} />) }] : [{ title: 'Not posted', key: 'u', align: 'right' as const, render: (_: unknown, r: Remittance) => (Math.abs(Number(r.unposted ?? 0)) > 0.004 ? <Money value={r.unposted} /> : 'None') }]),
+              ...(phone && tab === 'post' ? [] : [{ title: 'Status', key: 's', render: (_: unknown, r: Remittance) => <><PickTag list="remit_status" value={r.status} fallback="New" />{phone && <> <Money value={r.total_paid} strong /></>}</> }]),
+              ...(tab === 'deposit' ? [{ title: 'Deposit', key: 'b', align: 'right' as const, render: (_: unknown, r: Remittance) => (r.deposit_amount === null || r.deposit_amount === undefined ? 'None yet' : <Money value={r.deposit_amount} />) }] : [{ title: 'Not posted', key: 'u', align: 'right' as const, render: (_: unknown, r: Remittance) => (Math.abs(Number(r.unposted ?? 0)) > 0.004 ? <Money value={r.unposted} /> : null) }]),
               { title: 'Paid', key: 'a', align: 'right', render: (_, r) => <Money value={r.total_paid} strong /> },
             ]} />
         )}

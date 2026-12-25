@@ -27,6 +27,8 @@ import { ChargeRules } from './BillingRules';
 import { GroupHolds, MissingCharges, NotBillable, StaffReview } from './ChargeWork';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { AgeTag, codeText, count, DeadlineTag, errorText, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { act } from '../cards/data';
+import { holdTodo } from './todo';
 import { askedPayerBody, PayerFilter, usePayers } from './payerFilter';
 import { STANDS } from './Period';
 import type { Charge } from './types';
@@ -96,20 +98,26 @@ function ChargeList() {
     else { let ready = 0; for (const id of ids) { const r = await billingPost<{ charge: Charge }>(`/charges/${id}/recheck`); if (r.charge.status !== 'held') ready += 1; } message.success(`${count(ids.length, 'charge')} checked, ${ready} ready`); setChosen([]); }
     refresh();
   });
+  // The charges an approved authorization is waiting to be linked to, all at once: each to the one of its member that covers it.
+  const toLink = (list: Charge[]) => list.filter((r) => r.status === 'held' && (r.hold_reason === 'authorization_to_link' || blocking(r).some((x) => x.code === 'authorization_to_link')));
+  const link = (charges: Charge[]) => modal.confirm({ title: `Link ${count(charges.length, 'charge')} to the authorization that covers it?`, content: 'Each is linked to an approved authorization of its member with the same date and code, and checked again.', okText: 'Link', onOk: () => work('link', async () => {
+    const r = await act<{ linked: number; left: number; why: string | null }>('link_charge_authorizations', { charge_ids: charges.map((x) => x.id) });
+    void message.open({ type: r.left ? 'warning' : 'success', content: r.left ? `${r.linked} linked, ${r.left} not. ${r.why ?? ''}` : `${count(r.linked, 'charge')} linked` }); setChosen([]); refresh();
+  }) });
   const many = (name: string, charges: Charge[], word: string) => work(name, async () => { await step(name, { charge_ids: charges.map((x) => x.id) }, word); setChosen([]); });
 
   // The member is the name of a charge; what holds it, or else what was done, takes the wide column.
   const columns: NonNullable<TableProps<Charge>['columns']> = [
     { title: 'Member', key: 'member', render: (_, r) => <Named name={label(r, 'member_id')} number={r.number} /> },
-    ...(tab === 'held' ? [{ title: 'What is missing', key: 'needs', className: 'ls-wide', render: (_: unknown, r: Charge) => { const all = blocking(r); const first = pick('hold_reason', r.hold_reason) ?? all[0]?.message ?? r.hold_detail ?? ''; const words = `${first}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`; return <Cut title={all.map((x) => x.message).join('. ') || words}>{words}</Cut>; } }, { title: 'On hold', key: 'age', render: (_: unknown, r: Charge) => <AgeTag since={r.held_at} /> }] : []),
+    ...(tab === 'held' ? [{ title: 'What is missing', key: 'needs', className: 'ls-wide', render: (_: unknown, r: Charge) => { const all = blocking(r); const first = holdTodo(all[0]?.code, r.hold_reason, pick('hold_reason', r.hold_reason) ?? all[0]?.message ?? r.hold_detail ?? ''); const words = `${first}${all.length > 1 ? ` and ${all.length - 1} more` : ''}`; return <Cut title={all.map((x) => x.message).join('. ') || words}>{words}</Cut>; } }, { title: 'On hold', key: 'age', render: (_: unknown, r: Charge) => <AgeTag since={r.held_at} /> }] : []),
     { title: 'Date of service', key: 'date', render: (_, r) => formatDate(r.service_date) },
     { title: tab === 'held' ? 'Code' : 'Service', key: 'code', className: tab === 'held' ? undefined : 'ls-wide', render: (_, r) => (tab === 'held' ? <span className="ss-keep">{codeText(r) || 'No code'}</span> : <Cut title={`${codeText(r)} ${serviceName(r) ?? ''}`.trim()}><Service row={r} short inline none={r.charge_label ?? 'No code'} /></Cut>) },
     ...(tab === 'held' ? [] : [{ title: 'Units', key: 'units', align: 'right' as const, render: (_: unknown, r: Charge) => r.units }]),
     ...(['approve', 'ready', 'encounter_only'].includes(tab) ? [{ title: 'Checks', key: 'checks', render: (_: unknown, r: Charge) => { const n = warningsOf(r).length; return n ? <Status tone="warn">{count(n, 'warning')}</Status> : 'Passed'; } }] : []),
-    ...(['billed', 'all', 'deadline'].includes(tab) ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Charge) => <PickTag list="line_status" value={r.status} /> }] : []),
+    ...(['billed', 'all', 'deadline'].includes(tab) ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Charge) => <><PickTag list="line_status" value={r.status} />{phone && <> <Money value={r.charge} strong /></>}</> }] : []),
     ...(['on_claim', 'billed', 'all'].includes(tab) ? [] : [{ title: 'Filing deadline', key: 'deadline', render: (_: unknown, r: Charge) => (isOpen(r) ? <><DeadlineTag date={r.filing_deadline} warnDays={warnDays} />{late(r) > 0 && <span className="bl-under"><Status tone="warn">{`${count(late(r), 'day')} past your target`}</Status></span>}</> : null) }]),
     { title: 'Charge amount', key: 'charge', align: 'right', render: (_, r) => <Money value={r.charge} /> },
-    ...(['on_claim', 'billed', 'all'].includes(tab) ? [{ title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.balance} /> }, { title: 'Claim', key: 'claim', render: (_: unknown, r: Charge) => r.claim_id && <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> }] : []),
+    ...(['on_claim', 'billed', 'all'].includes(tab) ? [{ title: 'Balance', key: 'balance', align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r.balance} blank /> }, { title: 'Claim', key: 'claim', render: (_: unknown, r: Charge) => r.claim_id && <Link to={paths.claim(r.claim_id)}>{label(r, 'claim_id', 'Open')}</Link> }] : []),
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id', '') },
     ...(tab === 'held' ? [] : [{ title: 'Rendering provider', key: 'staff', render: (_: unknown, r: Charge) => label(r, 'rendering_user_id', '') }]),
   ];
@@ -149,6 +157,7 @@ function ChargeList() {
           {chosen.length > 0 && (
             <div className="ss-bulk-bar" role="region" aria-label="Actions for selected charges">
               <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.charge ?? 0), 0))}</b>
+              {can('authorization.link') && toLink(chosen).length > 0 && <Button size="small" loading={busy === 'link'} onClick={() => link(toLink(chosen))}>Link authorization{toLink(chosen).length < chosen.length ? ` to ${toLink(chosen).length}` : ''}</Button>}
               {toApprove.length > 0 && mayDecide && <Button size="small" loading={busy === 'approve_charges'} onClick={() => void many('approve_charges', toApprove, 'approved')}>Approve{toApprove.length < chosen.length ? ` ${toApprove.length}` : ''}</Button>}
               {canBuild && billable.length > 0 && <Button size="small" loading={busy === 'build'} onClick={() => void build({ lineIds: billable.map((r) => r.id) })}>Create {billable.length === 1 ? 'claim' : 'claims'}{billable.length < chosen.length ? ` from ${billable.length}` : ''}</Button>}
               {steps.length > 0 && <Dropdown trigger={['click']} menu={{ items: steps }}><Button size="small" loading={busy === 'recheck'}>More steps<Icon name="down" size={12} /></Button></Dropdown>}
