@@ -147,3 +147,18 @@ export function previousRange(from: string, to: string): [string, string] {
   }
   return [addDays(from, -days), addDays(from, -1)];
 }
+
+/** The earlier period cut to the days that have passed of this one, so that 24 days are compared with 24 days. */
+export function samePart(from: string, to: string, today: string): [string, string] {
+  const [start, end] = previousRange(from, to);
+  const [fy, fm, fd] = from.split('-').map(Number) as [number, number, number];
+  const [ty, tm, td] = today.split('-').map(Number) as [number, number, number];
+  // Whole months keep the day of the month; anything else keeps the number of days.
+  let cut = addDays(start, Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000));
+  if (fd === 1 && to === iso(ty === fy ? fy : Number(to.slice(0, 4)), Number(to.slice(5, 7)) + 1, 0)) {
+    const [sy, sm] = start.split('-').map(Number) as [number, number, number];
+    const passed = (ty - fy) * 12 + (tm - fm); const last = iso(sy, sm + passed + 1, 0); const same = iso(sy, sm + passed, td);
+    cut = today === iso(ty, tm + 1, 0) || same > last ? last : same;
+  }
+  return [start, cut < end ? cut : end];
+}

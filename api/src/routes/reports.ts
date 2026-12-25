@@ -517,7 +517,7 @@ export async function reportRoutes(app: FastifyInstance) {
   /** One widget: a saved one by its dashboard, or one that is being made. */
   app.post('/api/dashboards/run-widget', async (request) => {
     const ctx = await requireMember(request); assertCan(ctx, 'reports.view');
-    const body = z.object({ dashboardId: z.string().uuid().optional(), widgetId: z.string().max(40).optional(), widget: widget.optional(), filters: dashFilters, compare: z.enum(['previous', 'year']).nullable().optional(), fresh: z.boolean().optional() }).parse(request.body ?? {});
+    const body = z.object({ dashboardId: z.string().uuid().optional(), widgetId: z.string().max(40).optional(), widget: widget.optional(), filters: dashFilters, compare: z.enum(['previous', 'year', 'none']).nullable().optional(), fresh: z.boolean().optional() }).parse(request.body ?? {});
     const ask = { filters: body.filters, compare: body.compare, fresh: body.fresh };
     if (!body.dashboardId) { if (!body.widget) throw badRequest('Choose what this widget shows.'); return runWidget(ctx, { ...body.widget, definition: body.widget.definition && parseDefinition(body.widget.definition) } as WidgetSpec, ask); }
     const board = await getDashboard(ctx, body.dashboardId); const found = (board.definition.widgets ?? []).find((w) => w.id === body.widgetId); if (!found) throw notFound('Widget');

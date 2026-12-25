@@ -130,7 +130,7 @@ export interface WidgetAnswer { title: string; description: string | null; defin
 let readAgain = 0;
 export const askAgain = () => { readAgain = Date.now(); };
 /** One widget: the saved one of a dashboard, or the one that is being made. */
-export function useWidgetRun(widget: WidgetSpec, board: { id: string } | null, ask: { filters: DashboardFilters; compare?: 'previous' | 'year' | null }, enabled = true) {
+export function useWidgetRun(widget: WidgetSpec, board: { id: string } | null, ask: { filters: DashboardFilters; compare?: 'previous' | 'year' | 'none' | null }, enabled = true) {
   return useQuery({
     queryKey: ['reports', 'run', 'widget', board?.id ?? null, board ? widget.id : null, widget, ask],
     queryFn: () => api<WidgetAnswer>('/api/dashboards/run-widget', { json: { ...(board ? { dashboardId: board.id, widgetId: widget.id } : { widget }), ...ask, ...(Date.now() - readAgain < 10_000 ? { fresh: true } : {}) } }),
