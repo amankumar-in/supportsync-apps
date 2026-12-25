@@ -43,6 +43,7 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
   const base = (sql: string) => `select count(*)::int as count, coalesce(sum(${sql}), 0)::float as amount`;
   /** Claims in one state, with the money still open on them: a charge that two payers have counts once. */
   const claims = (which: string, since: string, params: unknown[] = []) => one(`select count(*)::int as count, ${openOn(which)} as amount, agency_day($1, min(c.${since}))::text as oldest from o_claim c where c.agency_id = $1 and c.deleted_at is null and ${which}`, params);
+  const unanswered = `from o_claim_submission s join o_billing_batch b on b.id = s.batch_record_id and b.agency_id = s.agency_id where s.agency_id = $1 and s.deleted_at is null and s.status = 'transmitted' and s.ack_277_at is null and b.deleted_at is null and b.status = 'transmitted'`;
   // A payer may have its own days, by a dated payer rule.
   const WARN = payerDaysSql('filing_alert', 'o_service_line.payer_id', '$2', '$3'); const late = (at: string, agencyDays: string) => `c.submitted_at < ${at}::timestamptz - make_interval(days => ${payerDaysSql('no_response', 'c.payer_id', `agency_day($1, ${at}::timestamptz)`, agencyDays)})`; const at = now().toISOString();
   const [held, holdKids, deadline, ready, draft, approved, rejected, noAnswer, toSend, waiting999, toPost, unmatched, deposits, denials, under, appeals, writeOffs, overpay, balance] = await Promise.all([
@@ -58,7 +59,8 @@ export async function workQueues(ctx: Ctx): Promise<{ asOf: string; atStake: num
     claims("c.status = 'rejected'", 'updated_at'),
     claims(`c.status in ('submitted', 'accepted') and ${late('$2', '$3')}`, 'submitted_at', [at, s.noResponseDays]),
     one(`${base('total_charge')}, agency_day($1, min(created_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status in ('prepared', 'failed')`),
-    one(`${base('total_charge')}, agency_day($1, min(sent_at))::text as oldest from o_billing_batch where agency_id = $1 and deleted_at is null and status = 'transmitted'`),
+    // A file waits only while a claim in it has no answer of any kind, and only for what is still open on those claims.
+    one(`select count(*)::int as count, ${openOn(`c.status = 'submitted' and exists(select 1 ${unanswered} and s.claim_id = c.id)`)} as amount, agency_day($1, min(f.sent_at))::text as oldest from o_billing_batch f where f.agency_id = $1 and exists(select 1 ${unanswered} and b.id = f.id and exists(select 1 from o_claim c where c.id = s.claim_id and c.agency_id = $1 and c.deleted_at is null and c.status = 'submitted'))`),
     one(`${base('unposted')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and to_post`),
     one(`${base('paid')}, agency_day($1, min(created_at))::text as oldest from o_remittance_line where agency_id = $1 and deleted_at is null and not coalesce(posted, false) and (claim_id is null or service_line_id is null)`),
     one(`${base('total_paid')}, min(payment_date)::text as oldest from o_remittance where agency_id = $1 and deleted_at is null and coalesce(status, 'new') <> 'reconciled' and coalesce(unposted, 0) = 0`),

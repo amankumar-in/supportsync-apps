@@ -71,9 +71,9 @@ describe.skipIf(!url)('privacy incidents', () => {
     const id = await report();
     const held = (await f.engine.createRecord(officer, 'member', { first_name: 'Zztest', last_name: 'Cruz', date_of_birth: '1990-01-01', safety_hold: true }, { system: true })).id; const third = (await f.engine.createRecord(officer, 'member', { first_name: 'Zztest', last_name: 'Ives', date_of_birth: '1991-01-01', street: '1 Example St', city: 'Goleta', state: 'CA', zip: '93117' }, { system: true })).id;
     await toDecision(id); expect((await f.get(PI, id)).notice_due).toBe('2027-01-20'); // 30 days, California; the federal limit is later
-    await expect(step(id, 'decide', { decision: 'breach', california: 'yes', decision_reason: 'x' })).rejects.toThrow(/members affected/);
+    await expect(step(id, 'decide', { decision: 'breach', california: 'yes', went_to: 'x', went_kinds: ['general_medical'], decision_reason: 'x' })).rejects.toThrow(/members affected/);
     await affected.addAffected(officer, id, [f.member, held, third], 'chosen'); await notices.syncNotices(officer, id);
-    await step(id, 'decide', { decision: 'breach', california: 'yes', decision_reason: 'Opened by the recipient.' });
+    await step(id, 'decide', { decision: 'breach', california: 'yes', went_to: 'ZZTEST wrong clinic', went_kinds: ['general_medical'], decision_reason: 'Opened by the recipient.' });
     const tasks = (await f.openTasks(`${PI}:${id}:notice:`)).map((t) => t.subject); expect(tasks).toHaveLength(3); expect(tasks.filter((t) => t.startsWith('Arrange safe delivery'))).toHaveLength(1);
     await expect(affected.addAffected(officer, id, [f.member], 'chosen')).rejects.toThrow(/final/);
     await expect(step(id, 'close')).rejects.toThrow(/member notices \(3\), notice to ZZTEST Health Plan, notice to Federal regulator \(HHS\), post-incident review/);

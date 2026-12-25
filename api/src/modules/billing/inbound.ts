@@ -100,7 +100,9 @@ async function apply999(ctx: Ctx, acks: Ack999[]) {
     }
     for (const batchId of touched) {
       const b = await get(ctx, 'billing_batch', batchId);
-      await update(ctx, 'billing_batch', batchId, { ack_999_result: `${b.status === 'test_sent' ? 'Test file: ' : ''}${ack.groupStatusText} (${ack.acceptedCount} of ${ack.received} accepted)`.slice(0, 250), status: b.status === 'test_sent' ? 'test_sent' : refused ? 'rejected' : 'acknowledged' });
+      // An answer that states no result changes nothing; one without counts is given in its own words.
+      const said = !ack.groupStatus ? 'The answer can’t be read: it states no result.' : ack.received ? `${ack.groupStatusText} (${ack.acceptedCount} of ${ack.received} accepted)` : ack.groupStatusText;
+      await update(ctx, 'billing_batch', batchId, { ack_999_result: `${b.status === 'test_sent' ? 'Test file: ' : ''}${said}`.slice(0, 250), status: b.status === 'test_sent' ? 'test_sent' : refused ? 'rejected' : ack.groupStatus ? 'acknowledged' : b.status });
     }
   }
   return { results, exceptions };

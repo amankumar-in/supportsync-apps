@@ -7,7 +7,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, forbidden } from '../../lib/errors.js';
 import { count } from '../../lib/words.js';
-import { area, bool, date, datetime, json, pick, ref, text, user } from '../../objects/helpers.js';
+import { area, bool, date, datetime, json, multi, pick, ref, text, user } from '../../objects/helpers.js';
 import { audit } from '../../platform/audit.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -16,7 +16,7 @@ import { setAppStatus } from '../health-exchange/smart.js';
 import { dateOf, fromLocal, parseDate, toLocal } from '../scheduling/tz.js';
 import { addBusinessDays } from '../workflow/calendar.js';
 import { agencySetup, systemCtx } from '../workflow/store.js';
-import { addAffected, affectedOf } from './affected.js';
+import { addAffected, affectedOf, intoAccounting } from './affected.js';
 import { preserve } from './evidence.js';
 import { afterStep, endAllTasks, endTask, giveTask, manages, openActions, tell, type Ask, type Step } from './flow.js';
 import { lineName, outsideLines, syncNotices } from './notices.js';
@@ -80,13 +80,19 @@ export const privacySteps: Step[] = [
       pick('decision', 'Breach decision', 'privacy_decision', { required: true }), pick('decision_exception', 'Exception', 'privacy_exception', { required: true, visibleWhen: { field: 'decision', in: ['exception'] } }),
       ...(highFactor(r) ? [{ ...area('decision_explain', `Why the probability is low although “${highFactor(r)![1]}” is rated high`, { required: true, visibleWhen: { field: 'decision', in: ['low_probability'] } }), rows: 3 }] : []),
       { ...pick('california', 'Unencrypted computer data of California residents', 'compliance_yes_no', { required: true, visibleWhen: { field: 'decision', in: ['breach'] } }), initial: r.california === 'undecided' ? undefined : r.california, choices: ['yes', 'no'] },
+      // A breach goes into each affected member’s accounting of disclosures (45 CFR 164.528), so who got what is asked here.
+      text('went_to', 'Who received or saw the information', { required: true, visibleWhen: { field: 'decision', in: ['breach'] }, help: 'When nobody is known, as with a stolen device, write “Not known”.' }),
+      multi('went_kinds', 'Kinds of information', 'disclosure_category', { required: true, visibleWhen: { field: 'decision', in: ['breach'] } }),
       { ...area('decision_reason', 'Decision reason', { required: true }), rows: 4 },
     ],
     run: async (ctx, r, v, s) => {
       const breach = v.decision === 'breach'; const affected = await affectedOf(ctx, r.id);
       if (breach && !affected.length && !r.vendor_id) throw badRequest('List the members affected before you record a breach.');
       await endTask(ctx, PI, r.id, 'decide');
-      const { decision_explain: explain, ...rest } = v; if (!breach) delete rest.california;
+      const { decision_explain: explain, ...rest } = v; if (!breach) { delete rest.california; delete rest.went_to; delete rest.went_kinds; }
+      if (breach) {
+        for (const a of affected) await intoAccounting(ctx, { ...r, went_to: v.went_to, went_kinds: v.went_kinds }, a.member_id);
+      }
       return { patch: { ...rest, decision_reason: explain ? `${v.decision_reason}\n\n${explain}` : v.decision_reason, stage: breach ? 'notices' : 'review', decided_by: ctx.user.id, decided_at: now().toISOString(), affected_count: affected.length, review_due: breach || r.severity === '1' ? (r.review_due ?? await reviewDue(ctx, String(r.contained_on).slice(0, 10), s)) : null } };
     },
   },

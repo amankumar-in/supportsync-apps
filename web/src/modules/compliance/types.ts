@@ -10,7 +10,7 @@ export interface Ask extends FieldDef {
 export interface OpenStep { key: string; label: string; primary: boolean; danger: boolean; warning: string | null; /** What to read before answering, such as the agency’s guidance. */ intro?: string | null; asks: Ask[] }
 export interface StepLine { at: string; by_name: string; step: string; label: string; note?: string | null }
 export interface Affected {
-  id: string; member_id: string; number: string; name: string; found_by: string; method: string | null; sent_on: string | null; sent_by_name: string | null; document_id: string | null; safe_note: string | null; substitute: boolean; safety_hold: boolean;
+  id: string; member_id: string; number: string; name: string; found_by: string; found_on: string | null; found_why: string | null; method: string | null; sent_on: string | null; sent_by_name: string | null; document_id: string | null; safe_note: string | null; substitute: boolean; safety_hold: boolean;
   /** Where a letter may go, or why no address may be used. */ mail_to: string | null; mail_why: string | null; /** Why the notice needs a safe way of delivery. */ safe: string | null;
 }
 export interface OutsideNotice {
