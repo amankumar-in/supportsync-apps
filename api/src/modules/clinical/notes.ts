@@ -1,6 +1,7 @@
 // Notes workflow: templates, drafts with version history, copy-forward, signing, co-signature,
 // lock, amendments, late entry, restricted notes, the unsigned-notes worklist, golden thread
 // (links to care plan goals) and group sessions.
+import { stillToCome } from '../../lib/agency-date.js';
 import { reachOf } from '../../platform/staff-roles.js';
 import { orOpened } from '../../platform/sensitive.js';
 import { isEcmSql } from '../casework/program-rules.js';
@@ -292,6 +293,9 @@ export async function signNote(ctx: Ctx, id: string, input: { cosignerId?: strin
   if ((await planCheck(ctx, note)) === 'block' && (await lacksPlan(ctx, note))) problems.push('The case has no active care plan, and your agency does not allow signing without one.');
   if (openSuggestions(await noteWords(ctx, note))) problems.push('Accept or reject every suggestion first.');
   // The note type's required elements, the ECM core service, copied text and the code (note-rules.ts), each with its field.
+  // Refused here, where notes are signed: a visit that lies ahead has nothing to sign yet.
+  const visitDay = note.service_date instanceof Date ? note.service_date.toISOString().slice(0, 10) : note.service_date ? String(note.service_date).slice(0, 10) : null;
+  if (visitDay && stillToCome(ctx.agency.timezone, visitDay, (note.end_time ?? note.start_time) as string | null)) problems.push('This visit has not taken place yet. The note stays a draft until it has.');
   const ruled = await ruleProblems(ctx, note);
   const all = [...problems.map((message) => ({ path: message === 'Contact method is required.' ? 'contact_method' : 'note', message })), ...ruled];
   if (all.length) {
