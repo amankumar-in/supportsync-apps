@@ -197,7 +197,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { type: 'divider' as const },
       ...(isCompany(meta) ? [] : [{ key: 'concern', icon: <Icon name="shield" />, label: 'Report a concern', onClick: () => setConcern(true) }]),
       ...(can('offline.use') || kept.store !== 'off' || kept.toCheck ? [{ key: 'offline', icon: <Icon name="offline" />, label: <Link to="/offline">Offline work</Link> }] : []),
-      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock screen', onClick: () => lockScreen() },
+      { key: 'lock', icon: <Icon name="lock" />, label: 'Lock SupportSync', onClick: () => lockScreen() },
       { key: 'out', icon: <Icon name="signout" />, label: 'Sign out', onClick: () => { const n = kept.waiting.length; if (n) modal.confirm({ title: 'Sign out?', content: `${n === 1 ? '1 entry is' : `${n} entries are`} not sent yet. They stay on this device and are sent after you sign in here again.`, okText: 'Sign out', onOk: signOut }); else void signOut(); } },
     ],
   };
