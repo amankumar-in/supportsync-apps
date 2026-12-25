@@ -616,12 +616,12 @@ export async function setupRoutes(app: FastifyInstance) {
   });
 
   /** Global search across the record types the person can see. */
-  app.get<{ Querystring: { q?: string } }>('/api/search', async (request) => {
+  app.get<{ Querystring: { q?: string; initials?: string } }>('/api/search', async (request) => {
     const ctx = await requireMember(request);
     const q = (request.query.q ?? '').trim();
     if (q.length < 2) return { groups: [], alike: [], near: [] };
     const { searchAll } = await import('../modules/records/search.js');
-    return searchAll(ctx, q);
+    return searchAll(ctx, q, 6, request.query.initials === '1');
   });
   void isUuid; void tableOf;
 }
