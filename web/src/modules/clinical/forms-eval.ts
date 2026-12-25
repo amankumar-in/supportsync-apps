@@ -923,7 +923,7 @@ export function richWords(value: unknown): string {
 // Evaluating a whole form
 // ---------------------------------------------------------------------------------------------
 
-export interface FiredAlert { key: string; severity: Severity; message: string; flag: string | null; task: TaskTemplate | null; notifySupervisor: boolean }
+export interface FiredAlert { key: string; severity: Severity; message: string; flag: string | null; task: TaskTemplate | null; notifySupervisor: boolean; /** Its rule reads a sensitive question: what is written for others to see uses neutral words. */ restricted?: boolean }
 export interface FormEvaluation {
   /** Answers after hidden fields are removed and calculated fields are added. */
   values: Answers;
@@ -935,7 +935,7 @@ export interface FormEvaluation {
   scores: Record<string, ScoreResult>;
   alerts: FiredAlert[];
   /** Set when a stop rule ended the form early. No total score is given. */
-  stop: { key: string; outcome: string; message: string; severity: Severity; task: TaskTemplate | null } | null;
+  stop: { key: string; outcome: string; message: string; severity: Severity; task: TaskTemplate | null; restricted?: boolean } | null;
   progress: { answered: number; total: number; percent: number };
   /** No errors: the form can be completed. */
   complete: boolean;
@@ -1034,7 +1034,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
   let stop: FormEvaluation['stop'] = null;
   for (const rule of def.stops ?? []) {
     if (testCondition(rule.when, baseScope)) {
-      stop = { key: rule.key, outcome: rule.outcome, message: tr(rule.message, lang), severity: rule.severity ?? 'high', task: rule.task ?? null };
+      stop = { key: rule.key, outcome: rule.outcome, message: tr(rule.message, lang), severity: rule.severity ?? 'high', task: rule.task ?? null, ...(readsHidden(def, rule.when) ? { restricted: true } : {}) };
       break;
     }
   }
@@ -1132,7 +1132,7 @@ export function evaluateForm(def: FormDefinition, input: Answers, context: EvalC
 
   const alerts: FiredAlert[] = [];
   for (const rule of def.alerts ?? []) {
-    if (testCondition(rule.when, scope)) alerts.push({ key: rule.key, severity: rule.severity, message: tr(rule.message, lang), flag: rule.flag ?? null, task: rule.task ?? null, notifySupervisor: Boolean(rule.notifySupervisor) });
+    if (testCondition(rule.when, scope)) alerts.push({ key: rule.key, severity: rule.severity, message: tr(rule.message, lang), flag: rule.flag ?? null, task: rule.task ?? null, notifySupervisor: Boolean(rule.notifySupervisor), ...(readsHidden(def, rule.when) ? { restricted: true } : {}) });
   }
 
   return {
@@ -1270,7 +1270,7 @@ export interface PrintPayload {
 /** Everything a PDF renderer needs, in reading order, with only the questions that were shown. */
 // A warning that came from a hidden answer still stands: that there is a concern and whom to ask, never what was answered.
 const readsHidden = (def: FormDefinition, when: Condition | undefined, only?: Set<string>) => { const hidden = only ?? new Set(allFields(def).filter((f) => f.sensitive).map((f) => f.key)); return conditionFields(when).some((path) => hidden.has(path.split('.')[0]!) || (path.startsWith('$score.') && (def.scoring ?? []).some((s) => s.key === path.slice(7) && (s.items ?? []).some((i) => hidden.has(i.split('.')[0]!))))); };
-const neutralWords = (severity: Severity, flag: string | null | undefined, lang: Lang) => {
+export const neutralWords = (severity: Severity, flag: string | null | undefined, lang: Lang) => {
   const safety = severity === 'critical' || severity === 'high' || flag === 'suicide_risk' || flag === 'safety';
   if (lang === 'es') return safety ? 'Hay una preocupación de seguridad en una respuesta restringida. Siga el protocolo de crisis y avise a su supervisor.' : 'Una respuesta restringida requiere seguimiento. Pregunte a su supervisor.';
   return safety ? 'Safety concern in a restricted answer. Follow the crisis protocol and tell your supervisor.' : 'A restricted answer needs follow-up. Ask your supervisor.';
@@ -1281,7 +1281,7 @@ export function neutralAlerts<T extends { key: string; severity: Severity; messa
     if (!readsHidden(def, def.alerts?.find((r) => r.key === alert.key)?.when, only)) { out.push(alert); continue; }
     const message = neutralWords(alert.severity, alert.flag, lang);
     // The task a rule asks for names the answer too.
-    if (!out.some((a) => a.message === message)) out.push({ ...alert, message, ...('task' in alert ? { task: null } : {}) });
+    if (!out.some((a) => a.message === message && a.flag === alert.flag)) out.push({ ...alert, message, ...('task' in alert ? { task: null } : {}) });
   }
   return out;
 }

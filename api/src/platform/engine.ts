@@ -677,6 +677,10 @@ export async function labelsOf(ctx: Ctx, key: string, rows: object[]): Promise<A
 function conceal(record: Record<string, unknown>, keys: string[] | undefined): void {
   for (const k of keys ?? []) if (record[k] !== undefined) Object.defineProperty(record, k, { value: record[k], enumerable: false, configurable: true, writable: true });
 }
+/** A module's own last word on how records of a type read to this person, for what a field's own rules cannot say. */
+type Presenter = (ctx: Ctx, records: RecordRow[]) => Promise<void>;
+const presenters = new Map<string, Presenter>();
+export const registerPresenter = (key: string, presenter: Presenter): void => { presenters.set(key, presenter); };
 /** Shapes rows for the web app: custom fields flattened, sensitive fields masked, names of linked records and people attached. */
 async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<string, unknown>>, system = false, alone = false, shown?: string): Promise<RecordRow[]> {
   const lookupIds = new Map<string, Set<string>>();
@@ -736,6 +740,7 @@ async function present(ctx: Ctx, object: ResolvedObject, rows: Array<Record<stri
     }
     record._labels = labels;
   }
+  if (!system) await presenters.get(object.key)?.(ctx, out);
   return out;
 }
 

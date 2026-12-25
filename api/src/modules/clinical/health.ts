@@ -55,24 +55,29 @@ export async function chartSummary(ctx: Ctx, memberId: string) {
   const dob = toDay(member.date_of_birth); const nka = allergies.find((a) => a.no_known_allergies && a.status === 'active');
   const age = dob ? ageOn(dob, today) : null;
   const latest = vitals[0] ?? null;
-  const flags = new Map<string, { flag: string; from: string; on: unknown }>();
-  for (const r of responses) if (r.status !== 'draft' && !r.practice_mode) for (const flag of (r.flags ?? []) as string[]) if (!flags.has(flag)) flags.set(flag, { flag, from: String(r.form_name), on: r.administered_on });
+  const flags = new Map<string, { flag: string; severity: string | undefined; from: string; on: unknown }>();
+  for (const r of responses) if (r.status !== 'draft' && !r.practice_mode) for (const flag of (r.flags ?? []) as string[]) if (!flags.has(flag)) flags.set(flag, { flag, severity: (r.alerts as Array<{ flag?: string; severity?: string }> | null)?.find((a) => a.flag === flag)?.severity, from: String(r.form_name), on: r.administered_on });
   return {
     member: { id: member.id, name: member._name, date_of_birth: member.date_of_birth, age },
     problems: { active: diagnoses.filter((d) => d.status === 'active'), resolved: diagnoses.filter((d) => d.status !== 'active'), primary: diagnoses.find((d) => d.is_primary && d.status === 'active') ?? null },
     // A line that meets an allergy on the chart today is marked, also when the allergy was recorded after it.
     medications: { active: medications.filter((m) => ['active', 'on_hold'].includes(String(m.status))).map((m) => ({ ...m, allergy_warning: chartWarnings(String(m.name), allergies.filter((a) => a.status === 'active' && !a.no_known_allergies) as never, [])[0]?.text ?? null })), stopped: medications.filter((m) => m.status === 'stopped'), none: medications.some((m) => ['active', 'on_hold'].includes(String(m.status))) ? null : none },
-    allergies: { list: allergies.filter((a) => a.status === 'active' && !a.no_known_allergies), noKnownAllergies: Boolean(nka), byHand: byHand(allergies.filter((a) => a.status === 'active') as never), reviewed: nka ? { by: (nka.reviewed_by ?? nka.created_by ?? null) as string | null, on: nka.reviewed_on ? toDay(nka.reviewed_on) : dayIn(ctx.agency.timezone, new Date(nka.created_at as string)) } : null, recorded: allergies.length > 0 },
+    allergies: { list: allergies.filter((a) => a.status === 'active' && !a.no_known_allergies).sort((a, b) => worstFirst(ALLERGY_RANK, a.severity, b.severity)), noKnownAllergies: Boolean(nka), byHand: byHand(allergies.filter((a) => a.status === 'active') as never), reviewed: nka ? { by: (nka.reviewed_by ?? nka.created_by ?? null) as string | null, on: nka.reviewed_on ? toDay(nka.reviewed_on) : dayIn(ctx.agency.timezone, new Date(nka.created_at as string)) } : null, recorded: allergies.length > 0 },
     vitals: { latest: latest ? { ...latest, bmi_category: bmiCategory(latest.bmi as number | null, age) } : null, recent: vitals, ...readings }, sections,
     none: asked, immunizations, histories,
     transitions: transitions.map((t) => ({ ...t, follow_up: transitionFollowUp({ discharge_date: eventDay(t), follow_up_done_on: toDay(t.follow_up_done_on) }, today, settings.transitionFollowUpDays) })),
     labs: labs.filter((l) => !l.replaced_by_id),
     consents: consents.map((c) => ({ id: c.id, number: c.number, type: c.type, signed_on: c.signed_on, expires_on: c.expires_on, status: consentStatus(c as unknown as ConsentFacts, today, settings.consentReminderDays) })),
     screenings: responses.filter((r) => r.status !== 'draft').map((r) => ({ id: r.id, number: r.number, form_key: r.form_key, form_name: r.form_name, administered_on: r.administered_on, total_score: r.total_score, score_band: r.score_band, outcome: r.outcome, practice_mode: r.practice_mode })),
-    flags: [...flags.values()],
+    flags: [...flags.values()].sort((a, b) => worstFirst(WARNING_RANK, a.severity, b.severity)),
     icd10: await icd10Status(ctx),
   };
 }
+
+// Where a list is shortened on screen, the most serious is never what gets cut.
+const WARNING_RANK = ['critical', 'high', 'moderate', 'low'];
+const ALLERGY_RANK = ['life_threatening', 'severe', 'moderate', 'unknown', 'mild'];
+function worstFirst(order: string[], a: unknown, b: unknown) { const at = (v: unknown) => { const i = order.indexOf(String(v)); return i < 0 ? order.length : i; }; return at(a) - at(b); }
 
 // ----- Medication reconciliation -----
 

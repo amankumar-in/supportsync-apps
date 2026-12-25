@@ -100,7 +100,7 @@ export async function changeLines(ctx: Ctx, entries: Array<{ object: string | nu
   };
   return rows.map((list, i) => list.map(({ key, f, from, to, ref }): ChangeLine => {
     const aboutMember = types.get(entries[i]!.object ?? '')?.fieldMap.has('member_id') === true;
-    const label = f?.label ?? wordsOf(key); if (f?.ownScreen || (f?.withProgram && !seesCodes(ctx) && !told.has(String(entries[i]!.record_id))) || (f?.withCase && (!entries[i]!.record_id || quiet.has(String(entries[i]!.record_id))))) return { field: key, label, from: null, to: null, inside: ['Changed'] };
+    const label = f?.label ?? wordsOf(key); if (f?.ownScreen || (entries[i]!.object === 'form_response' && ['alerts', 'stop_reason', 'restricted_by'].includes(key)) || (f?.withProgram && !seesCodes(ctx) && !told.has(String(entries[i]!.record_id))) || (f?.withCase && (!entries[i]!.record_id || quiet.has(String(entries[i]!.record_id))))) return { field: key, label, from: null, to: null, inside: ['Changed'] };
     // The trail names the text as changed; the words stand in the record's own history.
     if (isKept(from) || isKept(to)) return { field: key, label, from: null, to: null, inside: [empty(from) ? 'Text added' : empty(to) ? 'Text removed' : 'Text changed'] };
     const structured = !ref && [from, to].some((v) => isRow(v) || (Array.isArray(v) && v.some(isRow)));
