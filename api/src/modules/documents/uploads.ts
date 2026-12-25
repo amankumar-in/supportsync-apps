@@ -78,6 +78,8 @@ export async function storeUpload(ctx: Ctx, file: { name: string; received: Rece
       ...kept, name: existing ? await freeName(ctx, name, folderId, link) : name, mime: type.mime, folderId, category: fields.category || null, description: fields.description?.trim() || null,
       tags: fields.tags ? fields.tags.split(',').map((t) => t.trim()).filter(Boolean).slice(0, 30) : [], sensitive: fields.sensitive === 'true',
       expiresOn: dateField(fields.expires_on), documentDate: dateField(fields.document_date), links: link ? [link] : [], source: fields.source === 'scan' ? 'scan' : 'upload', ...(fields.kind === 'evidence' ? { kind: 'evidence' } : {}),
+      // A lab's report, attached on the result form: it holds the values, so it is closed like the results from the upload on (`copyClause`).
+      ...(fields.kind === 'lab_report' && link?.object === 'clinical_order' ? { kind: 'lab_report' } : {}),
     });
     await logAccess(ctx, document, 'upload', 'Uploaded');
     return { name, status: 'uploaded', document };

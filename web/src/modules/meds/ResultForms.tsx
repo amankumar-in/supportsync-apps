@@ -47,7 +47,7 @@ function Report({ order: r, value, onChange }: { order: OrderDetail['record']; v
   const add = async (file: File) => {
     setBusy(true);
     try {
-      const [first] = (await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', object: 'clinical_order', record_id: String(r.id), member_id: String(r.member_id), description: `Report for order ${String(r.number)}`, ...(r.sensitive === true ? { sensitive: 'true' } : {}) }, () => undefined).done).results ?? [];
+      const [first] = (await uploadFile('/api/documents/upload', file, { on_duplicate: 'keep_both', kind: 'lab_report', object: 'clinical_order', record_id: String(r.id), member_id: String(r.member_id), description: `Report for order ${String(r.number)}`, ...(r.sensitive === true ? { sensitive: 'true' } : {}) }, () => undefined).done).results ?? [];
       if (!first?.document?.id) throw new Error(first?.message ?? 'The file could not be uploaded.');
       setName(file.name); onChange?.(first.document.id);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'The file could not be uploaded.'); } finally { setBusy(false); }

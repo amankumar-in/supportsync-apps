@@ -40,7 +40,7 @@ definePicklist('document_category', 'Document category', [
 // Locked: the software sets and reads these.
 definePicklist('document_kind', 'Document type', [
   c('file', 'Uploaded file'), c('generated', 'Made from a template'), c('form_draft', 'Form draft (not checked yet)', 'orange'), c('form_final', 'Finished form', 'green'),
-  c('manual_item', 'Form completed by hand'), c('copy_sheet', 'Copy sheet'), c('paper_signature', 'Paper signature scan', 'green'), c('evidence', 'Proof'),
+  c('manual_item', 'Form completed by hand'), c('copy_sheet', 'Copy sheet'), c('paper_signature', 'Paper signature scan', 'green'), c('evidence', 'Proof'), c('lab_report', 'Lab or imaging report'),
   c('signed', 'Signed copy', 'green'), c('blank', 'Blank form'), c('record_copy', 'Copy of a finished record', 'green'),
 ], true);
 definePicklist('document_template_kind', 'Template type', [

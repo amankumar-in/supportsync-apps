@@ -21,6 +21,8 @@ export const copyClause = (ctx: Pick<Ctx, 'can' | 'user' | 'role' | 'membership'
   const closed = Object.entries(COPY_PERMISSION).filter(([, k]) => !ctx.can(k)).map(([o]) => o); const parts = closed.length ? [`not exists (select 1 from record_copy rc where rc.document_id = ${alias}.id and rc.object = any(${p(closed)}::text[]))`] : [];
   // The county's letter names the domestic violence group: only people who may see the group open it.
   if (!ctx.can('dv.roster')) parts.push(`not exists (select 1 from o_county_authorization dv where dv.document_id = ${alias}.id and dv.agency_id = ${alias}.agency_id and dv.service in ('dv_survivor', 'dv_accountability'))`);
+  // A lab's or imaging report holds the values of the result: whoever may not read results does not open, list or find it, saved with a result or only attached so far.
+  if (!ctx.can('lab_result.view')) parts.push(`${alias}.kind is distinct from 'lab_report'`, `not exists (select 1 from o_lab_result lr where lr.document_id = ${alias}.id and lr.agency_id = ${alias}.agency_id)`);
   const category = categoryClause(ctx, alias, p); if (category) parts.push(category);
   // A certificate or license of a staff member opens to that person, their supervisor, and the people who keep, protect or audit staff records (WORK-085).
   if (!['workforce.manage', 'workforce.hr', 'credentialing.manage', 'credentialing.read', 'privacy.grant_sensitive'].some((k) => ctx.can(k))) {
