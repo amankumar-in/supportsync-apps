@@ -9,7 +9,8 @@ import { agencyToday, formatClock, formatDate, initials } from '../../lib/format
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { Icon } from '../../ui/Icon';
-import { Nothing } from '../../ui/Page';
+import { useRecords } from '../../lib/records';
+import { Facts, Nothing, Section, Status } from '../../ui/Page';
 import { DoseDetail } from './DoseDetail';
 import { DoseDialog, type DoseTarget } from './DoseDialogs';
 import { MedOrderDrawer } from './MedOrderDrawer';
@@ -27,6 +28,8 @@ const CODES: Record<string, string> = { refused: 'R', held: 'H', away: 'A', unav
 export function MedRecordTab({ member }: { member: RecordRow }) {
   const { meta, can, option } = useMeta(); const navigate = useNavigate(); const file = useFile(); const [month, setMonth] = useState<string | null>(null); const [seen, setSeen] = useState<{ dose: Dose; order: RecordRow } | null>(null); const [paper, setPaper] = useState<DoseTarget | null>(null); const [adding, setAdding] = useState(false); const name = String(member._name ?? '');
   const q = useQuery({ queryKey: ['meds', 'record', member.id, month], queryFn: () => api<Month>(`/api/meds/record/${member.id}${month ? `?month=${month}` : ''}`), placeholderData: (old) => old }); const d = q.data;
+  // An order that waits for its signature or second check is not on the record yet, and must not look as if it did not exist.
+  const waiting = useRecords('med_order', { filters: [{ field: 'member_id', op: 'eq', value: member.id }, { field: 'status', op: 'in', value: ['unsigned', 'unchecked'] }], pageSize: 50 }, can('med_order.view')).data?.records ?? [];
   if (!d) return q.error ? <Nothing title="The medication record could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error, 'Check the connection and try again.')}</Nothing> : <Skeleton active />;
   const today = agencyToday(); const days = Array.from({ length: Number(d.to.slice(8)) }, (_, i) => `${d.month}-${String(i + 1).padStart(2, '0')}`); const move = (n: number) => setMonth(dayjs(d.from).add(n, 'month').format('YYYY-MM')); const print = (blank: boolean) => file(`/api/meds/record/${member.id}/pdf?month=${d.month}&blank=${blank}`);
   const act = (o: RecordRow, c: Cell) => { if (c.dose) setSeen({ dose: c.dose, order: o }); else if (o.method === 'family') setPaper({ order: o, due_at: c.at, member: name, mode: 'paper' }); else navigate(`/medications?day=${c.day}&member=${member.id}`); };
@@ -35,7 +38,8 @@ export function MedRecordTab({ member }: { member: RecordRow }) {
     <>
       <div className="md-bar"><Space.Compact><Button icon={<Icon name="left" />} aria-label="Previous month" onClick={() => move(-1)} /><Button className="md-month">{dayjs(d.from).format('MMMM YYYY')}</Button><Button icon={<Icon name="right" />} aria-label="Next month" onClick={() => move(1)} /></Space.Compact>
         <span className="md-end">{can('feature.print') && <Dropdown trigger={['click']} menu={{ items: [{ key: 'full', label: 'Medication record', onClick: () => print(false) }, { key: 'blank', label: 'Blank log for a caregiver', onClick: () => print(true) }] }}><Button icon={<Icon name="print" />}>Print</Button></Dropdown>}{can('med_order.create') && <Button onClick={() => setAdding(true)}>New medication order</Button>}</span></div>
-      {!d.lines.length ? <Nothing title="No medication orders in this month" /> : <>
+      {waiting.length > 0 && <div className="ss-gap-bottom"><Section title="Not active yet"><Facts items={waiting.map((o) => [<Link to={`/medications/orders/${o.id}`}>{nameOf(o)}</Link>, <Status tone="warn">{option('med_order_status', String(o.status))?.label}</Status>])} /></Section></div>}
+      {!d.lines.length ? (waiting.length > 0 ? null : <Nothing title="No medication orders in this month" />) : <>
         <div className="md-grid-wrap" tabIndex={0} role="region" aria-label="Medication record"><table className="md-mar"><thead><tr><th scope="col">Medication</th><th scope="col">Time</th>{days.map((x) => <th scope="col" key={x} ref={x === today ? toToday : undefined} className={x === today ? 'is-today' : undefined}>{Number(x.slice(8))}</th>)}</tr></thead><tbody>
           {d.lines.flatMap(({ order: o, cells }) => { const prn = o.schedule === 'prn'; const times = prn ? [''] : [...new Set(cells.map((c) => formatClock(c.at)))].sort((a, b) => dayjs(`2000-01-01 ${a}`, 'YYYY-MM-DD h:mm A').valueOf() - dayjs(`2000-01-01 ${b}`, 'YYYY-MM-DD h:mm A').valueOf()); return (times.length ? times : ['']).map((t, i) => <tr key={`${o.id}${t}`}>
             {i === 0 && <th scope="rowgroup" rowSpan={times.length || 1}><Link to={`/medications/orders/${o.id}`}>{nameOf(o)}</Link><small>{String(o.directions ?? '')}</small></th>}<td className="md-at">{prn ? 'As needed' : t}</td>
