@@ -4,6 +4,7 @@
 // this month, consents expiring and authorizations ending, plus this week's appointments for the calendar strip.
 // Every list is limited to what the person may see (TASK-232): their caseload is the episodes they lead or back up
 // (or, for intake, the referrals they own or that nobody owns yet), read through the record engine's access rules.
+import { wordsFound } from './named.js';
 import { hasRole } from '../../platform/by-role.js';
 import { taskSeenSql } from '../tasks/sensitive.js';
 import { dueNowSql, TASK_ORDER } from '../tasks/standing.js';
@@ -58,8 +59,10 @@ export async function myWork(ctx: Ctx) {
 
   const [tasks, clocks, acknowledge, responses, noContact, consents, auths, week, counts, missed, proxies] = await Promise.all([
     query<Record<string, unknown>>(
-      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name
-         from o_task t left join o_member m on m.id = t.member_id
+      `select t.id, t.subject, to_char(t.due_date, 'YYYY-MM-DD') as due_date, t.due_time, t.priority, t.source, t.member_id, t.episode_id, m.first_name, m.last_name,
+              concat_ws(' ', r.person_first_name, r.person_last_name, r.referrer_name, l.first_name, l.last_name, c.first_name, c.last_name) as linked_names
+         from o_task t left join o_member m on m.id = t.member_id left join o_referral r on r.id = t.referral_id and r.agency_id = t.agency_id
+              left join o_lead l on l.id = t.lead_id and l.agency_id = t.agency_id left join o_contact c on c.id = t.contact_id and c.agency_id = t.agency_id
         where t.agency_id = $1 and t.assignee_id = $2 and ${dueNowSql('t', '$3::date')} and ${taskSeenSql(ctx, 't', taskParam)}
         order by ${TASK_ORDER('t')}`, taskParams),
     query<Record<string, unknown>>(
@@ -139,7 +142,8 @@ export async function myWork(ctx: Ctx) {
     encounters: counted.length ? { members: counted.length, average: Math.round((counted.reduce((sum, r) => sum + Number(r.contacts), 0) / counted.length) * 10) / 10 } : null,
     caseload: counts.get(me)?.led ?? 0, backup: counts.get(me)?.backup ?? 0,
     sections: {
-      tasks: due.map((t) => { const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
+      // Of the linked people's names only the words already in the subject go out, for “Names as initials”.
+      tasks: (due as Array<Record<string, unknown>>).map(({ linked_names, ...row }) => { const t: Record<string, unknown> = { ...row, named: wordsFound(String(row.subject), linked_names) }; const c = step.get(t.id); return c ? { ...t, clock: c.clock, label: c.label } : t; }), clocks: steps.filter((c) => !c.task_id || !due.some((t) => t.id === c.task_id)), acknowledge: await openOnly('referral', acknowledge), responses: await openOnly('member', responses, 'member_id'),
       noContact: await openOnly('episode', noContact, 'episode_id'), consents: await openOnly('consent', consents), authorizations: await openOnly('authorization', auths),
       missed: await openOnly('calendar_event', missed), proxies: await openOnly('member', proxies, 'member_id'),
     },

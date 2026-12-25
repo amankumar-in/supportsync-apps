@@ -100,6 +100,6 @@
 /* Home never cuts words: a long line wraps. */
 .hm-page :is(.dy-what > *, .hm-visit-who > *, .mw-day > span) { overflow: visible; white-space: normal; }
 .hm-page .hm-bad { color: var(--ss-bad); }
-.hm-figure > button { grid-template-columns: minmax(0, 1fr) auto 12px; }
+:root .hm-page .mw-item.hm-figure > button { grid-template-columns: minmax(0, 1fr) auto 12px; }
 .hm-facts dt small { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 .hm-more { margin: var(--ss-12) 0 0; }
