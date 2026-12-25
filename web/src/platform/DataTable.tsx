@@ -9,6 +9,9 @@
 // `opens` is required so that no table is left undecided. `to` or `run` may answer null for a row that has nothing
 // to open. Cmd, Ctrl or middle click opens a page in a new tab, Enter opens the focused row, and selecting text
 // opens nothing. A table without rows has no heads: it is only its `emptyText`. Ant's own Table is not to be imported anywhere else (eslint.config.js).
+import { useFar } from './more';
+import type { TablePaginationConfig } from 'antd';
+import { formatNumber } from '../lib/format';
 import { offerChoosing } from '../ui/choosing';
 import { w } from '../lib/own-words';
 import { Dropdown, Button, Skeleton, Table, type TableProps } from 'antd';
@@ -29,7 +32,9 @@ export interface RowOpens<T> {
   /** False for a row that opens nothing. */
   when?: (record: T) => boolean;
 }
-export type DataTableProps<T> = TableProps<T> & { opens: RowOpens<T> | null; /** What the rows are, for the bar while choosing: "members". */ what?: string; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** On a phone, a date at the end of the line under the name, so that two rows of one person can be told apart. It is never cut. */ when?: (record: T) => ReactNode; /** The titles of the columns that do not fit now, for a list's own column panel. */ onAway?: (titles: string[]) => void; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
+/** The page buttons of a table, and on a phone how the rest is loaded while the list scrolls (platform/more.ts). */
+export type Pages = TablePaginationConfig & { more?: { next?: () => void; failed: boolean; retry: () => void } };
+export type DataTableProps<T> = Omit<TableProps<T>, 'pagination'> & { pagination?: false | Pages; opens: RowOpens<T> | null; /** What the rows are, for the bar while choosing: "members". */ what?: string; /** On a phone every table shows its rows as short blocks: the first column on top, then these columns by their title, then the rest. */ cards?: string[]; /** Stands in a side column: drawn as on a phone at every size. */ aside?: boolean; /** On a phone, a date at the end of the line under the name, so that two rows of one person can be told apart. It is never cut. */ when?: (record: T) => ReactNode; /** The titles of the columns that do not fit now, for a list's own column panel. */ onAway?: (titles: string[]) => void; /** Lets the person set the width of each column with a key. Once one is set the table keeps to them and scrolls. */ widths?: Widths };
 
 /** Things inside a row that act for themselves. A click on one of these is never a click on the row. */
 const OWN_ACTION = 'a, button, input, textarea, select, label, summary, [role="button"], [role="checkbox"], [role="switch"], [role="combobox"], [role="menuitem"], [role="tab"], [contenteditable="true"], .ant-select, .ant-picker, .ant-dropdown-trigger, .ant-table-selection-column, .ant-table-row-expand-icon-cell, [data-own-action]';
@@ -139,6 +144,19 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
   // On a phone no table scrolls sideways: a row is a short block, its name first and its values with their column names under it.
   const stack = phone && (props.columns?.length ?? 0) > 2 && !props.virtual && !props.columns?.some((c) => 'children' in c);
   const short = stack && opens !== null && !aside;
+  // A phone list has no page buttons: the rest comes while it scrolls, from the server or from the rows already here.
+  const pages = typeof props.pagination === 'object' ? props.pagination : undefined; const { more: served, ...buttons } = pages ?? {};
+  const local = stack && !aside && props.pagination !== false && !served && pages?.total === undefined && !pages?.onChange; const step = Math.max(pages?.pageSize ?? 25, 25);
+  const own = useFar(`rows ${String(props.columns?.[0]?.title ?? '')}`, step, '');
+  const came = props.dataSource?.length ?? 0; const all_ = served ? pages?.total ?? 0 : came; const rows = local ? props.dataSource?.slice(0, own.n) : props.dataSource; const there = rows?.length ?? 0;
+  const scrolls = stack && !aside && (Boolean(served) || (local && came > step)); const next = local ? own.next : served?.next; const ready = local || there >= (pages?.pageSize ?? 0);
+  const [end, setEnd] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!end || !next || !ready || there >= all_ || props.loading) return undefined;
+    const watch = new IntersectionObserver(([e]) => { if (e?.isIntersecting) { watch.disconnect(); next(); } }, { rootMargin: '0px 0px 600px 0px' });
+    watch.observe(end); return () => watch.disconnect();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once for each number of rows, not for each new function
+  }, [end, there, all_, ready, Boolean(props.loading)]);
   // Choosing several rows on a phone starts with a long press on one (Gmail). Until then no row gives its left edge to a checkbox.
   const chosen = props.rowSelection?.selectedRowKeys?.length ?? 0; const [choosing, setChoosing] = useState(false); const press = useRef<number | undefined>(undefined);
   useEffect(() => { if (!chosen) setChoosing(false); }, [chosen]);
@@ -257,7 +275,7 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
         <Button type="link" onClick={() => clear.current()}>Done</Button>
       </div>, document.body)}
       <Table<T>
-        showSorterTooltip={false} {...props} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
+        showSorterTooltip={false} {...props} dataSource={rows} pagination={scrolls ? false : pages ? buttons : props.pagination === false ? false : undefined} ref={table} className={[props.className, stack && 'ss-stack', short && 'ss-short', short && (choosing || chosen > 0) && 'ss-choosing', set && 'ss-set', !phone && (slides ? 'ss-slides' : 'ss-holds')].filter(Boolean).join(' ') || undefined}
         scroll={fits ? { ...scroll, x: true } : set ? { ...scroll, x: across } : stack ? undefined : scroll} tableLayout={set ? 'fixed' : props.tableLayout}
         components={widths && !phone ? { ...props.components, header: { cell: HeadCell } } : props.components}
         columns={sized(pin ? [{ ...first, fixed: 'left' }, ...rest] : columns)}
@@ -267,6 +285,10 @@ export function DataTable<T = any>({ opens, onRow, scroll, cards, widths, aside,
           return { onContextMenu: short && pick?.onChange ? (e: MouseEvent<HTMLElement>) => e.preventDefault() : menuOf, ...held(record), ...own, ...open, className: [own.className, open.className].filter(Boolean).join(' ') || undefined };
         }}
       />
+      {scrolls && there > 0 && (served?.failed
+        ? <p className="ss-more" role="status">The rest could not be loaded. <Button type="link" onClick={served.retry}>Try again</Button></p>
+        : there < all_ ? <p className="ss-more" ref={setEnd}>{formatNumber(there)} of {formatNumber(all_)}{next ? ', loading more' : '. Search or filter to find the rest.'}</p>
+          : all_ > 10 && <p className="ss-more">All {formatNumber(all_)} shown</p>)}
       {(hidden.length > 0 || (all && away.length > 0)) && <p className="ss-table-away">{all ? 'All columns shown.' : `Not shown at this width: ${hidden.join(', ')}.`} <Button type="link" size="small" onClick={() => setAll(!all)}>{all ? 'Fit to the page' : 'Show all columns'}</Button></p>}
     </>
   );

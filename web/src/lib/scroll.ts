@@ -20,7 +20,8 @@ export function useScrollPlace(): void {
     const y = load()[key]; if (!y) { if (moved) window.scrollTo(0, 0); return undefined; }
     // The page grows while its data arrives. The person's own scrolling ends the attempt.
     const until = Date.now() + 4000; let timer = 0; const stop = () => { window.clearInterval(timer); for (const e of ['wheel', 'pointerdown', 'keydown'] as const) window.removeEventListener(e, stop); };
-    const go = () => { window.scrollTo(0, y); if (Math.abs(window.scrollY - y) < 2 || Date.now() > until) stop(); };
+    // The place must hold for a second: for a moment the page before still stands, then the list is short while it loads.
+    let held = 0; const go = () => { if (Math.abs(window.scrollY - y) < 2) held += 1; else { held = 0; window.scrollTo(0, y); } if (held > 15 || Date.now() > until) stop(); };
     timer = window.setInterval(go, 60); go(); for (const e of ['wheel', 'pointerdown', 'keydown'] as const) window.addEventListener(e, stop, { passive: true }); return stop;
   }, [key, pathname, hash, how]);
 }

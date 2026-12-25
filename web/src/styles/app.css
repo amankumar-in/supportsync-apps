@@ -1057,3 +1057,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
   .ant-popover:has(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) > .ant-popover-arrow { display: none; }
   .ant-popover :is(.bl-more-filters, .nt-more-filters, .cl-filters-pop, .ri-filters, .tk-filter-pop, .rp-more) { width: auto; max-height: 60dvh; overflow-y: auto; }
 }
+
+/* The end of a phone list: how many stand above, and a failed load with its way to try again (platform/DataTable.tsx). */
+.ss-more { margin: 0; padding: var(--ss-12) 0 var(--ss-24); text-align: center; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
