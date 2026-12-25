@@ -1,4 +1,7 @@
 // What foster care does by itself (tasks and calendar entries after a save, the daily check) and the lists around it.
+import { stateNumber } from '../../lib/state-values.js';
+import { ageOn } from './rules.js';
+import { fieldError } from '../../platform/actions.js';
 import { count } from '../../lib/words.js';
 import { moduleOpen } from '../platform-console/holdings.js';
 import { query } from '../../db/client.js';
@@ -8,7 +11,7 @@ import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { forbidden, logFailure } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
-import { listRecords, onRecordEvent } from '../../platform/engine.js';
+import { listRecords, onRecordEvent, registerSaveCheck } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { createTask, sysUpdate } from '../clinical/common.js';
 import { buildZip, uniqueNames } from '../documents/zip.js';
@@ -23,6 +26,13 @@ import './store.js';
 let installed = false;
 export function installFoster(): void {
   if (installed) return; installed = true;
+  // A placement is asked for a child or a young adult in extended foster care, never for somebody older.
+  registerSaveCheck('foster_request', async (ctx, input, id) => {
+    if (!input.member_id) return;
+    const [m] = await query<{ born: string | null; name: string; was: boolean }>(`select date_of_birth::text as born, concat_ws(' ', coalesce(preferred_name, first_name), last_name) as name, exists (select 1 from o_foster_request q where q.agency_id = m.agency_id and q.id = $3 and q.member_id = m.id) as was from o_member m where m.agency_id = $1 and m.id = $2`, [ctx.agency.id, input.member_id, id]);
+    const limit = stateNumber('foster_age_limit');
+    if (m?.born && !m.was && ageOn(m.born, agencyToday(ctx)) >= limit) throw fieldError('member_id', `${m.name} is ${ageOn(m.born, agencyToday(ctx))} years old. Foster care ends at ${limit}.`);
+  });
   onRecordEvent(async ({ type, object, record, ctx, changes }) => {
     const isNew = type === 'created'; if (!object.startsWith('foster_') && object !== 'incident_report') return;
     if (type === 'deleted') {
