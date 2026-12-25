@@ -375,7 +375,6 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
   .tk-row.tk-heads:hover { background: none; }
   .tk-col-member, .tk-col-area { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tk-cols .tk-row-my .tk-subject { white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
-  .tk-about { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); }
   .tk-empty-line { display: flex; align-items: center; gap: var(--ss-12); padding: var(--ss-4) var(--ss-12); }
   .tk-empty-line > .tk-section-name { flex: none; width: 10rem; font-weight: 600; }
   .tk-empty-line > .tk-inline-add { flex: 1; padding-inline-start: 0; }
@@ -391,3 +390,6 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-section-head > .tk-resched { margin-inline-start: auto; padding-inline: 0; color: var(--ss-ink); font-weight: 500; }
 .tk-resched-day { display: grid; gap: var(--ss-4); }
 .tk-resched-day > span { font-weight: 500; }
+
+/* Which one it is, or what waits for it, beside the few words. */
+.tk-about { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-weight: 400; }
