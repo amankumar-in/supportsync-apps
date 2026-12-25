@@ -563,3 +563,9 @@ export const approvalBodySchema = z.object({
   entry: conditionGroupSchema.optional(), steps: z.array(z.object({ label: text(120), approver: approverSchema, require: z.enum(['any', 'all']).optional() })).min(1).max(10),
   lockFields: z.array(z.string().max(80)).max(200), onSubmit: z.array(actionSchema).max(20).optional(), onApprove: z.array(actionSchema).max(20).optional(), onReject: z.array(actionSchema).max(20).optional(),
 });
+
+/** Is this step the closing of the case itself: worked on the closing page, finished by the closed case, or the proposal “unable to reach” that leads to it? */
+export function worksOnClosing(step: StepDef): boolean {
+  const open = (step.guidance?.open as { path?: string } | undefined)?.path ?? '';
+  return /^\/closing\/|kind=discontinuation/.test(open) || /unable_to_reach|utr_review/.test(JSON.stringify([step.completion, step.next]));
+}

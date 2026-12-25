@@ -8,7 +8,7 @@ const manual: Completion = { mode: 'manual', allowManual: true };
 
 interface Draft {
   key: string; phase: string; title: string; description: string; kind?: StepDef['kind']; lane?: string; role?: string; completion?: Completion; next?: Array<Partial<Branch> & { to: string }>;
-  ends?: StepDef['ends']; deadline?: StepDef['deadline']; citation?: string; exclusive?: boolean; /** What its task is called, when the title is a question. */ subject?: string;
+  ends?: StepDef['ends']; deadline?: StepDef['deadline']; citation?: string; exclusive?: boolean; /** The page where the step is worked. */ open?: { label: string; path: string }; /** What its task is called, when the title is a question. */ subject?: string;
 }
 
 /** Skeleton steps are a starting outline: every one is marked "to verify" until the agency confirms it against its own contract. */
@@ -16,6 +16,7 @@ function outline(drafts: Draft[], sourceNote: string): StepDef[] {
   return drafts.map((d, index) => ({
     key: d.key, phase: d.phase, title: d.title, description: d.description, kind: d.kind ?? 'action', lane: d.lane ?? 'agency', ...(d.role ? { role: d.role } : {}),
     completion: d.completion ?? (d.kind === 'milestone' ? { mode: 'auto' } : manual),
+    ...(d.open ? { guidance: { open: d.open } } : {}),
     ...(d.deadline ? { deadline: d.deadline } : {}), ...(d.exclusive ? { exclusive: true } : {}), ...(d.subject ? { task: { create: true, subject: d.subject } } : {}),
     source: { labels: ['TV'], confirmed: false, citations: [{ label: 'TV', text: d.citation ?? sourceNote }], sources: [], openItems: ['Confirm this step against the agency’s contract and the plan’s current instructions.'] },
     next: (d.next ?? []).map((b) => ({ kind: 'flow' as const, ...b })),
@@ -57,7 +58,7 @@ const csHousingNavigation: WorkflowBody = {
     { key: 'cs_handoff', phase: 'close', role: 'lead_care_manager', title: 'Review for housing deposits or tenancy services', description: 'Each further service is its own episode with its own authorization.', next: [{ to: 'cs_financial' }] },
     { key: 'cs_review', phase: 'close', role: 'supervisor', title: 'Review the unresolved need', description: 'Decide the next support and who owns it.', next: [{ to: 'cs_financial' }] },
     { key: 'cs_financial', phase: 'close', role: 'biller', title: 'Financial check', description: 'Match service dates to recorded contacts. No duplicate coordination with other case management.', next: [{ to: 'cs_close' }] },
-    { key: 'cs_close', phase: 'close', role: 'lead_care_manager', title: 'Record the outcome and close the service', description: 'Record why the service ended and report it to the plan the way the plan asks.', next: [{ to: 'cs_end' }] },
+    { key: 'cs_close', phase: 'close', role: 'lead_care_manager', title: 'Record the outcome and close the service', open: { label: 'Open the closing page', path: '/closing/{episode}' }, description: 'Record why the service ended and report it to the plan the way the plan asks.', completion: { mode: 'field_value', field: all({ field: 'subject.stage', op: 'eq', value: 'closed' }) }, next: [{ to: 'cs_end' }] },
     { key: 'cs_end', phase: 'close', kind: 'milestone', lane: 'system', title: 'Service closed', description: 'The housing navigation service has ended.', ends: 'instance' },
   ], csSource),
   clocks: [],
@@ -101,8 +102,8 @@ const referralToEnrollment: WorkflowBody = {
 
 export const templates: WorkflowTemplate[] = [
   cencalEcm as unknown as WorkflowTemplate,
-  { key: 'cs_housing_navigation', name: 'Community Supports: Housing Transition Navigation', subject: 'episode', programType: 'cs', version: '0.3 outline', status: 'skeleton', description: 'A starting outline for housing transition navigation: receive and verify, consent and packet, authorization, navigation services, follow-up and closure. Every step is marked “to verify”.', body: csHousingNavigation },
-  { key: 'referral_to_enrollment', name: 'Referral to enrollment', subject: 'referral', version: '0.3 outline', status: 'skeleton', description: 'A general flow for any program: acknowledge the referral, match the person, check eligibility, accept or decline, and close the loop with the referrer.', body: referralToEnrollment },
+  { key: 'cs_housing_navigation', name: 'Community Supports: Housing Transition Navigation', subject: 'episode', programType: 'cs', version: '0.4 outline', status: 'skeleton', description: 'A starting outline for housing transition navigation: receive and verify, consent and packet, authorization, navigation services, follow-up and closure. Every step is marked “to verify”.', body: csHousingNavigation },
+  { key: 'referral_to_enrollment', name: 'Referral to enrollment', subject: 'referral', version: '0.4 outline', status: 'skeleton', description: 'A general flow for any program: acknowledge the referral, match the person, check eligibility, accept or decline, and close the loop with the referrer.', body: referralToEnrollment },
 ];
 
 export const getTemplate = (key: string) => templates.find((t) => t.key === key);

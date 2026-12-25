@@ -34,6 +34,7 @@ import { computeDeadline, resolveClock, startOfDayInZone } from './deadlines.js'
 import { CLOCK_KEYS } from '../casework/due-dates.js';
 import { agencyPeople, agencySetup, isSystem, notify, SYSTEM_USER_ID, SYSTEM_USER_NAME, systemCtx, type AgencySetup, type Person } from './store.js';
 import type { Action, Anchor, Branch, ConditionGroup, EventMatch, PhaseDef, StepDef, StepStatus, WorkflowBody } from './types.js';
+import { worksOnClosing } from './types.js';
 
 // ---------- Rows ----------
 
@@ -536,9 +537,14 @@ export class Run {
 
   /** A step whose task was marked done before its answer or proof was there gets its task back: without one nobody is asked and the case stands still. */
   async keepTask(row: StepRow, def: StepDef): Promise<void> {
-    if (row.status !== 'in_progress' || row.task_id || !this.needsTask(def)) return;
+    if (!isOpen(row) || row.status === 'blocked' || row.task_id || !this.needsTask(def) || await this.waitsForClosing(def)) return;
     const [last] = await query<{ type: string }>(`select type from wf_event where instance_id = $1 and step_key = $2 order by id desc limit 1`, [this.inst.id, row.step_key]);
-    if (last && ['awaiting_outcome', 'awaiting_evidence'].includes(last.type)) await this.createTask(row, def);
+    if (last && (last.type === 'waits_for_closing' || (row.status === 'in_progress' && ['awaiting_outcome', 'awaiting_evidence'].includes(last.type)))) await this.createTask(row, def);
+  }
+  /** While a case is being closed, its workflow asks for nothing but the closing itself: otherwise each finished step would bring the next one and the closing would never be ready. */
+  private async waitsForClosing(def: StepDef): Promise<boolean> {
+    if (this.inst.subject_object !== 'episode' || worksOnClosing(def)) return false;
+    return (await this.context()).subject?.stage === 'closing';
   }
   private needsTask(def: StepDef): boolean {
     // The test of a draft walks the steps; it makes no work for anybody.
@@ -576,6 +582,7 @@ export class Run {
   private async createTask(row: StepRow, def: StepDef): Promise<void> {
     const { subject } = await this.context();
     if (!subject) return;
+    if (await this.waitsForClosing(def)) { await this.log('waits_for_closing', row.step_key, { message: 'The case is being closed. This step gets its task only if the closing is stopped.' }); return; }
     // A step without a deadline only notes which step led to it: that is no deadline, and nothing about it is unverified.
     const deadline = row.deadline?.label ? row.deadline : null;
     // What a step of a restricted case is called stays inside the case: the details open with it.
@@ -1039,6 +1046,8 @@ export class Run {
       if (approval) await this.settleApproval(row, def, event); else await this.keepTask(row, def);
     }
     await this.followRecords(event);
+    // A closed case has no open steps, wherever its workflow stood.
+    if (this.inst.subject_object === 'episode' && subject.stage === 'closed') { await this.finish('completed', null); return; }
     for (const row of this.rows.values()) { const def = this.def.steps.get(row.step_key); if (!def) continue; await this.askIfSent(row, def); await this.keepWithin(row, def); }
   }
 

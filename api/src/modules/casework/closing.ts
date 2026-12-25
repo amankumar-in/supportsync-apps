@@ -104,13 +104,11 @@ async function episodeOf(ctx: Ctx, episodeId: string): Promise<RecordRow> {
 /** Open work on the case: tasks, outgoing referrals, the inbound referral's loop, and member to-dos. */
 /** Tasks about the closing itself: its return by the supervisor, and the steps of a workflow that are worked on the closing page. The page asks for them, so they do not hold it. */
 async function ownTasks(ctx: Ctx, episodeId: string): Promise<Set<string>> {
-  const { loadVersion } = await import('../workflow/runtime.js');
+  const { loadVersion } = await import('../workflow/runtime.js'); const { worksOnClosing } = await import('../workflow/types.js');
   const rows = await query<{ id: string; step_key: string | null; version_id: string | null }>(`select t.id, s.step_key, i.version_id from o_task t left join wf_step s on s.task_id = t.id and s.agency_id = t.agency_id left join wf_instance i on i.id = s.instance_id
     where t.agency_id = $1 and t.episode_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') and (s.id is not null or t.source_key like 'closing-returned:%' or t.source_key in ('episode:' || $2 || ':left', 'episode:' || $2 || ':death'))`, [ctx.agency.id, episodeId]);
   const own = new Set<string>();
-  for (const r of rows) { const step = r.version_id && r.step_key ? (await loadVersion(r.version_id)).steps.get(r.step_key) : undefined; const open = (step?.guidance?.open as { path?: string } | undefined)?.path;
-    // The steps that propose “unable to reach” ask for this very closing.
-    if (!r.step_key || /^\/closing\/|kind=discontinuation/.test(open ?? '') || /unable_to_reach|utr_review/.test(JSON.stringify([step?.completion, step?.next]))) own.add(r.id); }
+  for (const r of rows) { const step = r.version_id && r.step_key ? (await loadVersion(r.version_id)).steps.get(r.step_key) : undefined; if (!r.step_key || (step && worksOnClosing(step))) own.add(r.id); }
   return own;
 }
 
