@@ -451,7 +451,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-lead-words .is-late { color: var(--ss-bad); font-weight: 600; }
 
 /* A general record (Folk, Attio): the facts in a narrow column that stays, with the label beside the value; the work around the record in the wide part. */
-.ss-record.pg-open.rc-whole > .pg-columns { grid-template-columns: var(--ss-record-side) minmax(0, 1fr); }
+@media (min-width: 1001px) { .ss-record.pg-open.rc-whole > .pg-columns { grid-template-columns: var(--ss-record-side) minmax(0, 1fr); } }
 .rd-beside .ant-descriptions-item-container { display: flex; align-items: baseline; gap: var(--ss-12); }
 .rd-beside .ant-descriptions-item-label { flex: none; width: var(--ss-fact-label); color: var(--ant-color-text-secondary); }
 .rd-beside .ant-descriptions-item-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -511,8 +511,25 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (max-width: 600px) { .rd-beside .rd-pencil { display: none; } }
 .rd-beside.ant-collapse .ant-descriptions .ant-descriptions-row > .ant-descriptions-item { padding-block: var(--ss-4) 0; }
 /* A line with an email address takes two rows, the same for every line; without one it is one row. */
-@media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr); } }
+@media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: max-content minmax(0, 1fr); gap: 0 var(--ss-12); } }
 .rc-short li > * { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .ss-details.rd-beside td.ant-descriptions-item { padding-block: var(--ss-4) 0 !important; }
 .rc-whole .at-next .at-planned { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 .rc-whole .pg-main > .rc-tabs .pg-panel + .pg-panel, .rc-whole .rc-around { margin-top: var(--ss-8); }
+/* On a phone the lines of a short list keep their places too: name and what it is, then each way to reach it on a line of its own; other lists two by two. */
+@media (max-width: 600px) {
+  .rc-short li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .rc-short.has-long li { grid-template-columns: auto minmax(0, 1fr); }
+  .rc-short.has-long li > :nth-child(n + 3) { grid-column: 1 / -1; }
+}
+/* The line reaches the foot of the page also when little stands on it; the first heading stands as close under the tabs as the first fact on the left. */
+@media (min-width: 1001px) {
+  .ss-record.pg-open.rc-whole:not(.is-bare) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ss-top)); }
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { flex: 1 1 auto; align-content: start; }
+  .rc-short li { align-items: center; }
+}
+.rc-whole .rc-tabs > .ant-tabs-nav { margin-bottom: 0; }
+.rc-whole .rc-tabs .ant-tabs-nav-wrap::before, .rc-whole .rc-tabs .ant-tabs-nav-wrap::after { content: none; }
+.rd-beside.ant-collapse > .ant-collapse-item + .ant-collapse-item { margin-top: 0; }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body { padding-block: var(--ss-4) var(--ss-8); }
+.rc-whole .pg-main .rc-pane, .rc-whole .pg-main .rc-pane > .pg-panel-body { padding-top: 0; }

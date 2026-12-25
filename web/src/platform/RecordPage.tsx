@@ -301,7 +301,7 @@ function Around({ def, id, of, counts, tabs, onTab }: { def: ObjectDef; id: stri
       {kinds.map((rel) => { const other = getObject(rel.object)!; const title = rel.label ?? other.plural; const key = [`rel-${rel.object}-${rel.field}`, OWN_TAB[rel.object] ?? ''].find((k) => tabs.includes(k));
         return n(rel) > 0
           ? <AroundList key={`${rel.object}.${rel.field}`} rel={rel} id={id} of={of} n={n(rel)} onAll={key ? () => onTab(key) : undefined} />
-          : <Panel key={`${rel.object}.${rel.field}`} title={title} extra={<Button size="small" onClick={() => setAdding(rel)}>Add {other.label.toLowerCase()}</Button>}><p className="rc-none">No {title.toLowerCase()} yet</p></Panel>; })}
+          : <Panel key={`${rel.object}.${rel.field}`} title={title} extra={<Button size="small" onClick={() => setAdding(rel)}>Add {other.label.toLowerCase().split(' ').pop()}</Button>}><p className="rc-none">No {title.toLowerCase()} yet</p></Panel>; })}
       {adding && <RecordForm object={adding.object} open defaults={{ [adding.field]: id }} defaultLabels={{ [adding.field]: of }} onClose={() => setAdding(null)} />}
     </div>
   );
@@ -318,7 +318,7 @@ function AroundList({ rel, id, of, n, onAll }: { rel: { object: string; field: s
   return (
     <Panel title={rel.label ?? other.plural} count={n} extra={onAll && n > SHORT ? <Button type="link" onClick={onAll}>All {n}</Button> : undefined}>
       <ul className={`rc-short is-${facts.length + 1}${facts.some((f) => f.type === 'email') ? ' has-long' : ''}`}>{rows.map((r) => (
-        <li key={r.id}><Link to={`/o/${rel.object}/${r.id}`}>{String(r._name ?? other.label).replace(/^[A-Z]{1,5}-\d+:? (?=\S)/, '')}</Link>{facts.map((f) => <span key={f.key}>{tells(r, f) ? f.type === 'date' ? nearDays(formatDate(String(r[f.key]))) : <FieldValue field={f} record={r} compact /> : null}</span>)}</li>
+        <li key={r.id}><Link to={`/o/${rel.object}/${r.id}`}>{String(r._name ?? other.label).replace(/^[A-Z]{1,5}-\d+:? (?=\S)/, '').split(of).join('').trim() || other.label}</Link>{facts.map((f) => <span key={f.key}>{tells(r, f) ? f.type === 'date' ? nearDays(formatDate(String(r[f.key]))) : <FieldValue field={f} record={r} compact /> : null}</span>)}</li>
       ))}</ul>
     </Panel>
   );
