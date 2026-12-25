@@ -94,3 +94,4 @@
 @media (max-width: 600px) { .hm-page .pg-panel .dy-none { padding-block: var(--ss-4) 0; } .hm-page .pg-columns, .hm-page .pg-main, .hm-page .pg-side { row-gap: var(--ss-8); } }
 @media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; margin-top: var(--ss-12); } }
 .mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }
+.hm-total { color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 650; }
