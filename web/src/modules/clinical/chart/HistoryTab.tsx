@@ -27,10 +27,12 @@ export function HistoryTab({ kind, none, rows, memberId, onChanged }: { kind: Ki
     family: [{ title: 'Condition', key: 'n', render: (_, r) => name(r) }, { title: 'Relative', key: 'r', render: (_, r) => word('family_relationship', r.relationship) }, { title: 'Age at onset', key: 'a', render: (_, r) => (r.age_at_onset == null ? '' : String(r.age_at_onset)) }, { title: 'Relative status', key: 's', render: (_, r) => (r.deceased === true ? 'Deceased' : r.deceased === false ? 'Living' : '') }, { title: 'Comments', key: 'c', render: (_, r) => String(r.detail ?? '') }],
     social: [{ title: 'Topic', key: 'n', render: (_, r) => name(r) }, { title: 'Status', key: 's', render: (_, r) => word('social_history_status', r.status) }, { title: 'Details', key: 'c', render: (_, r) => String(r.detail ?? '') }, { title: 'As of', key: 'd', render: (_, r) => formatDate(r.happened_on ?? r.updated_at) }],
   };
+  const dialog = editing && <HistoryDialog {...editing} memberId={memberId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />;
+  if (!rows.length) return <><EmptyPart part={kind} name={TITLE[kind]} none={none} memberId={memberId} may={can('health_history.create')} onChanged={onChanged} add={can('health_history.create') ? [{ key: 'add', label: ADD[kind], onClick: () => setEditing({ kind }) }] : []} />{dialog}</>;
   return (
-    <Section title={TITLE[kind]} extra={can('health_history.create') && <Button icon={<Icon name="plus" />} onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}>
-      {!rows.length ? <EmptyPart part={kind} none={none} memberId={memberId} may={can('health_history.create')} onChanged={onChanged} /> : <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} columns={columns[kind]} />}
-      {editing && <HistoryDialog {...editing} memberId={memberId} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />}
+    <Section title={TITLE[kind]} extra={can('health_history.create') && <Button type="text" icon={<Icon name="plus" />} onClick={() => setEditing({ kind })}>{ADD[kind]}</Button>}>
+      <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={can('health_history.edit') ? { run: (r) => setEditing({ kind, record: r }) } : null} columns={columns[kind]} />
+      {dialog}
     </Section>
   );
 }
