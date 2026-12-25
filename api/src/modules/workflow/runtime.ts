@@ -5,7 +5,7 @@ import { hasRole } from '../../platform/by-role.js';
 import { clockLabelWords, clockState, countedFrom } from './clock-rules.js';
 import { createTask, quietCase } from '../clinical/common.js';
 import { earlier, taskToAdopt, workOfStep } from '../tasks/same-work.js';
-import { targetDate, UNVERIFIED } from '../tasks/defaults.js';
+import { UNVERIFIED } from '../tasks/defaults.js';
 import { audit } from '../../platform/audit.js';
 import { moduleOn } from '../platform-console/holdings.js';
 import { An, count, usDay } from '../../lib/words.js';
@@ -592,7 +592,7 @@ export class Run {
       // A rule may have asked for the same work already. Its task becomes the step's own, with its person and the earlier date.
       const work = workOfStep(def); if (work) await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const there = this.inst.subject_object === 'episode' ? await taskToAdopt(this.inst.agency_id, work, this.inst.subject_id) : null;
       if (there) { const waits = /: \d[\d,]* charges? on hold$/.exec(there.subject)?.[0] ?? ''; const due = earlier(row.due_date, there.due); delete values.status; Object.assign(values, { due_date: due, subject: `${String(values.subject)}${waits}`.slice(0, 255), assignee_id: there.assignee_id ?? values.assignee_id, description: [values.description, there.about].filter(Boolean).join('\n\n') }); row.due_date = due; }
-      if (!row.due_date && !values.due_date && def.task?.noLaterThan) { const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); const target = last ? await targetDate(query, this.inst.agency_id, values.priority) : null; if (last && last < target!.due_date) Object.assign(values, { due_date: last, due_date_basis: OF_THE_CASE }); }
+      if (!row.due_date && !values.due_date && def.task?.noLaterThan) { const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); if (last) Object.assign(values, { due_date: last, due_date_basis: OF_THE_CASE }); }
       const task = there ? await updateRecord(this.ctx, 'task', there.id, values, { system: true, reason: 'The workflow asks for the same work' }) : await createRecord(this.ctx, 'task', values, { system: true });
       row.task_id = task.id;
       await this.save(row);
@@ -704,12 +704,12 @@ export class Run {
     const today = dateInZone(now(), this.ctx.agency.timezone); const [task] = row.task_id ? await query<{ due: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due from o_task where id = $1`, [row.task_id]) : []; const due = row.due_date ?? task?.due; if (!due || due >= today) return;
     await this.renameAs(row, def, 'was_sent');
   }
-  /** The task of a step follows the date of the case ("Care plan due"): the agency's own target never stands past it, also after the date of the case moved. */
+  /** The task of a step has the date of the case ("Care plan due") and no other: the work has one due date in every list, also after the date of the case moved. The agency's own target counts only while the case has no date. */
   private async keepWithin(row: StepRow, def: StepDef): Promise<void> {
     if (!def.task?.noLaterThan || !row.task_id || row.due_date || !isOpen(row)) return; const { scope } = await this.context(); const last = dayOf(readPath(scope, def.task.noLaterThan)); if (!last) return;
     const [task] = await query<{ due: string | null; basis: string | null }>(`select to_char(due_date, 'YYYY-MM-DD') as due, due_date_basis as basis from o_task where id = $1 and status not in ('done', 'cancelled')`, [row.task_id]);
     // A date that a person set has no basis and stays.
-    if (task && task.due !== last && ((task.basis === OF_THE_CASE) || (task.basis?.startsWith('Agency target') && (!task.due || task.due > last)))) await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE });
+    if (task && task.due !== last && ((task.basis === OF_THE_CASE) || task.basis?.startsWith('Agency target'))) await this.syncTask(row, { due_date: last, due_date_basis: OF_THE_CASE });
   }
   private async renameAs(row: StepRow, def: StepDef, work: 'was_sent' | 'not_sent'): Promise<void> {
     const before = await this.taskName(def, row); row.work = work; await query(`update wf_step set work = $2 where id = $1`, [row.id, work]); const named = await this.keepName(row, def); if (!row.task_id) return;
