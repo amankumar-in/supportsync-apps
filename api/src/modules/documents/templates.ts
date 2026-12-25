@@ -18,6 +18,7 @@ import { evaluateSource, fieldsUsed, heldFields, renderTemplate } from './templa
 import { letterheadOf } from '../setup/brand.js';
 import { assertOffered } from '../setup/offered.js';
 import { sampleMergeData } from './sample.js';
+import { LETTER_STARTERS } from './letter-starters.js';
 
 export interface TemplateRow extends RecordRow {
   name: string; kind: string; status: string; category: string | null; body: string | null; font_size: number | null; version: number;
@@ -344,6 +345,24 @@ I understand that:
 
 This is a fictional example for testing. An agency replaces this text with wording its own counsel has approved.
 `;
+
+/** The letters to a member that an agency begins with. One that the agency had once, also under the same name and deleted since, is not brought again. Each is in use at once; a real agency sends it to a member only after an administrator approved its words (`assertWordingApproved`). */
+export async function addStarterLetters(ctx: Ctx): Promise<{ added: string[] }> {
+  const had = new Set((await query<{ name: string }>(`select name from o_document_template where agency_id = $1`, [ctx.agency.id])).map((t) => t.name)); const added: string[] = [];
+  for (const l of LETTER_STARTERS) {
+    if (!l.first || had.has(l.name)) continue;
+    await createRecord(ctx, 'document_template', { name: l.name, kind: 'letter', status: 'active', category: l.category, language: 'English', body: l.body, description: `${l.label}, as it comes with SupportSync. Change the words to your own.` }, { system: true });
+    added.push(l.name);
+  }
+  return { added };
+}
+/** Every agency that never had them gets the first letters, so that "Create from template" on a member is never empty. */
+export async function ensureStarterLetters(agencyId?: string): Promise<number> {
+  const names = LETTER_STARTERS.filter((l) => l.first).map((l) => l.name);
+  const agencies = await query<{ id: string }>(`select a.id from agency a where ($1::uuid is null or a.id = $1) and (select count(distinct t.name) from o_document_template t where t.agency_id = a.id and t.name = any($2::text[])) < $3`, [agencyId ?? null, names, names.length]);
+  const { systemCtx } = await import('../workflow/store.js'); for (const a of agencies) await addStarterLetters(await systemCtx(a.id));
+  return agencies.length;
+}
 
 /** Starter folders, one letter, one document to sign, and the worked PDF form example. Safe to run twice. */
 export async function createStarterContent(ctx: Ctx): Promise<{ created: string[] }> {
