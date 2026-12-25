@@ -43,6 +43,7 @@ import {
 } from './engine.js';
 import { changeView, createView, deleteView, listViews, viewInput } from './saved-views.js';
 import { formatsOf } from '../modules/setup/formats.js';
+import { assertAllKept } from './dropped-values.js';
 import { shownValueRoutes } from './shown-values.js';
 import { permissionCatalog } from './permissions.js';
 import { isFictionalOnly } from '../modules/platform-console/tenant-info.js';
@@ -302,7 +303,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.post<{ Params: { object: string } }>('/api/o/:object', async (request, reply) => {
     const ctx = await requireMember(request);
     const body = z.record(z.string(), z.unknown()).parse(request.body ?? {});
-    await refuseLocked(ctx, request.params.object, body); reply.code(201);
+    await refuseLocked(ctx, request.params.object, body); await assertAllKept(ctx, request.params.object, body); reply.code(201);
     return createFromOutside(ctx, request.params.object, body);
   });
 
@@ -324,7 +325,7 @@ export async function platformRoutes(app: FastifyInstance) {
   app.patch<{ Params: { object: string; id: string } }>('/api/o/:object/:id', async (request) => {
     const ctx = await requireMember(request);
     const { _version, _reason, _was, ...patch } = z.record(z.string(), z.unknown()).parse(request.body ?? {});
-    await refuseLocked(ctx, request.params.object, patch, request.params.id);
+    await refuseLocked(ctx, request.params.object, patch, request.params.id); await assertAllKept(ctx, request.params.object, patch, request.params.id);
     return updateFromOutside(ctx, request.params.object, request.params.id, patch, { version: typeof _version === 'string' ? _version : undefined, reason: typeof _reason === 'string' ? _reason : undefined, was: _was && typeof _was === 'object' ? _was as Record<string, unknown> : undefined });
   });
 

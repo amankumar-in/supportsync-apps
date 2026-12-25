@@ -13,4 +13,6 @@ export const closesAlarms = (ctx: Pick<Ctx, 'can'>): boolean => CLOSES_ALARM.som
 export const readsAlarms = (ctx: Pick<Ctx, 'can'>): boolean => ctx.can('note.view') || closesAlarms(ctx);
 /** An alarm, or a message that nobody has checked for danger yet: its details repeat what the person wrote. */
 export const isAlarm = (task: Record<string, unknown>): boolean => task.source === CRISIS || String(task.source_key ?? '').startsWith('read:');
+/** What the assistant hears when it would touch one (R-2924). */
+export const ALARM_BY_PERSON = 'Somebody may be in danger, so this task cannot be snoozed, postponed, renamed, handed on or closed from the chat. Open it yourself.';
 export const alarmSql = (alias: string): string => `(coalesce(${alias}.source, '') = '${CRISIS}' or coalesce(${alias}.source_key, '') like 'read:%')`;

@@ -19,7 +19,7 @@ import { cardWords } from './cards.js';
 import type { Ask, CardSpec } from './catalog.js';
 import { agencyPicklists, agencyWords } from '../../platform/engine.js';
 import { isUuid, type Ctx } from '../../lib/context.js';
-import { call, cardDetails, doables, forModel, givesLink, guideFor, pronounsUnknown, privateLinks, runTool, safePath, toolsFor, withoutOwn, wrap, type Caller } from './tools.js';
+import { call, cardDetails, doables, forModel, givesLink, guideFor, nothingDone, pronounsUnknown, privateLinks, runTool, safePath, toolsFor, withoutOwn, wrap, type Caller } from './tools.js';
 import { aiText } from '../ai/texts.js';
 import { endRun, startRun, type Outcome, type Source } from '../ai/log.js';
 
@@ -134,10 +134,10 @@ export async function decide(base: Base, stepId: string, yes: boolean, emit: Emi
     const d = doables(ctx).get(step.action);
     if (!d) { await query(`update assistant_step set status = 'failed', result = $2 where id = $1`, [stepId, 'You no longer have permission to do this.']); throw new HttpError(403, 'forbidden', 'You no longer have permission to do this.'); }
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'assistant', summary: `Confirmed a step prepared by the assistant: ${step.title}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    const q = d.request(step.input); const r = await call({ ...base, runId: step.run_id }, q.method, q.url, q.body); const ok = r.status < 400;
+    const q = d.request(step.input); const r = await call({ ...base, runId: step.run_id }, q.method, q.url, q.body); const nothing = r.status < 400 ? nothingDone(r.body) : null; const ok = r.status < 400 && !nothing;
     // A step that turns out to need a signature goes on in the person's own browser, which asks who they are.
     if (r.status === 403 && (r.body as { code?: string }).code === 'identity_needed') { const [asks] = await query<Step>(`update assistant_step set status = 'waiting', card = $2, expires_at = $3 where id = $1 returning *`, [stepId, JSON.stringify({ does: 'sign', button: step.button ?? step.title }), new Date(now().getTime() + CONFIRM_MINUTES * 60_000)]); emit({ type: 'shown', item: { kind: 'confirm', step_id: stepId }, step: publicStep(asks!) }); return emit({ type: 'done', status: 'waiting' }); }
-    const message = ok ? null : String((r.body as { message?: string }).message ?? 'That didn’t work. Try again, or do it on the page.');
+    const message = ok ? null : nothing ?? String((r.body as { message?: string }).message ?? 'That didn’t work. Try again, or do it on the page.');
     await query(`update assistant_step set status = $2, result = $3 where id = $1`, [stepId, ok ? 'done' : 'failed', message]); content = ok ? wrap(r.body, ctx.agency.timezone) : JSON.stringify({ error: message, fields: (r.body as { fields?: unknown }).fields }); if (ok) { emit({ type: 'changed' }); const did = doables(ctx).get(step.action); const once = did && givesLink(did) ? privateLinks(r.body) : []; if (once.length) emit({ type: 'private', items: once }); }
   }
   const [after] = await query<Step>(`select * from assistant_step where id = $1`, [stepId]); emit({ type: 'shown', item: { kind: 'confirm', step_id: stepId }, step: publicStep(after!) });

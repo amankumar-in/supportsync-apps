@@ -1,7 +1,7 @@
 // The urgent tasks that a possible crisis makes. They close only with a word on what was done, or as a false alarm with the reason; the assistant never closes one.
 import { badRequest, forbidden, HttpError } from '../../lib/errors.js';
 import { assistantScope } from '../assistant/scope.js';
-import { CLOSES_ALARM, closesAlarms, CRISIS, isAlarm } from '../../platform/alarm.js';
+import { ALARM_BY_PERSON, CLOSES_ALARM, closesAlarms, CRISIS, isAlarm } from '../../platform/alarm.js';
 import { ableTo } from '../../platform/by-role.js';
 import type { HookContext } from '../../platform/types.js';
 import { DANGERS, type Danger } from './words.js';
@@ -27,7 +27,7 @@ const FOR_EVERYBODY = new Set(['status', 'status_detail', 'assignee_id', 'owner_
 /** Asked on every save of a task (objects/care.ts). */
 export async function assertCrisisWords(ctx: HookContext, next: Record<string, unknown>, existing: Record<string, unknown> | null): Promise<void> {
   // The assistant never touches an alarm: it is not put off, renamed, handed on or closed from the chat (R-2924). Whoever acts on it opens the task.
-  if (existing && assistantScope() && isAlarm(existing) && !ctx.userId.startsWith('system') && Object.keys(next).some((k) => !['watcher_ids', 'reminded_at'].includes(k) && next[k] !== undefined && JSON.stringify(next[k]) !== JSON.stringify(existing[k]))) throw forbidden('Somebody may be in danger, so only a person can change this task. Open it yourself.');
+  if (existing && assistantScope() && isAlarm(existing) && !ctx.userId.startsWith('system') && Object.keys(next).some((k) => !['watcher_ids', 'reminded_at'].includes(k) && next[k] !== undefined && JSON.stringify(next[k]) !== JSON.stringify(existing[k]))) throw forbidden(ALARM_BY_PERSON);
   if (existing?.source !== CRISIS) return;
   // The product's own steps are asked by the person who caused them (a signed note closes the task), and not at all when nobody did.
   if (!ctx.userId.startsWith('system') && !(await mayClose(ctx, existing))) {

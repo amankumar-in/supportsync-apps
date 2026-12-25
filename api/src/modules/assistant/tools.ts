@@ -39,7 +39,14 @@ async function refusedFirst(c: Caller, d: Doable, input: Record<string, unknown>
   // A card with something to type, choose or open is sent by the person's own browser, so there it is not the assistant who asks.
   const as = <T>(run: () => Promise<T>) => (inBrowser ? run() : asAssistant({ runId: c.runId }, run));
   const r = await askFirst(() => as(async () => c.app.inject({ method: q.method as 'GET', url: q.url, headers: { ...c.headers, ...(q.body !== undefined ? { 'content-type': 'application/json' } : {}) }, ...(q.body !== undefined ? { payload: JSON.stringify(q.body) } : {}) })));
-  try { const b = obj(JSON.parse(r.payload)); return (r.statusCode === 403 && b.code !== 'identity_needed') || b.code === 'not_in_package' ? String(b.message) : null; } catch { return null; }
+  try { const b = obj(JSON.parse(r.payload)); return (r.statusCode === 403 && b.code !== 'identity_needed') || b.code === 'not_in_package' || b.code === 'not_changed' ? String(b.message) : null; } catch { return null; }
+}
+/** A step over several records can answer well and still have changed none of them: then it was not done, and the reason is told (R-2927). Null when something was done, or when the answer does not say. */
+export function nothingDone(body: unknown): string | null {
+  const b = obj(body); if (b.id !== undefined) return null; const reason = (x: unknown) => { const v = obj(x); return [v.reason, v.message, v.error].find((t): t is string => typeof t === 'string' && t !== ''); };
+  const results = Array.isArray(b.results) ? b.results : []; const counts = ['done', 'changed', 'updated', 'saved', 'sent', 'created', 'assigned', 'approved'].map((k) => b[k]).filter((v) => typeof v === 'number' || Array.isArray(v)).map((v) => (Array.isArray(v) ? v.length : Number(v)));
+  const none = results.length ? results.every((r) => obj(r).ok === false) : counts.length > 0 && counts.every((n) => n === 0) && !b.queued && !b.started; if (!none) return null;
+  const why = [...new Set([...results, ...(Array.isArray(b.skipped) ? b.skipped : [])].map(reason).filter((t): t is string => Boolean(t)))].slice(0, 3); return ['Nothing was changed.', ...why].join(' ');
 }
 /** One request to the app, as the person. */
 export async function call(c: Caller, method: string, url: string, body?: unknown): Promise<{ status: number; body: unknown }> {
@@ -355,6 +362,9 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const d = all.get(String(args.name ?? '')); if (!d) return failed('Tried a step', `There is no action “${String(args.name)}” for this person. Use find_actions.`); const input = obj(args.input);
       if (c.ctx.auditor && d.effect !== 'read') return failed(tried(d.title), 'An auditor reads records here. Changes, exports, reports and downloads are closed.');
       if (d.name === 'delete_record') { const kindOf = objects.find((x) => x.key === String(input.record_type ?? '')); if (kindOf && !c.ctx.can(`${kindOf.key}.delete`)) return failed(`Tried to delete ${an(kindOf.label.toLowerCase())}`, `Your role does not allow you to delete ${kindOf.plural.toLowerCase()}.`); }
+      // A value under a name that the step does not know would be left out without a word.
+      const known = d.input.properties && !d.input.additionalProperties ? [...Object.keys(obj(d.input.properties)), ...(d.card?.asks ?? []).map((a) => a.key)] : null; const strange = known ? Object.keys(input).filter((k) => !known.includes(k)) : [];
+      if (strange.length && d.effect !== 'read') return { model: JSON.stringify({ error: `Nothing was done. This step does not take: ${strange.join(', ')}.`, input: d.input }), ok: false, title: tried(d.title) };
       const own = ownAct(d, input); if (own) return failed(tried(d.title), own);
       let held = false; const missing = ((d.input.required as string[] | undefined) ?? []).filter((k) => input[k] === undefined || input[k] === ''); if (missing.length) return { model: JSON.stringify({ error: `Missing: ${missing.join(', ')}.`, input: d.input }), ok: false, title: tried(d.title) };
       if (d.contacts || /message|send|text|email|letter|broadcast/.test(d.name)) { held = await heldMember(c.ctx, input); if (held && d.effect === 'read' && !d.card) return failed(tried(d.title), 'This member has a safety hold. What says how to reach them is not shown to you. Tell the person to follow the safety plan on the record.'); }
@@ -365,7 +375,7 @@ export async function runTool(c: Caller, name: string, raw: string, all: Map<str
       const caused = Boolean(c.told) && d.effect !== 'read';
       const waits = d.effect === 'final' || Boolean(card) || held || caused || (d.effect !== 'read' && (reaches(input) || (!BESIDE_A_TASK.has(d.name) && !(await ordinaryTasks(c, input)))));
       if (waits) { const no = await refusedFirst(c, d, input, Boolean(card)); if (no) return failed(tried(kind ? `Delete ${kind}` : d.title), no); return { model: '', ok: true, title: kind ? `Delete ${kind}` : d.title, confirm: { doable: d, input, ...(card ? { card } : {}), ...(held || caused ? { warn: [...(held ? [HOLD] : []), ...(caused ? [TOLD] : [])] } : {}) } }; }
-      const q = d.request(input); const r = await call(c, q.method, q.url, q.body); if (/^\/api\/calendar\//.test(q.url) && d.effect === 'read' && r.status < 400) r.body = calendarForModel(r.body, zone); const out = answer(r, r.status < 400 ? past(d.title) : tried(d.title), d.effect !== 'read', givesLink(d)); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
+      const q = d.request(input); const r = await call(c, q.method, q.url, q.body); if (/^\/api\/calendar\//.test(q.url) && d.effect === 'read' && r.status < 400) r.body = calendarForModel(r.body, zone); const no = d.effect !== 'read' && r.status < 400 ? nothingDone(r.body) : null; if (no) return failed(tried(d.title), no); const out = answer(r, r.status < 400 ? past(d.title) : tried(d.title), d.effect !== 'read', givesLink(d)); return r.status < 400 ? { ...out, ...(await formStep(r.body)) } : out;
     }
     default: return failed('Tried a step', `There is no tool “${name}”.`);
   }
