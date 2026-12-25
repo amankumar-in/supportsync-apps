@@ -28,6 +28,7 @@ import { releaseMakeups } from './group-roll.js';
 import { afterMissedVisit, assertVisitBilling, payersOn } from './visit-rules.js';
 import { addDays, daysBetween, fromLocal, localDate, localKey, parseDate, parseLocalKey, timeOf, toLocal } from './tz.js';
 import { approvalFor, assertFreeDays, followCalendar } from '../workforce/time-off.js';
+import { calledNameSql } from '../../platform/member-name.js';
 
 export class ScheduleConflict extends Error {
   constructor(public warnings: ConflictWarning[]) { super('This time has scheduling warnings.'); }
@@ -1217,7 +1218,7 @@ export async function bulkReassign(ctx: Ctx, input: { from_staff_id: string; fro
 export async function waitlistMatches(ctx: Ctx, slot: { start: Date; end: Date; staff_id?: string | null; appointment_type_id?: string | null; site_id?: string | null; modality?: string | null }, limit = 10): Promise<Array<WaitlistMatch & { entry: Record<string, unknown> }>> {
   if (!ctx.can('waitlist_entry.view')) return [];
   const entries = await query<Record<string, unknown> & { id: string; created_at: Date }>(
-    `select w.*, m.first_name || ' ' || m.last_name as member_name from o_waitlist_entry w join o_member m on m.id = w.member_id and m.deleted_at is null where w.agency_id = $1 and w.deleted_at is null and w.status in ('waiting', 'offered')`, [ctx.agency.id]);
+    `select w.*, ${calledNameSql('m')} as member_name from o_waitlist_entry w join o_member m on m.id = w.member_id and m.deleted_at is null where w.agency_id = $1 and w.deleted_at is null and w.status in ('waiting', 'offered')`, [ctx.agency.id]);
   const matches = matchWaitlist(entries.map((e) => ({
     id: e.id, appointment_type_id: e.appointment_type_id as string | null, preferred_staff: e.preferred_staff as string[] | null, preferred_days: e.preferred_days as string[] | null,
     time_from: e.time_from as string | null, time_to: e.time_to as string | null, earliest_date: e.earliest_date as string | null, latest_date: e.latest_date as string | null,

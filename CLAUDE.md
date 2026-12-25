@@ -90,6 +90,8 @@ Member (never patient or client), Episode, Care manager, Referral (incoming), Ou
 Placement request, Placement, Home (resource family), Medication order, Dose, Medication pass, Order (lab and other), Result, Authorization, Assessment, Care plan, Note, Consent, Charge, Claim, Remittance, Task, Appointment, Outside record, Health summary, Connected app, Time card (clocked hours), Staff time (hours by activity and
 funding source), Meal period, Expense, Health plan (payer in
 billing), Staff. Agency is the customer; Operator is SupportSync's own staff, in the console only.
+**A member's name** beside a task, an appointment or a conversation is the name they go by, then the family name (“Marcus Bell”); a list whose rows are people sorted by name says “Bell, Marcus”. Both come ready from the server (`platform/member-name.ts`: `calledNameSql`, `listedNameSql`, in code `calledName`; on a record `_labels.member_id` and `_listed.member_id` for the types in `NAMES_MEMBER`).
+The legal first name stays on claims, plan files, signed papers and in the head of the member's own record. No screen puts a name together.
 Stored values never reach the screen: show the picklist label. Add new terms to the glossary in the text brief.
 
 ## Dates and time

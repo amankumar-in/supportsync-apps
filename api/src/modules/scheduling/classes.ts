@@ -27,6 +27,7 @@ import { queueOutbox } from './tables.js';
 import { titleOutside } from './access.js';
 import { authorizedFor, groupLimit, safeContactProblem, safeContacts } from '../programs/groups.js';
 import { isDvService, planService } from '../programs/services-list.js';
+import { calledName } from '../../platform/member-name.js';
 
 const where = (row: EventRow, lang: 'en' | 'es', site: string | null): string => (row.location_type === 'telehealth' ? (lang === 'es' ? 'por video' : 'by video') : row.location_type === 'phone' ? (lang === 'es' ? 'por teléfono' : 'by phone') : site ?? (row.address as string | null) ?? '');
 const capacityOf = async (ctx: Ctx, row: EventRow) => (await groupLimit(ctx, row, schedulingSettings(ctx.agency).class_capacity))!;
@@ -54,7 +55,7 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
   // Whoever holds the session, and whoever books for others, needs every name on the list. Others see the members they may open.
   const open = row.staff_id === ctx.user.id || row.organizer_id === ctx.user.id || row.created_by === ctx.user.id || isScheduler(ctx) || canManageOthers(ctx) ? null : await visibleIds(ctx, 'member', ids);
   const seeName = (id: string) => ctx.can('member.view') && (!open || open.has(id));
-  const members = ids.length ? await query<{ id: string; first_name: string | null; last_name: string | null }>(`select id, first_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
+  const members = ids.length ? await query<{ id: string; first_name: string | null; preferred_name: string | null; last_name: string | null }>(`select id, first_name, preferred_name, last_name from o_member where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, ids]) : [];
   const day = dayIn(ctx.agency.timezone, start);
   // "Authorized" means that an authorization or county referral for the session's program covers the day. No program on the class: not judged.
   const authorized = await authorizedFor(ctx, row, ids, day);
@@ -75,7 +76,7 @@ export async function classView(ctx: Ctx, id: string, occurrence?: string | null
     facilitator: nameOf(row.staff_id), capacity: holds.limit, capacity_from: holds.from, capacity_confirmed: holds.confirmed, service: planService(row.group_service)?.label ?? null, dv,
     roster: roster.map((e) => {
       const m = members.find((x) => x.id === e.member_id);
-      return { member_id: e.member_id, name: seeName(e.member_id) && m ? `${m.first_name ?? ''} ${m.last_name ?? ''}`.trim() : 'Member', status: e.status, attendance: e.attendance,
+      return { member_id: e.member_id, name: seeName(e.member_id) && m ? calledName(m) : 'Member', status: e.status, attendance: e.attendance,
         invite: inviteState(ctx, e, delivery), invited_at: e.invited_at ?? null, answered_at: e.answered_at ?? null, answered_how: e.answered_how ?? null,
         authorized: authorized.get(e.member_id) ?? null,
         // The last check of how to reach this person; a message needs one from the last 30 days.
