@@ -69,18 +69,21 @@ export function StaffPage() {
   const warned = [p.gates.schedule].filter((g) => g.allowed && g.message);
   const asked = params.get('tab') ?? 'work'; const tab = asked === 'training' ? 'credentials' : asked;
 
-  const anyFigure = Boolean(w && (w.caseload.lead || w.caseload.backup || w.openTasks || w.upcoming || w.noteCounts.draft));
+  const anyWork = Boolean(w && (w.caseload.lead || w.caseload.backup || w.openTasks || w.upcoming || w.noteCounts.draft));
+  // A capacity on file shows the caseload at zero too: “0 of 35” is who a supervisor looks for.
+  const showsLead = Boolean(w && (w.caseload.lead > 0 || w.caseload.capacity !== null));
   const workTab = work.error ? <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and staff managers can view this work' }]} /> : !w ? <Skeleton active /> : (
     <div className="wf-stack">
-      {anyFigure ? (
+      {(anyWork || showsLead) && (
         <section className="wf-figures" aria-label="Workload">
-          {w.caseload.lead > 0 && <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>}
+          {showsLead && <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>}
           {w.caseload.backup > 0 && <div className="wf-figure"><span className="wf-figure-value">{w.caseload.backup}</span><span className="wf-figure-label">Backup cases</span></div>}
           {w.openTasks > 0 && <div className="wf-figure"><span className="wf-figure-value">{w.openTasks}</span><span className="wf-figure-label">Open tasks</span></div>}
           {w.upcoming > 0 && <div className="wf-figure"><span className="wf-figure-value">{w.upcoming}</span><span className="wf-figure-label">Upcoming appointments</span></div>}
           {(w.noteCounts.draft ?? 0) > 0 && <div className="wf-figure wf-figure-alert"><span className="wf-figure-value">{w.noteCounts.draft}</span><span className="wf-figure-label">Unsigned notes</span></div>}
         </section>
-      ) : <p className="wf-none">No open work</p>}
+      )}
+      {!anyWork && <p className="wf-none">No open work</p>}
       {w.cases.length > 0 && (
         <section aria-label="Caseload">
           <Typography.Title level={5}>Caseload</Typography.Title>
