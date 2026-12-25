@@ -51,6 +51,14 @@ describe.skipIf(!url)('whose a file is', () => {
       expect(await stored(`refused-${i}.txt`)).toEqual([]);
     }
     expect((await call('admin', 'PATCH', `/api/documents/${(await stored('letter.txt'))[0]!.id}`, { memberId: other })).s).toBe(400);
+    // A page that attaches to a record sends the record and its member together.
+    const [a] = await db.query(`select user_id from membership where agency_id = $1 order by created_at limit 1`, [agencyId]);
+    const { ctxForUser } = await import('../../src/modules/reports/store.js');
+    const task = (await engine.createRecord((await ctxForUser(agencyId, a.user_id))!, 'task', { subject: 'Call about the letter', member_id: memberId, assignee_id: a.user_id, status: 'open' }, { system: true })).id;
+    const both = await upload('admin', 'attached.txt', 'words', { object: 'task', record_id: task, member_id: memberId });
+    expect(both.s).toBe(201); expect((await stored('attached.txt'))[0]!.member_id).toBe(memberId);
+    expect((await upload('admin', 'wrong.txt', 'words', { object: 'task', record_id: task, member_id: other })).s).toBe(400);
+    expect(await stored('wrong.txt')).toEqual([]);
   });
 
   it('proposes the member a file’s name or words point to, and none when two could be meant', async () => {
