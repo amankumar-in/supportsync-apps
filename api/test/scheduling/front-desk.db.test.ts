@@ -156,14 +156,26 @@ describe.skipIf(!url)('front desk', () => {
 
   it('keeps each call to a member, closes the recall with the booking and opens it again when the visit is cancelled', async () => {
     const who = await member('Kalmia'); const recall = (await make('recall', { member_id: who, due_date: '2027-05-10', reason: 'Six-month visit', appointment_type_id: typeId, staff_id: ana.user.id })).id;
-    await run(ana, 'log_schedule_contact', { recall_id: recall, method: 'phone', outcome: 'no_answer' }); const two = await run(ana, 'log_schedule_contact', { recall_id: recall, method: 'phone', outcome: 'left_message', note: 'Asked to call back' });
+    await run(ana, 'log_schedule_contact', { recall_id: recall, method: 'phone', outcome: 'no_answer' }); await expect(run(ana, 'log_schedule_contact', { recall_id: recall, method: 'phone', outcome: 'left_message' })).rejects.toThrow('voicemail'); // the same check as on the member
+    const two = await run(ana, 'log_schedule_contact', { recall_id: recall, method: 'phone', outcome: 'left_message', note: 'Asked to call back', consent_exception: 'Asked for a message on the phone' });
     expect(two.attempts).toBe(2); expect((await run(ana, 'list_schedule_contacts', { recall_id: recall })).attempts).toHaveLength(2);
+    expect((await db.query<any>(`select outcome from o_outreach_attempt where member_id = $1 order by attempted_at, created_at`, [who])).map((r) => r.outcome)).toEqual(['no_answer', 'left_message']); // counts as a contact
     const id = await visit(17, 9, who); const row = async () => (await db.query<any>(`select status, booked_event_id, close_reason from o_recall where id = $1`, [recall]))[0];
     expect(await row()).toMatchObject({ status: 'scheduled', booked_event_id: id });
     const cancelled = await actions.cancelEvent(ana, id, { reason: 'staff_is_out', cancelled_by: 'staff' }); expect(cancelled.event).toMatchObject({ status: 'cancelled_by_agency', cancelled_by_party: 'staff' });
     expect(await row()).toMatchObject({ status: 'contacted', booked_event_id: null });
     await run(ana, 'close_recall', { recall_id: recall, reason: 'member_declined' }); expect(await row()).toMatchObject({ status: 'closed', close_reason: 'member_declined' });
     await expect(run(ana, 'log_schedule_contact', { recall_id: recall, method: 'phone', outcome: 'reached' })).rejects.toThrow('closed');
+  });
+
+  it('saves a calendar entry from the general screens the way the calendar does', async () => {
+    const doors = await import('../../src/platform/front-doors.js'); const who = await member('Larkspur');
+    const recall = (await make('recall', { member_id: who, due_date: '2027-05-20', reason: 'Yearly visit', appointment_type_id: typeId, staff_id: ana.user.id })).id;
+    const values = { kind: 'appointment', title: 'Visit', appointment_type_id: typeId, member_id: who, start_at: at(21, 9), end_at: at(21, 10), staff_id: ana.user.id };
+    const made = await doors.createFromOutside(ana, 'calendar_event', { ...values, _reason: 'Test' });
+    expect((await db.query<any>(`select status, booked_event_id from o_recall where id = $1`, [recall]))[0]).toMatchObject({ status: 'scheduled', booked_event_id: made.id });
+    await expect(doors.createFromOutside(ana, 'calendar_event', values)).rejects.toThrow(/scheduling warning|already/i); // double booking is told
+    await expect(doors.updateFromOutside(ana, 'calendar_event', String(made.id), { status: 'completed' })).rejects.toThrow('on the appointment');
   });
 
   it('says which consents and forms the visit still needs', async () => {

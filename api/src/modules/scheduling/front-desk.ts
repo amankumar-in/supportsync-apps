@@ -23,7 +23,7 @@ const choice = async (ctx: Ctx, list: string, path: string, value: string) => { 
 
 // ---------- Contact attempts ----------
 
-async function logContact(ctx: Ctx, i: { recall_id?: string; waitlist_entry_id?: string; method: string; outcome: string; contacted_at?: string; note?: string }) {
+async function logContact(ctx: Ctx, i: { recall_id?: string; waitlist_entry_id?: string; method: string; outcome: string; contacted_at?: string; note?: string; consent_exception?: string; place_of_service?: string }) {
   if (Boolean(i.recall_id) === Boolean(i.waitlist_entry_id)) throw fieldError('recall_id', 'Choose one recall or one waitlist entry.');
   const object = i.recall_id ? 'recall' : 'waitlist_entry';
   if (!ctx.can(`${object}.edit`)) throw forbidden();
@@ -32,6 +32,15 @@ async function logContact(ctx: Ctx, i: { recall_id?: string; waitlist_entry_id?:
   if (['scheduled', 'closed', 'booked', 'removed'].includes(String(record.status))) throw conflict(object === 'recall' ? 'This recall is closed.' : 'This waitlist entry is closed.');
   const at = i.contacted_at ? new Date(i.contacted_at) : now();
   if (at.getTime() > now().getTime() + 60_000) throw fieldError('contacted_at', 'The date cannot be in the future.');
+  // A call about a recall or a waitlist place is a try to reach the member like any other: it stands in their contact log too.
+  if (record.member_id && ctx.can('outreach_attempt.create')) {
+    const about = object === 'recall' ? 'About a recall.' : 'About a waitlist place.';
+    const method = ({ phone: 'phone', text_message: 'text', email: 'email', in_person: 'in_person', letter: 'mail' } as Record<string, string>)[i.method] ?? 'phone';
+    // “Declined” here is the visit, not the program, so the member counts as reached.
+    const outcome = i.outcome === 'declined' ? 'reached' : i.outcome;
+    const { logContact: logMemberContact } = await import('../casework/contact.js');
+    await logMemberContact(ctx, String(record.member_id), { method, outcome, attemptedAt: at.toISOString(), comment: [about, i.outcome === 'declined' ? 'Declined the visit.' : null, i.note].filter(Boolean).join(' '), source: 'schedule', consentException: i.consent_exception ?? null, placeOfService: i.place_of_service ?? null });
+  }
   const attempt = await createRecord(ctx, 'schedule_contact', { member_id: record.member_id, ...(i.recall_id ? { recall_id: i.recall_id } : { waitlist_entry_id: i.waitlist_entry_id }), contacted_at: at.toISOString(), contacted_by: ctx.user.id, method: i.method, outcome: i.outcome, note: i.note ?? null }, { system: true });
   const tries = Number(record.attempts ?? 0) + 1;
   const [last] = await query<{ at: Date }>(`select max(contacted_at) as at from o_schedule_contact where agency_id = $1 and deleted_at is null and ${i.recall_id ? 'recall_id' : 'waitlist_entry_id'} = $2`, [ctx.agency.id, record.id]);
@@ -45,6 +54,8 @@ defineAction({
     recall_id: z.uuid().optional().describe('The recall. Give this or waitlist_entry_id.'), waitlist_entry_id: z.uuid().optional().describe('The waitlist entry. Give this or recall_id.'),
     method: z.string({ error: 'Method is required.' }).min(1, 'Method is required.').max(80).describe('A value from the contact method list.'), outcome: z.string({ error: 'Outcome is required.' }).min(1, 'Outcome is required.').max(80).describe('reached, left_message, no_answer, wrong_number or declined.'),
     contacted_at: z.iso.datetime({ offset: true }).optional().describe('When. Left out: now.'), note: z.string().trim().max(500).optional().describe('What was said.'),
+    consent_exception: z.string().trim().max(500).optional().describe('Why the member was contacted although they had not agreed to it this way. Only when asked for.'),
+    place_of_service: z.string().max(4).optional().describe('Where they met, a place of service code. Needed for a contact in person.'),
   }), run: logContact,
 });
 defineAction({

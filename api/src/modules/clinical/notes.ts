@@ -27,6 +27,7 @@ import { allFields, displayValue, evaluateForm, isEmpty, isInput, tr, type Answe
 import { listForms, publishedForm } from './forms.js';
 import { assertChecked, assertMaySee, closeReview, createTask, logEvent, namedReviewer, openReview, settingsOf, signerOf, supervisorOf, sys, sysCreate, sysUpdate, todayOf } from './common.js';
 import { buildAmendment, clampPercent, copyForward, cosignRequirement, noteAging, noteContentHash, signedNoteFields, signingProblems, timesOverlap, toDay, type Amendment } from './rules.js';
+import { registerDoor } from '../../platform/front-doors.js';
 
 // ----- Templates -----
 /** The templates this person is offered for this kind of note: approved ones assigned to the type, program, appointment type and their credential. */
@@ -450,3 +451,6 @@ export async function unsignedWorklist(ctx: Ctx, options: { scope?: 'mine' | 'te
   }
   return { scope, signDueHours: settingsOf(ctx).noteSignDueHours, counts, byAuthor: [...byAuthor.values()], notes };
 }
+
+// A note started from a general screen, by the assistant or through the API starts like one started on the chart.
+registerDoor('note', { create: async (ctx, values) => (await createNote(ctx, values)).note });
