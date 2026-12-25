@@ -39,8 +39,14 @@
 .cal-subpage-title { display: grid; gap: 2px; min-width: 0; }
 .cal-back { font-size: 13px; color: var(--ant-color-text-secondary); }
 .cal-sheet .ant-drawer-body { padding: 8px 16px 20px; }
+.cal-sheet .cal-details { max-height: 86dvh; }
+.cal-sheet .cal-details-bar { position: sticky; top: 0; z-index: 2; background: var(--ant-color-bg-elevated); }
+/* The panel of an appointment stands beside the calendar, which gives it its width. */
+body.cal-side-open .cal-page { margin-right: calc(420px - var(--ss-page-room, 24px)); }
 .cal-sheet .ant-drawer-content { border-radius: 16px 16px 0 0; }
-.cal-details-modal .ant-modal-content { padding: 12px 16px 16px; }
+.cal-side .ant-drawer-body { padding: 12px 16px 16px; }
+.cal-side .cal-details { max-height: none; overflow: visible; }
+.cal-details-consent { display: flex; }
 @media (max-width: 575px) {
   .cal-hours-day { grid-template-columns: 1fr auto; }
   .cal-hours-name { grid-column: 1 / -1; padding-top: 0; }

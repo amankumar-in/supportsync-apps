@@ -10,9 +10,9 @@ import { SendConsentButton } from '../consents/SendConsentButton';
 import {
   CarOutlined, CloudDownloadOutlined,
   BellOutlined, ExclamationCircleOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
-  FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
+  FileTextOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Collapse, Divider, Dropdown, Form, Input, Modal, Segmented, Select, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
+import { Alert, App, Button, Collapse, Divider, Dropdown, Form, Input, Modal, Segmented, Select, Space, Tabs, Tag, Timeline, Tooltip, Typography } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { API_URL } from '../../config';
@@ -33,6 +33,7 @@ import { reminderText, StaffAvatar, StaffSelect, StatusTag } from './shared';
 import { clock, dayOf, minuteOf, shortDate, timeRange, today as todayIn, whenText, zoneLabel } from './time';
 import { StartFormModal } from '../clinical/forms/StartForm';
 import { RecordForm } from '../../platform/RecordForm';
+import { RecordHistory } from '../../platform/RecordPage';
 import type { ActionResult } from './types';
 import { act } from '../cards/data';
 import { NewChargeDrawer } from '../billing/ChargeForm';
@@ -162,7 +163,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     ...(offline.mayKeep && isAppointment && event.member_id && !closed && nowMs < new Date(event.end_at).getTime() + 86_400_000 && new Date(event.start_at).getTime() < nowMs + 86_400_000 ? [keptHere ? { key: 'offline-drop', icon: <CloudDownloadOutlined />, label: 'Remove from this device' } : { key: 'offline', icon: <CloudDownloadOutlined />, label: 'Make available offline' }] : []),
     ...(can('feature.print') ? [{ key: 'ics', icon: <DownloadOutlined />, label: 'Download .ics' }] : []),
     ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
-    ...(can('calendar_event.view') ? [{ key: 'history', icon: <HistoryOutlined />, label: 'History' }] : []),
     ...sensitive.items.map(({ key, label }) => ({ key, icon: <LockOutlined />, label })),
     ...(event.can_edit && isAppointment && event.member_id && !closed ? [{ type: 'divider' as const }, { key: 'cancel', icon: <CloseOutlined />, label: 'Cancel appointment', danger: true }] : []),
   ];
@@ -192,7 +192,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'email') window.location.assign(`mailto:${guestEmails.join(',')}?subject=${encodeURIComponent(event.title)}`);
     else if (key === 'ics') window.open(`${API_URL}/api/calendar/events/${encodeURIComponent(event.instance_id)}/ics`, '_blank', 'noopener');
     else if (key === 'print') window.print();
-    else if (key === 'history') { onClose(); navigate(`/o/calendar_event/${event.id}?tab=history`); }
     else if (key === 'cancel') actions.cancelEvent(event);
   };
 
@@ -243,6 +242,22 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       <div className="cal-details-title-row">
         <span className={cx('cal-details-swatch', cv.color(color))} aria-hidden />
         <div className="cal-details-headtext">
+          <Space size={4} wrap className="cal-details-tags">
+            {isAppointment && <StatusTag of={event} />}
+            {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
+            {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
+            {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
+            {event.status === 'requested' && event.proposed_at ? <Tag color="blue">Waiting for the member</Tag> : null}
+            {event.billable === false && <Tag>Not billable</Tag>}
+            {event.self_pay ? <Tag>Self-pay</Tag> : null}
+            {care?.missed && care.missed.missed > 0 && <Tag color={care.missed.reached ? 'red' : undefined}>{care.missed.missed} missed in {care.missed.days} days</Tag>}
+            {event.contact_confirmed_at ? <Tag color="green">Details confirmed</Tag> : null}
+            {event.late_cancel && <Tag color="volcano">Late cancel</Tag>}
+            {event.booked_online && <Tag color="blue">Booked online</Tag>}
+            {event.confirmation_status === 'confirmed' && <Tag color="green">Member confirmed</Tag>}
+            {event.external_source && <Tag>From {event.external_source === 'google' ? 'Google Calendar' : event.external_source === 'microsoft' ? 'Outlook' : 'a subscribed calendar'}</Tag>}
+            {event.show_as === 'free' && <Tag>Shows as free</Tag>}
+          </Space>
           <Typography.Title level={4} className={cx('cal-details-title', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(event.status) && 'is-struck')}>
             {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {event.title || '(No title)'}
           </Typography.Title>
@@ -266,42 +281,29 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
               </ul>
             ) }]} />
           )}
-          <Space size={4} wrap className="cal-details-tags">
-            {isAppointment && <StatusTag of={event} />}
-            {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
-            {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
-            {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
-            {event.status === 'requested' && event.proposed_at ? <Tag color="blue">Waiting for the member</Tag> : null}
-            {event.billable === false && <Tag>Not billable</Tag>}
-            {event.self_pay ? <Tag>Self-pay</Tag> : null}
-            {care?.missed && care.missed.missed > 0 && <Tag color={care.missed.reached ? 'red' : undefined}>{care.missed.missed} missed in {care.missed.days} days</Tag>}
-            {event.contact_confirmed_at ? <Tag color="green">Details confirmed</Tag> : null}
-            {event.late_cancel && <Tag color="volcano">Late cancel</Tag>}
-            {event.booked_online && <Tag color="blue">Booked online</Tag>}
-            {event.confirmation_status === 'confirmed' && <Tag color="green">Member confirmed</Tag>}
-            {event.external_source && <Tag>From {event.external_source === 'google' ? 'Google Calendar' : event.external_source === 'microsoft' ? 'Outlook' : 'a subscribed calendar'}</Tag>}
-            {event.show_as === 'free' && <Tag>Shows as free</Tag>}
-          </Space>
         </div>
       </div>
 
       {error && <Alert type="warning" showIcon className="ss-gap-top" title="Could not load some details" description={errorText(error)} />}
 
-      {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
-
-      {(primary || (['in_session', 'completed'].includes(event.status) && isAppointment)) && event.can_edit && (
+      {event.can_edit && (primary || (isAppointment && !closed && !locked) || (['in_session', 'completed'].includes(event.status) && isAppointment)) && (
         <div className="cal-details-flow">
           {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
           {statusActions.filter((a) => !a.primary && ['confirm', 'complete', 'no_show'].includes(a.action)).slice(0, 2).map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
           {['in_session', 'completed'].includes(event.status) && isAppointment && (event.note_id
             ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
             : can('note.create') && event.member_id && <Button type={event.status === 'completed' ? 'primary' : 'default'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
+          {isAppointment && !closed && !locked && <Button onClick={() => reschedule.open(event)}>Reschedule</Button>}
+          {isAppointment && event.member_id && !closed && !locked && <Button onClick={() => actions.cancelEvent(event)}>Cancel</Button>}
         </div>
       )}
 
+      {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
+
       {isAppointment && !off && event.can_edit && event.id && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
 
-      <div className="cal-details-body">
+      <Tabs size="small" className="cal-details-tabs" items={[
+        { key: 'details', label: 'Details', children: (<div className="cal-details-body">
         {where}
         {event.member_id && <MemberRow event={event} onClose={onClose} />}
         {event.staff_id && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· Booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
@@ -319,16 +321,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>{care?.authorization?.number || 'Authorization'}</Link>{care?.authorization && <Typography.Text type="secondary"> · {authorizationWords(care.authorization, option('auth_status', care.authorization.status)?.label)}</Typography.Text>}</Row>}
         {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
         {(event.interpreter_needed || event.transportation_needed) && <Row icon={<span />}><Space wrap>{event.interpreter_needed && <Tag color="purple">Interpreter{event.language ? `: ${event.language}` : ''}</Tag>}{event.transportation_needed && <Tag color="cyan">Transportation needed</Tag>}</Space></Row>}
-        {event.description && <div className="cal-details-desc"><RichTextView html={event.description} /></div>}
-        {event.out_of_office_message && <Row icon={<MessageOutlined />}><Typography.Text type="secondary">Auto-reply: {event.out_of_office_message}</Typography.Text></Row>}
         {(event.reminders?.length ?? 0) > 0 && <Row icon={<BellOutlined />}><span>{event.reminders!.map(reminderText).join('; ')}</span></Row>}
         {(!event.reminders || event.reminders.length === 0) && event.use_default_reminders !== false && calendar?.default_reminders?.length ? <Row icon={<BellOutlined />}><Typography.Text type="secondary">{calendar.default_reminders.map(reminderText).join('; ')} (calendar default)</Typography.Text></Row> : null}
         {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/o/document/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
         {calendar && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
         {(event.cancel_reason || event.no_show_reason) && (
-          <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Canceled${event.cancelled_by_party || event.status === 'cancelled_by_member' ? ` · by ${event.status === 'cancelled_by_member' ? 'member' : event.cancelled_by_party === 'staff' ? 'staff' : 'agency'}` : ''} ${event.cancel_reason ? ` · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}` : ''}`} description={event.cancel_note ?? undefined} />
+          <Row icon={<ExclamationCircleOutlined />}>{event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Canceled${event.cancelled_by_party || event.status === 'cancelled_by_member' ? ` · by ${event.status === 'cancelled_by_member' ? 'member' : event.cancelled_by_party === 'staff' ? 'staff' : 'agency'}` : ''} ${event.cancel_reason ? ` · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}` : ''}`}{event.cancel_note && <Typography.Text type="secondary"> · {event.cancel_note}</Typography.Text>}</Row>
         )}
-        {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="Moved to a new time" action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open new appointment</Button>} />}
+        {event.rescheduled_to_id && <Row icon={<ClockCircleOutlined />}>Moved to a new time · <a onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open new appointment</a></Row>}
         {care?.coverage && (
           <Row icon={<SafetyCertificateOutlined />}>
             <Space wrap size={8}>
@@ -349,20 +349,34 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             ))}</ul>
           </Row>
         )}
-        {!off && care?.consent && !care.consent.on_file && <Alert type="warning" showIcon className="ss-gap-top" title={`No telehealth consent on file (${care.consent.type === 'telehealth_video' ? 'video' : 'phone'})`} description="Video and phone need separate consents." action={event.member_id ? <Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}><Button size="small">Open consents</Button></Link> : undefined} />}
-        {!off && care?.consent && !care.consent.on_file && event.member_id && <div className="ss-gap-top"><SendConsentButton memberId={event.member_id} preset={care.consent.type} size="small" label="Send consent" /></div>}
-        {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled{event.reschedule_reason ? ` · ${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason}` : ''} · <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open original</a></Typography.Paragraph>}
-        {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
-        {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
+        {!off && care?.consent && !care.consent.on_file && (
+          <Row icon={<ExclamationCircleOutlined />}>
+            <span>No telehealth consent on file ({care.consent.type === 'telehealth_video' ? 'video' : 'phone'}). Video and phone need separate consents.</span>
+            {event.member_id && <Space wrap className="cal-details-consent"><SendConsentButton memberId={event.member_id} preset={care.consent.type} size="small" label="Send consent" /><Link to={`/o/member/${event.member_id}?group=documents&tab=chart-consents`} onClick={onClose}>Open consents</Link></Space>}
+          </Row>
+        )}
         {(['lead', 'contact', 'organization', 'opportunity'] as const).filter((k) => event._labels?.[`${k}_id`]).map((k) => <Row key={k} icon={<UserOutlined />}><Link to={`/o/${k}/${String(event[`${k}_id`])}`} onClick={onClose}>{event._labels?.[`${k}_id`]}</Link></Row>)}
         {amGuest && <RsvpBar event={event} guest={amGuest} />}
         {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
-        <Typography.Text type="secondary" className="cal-details-meta">
-          {event.created_at ? (event.booked_online
-            ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
-            : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
-        </Typography.Text>
-      </div>
+      </div>) },
+        { key: 'notes', label: 'Notes', children: (<div className="cal-details-body">
+          {isAppointment && event.note_id && <Row icon={<FileTextOutlined />}><Link to={`/notes/${event.note_id}`} onClick={onClose}>Visit note</Link></Row>}
+          {event.description && <div className="cal-details-desc"><RichTextView html={event.description} /></div>}
+          {event.out_of_office_message && <Row icon={<MessageOutlined />}><Typography.Text type="secondary">Auto-reply: {event.out_of_office_message}</Typography.Text></Row>}
+          {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
+          {!event.note_id && !event.description && !event.out_of_office_message && !event.booking_answers && <Typography.Text type="secondary">No notes</Typography.Text>}
+        </div>) },
+        ...(can('calendar_event.view') && event.id ? [{ key: 'history', label: 'History', children: (<div className="cal-details-body">
+          {event.rescheduled_from_id && <Typography.Paragraph type="secondary" className="cal-note">Rescheduled{event.reschedule_reason ? ` · ${option('appointment_reschedule_reason', event.reschedule_reason)?.label ?? event.reschedule_reason}` : ''} · <a onClick={() => void fetchAndShow(event.rescheduled_from_id!, host)}>Open original</a></Typography.Paragraph>}
+          {event.conflict_override_reason && <Typography.Paragraph type="secondary" className="cal-note">Conflict override: {event.conflict_override_reason}</Typography.Paragraph>}
+          <Typography.Text type="secondary" className="cal-details-meta">
+            {event.created_at ? (event.booked_online
+              ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
+              : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
+          </Typography.Text>
+          <RecordHistory object="calendar_event" id={event.id} />
+        </div>) }] : []),
+      ]} />
       {reschedule.dialog}
       {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.instance_id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}
       {starting && event.member_id && <StartFormModal open onClose={() => setStarting(null)} memberId={event.member_id} memberName={memberName(event)} formId={starting} episodeId={event.episode_id ?? undefined} />}
