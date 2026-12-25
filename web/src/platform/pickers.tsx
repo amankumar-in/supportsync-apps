@@ -151,7 +151,10 @@ function OneDate({ format, onBlur, onFocus, onChange, showTime, value: given, di
           else if (typed && refused(typed)) not.set(refused(typed), box);
           else if (!text && value && rest.allowClear === false) not.set('Enter a date.', box);
           else { not.set(null); if (!same(typed, value, unit)) take(typed); } } onBlur?.(e, i); }}
-      onKeyDown={(e, stop) => { if (plain && e.key === 'Enter' && e.target instanceof HTMLInputElement) { const typed = dayShortcut(e.target.value, wallNow(showTime)) ?? timeToday(e.target.value.trim()); if (typed && !refused(typed)) { stop(); e.preventDefault(); not.set(null); onChange?.(typed, typed.format(formats[0])); }
+      onKeyDown={(e, stop) => { if (plain && e.key === 'Enter' && e.target instanceof HTMLInputElement) { const short = dayShortcut(e.target.value, wallNow(showTime)) ?? timeToday(e.target.value.trim()); const typed = short ?? typedDate(e.target, formats, wallNow(showTime));
+        // Enter takes a whole typed date at once, as Tab does: a page that follows the field (a day sheet) must not wait until the field is left.
+        if (short && !refused(short)) { stop(); e.preventDefault(); not.set(null); onChange?.(short, short.format(formats[0])); }
+        else if (typed && !refused(typed) && !same(typed, value, unit)) { not.set(null); take(typed); }
         const text = e.target.value.trim(); if (!typed && text && !typedDate(e.target, formats)) not.set(halfDate(text, Boolean(showTime)), e.target); } rest.onKeyDown?.(e, stop); }}
       onCalendarChange={(d) => { picked.current = (d as Dayjs | null) ?? null; }}
       onChange={(d, s) => { picked.current = null; const next = (d as Dayjs | null) ?? null; if (next && tooLate?.(next)) return;
