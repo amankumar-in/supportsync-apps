@@ -103,7 +103,7 @@ function Education({ kind, id, onClose }: { kind: 'medication' | 'diagnosis'; id
   const word = (l: string) => option('language', l)?.label ?? l; const d = q.data;
   const save = async () => { try { await act('record_education_given', { object: kind, id, ...given, how }); void message.success('Recorded in the history'); await client.invalidateQueries({ queryKey: ['clinical', 'health-entry', kind, id] }); onClose(); } catch (e) { void message.error(errorText(e)); } };
   const line = (key: string, title: string, language: string, to: string, detail: string) => (
-    <li key={key}><div><a href={to} target="_blank" rel="noreferrer">{title}<Icon name="link" size={12} /></a><span>{detail}</span></div>{can(`${kind}.edit`) && <Button size="small" onClick={() => setGiven({ title, language })}>Record as given</Button>}</li>
+    <li key={key}><div><a href={to} target="_blank" rel="noreferrer">{title}<Icon name="link" size={12} /></a><span>{detail}</span></div>{can(`${kind}.edit`) && <Button data-saves size="small" onClick={() => setGiven({ title, language })}>Record as given</Button>}</li>
   );
   return (
     <Modal open title={given ? 'Record material given' : 'Education material'} onCancel={given ? () => setGiven(null) : onClose} footer={given ? undefined : null} okText="Record" onOk={() => void save()} destroyOnHidden>

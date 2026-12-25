@@ -185,7 +185,7 @@ function ChargeList() {
               <b>{chosen.length} selected, {formatMoney(chosen.reduce((s, r) => s + Number(r.charge ?? 0), 0))}</b>
               <BarSteps phone={phone} more={steps} busy={busy === 'recheck'} steps={[
                 can('authorization.link') && toLink(chosen).length > 0 && { key: 'link', label: `Link authorization${toLink(chosen).length < chosen.length ? ` to ${toLink(chosen).length}` : ''}`, loading: busy === 'link', run: () => link(toLink(chosen)) },
-                toApprove.length > 0 && mayDecide && { key: 'approve', label: `Approve${toApprove.length < chosen.length ? ` ${toApprove.length}` : ''}`, loading: busy === 'approve_charges', run: () => void many('approve_charges', toApprove, 'approved') },
+                toApprove.length > 0 && mayDecide && { key: 'approve', saves: true, label: `Approve${toApprove.length < chosen.length ? ` ${toApprove.length}` : ''}`, loading: busy === 'approve_charges', run: () => void many('approve_charges', toApprove, 'approved') },
                 canBuild && billable.length > 0 && { key: 'build', label: `Create ${billable.length === 1 ? 'claim' : 'claims'}${billable.length < chosen.length ? ` from ${billable.length}` : ''}`, loading: busy === 'build', run: () => void build({ lineIds: billable.map((r) => r.id) }) },
               ]} />
               <span className="ss-toolbar-spacer" /><Button className="ss-clear" size="small" type="text" onClick={() => setChosen([])}>Clear</Button>

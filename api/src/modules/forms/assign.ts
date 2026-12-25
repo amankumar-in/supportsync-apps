@@ -225,7 +225,7 @@ async function orTask(ctx: Ctx, what: string, memberId: string, episodeId: strin
   } catch (e) {
     ifRefused(null)(e);
     const [member] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agency.id]);
-    await createTask(ctx, { subject: `Assign manually: ${what}`, description: (e as Error).message, assignee_id: member?.care_manager_id ?? null, member_id: memberId, episode_id: episodeId, type: 'follow_up', source: 'Form packet', source_key: `form_packet:${sourceKey}`, words: true });
+    await createTask(ctx, { subject: `Assign by hand: ${what}`, short: 'Assign the form by hand', description: (e as Error).message, assignee_id: member?.care_manager_id ?? null, member_id: memberId, episode_id: episodeId, type: 'follow_up', source: 'Form packet', source_key: `form_packet:${sourceKey}`, words: true });
   }
 }
 async function auto(ctx: Ctx, packet: PacketRow, memberId: string, episodeId: string | null, sourceKey: string): Promise<void> {
@@ -302,7 +302,7 @@ export async function runFormJobs(agencyId: string): Promise<{ assigned: number;
       await updateRecord(ctx, 'form_assignment', a.id, sys({ reminded_on: today }), { system: true, quiet: true });
     }
     if (a.due_date && a.due_date < today) {
-      await createTask(ctx, { subject: `Follow up on forms that are overdue (${a.number})`, assignee_id: (member.care_manager_id as string | null) ?? null, member_id: a.member_id, episode_id: a.episode_id, type: 'follow_up', due_date: today, source: 'Form packet', source_key: `form_assignment:${a.id}:overdue` });
+      await createTask(ctx, { subject: 'Remind the member about the overdue forms', short: 'Remind about the forms', lines: [['Form packet', String(a.number)]], assignee_id: (member.care_manager_id as string | null) ?? null, member_id: a.member_id, episode_id: a.episode_id, type: 'follow_up', due_date: today, source: 'Form packet', source_key: `form_assignment:${a.id}:overdue` });
       out.overdue += 1;
     }
   }

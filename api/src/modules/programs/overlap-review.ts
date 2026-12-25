@@ -75,7 +75,7 @@ defineAction({
     await query(`insert into program_overlap_review (agency_id, first_line, second_line, side, answer, note, by_user, by_name, at, times) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       on conflict (agency_id, first_line, second_line, side) do update set answer = excluded.answer, note = excluded.note, by_user = excluded.by_user, by_name = excluded.by_name, at = excluded.at, times = excluded.times`, [ctx.agency.id, i.first_line, i.second_line, i.side, i.answer, i.note, ctx.user.id, ctx.user.name, now(), timesOf(pair.first, pair.second)]);
     await audit({ agencyId: ctx.agency.id, userId: ctx.user.id, userName: ctx.user.name, action: 'activity', object: 'service_line', recordId: i.first_line, recordLabel: pair.first.number, summary: `${i.side === 'clinical' ? 'Clinical' : 'Billing'} review of the overlap with ${pair.second.number}: ${i.answer === 'separate' ? 'separate services' : 'needs a correction'}. ${i.note}`, ip: ctx.ip, userAgent: ctx.userAgent });
-    if (i.answer === 'correct') await createTask(ctx, { subject: `Correct charge ${pair.first.number} or ${pair.second.number}`, assignee_id: i.side === 'billing' ? ctx.user.id : await (await import('../billing/visit-link.js')).billingOwner(ctx), member_id: pair.member_id, source: 'Billing', source_key: `overlap:${i.first_line}:${i.second_line}`, description: `Two programs recorded a service at the same time on ${usDay(pair.first.on)}. ${i.note}` });
+    if (i.answer === 'correct') await createTask(ctx, { subject: 'Correct one of two charges for the same time', short: 'Correct a double charge', assignee_id: i.side === 'billing' ? ctx.user.id : await (await import('../billing/visit-link.js')).billingOwner(ctx), member_id: pair.member_id, source: 'Billing', source_key: `overlap:${i.first_line}:${i.second_line}`, lines: [['Charges', `${pair.first.number} and ${pair.second.number}`], `Two programs recorded a service at the same time on ${usDay(pair.first.on)}. ${i.note}`] });
     return { reviewed: true };
   },
 });
@@ -90,7 +90,7 @@ export async function askForOverlapReview(agencyId?: string): Promise<number> {
     const [boss] = await holdersOf(r.agency_id, 'supervisor');
     for (const [side, who] of [['clinical', boss?.user_id ?? null], ['billing', await billingOwner(ctx)]] as const) {
       const key = `overlaps:${r.month}:${side}`; if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [r.agency_id, key])).length) continue;
-      await createTask(ctx, { subject: `Review services in two programs for ${new Date(`${r.month}-02T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`, assignee_id: who, due_date: today, source: 'Billing', source_key: key, description: `Some members had services in two programs at the same time or back to back. Open Billing, Program overlaps, and record the ${side} answer for each.` }); n += 1;
+      await createTask(ctx, { subject: `Review services in two programs for ${new Date(`${r.month}-02T00:00:00Z`).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' })}`, short: 'Review services in 2 programs', assignee_id: who, due_date: today, source: 'Billing', source_key: key, description: `Some members had services in two programs at the same time or back to back. Open Billing, Program overlaps, and record the ${side} answer for each.` }); n += 1;
     }
   });
   return n;

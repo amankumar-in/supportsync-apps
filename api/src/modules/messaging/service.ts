@@ -1229,7 +1229,7 @@ export async function convertToTask(ctx: Ctx, threadId: string, input: { message
   const tagged = Boolean((thread as { sensitive_tags?: string[] | null }).sensitive_tags?.length);
   const named = input.subject?.trim();
   const task = await createRecord(ctx, 'task', {
-    subject: (tagged && (!named || named.includes(thread.subject)) ? 'Follow up on a restricted conversation' : named || `Follow up: ${thread.subject}`).slice(0, 200), type: input.type ?? 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
+    subject: (tagged && (!named || named.includes(thread.subject)) ? 'Follow up on a restricted conversation' : named || `Follow up: ${thread.subject}`).slice(0, 200), short: named ? null : 'Follow up on a message', type: input.type ?? 'follow_up', status: 'open', priority: input.priority ?? thread.priority ?? 'normal', due_date: input.dueDate ?? null,
     assignee_id: input.assigneeId ?? ctx.user.id, member_id: thread.member_id, lead_id: linkOf('lead'), organization_id: linkOf('organization'), contact_id: linkOf('contact'), referral_id: linkOf('referral'),
     description_rich: taskLines([message && !tagged ? [message.author_name ? `Message from ${message.author_name}` : 'Message', plainMentions(message.body).slice(0, 2000)] : null, { open: 'Open conversation', to: `/inbox?c=${threadId}` }]),
   });
@@ -1264,7 +1264,7 @@ export async function callAboutMessage(ctx: Ctx, messageId: string, why?: string
   // A message the rules stopped never left; one the carrier could not hand over did.
   const stopped = m.status === 'blocked';
   const facts: Line[] = member ? await callFacts(ctx.agency.id, member) : [['Phone', to?.phone ? phoneWords(to.phone) : 'Not on file']];
-  await createTask(ctx, { subject: `Call${name ? ` ${name}` : ''}: ${sentToo && m.status !== 'failed' ? `no answer to urgent ${what}` : `${what} not ${stopped ? 'sent' : 'delivered'}`}`, lines: [why ? ['Urgent', why] : null, m.reasons?.length ? [stopped ? 'Why it wasn’t sent' : 'Delivery error', m.reasons[0] ?? ''] : null, ...facts, { open: 'Open conversation', to: `/inbox?c=${thread.id}` }],
+  await createTask(ctx, { subject: `Call${name ? ` ${name}` : ''}: ${sentToo && m.status !== 'failed' ? `no answer to urgent ${what}` : `${what} not ${stopped ? 'sent' : 'delivered'}`}`, short: sentToo && m.status !== 'failed' ? 'Call: no answer yet' : 'Call: message did not arrive', lines: [why ? ['Urgent', why] : null, m.reasons?.length ? [stopped ? 'Why it wasn’t sent' : 'Delivery error', m.reasons[0] ?? ''] : null, ...facts, { open: 'Open conversation', to: `/inbox?c=${thread.id}` }],
     member_id: thread.member_id, assignee_id: thread.assignee_id ?? ctx.user.id, due_date: dayIn(ctx.agency.timezone, now()), type: 'call', priority: why ? 'urgent' : 'high', source: 'messaging', source_key: key });
   const [task] = await query<{ id: string; subject: string }>(`select id, subject from o_task where agency_id = $1 and source_key = $2 and deleted_at is null order by created_at desc limit 1`, [ctx.agency.id, key]);
   await query(`insert into msg_thread_link (agency_id, thread_id, object, record_id, name, created_by, created_at) values ($1,$2,'task',$3,$4,$5,$6) on conflict do nothing`, [ctx.agency.id, thread.id, task!.id, task!.subject, ctx.user.id, now()]);

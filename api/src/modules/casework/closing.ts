@@ -12,7 +12,7 @@ import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
+import { badRequest, conflict, forbidden, notFound, fits } from '../../lib/errors.js';
 import { registerDdl } from '../../platform/ddl.js';
 import { onRecordEvent, createRecord, getRecord, listWords, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -299,7 +299,7 @@ export async function startDecided(ctx: Ctx, episodeId: string, input: { from: s
   const [made] = await query<{ id: string }>(
     `insert into case_closing (agency_id, episode_id, member_id, status, started_from, decision, decision_reason, decided_by, decided_by_name, decided_at, dhcs_reason, created_by, created_by_name, created_at, updated_at)
      values ($1,$2,$3,'in_progress',$4,'discontinue',$5,$6,$7,$8,$9,$6,$7,$8,$8) returning id`,
-    [ctx.agency.id, episodeId, episode.member_id, input.from.slice(0, 200), input.why, ctx.user.id, ctx.user.name, now(), input.means ? codeFor((await rulesFor(query, ctx.agency.id, episode.program_id)).type, input.means) : null]);
+    [ctx.agency.id, episodeId, episode.member_id, fits(input.from, 200, 'from'), input.why, ctx.user.id, ctx.user.name, now(), input.means ? codeFor((await rulesFor(query, ctx.agency.id, episode.program_id)).type, input.means) : null]);
   return load(ctx, made!.id);
 }
 
@@ -374,7 +374,7 @@ export async function resolveTask(ctx: Ctx, id: string, taskId: string, input: {
   if (input.action === 'reassign' && !input.to) throw badRequest('Choose who takes over the task.');
   if (input.action === 'cancel' && (input.reason ?? '').trim().length < 5) throw badRequest('Cancellation reason is required.');
   if (input.action === 'done') await updateRecord(ctx, 'task', taskId, { status: 'done' }, { reason: 'Done while closing the case' });
-  else if (input.action === 'cancel') await updateRecord(ctx, 'task', taskId, { status: 'cancelled', cancel_reason: input.reason!.trim().slice(0, 250) }, { reason: 'Canceled while closing the case' });
+  else if (input.action === 'cancel') await updateRecord(ctx, 'task', taskId, { status: 'cancelled', cancel_reason: fits(input.reason!.trim(), 250, 'reason') }, { reason: 'Canceled while closing the case' });
   else await updateRecord(ctx, 'task', taskId, { assignee_id: input.to, episode_id: null }, { reason: 'Moved to another person while closing the case' });
   return set(ctx, id, { task_outcomes: { ...row.task_outcomes, [taskId]: { action: input.action, reason: input.reason?.trim() || null, to: input.to ?? null, by: ctx.user.name, at: now().toISOString() } } });
 }
@@ -418,7 +418,7 @@ export async function decideApproval(ctx: Ctx, id: string, decision: 'approved' 
   if (decision === 'returned' && !(comment ?? '').trim()) throw badRequest('Enter what needs to change.');
   const saved = await set(ctx, id, { status: decision === 'approved' ? 'approved' : 'in_progress', review_status: decision, reviewed_by: ctx.user.id, reviewed_by_name: ctx.user.name, reviewed_at: now(), review_comment: comment?.trim() || null });
   await closeReview(ctx, 'case_closing', id, 'closure_request', decision, comment);
-  if (decision === 'returned' && row.review_requested_by) await createTask(ctx, { subject: 'Change the closing and send it for approval again', description: comment ?? null, assignee_id: String(row.review_requested_by), member_id: String(row.member_id), episode_id: String(row.episode_id), type: 'review', priority: 'high', due_date: todayOf(ctx), source: 'Review', source_key: `closing-returned:${id}` });
+  if (decision === 'returned' && row.review_requested_by) await createTask(ctx, { subject: 'Correct the closing and send it for approval again', short: 'Correct the closing', description: comment ?? null, assignee_id: String(row.review_requested_by), member_id: String(row.member_id), episode_id: String(row.episode_id), type: 'review', priority: 'high', due_date: todayOf(ctx), source: 'Review', source_key: `closing-returned:${id}` });
   return saved;
 }
 
@@ -438,7 +438,7 @@ export async function recordPlanResponse(ctx: Ctx, id: string, input: { response
 async function answerOnForm(ctx: Ctx, row: ClosingRow, input: { response: string; on: string; source: string; note?: string | null }): Promise<void> {
   const [f] = await query<{ id: string; status: string; answer: string | null }>(`select id, status, answer from o_plan_form where agency_id = $1 and deleted_at is null and episode_id = $2 and form_kind = 'discontinuation' and status in ('sent', 'acknowledged') order by created_at desc limit 1`, [ctx.agency.id, row.episode_id]); if (!f || f.answer) return;
   // Whoever may close the case may record what the plan said about it.
-  const acting: Ctx = { ...ctx, can: (p) => p.startsWith('plan_form.') || ctx.can(p) }; const reference = input.source.trim().slice(0, 200);
+  const acting: Ctx = { ...ctx, can: (p) => p.startsWith('plan_form.') || ctx.can(p) }; const reference = fits(input.source.trim(), 200, 'source');
   if (input.response === 'asked_for_more') { if (f.status === 'sent') await (await import('../planforms/forms.js')).acknowledge(acting, f.id, { reference }); return; }
   const { answerForm } = await import('../planforms/steps.js');
   await answerForm(acting, { form_id: f.id, answer: input.response === 'accepted' ? 'accepted' : 'rejected', on: input.on, reference, note: input.response === 'accepted' ? null : input.note?.trim() || 'Not accepted' });
@@ -534,7 +534,7 @@ export async function makeGraduationReviews(): Promise<number> {
     const [has] = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [e.agency_id, key]);
     if (has) return;
     const ctx = await systemCtx(e.agency_id);
-    await createRecord(ctx, 'task', { subject: `Graduation review for ${e.number}: is the member ready to step down?`, description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
+    await createRecord(ctx, 'task', { subject: 'Decide with the member whether to finish the program', short: 'Do the graduation review', description: `${e.why} Open the case, start the graduation review and record the result: continue with a reason, or discontinue. How often this review comes up is your agency’s setting; the state requires no fixed interval.`, assignee_id: e.care_manager_id, member_id: e.member_id, episode_id: e.id, type: 'review', priority: 'normal', status: 'open', due_date: agencyToday(ctx), source: 'Case', source_key: key }, { system: true });
     await notify(e.agency_id, e.care_manager_id, { title: `A graduation review is due for ${e.number}`, body: e.why, link: `/o/episode/${e.id}`, kind: 'action' });
     made += 1;
   });

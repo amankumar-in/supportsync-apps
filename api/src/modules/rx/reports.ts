@@ -37,7 +37,7 @@ export async function controlledReport(ctx: Ctx, input: { from: string; to: stri
 export async function runRxDay(agencyId: string): Promise<void> {
   const ctx = await systemCtx(agencyId); const today = agencyToday(ctx); const yesterday = addDays(today, -1);
   const rows = await query<{ prescriber_id: string }>(`select distinct prescriber_id from rx_event where agency_id = $1 and incident and prescriber_id is not null and agency_day($1, at) = $2::date`, [agencyId, yesterday]);
-  for (const r of rows) await createTask(ctx, { subject: `Read the prescribing incident report of ${yesterday.slice(5, 7)}/${yesterday.slice(8)}/${yesterday.slice(0, 4)}`, assignee_id: r.prescriber_id, due_date: today, priority: 'high', source: 'Prescribing', source_key: `rx_incident:${yesterday}:${r.prescriber_id}` });
+  for (const r of rows) await createTask(ctx, { subject: `Read the prescribing incident report of ${yesterday.slice(5, 7)}/${yesterday.slice(8)}/${yesterday.slice(0, 4)}`, short: 'Read the incident report', assignee_id: r.prescriber_id, due_date: today, priority: 'high', source: 'Prescribing', source_key: `rx_incident:${yesterday}:${r.prescriber_id}` });
   await query(`insert into rx_run (agency_id, ran_on) values ($1, $2::date) on conflict (agency_id) do update set ran_on = excluded.ran_on`, [agencyId, today]);
 }
 export async function runRxJobs(): Promise<void> {

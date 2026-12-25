@@ -25,7 +25,7 @@ async function settle(ctx: Ctx, memberId: string): Promise<void> {
   if (!(await nobodyMaySign(ctx.agency.id, memberId, todayOf(ctx)))) { await closeTask(ctx, key); return; }
   const [m] = await query<{ who: string | null }>(`select coalesce(care_manager_id, backup_care_manager_id) as who from o_member where id = $1 and agency_id = $2`, [memberId, ctx.agency.id]);
   const assignee = (await supervisorOf(ctx, m?.who ?? ctx.user.id)) ?? m?.who ?? null;
-  await createTask(ctx, { subject: 'Decide who can sign for a member with a safety hold', type: 'follow_up', due_date: todayOf(ctx), member_id: memberId, assignee_id: assignee, source: 'Consents', source_key: key,
+  await createTask(ctx, { subject: 'Decide who can sign for a member with a safety hold', short: 'Decide who can sign', type: 'follow_up', due_date: todayOf(ctx), member_id: memberId, assignee_id: assignee, source: 'Consents', source_key: key,
     description: `${HOLD_WHY} Record the court order or county papers on that person’s record.` });
 }
 

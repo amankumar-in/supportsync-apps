@@ -10,7 +10,7 @@ import { count, phoneText } from '../../lib/words.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, num, pick, text } from '../../objects/helpers.js';
-import { closeTask, createTask, notify, sysCreate, sysUpdate } from '../clinical/common.js';
+import { closeTask, createTask, notify, sysCreate, sysUpdate, said, type Said } from '../clinical/common.js';
 import { takeStep, type Ask, type Step } from '../compliance/flow.js';
 import { createDocumentFromBuffer } from '../documents/files.js';
 import { textToPdf } from '../documents/pdf.js';
@@ -126,7 +126,7 @@ export async function decideRequirement(ctx: Ctx, id: string, v: { result: 'comp
   if (v.result === 'not_applicable' && r.blocks && !manages(ctx)) throw forbidden('Only a supervisor can waive an approval requirement.');
   await sysUpdate(ctx, 'foster_requirement', id, { status: v.result, note: v.note, verified_by: ctx.user.id }, v.result === 'failed' ? 'Not cleared' : 'Not applicable');
   await closeTask(ctx, taskKey(id));
-  if (v.result === 'failed' && r.home_id) { const h = await getRecord(ctx, HOME, String(r.home_id), { system: true }); const boss = await supervisorFor(ctx.agency.id, ctx.user.id); if (boss) { await createTask(ctx, { subject: `Decide on a check that was not cleared for ${h.number}`, assignee_id: boss, due_date: agencyToday(ctx), source: 'Foster care', source_key: `foster_home:${h.id}:cleared:${id}`, priority: 'urgent' }); await notify(ctx, boss, 'A foster care item needs your attention', 'Open it to see what is needed.', homePath(h.id)); } }
+  if (v.result === 'failed' && r.home_id) { const h = await getRecord(ctx, HOME, String(r.home_id), { system: true }); const boss = await supervisorFor(ctx.agency.id, ctx.user.id); if (boss) { await createTask(ctx, { subject: 'Decide on a background check that was not cleared', short: 'Decide on the failed check', lines: [['Home', String(h.number)]], assignee_id: boss, due_date: agencyToday(ctx), source: 'Foster care', source_key: `foster_home:${h.id}:cleared:${id}`, priority: 'urgent' }); await notify(ctx, boss, 'A foster care item needs your attention', 'Open it to see what is needed.', homePath(h.id)); } }
 }
 
 /** What still stands between a home and its approval or its next child, in words. */
@@ -135,7 +135,7 @@ export const placedIn = async (agencyId: string, homeId: string) => (await openT
 const ownChildren = (people: Person[], today: string) => people.filter((p) => p.role === 'child' && (!p.left_on || p.left_on > today)).length;
 
 const moved = (ctx: Ctx, r: RecordRow, to: string, on: string) => ({ status: to, status_log: [...((r.status_log as unknown[] | null) ?? []), { at: now().toISOString(), on, from: r.status, to, by: ctx.user.name }] });
-const homeTask = (ctx: Ctx, r: RecordRow, step: string, subject: string, who: unknown, due: string | null, priority = 'normal') => who ? createTask(ctx, { subject: `${subject} ${r.number}`, assignee_id: String(who), due_date: due, source: 'Foster care', source_key: `foster_home:${r.id}:${step}`, priority }) : null;
+const homeTask = (ctx: Ctx, r: RecordRow, step: string, words: Said, who: unknown, due: string | null, priority = 'normal') => who ? createTask(ctx, { ...said(words), lines: [['Home', String(r.number)]], assignee_id: String(who), due_date: due, source: 'Foster care', source_key: `foster_home:${r.id}:${step}`, priority }) : null;
 const nextBusinessDay = async (ctx: Ctx) => addBusinessDays(agencyToday(ctx), 1, (await agencySetup(ctx.agency.id)).calendar);
 
 /** The certificate the standards describe: agency, family, address, dates, capacity and conditions, and never a child's name (88331.8). */
@@ -182,12 +182,12 @@ export const homeSteps: FosterStep[] = [
     run: async (ctx, r) => {
       const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', r.id)); if (missing.length) throw badRequest(`Still needed: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
       const boss = await supervisorFor(ctx.agency.id, r.worker_id); if (!boss) throw badRequest('No other person can approve homes. Give a supervisor the foster care permission in Admin.');
-      await homeTask(ctx, r, 'review', 'Review and approve home', boss, agencyToday(ctx), 'high'); await notify(ctx, boss, 'A foster care item needs your attention', 'Open it to see what is needed.', homePath(r.id));
+      await homeTask(ctx, r, 'review', ['Review and approve the home', 'Review and approve the home'], boss, agencyToday(ctx), 'high'); await notify(ctx, boss, 'A foster care item needs your attention', 'Open it to see what is needed.', homePath(r.id));
     },
   },
   {
     key: 'capacity', label: 'Change capacity', open: (r, ctx) => r.status === 'approved' && manages(ctx), asks: capacityAsks,
-    run: async (ctx, r, v, s) => { await checkCapacity(ctx, r, v); await certificate(ctx, { ...r, ...v }, s, 'Update'); await homeTask(ctx, r, `state:${agencyToday(ctx)}`, 'Enter the capacity change in the state system for', r.worker_id, await nextBusinessDay(ctx)); return { patch: v, note: `${r.capacity} to ${v.capacity}` }; },
+    run: async (ctx, r, v, s) => { await checkCapacity(ctx, r, v); await certificate(ctx, { ...r, ...v }, s, 'Update'); await homeTask(ctx, r, `state:${agencyToday(ctx)}`, ['Enter the home’s new capacity in the state system', 'Enter the new capacity'], r.worker_id, await nextBusinessDay(ctx)); return { patch: v, note: `${r.capacity} to ${v.capacity}` }; },
   },
   {
     key: 'update_start', label: 'Start approval update', primary: (r) => Boolean(r.update_due) && updateWindow(day(r.update_due)!).opens <= dayIn(null, now()), open: (r) => ['approved', 'inactive'].includes(String(r.status)) && Boolean(r.update_due),
@@ -228,13 +228,13 @@ export const homeSteps: FosterStep[] = [
     },
   },
   { key: 'withdraw', label: 'Withdraw application', open: (r) => r.status === 'applicant', danger: true, asks: (_r, ctx) => endAsks(ctx), run: async (ctx, r, v) => ({ patch: { ...v, ...moved(ctx, r, 'withdrawn', String(v.ended_on)) }, note: v.ended_reason as string }) },
-  { key: 'deny', label: 'Deny application', open: (r, ctx) => r.status === 'applicant' && manages(ctx), danger: true, warning: 'A denied application cannot be reopened. The family must be told in writing of the decision and its right to appeal.', asks: (_r, ctx) => endAsks(ctx), run: async (ctx, r, v) => { await homeTask(ctx, r, 'denied', 'Send the written notice of denial for', r.worker_id, await nextBusinessDay(ctx), 'high'); return { patch: { ...v, ...moved(ctx, r, 'denied', String(v.ended_on)) }, note: v.ended_reason as string }; } },
+  { key: 'deny', label: 'Deny application', open: (r, ctx) => r.status === 'applicant' && manages(ctx), danger: true, warning: 'A denied application cannot be reopened. The family must be told in writing of the decision and its right to appeal.', asks: (_r, ctx) => endAsks(ctx), run: async (ctx, r, v) => { await homeTask(ctx, r, 'denied', ['Send the family the written notice of denial', 'Send the denial notice'], r.worker_id, await nextBusinessDay(ctx), 'high'); return { patch: { ...v, ...moved(ctx, r, 'denied', String(v.ended_on)) }, note: v.ended_reason as string }; } },
   {
     key: 'end', label: 'End approval', danger: true, open: (r, ctx) => ['approved', 'inactive'].includes(String(r.status)) && manages(ctx), warning: 'The approval cannot be restored. The family would have to apply again.',
     asks: (_r, ctx) => [pick('how', 'Reason type', 'foster_end_type', { required: true }), ...endAsks(ctx)],
     run: async (ctx, r, v) => {
       if (await placedIn(ctx.agency.id, r.id)) throw badRequest('Move or end every placement in this home first.');
-      if (v.how === 'rescinded') await homeTask(ctx, r, 'rescinded', 'Report the rescission to the Department for', r.worker_id, await nextBusinessDay(ctx), 'urgent');
+      if (v.how === 'rescinded') await homeTask(ctx, r, 'rescinded', ['Report to the Department that the approval was rescinded', 'Report the rescission'], r.worker_id, await nextBusinessDay(ctx), 'urgent');
       return { patch: { ended_on: v.ended_on, ended_reason: v.ended_reason, ...moved(ctx, r, String(v.how), String(v.ended_on)) }, note: v.ended_reason as string };
     },
   },
@@ -248,7 +248,7 @@ export const planSteps: FosterStep[] = [
     key: 'review', label: 'Record review request', open: (r) => r.status === 'open' && !r.review_asked_on, asks: (_r, ctx) => [{ ...date('review_asked_on', 'Date requested', { required: true, ...past }), initial: agencyToday(ctx) }, area('why', 'Family’s response', { required: true })],
     run: async (ctx, r, v) => {
       if (String(v.review_asked_on) > addDays(day(r.served_on)!, 10)) throw badRequest('A family can ask for a review within 10 days of getting the plan.');
-      const boss = await supervisorFor(ctx.agency.id, r.created_by); if (boss) await createTask(ctx, { subject: `Review corrective action plan ${r.number}`, assignee_id: boss, due_date: agencyToday(ctx), source: 'Foster care', source_key: `foster_plan:${r.id}:review`, priority: 'high' });
+      const boss = await supervisorFor(ctx.agency.id, r.created_by); if (boss) await createTask(ctx, { subject: 'Review the corrective action plan', short: 'Review the corrective plan', lines: [['Corrective action plan', String(r.number)]], assignee_id: boss, due_date: agencyToday(ctx), source: 'Foster care', source_key: `foster_plan:${r.id}:review`, priority: 'high' });
       return { patch: { status: 'review', review_asked_on: v.review_asked_on }, note: v.why as string };
     },
   },
@@ -259,7 +259,7 @@ export const planSteps: FosterStep[] = [
 ];
 export async function onPlan(ctx: Ctx, r: RecordRow): Promise<void> {
   const home = await getRecord(ctx, HOME, String(r.home_id), { system: true });
-  await createTask(ctx, { subject: `Follow up on corrective action plan ${r.number}`, assignee_id: String(home.worker_id), due_date: day(r.correct_by), source: 'Foster care', source_key: `foster_plan:${r.id}:correct`, priority: r.immediate ? 'urgent' : 'normal' });
+  await createTask(ctx, { subject: 'Follow up on the corrective action plan', short: 'Follow up on corrective plan', lines: [['Corrective action plan', String(r.number)]], assignee_id: String(home.worker_id), due_date: day(r.correct_by), source: 'Foster care', source_key: `foster_plan:${r.id}:correct`, priority: r.immediate ? 'urgent' : 'normal' });
 }
 export const runFosterStep = async (ctx: Ctx, object: string, steps: FosterStep[], id: string, key: string, raw: Record<string, unknown>) => takeStep(ctx, object, steps, id, key, raw, await fosterSettings(ctx.agency.id));
 export const contactLine = (r: Record<string, unknown>) => [r.phone ? phoneText(String(r.phone)) : null, r.email].filter(Boolean).join(', ');

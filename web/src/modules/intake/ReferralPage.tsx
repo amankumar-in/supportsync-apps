@@ -2,10 +2,11 @@
 // in the research's sections, each DHCS referral element marked when missing; beside it, what the referral came
 // with (the plan's file row, as sent), the member it belongs to, values that disagree side by side, and possible
 // duplicates. Actions: claim, assign, ask for information, mark duplicate, decline, accept (opens the case).
+import { OwnHead } from '../../platform/RecordOffers';
 import { useAiButtons, WriteWithAi } from '../ai/WriteWithAi';
 import { ReadText } from './ReadText';
 import { RecordBack } from '../../platform/RecordBack';
-import { Columns, Head, MoreActions, Notice, Page } from '../../ui/Page';
+import { Columns, MoreActions, Notice, Page } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
 import { FileTextOutlined, HistoryOutlined, LinkOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -148,11 +149,11 @@ export function ReferralPage() {
   return (
     <Page className="ri-detail">
       <RecordBack object="referral" record={r} to="/referrals" label="Referral inbox" />
-      <Head title={[r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not provided'}
+      <OwnHead of="referral" id={id} title={[r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not provided'}
         status={<><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}</>}
         about={<>{facts}{r.status === 'duplicate' && r.duplicate_of_id ? <> · <Link to={`/referrals/${String(r.duplicate_of_id)}`}>Earlier referral</Link></> : null}</>}
         actions={<>
-          {!editable && items.length > 0 && <MoreActions items={items} />}
+          {!editable && <MoreActions items={items} />}
           {editable && <MoreActions items={items}><Button onClick={() => { setText(d.missing.map((m) => m.label).join(', ')); setDialog('info'); }}>Request information</Button></MoreActions>}
           {editable && <Tooltip title={acceptBlocked}><Button type={dirty ? 'default' : 'primary'} disabled={!canAccept} onClick={() => setDialog('accept')}>Accept referral</Button></Tooltip>}
           <SendReferrerStatus referralId={id} updated={r.updated_at} />

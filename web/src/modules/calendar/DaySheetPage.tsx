@@ -6,7 +6,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Empty, Input, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useContext, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Link, useSearchParams } from 'react-router';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { API_URL } from '../../config';
 import { useMeta } from '../../lib/meta';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
@@ -34,7 +34,7 @@ function DaySheet() {
   const { tz, format, boot, staffById } = useCalContext();
   const { can } = useMeta();
   const { message } = App.useApp();
-  const [params, setParams] = useSearchParams();
+  const [params, setParams] = useSearchParams(); const navigate = useNavigate();
   const today = todayIn(tz);
   const date: Day = isDay(params.get('date')) ? params.get('date')! : today;
   usePrintRecord('day_sheet', date);
@@ -149,7 +149,7 @@ function DaySheet() {
         <Head title="Day sheet" />
         {createPortal(<>
           <Popover trigger="click" placement="bottomLeft" arrow={false} content={<div className="ds-jump"><DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} /><Button type="link" disabled={date === today} onClick={() => set({ date: null })}>Today</Button></div>}>
-            <button type="button" className="ls-view" aria-label={`Day: ${longDate(date)}`}><b>{longDate(date).split(', ').slice(0, 2).map((part, i) => (i ? part.replace(/^(\w{3})\w*/, '$1') : part.slice(0, 3))).join(', ')}</b><Icon name="down" size={12} /></button>
+            <button type="button" className="ls-view" aria-label={`Day: ${longDate(date)}`}><b>{longDate(date).split(', ')[1]?.split(' ')[0] ?? longDate(date)}</b><Icon name="down" size={12} /></button>
           </Popover>
           <MoreActions items={[
             who !== 'me' ? { key: 'group', label: group === 'staff' ? 'Group by time' : 'Group by staff', onClick: () => setGroup(group === 'staff' ? 'time' : 'staff') } : null,
@@ -160,6 +160,7 @@ function DaySheet() {
             can('data.export&calendar_event.export') ? { key: 'download', label: <a href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</a> } : null,
           ].filter((x): x is NonNullable<typeof x> => Boolean(x))} />
         </>, bar)}
+        <Segmented block className="ds-as" aria-label="Show as" value="list" onChange={(v) => { if (v === 'day') navigate(`/calendar/day/${date}`); }} options={[{ value: 'day', label: 'Day' }, { value: 'list', label: 'List' }]} />
         <div className="ds-week" role="group" aria-label="Week">
           {week.map((d, i) => <button key={d} type="button" aria-pressed={d === date} aria-label={longDate(d)} className={d === date ? 'is-on' : d === today ? 'is-today' : undefined} onClick={() => set({ date: d === today ? null : d })}><small>{'SMTWTFS'[i]}</small><b>{Number(d.slice(8))}</b></button>)}
         </div>

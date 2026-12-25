@@ -180,7 +180,7 @@ defineObject({
   description: 'Children who need a home', nameTemplate: '{number}',
   fields: [
     ref('member_id', 'Member', 'member', { required: true }), ref('episode_id', 'Episode', 'episode', { readOnly: true }), pick('status', 'Status', 'foster_request_status', { required: true, default: 'open', readOnly: true }), pick('urgency', 'Urgency', 'foster_urgency', { required: true, default: 'planned' }),
-    datetime('received_at', 'Date received', { required: true, default: '$now' }), date('needed_by', 'Needed by', { required: true }), user('worker_id', 'Social worker', { required: true, default: '$me' }),
+    datetime('received_at', 'Date received', { required: true, default: '$now', dates: 'not_future' }), date('needed_by', 'Needed by', { required: true }), user('worker_id', 'Social worker', { required: true, default: '$me' }),
     ref('placing_agency_id', 'Placement agency', 'organization', { required: true }), text('placing_worker', 'Placement worker'), phone('placing_phone', 'Placement worker phone'), email('placing_email', 'Placement worker email'), text('external_id', 'County case number'),
     area('reason', 'Reason for placement', { required: true }), multi('needs', 'Care needs', 'foster_need'), text('level_of_care', 'Level of care'), text('school', 'School'), text('school_district', 'School district'), bool('no_pets', 'Cannot live with pets'), bool('no_smoking', 'Needs a smoke-free home'), bool('no_other_children', 'Must be the only child'), area('notes', 'Matching notes'),
     pick('indian_child', 'Indian child (ICWA)', 'yes_no_unsure'), text('tribe', 'Tribe', { visibleWhen: { field: 'indian_child', in: ['yes'] } }),

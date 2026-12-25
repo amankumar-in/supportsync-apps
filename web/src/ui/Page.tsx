@@ -73,10 +73,13 @@ function fold(actions: ReactNode): ReactNode {
   const dots = rest[at] as ReactElement<{ folded?: ReactNode }>;
   return rest.map((c, i) => (i === at ? cloneElement(dots, { folded: <>{dots.props.folded}{away}</> }) : c));
 }
+/** What is added to the menu of the page's head from outside the page (platform/RecordOffers.tsx). */
+export const MenuExtras = createContext<ReactNode>(null);
 
 /** What a page can do besides its main button. The menu holds `items`; `children` are buttons that stand beside it, except on a phone,
  *  where they go into the menu too, so that a phone shows one main action. `folded` keeps them in the menu at every size. */
-export function MoreActions({ items, children, label = 'More actions', folded }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
+export function MoreActions({ items, children, label = 'More actions', folded: own }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
+  const more = useContext(MenuExtras); const folded = own || more ? <>{own}{more}</> : undefined;
   const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
   // A list whose rows can be chosen offers it here: by finger nothing else on the screen says that a row can be held.
   const rows = useChoosing(); if (phone && rows) items = [{ key: 'choose', icon: <Icon name="check" />, label: rows.on ? 'Stop selecting' : 'Select', onClick: rows.on ? rows.stop : rows.start }, ...items];

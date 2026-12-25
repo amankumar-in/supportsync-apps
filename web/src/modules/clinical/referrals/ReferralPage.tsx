@@ -1,5 +1,6 @@
 // One outgoing referral: where it stands, what the plan or the organization answered, what was shared, and the one next step.
 // Precedents: the case page of Unite Us (history of who recorded what) and the referral page of Salesforce Health Cloud.
+import { OwnHead } from '../../../platform/RecordOffers';
 import { App, Button, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -49,11 +50,11 @@ function View({ r }: { r: RecordRow }) {
   return (
     <Page>
       <RecordBack object="referral_out" record={r} {...BACK} />
-      <Head tab="Outgoing referral" title={[label('referral_out_service', r.service), r.organization_name].filter(Boolean).join(', ')} status={<StateTag r={{ ...r }} />}
+      <OwnHead of="referral_out" id={r.id} tab="Outgoing referral" title={[label('referral_out_service', r.service), r.organization_name].filter(Boolean).join(', ')} status={<StateTag r={{ ...r }} />}
         about={<span className="pg-who"><MemberLink id={String(r.member_id)} name={r._labels?.member_id} /><MemberFacts id={String(r.member_id)} /><span>{String(r.number ?? '')}</span></span>}
-        actions={<>{items.length > 0 && <MoreActions items={items} />}
+        actions={<><MoreActions items={items} />
           {draft && edit && <Button type="primary" onClick={() => setAsk('send')}>Complete and send</Button>}
-          {live && edit && <><Button onClick={() => setAsk('follow')}>Record follow-up</Button>{waiting ? <Button type="primary" onClick={() => setAsk({ plan: 'answer' })}>Record plan decision</Button> : <Button type="primary" onClick={() => setAsk('status')}>Record status</Button>}</>}
+          {live && edit && <><Button data-saves onClick={() => setAsk('follow')}>Record follow-up</Button>{waiting ? <Button type="primary" onClick={() => setAsk({ plan: 'answer' })}>Record plan decision</Button> : <Button type="primary" onClick={() => setAsk('status')}>Record status</Button>}</>}
           {closed && can('referral_out.create') && <Button type="primary" onClick={() => setAsk('again')}>Refer again</Button>}</>} />
       {sensitive.dialog}
       <Notice of={[

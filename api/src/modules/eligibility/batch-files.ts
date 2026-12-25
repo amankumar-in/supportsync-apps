@@ -356,7 +356,7 @@ export async function takeEligibilityFile(ctx: Ctx, text: string, from: { fileNa
   const message = (await keep(ctx, { payerId: from.payerId, batchId: acked?.batch_id, fileId: acked?.id, direction: 'in', kind, fileName: from.fileName, route: from.route, content: text }))[0]!;
   const unmatched = async (why: string) => {
     await query(`update eligibility_message set unmatched = $3 where agency_id = $1 and id = $2`, [ctx.agency.id, message.id, why]);
-    await tellBilling(ctx, { subject: 'Review an eligibility answer that matches no question', description: why, source_key: `eligibility_unmatched:${message.id}` });
+    await tellBilling(ctx, { subject: 'Review an eligibility answer that matches no question', short: 'Review an unmatched answer', description: why, source_key: `eligibility_unmatched:${message.id}` });
     return { kind, message: why };
   };
 
@@ -434,10 +434,10 @@ async function answerCheck(ctx: Ctx, check: RecordRow, x12: string, reference: s
     more: fileTypes(payer, str(check.service_type).split(',').filter(Boolean)).left.map((code) => ({ code, traceNumber: '', x12: null, why: 'This payer takes one service type per inquiry, so the file did not ask about it.' })) }, { x12, reference }, {});
 }
 
-async function tellBilling(ctx: Ctx, task: { subject: string; description: string; source_key: string }): Promise<void> {
+async function tellBilling(ctx: Ctx, task: { subject: string; short: string; description: string; source_key: string }): Promise<void> {
   try {
     const { billingOwner } = await import('../billing/visit-link.js'); const owner = await billingOwner(ctx);
-    if (owner) await createTask(ctx, { subject: task.subject, description: task.description, assignee_id: owner, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: task.source_key });
+    if (owner) await createTask(ctx, { subject: task.subject, short: task.short, description: task.description, assignee_id: owner, due_date: todayIn(ctx.agency.timezone), priority: 'high', source: 'Eligibility', source_key: task.source_key });
   } catch (error) { console.error('The eligibility follow-up could not be made', (error as Error).message); }
 }
 
@@ -452,7 +452,7 @@ export async function workFiles(ctx: Ctx, deps: ServiceDeps = {}): Promise<{ sen
   for (const f of late) {
     await setFile(ctx.agency.id, f.id, { overdue_at: now() }); await refresh(ctx, f.batch_id); out.overdue += 1;
     const payer = await getRecord(ctx, 'payer', f.payer_id, { system: true, audit: false }).catch(ifMissing(null));
-    await tellBilling(ctx, { subject: `Ask ${str(payer?.short_name) || str(payer?.name) || 'the payer'} about an eligibility file with no answer`, description: `${f.file_name} was sent more than ${count(hours, 'hour')} ago with ${count(f.inquiries, 'question')} and ${f.state === 'partly_answered' ? 'not every answer has' : 'no answer has'} arrived.`, source_key: `eligibility_overdue:${f.id}` });
+    await tellBilling(ctx, { subject: `Ask ${str(payer?.short_name) || str(payer?.name) || 'the payer'} about an eligibility file it did not answer`, short: 'Ask about the missing answer', description: `${f.file_name} was sent more than ${count(hours, 'hour')} ago with ${count(f.inquiries, 'question')} and ${f.state === 'partly_answered' ? 'not every answer has' : 'no answer has'} arrived.`, source_key: `eligibility_overdue:${f.id}` });
   }
   return out;
 }

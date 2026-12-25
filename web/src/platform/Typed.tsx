@@ -6,10 +6,14 @@ import { formatPhone } from '../lib/format';
 
 const digits = (v: string) => v.replace(/\D/g, ''); const cut = (d: string, at: number[], by = '-') => at.reduce<{ out: string[]; from: number }>((s, to) => (d.length > s.from ? { out: [...s.out, d.slice(s.from, to)], from: to } : s), { out: [], from: 0 }).out.join(by);
 const letters = (v: string) => v.toUpperCase().replace(/[\s-]/g, '');
+/** A number of so many digits takes its shape. With a letter in it, or a digit too many, it stays as typed, and the server says what is wrong. */
+const numbered = (v: string, most: number, at: number[]) => (/[^\d\s-]/.test(v) || digits(v).length > most ? v : cut(digits(v), at));
+/** The same for letters and digits. */
+const lettered = (v: string, most: number, shape: (t: string) => string) => (letters(v).length > most ? v : shape(letters(v)));
 const SHAPES: Record<string, (v: string) => string> = {
   phone: (v) => { if (/[a-z]/i.test(v) || /^\s*\+(?!1)/.test(v)) return v; const d = digits(v).replace(/^1(?=\d)/, ''); if (d.length > 10) return v; return d.length < 4 ? d : d.length < 7 ? `(${d.slice(0, 3)}) ${d.slice(3)}` : `(${d.slice(0, 3)}) ${d.slice(3, 6)}-${d.slice(6)}`; },
-  ssn: (v) => cut(digits(v).slice(0, 9), [3, 5, 9]), ein: (v) => cut(digits(v).slice(0, 9), [2, 9]), zip: (v) => cut(digits(v).slice(0, 9), [5, 9]), npi: (v) => digits(v).slice(0, 10),
-  cin: letters, hcpcs: letters, state: (v) => letters(v).slice(0, 2), mbi: (v) => cut(letters(v).slice(0, 11), [4, 7, 11]), icd10: (v) => { const t = letters(v).replace('.', ''); return t.length > 3 ? `${t.slice(0, 3)}.${t.slice(3)}` : t; },
+  ssn: (v) => numbered(v, 9, [3, 5, 9]), ein: (v) => numbered(v, 9, [2, 9]), zip: (v) => numbered(v, 9, [5, 9]), npi: (v) => numbered(v, 10, [10]),
+  cin: letters, hcpcs: letters, state: (v) => lettered(v, 2, (t) => t), mbi: (v) => lettered(v, 11, (t) => cut(t, [4, 7, 11])), icd10: (v) => { const t = letters(v).replace('.', ''); return t.length > 3 ? `${t.slice(0, 3)}.${t.slice(3)}` : t; },
 };
 export const hasShape = (kind: string | undefined): kind is string => Boolean(kind && kind in SHAPES);
 export const shaped = (kind: string, value: string) => SHAPES[kind]!(value);

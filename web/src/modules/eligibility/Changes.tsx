@@ -1,5 +1,6 @@
 // Coverage changes: the list of open decisions, and one page per change with what differs, what it touches and the steps. Precedent:
 // athenahealth's coverage discovery (the payer's details beside the record's, taken one by one).
+import { OwnHead } from '../../platform/RecordOffers';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Skeleton, Tag, Timeline, Typography } from 'antd';
 import { useState } from 'react';
@@ -15,7 +16,7 @@ import { StepDialog, type Dialog } from '../compliance/StepDialog';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { RecordHistory } from '../../platform/RecordPage';
 import { Choose } from '../../ui/Choose';
-import { Columns, Facts, Fold, Folds, Head, Lead, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Fold, Folds, Lead, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { count } from './shared';
 import { CheckDrawer } from './CheckDrawer';
 import type { ChangeRow } from './types';
@@ -56,7 +57,7 @@ export function CoverageChangePage() {
   const again = d.steps.find((x) => x.key === 'recheck'); const decisions = d.steps.filter((x) => x !== again).sort((a, b) => Number(Boolean(b.primary)) - Number(Boolean(a.primary))); const trail = [...((r.steps as StepLine[] | null) ?? [])].reverse();
   return (
     <Page className="ss-record">
-      <Head tab={`Coverage change ${number}`} back={{ to: '/eligibility?tab=changes', label: 'Coverage changes' }} title={label(r, 'payer_id') || number} status={<PickTag list="coverage_change_status" value={r.status} />}
+      <OwnHead of="coverage_change" id={id} tab={`Coverage change ${number}`} back={{ to: '/eligibility?tab=changes', label: 'Coverage changes' }} title={label(r, 'payer_id') || number} status={<PickTag list="coverage_change_status" value={r.status} />}
         about={<span><MemberLink id={String(r.member_id)} name={label(r, 'member_id')} />{` · ${number} · Found ${formatDate(r.found_on)}`}</span>}
         actions={again && <Button onClick={() => start(again)}>{again.label}</Button>} />
       <Notice of={[d.needs_supervisor && { tone: 'info', title: 'A supervisor confirms a new plan or ends coverage' }, open && !r.owner_user_id && { tone: 'warn', title: 'Unassigned' }, Boolean(r.escalated_at) && open && { tone: 'warn', title: `Escalated ${formatDateTime(r.escalated_at)}` }]} />

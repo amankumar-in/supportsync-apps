@@ -35,10 +35,10 @@
 .cals-row-label { display: block; font-weight: 500; color: var(--ant-color-text); cursor: default; }
 .cals-row-help { margin-top: 2px; color: var(--ant-color-text-secondary); font-size: 13px; line-height: 1.5; }
 .cals-row-control { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.cals-row-control > .ant-select, .cals-row-control > .ant-input, .cals-row-control > .ant-input-number, .cals-row-control > .ant-picker { width: 100%; }
+.cals-row-control > .ant-select, .cals-row-control > .ant-input, .cals-row-control > .ss-number, .cals-row-control > .ant-picker { width: 100%; }
 .cals-row-stack .cals-row-control { justify-content: flex-start; }
 .cals-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cals-number.ant-input-number { width: 132px; }
+.cals-number.ss-number { width: 132px; }
 .cals-grow { flex: 1 1 auto; min-width: 0; }
 .cals-muted { color: var(--ant-color-text-secondary); }
 .cals-small { font-size: 13px; }
@@ -115,7 +115,7 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 .cals-schedule-fields-wide { grid-column: span 2; }
 .cals-field { display: grid; gap: 4px; min-width: 0; align-content: start; }
 .cals-field > label { font-size: 13px; color: var(--ant-color-text-secondary); }
-.cals-field .ant-picker, .cals-field .ant-input-number, .cals-field .ant-select { width: 100%; }
+.cals-field .ant-picker, .cals-field .ss-number, .cals-field .ant-select { width: 100%; }
 .cals-schedule-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px 12px; flex-wrap: wrap; padding: 12px 0 12px; margin-top: 12px; border-top: 1px solid var(--ant-color-border-secondary); }
 .cals-schedule-name.ant-input { max-width: 320px; font-weight: 600; }
 .cals-where.ant-select { width: 168px; }

@@ -36,7 +36,7 @@ export function ScreenLock() {
   if (alone) return null;
   if (locked) return <Locked />;
   const again = async () => { await fetch(`${API_URL}/api/auth/sign-out`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => undefined); location.assign(signInUrl('session_expired')); };
-  if (ending !== null && left === null) return <Modal open title="Your sign-in ends soon" closable={false} mask={{ closable: false }} onCancel={() => setEnding(null)} footer={<><Button onClick={() => void again()}>Sign in again now</Button><Button type="primary" autoFocus onClick={() => setEnding(null)}>Keep working</Button></>}>
+  if (ending !== null && left === null) return <Modal open title="Your sign-in ends soon" closable={false} mask={{ closable: false }} onCancel={() => setEnding(null)} footer={<><Button data-saves onClick={() => void again()}>Sign in again now</Button><Button type="primary" autoFocus onClick={() => setEnding(null)}>Keep working</Button></>}>
     <p role="status">{ending > 0 ? `For security, it ends in ${ending} ${ending === 1 ? 'minute' : 'minutes'}. Save your work, and then sign in again.` : 'For security, it ends now. Save your work, and then sign in again.'}</p>
   </Modal>;
   return <Modal open={left !== null} title="SupportSync is about to lock" closable={false} mask={{ closable: false }} onCancel={stay} footer={<><Button onClick={() => { setLeft(null); lockScreen(); }}>Lock now</Button><Button type="primary" autoFocus onClick={stay}>Stay signed in</Button></>} destroyOnHidden>

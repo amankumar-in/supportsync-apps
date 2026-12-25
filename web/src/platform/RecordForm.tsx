@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { numberProblem } from '../ui/number';
 import { Alert, App, Button, Col, Collapse, Drawer, Form, Radio, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
@@ -120,6 +121,14 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   const [dirty, setDirtyHere] = useState(false); const setDirty = (d: boolean) => { setDirtyHere(d); onDirty?.(d); };
   // A new member starts with what the agency requires, and nothing else until asked.
   const [allFields, setAllFields] = useState(false);
+  // What the server marked on a field that had to be shown first.
+  const [late, setLate] = useState<Array<{ name: string; errors: string[] }>>([]);
+  useEffect(() => {
+    if (!late.length) return undefined;
+    // After the fields it names have appeared: one that was just put on the form takes a message only a moment later.
+    const say = setTimeout(() => form.setFields(late), 50); const go = setTimeout(() => form.scrollToField(late[0]!.name, { behavior: 'smooth', block: 'center' }), 350);
+    return () => { clearTimeout(say); clearTimeout(go); };
+  }, [late, form]);
   const creating = !record;
   // What the form was opened with, and after somebody else's change what stands there now.
   const [refused, setRefused] = useState<string | null>(null); const refusedRef = useRef<HTMLDivElement>(null);
@@ -151,7 +160,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     }
     form.setFieldsValue(initial); setBase(record ?? null); setClash(null); setPicked({}); setLeaving(false); setOpened(null); setAdded([]);
     setDirty(false);
-    setAllFields(false);
+    setAllFields(false); setOpened(null); setLate([]);
   };
   // What the page behind loads again never takes away what is being typed.
   const from = JSON.stringify([record?.updated_at, defaults]); const start = useRef(begin); const typed = useRef(false); useEffect(() => { start.current = begin; typed.current = dirty; });
@@ -208,7 +217,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       // What the opener set and the form does not show goes along as well.
       input = { ...(record ? {} : defaults), ...(await form.validateFields()) };
     } catch (error) {
-      const wrong = (error as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields ?? []; unfold(wrong.map((w) => String(w.name[0])));
+      const wrong = (error as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields ?? []; reveal(wrong.map((w) => String(w.name[0])));
       // Two or more are listed above the form (ui/antd.tsx), and the cursor goes there.
       if (wrong.length === 1) form.scrollToField(wrong[0]!.name, { behavior: 'smooth', block: 'center' });
       return;
@@ -230,9 +239,11 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       if (error instanceof ApiError && error.code === 'record_changed') { try { await meet(payload, error.fields.map((f) => f.path)); } catch (e) { message.error(e instanceof Error ? e.message : 'Could not load the record.'); } return; }
       if (error instanceof ApiError && error.fields.length) {
         const known = error.fields.filter((f) => fields.has(f.path));
-        unfold(known.map((f) => String(f.path[0] ?? f.path))); form.setFields(known.map((f) => ({ name: f.path, errors: [f.message.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] })));
-        if (known.length === 1) form.scrollToField(known[0]!.path, { behavior: 'smooth', block: 'center' });
-        if (known.length !== error.fields.length || !known.length) setRefused(error.message);
+        const marks = known.map((f) => ({ name: f.path, errors: [f.message.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] }));
+        // A field that is not in front of the person (short form, closed part, other step, hidden by an answer) is brought up, and its reason is said with its name.
+        const unseen = error.fields.filter((f) => !onScreen(f.path));
+        form.setFields(marks); reveal(known.map((f) => f.path)); setLate(marks);
+        if (unseen.length) setRefused(unseen.map((f) => named(f.path, f.message)).join(' '));
       } else setRefused(error instanceof Error ? error.message : 'Could not save.');
     }
   };
@@ -266,9 +277,14 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   };
   const needed = (field: FieldDef) => isNeeded(field, values);
   const quick = creating && (object === 'member' || object === 'referral' || object === 'task') && !allFields;
-  const sections = def.sections
-    .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!quick || Boolean(f!.quickAdd || (f!.required && !(object !== 'member' && f!.default !== undefined))))) }))
+  const partsOf = (short: boolean) => def.sections
+    .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!short || Boolean(f!.quickAdd || (f!.required && !(object !== 'member' && f!.default !== undefined))))) }))
     .filter((section) => section.fields.length);
+  const sections = partsOf(quick);
+  const named = (path: string, said: string) => {
+    const label = def.fields.find((f) => f.key === path)?.label ?? fields.get(path)?.label; const words = said.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase());
+    return !label ? said : words.toLowerCase().includes(label.toLowerCase()) ? words : `${label}: ${words}`;
+  };
 
   /** A field that was filled in and left is checked by the server's own rules, so that a wrong number is found before the save. */
   const asked = useRef(new Map<string, string>());
@@ -276,7 +292,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     if (e.currentTarget.contains(e.relatedTarget as Node | null) || !CHECKED.includes(field.type)) return;
     // The box itself hands over its last form first.
     window.setTimeout(() => {
-      const value = form.getFieldValue(field.key) as unknown; const text = JSON.stringify(value ?? null); if (value === undefined || value === null || value === '' || asked.current.get(field.key) === text || JSON.stringify(record?.[field.key] ?? null) === text) return; asked.current.set(field.key, text);
+      const value = form.getFieldValue(field.key) as unknown; const text = JSON.stringify(value ?? null); if (value === undefined || value === null || value === '' || asked.current.get(field.key) === text || JSON.stringify(record?.[field.key] ?? null) === text || (typeof value === 'number' && numberProblem(value, { min: field.min, max: field.max, precision: field.type === 'currency' ? 2 : field.decimals }))) return; asked.current.set(field.key, text);
       void api<{ problem: string | null }>(`/api/o/${object}/check`, { json: { id: record?.id ?? null, field: field.key, value } }).then(({ problem }) => {
         if (problem && JSON.stringify(form.getFieldValue(field.key) ?? null) === text) form.setFields([{ name: field.key, errors: [problem.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] }]);
       }).catch(() => undefined); // The save says it as well.
@@ -292,6 +308,18 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   // The smaller group carries the mark: a form of mostly free fields says "(required)" at the few, one of mostly required fields "(optional)" at the rest.
   const all = sections.flatMap((x) => x.fields.filter(visible)); const mostFree = all.filter((f) => !needed(f)).length > all.length / 2;
   const marked = mostFree ? (label: ReactNode, { required }: { required: boolean }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label) : undefined;
+  // A new record opens with the parts that must be filled in, and the first one; a part that is seldom used is one line until it is needed (Midday's panel, and
+  // Jobber's "Add email" on a phone). A record that exists shows all its parts. A part with a field that was refused opens by itself.
+  const atFirst = sections.filter((s, i) => !creating || (!s.collapsed && (i === 0 || s.fields.some((f) => visible(f) && needed(f))))).map((s) => s.key); const shown = opened ?? atFirst;
+  /** Whether the person has this field in front of them. */
+  const onScreen = (key: string) => sections.some((s, i) => (i === 0 || shown.includes(s.key)) && s.fields.some((f) => f.key === key && visible(f) && !waits(f)));
+  /** Brings a field up wherever it stands: all fields, a closed part, a line not yet added. */
+  const reveal = (keys: string[]) => {
+    const short = keys.some((k) => !sections.some((s) => s.fields.some((f) => f.key === k)));
+    if (quick && short) setAllFields(true);
+    const holds = partsOf(quick && !short).filter((s) => s.fields.some((f) => keys.includes(f.key))).map((s) => s.key);
+    setOpened([...new Set([...shown, ...holds])]); setAdded((had) => [...new Set([...had, ...keys])]);
+  };
   const renderSection = (section: (typeof sections)[number]) => (
     <Row gutter={16}>
       {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
@@ -317,17 +345,13 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     </Row>
   );
 
-  // A new record opens with the parts that must be filled in, and the first one; a part that is seldom used is one line until it is needed (Midday's panel, and
-  // Jobber's "Add email" on a phone). A record that exists shows all its parts. A part with a field that was refused opens by itself.
-  const atFirst = sections.filter((s, i) => !creating || (!s.collapsed && (i === 0 || s.fields.some((f) => visible(f) && needed(f))))).map((s) => s.key); const shown = opened ?? atFirst;
-  const unfold = (keys: string[]) => { const more = sections.filter((x) => x.fields.some((f) => keys.includes(f.key))).map((x) => x.key).filter((k) => !shown.includes(k)); if (more.length) setOpened([...shown, ...more]);  setAdded((had) => [...new Set([...had, ...keys])]); };
   const offered = draft.found && !dirty ? draft.found : null;
   const footer = leaving ? (
     <div className="ss-drawer-footer is-leaving" role="alertdialog" aria-label="Unsaved changes">
       <b>Unsaved changes</b>
       <Button danger onClick={discard}>Discard</Button>
-      {mayHold && creating && <Button onClick={() => { void draft.flush(); message.success('Kept for later'); onClose(); }}>Save for later</Button>}
-      {!creating && <Button loading={save.isPending} onClick={() => void submit()}>Save</Button>}
+      {mayHold && creating && <Button data-saves onClick={() => { void draft.flush(); message.success('Kept for later'); onClose(); }}>Save for later</Button>}
+      {!creating && <Button data-saves loading={save.isPending} onClick={() => void submit()}>Save</Button>}
       <Button type="primary" autoFocus onClick={() => setLeaving(false)}>Keep editing</Button>
     </div>
   ) : (

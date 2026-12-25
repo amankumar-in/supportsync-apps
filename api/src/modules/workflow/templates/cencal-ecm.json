@@ -4,7 +4,7 @@
  "subject": "episode",
  "programType": "ecm",
  "payerName": "CenCal Health",
- "version": "1.0 (16 December 2026), revision 26",
+ "version": "1.0 (16 December 2026), revision 27",
  "status": "full",
  "description": "The full Enhanced Care Management lifecycle for CenCal Health, from entry to closure: 14 phases and 186 steps with who does each one, deadlines and their sources. Illustrative, not confirmed by CenCal Health; unconfirmed items are marked.",
  "body": {
@@ -798,7 +798,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Collect {{vars.plan}}’s member file and upload it"
+     "subject": "Collect {{vars.plan}}’s member file and upload it",
+     "short": "Collect the member file"
     }
    },
    {
@@ -890,7 +891,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record how {{vars.plan}} sends you its member assignments"
+     "subject": "Ask {{vars.plan}} how it sends its member assignments, and record the answer",
+     "short": "Ask how assignments arrive"
     }
    },
    {
@@ -1049,7 +1051,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Enter each member the plan assigned to you"
+     "subject": "Enter each member {{vars.plan}} assigned to you",
+     "short": "Enter the assigned members"
     }
    },
    {
@@ -1334,7 +1337,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Enter the referral with its source and who referred"
+     "subject": "Enter the referral with its source and who referred",
+     "short": "Enter the referral"
     }
    },
    {
@@ -1488,7 +1492,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Find the member’s record"
+     "subject": "Look for the member’s record, so that nobody is entered twice",
+     "short": "Look for an existing record"
     }
    },
    {
@@ -1575,7 +1580,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check whether the referral is for this member"
+     "subject": "Check that the referral is for this member",
+     "short": "Check the referral fits"
     }
    },
    {
@@ -1640,7 +1646,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Verify the member’s identity"
+     "subject": "Verify the member’s identity",
+     "short": "Verify the member’s identity"
     }
    },
    {
@@ -1744,7 +1751,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Complete the missing details of the referral"
+     "subject": "Fill in what is missing on the referral",
+     "short": "Complete the referral"
     }
    },
    {
@@ -1851,7 +1859,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Confirm the populations of focus"
+     "subject": "Confirm the populations of focus",
+     "short": "Confirm population of focus"
     }
    },
    {
@@ -2021,7 +2030,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check the member’s eligibility"
+     "subject": "Check the member’s eligibility",
+     "short": "Check eligibility"
     }
    },
    {
@@ -2110,7 +2120,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check the member’s coverage and date of birth"
+     "subject": "Check the member’s coverage and date of birth",
+     "short": "Check coverage and birth date"
     }
    },
    {
@@ -2200,7 +2211,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Clear up the member’s coverage or date of birth"
+     "subject": "Sort out the member’s coverage or date of birth",
+     "short": "Sort out coverage"
     }
    },
    {
@@ -2392,7 +2404,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Screen for other programs that overlap with {{vars.program}}"
+     "subject": "Check whether another program overlaps with {{vars.program}}",
+     "short": "Check for other programs"
     }
    },
    {
@@ -2502,7 +2515,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Assign a care manager and a backup"
+     "subject": "Assign a care manager and a backup",
+     "short": "Assign a care manager"
     }
    },
    {
@@ -2604,7 +2618,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record whether {{vars.plan}} assigned this member to you"
+     "subject": "Record whether {{vars.plan}} assigned this member to you",
+     "short": "Assigned by the plan?"
     },
     "asks": true
    },
@@ -2819,7 +2834,9 @@
     "task": {
      "create": true,
      "subject": "Review and send the referral to {{vars.plan}}",
-     "wasSent": "Was the referral sent to {{vars.plan}}?"
+     "short": "Send the referral to the plan",
+     "wasSent": "Was the referral sent to {{vars.plan}}?",
+     "wasSentShort": "Was the referral sent?"
     }
    },
    {
@@ -3009,7 +3026,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Plan the first contact: safe number, language and best time"
+     "subject": "Plan the first contact: safe number, language and best time",
+     "short": "Plan the first contact"
     }
    },
    {
@@ -3111,7 +3129,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Contact the member and log the attempt"
+     "subject": "Contact the member and log the attempt",
+     "short": "Contact the member"
     }
    },
    {
@@ -3523,7 +3542,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Record whether you reached the member"
+     "subject": "Record whether you reached the member",
+     "short": "Was the member reached?"
     }
    },
    {
@@ -3628,7 +3648,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record whether the member wants {{vars.program}}"
+     "subject": "Ask whether the member wants {{vars.program}}, and record the answer",
+     "short": "Ask about taking part"
     }
    },
    {
@@ -3711,7 +3732,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record that the member agreed to take part"
+     "subject": "Record that the member agreed to take part",
+     "short": "Record the member’s yes"
     }
    },
    {
@@ -3801,7 +3823,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record why the member declined"
+     "subject": "Record why the member declined",
+     "short": "Record why the member declined"
     }
    },
    {
@@ -3898,7 +3921,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Decide whether to keep trying to reach the member"
+     "subject": "Decide whether to keep trying to reach the member",
+     "short": "Decide whether to keep trying"
     }
    },
    {
@@ -4019,7 +4043,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Ask your supervisor to close the case as unable to reach"
+     "subject": "Ask your supervisor to close the case as unable to reach",
+     "short": "Ask to close the case"
     }
    },
    {
@@ -4119,8 +4144,10 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Approve or return closing the case as unable to reach",
-     "unsent": "Send the proposal to close the case as unable to reach"
+     "subject": "Decide whether the case closes as unable to reach",
+     "short": "Can the case close?",
+     "unsent": "Send the proposal to close the case as unable to reach",
+     "unsentShort": "Ask to close the case"
     }
    },
    {
@@ -4314,7 +4341,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Answer the three questions that decide the consent form"
+     "subject": "Answer the three questions that decide the consent form",
+     "short": "Find the right consent form"
     }
    },
    {
@@ -4531,7 +4559,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Record who must sign the consent form"
+     "subject": "Find out who has to sign the consent form",
+     "short": "Find out who signs"
     }
    },
    {
@@ -4691,7 +4720,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record whether the member signs the consent form"
+     "subject": "Ask whether the member will sign the consent form, and record the answer",
+     "short": "Ask about the consent form"
     }
    },
    {
@@ -4803,7 +4833,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Have the member choose their permissions and sign"
+     "subject": "Go through the consent form with the member and get it signed",
+     "short": "Get the consent signed"
     }
    },
    {
@@ -5145,7 +5176,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Give the first {{vars.program}} service and sign the note"
+     "subject": "Give the first {{vars.program}} service and sign the note",
+     "short": "Give the first service"
     }
    },
    {
@@ -5247,7 +5279,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Confirm the enrollment and its start date"
+     "subject": "Confirm the enrollment and its start date",
+     "short": "Confirm the enrollment"
     }
    },
    {
@@ -5459,7 +5492,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Request authorization from {{vars.plan}}"
+     "subject": "Request the authorization from {{vars.plan}}",
+     "short": "Request the authorization"
     }
    },
    {
@@ -5695,7 +5729,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Record whether {{vars.plan}} asks for more documents"
+     "subject": "Check whether {{vars.plan}} wants more documents",
+     "short": "More documents needed?"
     },
     "asks": true
    },
@@ -5788,7 +5823,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Send {{vars.plan}} the documents it asked for"
+     "subject": "Send {{vars.plan}} the documents it asked for",
+     "short": "Send the missing documents"
     }
    },
    {
@@ -5906,7 +5942,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Record {{vars.plan}}’s decision on the {{vars.program}} request"
+     "subject": "Record {{vars.plan}}’s decision on the {{vars.program}} request",
+     "short": "Record the plan’s decision"
     }
    },
    {
@@ -6110,7 +6147,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Authorization denied: decide the next step with the member"
+     "subject": "Talk with the member about the denied authorization and decide what comes next",
+     "short": "Denied: decide what’s next"
     },
     "asks": true
    },
@@ -6217,7 +6255,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record the approval with its dates and number"
+     "subject": "Record the approval with its dates and number",
+     "short": "Record the approval"
     }
    },
    {
@@ -6558,7 +6597,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Record the member’s date of birth"
+     "subject": "Record the member’s date of birth",
+     "short": "Record the date of birth"
     }
    },
    {
@@ -6633,7 +6673,8 @@
     "passable": true,
     "task": {
      "create": true,
-     "subject": "Find out the member’s date of birth for the assessment form"
+     "subject": "Find out the member’s date of birth, so that the right assessment form can be used",
+     "short": "Find the date of birth"
     }
    },
    {
@@ -6790,6 +6831,7 @@
     "task": {
      "create": true,
      "subject": "Complete the assessment and send it for review",
+     "short": "Complete the assessment",
      "noLaterThan": "subject.assessment_due"
     }
    },
@@ -6882,7 +6924,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Decide whether the member needs the mental health screening"
+     "subject": "Decide whether the member needs a mental health screening",
+     "short": "Mental health screening?"
     },
     "asks": true
    },
@@ -6987,7 +7030,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Complete the mental health screening with the member"
+     "subject": "Complete the mental health screening with the member",
+     "short": "Do the mental health screening"
     }
    },
    {
@@ -7091,7 +7135,9 @@
     "task": {
      "create": true,
      "subject": "Approve or return the assessment",
-     "unsent": "Send the assessment for approval"
+     "short": "Review the assessment",
+     "unsent": "Send the assessment for approval",
+     "unsentShort": "Send assessment for review"
     }
    },
    {
@@ -7217,7 +7263,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Sign the assessment"
+     "subject": "Sign the assessment",
+     "short": "Sign the assessment"
     }
    },
    {
@@ -7358,7 +7405,9 @@
     "task": {
      "create": true,
      "subject": "Send the assessment to {{vars.plan}}",
-     "wasSent": "Was the assessment sent to {{vars.plan}}?"
+     "short": "Send assessment to the plan",
+     "wasSent": "Was the assessment sent to {{vars.plan}}?",
+     "wasSentShort": "Was the assessment sent?"
     }
    },
    {
@@ -7686,6 +7735,7 @@
     "task": {
      "create": true,
      "subject": "Write the care plan with the member and send it for review",
+     "short": "Write the care plan",
      "noLaterThan": "subject.care_plan_due"
     }
    },
@@ -7861,7 +7911,9 @@
     "task": {
      "create": true,
      "subject": "Approve or return the care plan",
-     "unsent": "Send the care plan for approval"
+     "short": "Review the care plan",
+     "unsent": "Send the care plan for approval",
+     "unsentShort": "Send care plan for review"
     }
    },
    {
@@ -7982,7 +8034,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Sign the care plan"
+     "subject": "Sign the care plan",
+     "short": "Sign the care plan"
     }
    },
    {
@@ -8112,7 +8165,9 @@
     "task": {
      "create": true,
      "subject": "Send the care plan to {{vars.plan}}",
-     "wasSent": "Was the care plan sent to {{vars.plan}}?"
+     "short": "Send care plan to health plan",
+     "wasSent": "Was the care plan sent to {{vars.plan}}?",
+     "wasSentShort": "Was the care plan sent?"
     }
    },
    {
@@ -8523,7 +8578,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Give the service and record the visit"
+     "subject": "Visit or call the member and record it",
+     "short": "Visit or call the member"
     }
    },
    {
@@ -8671,7 +8727,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Write the note for this contact"
+     "subject": "Write the note for this contact",
+     "short": "Write the note"
     }
    },
    {
@@ -8760,7 +8817,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Sign the note"
+     "subject": "Sign the note",
+     "short": "Sign the note"
     }
    },
    {
@@ -8829,7 +8887,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check whether the note needs a co-signature"
+     "subject": "Check whether the note needs a co-signature",
+     "short": "Is a co-signature needed?"
     }
    },
    {
@@ -8913,7 +8972,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Co-sign the trainee’s note"
+     "subject": "Co-sign the trainee’s note",
+     "short": "Co-sign the trainee’s note"
     }
    },
    {
@@ -9159,7 +9219,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check overdue work and deadlines at risk"
+     "subject": "Go through late work and deadlines that are close",
+     "short": "Go through late work"
     }
    },
    {
@@ -9224,7 +9285,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Go through your team’s work: reassign, approve or return"
+     "subject": "Go through your team’s work: reassign, approve or return it",
+     "short": "Go through the team’s work"
     }
    },
    {
@@ -9302,7 +9364,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record which other service the member needs"
+     "subject": "Record which other services the member needs",
+     "short": "Record other needs"
     }
    },
    {
@@ -9400,7 +9463,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check what the member allows you to share for this referral"
+     "subject": "Check what the member allows you to share for this referral",
+     "short": "Check what may be shared"
     },
     "asks": true
    },
@@ -9533,7 +9597,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Ask the member for permission to share"
+     "subject": "Ask the member whether you may share their information for this referral",
+     "short": "Ask permission to share"
     },
     "passable": true
    },
@@ -9632,7 +9697,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Create the referral and send it"
+     "subject": "Create the referral and send it",
+     "short": "Send the referral out"
     }
    },
    {
@@ -9970,7 +10036,8 @@
     },
     "task": {
      "create": false,
-     "subject": "Follow the referral until its outcome is known"
+     "subject": "Follow the referral until its outcome is known",
+     "short": "Follow the referral"
     }
    },
    {
@@ -10052,7 +10119,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record whether the referral has its outcome"
+     "subject": "Find out how the referral ended",
+     "short": "Find out how it ended"
     }
    },
    {
@@ -10151,7 +10219,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Close the referral with its outcome"
+     "subject": "Close the referral with its outcome",
+     "short": "Close the referral"
     }
    },
    {
@@ -10414,7 +10483,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check the charge before billing"
+     "subject": "Check the charge before billing",
+     "short": "Check the charge"
     }
    },
    {
@@ -10557,7 +10627,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Fix what holds the charge"
+     "subject": "Fix what keeps the charge from being billed",
+     "short": "Fix the charge"
     }
    },
    {
@@ -10632,7 +10703,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Review the charges and build the claims"
+     "subject": "Review the charges and build the claims",
+     "short": "Build the claims"
     }
    },
    {
@@ -10720,7 +10792,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Confirm and release the claims"
+     "subject": "Look over the claims and release them",
+     "short": "Release the claims"
     }
    },
    {
@@ -10805,7 +10878,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check how claims go to {{vars.plan}}"
+     "subject": "Check how claims go to {{vars.plan}}",
+     "short": "Check how claims go out"
     }
    },
    {
@@ -11013,7 +11087,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Send the claim by portal, on paper or as an invoice"
+     "subject": "Send the claim by portal, on paper or as an invoice",
+     "short": "Send the claim by hand"
     }
    },
    {
@@ -11177,7 +11252,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Submit the claim and record its number"
+     "subject": "Submit the claim and record its number",
+     "short": "Submit the claim"
     }
    },
    {
@@ -11578,7 +11654,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Post the payment to each charge"
+     "subject": "Post the payment to each charge",
+     "short": "Post the payment"
     }
    },
    {
@@ -11677,7 +11754,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check whether the charge was paid as expected"
+     "subject": "Check whether the charge was paid as expected",
+     "short": "Was it paid as expected?"
     }
    },
    {
@@ -11842,7 +11920,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Sort the payment problem: denied, underpaid or overpaid"
+     "subject": "Find out why the payment is wrong: denied, underpaid or overpaid",
+     "short": "Sort out the wrong payment"
     }
    },
    {
@@ -11926,7 +12005,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Resolve the denial: correct, dispute, appeal or write off"
+     "subject": "Work the denial: correct, dispute, appeal or write off",
+     "short": "Work the denial"
     }
    },
    {
@@ -12008,7 +12088,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Return the overpayment"
+     "subject": "Return the overpayment",
+     "short": "Return the overpayment"
     }
    },
    {
@@ -12274,7 +12355,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check what each record needs for the monthly file"
+     "subject": "Check what is missing for the monthly file",
+     "short": "Check what the file needs"
     }
    },
    {
@@ -12338,7 +12420,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record the missing facts"
+     "subject": "Fill in what is missing for the monthly file",
+     "short": "Fill in what is missing"
     }
    },
    {
@@ -12474,7 +12557,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check the monthly file for errors"
+     "subject": "Check the monthly file for errors",
+     "short": "Check the file for errors"
     }
    },
    {
@@ -12556,7 +12640,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Check that {{vars.plan}} confirmed the file layout"
+     "subject": "Check that {{vars.plan}} confirmed the layout of the monthly file",
+     "short": "Check the file layout"
     }
    },
    {
@@ -12702,7 +12787,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Fill in {{vars.plan}}’s own template by hand"
+     "subject": "Fill in {{vars.plan}}’s own template by hand",
+     "short": "Fill in the plan’s template"
     }
    },
    {
@@ -12784,7 +12870,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Send the files and record how they went"
+     "subject": "Send the monthly files and record how they went",
+     "short": "Send the monthly files"
     }
    },
    {
@@ -13120,7 +13207,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Prepare the renewal and update the care plan with the member"
+     "subject": "Prepare the renewal and update the care plan with the member",
+     "short": "Prepare the renewal"
     }
    },
    {
@@ -13289,7 +13377,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Decide with the member whether to renew {{vars.program}}"
+     "subject": "Decide with the member whether {{vars.program}} should go on",
+     "short": "Decide whether to renew"
     }
    },
    {
@@ -13402,7 +13491,9 @@
     "task": {
      "create": true,
      "subject": "Approve or return the renewal packet",
-     "unsent": "Send the renewal packet for approval"
+     "short": "Review the renewal",
+     "unsent": "Send the renewal packet for approval",
+     "unsentShort": "Send renewal for review"
     }
    },
    {
@@ -13536,7 +13627,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Send the renewal request to {{vars.plan}}"
+     "subject": "Send the renewal request to {{vars.plan}}",
+     "short": "Send the renewal"
     }
    },
    {
@@ -13689,7 +13781,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record {{vars.plan}}’s decision on the renewal"
+     "subject": "Record {{vars.plan}}’s decision on the renewal",
+     "short": "Record the renewal decision"
     }
    },
    {
@@ -13776,7 +13869,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record the renewed authorization with its dates"
+     "subject": "Record the renewed authorization with its dates",
+     "short": "Record the new authorization"
     }
    },
    {
@@ -13958,7 +14052,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Renewal denied: decide the next step with the member"
+     "subject": "Talk with the member about the denied renewal and decide what comes next",
+     "short": "Denied: decide what’s next"
     },
     "asks": true
    },
@@ -14295,7 +14390,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record the hospital stay or transition"
+     "subject": "Record the hospital stay or care transition",
+     "short": "Record the hospital stay"
     }
    },
    {
@@ -14513,7 +14609,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Acknowledge the hospital stay or transition"
+     "subject": "Confirm that you saw the notice of the hospital stay or care transition",
+     "short": "Confirm the hospital notice"
     }
    },
    {
@@ -14658,7 +14755,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Follow up after the transition and update the care plan"
+     "subject": "Follow up with the member after the hospital stay or care transition, and update the care plan",
+     "short": "Follow up after the stay"
     }
    },
    {
@@ -14833,7 +14931,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Decide whether the transition ends {{vars.program}}"
+     "subject": "Decide whether {{vars.program}} goes on after the hospital stay or care transition",
+     "short": "Does the program go on?"
     },
     "asks": true
    },
@@ -14981,7 +15080,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Review whether the member is ready to finish {{vars.program}}"
+     "subject": "Review whether the member is ready to finish {{vars.program}}",
+     "short": "Ready to finish?"
     }
    },
    {
@@ -15072,7 +15172,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Decide whether {{vars.program}} continues or ends"
+     "subject": "Decide whether {{vars.program}} continues or ends",
+     "short": "Decide whether it goes on"
     }
    },
    {
@@ -15195,7 +15296,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record why services end"
+     "subject": "Record why services end",
+     "short": "Record why services end"
     }
    },
    {
@@ -15283,7 +15385,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Plan the handoff and settle the open tasks"
+     "subject": "Plan the handoff and finish or reassign the open tasks",
+     "short": "Plan the handoff"
     }
    },
    {
@@ -15449,8 +15552,10 @@
     },
     "task": {
      "create": true,
-     "subject": "Approve or return the closing of the case",
-     "unsent": "Send the closing of the case for approval"
+     "subject": "Decide whether the case can close",
+     "short": "Review the closing",
+     "unsent": "Send the closing of the case for approval",
+     "unsentShort": "Send closing for review"
     }
    },
    {
@@ -15721,8 +15826,10 @@
     },
     "task": {
      "create": true,
-     "subject": "Send {{vars.plan}} the request to end {{vars.program}}",
-     "wasSent": "Was the request to end {{vars.program}} sent to {{vars.plan}}?"
+     "subject": "Ask {{vars.plan}} to end {{vars.program}}",
+     "short": "Ask the plan to end services",
+     "wasSent": "Was the request to end {{vars.program}} sent to {{vars.plan}}?",
+     "wasSentShort": "Did the request go out?"
     }
    },
    {
@@ -15859,7 +15966,8 @@
     },
     "task": {
      "create": true,
-     "subject": "Record {{vars.plan}}’s answer to the request to end services"
+     "subject": "Record {{vars.plan}}’s answer to the request to end services",
+     "short": "Record the plan’s answer"
     }
    },
    {
@@ -15915,7 +16023,8 @@
     ],
     "task": {
      "create": true,
-     "subject": "Close the case"
+     "subject": "Close the case",
+     "short": "Close the case"
     },
     "guidance": {
      "datasetId": "n_close",

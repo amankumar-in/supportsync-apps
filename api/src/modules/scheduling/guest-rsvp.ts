@@ -7,7 +7,7 @@ import { enterAgency, enterTagsBy } from '../../db/scope.js';
 import { env } from '../../env.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow } from '../../lib/context.js';
-import { badRequest, notFound } from '../../lib/errors.js';
+import { badRequest, notFound, fits } from '../../lib/errors.js';
 import { publicBaseUrl, titleOutside } from './access.js';
 import { freshRow, TABLE, type EventRow } from './events.js';
 import { eventLink, guestTitle, notifyUsers } from './notify.js';
@@ -53,7 +53,7 @@ export async function answerInvitation(eventId: string, key: string, input: { re
   const proposed = input.proposed_start ? new Date(input.proposed_start) : null;
   if (proposed && (Number.isNaN(proposed.getTime()) || proposed.getTime() < now().getTime())) throw badRequest('Choose a time that is still ahead.');
   const attendees = (row.attendees ?? []).map((a) => (a.email?.toLowerCase() !== guest.email!.toLowerCase() || a.type !== 'guest' ? a : {
-    ...a, rsvp: input.response, rsvp_note: input.note?.trim().slice(0, 500) || undefined, responded_at: now().toISOString(),
+    ...a, rsvp: input.response, rsvp_note: fits(input.note?.trim() ?? '', 500, 'note') || undefined, responded_at: now().toISOString(),
     proposed_start: proposed?.toISOString(), proposed_end: proposed ? new Date(proposed.getTime() + (row.end_at.getTime() - row.start_at.getTime())).toISOString() : undefined,
   }));
   await query(`update ${TABLE} set attendees = $3, updated_at = $4 where agency_id = $1 and id = $2`, [agency.id, row.id, JSON.stringify(attendees), now()]);

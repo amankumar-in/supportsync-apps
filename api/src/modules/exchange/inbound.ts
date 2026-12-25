@@ -20,7 +20,7 @@ import { query } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, conflict, HttpError, notFound, ifMissing, logFailure } from '../../lib/errors.js';
+import { badRequest, conflict, HttpError, notFound, ifMissing, logFailure, fits } from '../../lib/errors.js';
 import { audit } from '../../platform/audit.js';
 import { createRecord, getRecord, normalizePhone, updateRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
@@ -180,7 +180,7 @@ export async function setScope(ctx: Ctx, fileId: string, scope: 'full' | 'additi
   } else if (file.status === 'applied' && dropped.length) {
     const a = await applyContext(ctx, file);
     await task(a, `MIF-dropped:${fileId}`, {
-      subject: `${dropped.length} member${dropped.length === 1 ? ' is' : 's are'} no longer in the plan’s member file`, type: 'review', priority: 'high',
+      subject: `Check ${count(dropped.length, 'member')} no longer in the plan’s member file`, short: 'Check who left the plan’s file', about: String(a.payer.name).slice(0, 80), type: 'review', priority: 'high',
       description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => d.name).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
     }, { action: 'unchanged' });
   }
@@ -468,7 +468,7 @@ async function noteCoverage(a: ApplyContext, member: RecordRow, row: FileRowReco
     const patch: Record<string, unknown> = {}; if (dual !== null && existing.medicare_dual === null) patch.medicare_dual = dual; if (!existing.plan_name && input.planName) patch.plan_name = input.planName;
     if (Object.keys(patch).length) await updateRecord(a.ctx, 'coverage', existing.id, patch, { system: true, reason: a.reason });
     result.coverageId = existing.id;
-    if (dual !== null && existing.medicare_dual !== null && existing.medicare_dual !== dual) await openChange(a.ctx, { memberId: member.id, coverageId: existing.id, payerId: String(a.payer.id), source: 'plan_file', kinds: ['details'], summary: [`The plan’s ${at} says this member ${dual ? 'also has' : 'does not have'} Medicare.`], proposals: [{ key: 'medicare_dual', on: 'coverage', field: 'medicare_dual', label: 'Also has Medicare', from: existing.medicare_dual ? 'Yes' : 'No', to: dual ? 'Yes' : 'No', state: 'open' }], subject: 'Check whether the member has Medicare: the plan’s file differs' });
+    if (dual !== null && existing.medicare_dual !== null && existing.medicare_dual !== dual) await openChange(a.ctx, { memberId: member.id, coverageId: existing.id, payerId: String(a.payer.id), source: 'plan_file', kinds: ['details'], summary: [`The plan’s ${at} says this member ${dual ? 'also has' : 'does not have'} Medicare.`], proposals: [{ key: 'medicare_dual', on: 'coverage', field: 'medicare_dual', label: 'Also has Medicare', from: existing.medicare_dual ? 'Yes' : 'No', to: dual ? 'Yes' : 'No', state: 'open' }], subject: 'Check whether the member has Medicare: the plan’s file differs', short: 'Check for Medicare' });
     return;
   }
   if (input.ended) return;
@@ -561,12 +561,12 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
 
   if (recordType === 'Termed') {
     await task(a, `MIF-termed:${a.payer.id}:${cinKey}:${String(a.file.period_end ?? a.today).slice(0, 10)}`, {
-      subject: `Plan lists ${name} as ended (Termed): review for closure`, type: 'review', priority: 'high', member_id: member.id,
+      subject: `Decide whether the case of ${name} closes: the plan’s file lists it as ended (Termed)`, short: 'Decide whether the case closes', type: 'review', priority: 'high', member_id: member.id,
       description: `The plan’s member file ${fileNo} marks this member’s ECM record as Termed (final report). Nothing was closed automatically. Review the member’s episode and close it with the right reason if services have ended.`,
     }, result, member);
     // The end of ECM is a reason to look at the coverage behind it. It ends nothing by itself.
     const [held] = await query<{ id: string }>(`select id from o_coverage where agency_id = $1 and member_id = $2 and payer_id = $3 and deleted_at is null and coalesce(status, 'active') = 'active' order by effective_date desc nulls last limit 1`, [a.ctx.agency.id, member.id, a.payer.id]);
-    if (held) await openChange(a.ctx, { memberId: member.id, coverageId: held.id, payerId: String(a.payer.id), source: 'plan_file', kinds: ['plan_file_ended'], summary: [`The plan’s member file ${fileNo} lists this member’s ECM as ended. Check whether their coverage is still active.`], subject: 'Check coverage: the plan’s file lists ECM as ended' });
+    if (held) await openChange(a.ctx, { memberId: member.id, coverageId: held.id, payerId: String(a.payer.id), source: 'plan_file', kinds: ['plan_file_ended'], summary: [`The plan’s member file ${fileNo} lists this member’s ECM as ended. Check whether their coverage is still active.`], subject: 'Check coverage: the plan’s file lists ECM as ended', short: 'Check if ECM ended' });
     return result;
   }
 
@@ -629,7 +629,7 @@ async function applyMifRow(a: ApplyContext, row: FileRowRecord): Promise<RowResu
   result.referralId = referral.id; result.referralCreated = true; await returned(referral.id);
   if (result.action === 'unchanged') result.action = 'updated';
   await task(a, `MIF-assign:${referral.id}`, {
-    subject: `${recordType === 'Returned' ? 'Returned' : 'New'} plan assignment: ${name}. Acknowledge and start outreach`, type: 'follow_up', priority: 'high', member_id: member.id, referral_id: referral.id, due_date: acknowledgeBy,
+    subject: `Confirm the plan’s ${recordType === 'Returned' ? 'returned' : 'new'} assignment of ${name} and start outreach`, short: 'Confirm and start outreach', type: 'follow_up', priority: 'high', member_id: member.id, referral_id: referral.id, due_date: acknowledgeBy,
     description: acknowledgeBy
       ? `${String(a.payer.name)} assigned this member for Enhanced Care Management. Acknowledge the assignment by ${acknowledgeBy} (${count(windowDays, 'day')}, as set on the payer).`
       : `${String(a.payer.name)} assigned this member for Enhanced Care Management. No acknowledgment deadline is set for this payer, so this task has no due date. Set “Days allowed to acknowledge a referral” on the payer once the plan confirms it.`,
@@ -679,7 +679,7 @@ async function applyCsAuthRow(a: ApplyContext, row: FileRowRecord): Promise<RowR
     if (statusChanged && (status === '1' || status === '3' || status === '4')) {
       const what = status === '1' ? 'approved' : status === '3' ? 'needs more information' : 'denied';
       await task(a, `CS_AUTH-task:${authId}:${status}`, {
-        subject: `${label} for ${name}: plan ${status === '3' ? 'needs more information' : what}`, type: 'authorization', priority: status === '1' ? 'normal' : 'high', member_id: member.id,
+        subject: status === '1' ? `Start ${label} for ${name}: the plan approved it` : status === '3' ? `Send the plan what is missing for ${label} for ${name}` : `Tell ${name} that the plan denied ${label}`, short: status === '1' ? 'Start the approved service' : status === '3' ? 'Send what is missing' : 'Tell about the denial', type: 'authorization', priority: status === '1' ? 'normal' : 'high', member_id: member.id,
         description: status === '1' ? `${String(a.payer.name)} approved ${label}${start ? ` from ${start}` : ''}. Start the service and record it.` : status === '3' ? `${String(a.payer.name)} needs more information before deciding on ${label}. Send what is missing.` : `${String(a.payer.name)} denied ${label}${denial ? ` (${codeMeaning('cs_denial', denial)})` : ''}. Tell the member and whoever referred them.`,
       }, result);
     }
@@ -764,7 +764,7 @@ export async function applyInbound(ctx: Ctx, fileId: string, options: { acknowle
     if (first && file.kind === 'MIF' && dropped.length) {
       const result: RowResult = { action: 'unchanged' };
       await task(a, `MIF-dropped:${fileId}`, {
-        subject: `${dropped.length} member${dropped.length === 1 ? ' is' : 's are'} no longer in the plan’s member file`, type: 'review', priority: 'high',
+        subject: `Check ${count(dropped.length, 'member')} no longer in the plan’s member file`, short: 'Check who left the plan’s file', about: String(a.payer.name).slice(0, 80), type: 'review', priority: 'high',
         description: `These members were in the last member file from ${String(a.payer.name)} and are not in ${String(file.number)}: ${dropped.slice(0, 40).map((d) => d.name).join('; ')}${dropped.length > 40 ? '; and more (see the file)' : ''}. Check coverage and whether each is still assigned. Nothing was closed automatically.`,
       }, result);
     }
@@ -788,7 +788,7 @@ export async function resolveRow(ctx: Ctx, rowId: string, input: Decision): Prom
   if (row.match_status === 'invalid' && ['use_existing', 'create_new'].includes(input.decision)) throw badRequest('The Medi-Cal ID, name or date of birth on this row cannot be read, so it cannot be taken in. Enter the member manually, or ask the plan.');
   const file = await getRecord(ctx, 'exchange_file', row.file_id, { system: true }); if (file.status === 'replaced') throw badRequest('The plan sent a corrected file. Decide there.');
   if (input.decision === 'ask_plan') {
-    await query(`update exchange_file_row set asked_on = $2, asked_note = $3 where id = $1`, [rowId, todayIn(ctx.agency.timezone), input.note.slice(0, 500)]); await logEvent(ctx, file.id, 'plan_asked', `Row ${row.row_index + 1}: ${ctx.user.name} asked the plan. ${input.note}`.slice(0, 1000), { rowId });
+    await query(`update exchange_file_row set asked_on = $2, asked_note = $3 where id = $1`, [rowId, todayIn(ctx.agency.timezone), fits(input.note, 500, 'note')]); await logEvent(ctx, file.id, 'plan_asked', `Row ${row.row_index + 1}: ${ctx.user.name} asked the plan. ${input.note}`.slice(0, 1000), { rowId });
     const [waiting] = await query<FileRowRecord>(`select * from exchange_file_row where id = $1`, [rowId]); return { row: waiting!, result: null };
   }
   let memberId: string | null = null;

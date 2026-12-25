@@ -1,5 +1,7 @@
 // The page every foster care item shares: back arrow, type, name, status, the next step as the one primary button, the parts of
 // the item on the left, and its dates, people and steps on the right. The same shape as a compliance case.
+import { useRecordOffers } from '../../platform/RecordOffers';
+import { MoreActions } from '../../ui/Page';
 import { Stopped } from '../../platform/Stopped';
 import { DownOutlined, EditOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -42,6 +44,7 @@ interface Base { record: RecordRow; steps: OpenStep[]; can_edit?: boolean }
 export interface Area { path: (id: string) => string; home: string; homeName: string }
 const FOSTER = (object: string): Area & { step: (id: string, key: string) => string } => ({ path: (id) => `/api/foster/case/${object}/${id}`, step: (id, key) => `/api/foster/case/${object}/${id}/${key}`, home: '/foster-care', homeName: 'foster care' });
 export function CaseFrame<D extends Base = Detail>({ object, back, area, children }: { object: Kind | (string & {}); back: string; area?: Area; children: (d: D, step: (key: string) => ReactNode) => Parts }) {
+  const { id: pageId } = useParams(); const offers = useRecordOffers(object, pageId);
   const { id } = useParams(); const navigate = useNavigate(); const client = useQueryClient(); const { message } = App.useApp(); const [params, setParams] = useSearchParams();
   const { object: getObject, option } = useMeta(); const def = getObject(object);
   const [dialog, setDialog] = useState<Dialog | null>(null); const [editing, setEditing] = useState(false);
@@ -77,11 +80,13 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
           </div>
         </div>
         <div className="ss-record-actions">
+          {offers.menu && <MoreActions items={[]} folded={offers.menu} />}
           {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button>More <DownOutlined /></Button></Dropdown>}
           {main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}
         </div>
       </header>
       {parts.banner}
+      {offers.banner}
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={16}><Card className="ss-record-card"><Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} /></Card></Col>
         <Col xs={24} xl={8}>

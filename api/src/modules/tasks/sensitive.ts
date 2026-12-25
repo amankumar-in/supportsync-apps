@@ -65,7 +65,7 @@ export async function placeTasks(system: Ctx): Promise<number> {
   }
   for (const c of cases.values()) {
     const key = `episode:${c.id}:approve`; if (!nobody.has(c.id)) { await closeTask(system, key); continue; }
-    const officer = await (await import('../compliance/settings.js')).officerFor(agencyId); if (officer) await createTask(system, { subject: `Approve somebody for restricted case ${c.number}`, assignee_id: officer, due_date: today, priority: 'high', source: 'Restricted records', source_key: key });
+    const officer = await (await import('../compliance/settings.js')).officerFor(agencyId); if (officer) await createTask(system, { subject: `Approve somebody for restricted case ${c.number}`, short: 'Approve somebody for a case', assignee_id: officer, due_date: today, priority: 'high', source: 'Restricted records', source_key: key });
   }
   return moved;
 }

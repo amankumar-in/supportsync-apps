@@ -74,7 +74,7 @@ export async function syncAssessmentTasks(ctx: Ctx, episodeId: string): Promise<
       }
       await closeTask(ctx, key);
     } else {
-      const task = await createTask(ctx, { ...base, subject: young ? 'Complete the comprehensive assessment (due date not published)' : 'Complete the comprehensive assessment', assignee_id: owner, due_date: line.due, description: line.text, type: 'follow_up', source_key: key });
+      const task = await createTask(ctx, { ...base, subject: young ? 'Complete the comprehensive assessment (the plan has not published a due date)' : 'Complete the comprehensive assessment', short: 'Complete the assessment', assignee_id: owner, due_date: line.due, description: line.text, type: 'follow_up', source_key: key });
       const remind = young && days && stage.decisionOn ? `${addDays(stage.decisionOn, days)}T17:00:00Z` : null;
       const basis = young ? NOT_PUBLISHED : PLAN_BASIS;
       if (task.due_date_basis !== basis || String(task.description ?? '') !== line.text || toDay(task.due_date) !== line.due) await updateRecord(ctx, 'task', task.id, { description: line.text, due_date: line.due, due_date_basis: basis, remind_at: remind }, { system: true });
@@ -83,7 +83,7 @@ export async function syncAssessmentTasks(ctx: Ctx, episodeId: string): Promise<
       // One question to each plan. An answered one is not asked again.
       const askKey = `assessment:ask_plan:${stage.payerId}`;
       const asked = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, askKey]);
-      if (!asked.length) await createTask(ctx, { subject: `Ask ${stage.planName} when the assessment of a member under 21 is due`, assignee_id: await supervisorOf(ctx, owner ?? ctx.user.id, episodeId), type: 'follow_up', description: 'The plan has published no due date for its under-21 assessment form.', source: 'Assessment', source_key: askKey });
+      if (!asked.length) await createTask(ctx, { subject: `Ask ${stage.planName} when the assessment of a member under 21 is due`, short: 'Ask for the assessment date', assignee_id: await supervisorOf(ctx, owner ?? ctx.user.id, episodeId), type: 'follow_up', description: 'The plan has published no due date for its under-21 assessment form.', source: 'Assessment', source_key: askKey });
     }
   }
   // A 21st birthday while the assessment is open: which form applies turns on a date the plan has not confirmed, so a named person decides.
@@ -93,7 +93,7 @@ export async function syncAssessmentTasks(ctx: Ctx, episodeId: string): Promise<
   if (turns && opened && turns > opened && turns <= todayOf(ctx)) {
     const sent = await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null limit 1`, [ctx.agency.id, `assessment:${episodeId}:age21`]);
     if (!sent.length) await createTask(ctx, {
-      ...base, subject: 'Decide which assessment form applies: the member turned 21 while it is open', priority: 'high', due_date: todayOf(ctx), type: 'follow_up',
+      ...base, subject: 'Choose the assessment form: the member turned 21 while it was open', short: 'Choose the assessment form', priority: 'high', due_date: todayOf(ctx), type: 'follow_up',
       assignee_id: settingsOf(ctx).assessmentFormDeciderId || (await supervisorOf(ctx, owner ?? ctx.user.id, episodeId)) || owner,
       description: `The member turned 21 on ${us(turns)}. ${stage.planName} has not confirmed which date decides between its adult and under-21 forms. No form was changed.`, source_key: `assessment:${episodeId}:age21`,
     });
@@ -126,7 +126,7 @@ export async function blankTasks(ctx: Ctx, record: RecordRow, title: string, bla
     if (!here.length) { await closeTask(ctx, key); continue; }
     if (!open) continue;
     await createTask(ctx, {
-      subject: `Complete the blank required answers on page ${page}: ${title}`.slice(0, 200), type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: String(record.review_requested_by ?? ctx.user.id),
+      subject: `Fill in the blank required answers on page ${page}: ${title}`.slice(0, 200), short: `Fill in page ${page}`, type: 'follow_up', priority: 'high', due_date: todayOf(ctx), assignee_id: String(record.review_requested_by ?? ctx.user.id),
       member_id: (record.member_id as string | null) ?? null, episode_id: (record.episode_id as string | null) ?? null, description: `${here.slice(0, 20).map((b) => b.label).join('\n')}${here.length > 20 ? `\nand ${here.length - 20} more` : ''}`, source: 'Assessment', source_key: key,
     });
   }
@@ -170,7 +170,7 @@ defineAction({
     await sysUpdate(ctx, 'reassessment_offer', o.id, sys({ status: i.answer === 'accept' ? 'accepted' : 'dismissed', decided_by: ctx.user.id, decided_on: todayOf(ctx), dismiss_reason: i.answer === 'dismiss' ? i.reason : null }));
     if (i.answer === 'accept') {
       const [episode] = await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where agency_id = $1 and id = $2`, [ctx.agency.id, o.episode_id]);
-      await createTask(ctx, { subject: 'Reassess the member', type: 'follow_up', assignee_id: episode?.care_manager_id ?? ctx.user.id, member_id: String(o.member_id), episode_id: o.episode_id as string | null, description: String(o.detail ?? ''), source: 'Assessment', source_key: `reassess_offer:${o.id}` });
+      await createTask(ctx, { subject: 'Reassess the member', short: 'Reassess the member', type: 'follow_up', assignee_id: episode?.care_manager_id ?? ctx.user.id, member_id: String(o.member_id), episode_id: o.episode_id as string | null, description: String(o.detail ?? ''), source: 'Assessment', source_key: `reassess_offer:${o.id}` });
     }
     return { id: o.id };
   },

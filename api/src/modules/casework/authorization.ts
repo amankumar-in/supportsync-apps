@@ -209,7 +209,7 @@ export async function decideContinue(ctx: Ctx, memberId: string, input: { decisi
     await updateRecord(ctx, 'authorization', String(draft.id), { status: 'cancelled' }, { system: true, reason: 'Renewal not sent: the member is ready to step down' });
     // The graduation review opens with where it came from, so that nobody types it again.
     await (await import('./closing.js')).startReview(ctx, String(episode.id), `Renewal ${String(draft.number)}: ${input.note.trim()}`);
-    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', description_rich: taskLines([['Recorded at renewal', input.note.trim()], 'Notify the plan with its discontinuation form. The current authorization doesn’t change.']), assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
+    const task = await createRecord(ctx, 'task', { subject: 'Finish the graduation review: the member is ready to step down from ECM', short: 'Finish the graduation review', description_rich: taskLines([['Recorded at renewal', input.note.trim()], 'Notify the plan with its discontinuation form. The current authorization doesn’t change.']), assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: episode.id, type: 'follow_up', priority: 'normal', due_date: today, status: 'open', source: 'Authorization', source_key: `step-down:${String(draft.id)}` }, { system: true });
     return { decision: 'step_down', taskId: task.id };
   }
   return { decision: 'continue', taskId: null };
@@ -248,7 +248,7 @@ export async function decidePacketReview(ctx: Ctx, authorizationId: string, deci
   await updateRecord(ctx, 'authorization', authorizationId, { packet_review_status: decision, packet_reviewed_by: ctx.user.id, packet_reviewed_at: now().toISOString(), packet_review_comment: comment ?? null }, { system: true, reason: decision === 'approved' ? 'Renewal packet approved' : 'Renewal packet returned for changes' });
   const { closeReview, createTask } = await import('../clinical/common.js');
   await closeReview(ctx, 'authorization', authorizationId, 'reauthorization', decision, comment);
-  if (decision === 'returned') await createTask(ctx, { subject: 'Change the renewal packet and send it for approval again', description: comment ?? null, assignee_id: String(a.packet_review_requested_by ?? a.created_by), member_id: String(a.member_id), episode_id: (a.episode_id as string | null) ?? null, type: 'review', priority: 'high', due_date: agencyToday(ctx), source: 'Review', source_key: `renewal-returned:${authorizationId}` });
+  if (decision === 'returned') await createTask(ctx, { subject: 'Correct the renewal packet and send it for approval again', short: 'Correct the renewal packet', description: comment ?? null, assignee_id: String(a.packet_review_requested_by ?? a.created_by), member_id: String(a.member_id), episode_id: (a.episode_id as string | null) ?? null, type: 'review', priority: 'high', due_date: agencyToday(ctx), source: 'Review', source_key: `renewal-returned:${authorizationId}` });
   return { ok: true };
 }
 
@@ -367,7 +367,7 @@ export async function recordInfoRequest(ctx: Ctx, authorizationId: string, input
   if (askedOn > today) throw fieldError('askedOn', 'The date the plan asked cannot be in the future.');
   if (input.dueOn < askedOn) throw fieldError('dueOn', 'The reply cannot be due before the plan asked.');
   const owner = await ownerOf(ctx, await getRecord(ctx, 'authorization', authorizationId, { audit: false })); const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: 'Send the plan what it asked for', description: input.what.trim(), ...owner, due_date: input.dueOn, priority: 'high', source: 'Authorization', source_key: `authorization:${authorizationId}:reply` });
+  await createTask(ctx, { subject: 'Send the plan what it asked for', short: 'Send the missing documents', description: input.what.trim(), ...owner, due_date: input.dueOn, priority: 'high', source: 'Authorization', source_key: `authorization:${authorizationId}:reply` });
   await updateRecord(ctx, 'authorization', authorizationId, { status: 'pended', info_requested: input.what.trim(), info_requested_on: askedOn, info_due: input.dueOn, info_replied_on: null, info_reply_reference: null, decision_due: null }, { system: true, reason: 'The plan asked for more information' });
   return { ok: true };
 }
@@ -404,7 +404,7 @@ export async function startStreamlined(ctx: Ctx, memberId: string, startedOn?: s
   const end = addCalendarDays(start, Number(arrangement.days ?? PRESUMPTIVE_DAYS) - 1); const requestBy = subtractBusinessDays(end, REQUEST_LEAD_WORKDAYS, await calendarFor(ctx.agency.id));
   const made = await createRecord(ctx, 'authorization', { member_id: memberId, episode_id: episode.id, payer_id: payer.id, program_id: episode.program_id, type: 'presumptive', status: 'approved', start_date: start, end_date: end, notes: `Under the arrangement for ${String(arrangement.provider_type)}, confirmed ${usDays(day(arrangement.confirmed_on) ?? '')}.` }, { system: true });
   const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: requestBy, priority: 'high', source: 'Authorization', source_key: `authorization:${made.id}:request`, description: `The streamlined period ends on ${end.slice(5, 7)}/${end.slice(8, 10)}/${end.slice(0, 4)}. Without the plan’s decision by then, later services are outside an authorization.` });
+  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, short: 'Send the ECM request', assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: requestBy, priority: 'high', source: 'Authorization', source_key: `authorization:${made.id}:request`, description: `The streamlined period ends on ${end.slice(5, 7)}/${end.slice(8, 10)}/${end.slice(0, 4)}. Without the plan’s decision by then, later services are outside an authorization.` });
   return { authorizationId: made.id, ends_on: end, request_by: requestBy };
 }
 /** The first billable service of an ECM case with nothing asked of the plan makes one task, due 30 days later (ELIG-183). */
@@ -415,7 +415,7 @@ export async function askAfterFirstService(ctx: Ctx, line: RecordRow): Promise<v
   if (line.program_id && line.program_id !== episode.program_id) return;
   const served = day(line.service_date) ?? todayOf(ctx);
   const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: addCalendarDays(served, 30), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: 'A billable service is on file and no authorization has been asked for.' });
+  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, short: 'Send the ECM request', assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: memberId, episode_id: String(episode.id), due_date: addCalendarDays(served, 30), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: 'A billable service is on file and no authorization has been asked for.' });
   // Charges that wait for it say so on this task, not on a second one.
   await (await import('../billing/blockers.js')).syncBlockers(ctx, [`authorization:${String(episode.id)}:${String(payer.id)}`]);
 }
@@ -425,7 +425,7 @@ export async function askAgain(ctx: Ctx, gone: RecordRow): Promise<void> {
   if (!episode || !payer || payer.requires_auth_ecm === false || (gone.episode_id && gone.episode_id !== episode.id) || auths.some((a) => a.id !== gone.id && !['outreach', 'presumptive'].includes(String(a.type ?? 'initial')) && ['draft', 'proposed', ...WITH_PLAN].includes(String(a.status)))) return;
   const [before] = await query<{ due: string | null }>(`select to_char(t.due_date, 'YYYY-MM-DD') as due from o_task t left join wf_step s on s.task_id = t.id and s.work = 'authorization_request' where t.agency_id = $1 and t.episode_id = $2 and t.deleted_at is null and (s.id is not null or t.source_key = 'authorization:episode:' || $2 || ':request') order by t.created_at desc limit 1`, [ctx.agency.id, episode.id]);
   const { createTask } = await import('../clinical/common.js');
-  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: String(gone.member_id), episode_id: String(episode.id), due_date: before?.due ?? todayOf(ctx), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: `Request ${String(gone.number)} was withdrawn, and no other one is with the plan.` });
+  await createTask(ctx, { subject: `Send the ECM request to ${String(payer.short_name ?? payer.name)}`, short: 'Send the ECM request', assignee_id: String(episode.care_manager_id ?? ctx.user.id), member_id: String(gone.member_id), episode_id: String(episode.id), due_date: before?.due ?? todayOf(ctx), source: 'Authorization', source_key: `authorization:episode:${String(episode.id)}:request`, description: `Request ${String(gone.number)} was withdrawn, and no other one is with the plan.` });
   await (await import('../billing/blockers.js')).syncBlockers(ctx, [`authorization:${String(episode.id)}:${String(payer.id)}`]);
 }
 /** Streamlined periods that ended with no decision: the care manager and the supervisor are told once (ELIG-243). */
@@ -455,7 +455,7 @@ export async function recordDecision(ctx: Ctx, authorizationId: string, input: D
     await followStatus(ctx, denied, 'denied');
     // The plan sends the member its own notice. Care records are kept, and a person decides what happens next.
     const owner = String((a.episode_id ? (await query<{ care_manager_id: string | null }>(`select care_manager_id from o_episode where id = $1`, [a.episode_id]))[0]?.care_manager_id : null) ?? ctx.user.id);
-    await (await import('../clinical/common.js')).createTask(ctx, { subject: 'Authorization denied: decide the next step with the member', description: `The plan denied the authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: String(a.member_id), episode_id: (a.episode_id as string | null) ?? null, due_date: addCalendarDays(today, 2), priority: 'high', type: 'to_do', source: 'Authorization', source_key: `authorization:${authorizationId}:${['reauthorization', 'extension'].includes(String(a.type)) ? 'renewal_denied' : 'denied'}` });
+    await (await import('../clinical/common.js')).createTask(ctx, { subject: 'Talk with the member about the denied authorization and decide what comes next', short: 'Denied: decide what’s next', description: `The plan denied the authorization request (${input.reason.trim()}). The plan sends the member its own notice with appeal rights. Decide with your supervisor: send a new request with what was missing, support the member’s appeal, or start closing. Keep every care record.`, assignee_id: owner, member_id: String(a.member_id), episode_id: (a.episode_id as string | null) ?? null, due_date: addCalendarDays(today, 2), priority: 'high', type: 'to_do', source: 'Authorization', source_key: `authorization:${authorizationId}:${['reauthorization', 'extension'].includes(String(a.type)) ? 'renewal_denied' : 'denied'}` });
     return { ok: true };
   }
   if (!input.planReference?.trim()) throw fieldError('planReference', 'Enter the plan’s authorization number from its notice.');
@@ -485,7 +485,7 @@ export async function flagLateDecisions(): Promise<number> {
       ? { event: 'authorization.decision_late', kind: 'warning', title: `The plan’s decision on ${a.number} is overdue`, body: 'Check the plan’s portal and record the decision, or call the plan.', link: `/o/authorization/${a.id}` }
       : { event: 'authorization.reply_late', kind: 'warning', title: `A reply to the plan on ${a.number} is overdue`, body: 'The plan asked for more information and the reply date has passed.', link: `/o/authorization/${a.id}` });
     // Late is the plan's fault and the agency's work: somebody has to ask (ELIG-185).
-    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: 'Ask the plan for its decision', lines: [['Authorization', a.number]], assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.missed, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
+    if (a.owner && a.status === 'submitted') { const { systemCtx } = await import('../workflow/store.js'); const { createTask } = await import('../clinical/common.js'); await createTask(await systemCtx(a.agency_id), { subject: 'Ask the plan for its decision', short: 'Ask the plan for its decision', lines: [['Authorization', a.number]], assignee_id: a.owner, member_id: a.member_id, episode_id: a.episode_id, due_date: a.missed, priority: 'high', source: 'Authorization', source_key: `authorization:${a.id}:late` }); }
     await query(`update o_authorization set decision_overdue_flagged_at = $2 where id = $1`, [a.id, now()]);
   });
   return late.length;

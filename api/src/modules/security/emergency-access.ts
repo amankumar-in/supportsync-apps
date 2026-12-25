@@ -66,7 +66,7 @@ defineAction({
     await log(ctx, i.member_id, 'emergency_access', `Emergency access started: ${reason.label}`, i.details);
     const system = await systemCtxFor(ctx.agency); const link = '/compliance?tab=emergency-access';
     const officer = await officerFor(ctx.agency.id, [ctx.user.id]); const reviewer = (await supervisorOf(system, ctx.user.id)) ?? officer;
-    if (reviewer) await createTask(system, { subject: `Review emergency access by ${ctx.user.name}`, assignee_id: reviewer, due_date: due, source: 'Compliance', source_key: `emergency_access:${row!.id}:review`, priority: 'high' });
+    if (reviewer) await createTask(system, { subject: `Review emergency access by ${ctx.user.name}`, short: 'Review the emergency access', about: ctx.user.name, assignee_id: reviewer, due_date: due, source: 'Compliance', source_key: `emergency_access:${row!.id}:review`, priority: 'high' });
     for (const to of new Set([reviewer, officer])) if (to) await notify(system, to, `${ctx.user.name} used emergency access`, 'Open it to see the reason and what was opened.', link);
     return { access: row };
   },

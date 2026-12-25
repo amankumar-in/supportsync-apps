@@ -8,7 +8,7 @@ import { defineAction } from '../../platform/actions.js';
 import { now } from '../../lib/clock.js';
 import { getRecord, updateRecord } from '../../platform/engine.js';
 import { publishedRules } from './lookup-steps.js';
-import { careManagerOf, createTask, todayOf } from '../clinical/common.js';
+import { careManagerOf, createTask, todayOf, said, type Said } from '../clinical/common.js';
 import { answerCovers } from './order.js';
 import { verifiedSinceSql } from './in-use.js';
 import type { BatchItem } from './service.js';
@@ -65,7 +65,7 @@ defineAction({
   },
 });
 
-const WHY: Record<string, string> = { inactive: 'Ask about coverage that is not active', not_found: 'Correct the coverage details the payer did not find', payer_unavailable: 'Check eligibility again', rejected: 'Correct the coverage details the payer did not accept', error: 'Check eligibility again' };
+const WHY: Record<string, Said> = { inactive: ['Ask the member about coverage that is not active', 'Ask about the coverage'], not_found: ['Correct the coverage details the payer did not find', 'Correct the coverage details'], payer_unavailable: ['Check eligibility again', 'Check eligibility again'], rejected: ['Correct the coverage details the payer did not accept', 'Correct the coverage details'], error: ['Check eligibility again', 'Check eligibility again'] };
 defineAction({
   name: 'assign_eligibility_follow_up', title: 'Add follow-up tasks from an eligibility run', effect: 'change', permission: ['task.create', 'eligibility_batch.view'], description: 'One task for each chosen member of a run, for the person named or the member’s care manager. A member who already has an open task from this run gets no second one.',
   input: z.object({ batch_id: z.uuid('Run is required.').describe('The run.'), member_ids: z.array(z.uuid()).min(1, 'Choose at least one member.').max(500).describe('The members.'), assignee_id: z.string().max(80).nullish().describe('Who gets the tasks. The member’s care manager when left out.') }),
@@ -76,7 +76,7 @@ defineAction({
       const item = items.find((x) => x.member_id === id); if (!item) throw badRequest('Choose members of this run.'); const member = await getRecord(ctx, 'member', id, { audit: false }).catch(ifMissing(null)); if (!member) continue;
       const [episode] = await query<{ id: string }>(`select id from o_episode where agency_id = $1 and member_id = $2 and deleted_at is null and coalesce(stage, '') <> 'closed' order by created_at desc limit 1`, [ctx.agency.id, id]); const key = `eligibility_run:${i.batch_id}:${id}`;
       if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null and status not in ('done', 'cancelled')`, [ctx.agency.id, key])).length) continue;
-      await createTask(ctx, { subject: WHY[item.result ?? ''] ?? (item.state === 'skipped' ? 'Complete the coverage so that eligibility can be checked' : 'Review the eligibility answer'), description: item.message ?? undefined, assignee_id: i.assignee_id ?? (member.care_manager_id as string | null) ?? (await careManagerOf(ctx, episode?.id)) ?? ctx.user.id, due_date: todayOf(ctx), member_id: id, episode_id: episode?.id ?? null, source: 'Eligibility', source_key: key }); made += 1;
+      await createTask(ctx, { ...said(WHY[item.result ?? ''] ?? (item.state === 'skipped' ? ['Complete the coverage so that eligibility can be checked', 'Complete the coverage'] : ['Review the eligibility answer', 'Review the eligibility answer'])), description: item.message ?? undefined, assignee_id: i.assignee_id ?? (member.care_manager_id as string | null) ?? (await careManagerOf(ctx, episode?.id)) ?? ctx.user.id, due_date: todayOf(ctx), member_id: id, episode_id: episode?.id ?? null, source: 'Eligibility', source_key: key }); made += 1;
     }
     return { made };
   },

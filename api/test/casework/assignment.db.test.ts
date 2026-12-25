@@ -46,6 +46,6 @@ describe.skipIf(!url)('care team', () => {
 
   it('gives the supervisor a task when the member asks for a change', async () => {
     await actions.runAction(admin, 'request_care_manager_change', { episode_id: episodeId, wants: 'provider', note: 'ZZTEST wants another provider' });
-    expect(await db.query(`select 1 from o_task where source_key = $1 and subject like '%tell the health plan%'`, [`episode:${episodeId}:change-request:provider`])).toHaveLength(1);
+    expect(await db.query(`select 1 from o_task where source_key = $1 and subject like 'Tell the plan that %'`, [`episode:${episodeId}:change-request:provider`])).toHaveLength(1);
   });
 });

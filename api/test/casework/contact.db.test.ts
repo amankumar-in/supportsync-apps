@@ -140,7 +140,7 @@ describe.skipIf(!url)('one contact log', () => {
     // Returned: the proposer gets a task with what was asked, and may propose again later.
     contact.installContactLog();
     await supervision.decideReview(supervisor, reviewId, 'returned', 'Try the emergency contact first.');
-    const [task] = await db.query<{ description: string; assignee_id: string }>(`select description, assignee_id from o_task where agency_id = $1 and episode_id = $2 and subject like 'More outreach requested%'`, [admin.agency.id, e2.id]);
+    const [task] = await db.query<{ description: string; assignee_id: string }>(`select description, assignee_id from o_task where agency_id = $1 and episode_id = $2 and subject like 'Contact % again: your supervisor wants more tries%'`, [admin.agency.id, e2.id]);
     expect(task).toMatchObject({ description: 'Try the emergency contact first.', assignee_id: admin.user.id });
     expect((await engine.getRecord(admin, 'episode', e2.id, { system: true })).stage).toBe('outreach');
     // Approved: closing starts with the DHCS reason "unable to connect after multiple attempts".

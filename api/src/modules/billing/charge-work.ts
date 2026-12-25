@@ -11,7 +11,7 @@ import { ifMissing, badRequest, forbidden, HttpError } from '../../lib/errors.js
 import { now } from '../../lib/clock.js';
 import { addDays } from '../../lib/agency-date.js';
 import { count, usDays } from '../../lib/words.js';
-import { query } from '../../db/client.js';
+import { query, rehearse } from '../../db/client.js';
 import { openTags } from '../../db/scope.js';
 import { tagsSql } from '../../platform/sensitive.js';
 import { registerDdl } from '../../platform/ddl.js';
@@ -76,9 +76,20 @@ defineAction({
   },
 });
 defineAction({
-  name: 'preview_charge', title: 'Preview a charge', effect: 'read', permission: ['service_line.create'], description: 'What a charge would come to before it is saved: the unit price and total from the contract, the units its minutes make, and charges it repeats.',
-  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), service_date: day.describe('Date of service.'), service_code: z.string().trim().min(4).max(5).describe('Procedure or revenue code.'), modifiers: z.array(z.string().trim().length(2)).max(4).default([]).describe('Modifiers.'), units: z.number().min(0).nullish().describe('Units, when entered.'), minutes: z.number().min(0).max(1440).nullish().describe('Minutes, when entered.'), payer_id: z.uuid().nullish().describe('Payer.'), program_id: z.uuid().nullish().describe('Program.'), rendering_user_id: z.string().nullish().describe('Staff.') }),
+  name: 'preview_charge', title: 'Preview a charge', effect: 'read', permission: ['service_line.create'], description: 'What a charge would come to before it is saved: the units and total that saving it would give, and charges it repeats.',
+  input: z.object({ member_id: z.uuid('Member is required.').describe('The member.'), service_date: day.describe('Date of service.'), service_code: z.string().trim().min(4).max(5).describe('Procedure or revenue code.'), modifiers: z.array(z.string().trim().length(2)).max(4).default([]).describe('Modifiers.'), units: z.number().min(0).nullish().describe('Units, when entered.'), minutes: z.number().min(0).max(1440).nullish().describe('Minutes, when entered.'), payer_id: z.uuid().nullish().describe('Payer.'), program_id: z.uuid().nullish().describe('Program.'), rendering_user_id: z.string().nullish().describe('Staff.'), coverage_id: z.uuid().nullish().describe('Coverage.'), authorization_id: z.uuid().nullish().describe('Authorization.'), episode_id: z.uuid().nullish().describe('Case.'), site_id: z.uuid().nullish().describe('Site.'), place_of_service: z.string().max(2).nullish().describe('Place of service.'), diagnoses: z.array(z.string().max(8)).max(4).optional().describe('Diagnosis codes.'), telehealth: z.boolean().optional().describe('Telehealth.'), is_outreach: z.boolean().optional().describe('Outreach attempt.'), service_to: day.nullish().describe('Last date, for several days.') }),
   run: async (ctx, i) => previewCharge(ctx, i),
+});
+defineAction({
+  name: 'preview_correction', title: 'Preview a charge correction', effect: 'read', permission: ['service_line.edit'], description: 'The units and amount a charge would have after a correction, before it is saved.',
+  input: z.object({ charge_id: chargeId.describe('The charge.'), service_date: day.optional().describe('Date of service.'), service_code: z.string().trim().max(5).nullish().describe('Procedure code.'), revenue_code: z.string().trim().max(4).nullish().describe('Revenue code.'), modifier_1: z.string().max(2).nullish().describe('First modifier.'), modifier_2: z.string().max(2).nullish().describe('Second modifier.'), modifier_3: z.string().max(2).nullish().describe('Third modifier.'), modifier_4: z.string().max(2).nullish().describe('Fourth modifier.'), units: z.number().min(0).optional().describe('Units, when changed.'), minutes: z.number().min(0).max(1440).nullish().describe('Minutes.'), charge: z.number().min(0).optional().describe('Amount, when changed.') }),
+  run: async (ctx, i) => {
+    const { charge_id: id, ...patch } = i;
+    // The correction is made as it will be and taken back, so that what is shown is what saving gives.
+    const saved = await rehearse(() => correctLine(ctx, id, patch, 'Preview')).catch((e: unknown) => { if (e instanceof HttpError) return null; throw e; });
+    const differs = (((saved?.check_results as Row | null)?.findings ?? []) as Row[]).find((f) => f.code === 'units_changed')?.message as string | undefined;
+    return { units: saved ? Number(saved.units) : null, charge: saved?.charge === null || saved?.charge === undefined ? null : Number(saved.charge), differs: differs ?? null };
+  },
 });
 defineAction({
   name: 'get_charge_diagnoses', title: 'Get diagnosis codes for a charge', effect: 'read', permission: ['service_line.view'], description: 'The diagnosis codes on file for the member on the date of a charge, each with its source, for example the plan’s authorization or the problem list.', input: z.object({ charge_id: chargeId.describe('The charge.') }),
@@ -153,7 +164,7 @@ defineAction({
     else if (i.outcome === 'not_billable') { mustBeOpen(target); await setNonBillable(ctx, String(target.id), i.reason); }
     else {
       const note = await find(ctx, 'note', target.note_id); if (!note) throw badRequest('This charge has no note. Correct its times on the charge.');
-      await createTask(ctx, { subject: `Correct the time on note ${String(note.number)}`, description: i.reason, assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
+      await createTask(ctx, { subject: 'Correct the time on your note, so that the charge can be billed', short: 'Correct the time on the note', lines: [['Note', String(note.number)], i.reason], assignee_id: (note.author_id as string) ?? null, member_id: String(target.member_id), due_date: addDays(today(ctx), 2), type: 'to_do', source: 'Billing', source_key: `service_line:${target.id}:time` });
     }
     await logBilling(ctx, `Overlapping services reviewed: ${group.map((l) => l.number).join(', ')}. ${i.outcome === 'all_valid' ? 'All valid' : i.outcome === 'not_billable' ? `${target.number} is not billable` : `Time of ${target.number} to correct`}. ${i.reason}`, 'service_line', String(line.id));
     for (const l of group) if (l.id !== target.id || i.outcome !== 'not_billable') await recheckLine(ctx, String(l.id));
@@ -310,7 +321,7 @@ export async function askForNewCodes(ctx: Ctx): Promise<boolean> {
   const used = await query<{ code: string }>(`select distinct unnest(array[diagnosis_1, diagnosis_2, diagnosis_3, diagnosis_4]) as code from o_service_line where agency_id = $1 and deleted_at is null and service_date >= $2::date`, [ctx.agency.id, addDays(day, -180)]);
   const ending: string[] = []; for (const { code } of used) if (code) { const known = await codeOn(code, next); if (known?.valid_to && known.valid_to < next) ending.push(known.code); }
   const [admin] = await holdersOf(ctx.agency.id, 'agency_admin');
-  await createTask(ctx, { subject: `Prepare for the diagnosis code changes on ${usDays(next)}`, description: `ICD-10-CM changes on ${usDays(next)}. Current release: ${RELEASE}. ${ending.length ? `Codes in use that are ending: ${ending.sort().join(', ')}. Choose a replacement for each.` : 'No code used in the last 180 days is ending in this release.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
+  await createTask(ctx, { subject: `Prepare for the diagnosis code changes on ${usDays(next)}`, short: 'Prepare for the new codes', description: `ICD-10-CM changes on ${usDays(next)}. Current release: ${RELEASE}. ${ending.length ? `Codes in use that are ending: ${ending.sort().join(', ')}. Choose a replacement for each.` : 'No code used in the last 180 days is ending in this release.'}\nCheck templates and favorite codes too.`, assignee_id: admin?.user_id ?? null, due_date: `${year}-09-15`, priority: 'normal', source: 'Billing', source_key: key });
   return true;
 }
 

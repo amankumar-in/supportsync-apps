@@ -850,7 +850,7 @@ export async function startChecklist(ctx: Ctx, input: { userId: string; template
   for (const [n, item] of items.entries()) {
     const auto = leaves ? item.auto ?? AUTO.get(item.title) : undefined;
     const task = await createRecord(ctx, 'task', {
-      subject: `${word}: ${item.title} (${person.name})`, type: 'to_do', priority: item.access_removal ? 'high' : 'normal', assignee_id: owners[item.owner] ?? ctx.user.id, due_date: addDays(input.anchorDate, Number(item.due_days) || 0),
+      subject: `${word}: ${item.title} (${person.name})`, short: item.title.length <= 40 ? item.title : null, about: person.name, type: 'to_do', priority: item.access_removal ? 'high' : 'normal', assignee_id: owners[item.owner] ?? ctx.user.id, due_date: addDays(input.anchorDate, Number(item.due_days) || 0),
       description: [item.details, auto === 'equipment' ? things : null, item.access_removal ? 'Access removal step.' : null].filter(Boolean).join(' ') || null, labels: [word, ...(item.access_removal ? ['Access removal'] : [])], source: 'Staff', source_key: stepKey(run.id, auto ?? n),
     }, SYS);
     taskIds.push(task.id);
@@ -1045,8 +1045,8 @@ export async function runWorkforceReminders(): Promise<number> {
       for (const who of new Set([c.user_id, c.supervisor_id, c.item_owner_id].filter(Boolean) as string[])) { await tell(agency.id, who, health && who !== c.user_id ? `${left < 0 ? 'Expired' : `Expires in ${count(left, 'day')}`}: a health requirement of ${String(c.person ?? 'a staff member')}` : title, `Expiration date ${usDay(expiry)}. Add the renewal.`, '/workforce/credentials'); sent += 1; }
       // One task for its owner per expiry date, from the first warning on (WORK-037).
       const owner = (c.item_owner_id ?? c.user_id) as string | null;
-      if (owner && getObject('task')) await query(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) select $1,$2,$3,'follow_up','open','normal',$4,$2,'automation',$5,$6,$6 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
-        [agency.id, owner, `Renew ${String(c.name)}`, expiry < today ? today : expiry, `credential:${String(c.id)}:${expiry}`, now()]);
+      if (owner && getObject('task')) await query(`insert into o_task (agency_id, owner_id, subject, short, about, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) select $1,$2,$3,'Renew the credential',$7,'follow_up','open','normal',$4,$2,'automation',$5,$6,$6 where not exists (select 1 from o_task where agency_id = $1 and source_key = $5)`,
+        [agency.id, owner, `Renew ${String(c.name)}`, expiry < today ? today : expiry, `credential:${String(c.id)}:${expiry}`, now(), String(c.name).slice(0, 80)]);
     }
     const assigns = await query<Record<string, unknown>>(
       `select a.id, a.user_id, a.course_title, a.due_date, p.supervisor_id from o_training_assignment a left join o_staff_profile p on p.agency_id = a.agency_id and p.user_id = a.user_id and p.deleted_at is null
@@ -1095,8 +1095,8 @@ export async function runWorkforceReminders(): Promise<number> {
         const owner = (e.owner_id ?? e.created_by) as string | null;
         if (!owner) continue;
         const at = now();
-        const [task] = await query<{ id: string }>(`insert into o_task (agency_id, owner_id, subject, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) values ($1,$2,$3,'follow_up','open','normal',$4,$2,'Staff',$5,$6,$6) returning id`,
-          [agency.id, owner, `Follow up on payer enrollment ${String(e.number ?? '')}${e.payer ? ` with ${String(e.payer)}` : ''}`, due, `payer_enrollment:${String(e.id)}`, at]);
+        const [task] = await query<{ id: string }>(`insert into o_task (agency_id, owner_id, subject, short, description, about, type, status, priority, due_date, assignee_id, source, source_key, created_at, updated_at) values ($1,$2,$3,'Follow up on the enrollment',$7,$8,'follow_up','open','normal',$4,$2,'Staff',$5,$6,$6) returning id`,
+          [agency.id, owner, `Follow up on the enrollment with ${e.payer ? String(e.payer) : 'the payer'}`, due, `payer_enrollment:${String(e.id)}`, at, e.number ? `Enrollment: ${String(e.number)}` : null, e.payer ? String(e.payer).slice(0, 80) : null]);
         if (task) await query(`update o_payer_enrollment set follow_up_task_id = $2 where id = $1`, [e.id, task.id]);
         sent += 1;
       }

@@ -467,7 +467,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     const tasks = await engine.listRecords(admin, 'task', { filters: [{ field: 'lead_id', op: 'eq', value: leads[0]!.id }], system: true });
     const setup = await store.agencySetup(agencyId);
     expect(tasks.records).toHaveLength(1);
-    expect(tasks.records[0]).toMatchObject({ subject: 'Call lead LD-000001', assignee_id: owners[0], type: 'call', priority: 'high', due_date: calendar.addBusinessDays(calendar.dateInZone(new Date(), 'America/Los_Angeles'), 1, setup.calendar) });
+    expect(tasks.records[0]).toMatchObject({ subject: 'Call the lead', assignee_id: owners[0], type: 'call', priority: 'high', due_date: calendar.addBusinessDays(calendar.dateInZone(new Date(), 'America/Los_Angeles'), 1, setup.calendar) });
     // A lead from somewhere else is left alone.
     const walkIn = await make('lead', { first_name: 'ZZTEST Walkin', source: 'walk_in', owner_id: null });
     expect((await engine.getRecord(admin, 'lead', walkIn.id, { system: true })).owner_id).toBeNull();
@@ -603,7 +603,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await engine.updateRecord(careManager, 'episode', episode.id, { closure_reason: '1' }, { system: true });
     const request = await approvals.submitForApproval(careManager, 'episode_closure', episode.id, 'Goals met');
     expect(request.steps[0]).toMatchObject({ status: 'pending', approverIds: [supervisor.user.id] });
-    expect((await steps(instance.id)).get('n_sup')).toMatchObject({ status: 'available', owner_id: supervisor.user.id, task_name: 'Approve or return the closing of the case' });
+    expect((await steps(instance.id)).get('n_sup')).toMatchObject({ status: 'available', owner_id: supervisor.user.id, task_name: 'Decide whether the case can close' });
     await expect(approvals.submitForApproval(careManager, 'episode_closure', episode.id)).rejects.toThrow(/already waiting/);
     // A new supervisor takes over what waits for the old one, and nothing of a request whose approver was chosen another way.
     const approver = async () => (await db.query<{ steps: any[] }>(`select steps from approval_request where id = $1`, [request.id]))[0]!.steps[0].approverIds;

@@ -41,5 +41,5 @@ onRecordEvent(async ({ type, ctx, object, record }) => {
   if (!m?.family) return; const key = `referral:${record.id}:family-population`;
   if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 and deleted_at is null`, [ctx.agency.id, key])).length) return;
   const [boss] = await holdersOf(ctx.agency.id, 'supervisor');
-  await createTask(ctx, { subject: `Choose the population of focus for referral ${String(record.number)}`, assignee_id: boss?.user_id ?? (record.owner_id as string) ?? null, source: 'Referral', source_key: key, links: { referral_id: record.id }, description: 'A homeless family. Adults, families and children have different criteria. Look at the whole situation, not at one age.' });
+  await createTask(ctx, { subject: 'Choose the population of focus for the referral', short: 'Choose population of focus', assignee_id: boss?.user_id ?? (record.owner_id as string) ?? null, source: 'Referral', source_key: key, links: { referral_id: record.id }, lines: [['Referral', String(record.number)], 'A homeless family. Adults, families and children have different criteria. Look at the whole situation, not at one age.'] });
 });

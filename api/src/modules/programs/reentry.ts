@@ -7,7 +7,7 @@ import type { Ctx } from '../../lib/context.js';
 import { onRecordEvent } from '../../platform/engine.js';
 import type { HookContext, RecordRow } from '../../platform/types.js';
 import { isEcmSql } from '../casework/program-rules.js';
-import { closeTask, createTask } from '../clinical/common.js';
+import { closeTask, createTask, said, type Said } from '../clinical/common.js';
 import { transitionsOf } from './custody-link.js';
 import { ruleFor, ruleNumber } from './rules.js';
 
@@ -47,20 +47,20 @@ async function followCustody(ctx: Ctx, stay: RecordRow, moved: Record<string, un
   const at = await rulesCase(query, ctx.agency.id, stay.member_id); const today = await todayAt(query as Q, ctx.agency.id); const base = { member_id: String(stay.member_id), episode_id: at?.episode_id ?? (stay.episode_id as string | null) ?? null, assignee_id: (stay.owner_user_id as string | null) ?? at?.lead ?? null, source: 'Release from custody', priority: 'high' };
   const key = (step: string) => `custody:${stay.id}:${step}`; 
   // A task carries the real date, late or not, and follows it when the release date moves. Staff may set an earlier day, never a later one.
-  const ask = async (step: string, on: boolean, subject: string, due: string | null, field?: string) => {
-    if (!on) return closeTask(ctx, key(step)); const task = await createTask(ctx, { ...base, subject, due_date: due ?? today, source_key: key(step) }); if (!due) return; const at = day(task.due_date);
-    const date = !at || at > due || (field && moved[field]); if (task.subject !== subject || (date && at !== due)) { const { updateRecord } = await import('../../platform/engine.js'); await updateRecord(ctx, 'task', task.id, { subject, ...(date ? { due_date: due } : {}) }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
+  const ask = async (step: string, on: boolean, words: Said, due: string | null, field?: string) => {
+    if (!on) return closeTask(ctx, key(step)); const { subject, short } = said(words); const task = await createTask(ctx, { ...base, subject, short, due_date: due ?? today, source_key: key(step) }); if (!due) return; const at = day(task.due_date);
+    const date = !at || at > due || (field && moved[field]); if (task.subject !== subject || (date && at !== due)) { const { updateRecord } = await import('../../platform/engine.js'); await updateRecord(ctx, 'task', task.id, { subject, short, ...(date ? { due_date: due } : {}) }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
   };
   const inside = stay.status === 'in_custody'; const released = day(stay.released_on);
-  await ask('handoff', inside && Boolean(stay.handoff_due) && !stay.handoff_on, 'Do the warm handoff before release', day(stay.handoff_due), 'handoff_due');
-  await ask('prerelease', Boolean(released) && (stay.prerelease_services ?? 'unknown') === 'unknown', 'Find out whether the member received pre-release services', today);
+  await ask('handoff', inside && Boolean(stay.handoff_due) && !stay.handoff_on, ['Do the warm handoff before release', 'Do the warm handoff'], day(stay.handoff_due), 'handoff_due');
+  await ask('prerelease', Boolean(released) && (stay.prerelease_services ?? 'unknown') === 'unknown', ['Find out whether the member received pre-release services', 'Ask about services in custody'], today);
   // One task for the first contact after a release: the meeting when there were pre-release services, else the agency's own contact. The earlier of the two dates counts.
   const contact = released && released >= addDays(today, -60) ? (await import('../clinical/transitions.js')).releaseContact(ctx) : null; const meeting = day(stay.recovery_due) ?? day(stay.first_meeting_due);
   const dues = [meeting, contact ? addDays(released!, contact.days) : null].filter((x): x is string => Boolean(x)).sort(); const spoken = !meeting && dues.length ? await query(`select 1 from o_transition_event where agency_id = $1 and custody_stay_id = $2 and type = 'custody_release' and deleted_at is null and follow_up_done_on is not null`, [ctx.agency.id, stay.id]) : [];
-  const subject = meeting ? 'Hold the first meeting after release' : contact?.subject ?? ''; await ask('first', dues.length > 0 && !stay.first_meeting_on && !spoken.length, subject, dues[0] ?? null);
-  await ask('second', Boolean(stay.second_meeting_due) && !stay.second_meeting_on, 'Hold the second meeting and reassess after release', day(stay.second_meeting_due), 'second_meeting_due');
+  const words: Said = meeting ? ['Hold the first meeting after release', 'Hold the first meeting'] : [contact?.subject ?? '', 'Contact after release']; await ask('first', dues.length > 0 && !stay.first_meeting_on && !spoken.length, words, dues[0] ?? null);
+  await ask('second', Boolean(stay.second_meeting_due) && !stay.second_meeting_on, ['Hold the second meeting and reassess after release', 'Hold the second meeting'], day(stay.second_meeting_due), 'second_meeting_due');
   const [who] = await query<{ born: string | null }>(`select to_char(date_of_birth, 'YYYY-MM-DD') as born from o_member where id = $1`, [stay.member_id]);
-  await ask('youth', stay.status !== 'transferred' && asksPlanAboutYouth(stay, who?.born ?? null, today), 'Ask the health plan how to refer a youth or former foster youth who leaves a jail or state prison', addDays(today, 2));
+  await ask('youth', stay.status !== 'transferred' && asksPlanAboutYouth(stay, who?.born ?? null, today), ['Ask the health plan how to refer a youth or former foster youth who leaves a jail or state prison', 'Ask how to refer a youth'], addDays(today, 2));
   // The case knows it too, so that the member's page and the care team do not ask again.
   if (at?.episode_id && stay.prerelease_services && stay.prerelease_services !== 'unknown') { const { updateRecord, getRecord } = await import('../../platform/engine.js'); const e = await getRecord(ctx, 'episode', at.episode_id, { system: true }); if (e.prerelease_services !== stay.prerelease_services) await updateRecord(ctx, 'episode', at.episode_id, { prerelease_services: stay.prerelease_services }, { system: true, reason: `From custody stay ${String(stay.number)}` }); }
 }

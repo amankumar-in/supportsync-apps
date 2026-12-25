@@ -21,7 +21,7 @@ export async function sendCard(view: View, photos: { front: Photo; back: Photo |
   if (view.preview) throw badRequest('The preview is read-only.');
   await assertAllowed(view, { scope: 'coverage' }, 'coverage');
   const id = await keepScan({ agencyId: view.agency.id, memberId: view.member.id, kind: 'insurance', source: 'member_app', ...photos, note, by: { id: null, name: view.self ? 'the member' : `${view.actorName} (helper)` } });
-  await followUp(view, 'Review insurance card', note ? `Note with the photo: ${note}` : 'A photo of an insurance card was sent. Review it, then check eligibility.', 'follow_up', cardTaskKey(id));
+  await followUp(view, ['Review the insurance card', 'Review the insurance card'], note ? `Note with the photo: ${note}` : 'A photo of an insurance card was sent. Review it, then check eligibility.', 'follow_up', cardTaskKey(id));
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: view.self ? 'member' : 'helper', actorName: view.actorName, action: 'insurance_card_sent', detail: { scan: id } });
   return { ok: true };
 }

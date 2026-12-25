@@ -69,7 +69,7 @@ defineAction({
         for (const t of tasks) await updateRecord(ctx, 'task', t.id, { assignee_id: i.user_id }, { system: true, reason: `The case moved to ${chosen.name}` });
         moved = tasks.length;
       }
-      if (i.user_id !== ctx.user.id) await createTask(ctx, { subject: 'Read the handoff and take on this case', assignee_id: i.user_id, due_date: agencyToday(ctx), member_id: String(episode.member_id), episode_id: episode.id, description: note || undefined, source: 'assignment', source_key: `episode:${episode.id}:acknowledge:${i.user_id}` });
+      if (i.user_id !== ctx.user.id) await createTask(ctx, { subject: 'Read the handoff and take on this case', short: 'Read the handoff', assignee_id: i.user_id, due_date: agencyToday(ctx), member_id: String(episode.member_id), episode_id: episode.id, description: note || undefined, source: 'assignment', source_key: `episode:${episode.id}:acknowledge:${i.user_id}` });
     }
     return { moved, name: chosen.name };
   },
@@ -83,7 +83,7 @@ defineAction({
     const episode = await getRecord(ctx, 'episode', i.episode_id);
     const { supervisorOf } = await import('../clinical/common.js');
     const to = (episode.supervisor_id as string | null) ?? (await supervisorOf(ctx, (episode.care_manager_id as string | null) ?? ctx.user.id)) ?? ctx.user.id;
-    await createTask(ctx, { subject: i.wants === 'provider' ? 'The member asked for a different ECM provider: tell the health plan' : 'The member asked for a different care manager: decide and answer', assignee_id: to, due_date: agencyToday(ctx), priority: 'high', member_id: String(episode.member_id), episode_id: episode.id, description: i.note, source: 'assignment', source_key: `episode:${episode.id}:change-request:${i.wants}` });
+    await createTask(ctx, { subject: i.wants === 'provider' ? 'Tell the plan that the member wants a different ECM provider' : 'Decide on the member’s wish for a different care manager', short: i.wants === 'provider' ? 'Report the wish to change' : 'Decide on a new care manager', assignee_id: to, due_date: agencyToday(ctx), priority: 'high', member_id: String(episode.member_id), episode_id: episode.id, description: i.note, source: 'assignment', source_key: `episode:${episode.id}:change-request:${i.wants}` });
     return { asked: true };
   },
 });

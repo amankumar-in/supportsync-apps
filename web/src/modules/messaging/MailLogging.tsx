@@ -67,7 +67,7 @@ export function MailLoggingRules() {
   };
   if (!rules.data) return rules.error ? <Section title="Email logging"><Nothing title="Email logging rules could not load" action={<Button onClick={() => void rules.refetch()}>Try again</Button>} /></Section> : null;
   return (
-    <Section title="Email logging" extra={changed && <Button loading={busy} onClick={() => void save()}>Save email logging</Button>}>
+    <Section title="Email logging" extra={changed && <Button data-saves loading={busy} onClick={() => void save()}>Save email logging</Button>}>
       <Form form={form} layout="vertical" initialValues={rules.data} onValuesChange={() => setChanged(true)}>
         <Form.Item name="members" label="Log email with members and prospective members" valuePropName="checked"><Switch /></Form.Item>
         <Form.Item name="excluded_domains" label="Domains never logged"><Select mode="tags" tokenSeparators={[',', ' ']} open={false} suffixIcon={null} placeholder="example.org" /></Form.Item>

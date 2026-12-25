@@ -77,7 +77,7 @@ async function offered(ctx: Ctx): Promise<Benefit[]> { const rows = await query<
 async function certificateTask(ctx: Ctx, userId: string) {
   const files = (await workerFiles(ctx, [userId], agencyToday(ctx), 'chw')).get(userId) ?? []; const key = `worker:${userId}:certificate`; const due = files[0]?.certificate_due;
   if (!due) return closeTask(ctx, key);
-  await createTask(ctx, { subject: 'Get a community health worker certificate', assignee_id: userId, due_date: due, source: 'Staff', source_key: key });
+  await createTask(ctx, { subject: 'Get a community health worker certificate', short: 'Get the certificate', assignee_id: userId, due_date: due, source: 'Staff', source_key: key });
 }
 onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   if (object === 'program_qualification' && record.benefit === 'chw') return certificateTask(ctx, String(record.user_id));
@@ -88,5 +88,5 @@ onRecordEvent(async ({ type, ctx, object, record, changes }) => {
   const today = agencyToday(ctx); const who = String(record.care_manager_id); const key = `worker:${record.id}:${who}`; const found = (await workerWarnings(ctx, [who], (record.program_id as string | null) ?? null, today)).get(who);
   if (!found) return closeTask(ctx, key);
   const to = await supervisorOf(ctx, who, String(record.id)); if (!to || to === who) return; const [u] = await query<{ name: string }>(`select name from "user" where id = $1`, [who]);
-  await createTask(ctx, { subject: `Check the qualification of ${u?.name ?? 'a staff member'} for the assigned case`, assignee_id: to, due_date: addDays(today, 1), source: 'Staff', source_key: key });
+  await createTask(ctx, { subject: `Check the qualification of ${u?.name ?? 'a staff member'} for the assigned case`, short: 'Check a qualification', about: u?.name ?? null, assignee_id: to, due_date: addDays(today, 1), source: 'Staff', source_key: key });
 });

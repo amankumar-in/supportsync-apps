@@ -4,7 +4,7 @@
 import { agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { AgencyRow, Ctx } from '../../lib/context.js';
-import { badRequest, notFound, ifMissing } from '../../lib/errors.js';
+import { badRequest, notFound, ifMissing, fits } from '../../lib/errors.js';
 import { query } from '../../db/client.js';
 import { inAgency } from '../../db/scope.js';
 import { getRecord, picklistOptions } from '../../platform/engine.js';
@@ -64,7 +64,7 @@ export async function askForRecords(view: View, input: { want: 'inspect' | 'copi
   const row = await sysCreate(appCtx(view), 'records_request', {
     member_id: view.member.id, kind: input.want, requester: view.self ? 'member' : 'representative', ...(view.self ? {} : { requester_name: view.actorName, contact_id: contact }),
     received_on: agencyToday(appCtx(view)), method: view.self ? 'member_app' : 'through_a_helper', format: input.want === 'copies' ? (input.format === 'paper' ? 'paper' : 'electronic') : null,
-    for_benefits: input.for_benefits_claim === true, request_note: input.note?.trim().slice(0, 1000) || null, source: 'Member website', portal_account_id: view.account?.id ?? null,
+    for_benefits: input.for_benefits_claim === true, request_note: fits(input.note?.trim() ?? '', 1000, 'note') || null, source: 'Member website', portal_account_id: view.account?.id ?? null,
   });
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: kindOf(view), actorName: view.actorName, action: 'records_requested', detail: { id: row.id, want: input.want } });
   return { ok: true, id: row.id };
@@ -78,7 +78,7 @@ export async function askSecondReview(view: View, id: string) {
   if (r.requester !== 'member' || !['completed', 'denied'].includes(String(r.status)) || r.some_withheld !== true) throw badRequest('This request has nothing to review.');
   if (r.second_review_on) throw badRequest('You already asked for a review.');
   await sysUpdate(ctx, 'records_request', id, { second_review_on: agencyToday(ctx) }, 'Asked for in the member website');
-  await giveTask(ctx, 'records_request', r, 'second_ask', 'Assign second review of', r.assigned_to as string | null, agencyToday(ctx), 'high');
+  await giveTask(ctx, 'records_request', r, 'second_ask', ['Assign the second review of a records request', 'Assign the second review'], r.assigned_to as string | null, agencyToday(ctx), 'high');
   await tell(ctx, r.assigned_to as string | null, 'records_request', id);
   await logEvent({ agencyId: view.agency.id, memberId: view.member.id, accountId: view.account?.id, actorKind: 'member', actorName: view.actorName, action: 'second_review_requested', detail: { id } });
   return { ok: true };
