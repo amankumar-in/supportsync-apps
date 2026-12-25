@@ -6,7 +6,7 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
 import { badRequest, conflict, forbidden, needs } from '../../lib/errors.js';
-import { count, phoneText } from '../../lib/words.js';
+import { count, phoneText, usDay } from '../../lib/words.js';
 import { getRecord } from '../../platform/engine.js';
 import type { RecordRow } from '../../platform/types.js';
 import { area, bool, date, num, pick, text } from '../../objects/helpers.js';
@@ -32,10 +32,11 @@ const past = { max: 0 } as const;
 
 export interface Person { id: string; name: string; role: string; date_of_birth: string; drives: boolean | null; lived_elsewhere: boolean | null; left_on: string | null }
 export const peopleOf = (agencyId: string, homeId: string) => query<Person>(`select id, concat_ws(' ', first_name, last_name) as name, role, date_of_birth::text as date_of_birth, drives, lived_elsewhere, left_on::text as left_on from o_foster_person where agency_id = $1 and home_id = $2 and deleted_at is null order by (role = 'applicant') desc, date_of_birth`, [agencyId, homeId]);
-export interface Requirement { id: string; name: string; rule: string; scope: string; basis: string | null; status: string; due_on: string | null; done_on: string | null; expires_on: string | null; reference: string | null; note: string | null; blocks: boolean | null; person_id: string | null; person: string | null; placement_id: string | null; verified_by_name: string | null; source_key: string }
-export const requirementsOf = (agencyId: string, where: 'home_id' | 'placement_id', id: string) => query<Requirement>(
+export interface Requirement { id: string; name: string; rule: string; scope: string; basis: string | null; status: string; due_on: string | null; done_on: string | null; expires_on: string | null; reference: string | null; note: string | null; blocks: boolean | null; person_id: string | null; person: string | null; placement_id: string | null; verified_by_name: string | null; source_key: string; /** A check that somebody else decides is complete only with its number. */ needs_reference: boolean }
+const WITH_REFERENCE = RULES.filter((r) => r.reference).map((r) => r.key);
+export const requirementsOf = async (agencyId: string, where: 'home_id' | 'placement_id', id: string) => (await query<Requirement>(
   `select r.id, r.name, r.rule, r.scope, r.basis, r.status, r.due_on::text as due_on, r.done_on::text as done_on, r.expires_on::text as expires_on, r.reference, r.note, r.blocks, r.person_id, concat_ws(' ', p.first_name, p.last_name) as person, r.placement_id, u.name as verified_by_name, r.source_key
-     from o_foster_requirement r left join o_foster_person p on p.id = r.person_id left join "user" u on u.id = r.verified_by where r.agency_id = $1 and r."${where}" = $2 and r.deleted_at is null order by (r.status in ('needed','failed')) desc, r.due_on nulls last, r.created_at, r.name`, [agencyId, id]);
+     from o_foster_requirement r left join o_foster_person p on p.id = r.person_id left join "user" u on u.id = r.verified_by where r.agency_id = $1 and r."${where}" = $2 and r.deleted_at is null order by (r.status in ('needed','failed')) desc, r.due_on nulls last, r.created_at, r.name`, [agencyId, id])).map((r) => ({ ...r, needs_reference: WITH_REFERENCE.includes(r.rule) }));
 
 export async function rulesFor(agencyId: string): Promise<Rule[]> {
   const extra = await query<ExtraRule>(`select id, name, scope, due_days::int as due_days, repeat_months::int as repeat_months, coalesce(blocks, false) as blocks, basis from o_foster_rule where agency_id = $1 and deleted_at is null and active is not false order by created_at`, [agencyId]);
@@ -118,6 +119,7 @@ export async function decideRequirement(ctx: Ctx, id: string, v: { result: 'comp
     if (HOURS[r.rule]) throw badRequest(`This requirement completes when ${HOURS[r.rule]!.toLowerCase()} training hours are recorded.`);
     if (!v.done_on) throw badRequest('Completed date is required.'); if (v.done_on > agencyToday(ctx)) throw badRequest('Completed date cannot be in the future.');
     const rule = (await rulesFor(ctx.agency.id)).find((x) => x.key === r.rule);
+    if (rule?.reference && !v.reference?.trim()) throw badRequest('Reference number is required. Enter the number or the date on the clearance letter.');
     if (rule?.expires && !v.expires_on) throw badRequest('Expiration date is required.'); if (v.expires_on && v.expires_on <= v.done_on) throw badRequest('Expiration date must be after the completed date.');
     await finish(ctx, { ...r, due_on: day(r.due_on) }, { done_on: v.done_on, expires_on: v.expires_on, reference: v.reference, note: v.note, by: ctx.user.id }); return;
   }
@@ -141,7 +143,7 @@ const nextBusinessDay = async (ctx: Ctx) => addBusinessDays(agencyToday(ctx), 1,
 /** The certificate the standards describe: agency, family, address, dates, capacity and conditions, and never a child's name (88331.8). */
 async function certificate(ctx: Ctx, r: Record<string, unknown> & { id: string }, s: FosterSettings, why: string): Promise<void> {
   const people = (await peopleOf(ctx.agency.id, r.id)).filter((p) => p.role === 'applicant' && !p.left_on);
-  const us = (d: unknown) => { const x = day(d); return x ? `${x.slice(5, 7)}/${x.slice(8)}/${x.slice(0, 4)}` : ''; };
+  const us = (d: unknown) => { const x = day(d); return x ? usDay(x) : ''; };
   const body = ['# Certificate of approval', '', `Foster family agency: ${s.license_name ?? ctx.agency.name}`, `License number: ${s.license_number ?? ''}`, '', `Resource family: ${people.map((p) => p.name).join(' and ') || r.name}`, `Address: ${[r.street, r.unit, r.city, [r.state, r.zip].filter(Boolean).join(' ')].filter(Boolean).join(', ')}`,
     `Approval date: ${us(r.approved_on)}`, ...(why === 'Approval' ? [] : [`${why} date: ${us(agencyToday(ctx))}`]), `Capacity: ${r.capacity}`, `Conditions: ${r.conditions || 'None'}`, `Approved for a specific child: ${r.specific_child ? 'Yes' : 'No'}`, '', 'This approval cannot be transferred to another person or address.', '', 'Agency representative: ______________________________   Date: ______________'].join('\n');
   const title = 'Certificate of approval';
@@ -150,25 +152,32 @@ async function certificate(ctx: Ctx, r: Record<string, unknown> & { id: string }
 }
 
 const capacityAsks = (r: RecordRow): Ask[] => [
-  { ...num('capacity', 'Approved capacity', { required: true, min: 1 }), initial: r.capacity ?? r.requested_capacity }, { ...text('capacity_reason', 'Reason for lower capacity', { help: 'Required when it is lower than the capacity the family asked for.' }), initial: r.capacity_reason },
+  { ...num('capacity', 'Approved capacity', { required: true, min: 1 }), initial: r.capacity ?? r.requested_capacity }, { ...text('capacity_reason', 'Reason for a different capacity', { help: r.requested_capacity ? `Required when it differs from the ${r.requested_capacity} the family asked for.` : undefined }), initial: r.capacity_reason },
   { ...text('dap_reference', 'Documented Alternative Plan', { help: 'The state’s approval, when the home would have more than six children.' }), initial: r.dap_reference }, { ...area('conditions', 'Conditions'), initial: r.conditions },
 ];
 async function checkCapacity(ctx: Ctx, r: RecordRow, v: Record<string, unknown>): Promise<void> {
   const problem = capacityProblem({ capacity: Number(v.capacity), own_children: ownChildren(await peopleOf(ctx.agency.id, r.id), agencyToday(ctx)), dap: v.dap_reference as string | null, home_type: r.home_type as string });
   if (problem) throw badRequest(problem);
-  if (r.requested_capacity && Number(v.capacity) < Number(r.requested_capacity) && !v.capacity_reason) throw badRequest('Reason for lower capacity is required.');
+  if (r.requested_capacity && Number(v.capacity) !== Number(r.requested_capacity) && !v.capacity_reason) throw badRequest(`The family asked for a capacity of ${r.requested_capacity}. Correct the approved capacity, or enter the reason for a different capacity.`);
   const placed = await placedIn(ctx.agency.id, r.id); if (Number(v.capacity) < placed) throw badRequest(`${count(placed, 'child is', 'children are')} placed here. Capacity cannot be lower.`);
+}
+
+/** An application is open until it is decided, also while it waits for its approval. */
+const applying = (r: Record<string, unknown>) => ['applicant', 'submitted'].includes(String(r.status));
+/** What an approval needs, told already to the person who sends the home for it. */
+async function assertReady(ctx: Ctx, r: RecordRow): Promise<void> {
+  const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', r.id));
+  if (missing.length) throw badRequest(`Still needed: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
+  if (!(await peopleOf(ctx.agency.id, r.id)).some((p) => p.role === 'applicant' && !p.left_on)) throw needs('Add the resource parents first.', { to: `/foster-care/homes/${r.id}?tab=people`, label: 'Open People' });
+  if (!r.street || !r.city) throw badRequest('Add the home’s address first: open More, then Edit.');
 }
 
 export const homeSteps: FosterStep[] = [
   {
-    key: 'approve', label: 'Approve', primary: true, open: (r, ctx) => r.status === 'applicant' && manages(ctx) && r.worker_id !== ctx.user.id,
+    key: 'approve', label: 'Approve', primary: true, open: (r, ctx) => applying(r) && manages(ctx) && r.worker_id !== ctx.user.id,
     asks: (r, ctx) => [{ ...date('approved_on', 'Approval date', { required: true, ...past }), initial: agencyToday(ctx) }, ...capacityAsks(r), bool('specific_child', 'Approved for a specific child')],
     run: async (ctx, r, v, s) => {
-      const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', r.id));
-      if (missing.length) throw badRequest(`Not ready to approve. Still needed: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
-      if (!(await peopleOf(ctx.agency.id, r.id)).some((p) => p.role === 'applicant' && !p.left_on)) throw needs('Add the resource parents first.', { to: `/foster-care/homes/${r.id}`, label: 'Open the home' });
-      if (!r.street || !r.city) throw needs('Add the home’s address first.', { to: `/foster-care/homes/${r.id}`, label: 'Open the home' });
+      await assertReady(ctx, r);
       if (String(v.approved_on) < day(r.applied_on)!) throw badRequest('Approval date cannot be before the application date.');
       await checkCapacity(ctx, r, v);
       const patch = { ...v, ...moved(ctx, r, 'approved', String(v.approved_on)), approved_by: ctx.user.id, update_due: addMonths(String(v.approved_on), LAW.approval_months) };
@@ -180,10 +189,15 @@ export const homeSteps: FosterStep[] = [
   {
     key: 'submit', label: 'Send for approval', primary: true, open: (r, ctx) => r.status === 'applicant' && (r.worker_id === ctx.user.id || !manages(ctx)),
     run: async (ctx, r) => {
-      const missing = openBlocks(await requirementsOf(ctx.agency.id, 'home_id', r.id)); if (missing.length) throw badRequest(`Still needed: ${missing.slice(0, 6).join('; ')}${missing.length > 6 ? `; and ${missing.length - 6} more` : ''}.`);
+      await assertReady(ctx, r);
       const boss = await supervisorFor(ctx.agency.id, r.worker_id); if (!boss) throw badRequest('No other person can approve homes. Give a supervisor the foster care permission in Admin.');
       await homeTask(ctx, r, 'review', 'Review and approve home', boss, agencyToday(ctx), 'high'); await notify(ctx, boss, 'A foster care item needs your attention', 'Open it to see what is needed.', homePath(r.id));
+      return { patch: moved(ctx, r, 'submitted', agencyToday(ctx)) };
     },
+  },
+  {
+    key: 'send_back', label: 'Send back', open: (r, ctx) => r.status === 'submitted' && manages(ctx), asks: () => [area('why', 'What is still needed', { required: true })],
+    run: async (ctx, r, v) => { await closeTask(ctx, `foster_home:${r.id}:review`); await notify(ctx, r.worker_id as string, 'A home was sent back', 'Open it to see what is needed.', homePath(r.id)); return { patch: moved(ctx, r, 'applicant', agencyToday(ctx)), note: v.why as string }; },
   },
   {
     key: 'capacity', label: 'Change capacity', open: (r, ctx) => r.status === 'approved' && manages(ctx), asks: capacityAsks,
@@ -195,10 +209,10 @@ export const homeSteps: FosterStep[] = [
     run: async (ctx, r, v) => {
       const rows = await requirementsOf(ctx.agency.id, 'home_id', r.id); if (rows.some((x) => x.rule.startsWith('update:') && x.status === 'needed')) throw badRequest('An approval update is already in progress.');
       const today = agencyToday(ctx); const { opens } = updateWindow(day(r.update_due)!);
-      if (v.why === 'due' && today < opens) throw badRequest(`The update can start 60 days before the due date, on ${opens.slice(5, 7)}/${opens.slice(8)}/${opens.slice(0, 4)}.`);
+      if (v.why === 'due' && today < opens) throw badRequest(`The update can start 60 days before the due date, on ${usDay(opens)}.`);
       const due = v.why === 'due' ? day(r.update_due)! : addDays(String(v.changed_on), 30); const basis = 'Interim Licensing Standards 88371'; const round = rows.filter((x) => x.rule === 'update:report').length + 1;
       for (const [key, name] of [['assessment', 'Health and safety assessment (LIC 03) for the update'], ['interviews', 'Interviews for the update'], ['checks', 'Subsequent arrest notices confirmed for every adult'], ['report', 'Approval update report (RFA 06), signed']] as const) await addRequirement(ctx, { key: `update:${key}`, name, scope: 'home', basis, blocks: false }, { home_id: r.id, due_on: due, key: `${r.id}:home:update:${key}:${round}` });
-      return { note: v.why === 'due' ? '24-month update' : v.why === 'moved' ? `Family moved ${v.changed_on}` : `Significant change ${v.changed_on}` };
+      return { note: v.why === 'due' ? '24-month update' : v.why === 'moved' ? `Family moved ${usDay(String(v.changed_on))}` : `Significant change ${usDay(String(v.changed_on))}` };
     },
   },
   {
@@ -227,8 +241,8 @@ export const homeSteps: FosterStep[] = [
       return { patch: { ...moved(ctx, r, 'approved', String(v.active_on)), inactive_from: null, inactive_until: null, inactive_reason: null } };
     },
   },
-  { key: 'withdraw', label: 'Withdraw application', open: (r) => r.status === 'applicant', danger: true, asks: (_r, ctx) => endAsks(ctx), run: async (ctx, r, v) => ({ patch: { ...v, ...moved(ctx, r, 'withdrawn', String(v.ended_on)) }, note: v.ended_reason as string }) },
-  { key: 'deny', label: 'Deny application', open: (r, ctx) => r.status === 'applicant' && manages(ctx), danger: true, warning: 'A denied application cannot be reopened. The family must be told in writing of the decision and its right to appeal.', asks: (_r, ctx) => endAsks(ctx), run: async (ctx, r, v) => { await homeTask(ctx, r, 'denied', 'Send the written notice of denial for', r.worker_id, await nextBusinessDay(ctx), 'high'); return { patch: { ...v, ...moved(ctx, r, 'denied', String(v.ended_on)) }, note: v.ended_reason as string }; } },
+  { key: 'withdraw', label: 'Withdraw application', open: applying, danger: true, asks: (_r, ctx) => endAsks(ctx), run: async (ctx, r, v) => { await closeTask(ctx, `foster_home:${r.id}:review`); return { patch: { ...v, ...moved(ctx, r, 'withdrawn', String(v.ended_on)) }, note: v.ended_reason as string }; } },
+  { key: 'deny', label: 'Deny application', open: (r, ctx) => applying(r) && manages(ctx), danger: true, warning: 'A denied application cannot be reopened. The family must be told in writing of the decision and its right to appeal.', asks: (_r, ctx) => endAsks(ctx), run: async (ctx, r, v) => { await closeTask(ctx, `foster_home:${r.id}:review`); await homeTask(ctx, r, 'denied', 'Send the written notice of denial for', r.worker_id, await nextBusinessDay(ctx), 'high'); return { patch: { ...v, ...moved(ctx, r, 'denied', String(v.ended_on)) }, note: v.ended_reason as string }; } },
   {
     key: 'end', label: 'End approval', danger: true, open: (r, ctx) => ['approved', 'inactive'].includes(String(r.status)) && manages(ctx), warning: 'The approval cannot be restored. The family would have to apply again.',
     asks: (_r, ctx) => [pick('how', 'Reason type', 'foster_end_type', { required: true }), ...endAsks(ctx)],

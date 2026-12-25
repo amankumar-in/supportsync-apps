@@ -8,3 +8,5 @@
 .fc-total { display: flex; justify-content: flex-end; gap: 24px; }
 .fc-tools { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .fc-tools .cp-filter { max-width: 280px; }
+.fc-problems { margin: 0; padding-inline-start: 18px; }
+.fc-none { display: grid; gap: 4px; justify-items: center; padding: 12px 0; }

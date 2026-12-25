@@ -12,7 +12,7 @@ import { Choose, searchBox } from '../../ui/Choose';
 import { FileField, type ProofFile } from '../planforms/ProofFields';
 import type { Ask } from './types';
 
-export interface Dialog { label: string; asks: Ask[]; warning?: string | null; intro?: string | null; danger?: boolean; /** The item a file is uploaded to. */ record?: { object: string; id: string }; run: (values: Record<string, unknown>) => Promise<void> }
+export interface Dialog { label: string; /** The button, when it says something else than the title; it may follow the answers. */ ok?: (values: Record<string, unknown>) => string; asks: Ask[]; warning?: string | null; intro?: string | null; danger?: boolean; /** The item a file is uploaded to. */ record?: { object: string; id: string }; run: (values: Record<string, unknown>) => Promise<void> }
 
 /** A letter is written as it will look, not as plain text with marks in it. */
 const isLetter = (a: Ask) => a.type === 'textarea' && (a.rows ?? 0) >= 10;
@@ -54,6 +54,9 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
   const draft = (changed: Record<string, unknown>) => { for (const a of step.asks) if (a.drafts && a.drafts.by in changed) {
     const written = String(form.getFieldValue(a.key) ?? ''); const next = a.drafts.text[String(changed[a.drafts.by])]; if (next !== undefined && (!written.trim() || Object.values(a.drafts.text).includes(written))) form.setFieldValue(a.key, next);
   } };
+  /** A confirmation counts only with Yes, and says so before a password is asked for. */
+  const yes = (a: Ask) => (a.type === 'boolean' && a.required ? [{ validator: (_: unknown, v: unknown) => (v === false ? Promise.reject(new Error('Choose Yes to continue.')) : Promise.resolve()) }] : []);
+  const ok = step.ok?.(values) ?? step.label;
   const body = (
     <Form form={form} layout="vertical" requiredMark="optional" initialValues={Object.fromEntries(step.asks.filter((a) => a.initial !== undefined && a.initial !== null).map((a) => [a.key, a.initial]))}
       onValuesChange={(v) => { setDirty(true); draft(v as Record<string, unknown>); }} onFinish={(v) => void finish(v as Record<string, unknown>)}>
@@ -66,14 +69,14 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
           <Form.Item name={a.key} extra={a.help} rules={[{ required: a.required, message: `${a.label} is required.` }]}><FieldInput field={a} /></Form.Item>
         </WriteWithAi>) : (
         <Form.Item key={a.key} name={a.key} label={a.label} extra={a.help} dependencies={a.either ? [a.either] : undefined}
-          rules={[{ required: a.required || (Boolean(a.either) && !values[a.either!]), message: a.either ? 'One of these two is required.' : `${a.label} is required.` }]}><AskInput ask={a} record={step.record} /></Form.Item>)
+          rules={[{ required: a.required || (Boolean(a.either) && !values[a.either!]), message: a.either ? 'One of these two is required.' : `${a.label} is required.` }, ...yes(a)]}><AskInput ask={a} record={step.record} /></Form.Item>)
       ))}
     </Form>
   );
   const save = { type: 'primary' as const, danger: step.danger, loading: busy, onClick: () => form.submit() };
   return long ? (
-    <Drawer open title={step.label} size={640} onClose={close} className="ss-form-drawer" footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button {...save}>{step.label}</Button></div>}>{body}</Drawer>
+    <Drawer open title={step.label} size={640} onClose={close} className="ss-form-drawer" footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button {...save}>{ok}</Button></div>}>{body}</Drawer>
   ) : (
-    <Modal open width={480} title={step.label} onCancel={close} cancelText="Cancel" okText={step.label} okButtonProps={{ danger: step.danger, loading: busy }} onOk={() => form.submit()}>{body}</Modal>
+    <Modal open width={480} title={step.label} onCancel={close} cancelText="Cancel" okText={ok} okButtonProps={{ danger: step.danger, loading: busy }} onOk={() => form.submit()}>{body}</Modal>
   );
 }

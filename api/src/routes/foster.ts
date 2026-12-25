@@ -12,7 +12,7 @@ import { listSteps } from '../modules/compliance/flow.js';
 import * as homes from '../modules/foster/homes.js';
 import * as money from '../modules/foster/money.js';
 import * as placements from '../modules/foster/placements.js';
-import { LAW, updateWindow } from '../modules/foster/rules.js';
+import { ageOn, LAW, updateWindow } from '../modules/foster/rules.js';
 import { fosterSettings, saveFoster, turnOff, turnOn } from '../modules/foster/settings.js';
 import * as work from '../modules/foster/work.js';
 import { openTags } from '../db/scope.js';
@@ -28,6 +28,12 @@ async function on(ctx: Ctx) { const s = await fosterSettings(ctx.agency.id); if 
 /** A name shown beside a link the person may not be able to open: the home's name is not a child's. */
 const label = async (ctx: Ctx, object: string, id: unknown) => (id ? await getRecord(ctx, object, String(id)).then((r) => ({ id: r.id, number: r.number as string, name: (r.name as string) ?? null, status: r.status as string }), () => null) : null);
 
+/** The child of a request or placement, for its title. Nothing for a record with a tag, or for who may not open the member. */
+const childOf = async (ctx: Ctx, record: Record<string, unknown>) => {
+  if (placements.strings(record.sensitive_tags).length) return null; const m = await getRecord(ctx, 'member', String(record.member_id)).catch(ifMissing(null)); if (!m) return null;
+  const born = homes.day(m.date_of_birth); return { name: [m.first_name, m.last_name].filter(Boolean).join(' ') || null, age: born ? ageOn(born, agencyToday(ctx)) : null };
+};
+
 async function detail(ctx: Ctx, object: Kind, id: string) {
   const s = await on(ctx); const record = await getRecord(ctx, object, id, { audit: true }); const A = ctx.agency.id;
   const base = { record, steps: ctx.can(`${object}.edit`) || homes.manages(ctx) || ctx.can('foster.pay') ? await listSteps(ctx, STEPS[object], record as RecordRow, s) : [], manages: homes.manages(ctx), pays: ctx.can('foster.pay'), can_edit: ctx.can(`${object}.edit`) };
@@ -39,8 +45,8 @@ async function detail(ctx: Ctx, object: Kind, id: string) {
     const update = record.update_due ? updateWindow(homes.day(record.update_due)!) : null;
     return { ...base, requirements: requirements.filter((r) => !r.placement_id), missing: homes.openBlocks(requirements), placements: here.map(({ member_id: _m, worker_id: _w, ...p }) => p), placed: here.filter((p) => ['planned', 'placed'].includes(String(p.status))).length, update, law: LAW };
   }
-  if (object === 'foster_request') return { ...base, offers: (await placements.offersOf(ctx, id)), from: await label(ctx, 'foster_placement', record.from_placement_id), placement: (await query(`select id, number, status from o_foster_placement where agency_id = $1 and request_id = $2 and deleted_at is null and status <> 'cancelled'`, [A, id]))[0] ?? null };
-  if (object === 'foster_placement') return { ...base, requirements: await homes.requirementsOf(A, 'placement_id', id), home: await label(ctx, 'foster_home', record.home_id), home_name: (await query<{ name: string }>(`select name from o_foster_home where id = $1`, [record.home_id]))[0]?.name ?? null, request: await label(ctx, 'foster_request', record.request_id), previous: await label(ctx, 'foster_placement', record.previous_id),
+  if (object === 'foster_request') return { ...base, child: await childOf(ctx, record), offers: (await placements.offersOf(ctx, id)), from: await label(ctx, 'foster_placement', record.from_placement_id), placement: (await query(`select id, number, status from o_foster_placement where agency_id = $1 and request_id = $2 and deleted_at is null and status <> 'cancelled'`, [A, id]))[0] ?? null };
+  if (object === 'foster_placement') return { ...base, child: await childOf(ctx, record), requirements: await homes.requirementsOf(A, 'placement_id', id), home: await label(ctx, 'foster_home', record.home_id), home_name: (await query<{ name: string }>(`select name from o_foster_home where id = $1`, [record.home_id]))[0]?.name ?? null, request: await label(ctx, 'foster_request', record.request_id), previous: await label(ctx, 'foster_placement', record.previous_id),
     next_request: (await query(`select id, number, status from o_foster_request where agency_id = $1 and from_placement_id = $2 and deleted_at is null and status <> 'not_placed' order by created_at desc limit 1`, [A, id]))[0] ?? null,
     history: await query(`select p.id, p.number, h.name as home, p.start_on::text as start_on, p.end_on::text as end_on, p.end_reason, p.status from o_foster_placement p join o_foster_home h on h.id = p.home_id where p.agency_id = $1 and p.member_id = $2 and p.deleted_at is null and p.status <> 'cancelled' order by p.start_on desc nulls first`, [A, record.member_id]) };
   if (object === 'foster_statement') return { ...base, payer: (await query<{ name: string }>(`select name from ${record.kind === 'county' ? 'o_organization' : 'o_foster_home'} where id = $1 and agency_id = $2`, [record.kind === 'county' ? record.organization_id : record.home_id, A]))[0]?.name ?? null, preparer: record.prepared_by === ctx.user.id };

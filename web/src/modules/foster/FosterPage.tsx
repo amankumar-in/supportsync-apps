@@ -16,12 +16,12 @@ import { Reports } from './Reports';
 import { PATHS } from './types';
 
 interface Home { id: string; number: string; name: string; status: string; home_type: string; county: string | null; city: string | null; capacity: number | null; placed: number; planned: number; open_beds: number; needed: number; blocking: number; overdue: number; update_due: string | null; on_hold_until: string | null; worker: string | null }
-interface Due { key: string; kind: string; what: string; about: string; due_on: string; overdue: boolean; worker: string | null; path: string }
+interface Due { key: string; kind: string; what: string; about: string; due_on: string | null; overdue: boolean; worker: string | null; path: string }
 
 function Homes() {
   const { can, option } = useMeta(); const navigate = useNavigate(); const [show, setShow] = useState('current'); const [text, setText] = useState(''); const [open, setOpen] = useState(false); const today = agencyToday();
   const q = useQuery({ queryKey: ['foster', 'homes'], queryFn: () => api<{ homes: Home[] }>('/api/foster/homes') }); const all = q.data?.homes ?? [];
-  const current = (h: Home) => ['applicant', 'approved', 'inactive'].includes(h.status); const views: Record<string, (h: Home) => boolean> = { current, beds: (h) => h.open_beds > 0 && !(h.on_hold_until && h.on_hold_until >= today), applicant: (h) => h.status === 'applicant', ended: (h) => !current(h) };
+  const applies = (h: Home) => ['applicant', 'submitted'].includes(h.status); const current = (h: Home) => ['applicant', 'submitted', 'approved', 'inactive'].includes(h.status); const views: Record<string, (h: Home) => boolean> = { current, beds: (h) => h.open_beds > 0 && !(h.on_hold_until && h.on_hold_until >= today), applicant: applies, ended: (h) => !current(h) };
   const rows = all.filter(views[show]!).filter((h) => !text || [h.name, h.number, h.city].some((v) => v?.toLowerCase().includes(text.toLowerCase())));
   return (
     <>
@@ -41,12 +41,12 @@ function Homes() {
 
 function DueList({ items, loading }: { items: Due[]; loading: boolean }) {
   return <DataTable<Due> rowKey="key" loading={loading} dataSource={items} opens={{ to: (i) => i.path }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'Nothing due in the next 60 days' }} columns={[
-    { title: 'Requirement', dataIndex: 'what', render: (v: string) => <strong>{v}</strong> }, { title: 'For', dataIndex: 'about' }, { title: 'Type', dataIndex: 'kind' }, { title: 'Due date', dataIndex: 'due_on', render: (v: string, i) => <>{formatDate(v)} {i.overdue && <Tag color="red">Overdue</Tag>}</> }, { title: 'Social worker', dataIndex: 'worker' },
+    { title: 'Requirement', dataIndex: 'what', render: (v: string) => <strong>{v}</strong> }, { title: 'For', dataIndex: 'about' }, { title: 'Type', dataIndex: 'kind' }, { title: 'Due date', dataIndex: 'due_on', render: (v: string | null, i) => <>{v ? formatDate(v) : 'No date'} {i.overdue && <Tag color="red">Overdue</Tag>}</> }, { title: 'Social worker', dataIndex: 'worker' },
   ]} />;
 }
 
 function Payments() {
-  const { can } = useMeta(); const { message } = App.useApp(); const [view, setView] = useState('statements'); const [open, setOpen] = useState(false); const today = agencyToday();
+  const { can } = useMeta(); const { message } = App.useApp(); const [params, setParams] = useSearchParams(); const view = ['families', 'rates'].find((v) => v === params.get('view')) ?? 'counties'; const setView = (v: string) => setParams({ tab: 'payments', ...(v === 'counties' ? {} : { view: v }) }, { replace: true }); const [open, setOpen] = useState(false); const today = agencyToday();
   const months = Array.from({ length: 12 }, (_, i) => { const d = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 2 - i, 1)); return { value: d.toISOString().slice(0, 7), label: d.toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' }) }; });
   const prepare = async (v: Record<string, unknown>) => {
     const r = await api<{ made: number; refreshed: number; kept: number; without_agency: string[] }>('/api/foster/statements/prepare', { json: v });
@@ -55,8 +55,8 @@ function Payments() {
   };
   return (
     <>
-      <div className="cp-bar"><Segmented value={view} onChange={(v) => setView(String(v))} options={[{ value: 'statements', label: 'Statements' }, { value: 'rates', label: 'Rates' }]} />{view === 'statements' && can('foster.pay') && <Button type="primary" onClick={() => setOpen(true)}>Prepare statements</Button>}</div>
-      {view === 'statements' ? <ObjectListPage object="foster_statement" embedded noCreate /> : <ObjectListPage object="foster_rate" embedded openCreated />}
+      <div className="cp-bar"><Segmented value={view} onChange={(v) => setView(String(v))} options={[{ value: 'counties', label: 'From counties' }, { value: 'families', label: 'To families' }, { value: 'rates', label: 'Rates' }]} />{view !== 'rates' && can('foster.pay') && <Button type="primary" onClick={() => setOpen(true)}>Prepare statements</Button>}</div>
+      {view !== 'rates' ? <ObjectListPage key={view} object="foster_statement" embedded noCreate fixedFilters={[{ field: 'kind', op: 'eq', value: view === 'counties' ? 'county' : 'family' }]} /> : <ObjectListPage object="foster_rate" embedded openCreated />}
       {open && <StepDialog step={{ label: 'Prepare statements', asks: [{ key: 'month', label: 'Month', type: 'picklist', options: months, required: true, initial: months[0]!.value }], run: prepare }} onClose={() => setOpen(false)} />}
     </>
   );

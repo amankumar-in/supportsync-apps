@@ -122,7 +122,7 @@ export interface Match { home_id: string; name: string; county: string | null; o
 export function matchHome(h: HomeFacts, k: ChildFacts, label: (list: string, value: string) => string): Match {
   const stops: string[] = []; const conflicts: string[] = []; const fits: string[] = [];
   const open = Math.max(0, (h.capacity ?? 0) - h.placed - h.held);
-  if (h.status !== 'approved') stops.push(h.status === 'applicant' ? 'Not approved yet' : 'Not active');
+  if (h.status !== 'approved') stops.push(['applicant', 'submitted'].includes(h.status) ? 'Not approved yet' : 'Not active');
   for (const b of h.blockers) stops.push(b);
   if (h.approval_closes && h.approval_closes < k.needed_by) stops.push('Approval update is overdue');
   if (h.is_current) stops.push('The child lives here now');
