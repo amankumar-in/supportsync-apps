@@ -1052,3 +1052,11 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* A member's number to press (platform/Dial.tsx): the safe one first, the other one beside it as plain words. */
 .ss-dial-other { color: var(--ant-color-text-secondary); }
 span > a + .ss-phone-note { margin-inline-start: 6px; }
+
+/* A page that fills the window (calendar, Inbox, staff chat) shares the height with the row of views above it,
+   so that the window never scrolls by the height of that row. */
+@media screen {
+  .ss-content:has(> :is(.cal-page, .msg-inbox, .chat, .pg-fill)) { display: flex; flex-direction: column; box-sizing: border-box; height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); }
+  .ss-content > :is(.cal-page, .msg-inbox, .chat, .pg-fill) { flex: 1 1 0; height: auto; min-height: 0; }
+  .ss-content:has(> :is(.cal-page, .msg-inbox, .chat, .pg-fill)) > .fr-tabs { flex: none; }
+}

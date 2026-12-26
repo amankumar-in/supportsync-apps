@@ -1,4 +1,4 @@
-// The calendar's side panel: Create, the small month, people's calendars, my and other calendars
+// The calendar's side panel: the small month, people's calendars, my and other calendars
 // (on/off, color, "display this only"), saved schedule sets and filters.
 import { CaretDownOutlined, CheckSquareOutlined, DownOutlined, EyeInvisibleOutlined, EyeOutlined, FilterOutlined, LeftOutlined, MoreOutlined, PlusOutlined, RightOutlined, SettingOutlined, TeamOutlined, UserAddOutlined } from '@ant-design/icons';
 import { Button, Checkbox, Collapse, Divider, Dropdown, Modal, Select, Space, Switch, Tooltip, Typography } from 'antd';
@@ -52,13 +52,11 @@ export interface RailProps {
   listed: CalendarInfo[];
   visibleIds: Set<string>;
   onPick: (day: Day) => void;
-  onCreate: (kind: QuickKind | 'appointment_full') => void;
-  onFindTime: () => void;
 }
 
-export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, onCreate, onFindTime }: RailProps) {
+export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick }: RailProps) {
   const { boot, tz } = useCalContext();
-  const { picklist, can } = useMeta();
+  const { picklist } = useMeta();
   const navigate = useNavigate();
   const saveSettings = useSaveSettings();
   const saveFilters = useSaveFilters();
@@ -122,17 +120,6 @@ export function Rail({ date, rangeFirst, rangeLast, listed, visibleIds, onPick, 
 
   return (
     <aside className="cal-rail" aria-label="Calendar side panel">
-      <Space.Compact className="cal-create">
-        <Button type="primary" size="large" icon={<PlusOutlined />} onClick={() => onCreate('appointment_full')} disabled={!boot?.permissions.calendar_event.create}>Create</Button>
-        <Dropdown trigger={['click']} disabled={!boot?.permissions.calendar_event.create} menu={{ items: [
-          { key: 'appointment', label: 'Appointment' }, { key: 'event', label: 'Event' }, { key: 'task', label: 'Task', disabled: !can('task.create') },
-          { key: 'out_of_office', label: 'Out of office' }, { key: 'focus_time', label: 'Focus time' }, { key: 'blocked', label: 'Blocked time' },
-          { type: 'divider' as const }, { key: 'find', label: 'Find a time' },
-          ...(boot?.permissions.booking_page.view ? [{ key: 'booking', label: 'Booking pages' }] : []),
-        ], onClick: ({ key }) => { if (key === 'find') onFindTime(); else if (key === 'booking') navigate('/calendar/booking-pages'); else onCreate(key as QuickKind); } }}>
-          <Button type="primary" size="large" icon={<CaretDownOutlined />} aria-label="More entry types" />
-        </Dropdown>
-      </Space.Compact>
 
       <MiniMonth value={date} rangeFirst={rangeFirst} rangeLast={rangeLast} weekStart={boot?.settings.week_start ?? 0} tz={tz} onPick={onPick} />
 
@@ -222,3 +209,23 @@ export function useListedCalendars() {
 /** What came of the reminder for an appointment (see the server's reminder states). */
 const REMINDER_STATES = [{ value: 'not_sent', label: 'Not reminded' }, { value: 'waiting', label: 'Waiting for an answer' }, { value: 'confirmed', label: 'Member confirmed' }, { value: 'declined', label: 'Member canceled or declined' }, { value: 'failed', label: 'Not delivered' }];
 export const dayAfter = (day: Day) => addDays(day, 1);
+
+// Create, with the other kinds of entry beside it. It stands last in the calendar's bar, the one solid button of the page.
+export function CreateButton({ onCreate, onFindTime, short }: { onCreate: (kind: QuickKind | 'appointment_full') => void; onFindTime: () => void; short?: boolean }) {
+  const { boot } = useCalContext();
+  const { can } = useMeta();
+  const navigate = useNavigate();
+  return (
+  <Space.Compact className="cal-create">
+        <Button type="primary" icon={<PlusOutlined />} aria-label={short ? 'Create' : undefined} onClick={() => onCreate('appointment_full')} disabled={!boot?.permissions.calendar_event.create}>{short ? null : 'Create'}</Button>
+        <Dropdown trigger={['click']} disabled={!boot?.permissions.calendar_event.create} menu={{ items: [
+          { key: 'appointment', label: 'Appointment' }, { key: 'event', label: 'Event' }, { key: 'task', label: 'Task', disabled: !can('task.create') },
+          { key: 'out_of_office', label: 'Out of office' }, { key: 'focus_time', label: 'Focus time' }, { key: 'blocked', label: 'Blocked time' },
+          { type: 'divider' as const }, { key: 'find', label: 'Find a time' },
+          ...(boot?.permissions.booking_page.view ? [{ key: 'booking', label: 'Booking pages' }] : []),
+        ], onClick: ({ key }) => { if (key === 'find') onFindTime(); else if (key === 'booking') navigate('/calendar/booking-pages'); else onCreate(key as QuickKind); } }}>
+          <Button type="primary" icon={<CaretDownOutlined />} aria-label="More entry types" />
+        </Dropdown>
+      </Space.Compact>
+  );
+}
