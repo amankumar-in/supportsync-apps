@@ -94,12 +94,13 @@ export function WorkHome({ below }: { below?: ReactNode }) {
       <Columns side={(
         <>
           {schedule && booked && <Panel title="Coming days" extra={<Link to="/calendar">Calendar</Link>}><MyWeek /></Panel>}
-          {w && (w.caseload > 0 || w.backup > 0) && (
+          {/* Somebody who leads no case has no panel for the cases they back up: that figure stands in the workload. */}
+          {w && w.caseload > 0 && (
             <Panel title="Your members">
               <dl className="hm-facts">
-                {w.caseload > 0 && <div><dt>Cases you lead</dt><dd><Link to="/o/member?view=mine">{w.caseload}</Link></dd></div>}
+                {w.caseload > 0 && <div><dt>Cases you lead</dt><dd><Link className="hm-plain" to="/o/member?view=mine">{w.caseload}</Link></dd></div>}
                 {w.backup > 0 && <div><dt>As backup</dt><dd>{w.backup}</dd></div>}
-                {w.encounters && <div><dt>Encounters per member this month</dt><dd>{w.encounters.average} of 3</dd></div>}
+                {w.encounters && <div><dt>Contacts per member this month</dt><dd>{w.encounters.average} of 3</dd></div>}
               </dl>
             </Panel>
           )}
@@ -107,7 +108,8 @@ export function WorkHome({ below }: { below?: ReactNode }) {
       )}>
         <AgencyTotals />
         {setup && <HomeSteps answer={setup} />}
-        {schedule && (care || day.isPending || Boolean(day.error) || visits.length > 0) && (
+        {/* A day without visits is said once, in the greeting. */}
+        {schedule && (day.isPending || Boolean(day.error) || visits.length > 0) && (
           <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
             {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
               : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === lead?.id} past={past(a)} />)}</ol>

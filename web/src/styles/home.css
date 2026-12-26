@@ -105,3 +105,6 @@
 .hm-made .hm-sub { margin: 0; }
 .mw-of { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
 .mw-of.is-late { color: var(--ss-bad); }
+/* Two figures of the same kind look the same; the one that opens a list is underlined when pointed at. */
+.hm-plain { color: inherit; } .hm-plain:hover { text-decoration: underline; text-underline-offset: 3px; }
+.hm-why { margin: var(--ss-12) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }

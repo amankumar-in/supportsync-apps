@@ -50,6 +50,22 @@ export function SupervisorHome() {
   const file = d.returnFile; const contacts = (w: Data['workload'][number]) => (w.enrolled ? (w.contacts / w.enrolled).toFixed(1) : '');
   return (
     <>
+      {/* Who carries how much is the supervisor's first question: it stands directly under what waits for them. */}
+      <Section title="Workload" extra={<Link to="/tasks?view=workload">Workload by day</Link>}>
+        <DataTable
+          opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }} cards={['Cases led', 'Overdue tasks', 'No contact this month']}
+          columns={[
+            { title: 'Staff member', key: 'name', render: (_, w) => <span className="ss-person"><Avatar size={28} className="ss-avatar">{initials(personName(w.user_id))}</Avatar><b>{personName(w.user_id)}</b></span> },
+            { title: 'Cases led', dataIndex: 'caseload', align: 'right' }, ...(d.program_id || d.site_id ? [] : [{ title: 'Backup', dataIndex: 'backup', align: 'right' as const }]),
+            { title: 'Contacts per member this month', key: 'contacts', align: 'right', render: (_, w) => contacts(w) },
+            { title: 'High acuity', dataIndex: 'high_acuity', align: 'right' },
+            { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
+            { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
+            { title: 'Deadlines at risk', key: 'clocks', align: 'right', render: (_, w) => (w.clocks_at_risk ? <Count n={w.clocks_at_risk} tone="late" /> : 0) },
+            { title: 'Holds', dataIndex: 'holds', align: 'right' },
+          ]}
+        />
+      </Section>
       <Section
         title="Cases" className="hm-figures"
         extra={<span className="hm-scope">
@@ -67,14 +83,13 @@ export function SupervisorHome() {
           { key: 'carePlansDue', label: 'Care plans due in 7 days', to: '/o/episode' },
           { key: 'authWindows', label: 'Authorizations ending in 30 days', to: '/o/authorization' },
           { key: 'transitions', label: 'Open hospital follow-ups', to: '/clinical/hospital-follow-ups' },
-          // Every referral of a plan, also an accepted one, until the plan was told how it ended: not only the open ones beside it.
-          { key: 'noStatus', label: 'Referrals whose plan heard no status for over 31 days', to: '/o/referral', late: true },
         ])}
       </Section>
       {/* What stands in the way of cases, each list only while it has something: referrals by age, plan forms and money on hold. */}
-      {some(REFERRALS) + some(FORMS) + (d.counts.held ?? 0) + rejected.length > 0 && (
+      {some(REFERRALS) + (d.counts.noStatus ?? 0) + some(FORMS) + (d.counts.held ?? 0) + rejected.length > 0 && (
         <div className="hm-two hm-below">
-          {some(REFERRALS) > 0 && <Section title="Open referrals">{lines(REFERRALS)}</Section>}
+          {/* The second count is of every referral of a plan, accepted ones too, until the plan was told how it ended: it is larger than the open ones above it, and says so. */}
+          {some(REFERRALS) + (d.counts.noStatus ?? 0) > 0 && <Section title="Referrals">{some(REFERRALS) > 0 && <><h3 className="hm-sub">Open, by age</h3>{lines(REFERRALS)}</>}{(d.counts.noStatus ?? 0) > 0 && <><h3 className="hm-sub">Open and accepted</h3>{lines([{ key: 'noStatus', label: 'Plan not told the status for over 31 days', to: '/o/referral', late: true }])}</>}</Section>}
           {some(FORMS) > 0 && <Section title="Plan forms on hold">{lines(FORMS)}</Section>}
           {(d.counts.held ?? 0) + rejected.length > 0 && (
             <Section title="Charges and claims on hold">
@@ -84,21 +99,6 @@ export function SupervisorHome() {
           )}
         </div>
       )}
-      <Section title="Workload" extra={<Link to="/tasks?view=workload">Workload by day</Link>}>
-        <DataTable
-          opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }} cards={['Cases led', 'Overdue tasks', 'No contact this month']}
-          columns={[
-            { title: 'Staff member', key: 'name', render: (_, w) => <span className="ss-person"><Avatar size={28} className="ss-avatar">{initials(personName(w.user_id))}</Avatar><b>{personName(w.user_id)}</b></span> },
-            { title: 'Cases led', dataIndex: 'caseload', align: 'right' }, ...(d.program_id || d.site_id ? [] : [{ title: 'Backup', dataIndex: 'backup', align: 'right' as const }]),
-            { title: 'Contacts per member this month', key: 'contacts', align: 'right', render: (_, w) => contacts(w) },
-            { title: 'High acuity', dataIndex: 'high_acuity', align: 'right' },
-            { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
-            { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
-            { title: 'Deadlines at risk', key: 'clocks', align: 'right', render: (_, w) => (w.clocks_at_risk ? <Count n={w.clocks_at_risk} tone="late" /> : 0) },
-            { title: 'Holds', dataIndex: 'holds', align: 'right' },
-          ]}
-        />
-      </Section>
       <Section title="Deadlines" extra={file
         ? <span className="hm-scope"><Link to={`/exchange/files/${file.id}`}>Return file {file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{file.rows_to_fix > 0 && <span className="dy-late">{count(file.rows_to_fix, 'row')} to fix</span>}</span>
         : <Link to="/exchange?tab=send">Start return file</Link>}>

@@ -787,6 +787,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
+.ss-stack tbody > tr > td[data-place='under'][data-number]::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
 /* Who and what changed need no column names on a phone: they say it themselves. */
 .ss-history.ss-stack tbody > tr > td[data-place='value']::before, .ss-history .ss-stack tbody > tr > td[data-place='value']::before { content: none; }
 .ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) { display: inline; }

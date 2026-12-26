@@ -9,7 +9,7 @@ import { formatNumber } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { Figures, Panel } from '../ui/Page';
 
-interface Total { key: string; label: string; value: number | null; by: string; parts: Array<{ label: string; value: number | null }>; under?: number }
+interface Total { key: string; label: string; value: number | null; by: string; parts: Array<{ label: string; value: number | null }>; under?: number; limit?: number }
 const said = (v: number | null, under?: number) => (v === null ? (under ? `Fewer than ${under}` : 'Not shown') : formatNumber(v));
 /** The list behind a figure, for whoever may open it. */
 const LISTS: Record<string, { to: string; may: string; label: string }> = {
@@ -32,11 +32,12 @@ export function AgencyTotals() {
       {q.isPending ? <Skeleton active title={false} paragraph={{ rows: 2 }} />
         : q.error || !q.data ? <Alert type="error" showIcon title="The totals could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Try again</Button>} />
           : <Figures label="Your agency" items={q.data.totals.map((t) => ({ key: t.key, label: t.label, value: said(t.value, t.under), late: t.key === 'late' && Boolean(t.value), on: open === t.key, onPick: () => setOpen(open === t.key ? null : t.key) }))} />}
+      {/* Why a figure reads "Fewer than": said once, beside the figures, while one of them does. */}
+      {q.data?.totals.some((t) => t.value === null || t.parts.some((p) => p.value === null)) && <p className="hm-why">Counts under {q.data.totals[0]?.limit ?? 11} are not shown exactly, so that no person can be told from a number.</p>}
       {shown && (
         <div className="hm-made">
           <h3 className="hm-sub">{shown.label}: {shown.by.charAt(0).toLowerCase() + shown.by.slice(1)}</h3>
-          {shown.parts.length ? <dl className="hm-facts">{shown.parts.map((p) => <div key={p.label}><dt>{p.label}</dt><dd>{said(p.value, shown.under)}</dd></div>)}</dl> : <p className="dy-none">None</p>}
-          {shown.under && shown.value === null && <p className="dy-none">A small number is not shown exactly.</p>}
+          {shown.parts.length ? <dl className="hm-facts">{shown.parts.map((p) => <div key={p.label}><dt>{p.label}</dt><dd>{said(p.value, shown.limit)}</dd></div>)}</dl> : <p className="dy-none">None</p>}
           {list && can(list.may) && <Link to={list.to}>{list.label}</Link>}
         </div>
       )}
