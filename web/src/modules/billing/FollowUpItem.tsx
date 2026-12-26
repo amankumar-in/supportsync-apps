@@ -17,7 +17,7 @@ import { isOpen, logAction, parseLog, parseReasonCodes, patchItem, type CodeRef 
 import { AcknowledgedDialog, AmendmentDialog, CloseDialog, DECISION, DecisionDialog, KIND, NoteDialog, SentDialog, useFollowUpWork, type FollowUpWork, type Step, type Way } from './FollowUpWork';
 import { PlaybookPanel } from './PlaybookPage';
 import { Service } from './Service';
-import { AdjustmentLine, AgeTag, DeadlineTag, DueSoon, errorText, label, LoadError, Money, NoAccess, paths, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { AdjustmentLine, AgeTag, DeadlineTag, DueSoon, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import type { Claim, ClaimDetail, WorkItem } from './types';
 import { WriteOffModal, type WriteOffTarget } from './WriteOff';
 
@@ -130,7 +130,7 @@ function Item({ item }: { item: WorkItem }) {
           work && work.writtenOff > 0 && ['Written off', <Money key="w" value={work.writtenOff} />], work && ['Balance', <Money key="o" value={work.balance} strong />], (item.overturned ?? 0) > 0 && ['Overturned', <Money key="t" value={item.overturned} />],
         ]} /></Side>
         <Side title="Claim"><Facts items={[
-          claim && ['Status', <PickTag key="s" list="claim_status" value={claim.status} />], claim?.payer_claim_number && ['Payer claim number', <span key="n" className="bl-code">{claim.payer_claim_number}</span>], charge && ['Service', <Link key="c" to={placeOf('service_line', charge.id)}><Service row={charge} short inline /></Link>], charge && ['Service date', formatDate(charge.service_date)],
+          claim && ['Status', <ClaimStatus key="s" claim={claim} />], claim?.payer_claim_number && ['Payer claim number', <span key="n" className="bl-code">{claim.payer_claim_number}</span>], charge && ['Service', <Link key="c" to={placeOf('service_line', charge.id)}><Service row={charge} short inline /></Link>], charge && ['Service date', formatDate(charge.service_date)],
           remit && ['Remittance', <Link key="r" to={paths.remittance(remit.remittance_id)}>{label(remit, 'remittance_id', 'Remittance')}</Link>], ['Received', <span key="d" className="bl-row">{formatDate(item.received_on) || 'Not recorded'}{open && <AgeTag since={item.received_on} />}</span>],
         ]} />{claimQuery.error ? <LoadError error={claimQuery.error} onRetry={() => void claimQuery.refetch()} title="Could not load the claim" /> : null}</Side>
       </>}>

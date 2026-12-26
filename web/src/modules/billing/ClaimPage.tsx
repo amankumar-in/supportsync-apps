@@ -29,7 +29,7 @@ import { billingPost, useBillingRefresh, useClaim, useClaimFiling, useSettings }
 import { FacilityDrawer, FacilitySection } from './FacilityTab';
 import { MoveBalance, NegativePayment } from './PayerCredits';
 import { useSecondPerson } from './SecondPerson';
-import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
+import { AdjustmentLine, count, DeadlineTag, errorText, label, LoadError, Money, NoAccess, paths, ClaimStatus, PickTag, ReasonModal, usePickLabel, type ReasonRequest } from './shared';
 import { StatusChecks, Submissions } from './claimSending';
 import { entryReason, inOrder, useReverseWriteOff } from './Ledger';
 import type { Charge, Claim, ClaimDetail, ClaimSource, LedgerEntry, RemitLine } from './types';
@@ -167,7 +167,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
             ['Billing provider', <BillingProvider key="bp" claim={claim} />], ['Diagnoses', <span key="dx" className="bl-code">{claim.diagnosis_codes ?? 'None'}</span>], plan_payment && ['Plan’s deadline to pay', <span key="pp">{formatDate(plan_payment.mostly_by)} for 9 of 10 clean claims, {formatDate(plan_payment.nearly_all_by)} for 99 of 100</span>], claim.authorization_number && ['Authorization', <span key="au" className="bl-code">{claim.authorization_number}</span>], !sent && claim.filing_deadline && ['Filing deadline', <DeadlineTag key="fd" date={claim.filing_deadline} />], claim.delay_reason && ['Reason for late filing', delayWords(claim.delay_reason)],
             ['Prepared by', label(claim, 'prepared_by', '')], claim.approved_at && ['Approved by', label(claim, 'approved_by', '')], ...(claim.form === '837i' ? [] : extraFacts(claim, pick)), Boolean(claim.prior_payer_claim_number) && ['Corrects prior claim', String(claim.prior_payer_claim_number)], claim.notes && ['Notes', claim.notes], ['Tags', <ClaimTagPicker key="t" claim={claim} />],
           ]} /></Side>
-          {others.length > 0 && <Side title="Related claims"><Facts items={others.map((r) => [RELATION[r.relation] ?? kindOf({ frequency: r.frequency, payer_rank: 1 }), <span key={r.id} className="bl-row"><Link to={paths.claim(r.id)}>{r.number}</Link><PickTag list="claim_status" value={r.status} /></span>])} /></Side>}
+          {others.length > 0 && <Side title="Related claims"><Facts items={others.map((r) => [RELATION[r.relation] ?? kindOf({ frequency: r.frequency, payer_rank: 1 }), <span key={r.id} className="bl-row"><Link to={paths.claim(r.id)}>{r.number}</Link><ClaimStatus claim={r} /></span>])} /></Side>}
         </>}>
           <Services detail={detail} canCorrect={canCorrect} canSplit={canEdit && lines.length > 1 && !isFix && !isVoid} canRemove={canEdit && lines.length > 1 && !isVoid} onCorrect={(charge) => setCorrecting({ charge, field: null })} onDone={(w) => { refresh(); message.success(w); }} modal={modal} onError={(e) => message.error(errorText(e))} />
           {difference && difference.changes.length > 0 && <Section title={`Changed from ${difference.against.number}`} count={difference.changes.length}><DataTable scroll={{ x: 'max-content' }} opens={null} size="small" rowKey={(r) => `${r.line ?? 'claim'}-${r.field}`} pagination={false} dataSource={difference.changes} cards={['Before', 'After']} columns={[
