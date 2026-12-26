@@ -1,14 +1,14 @@
-// Adding a remittance: the payer's file, its text, a paper remittance typed in, or a roster of members and months. The choice stands in the address.
-import { App, Button, Input, Upload } from 'antd';
+// Adding a remittance, in a side panel on Remittances: the payer's file, its text, a paper remittance typed in, or a roster of members and months. The choice stands in the address.
+import { App, Button, Drawer, Input, Upload } from 'antd';
 import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router';
 import { ApiError } from '../../lib/api';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Facts, Head, Notice, Page, Section, Status } from '../../ui/Page';
+import { Facts, Notice, Section, Status } from '../../ui/Page';
 import { importEdi, parseEdi, useBillingRefresh } from './data';
 import { RemitManual } from './RemitManual';
 import { RemitRoster } from './RemitRoster';
@@ -18,18 +18,23 @@ import type { EdiImportResult } from './types';
 
 type Way = 'file' | 'paste' | 'hand' | 'roster';
 const WAYS: Array<{ value: Way; label: string }> = [{ value: 'file', label: 'Payer’s file' }, { value: 'paste', label: 'Pasted text' }, { value: 'hand', label: 'Manual' }, { value: 'roster', label: 'Roster' }];
-const BACK = { to: paths.remittances, label: 'Remittances' };
 
-export function RemitAddPage() {
-  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const way: Way = WAYS.find((w) => w.value === params.get('way'))?.value ?? 'file'; const cancel = () => navigate(paths.remittances);
-  if (!can('billing.post')) return <Page><Head title="Add remittance" back={BACK} /><NoAccess what="add remittances" /></Page>;
+/** The old address of the page: adding is a panel on Remittances now. */
+export function RemitAddPage() { const [params] = useSearchParams(); return <Navigate replace to={`${paths.remittances}?add=${WAYS.find((w) => w.value === params.get('way'))?.value ?? 'file'}`} />; }
+
+/** Add remittance, in a side panel on Remittances. The source stands in the address (?add=file, paste, hand or roster). */
+export function RemitAddPanel() {
+  const { can } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const asked = params.get('add'); const way: Way = WAYS.find((w) => w.value === asked)?.value ?? 'file';
+  const set = (w: Way | null) => { const next = new URLSearchParams(params); if (w) next.set('add', w); else next.delete('add'); setParams(next, { replace: true }); }; const cancel = () => set(null);
+  if (asked === null) return null;
   return (
-    <Page>
-      <Head title="Add remittance" back={BACK} />
-      <div className="bl-rem-way"><Choose label="Source" options={WAYS} value={way} onChange={(w) => setParams(w === 'file' ? {} : { way: w }, { replace: true })} /></div>
-      {way === 'hand' ? <RemitManual onCancel={cancel} onSaved={(s) => { message.success(s.posting?.posted ? `${count(s.posting.posted, 'line')} posted` : 'Remittance saved'); navigate(paths.remittance(s.remittance.id)); }} />
-        : way === 'roster' ? <RemitRoster onCancel={cancel} onSaved={(r) => navigate(r.open ? `${paths.remittance(r.id)}?tab=unmatched` : paths.remittance(r.id))} /> : <FromFile key={way} paste={way === 'paste'} onCancel={cancel} />}
-    </Page>
+    <Drawer open size={960} onClose={cancel} title="Add remittance" rootClassName="bl-phone-drawer" destroyOnHidden>
+      {!can('billing.post') ? <NoAccess what="add remittances" /> : <>
+        <div className="bl-rem-way"><Choose label="Source" options={WAYS} value={way} onChange={(w) => set(w)} /></div>
+        {way === 'hand' ? <RemitManual onCancel={cancel} onSaved={(s) => { message.success(s.posting?.posted ? `${count(s.posting.posted, 'line')} posted` : 'Remittance saved'); navigate(paths.remittance(s.remittance.id)); }} />
+          : way === 'roster' ? <RemitRoster onCancel={cancel} onSaved={(r) => navigate(r.open ? `${paths.remittance(r.id)}?tab=unmatched` : paths.remittance(r.id))} /> : <FromFile key={way} paste={way === 'paste'} onCancel={cancel} />}
+      </>}
+    </Drawer>
   );
 }
 

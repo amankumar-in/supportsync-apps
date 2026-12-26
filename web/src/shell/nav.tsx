@@ -65,7 +65,7 @@ const AREAS: AreaDef[] = [
     { label: 'Credentials', path: '/workforce/credentials', permission: ['credentialing.manage', 'credentialing.read', 'workforce.manage'], keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
     { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
-    { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true },
+    { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true, under: '/workforce/time' },
     { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office', more: true },
     { label: 'Contracts', path: '/o/agency_contract', permission: 'contracts.manage', keywords: 'agency contracts renewal notice deliverables duties reports', more: true },
     { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates', more: true },
