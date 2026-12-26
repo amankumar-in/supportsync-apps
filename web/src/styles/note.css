@@ -158,3 +158,30 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 /* What is missing to sign, in one line under the head, where the side column stands under the paper. */
 .nt-nextline { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-touch); margin-bottom: var(--ss-8); padding: 0 var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: none; font: inherit; font-weight: 500; color: var(--ant-color-text); cursor: pointer; }
 .nt-nextline.is-late { color: var(--ant-color-error-text); border-color: var(--ant-color-error-border); }
+
+/* While a note is written: the facts of the contact as one quiet sentence with one Edit, after the text (NoteDetails.tsx). */
+.nt-details { margin-block: var(--ss-16) var(--ss-24); padding-block: var(--ss-12); border-block: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); }
+.nt-details p { margin: 0; }
+.nt-details-line { display: flex; align-items: baseline; gap: var(--ss-12); }
+.nt-details-line > p { flex: 1 1 auto; min-width: 0; color: var(--ss-ink); }
+.nt-details-line > .ant-btn { flex: none; padding-inline: 0; }
+.nt-details-more { font-size: var(--ss-text-small); }
+.nt-details-open { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-top: var(--ss-8) !important; }
+.nt-ask { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-32); padding: 0; border: 0; background: none; color: var(--ss-warn); font: inherit; font-weight: 600; cursor: pointer; }
+.nt-details-foot { display: flex; justify-content: flex-end; gap: var(--ss-8); }
+.nt-details-times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--ss-12); }
+.nt-done-row { display: grid; grid-template-columns: var(--nt-who) minmax(0, 1fr); gap: 0 var(--ss-12); padding-block: var(--ss-8); }
+.nt-done-row > b { font-weight: 500; color: var(--ant-color-text-secondary); }
+fieldset.nt-done-row { display: block; margin: 0; padding-inline: 0; border: 0; min-width: 0; }
+fieldset.nt-done-row > legend { padding: 0; margin-bottom: var(--ss-4); font-size: inherit; font-weight: 600; color: var(--ss-ink); border: 0; }
+@media (max-width: 600px) {
+  .nt-details { margin-block: var(--ss-12) var(--ss-16); }
+  .nt-ask { min-height: var(--ss-touch); }
+  .nt-done-row { grid-template-columns: minmax(0, 1fr); }
+}
+/* The place to write is in sight as one: a field with room for a few lines, also while it is empty. */
+.nt [contenteditable='true'] .dc-part.is-text { min-height: calc(var(--ss-48) * 2); padding: var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); background: var(--ant-color-bg-container); }
+.nt [contenteditable='true'] .dc-part.is-text:focus-within { border-color: var(--ant-color-primary); }
+.nt .dc-slot.is-done .pg-section { margin-block: 0 var(--ss-16); }
+.nt .dc-slot.is-done .pg-section > header { margin-top: 0; }
+@media (max-width: 600px) { .nt-details-times { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

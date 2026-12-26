@@ -49,7 +49,7 @@ export interface NoteView {
   /** The member's cases in an ECM program. */ ecmEpisodes: string[];
   /** When the visit was booked; offered, never filled in. */ booked: { start: string; end: string } | null;
   /** What the charge would be, or what would hold it. */ billing: BillingOutlook | null;
-  words: NoteWords; head: { agency: string; program: string | null; member: string | null; born: string | null; allergies: string | null }; /** What each next step became. */ work: Record<string, { task_id: string | null; status: string }>; /** Co-signs unless the author chooses someone else. */ supervisor: { id: string; name: string } | null;
+  words: NoteWords; head: { /** The visit the note belongs to: its kind from the appointment, or the name of the group. */ visit?: { kind: 'home visit' | 'phone visit' | 'video visit' | 'office visit' | 'visit' | 'group'; group: string | null } | null; agency: string; program: string | null; member: string | null; born: string | null; allergies: string | null }; /** What each next step became. */ work: Record<string, { task_id: string | null; status: string }>; /** Co-signs unless the author chooses someone else. */ supervisor: { id: string; name: string } | null;
   /** Files taken off this note because they were about somebody else. */ removed?: RemovedFile[];
   note: NoteRow; template: { definition: FormDefinition; version: number } | null;
   goals: Array<{ id: string; goal: string; domain: string; status: string; progress_pct: number | null; care_plan_id: string }>;
