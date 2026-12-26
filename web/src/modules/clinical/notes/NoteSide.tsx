@@ -8,7 +8,7 @@ import { useRecords } from '../../../lib/records';
 import { Icon } from '../../../ui/Icon';
 import { Side } from '../../../ui/Page';
 import { usePickLabel } from '../shared';
-import { HEADER_LABELS, type BillingOutlook, type NoteRow, type NoteView, type OverlapWarning } from './data';
+import { HEADER_LABELS, useEarlierNotes, type BillingOutlook, type GoalOption, type NoteRow, type NoteView, type OverlapWarning } from './data';
 import { Why } from '../../../platform/Why';
 
 export interface Problem { message: string; go?: () => void; /** The rule behind it, when it is not only an empty field. */ rule?: string }
@@ -21,7 +21,7 @@ const HELD: Record<string, [string, string]> = {
 };
 export function NoteNext({ view, note, problems, cosigner, warnings, asked, billing, onBilling }: { billing: BillingOutlook | null; onBilling?: () => void; view: NoteView; note: NoteRow; problems: Problem[]; cosigner: string | null; warnings: OverlapWarning[]; /** The person tried to sign: the list is what stands in the way. */ asked: boolean }) {
   const { personName, meta } = useMeta(); const draft = note.status === 'draft'; const late = view.aging && view.aging.hoursLeft < 0; const due = note.sign_due_at ? formatDateTime(note.sign_due_at) : null;
-  const next = draft ? (!view.can.sign ? step(`${personName(note.author_id)} signs this note`, due ? `By ${due}` : undefined) : asked && problems.length ? <>{step(problems.length === 1 ? 'Finish 1 thing, then sign' : `Finish ${problems.length} things, then sign`, undefined, 'warn')}<ul className="pl-todo">{problems.map((p) => <li key={p.message}>{p.go ? <button type="button" className="pl-fix" onClick={p.go}>{p.message}</button> : p.message}{p.rule && <Why rule={p.rule} />}</li>)}</ul></>
+  const next = draft ? (!view.can.sign ? step(`${personName(note.author_id)} signs this note`, due ? `By ${due}` : undefined) : problems.length ? <>{late && step('Sign this note', `Was due ${due}`, 'late')}{step(problems.length === 1 ? 'Finish 1 thing, then sign' : `Finish ${problems.length} things, then sign`, undefined, asked ? 'warn' : undefined)}<ul className="pl-todo">{problems.map((p) => <li key={p.message}>{p.go ? <button type="button" className="pl-fix" onClick={p.go}>{p.message}</button> : p.message}{p.rule && <Why rule={p.rule} />}</li>)}</ul></>
     : late ? step('Sign this note', `Was due ${due}`, 'late') : step(due ? `Sign by ${due}` : 'Sign the note', cosigner ? `${cosigner} co-signs after you` : undefined))
     : note.status === 'pending_cosign' ? (view.can.cosign ? step('Read the note, then co-sign or return it', `Signed by ${note.signer_name ?? 'the author'} on ${formatDateTime(note.signed_at)}`) : step(note._labels?.cosigner_id || note.cosigner_name ? `${note.cosigner_name ?? note._labels?.cosigner_id} co-signs or returns it` : 'A supervisor co-signs or returns it', 'Not billed and not in reports until then'))
     : null;
@@ -60,6 +60,24 @@ export function NoteRest({ view, note, edit, assistant, formatName, onFormat, on
       <Side title="Format" extra={onFormat}>{step(formatName ?? 'No template', view.template ? `Version ${view.template.version}` : undefined)}</Side>
       {(note.sensitive || onRestrict) && <Side title="Privacy" extra={onRestrict && <Button type="link" size="small" onClick={onRestrict}>Edit</Button>}>{note.sensitive ? step('Restricted note', label('note_restriction_reason', note.restriction_reason) || 'No reason given') : step('Not restricted')}</Side>}
       {about.length > 0 && <Side title="About this note">{about.map((a, i) => <div key={i}>{a}</div>)}</Side>}
+    </>
+  );
+}
+
+/** Beside a draft, what the writer looks up while writing: the goals of the care plan in force and the last signed note. Precedent: the right column of Profound's document editor. */
+export function NoteHelp({ note, goals, onReference }: { note: NoteRow; goals: GoalOption[] | undefined; onReference: () => void }) {
+  const label = usePickLabel(); const earlier = useEarlierNotes(note.member_id ? String(note.member_id) : undefined);
+  const inForce = (goals ?? []).filter((g) => g.current);
+  const last = (earlier.data?.records ?? []).find((n) => n.id !== note.id);
+  if (!note.member_id) return null;
+  return (
+    <>
+      <Side title="Care plan goals" extra={<Link to={`/o/member/${note.member_id}?tab=chart-care-plan`} target="_blank">Open</Link>}>
+        {goals === undefined ? null : inForce.length ? <ul className="nt-goals">{inForce.map((g) => <li key={g.id}><span>{g.goal}</span><small>{[g.domain && label('care_domain', g.domain), label('goal_status', g.status)].filter(Boolean).join(', ')}</small></li>)}</ul> : <p className="nt-none">No open goals</p>}
+      </Side>
+      <Side title="Last note" extra={last ? <Button type="link" size="small" onClick={onReference}>Earlier notes</Button> : undefined}>
+        {earlier.isLoading ? null : last ? <div className="nt-last"><b>{formatDate(last.service_date)}, {label('note_type', last.type)}</b><small>{last._labels?.author_id}</small><p>{last.narrative || 'No text'}</p>{last.plan && <p><b>Plan:</b> {last.plan}</p>}<Link to={`/notes/${last.id}`} target="_blank">Open note</Link></div> : <p className="nt-none">No earlier notes</p>}
+      </Side>
     </>
   );
 }

@@ -31,8 +31,10 @@ export const TitleMark = createContext<((title: string) => ReactNode) | null>(nu
 /** The head: title and status, one line about it, and the actions. More actions stands first, the one solid button last.
  *  While the top bar has room (a desktop), the actions stand there, before the app's own tools, and stay while the page scrolls; without room they stand at the right edge of the head.
  *  Once the head has scrolled away, the bar names the page. A head inside a drawer or dialog keeps its actions.
- *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person). */
-export function Head({ title: given, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
+ *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person).
+ *  `reach` is the one action that must stay within reach on a phone while the person writes (signing a note): there it stands in the top bar, above the keyboard,
+ *  and the page leaves it out of `actions`. */
+export function Head({ title: given, status, about, actions, back, photo, tab, reach }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string; reach?: ReactNode }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const mark = useContext(TitleMark);
   const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
@@ -56,6 +58,7 @@ export function Head({ title: given, status, about, actions, back, photo, tab }:
           {about && <div className="pg-about">{about}</div>}
         </div>
       </div>
+      {reach && bar.phone && !own && createPortal(<div className="pg-actions is-bar is-reach">{reach}</div>, bar.phone)}
       {actions && (up ? createPortal(<div className="pg-actions is-bar">{tight ? fold(actions) : actions}</div>, bar.el!) : <div className="pg-actions">{actions}</div>)}
     </header>
   );

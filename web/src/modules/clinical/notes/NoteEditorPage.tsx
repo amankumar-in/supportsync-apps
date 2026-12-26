@@ -36,7 +36,8 @@ import { fieldOf, noteDoc, partKey, templateHas } from './note-doc';
 import { NoteAmendments, NotePaperHead, NoteSignatures } from './NotePaper';
 import { AskSignature, useMemberSignature } from '../MemberSignature';
 import { CopiedText, SafetyPlan, Sharing } from './NoteRules';
-import { NoteBilling, NoteNext, NoteRest, type Problem } from './NoteSide';
+import { useSize } from '../../../ui/size';
+import { NoteBilling, NoteHelp, NoteNext, NoteRest, type Problem } from './NoteSide';
 import { NoteSlot, NoteToolsContext, type Idea, type NoteTools } from './NoteSlots';
 import { usePhraseKit } from './PhraseKit';
 import { useNoteDraft } from './useNoteDraft';
@@ -165,6 +166,9 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const sensitive = useSensitiveTags('note', { id, memberId: note.member_id, tags: (note as { sensitive_tags?: string[] | null }).sensitive_tags }, !draft);
   const signatureOf = useMemberSignature('note', id, !draft && Boolean(note.member_id));
   const toSession = async () => { if (!(await save())) return; setBusy(true); try { const r = await act<{ visit_id: string }>('open_note_session', { note_id: id }); navigate(`/visits/${r.visit_id}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
+  // On a phone the signature stands in the top bar, so that it stays within reach while the keyboard is open.
+  const phone = useSize() === 'phone';
+  const signButton = draft && (mayEdit || view.can.sign) ? <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : null;
   const actions = (
     <>
       {sensitive.dialog}<MoreActions items={[
@@ -172,7 +176,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
         ...(can('referral_out.create') && note.member_id && draft ? [{ key: 'refer', label: 'Create referral', onClick: () => setOpen('refer') }] : []), ...(signatureOf.mayAsk ? [{ key: 'member-sign', label: 'Ask for member signature', onClick: () => setOpen('member-sign') }] : []), ...sensitive.items, historyItem('note', id),
         ...(corrections.items.length || view.rules.delete.allowed ? [{ type: 'divider' as const }] : []), ...corrections.items, ...(view.rules.delete.allowed ? [{ key: 'delete', danger: true, label: 'Delete draft', onClick: () => void discard() }] : []),
       ]}>{draft ? <>{edit && note.member_id && note.author_id === meta.user.id && !note.group_session_id && !note.visit_id && can('calendar_event.view') && String(note.service_date ?? '').slice(0, 10) === agencyToday() && <Button data-saves icon={<Icon name="mic" />} loading={busy} onClick={() => void toSession()}>Record session</Button>}<Button onClick={() => setOpen('reference')}>Reference</Button></> : view.can.cosign && <Button loading={busy} onClick={() => void sendBack()}>Return</Button>}</MoreActions>
-      {draft ? (mayEdit || view.can.sign) && <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : view.can.cosign ? <Button type="primary" icon={<Icon name="signature" />} loading={busy} onClick={() => void cosignNow()}>Co-sign</Button> : view.can.amend && <Button onClick={() => setOpen('amend')}>Amend note</Button>}
+      {draft ? !phone && signButton : view.can.cosign ? <Button type="primary" icon={<Icon name="signature" />} loading={busy} onClick={() => void cosignNow()}>Co-sign</Button> : view.can.amend && <Button onClick={() => setOpen('amend')}>Amend note</Button>}
     </>
   );
   const root = { object: 'note', record_id: id }; const formatName = template ? tr(template.title) : templates.data?.forms.find((f) => f.id === note.template_form_id)?.name ?? null;
@@ -180,7 +184,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const comment = can('note.view') && (edit || !mayEdit);
   return (
     <div className="pl nt">
-      <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions}
+      <Head title={title} status={<Status tone={noteTone(note)}>{draft && note.returned_at ? 'Returned' : label('note_status', note.status)}</Status>} back={back} actions={actions} reach={phone ? signButton : undefined}
         about={<span className="pg-who">{note.member_id && <><MemberLink id={note.member_id} name={note._labels?.member_id} /><MemberFacts id={note.member_id} /></>}<span>{note.number}, {formatDate(note.service_date)}</span>{note.sensitive && <Status tone="warn">Restricted</Status>}</span>} />
       <Notice of={situations} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
@@ -192,7 +196,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
           comments={comments.map((x) => ({ id: x.id, by: x.by, at: formatDateTime(x.at), text: x.words, mayResolve: x.mayResolve, replies: x.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) }))} onReply={async (cid, words) => { await act('comment_on_document', { ...root, words, reply_to: cid }); refresh(); }} onResolve={async (cid) => { await act('resolve_comment', { ...root, id: cid }); refresh(); }}
           onComment={comment ? async (words, quote, _id, part) => { try { if (edit) await save(); await act('comment_on_document', { ...root, words, quote, part: { object: 'note', id, field: fieldOf(part!.key), doc: part!.doc } }); refresh(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
           head={<ConfigProvider componentDisabled={mayEdit && !edit ? true : undefined}><NotePaperHead view={view} note={note} edit={edit} set={set} needed={needed} /></ConfigProvider>} foot={<div className="pl-foot"><NoteSignatures note={note} cosigner={cosigner} member={signatureOf} /><NoteAmendments list={note.amendments} /></div>}
-          about={<><NoteNext view={view} note={note} problems={problems} cosigner={cosigner} warnings={work.warnings} asked={asked} billing={work.billing} onBilling={edit ? () => setOpen('billing') : undefined} /><CopiedText view={view} work={work} edit={edit} /><SafetyPlan view={view} /><NoteBilling note={note} billing={work.billing} unconfirmed={draft && note.billable === true && work.billing?.units !== null && !view.rules.units.confirmed} onEdit={edit ? () => setOpen('billing') : undefined} /></>}
+          about={<><NoteNext view={view} note={note} problems={problems} cosigner={cosigner} warnings={work.warnings} asked={asked} billing={work.billing} onBilling={edit ? () => setOpen('billing') : undefined} /><CopiedText view={view} work={work} edit={edit} />{edit && <NoteHelp note={note} goals={goals.data} onReference={() => setOpen('reference')} />}<SafetyPlan view={view} /><NoteBilling note={note} billing={work.billing} unconfirmed={draft && note.billable === true && work.billing?.units !== null && !view.rules.units.confirmed} onEdit={edit ? () => setOpen('billing') : undefined} /></>}
           rest={<><Sharing view={view} onDone={done} /><OwnFields object="note" record={note} onSave={edit ? (patch) => set(patch as Partial<NoteRow>) : undefined} /><NoteRest view={view} note={note} edit={edit} assistant={written.filter((f) => HEADER_LABELS[f])} formatName={formatName} onFormat={formatPick} onRestrict={edit && can('phi.sensitive') ? () => setOpen('privacy') : undefined} /></>}
         />
       </NoteToolsContext>

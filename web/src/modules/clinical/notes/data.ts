@@ -121,3 +121,11 @@ export const HEADER_LABELS: Record<string, string> = {
 
 /** Who took part, in one line. A note of a session names the member among the others, so the word is not said again. */
 export const participantsOf = (n: { member_present?: boolean | null; participants?: string | null }): string => [n.member_present === false ? 'Without the member' : /\(Member[,)]/.test(n.participants ?? '') ? null : 'Member', n.participants].filter(Boolean).join(', ');
+
+/** A member's signed notes, newest first: the reference drawer lists them, the side of a draft shows the last one. */
+export function useEarlierNotes(memberId: string | undefined, enabled = true) {
+  return useQuery({
+    queryKey: ['records', 'note', 'earlier', memberId], retry: false, enabled: Boolean(memberId) && enabled,
+    queryFn: () => api<{ records: NoteRow[] }>('/api/o/note/query', { json: { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 8 } }),
+  });
+}

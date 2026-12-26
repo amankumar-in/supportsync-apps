@@ -35,7 +35,8 @@ const KeptSlot = createContext<HTMLElement | null>(null);
 /** Where a page's actions stand in the top bar while it has room for them (`el`), and the bar's width, by which a page that did not fit tries again. */
 /** On a phone the bar itself names a list: its view with the arrow, and the one way to add (Jira Cloud's work list). A page puts both here; the area's own word then steps back. */
 export const NameSlot = createContext<HTMLElement | null>(null);
-export const ActsSlot = createContext<{ el: HTMLElement | null; width: number }>({ el: null, width: 0 });
+/** `phone` is the same place on a phone, where the bar holds no more than the one action a page keeps within reach while the person writes. */
+export const ActsSlot = createContext<{ el: HTMLElement | null; width: number; phone?: HTMLElement | null }>({ el: null, width: 0 });
 /** Who or what the page is about, in one line under the top bar, once the head of the page has scrolled away. It stands in the head and watches its own place. */
 export function Kept({ children, auto }: { children: ReactNode; /** The page's own name, shown only when the page keeps no line of its own. */ auto?: boolean }) {
   const slot = useContext(KeptSlot); const place = useRef<HTMLSpanElement>(null); const [gone, setGone] = useState(false);
@@ -230,7 +231,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   // A list's name stands in the bar on a phone only: by the screen, as the styles ask, not by the bar, which is as narrow on a small tablet with its rail.
   const phoneWide = useSize() === 'phone';
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
-  const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide }), [wide, actsSlot]);
+  const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide, phone: phoneWide ? actsSlot : null }), [wide, actsSlot, phoneWide]);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
   const [more, setMore] = useState(false); const [all, setAll] = useState(false); const [looking, setLooking] = useState(false);
   useEffect(() => { setMore(false); setAll(false); setLooking(false); }, [pathname]);

@@ -415,3 +415,7 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
 /* A link that holds a button shows the focus around the button's shape. */
 a:has(> .ant-btn) { border-radius: var(--ss-radius-pill); }
 a:has(> .ant-btn):focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; }
+/* On a phone the bar holds the one action a page keeps within reach while the person writes (a signature): last, after the app's own tools. */
+.fr-acts:has(> .is-reach) { order: 9; flex: none; margin-inline-start: var(--ss-8); overflow: visible; }
+.fr-acts:has(> .is-reach) + .fr-tools { margin-inline-start: 0; padding-inline-start: 0; border-inline-start: 0; }
+.fr-top:has(.is-reach) .fr-create { display: none; }
