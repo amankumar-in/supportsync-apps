@@ -678,3 +678,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
    frame, so the step is the one shape the eye finds (ui/Actions.tsx). */
 :root .pg-actions .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
 :root .pg-actions .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
+/* The action of a part (add, new, edit) is a word beside its title, never a framed button: the same on every part. */
+:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-link); }
+:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(.ant-btn-icon-only) { padding-inline: var(--ss-8); }
+:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous):hover { background: var(--ss-selected); }
