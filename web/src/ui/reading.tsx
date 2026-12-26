@@ -11,4 +11,5 @@ export const useReading = () => useContext(Reading);
 /** Inside it every section is a group of settings. */
 export const GroupsEdit = createContext(false);
 /** A value of a setting as words. */
-export function Shown({ children }: { children: ReactNode }) { return <span className="pg-shown" data-shown>{children}</span>; }
+/** `empty`: nothing is set, so a row of several empty boxes says it once. `fixed`: this person may not change it, so a group of such values offers no Edit. */
+export function Shown({ children, empty, fixed }: { children: ReactNode; empty?: boolean; fixed?: boolean }) { return <span className="pg-shown" data-shown data-empty={empty ? '' : undefined} data-fixed={fixed ? '' : undefined}>{children}</span>; }

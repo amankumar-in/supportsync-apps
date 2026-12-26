@@ -627,6 +627,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-reads :is(.ant-select-selector, .ant-input, .ant-input-number, .ant-picker, .ant-input-affix-wrapper, .ant-select) { padding-inline: 0 !important; border-color: transparent !important; background: none !important; box-shadow: none !important; color: var(--ss-ink); }
 .pg-reads :is(.ant-select-arrow, .ant-select-suffix, .ant-select-clear, .ant-input-number-handler-wrap, .ant-input-number-actions, .ant-picker-suffix) { display: none !important; }
 .pg-reads .ant-select { width: auto !important; }
+/* A number among words takes the room of its digits, so that the sentence has no hole. */
+.pg-reads .ant-input-number { width: auto !important; min-width: 0; }
+.pg-reads .ant-input-number input { field-sizing: content; width: auto; min-width: 1ch; padding: 0; }
+.pg-reads input.ss-number, .pg-reads .ss-number > input { field-sizing: content; width: auto !important; min-width: 1ch; }
 .pg-reads .ant-select-placeholder, .pg-reads ::placeholder { color: var(--ant-color-text-secondary); }
 .pg-reads .ant-radio-group > :not(.ant-radio-wrapper-checked, .ant-radio-button-wrapper-checked) { display: none; }
 .pg-reads .ant-radio-group .ant-radio, .pg-reads .ant-checkbox-wrapper:not(.ant-checkbox-wrapper-checked) { display: none; }
@@ -649,8 +653,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-reads .ant-switch.ant-switch-checked::after { content: 'On'; }
 /* A folded box keeps its first line whole (the reason, why, and what to do) and every next step; the button under them opens the rest.
    A record's page keeps its one line, so that its head stays short. */
-.pg-notice:not(.rc-notices *):has(> .pg-notice-fold:not(.is-others)) { display: flex; flex-direction: column; }
-.pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) { order: 2; display: flex; min-height: var(--ss-touch); padding-block: 0; }
-.pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > b, .pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > .ss-icon:first-child { display: none; }
-.pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > span { flex: none; }
-.pg-notice:not(.rc-notices *) > .pg-notice-more, .pg-notice:not(.rc-notices *) > .pg-notice-details { order: 3; }
+@media (max-width: 600px) {
+  .pg-notice:not(.rc-notices *):has(> .pg-notice-fold:not(.is-others)) { display: flex; flex-direction: column; }
+  .pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) { order: 2; display: flex; min-height: var(--ss-touch); padding-block: 0; }
+  .pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > b, .pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > .ss-icon:first-child { display: none; }
+  .pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > span { flex: none; }
+  .pg-notice:not(.rc-notices *) > .pg-notice-more, .pg-notice:not(.rc-notices *) > .pg-notice-details { order: 3; }
+}

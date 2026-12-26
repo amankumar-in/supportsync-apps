@@ -57,7 +57,6 @@
 .msg-inbox:not(.msg-inbox-aside) > .msg-conversation { grid-column-end: -1; }
 /* An upright tablet: the list above, the conversation below. */
 .msg-inbox-stacked { grid-template-columns: minmax(0, 1fr); }
-.msg-inbox-stacked.is-open { grid-template-rows: minmax(200px, 34%) minmax(0, 1fr); }
 .msg-inbox-stacked > .msg-list-pane { border-inline-end: 0; border-block-end: 1px solid var(--ss-line); }
 .msg-picture { display: block; max-width: 100%; height: auto; margin-block: var(--ss-8); border-radius: var(--ant-border-radius); }
 .msg-audio { display: block; width: min(100%, 26em); margin-block: var(--ss-8); }
@@ -542,3 +541,6 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
   .msg-conv-who .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); grid-column: 1 / -1; font-size: var(--ss-text-small); }
   .msg-conv-subject, .msg-conv-sub { grid-column: 1 / -1; }
 }
+
+/* Every kind of reply stays in reach where the row is short: the chosen one keeps its word, the others their sign. */
+.msg-inbox:not(.msg-inbox-wide) .msg-channel-picker .ant-segmented-item:not(.ant-segmented-item-selected) .msg-channel-word, .msg-inbox-aside .msg-channel-picker .ant-segmented-item:not(.ant-segmented-item-selected) .msg-channel-word { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
