@@ -38,11 +38,13 @@ export async function buildPack(ctx: Ctx, eventId: string, occurrence: string | 
     const episode_id = typeof e.episode_id === 'string' ? e.episode_id : null; const forms = [];
     for (const formId of ctx.can('form_response.create') ? formIds : []) { const f = await formToStart(ctx, { formId, memberId: String(m.id), episodeId: episode_id }); forms.push({ id: formId, name: String(f.formRecord.name), definition: f.def, facts: { member: { age: f.age, sex_at_birth: m.sex_at_birth ?? null } } }); }
     const options = async (key: string) => (await picklistOptions(ctx.agency.id, key)).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
+    // With a safe number on file it is the only one the device gets.
+    const safe = text(m.safe_phone);
     const content = {
       ...time, title: text(e.title), location: text(e.address) && m.confidential_address !== true ? text(e.address) : null, location_type: text(e.location_type), location_notes: text(e.location_notes), interpreter_needed: e.interpreter_needed === true || m.interpreter_needed === true,
       member: {
         id: String(m.id), name: String(m._name ?? ''), preferred_name: text(m.preferred_name), pronouns: text(m.pronouns), date_of_birth: text(m.date_of_birth), language: (await options('language')).find((o) => o.value === m.spoken_language)?.label ?? null,
-        phone: reach.phone, phone_no_calls: m.phone_no_calls === true, ok_voicemail: m.ok_voicemail === true, phone_alt: reach.phoneAlt, phone_alt_no_calls: m.phone_alt_no_calls === true, phone_why: reach.phoneWhy ?? null,
+        phone: reach.phone && safe ? safe : reach.phone, phone_no_calls: !safe && m.phone_no_calls === true, ok_voicemail: m.ok_voicemail === true, phone_alt: safe ? null : reach.phoneAlt, phone_alt_no_calls: m.phone_alt_no_calls === true, phone_why: reach.phoneWhy ?? null,
         address: reach.address ? addressLines(reach.address) : null, address_why: reach.addressWhy ?? null, location_notes: reach.address ? text(m.location_notes) : null, safety_flags: (m.safety_flags as string[] | null) ?? [], safety_notes: text(m.safety_notes),
       },
       allergies: await list('allergy', ['allergen', 'reaction', 'severity'], [{ field: 'status', op: 'eq', value: 'active' }]), medications: await list('medication', ['name', 'dose', 'frequency'], [{ field: 'status', op: 'eq', value: 'active' }]),

@@ -95,7 +95,7 @@ export async function contactContext(ctx: Ctx, memberId: string) {
   if (member.date_of_death) cautions.push('The member is recorded as deceased.');
   return {
     member: {
-      id: member.id, name: [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' '), phone: member.phone ?? null, phone_alt: member.phone_alt ?? null, email: member.email ?? null,
+      id: member.id, name: [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' '), phone: member.phone ?? null, safe_phone: member.safe_phone ?? null, phone_alt: member.phone_alt ?? null, email: member.email ?? null,
       language: member.spoken_language ?? null, best_time: member.best_time ?? null, preferred_contact: member.preferred_contact ?? null,
       ok_voicemail: (member.ok_voicemail as boolean | null) ?? null, ok_text: (member.ok_text as boolean | null) ?? null, ok_email: (member.ok_email as boolean | null) ?? null, ok_mail: (member.ok_mail as boolean | null) ?? null,
       text_gap: (await consentGap(ctx.agency.id, member, 'text', null))?.why ?? null, email_gap: (await consentGap(ctx.agency.id, member, 'email', null))?.why ?? null,

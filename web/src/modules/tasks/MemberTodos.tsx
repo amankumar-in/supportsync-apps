@@ -31,6 +31,8 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   });
   if (!can('task.view')) return null;
   const rows = ((list.data?.records ?? []) as unknown as TaskRow[]).sort(compareTasks);
+  // Red is for what is late, and says how many: the number of open tasks beside it stays plain.
+  const late = rows.filter((t) => t.due_date && t.due_date < today).length;
   const add = async () => {
     const parsed = parseQuickAdd(text, today, meta.people.filter((p) => p.status === 'active').map((p) => ({ id: p.id, name: p.name })));
     if (!parsed.subject) return;
@@ -41,7 +43,7 @@ export function MemberTodos({ memberId, memberName }: { memberId: string; member
   };
   return (
     <>
-      <Button icon={<Icon name="tasks" />} onClick={() => setOpen(true)} aria-label={`Tasks for ${memberName}: ${list.data?.total ?? 0} open`}><span className="pg-word">Tasks</span>{Boolean(list.data?.total) && <Count n={list.data!.total} tone={rows.some((t) => t.due_date && t.due_date < today) ? 'late' : undefined} />}</Button>
+      <Button icon={<Icon name="tasks" />} onClick={() => setOpen(true)} aria-label={`Tasks for ${memberName}: ${list.data?.total ?? 0} open${late ? `, ${late} late` : ''}`}><span className="pg-word">Tasks</span>{Boolean(list.data?.total) && <Count n={list.data!.total} />}{late > 0 && <span className="mt-late">{late} late</span>}</Button>
       {/* One panel at a time: the list steps aside while a task is open and comes back when it closes. */}
       <Drawer open={open && !taskId} onClose={() => setOpen(false)} title={`Tasks for ${memberName}`} size={560} destroyOnHidden>
         {can('task.create') && (

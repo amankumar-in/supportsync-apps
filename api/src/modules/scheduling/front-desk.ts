@@ -93,7 +93,7 @@ export async function reopenRecallsFor(ctx: Ctx, eventId: string): Promise<void>
 
 async function recalls(ctx: Ctx, i: { status?: 'open' | 'closed'; staff_id?: string; appointment_type_id?: string; due_by?: string }) {
   const rows = await query<Row>(
-    `select r.*, r.due_date::text as due_date, ${calledNameSql('m')} as member_name, m.phone, t.name as type_name, u.name as staff_name, e.start_at as booked_at
+    `select r.*, r.due_date::text as due_date, ${calledNameSql('m')} as member_name, coalesce(m.safe_phone, m.phone) as phone, (m.safe_phone is not null) as safe_number, t.name as type_name, u.name as staff_name, e.start_at as booked_at
        from o_recall r join o_member m on m.id = r.member_id and m.deleted_at is null left join o_appointment_type t on t.id = r.appointment_type_id left join "user" u on u.id = r.staff_id left join o_calendar_event e on e.id = r.booked_event_id
       where r.agency_id = $1 and r.deleted_at is null and r.status = any($2::text[]) and ($3::text is null or r.staff_id = $3) and ($4::uuid is null or r.appointment_type_id = $4) and ($5::date is null or r.due_date <= $5::date) order by r.due_date, r.created_at limit 1000`,
     [ctx.agency.id, i.status === 'closed' ? ['scheduled', 'closed'] : ['due', 'contacted'], i.staff_id ?? null, i.appointment_type_id ?? null, i.due_by ?? null]);

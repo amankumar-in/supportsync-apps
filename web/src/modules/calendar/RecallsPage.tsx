@@ -19,7 +19,7 @@ import { LogContact } from './LogContact';
 import { CalPage, StaffSelect, TO_SCHEDULE } from './shared';
 import { States } from '../../platform/Views';
 
-interface Recall { id: string; member_id: string; member_name: string; phone: string | null; due_date: string; reason: string; appointment_type_id: string | null; type_name: string | null; staff_id: string | null; staff_name: string | null; status: string; attempts: number; last_contact_at: string | null; close_reason: string | null; closed_at: string | null; booked_event_id: string | null; booked_at: string | null }
+interface Recall { id: string; member_id: string; member_name: string; phone: string | null; safe_number?: boolean; due_date: string; reason: string; appointment_type_id: string | null; type_name: string | null; staff_id: string | null; staff_name: string | null; status: string; attempts: number; last_contact_at: string | null; close_reason: string | null; closed_at: string | null; booked_event_id: string | null; booked_at: string | null }
 
 
 /** The recall list, a view of To schedule. */
@@ -48,7 +48,7 @@ export function Recalls() {
       {!phone && <Button size="small" onClick={() => setCalling(r)}>Log contact</Button>}
       <Dropdown trigger={['click']} placement="bottomRight" menu={{ items: [...(phone ? [{ key: 'contact', label: 'Log contact' }] : []), { key: 'edit', label: 'Edit' }, { key: 'close', label: 'Close recall' }], onClick: ({ key }) => (key === 'edit' ? setEditing(r.id) : key === 'contact' ? setCalling(r) : setClosing(r)) }}><Button size="small" type="text" icon={<MoreOutlined />} aria-label={`More actions for ${r.member_name}`} /></Dropdown>
     </Space>) };
-  const member = { title: 'Member', key: 'm', render: (_: unknown, r: Recall) => <span><strong>{r.member_name}</strong>{r.phone && <><br /><a href={`tel:${r.phone}`}>{formatPhone(r.phone)}</a></>}</span>, sorter: (a: Recall, b: Recall) => a.member_name.localeCompare(b.member_name) };
+  const member = { title: 'Member', key: 'm', render: (_: unknown, r: Recall) => <span><strong>{r.member_name}</strong>{r.phone && <><br />{r.safe_number && 'Safe number '}<a href={`tel:${r.phone}`}>{formatPhone(r.phone)}</a></>}</span>, sorter: (a: Recall, b: Recall) => a.member_name.localeCompare(b.member_name) };
   const due = { title: 'Due date', key: 'd', render: (_: unknown, r: Recall) => <Space size={4}>{formatDate(r.due_date)}{tab === 'open' && r.due_date < today && <Tag color="red">Overdue</Tag>}</Space>, sorter: (a: Recall, b: Recall) => a.due_date.localeCompare(b.due_date) };
   const why = { title: 'Reason', key: 'r', render: (_: unknown, r: Recall) => <span>{r.reason}{r.type_name && <><br /><Typography.Text type="secondary">{r.type_name}</Typography.Text></>}</span> };
   const tries = { title: 'Attempts', key: 'n', render: (_: unknown, r: Recall) => (r.attempts ? <span>{r.attempts}{r.last_contact_at && <Typography.Text type="secondary"> · {formatDate(r.last_contact_at)}</Typography.Text>}</span> : ''), sorter: (a: Recall, b: Recall) => a.attempts - b.attempts };
@@ -66,7 +66,7 @@ export function Recalls() {
           columns={phoneCells<Recall>(tab === 'open' ? [member, due, why, person, tries, ...(mayEdit ? [actions] : [])] : [member, due, why, person, tries, outcome])} /></div>
       )}
       <RecordForm object="recall" open={adding || Boolean(editing && record.data)} record={editing ? (record.data as never) : undefined} title={editing ? 'Edit recall' : 'New recall'} onClose={() => { setAdding(false); setEditing(null); }} onSaved={() => { setAdding(false); setEditing(null); reload(); }} />
-      {calling && <LogContact about={{ recall_id: calling.id }} name={calling.member_name} phone={calling.phone} onClose={() => { setCalling(null); reload(); }} />}
+      {calling && <LogContact about={{ recall_id: calling.id }} name={calling.member_name} phone={calling.phone} safe={calling.safe_number} onClose={() => { setCalling(null); reload(); }} />}
       {booking && <FindOpenTime memberId={booking.member_id} typeId={booking.appointment_type_id} staffId={booking.staff_id} recallId={booking.id} onClose={() => { setBooking(null); reload(); }} />}
       {closing && <CloseRecall recall={closing} onClose={() => { setClosing(null); reload(); }} />}
     </CalPage>

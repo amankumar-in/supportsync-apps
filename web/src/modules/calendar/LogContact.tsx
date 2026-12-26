@@ -10,7 +10,7 @@ import { errorText } from './api';
 
 interface Attempt { id: string; contacted_at: string; method: string; outcome: string; note: string | null; staff: string | null }
 
-export function LogContact({ about, name, phone, onClose }: { about: { recall_id: string } | { waitlist_entry_id: string }; name: string; phone?: string | null; onClose: () => void }) {
+export function LogContact({ about, name, phone, safe, onClose }: { about: { recall_id: string } | { waitlist_entry_id: string }; name: string; phone?: string | null; /** The number is the member's safe number. */ safe?: boolean; onClose: () => void }) {
   const { picklist, option } = useMeta();
   const { message } = App.useApp();
   const client = useQueryClient();
@@ -35,7 +35,7 @@ export function LogContact({ about, name, phone, onClose }: { about: { recall_id
   };
   return (
     <Modal open title="Log contact" okText="Log contact" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void save()} width={480} destroyOnHidden>
-      <Typography.Paragraph>{name}{phone ? <> · <a href={`tel:${phone}`}>{formatPhone(phone)}</a></> : null}</Typography.Paragraph>
+      <Typography.Paragraph>{name}{phone ? <> · {safe && 'Safe number '}<a href={`tel:${phone}`}>{formatPhone(phone)}</a></> : null}</Typography.Paragraph>
       <Form form={form} layout="vertical" initialValues={{ method: 'phone' }}>
         <Form.Item name="method" label="Method" rules={[{ required: true, message: 'Method is required.' }]}><Select options={options('schedule_contact_method')} /></Form.Item>
         {method === 'in_person' && <Form.Item name="place_of_service" label="Place of service" rules={[{ required: true, message: 'Place of service is required.' }]}><Select options={options('place_of_service')} /></Form.Item>}

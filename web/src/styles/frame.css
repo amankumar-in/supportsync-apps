@@ -297,7 +297,7 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 .fr-kept-place:has(.fr-kept:not(.is-auto)) .fr-kept.is-auto { display: none; }
 /* With a page's actions in the bar, the app's own tools are their icons. */
 .fr-top:has(.fr-acts:not(:empty)) .fr-tool-word { display: none; }
-@media (max-width: 1280px) { .fr-acts .pg-word { display: none; } }
+@media (max-width: 1039px) { .fr-acts .pg-word { display: none; } }
 .fr-top:has(.fr-acts:not(:empty)) .fr-tools .ant-btn-text.fr-named { padding: 0 6px; }
 /* What does not fit in the line about the page is left out whole, from the end: never half a word. */
 .fr-kept-line { flex-wrap: wrap; align-content: flex-start; height: 20px; line-height: 20px; gap: 0 var(--ss-12); }
