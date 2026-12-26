@@ -156,6 +156,9 @@
 /* Five facts stand in one row at 1440: a row with one fact alone under four reads as a mistake. */
 .ov-now { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--ss-16); margin: 0; padding: var(--ss-16) 0 var(--ss-16); border-top: 0; }
 .ov-now > div { display: grid; align-content: start; gap: 2px; min-width: 0; }
+/* Four dates stand four in a row or two and two, never three and one. */
+.ov-now:has(> :nth-child(4):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1280px) { .ov-now:has(> :nth-child(4):last-child) { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
 .ov-now dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ov-now dd { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
 .ov-now dd.is-late, .ov-date.is-late { color: var(--ss-bad); }

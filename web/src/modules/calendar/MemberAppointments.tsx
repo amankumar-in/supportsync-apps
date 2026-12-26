@@ -8,32 +8,17 @@ import { Alert, Button, Empty, Segmented, Skeleton, Space, Typography } from 'an
 import { StatLine } from '../clinical/shared';
 import { useState } from 'react';
 import { Link } from 'react-router';
-import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { cal, errorText, useCalContext } from './api';
 import { useEventActions, useReschedule, RowActions } from './frontdesk/common';
 import { CalHost, useCalHost } from './host';
 import { StatusTag } from './shared';
-import { dayOf, shortDate, timeRange, whenText } from './time';
+import { dayOf, shortDate, timeRange } from './time';
 import type { CalEvent } from './types';
 import { DataTable } from '../../platform/DataTable';
 
 interface Result { next: CalEvent | null; previous: CalEvent | null; upcoming: CalEvent[]; past: CalEvent[]; counts: { completed: number; no_show: number; cancelled: number; late_cancel: number } }
 const useAppointments = (memberId: string | undefined) => useQuery({ queryKey: ['cal', 'member-appointments', memberId], queryFn: () => cal<Result>(`/api/calendar/members/${memberId}/appointments`), enabled: Boolean(memberId), staleTime: 30_000 });
-
-export function NextAppointmentBanner({ member }: { member: RecordRow }) {
-  return <CalHost><Banner member={member} /></CalHost>;
-}
-
-function Banner({ member }: { member: RecordRow }) {
-  const { can } = useMeta();
-  const host = useCalHost();
-  const { tz, format } = useCalContext();
-  const { data } = useAppointments(can('calendar_event.view') ? String(member.id) : undefined);
-  if (!data?.next) return null;
-  const next = data.next;
-  return <Alert type="info" showIcon icon={<CalendarOutlined />} className="cal-next-banner" action={<Button size="small" onClick={() => host.showEvent(next)}>Open</Button>} title={<span>Next appointment: <strong>{whenText(data.next, tz, format)}</strong>{data.next._labels?.staff_id ? ` with ${data.next._labels.staff_id}` : ''}</span>} />;
-}
 
 export function MemberAppointmentsTab({ member, episode }: { member?: RecordRow; episode?: RecordRow }) {
   return <CalHost><Tab member={member} episode={episode} /></CalHost>;
