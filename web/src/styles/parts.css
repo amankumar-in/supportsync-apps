@@ -545,6 +545,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rc-whole .pg-main .rc-pane, .rc-whole .pg-main .rc-pane > .pg-panel-body { padding-top: 0; }
 .ss-record.pg-open.rc-whole > .pg-columns > .pg-side:empty { display: none; }
 .rc-asked { align-self: center; color: var(--ss-bad); font-weight: 500; }
+.rc-lacks { align-self: center; color: var(--ant-color-text-secondary); }
+.rc-reach { flex-wrap: wrap; align-items: center; }
 /* A long value (a note, a description) stands under its label, never squeezed beside it. */
 .rd-beside .rd-under > .ant-descriptions-item-container { display: block; }
 .rd-beside .rd-under .ant-descriptions-item-label { width: auto; }

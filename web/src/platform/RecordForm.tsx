@@ -298,7 +298,14 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   const partsOf = (short: boolean) => def.sections
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!short || Boolean(f!.quickAdd || (f!.required && !(object !== 'member' && f!.default !== undefined))))) }))
     .filter((section) => section.fields.length);
-  const sections = partsOf(quick);
+  // How to reach a new person or place is asked among the first fields, not in a part that starts closed.
+  const reachFirst = (parts: ReturnType<typeof partsOf>) => {
+    if (!creating || parts.length < 2) return parts;
+    const up = ['phone', 'email'].map((type) => parts.flatMap((x) => x.fields).find((f) => f.type === type && !/fax/.test(f.key))).filter((f): f is FieldDef => Boolean(f) && !parts[0]!.fields.includes(f!));
+    if (!up.length) return parts;
+    return parts.map((x, i) => (i === 0 ? { ...x, fields: [...x.fields, ...up] } : { ...x, fields: x.fields.filter((f) => !up.includes(f)) })).filter((x) => x.fields.length);
+  };
+  const sections = reachFirst(partsOf(quick));
   // A new record opens with the parts that must be filled in, and the first one; a part that is seldom used is one line until it is needed (Midday's panel, and
   // Jobber's "Add email" on a phone). A record that exists shows all its parts. A part with a field that was refused opens by itself.
   const startOpen = sections.filter((s, i) => !creating || (!s.collapsed && (i === 0 || s.fields.some((f) => visible(f) && needed(f))))).map((s) => s.key); const openNow = opened ?? startOpen;

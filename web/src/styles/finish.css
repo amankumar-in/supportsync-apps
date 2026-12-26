@@ -169,6 +169,8 @@
   :root[data-finish='soft'] :is(.rc-tabs > .ant-tabs-nav .ant-tabs-tab-active, .ant-segmented .ant-segmented-item-selected, .ant-segmented .ant-segmented-thumb) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   /* The name of the place in the top bar is a title. */
   :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { font-size: var(--ss-text-place); font-weight: 650; }
+  /* A long name is written one size smaller before it is cut. */
+  :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view.is-long { font-size: var(--ss-text-section); }
   /* The way back is a white circle that floats, and the place it leads to is written in ink. */
   :root[data-finish='soft'] .fr-back { gap: var(--ss-12); color: var(--ss-ink); font-weight: 600; }
   :root[data-finish='soft'] .fr-back > .ss-icon { box-sizing: content-box; padding: var(--ss-12); border-radius: 50%; background: var(--ss-surface-raised); box-shadow: var(--ss-float); }
