@@ -1,7 +1,7 @@
 // The inbox's filters and the views saved of them (MEMB-079; precedent: Front's inbox filters and saved views). The
 // filters stand in the address, so a filtered inbox can be linked and comes back after opening a referral.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Grid, Select } from 'antd';
+import { App, Button, Select } from 'antd';
 import { useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -9,6 +9,7 @@ import { useMeta } from '../../lib/meta';
 import type { SavedView } from '../../lib/types';
 import { ViewDialog } from '../../platform/list/Views';
 import { searchBox } from '../../ui/Choose';
+import { Icon } from '../../ui/Icon';
 import type { InboxRow } from './InboxPage';
 
 const KEYS = ['program_id', 'status', 'urgency', 'origin', 'source_name', 'owner_id', 'age'] as const;
@@ -26,9 +27,9 @@ export function useInboxFilters(): { filters: Filters; set: (next: Filters) => v
 export const filterRows = (rows: InboxRow[], f: Filters) => rows.filter((r) => (!f.program_id || r.program_id === f.program_id) && (!f.status || r.status === f.status)
   && (!f.urgency || r.urgency === f.urgency) && (!f.origin || r.origin === f.origin) && (!f.source_name || r.source_name === f.source_name) && (!f.owner_id || r.owner_id === f.owner_id) && (!f.age || r.age_hours >= Number(f.age)));
 
-export function InboxFilters({ rows, programs, filters, set, end }: { /** A phone keeps these on the filter button's line. */ end?: ReactNode; rows: InboxRow[]; programs: Array<{ id: string; name: string }>; filters: Filters; set: (next: Filters) => void }) {
+export function InboxFilters({ rows, programs, filters, set, bar, end }: { /** What stands before the word Filter on its line (the search) and after it. */ bar?: ReactNode; end?: ReactNode; rows: InboxRow[]; programs: Array<{ id: string; name: string }>; filters: Filters; set: (next: Filters) => void }) {
   const { option, picklist, personName } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient();
-  const phone = !Grid.useBreakpoint().md; const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(() => Object.keys(filters).length > 0 && window.matchMedia('(min-width: 601px)').matches);
   const [naming, setNaming] = useState(false); const [chosen, setChosen] = useState<string>();
   const views = useQuery({ queryKey: ['views', 'referral'], queryFn: () => api<{ views: SavedView[] }>('/api/o/referral/views') });
   const view = views.data?.views.find((v) => v.id === chosen);
@@ -49,11 +50,14 @@ export function InboxFilters({ rows, programs, filters, set, end }: { /** A phon
   } });
   const some = Object.keys(filters).length > 0;
   const count = Object.keys(filters).length;
-  if (phone && !open) return <div className="ri-filters ri-filters-closed"><Button aria-expanded={false} onClick={() => setOpen(true)}>Filter{count ? ` (${count})` : ''}</Button>{end}</div>;
   return (
-    <div className="ri-filters">
-      {phone && <Button aria-expanded onClick={() => setOpen(false)}>Hide filters</Button>}
-      {phone && end}
+    <>
+    <div className={open ? 'ri-toolbar' : 'ri-toolbar ri-filters-closed'}>
+      {bar}
+      <Button type="text" icon={<Icon name="filter" />} aria-expanded={open} onClick={() => setOpen(!open)}>Filter{count ? ` (${count})` : ''}</Button>
+      {end}
+    </div>
+    {open && <div className="ri-filters">
       {programs.length > 0 && pick('program_id', 'Program', programs.map((p) => ({ value: p.id, label: p.name })))}
       {pick('status', 'Status', listed('referral_status'))}
       {pick('urgency', 'Urgency', listed('referral_urgency'))}
@@ -65,7 +69,8 @@ export function InboxFilters({ rows, programs, filters, set, end }: { /** A phon
       {some && !chosen && <Button type="link" onClick={() => setNaming(true)}>Save view</Button>}
       {view?.mine && <Button type="link" onClick={() => remove(view)}>Delete view</Button>}
       {some && <Button type="link" onClick={() => apply(undefined)}>Clear filters</Button>}
+    </div>}
       {naming && <ViewDialog object="referral" config={{ filters: Object.entries(filters).map(([field, value]) => ({ field, op: 'eq', value })) }} onClose={() => setNaming(false)} onSaved={(id) => { setChosen(id); void client.invalidateQueries({ queryKey: ['views', 'referral'] }); }} />}
-    </div>
+    </>
   );
 }
