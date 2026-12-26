@@ -778,3 +778,6 @@
 .cal-details > .ac-ways { margin-top: var(--ss-8); }
 .cal-details-side .cal-details > .ac-ways { margin-top: auto; }
 .cal-details-side .cal-details > .ac-ways + .cal-details-flow { margin-top: 0; border-top: 0; }
+/* A helper for one fact (check coverage, scan the card, view the roster) is a word beside that fact. */
+:root .cal-details-body .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-link); padding-inline: var(--ss-4); }
+:root .cal-details-body .ant-btn.ant-btn-default:not(.ant-btn-dangerous):hover { background: var(--ss-selected); }
