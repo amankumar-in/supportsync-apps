@@ -1,5 +1,6 @@
 // A note as one page: its words with their form, what stands at the top of the paper, the next steps that become work when it is signed, and what is
 // attached to it. The note's own save carries all of it, so that words, times and goals never disagree. Precedents: Epic NoteWriter, Notion.
+import { visitKind } from '../scheduling/visit-rules.js';
 import { programName } from '../../platform/program-name.js';
 import { z } from 'zod';
 import { query } from '../../db/client.js';
@@ -42,7 +43,6 @@ export async function wordsForVersion(ctx: Ctx, note: RecordRow): Promise<Record
 export async function wordsHash(ctx: Ctx, note: RecordRow): Promise<string | null> { const w = await wordsForVersion(ctx, note); return w ? fingerprint(JSON.stringify(Object.keys(w).sort().map((k) => [k, signedText({ type: 'doc', content: w[k]! })]))) : null; }
 
 /** Who the note is about and where it belongs. Fields this person may not see stay out. */
-const VISIT_KIND: Record<string, 'home visit' | 'phone visit' | 'video visit' | 'office visit'> = { member_home: 'home visit', phone: 'phone visit', telehealth: 'video visit', site: 'office visit' };
 export async function noteHead(ctx: Ctx, note: RecordRow) {
   const [member, program, allergies] = await Promise.all([
     note.member_id ? getRecord(ctx, 'member', String(note.member_id)).catch(ifMissing(null)) : null,
@@ -51,9 +51,9 @@ export async function noteHead(ctx: Ctx, note: RecordRow) {
   ]);
   const list = allergies?.filter((a) => !a.no_known_allergies).map((a) => allergyName(a)) ?? [];
   // What kind of visit the note belongs to comes from its appointment, never from the note type, which the author can change.
-  const [event] = await query<{ location_type: string | null; is_group: boolean | null; title: string | null }>(`select location_type, is_group, title from o_calendar_event where agency_id = $1 and deleted_at is null and (note_id = $2 or id::text = $3 or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, note.appointment_id ?? null]);
+  const [event] = await query<{ location_type: string | null; is_group: boolean | null; title: string | null }>(`select location_type, is_group, title from o_calendar_event where agency_id = $1 and deleted_at is null and (note_id = $2 or id::text = $3 or id = (select v.event_id from video_visit v where v.agency_id = $1 and v.id::text = $4) or roster @> jsonb_build_array(jsonb_build_object('note_id', $2::text))) limit 1`, [ctx.agency.id, note.id, note.appointment_id ?? null, note.visit_id ?? null]);
   const facts = note.visit_facts as { modality?: string } | null | undefined;
-  const visit = event?.is_group ? { kind: 'group' as const, group: event.title } : event ? { kind: VISIT_KIND[event.location_type ?? ''] ?? ('visit' as const), group: null } : note.visit_id ? { kind: facts?.modality === 'audio_only' ? 'phone visit' as const : 'video visit' as const, group: null } : null;
+  const visit = event?.is_group ? { kind: 'group' as const, group: event.title } : event ? { kind: visitKind(event.location_type), group: null } : note.visit_id ? { kind: facts?.modality === 'audio_only' ? 'phone visit' as const : 'video visit' as const, group: null } : null;
   return { visit, agency: ctx.agency.name, program, member: member ? `${String(member.preferred_name ?? '') || String(member.first_name ?? '')} ${String(member.last_name ?? '')}`.trim() : null, born: (member?.date_of_birth as string | null | undefined) ?? null, allergies: allergies ? (list.length ? list.join(', ') : allergies.length ? 'No known allergies' : 'Not recorded') : null };
 }
 

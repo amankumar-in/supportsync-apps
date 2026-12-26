@@ -142,8 +142,10 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const everyStep = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
   // At the member's home nobody checks in: the visit starts, as on the day sheet.
   const atHome = event.location_type === 'member_home';
-  const statusActions = !atHome ? everyStep : everyStep.filter((a) => a.action !== 'check_in').map((a) => (a.action === 'start' ? { ...a, label: 'Start visit', primary: true } : a));
-  const primary = statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
+  // A home visit with one member is held on its own page, from the address before the door to the note: the appointment leads there and starts nothing itself.
+  const visitPage = atHome && isAppointment && Boolean(event.member_id) && !event.is_group && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(event.status);
+  const statusActions = !atHome ? everyStep : everyStep.filter((a) => a.action !== 'check_in' && !(visitPage && a.action === 'start')).map((a) => (a.action === 'start' ? { ...a, label: 'Start visit', primary: true } : visitPage ? { ...a, primary: false } : a));
+  const primary = visitPage ? undefined : statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
   const beside = statusActions.filter((a) => a !== primary && !a.primary && ['confirm', 'complete', 'no_show', 'reopen'].includes(a.action)).slice(0, 2);
   const movable = isAppointment && event.can_edit && !isLocked(event) && !CLOSED_STATUSES.includes(event.status);
   // The agency's own statuses that can be reached from here.
@@ -296,8 +298,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
       {/* The steps of this appointment. The row stands whenever it has a button: a visit of a later day has no step of the day yet, and can still be confirmed or moved. */}
-      {event.can_edit && (primary || beside.length > 0 || movable || (['completed', 'in_session'].includes(event.status) && isAppointment)) && (
+      {event.can_edit && (visitPage || primary || beside.length > 0 || movable || (['completed', 'in_session'].includes(event.status) && isAppointment)) && (
         <div className="cal-details-flow">
+          {visitPage && <Button type="primary" loading={openingVisit} onClick={() => void openVisit()}>Open visit</Button>}
           {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
           {beside.map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
           {/* The next visit is proposed for the same time a week later; the person changes it in the form. */}
@@ -305,7 +308,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           {movable && <Button icon={<ClockCircleOutlined />} onClick={() => reschedule.open(event)}>Reschedule</Button>}
           {(event.status === 'completed' || event.status === 'in_session') && isAppointment && (event.note_id
             ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-            : can('note.create') && <Button type={primary ? 'default' : 'primary'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
+            : can('note.create') && !visitPage && <Button type={primary ? 'default' : 'primary'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
         </div>
       )}
 

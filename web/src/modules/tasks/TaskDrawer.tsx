@@ -410,6 +410,7 @@ function MemberWork({ task }: { task: TaskRow }) {
   const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
   if (!member) return null;
+  const called = ((task as { _labels?: Record<string, string | null> })._labels ?? {}).member_id;
   const notes = phoneNotes(member, 'phone');
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
   // Known before the call starts, so that an interpreter is on the line (NFR-194).
@@ -418,7 +419,7 @@ function MemberWork({ task }: { task: TaskRow }) {
     <div className="tk-work">
       <span className={notes.length || dialOf(member).safe ? 'tk-work-alert' : undefined}><Dial of={member} /></span>
       {speaks && <span className={member.interpreter_needed ? 'tk-work-alert' : undefined}>{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
-      <Link to={`/o/member/${task.member_id}`}>Open member</Link>
+      <Link to={`/o/member/${task.member_id}`}>{called ? `${called}’s record` : 'Member’s record'}</Link>
       {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button size="small" icon={<Icon name="note" />}>Write note</Button></Link>}
     </div>
   );

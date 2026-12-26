@@ -7,6 +7,7 @@
 //  - people waiting are let in by staff, one at a time or all together; they never see each other
 //  - every visit ends with an outcome chosen by a person; no outcome creates a charge
 //  - time on the call is a fact in the log, never a service: the signed note is what records a service
+import { visitKind } from '../scheduling/visit-rules.js';
 import { homeOnFile } from './on-file.js';
 import { assertNotOff } from '../platform-console/switches.js';
 import { button, mailIn } from '../messaging/mail.js';
@@ -225,7 +226,9 @@ export async function visitView(ctx: Ctx, id: string) {
   const provider = mediaProvider();
   return {
     id: visit.id, place: visit.place, people: visit.people ?? [], byHand: visit.by_hand, status: visit.status, modality: visit.modality, locked: visit.locked, hasPasscode: Boolean(visit.passcode_hash), startedAt: visit.started_at, endedAt: visit.ended_at, here: visit.place === 'video' ? null : await (await import('./here.js')).hereState(visit.id), line: visit.place === 'phone' ? await (await import('./phone-line.js')).lineView(ctx, visit) : null,
-    appointment: { id: visit.event_id, occurrence: visit.occurrence || null, title: slot.row.title, start: slot.start, end: slot.end, timeZone: slot.row.time_zone || ctx.agency.timezone, status: slot.row.status, staffId: slot.row.staff_id, staffName: names.get(String(slot.row.staff_id)) ?? null, noteId: slot.row.note_id ?? null },
+    appointment: { id: visit.event_id, occurrence: visit.occurrence || null, title: slot.row.title, start: slot.start, end: slot.end, timeZone: slot.row.time_zone || ctx.agency.timezone, status: slot.row.status, staffId: slot.row.staff_id, staffName: names.get(String(slot.row.staff_id)) ?? null, noteId: slot.row.note_id ?? null,
+      // What the title calls the visit, and for a visit in person where it takes place as the appointment says.
+      kind: visitKind(slot.row.location_type), where: visit.place === 'in_person' ? { address: (slot.row.address as string | null) || null, notes: (slot.row.location_notes as string | null) || null } : null },
     member: member && mayMember ? {
       id: member.id, number: member.number, name: `${String(member.preferred_name || member.first_name)} ${String(member.last_name)}`, language: member.spoken_language ?? null, interpreterNeeded: member.interpreter_needed === true, safetyHold: member.safety_hold === true,
       call: await numberToCall(ctx, member, { byStaff: true }),

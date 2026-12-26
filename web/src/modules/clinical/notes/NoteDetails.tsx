@@ -34,7 +34,7 @@ export function NoteDetails() {
   const take = (t: { start: string; end: string }) => { const minutes = minutesBetween(t.start.slice(0, 5), t.end.slice(0, 5)); set({ start_time: t.start, end_time: t.end, ...(minutes !== null ? { duration_minutes: minutes } : {}) }); };
   const known = [
     note.service_date ? formatDate(note.service_date) : null, timeWords(note) || null, note.contact_method ? lower(label('outreach_method', note.contact_method)) : null,
-    note.place_of_service ? lower(label('place_of_service', note.place_of_service).replace(/^\d+\s+/, '')) : null, note.mobile_team ? 'went to the member' : null, lower(label('encounter_status', status)), lower(participantsOf(note)) === 'member' ? 'with the member' : lower(participantsOf(note)),
+    note.place_of_service ? lower(label('place_of_service', note.place_of_service).replace(/^\d+\s+/, '')) : null, note.mobile_team ? 'went to the member' : null, lower(label('encounter_status', status)), participantsOf(note).toLowerCase() === 'member' ? 'with the member' : `with ${participantsOf(note)}`,
   ].filter(Boolean).join(', ');
   // What signing asks for and is not there yet is named here, each with the one press that leads to its field.
   const missing: Array<[string, string]> = [
@@ -50,7 +50,7 @@ export function NoteDetails() {
         <p className="nt-details-open">
           {missing.map(([id, words]) => <button key={id} type="button" className="nt-ask" onClick={() => setOpen(id)}><Icon name="warning" />{words}</button>)}
           {noTime && view.booked && <Button size="small" className="nt-booked" onClick={() => take(view.booked!)}>Use the booked time, {formatTime(view.booked.start)} to {formatTime(view.booked.end)}</Button>}
-          {noTime && measured && <Button size="small" onClick={() => take(measured)}>Use the connected time, {formatTime(measured.start)} to {formatTime(measured.end)}</Button>}
+          {noTime && measured && <Button size="small" onClick={() => take(measured)}>Use {note.contact_method === 'in_person' ? 'the time of the visit' : 'the connected time'}, {formatTime(measured.start)} to {formatTime(measured.end)}</Button>}
         </p>
       )}
       {open && <DetailsPanel field={open} onClose={() => setOpen(null)} />}

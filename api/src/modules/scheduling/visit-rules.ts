@@ -121,3 +121,8 @@ export async function missedFee(ctx: Ctx, row: EventRow, what?: 'no_show' | 'lat
   const [charged] = await query(`select 1 from o_service_line where agency_id = $1 and deleted_at is null and calendar_event_id = $2 and voided_at is null limit 1`, [ctx.agency.id, row.id]);
   return charged ? null : { amount };
 }
+
+/** What a visit is called in a title, from where its appointment takes place: never from the note type, which the author can change. */
+export type VisitKind = 'home visit' | 'phone visit' | 'video visit' | 'office visit' | 'visit';
+const VISIT_KIND: Record<string, VisitKind> = { member_home: 'home visit', phone: 'phone visit', telehealth: 'video visit', video: 'video visit', site: 'office visit' };
+export const visitKind = (locationType: unknown): VisitKind => VISIT_KIND[String(locationType ?? '')] ?? 'visit';
