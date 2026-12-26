@@ -7,7 +7,7 @@ import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, MoreOutli
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listEvery } from '../../lib/records';
@@ -37,7 +37,7 @@ const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, 
 };
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
-export function MyTasks({ layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide }: { /** Tasks that another row of the list already stands for (an approval or a billing fix about the same record). */ hide?: string[]; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
+export function MyTasks({ layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide, same, onCount }: { /** How many tasks the status, the search and the filters leave, and how many of them are `same`. */ onCount?: (kept: number, same: number) => void; /** Tasks that an approval or a billing fix about the same record stands for: counted always, left out with `hide`. */ same?: string[]; /** Leave the `same` tasks out: their other row is in the list. */ hide?: boolean; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
   const { meta, option, object } = useMeta();
   const { message, modal } = App.useApp();
   const actions = useTaskActions(onOpen);
@@ -75,7 +75,9 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     const keep = (t: TaskRow) => (!term || [t.subject, t.description, (t._labels as Record<string, string | null> | undefined)?.member_id, ...(t.labels ?? [])].some((v) => v && String(v).toLowerCase().includes(term)))
       && (!filter.type || t.type === filter.type) && (!filter.priority || t.priority === filter.priority)
       && (!filter.due || (filter.due === 'overdue' ? Boolean(t.due_date && t.due_date < String(board.data?.today) && !asleep(t)) : Boolean(t.due_date && t.due_date <= weekEnd)));
-    const rows = new Map(((tasks.data?.records ?? []) as unknown as TaskRow[]).filter((t) => keep(t) && !hide?.includes(t.id)).map((t) => [t.id, t]));
+    const passing = ((tasks.data?.records ?? []) as unknown as TaskRow[]).filter(keep);
+    const twice = passing.filter((t) => same?.includes(t.id)).length;
+    const rows = new Map(passing.filter((t) => !(hide && same?.includes(t.id))).map((t) => [t.id, t]));
     const map = new Map<string, Array<TaskRow & { _pos: number }>>();
     for (const p of board.data?.placements ?? []) {
       const t = rows.get(p.taskId);
@@ -98,8 +100,10 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       for (const m of moving) map.set(m.to, [...(map.get(m.to) ?? []), m.task]);
     }
     for (const [key, list] of map) map.set(key, [...list].sort(fixed(key) ? compareTasks : sort === 'manual' ? (a, b) => a._pos - b._pos || compareTasks(a, b) : inOrder));
-    return map;
-  }, [tasks.data, board.data, sort, filter, show, hide]);
+    return Object.assign(map, { kept: passing.length, hidden: twice });
+  }, [tasks.data, board.data, sort, filter, show, hide, same]);
+  const loaded = Boolean(tasks.data && board.data); const { kept, hidden } = bySection;
+  useEffect(() => { if (loaded) onCount?.(kept, hidden); }, [loaded, kept, hidden]); // eslint-disable-line react-hooks/exhaustive-deps
   useSaidHere((bySection.get(SAFETY) ?? []).map((t) => t.id));
 
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;

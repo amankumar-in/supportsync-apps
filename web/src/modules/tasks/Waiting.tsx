@@ -4,7 +4,7 @@
 import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Tag } from 'antd';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
 import { agencyToday, formatDate } from '../../lib/format';
@@ -21,18 +21,24 @@ type Request = ApprovalRequest & { task_id?: string | null };
 export function useWaitingRows() {
   const approvals = useQuery({ queryKey: ['approvals', 'requests', 'to_me'], queryFn: () => api<{ requests: Request[] }>('/api/approvals/requests?scope=to_me').then((r) => r.requests), refetchInterval: 60_000 });
   const fixes = useQuery({ queryKey: ['billing', 'fixes', 'mine'], queryFn: () => api<{ fixes: Fix[] }>('/api/billing/fixes/mine').then((r) => r.fixes), refetchInterval: 60_000 });
-  const a = approvals.data ?? []; const f = fixes.data ?? [];
-  const same = [...a.map((r) => r.task_id), ...f.map((x) => x.task_id)].filter((id): id is string => Boolean(id));
-  return { approvals: a, fixes: f, /** Tasks that one of these rows already stands for. */ same: [...new Set(same)], failed: approvals.error ?? fixes.error, again: () => { void approvals.refetch(); void fixes.refetch(); } };
+  const a = approvals.data; const f = fixes.data;
+  /** Tasks that one of these rows already stands for. */
+  const same = useMemo(() => [...new Set([...(a ?? []).map((r) => r.task_id), ...(f ?? []).map((x) => x.task_id)].filter((id): id is string => Boolean(id)))], [a, f]);
+  return { approvals: a ?? [], fixes: f ?? [], same, failed: approvals.error ?? fixes.error, again: () => { void approvals.refetch(); void fixes.refetch(); } };
 }
 
 const has = (term: string, ...words: Array<string | null | undefined>) => !term || words.some((w) => w && w.toLowerCase().includes(term));
 
-/** The rows, as a section of the list. `kind` leaves one sort; `q` is the search of the list. */
-export function WaitingRows({ rows, kind, q, openId, onTask, onRequest, actions }: { rows: ReturnType<typeof useWaitingRows>; kind: Kind; q: string; openId: string | null; onTask: (id: string) => void; onRequest: (id: string) => void; actions: ApprovalActions }) {
-  const { object } = useMeta(); const [closed, setClosed] = useState(false); const today = agencyToday(); const term = q.trim().toLowerCase();
-  const approvals = kind === 'fix' ? [] : rows.approvals.filter((r) => has(term, r.record_label, r.process_name, r.submitted_by_name, r.comment));
-  const fixes = kind === 'approve' ? [] : rows.fixes.filter((f) => has(term, f.member_name, f.message, f.note_number, f.line_number));
+/** What the search of the list leaves of them. */
+export function matching(rows: { approvals: Request[]; fixes: Fix[] }, q: string) {
+  const term = q.trim().toLowerCase();
+  return { approvals: rows.approvals.filter((r) => has(term, r.record_label, r.process_name, r.submitted_by_name, r.comment)), fixes: rows.fixes.filter((f) => has(term, f.member_name, f.message, f.note_number, f.line_number)) };
+}
+
+/** The rows, as a section of the list, above the tasks in every layout. `kind` leaves one sort. */
+export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: { rows: { approvals: Request[]; fixes: Fix[] }; kind: Kind; openId: string | null; onTask: (id: string) => void; onRequest: (id: string) => void; actions: ApprovalActions }) {
+  const { object } = useMeta(); const [closed, setClosed] = useState(false); const today = agencyToday();
+  const approvals = kind === 'fix' ? [] : rows.approvals; const fixes = kind === 'approve' ? [] : rows.fixes;
   const n = approvals.length + fixes.length; if (!n) return null;
   const name = !fixes.length ? 'To approve' : !approvals.length ? 'To fix' : 'To approve and to fix';
   return (
