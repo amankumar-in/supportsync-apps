@@ -70,6 +70,8 @@ export function HomePage({ me }: { me: Me }) {
   // Visits that wait for an answer are things to do too: the page never says all is done while one waits.
   const count = d.todos.length + d.waiting.length + d.toSign.length + d.forms.length + (signVisit ? 1 : 0) + (d.visitsToAnswer > 0 ? 1 : 0);
   const dueLine = (day: string | null) => (day ? dueWords(day, lang, t) : undefined);
+  // A step from the care plan is named by what it asks; where it comes from is the small line. "From your care plan" twice tells nobody what to do.
+  const says = (todo: Todo) => todo.kind === 'confirm' && Boolean(todo.question);
   const openVisitConsent = () => { setBusy(true); papi<{ path: string }>(`/api/portal/appointments/${encodeURIComponent(signVisit!.id)}/consent`, { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const confirm = (a: Appointment) => { setBusy(true); papi(`/api/portal/appointments/${encodeURIComponent(a.id)}/confirm`, { json: {} }).then(() => { void message.success(t.confirmed); refresh(); }).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
   const chooseTexts = () => { setBusy(true); papi<{ path: string }>('/api/portal/prefs/texts', { json: {} }).then((r) => navigate(r.path, { state: { lang, back: '/my' } })).catch((e: unknown) => void message.error(say(e, t))).finally(() => setBusy(false)); };
@@ -83,7 +85,7 @@ export function HomePage({ me }: { me: Me }) {
         <ul className="pt-rows">
           {signVisit && <Row onClick={openVisitConsent} busy={busy} icon="video" title={t.videoSign} line={`${longDate(signVisit.start, lang, signVisit.time_zone)}, ${clockTime(signVisit.start, lang, signVisit.time_zone)}`} />}
           {d.toSign.map((s) => <Row key={s.id} to={`/my/sign-item/${s.id}`} icon="signature" title={s.title} line={[s.paper ? t.paperComing : t.toSign, dueLine(s.due_on)].filter(Boolean).join(' · ')} />)}
-          {d.todos.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={KIND_ICON[todo.kind]} title={todo.title} line={dueLine(todo.due_on)} tag={todo.status === 'returned' ? <Tag color="orange" variant="filled">{t.itsBack}</Tag> : undefined} />)}
+          {d.todos.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon={KIND_ICON[todo.kind]} title={(says(todo) && todo.question) || todo.title} line={[says(todo) ? todo.title : null, dueLine(todo.due_on)].filter(Boolean).join(' · ') || undefined} tag={todo.status === 'returned' ? <Tag color="orange" variant="filled">{t.itsBack}</Tag> : undefined} />)}
           {d.forms.map((f) => <Row key={f.id} to={`/my/form/${f.id}`} icon="assessment" title={f.title} line={[t.formRow, dueLine(f.due_on)].filter(Boolean).join(' · ')} />)}
           {d.visitsToAnswer > 0 && <Row to="/my/appointments" icon="calendar" title={t.visitsWaiting(d.visitsToAnswer)} />}
           {d.waiting.map((todo) => <Row key={todo.id} to={`/my/todo/${todo.id}`} icon="phone" title={todo.title} line={t.weCall} />)}
