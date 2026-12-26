@@ -1,12 +1,13 @@
 // The page every foster care item shares: back arrow, type, name, status, the next step as the one primary button, the parts of
 // the item on the left, and its dates, people and steps on the right. The same shape as a compliance case.
 import { Stopped } from '../../platform/Stopped';
-import { DownOutlined, EditOutlined } from '@ant-design/icons';
+import { EditOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Card, Col, Descriptions, Dropdown, Row, Skeleton, Tabs, Tag, Timeline, Typography, type MenuProps, type TabsProps } from 'antd';
+import { App, Button, Card, Col, Descriptions, Row, Skeleton, Tabs, Tag, Timeline, Typography, type MenuProps, type TabsProps } from 'antd';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router';
 import { RecordBack } from '../../platform/RecordBack';
+import { MoreActions } from '../../ui/Page';
 import { api } from '../../lib/api';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -78,8 +79,8 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
           </div>
         </div>
         <div className="ss-record-actions">
-          {menu.length > 0 && <Dropdown trigger={['click']} menu={{ items: menu }}><Button>More <DownOutlined /></Button></Dropdown>}
           {main && <Button type="primary" onClick={() => start(main)}>{main.label}</Button>}
+          <MoreActions items={menu} />
         </div>
       </header>
       {parts.banner}
