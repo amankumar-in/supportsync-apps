@@ -6,7 +6,7 @@ import { BarChartOutlined, AppstoreOutlined, CalendarOutlined, PlusOutlined, Pri
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Checkbox, Input, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Typography, Dropdown } from 'antd';
 import dayjs from 'dayjs';
-import { Fragment, Suspense, lazy, useState } from 'react';
+import { Fragment, Suspense, lazy, useMemo, useState } from 'react';
 import { TaskSummaryButton } from './Summary';
 import { Link, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -86,12 +86,15 @@ export function TasksPage() {
   const go = (patch: Record<string, string | null>) => set({ view: null, queue: null, person: null, member: null, task: null, kind: null, tab: null, list: null, days: null, mark: null, ...patch });
   // The whole of the one list: a task that an approval or a fix already stands for counts once. Under "Tasks" every task shows, as Home counts them.
   // Approvals and fixes are open work without a type, a priority or a due date: they stand above the tasks in every layout while open work shows, and leave when one of those filters is on.
-  const narrowed = ['type', 'priority', 'due'].some((k) => params.get(k)); const found = matching(waitingRows, params.get('q') ?? '');
+  const narrowed = ['type', 'priority', 'due'].some((k) => params.get(k)); const q = params.get('q') ?? ''; const { approvals: allApprovals, fixes: allFixes } = waitingRows;
+  const found = useMemo(() => matching({ approvals: allApprovals, fixes: allFixes }, q), [allApprovals, allFixes, q]);
+  // A task leaves the list only for a row that is really shown: when the search finds the task and not its approval or fix, the task stays.
+  const same = useMemo(() => [...new Set([...found.approvals, ...found.fixes].map((r) => r.task_id).filter((id): id is string => Boolean(id)))], [found]);
   const beside = show !== 'completed' && !narrowed; const together = kind === 'all' && beside;
   const everything = (queues.data?.mine.open ?? 0) + waitingRows.approvals.length + waitingRows.fixes.length - (mayTasks ? waitingRows.same.length : 0);
   // The buttons count what the list shows: the tasks as the status, the search and the filters leave them, said by the list itself.
   const [tally, setTally] = useState<{ kept: number; hidden: number } | null>(null); const usual = !narrowed && show === 'incomplete' && !params.get('q');
-  const tasksNow = tally?.kept ?? (usual ? queues.data?.mine.open : undefined); const sameNow = beside ? tally?.hidden ?? (usual && mayTasks ? waitingRows.same.length : 0) : 0;
+  const tasksNow = tally?.kept ?? (usual ? queues.data?.mine.open : undefined); const sameNow = beside ? tally?.hidden ?? (usual && mayTasks ? same.length : 0) : 0;
   const counts = { task: tasksNow, approve: found.approvals.length, fix: found.fixes.length, all: tasksNow === undefined ? undefined : tasksNow - sameNow + (beside ? found.approvals.length + found.fixes.length : 0) };
   const releases = useQuery({ queryKey: ['reports', 'releases'], queryFn: () => api<{ releases: Array<{ status: string; requested_by: string; names_members: boolean }>; canApprove: boolean; canApproveNames: boolean; me: string }>('/api/reports/releases'), enabled: can('reports.view'), staleTime: 60_000 });
   const toRelease = (releases.data?.releases ?? []).filter((r) => r.status === 'requested' && r.requested_by !== releases.data!.me && (r.names_members ? releases.data!.canApproveNames : releases.data!.canApprove)).length;
@@ -200,7 +203,7 @@ export function TasksPage() {
           {view === 'my' ? <>
             {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : (kind === 'approve' || kind === 'fix' || together) && <WaitingRows rows={found} kind={kind} openId={openId} onTask={(id) => open(id)} onRequest={(id) => set({ request: id })} actions={approving} />}
             {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && <Nothing title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />}
-            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks onCount={(kept, hidden) => setTally((now) => (now?.kept === kept && now.hidden === hidden ? now : { kept, hidden }))} same={waitingRows.same} hide={together} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={openId} onOpen={(id) => open(id)} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
+            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks onCount={(kept, hidden) => setTally((now) => (now?.kept === kept && now.hidden === hidden ? now : { kept, hidden }))} same={same} hide={together} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={openId} onOpen={(id) => open(id)} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
           </>
             : view === 'queue' && queueId ? <QueueList filter={{ field: 'queue_id', op: 'eq', value: queueId }} label={queue?.name ?? 'queue'} canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />
               : view === 'unassigned' ? <QueueList filter={{ field: 'queue_id', op: 'is_empty' }} label="Unassigned" canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />

@@ -17,14 +17,15 @@ import type { ApprovalRequest } from '../workflow/types';
 export type Kind = 'all' | 'task' | 'approve' | 'fix';
 type Request = ApprovalRequest & { task_id?: string | null };
 
+const NONE_A: Request[] = []; const NONE_F: Fix[] = [];
 /** The approvals and billing fixes that wait for this person, and the tasks that are the same work as one of them. */
 export function useWaitingRows() {
   const approvals = useQuery({ queryKey: ['approvals', 'requests', 'to_me'], queryFn: () => api<{ requests: Request[] }>('/api/approvals/requests?scope=to_me').then((r) => r.requests), refetchInterval: 60_000 });
   const fixes = useQuery({ queryKey: ['billing', 'fixes', 'mine'], queryFn: () => api<{ fixes: Fix[] }>('/api/billing/fixes/mine').then((r) => r.fixes), refetchInterval: 60_000 });
-  const a = approvals.data; const f = fixes.data;
+  const a = approvals.data ?? NONE_A; const f = fixes.data ?? NONE_F;
   /** Tasks that one of these rows already stands for. */
-  const same = useMemo(() => [...new Set([...(a ?? []).map((r) => r.task_id), ...(f ?? []).map((x) => x.task_id)].filter((id): id is string => Boolean(id)))], [a, f]);
-  return { approvals: a ?? [], fixes: f ?? [], same, failed: approvals.error ?? fixes.error, again: () => { void approvals.refetch(); void fixes.refetch(); } };
+  const same = useMemo(() => [...new Set([...a.map((r) => r.task_id), ...f.map((x) => x.task_id)].filter((id): id is string => Boolean(id)))], [a, f]);
+  return { approvals: a, fixes: f, same, failed: approvals.error ?? fixes.error, again: () => { void approvals.refetch(); void fixes.refetch(); } };
 }
 
 const has = (term: string, ...words: Array<string | null | undefined>) => !term || words.some((w) => w && w.toLowerCase().includes(term));
