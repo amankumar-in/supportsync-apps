@@ -88,7 +88,7 @@
   .mw-item > button, .mw-line { min-height: 44px; padding-block: var(--ss-4); }
   .mw-item .dy-what, .mw-line .dy-what { display: flex; align-items: baseline; gap: var(--ss-12); }
   .mw-item .dy-what > :first-child, .mw-line .dy-what > :first-child { flex: 0 1 auto; }
-  .mw-item .dy-what > small, .mw-line .dy-what > small { flex: 1 1 0; min-width: 0; font-size: var(--ss-text-body); }
+  .mw-item .dy-what > small, .mw-line .dy-what > small { flex: 1 1 0; min-width: 10ch; font-size: var(--ss-text-body); }
 }
 
 .hm-visit.is-next { border-radius: var(--ss-radius); }
