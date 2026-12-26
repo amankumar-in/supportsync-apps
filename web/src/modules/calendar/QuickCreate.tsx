@@ -112,13 +112,33 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
   };
 
   const warnings = check?.warnings ?? [];
+  // An appointment begins with its member and what it is for; every other entry with its time.
+  const when = (
+    <div className="cal-quick-when">
+      <DayPicker ariaLabel="Start date" value={day} onChange={(d) => { if (d) { setEndDay(addDays(d, Math.max(0, diffDays(day, endDay)))); setDay(d); } }} className="cal-quick-date" />
+      {timed ? (
+        <Space size={4} wrap>
+          <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin > startMin ? endMin - startMin : defaultLength; setStartMin(m); setEndMin(m + len); }} />
+          <span aria-hidden>–</span>
+          <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={(m) => { endTyped.current = true; setEndMin(m); }} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">Ends next day</Typography.Text>}{backwards && <Typography.Text type="danger" className="cal-note">End must be after start.</Typography.Text>}
+        </Space>
+      ) : (
+        <Space size={4}><span aria-hidden>to</span><DayPicker ariaLabel="End date" value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
+      )}
+      {kind !== 'appointment' && <Checkbox checked={allDay} onChange={(e) => setAllDay(e.target.checked)}>All day</Checkbox>}
+    </div>
+  );
   return (
     <div className="cal-quick" role="dialog" aria-label="New entry" onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); onClose(); } if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void save(); } }}>
       <div className="cal-quick-head">
-        <Input
-          ref={titleRef as never} variant="underlined" size="large" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200}
-          onPressEnter={() => void save()} aria-label="Title" className="cal-quick-title"
-        />
+        {kind === 'appointment'
+          ? <Typography.Title level={4} className="cal-editor-name">New appointment</Typography.Title>
+          : (
+            <Input
+              ref={titleRef as never} variant="underlined" size="large" placeholder="Title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={200}
+              onPressEnter={() => void save()} aria-label="Title" className="cal-quick-title"
+            />
+          )}
         <Button type="text" icon={<CloseOutlined />} aria-label="Close" onClick={onClose} />
       </div>
       <Segmented
@@ -126,19 +146,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
         options={kinds.map((k) => ({ value: k, label: KIND_LABELS[k] }))}
       />
       <div className="cal-quick-body">
-        <div className="cal-quick-when">
-          <DayPicker ariaLabel="Start date" value={day} onChange={(d) => { if (d) { setEndDay(addDays(d, Math.max(0, diffDays(day, endDay)))); setDay(d); } }} className="cal-quick-date" />
-          {timed ? (
-            <Space size={4} wrap>
-              <TimeSelect label="Start time" format={format} day={day} tz={tz} value={startMin} onChange={(m) => { const len = endMin > startMin ? endMin - startMin : defaultLength; setStartMin(m); setEndMin(m + len); }} />
-              <span aria-hidden>–</span>
-              <TimeSelect label="End time" format={format} day={day} tz={tz} value={endMin} from={startMin} onChange={(m) => { endTyped.current = true; setEndMin(m); }} />{endMin >= 1440 && <Typography.Text type="secondary" className="cal-note">Ends next day</Typography.Text>}{backwards && <Typography.Text type="danger" className="cal-note">End must be after start.</Typography.Text>}
-            </Space>
-          ) : (
-            <Space size={4}><span aria-hidden>to</span><DayPicker ariaLabel="End date" value={endDay} min={day} onChange={(d) => d && setEndDay(d)} className="cal-quick-date" /></Space>
-          )}
-          {kind !== 'appointment' && <Checkbox checked={allDay} onChange={(e) => setAllDay(e.target.checked)}>All day</Checkbox>}
-        </div>
+        {kind !== 'appointment' && when}
         {kind === 'appointment' && (
           <>
             <div className={memberMissing && !memberId ? 'cal-field-error' : undefined}>
@@ -150,6 +158,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
               options={types.map((t) => ({ value: t.id, label: `${t.name} · ${t.default_duration} min` }))}
               onChange={(v) => { setTypeId(v ?? null); const t = v ? typeById.get(v) : null; if (t?.default_duration && !endTyped.current) setEndMin(startMin + t.default_duration); }}
             />
+            {when}
           </>
         )}
         {(kind === 'appointment' || kind === 'out_of_office' || kind === 'focus_time' || kind === 'blocked' || kind === 'task') && (boot?.me.is_scheduler || kind === 'task') && !(kind === 'blocked' && draft.room_id) && (
@@ -168,7 +177,7 @@ export function QuickCreate({ draft, onClose, onMore, phone, onTimes }: { draft:
         {kind !== 'task' && <Button type="link" onClick={more} className="cal-link-button">More options</Button>}
         <span className="ss-toolbar-spacer" />
         {phone && <Button onClick={onClose}>Cancel</Button>}
-        <Button type="primary" onClick={() => void save()} loading={saving}>Save</Button>
+        <Button type="primary" onClick={() => void save()} loading={saving}>{kind === 'appointment' ? 'Book appointment' : 'Save'}</Button>
       </div>
     </div>
   );
