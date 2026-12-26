@@ -253,14 +253,38 @@ export function followWork(areas: NavArea[], can: (permission: string) => boolea
   });
 }
 
-/** Admin is for people who configure the agency. */
-/** The icons in the top bar: where most people go many times a day, also while the menu is narrow. Only what the menu of this person has (PLAT-119). */
-export const shortcuts = (areas: NavArea[]) => ['inbox', 'tasks', 'calendar'].flatMap((key) => areas.find((a) => a.key === key) ?? []);
-/** The four areas in the bar of a phone follow the person's work: billing for who posts payments, referrals for who has no caseload; everybody else the calendar and members. */
-export function phoneAreas(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
-  const order = can('billing.post') && !can('note.create') ? ['home', 'tasks', 'billing', 'members', 'inbox'] : !can('member.view') ? ['home', 'tasks', 'calendar', 'partners', 'referrals', 'inbox'] : ['home', 'tasks', 'calendar', 'members', 'inbox'];
-  return order.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
+/** The places that stand in front in the menu, by the work of a role: at most seven (Bonsai's menu, and Shopify folds one after seven). Everything else the role may open stands under More,
+ *  so nobody loses a page: the menu decides what stands in front, the role decides what opens. An agency's own role takes the set of the role it was made from. */
+const FRONT: Record<string, string[]> = {
+  care_manager: ['home', 'inbox', 'tasks', 'calendar', 'members', 'referrals', 'documents'],
+  trainee: ['home', 'inbox', 'tasks', 'calendar', 'members', 'referrals', 'documents'],
+  intake_coordinator: ['home', 'inbox', 'tasks', 'calendar', 'members', 'referrals', 'documents'],
+  clinician: ['home', 'inbox', 'tasks', 'calendar', 'members', 'clinical', 'documents'],
+  nurse: ['home', 'inbox', 'tasks', 'calendar', 'members', 'clinical'],
+  prescriber: ['home', 'inbox', 'tasks', 'calendar', 'members', 'clinical'],
+  supervisor: ['home', 'inbox', 'tasks', 'calendar', 'members', 'clinical', 'reports'],
+  billing_specialist: ['home', 'inbox', 'tasks', 'billing', 'members', 'documents', 'reports'],
+  outreach_marketing: ['home', 'inbox', 'tasks', 'calendar', 'partners', 'referrals', 'reports'],
+  grants_manager: ['home', 'inbox', 'tasks', 'calendar', 'billing', 'reports', 'staff'],
+  executive_director: ['home', 'inbox', 'tasks', 'calendar', 'reports', 'staff'],
+  privacy_officer: ['home', 'inbox', 'tasks', 'members', 'documents', 'reports'],
+  safety_administrator: ['home', 'inbox', 'tasks', 'members', 'documents', 'reports'],
+  auditor: ['home', 'members', 'documents', 'reports'],
+  agency_admin: ['home', 'inbox', 'tasks', 'calendar', 'members', 'billing', 'reports'],
+};
+const SALES_FRONT = ['home', 'inbox', 'tasks', 'sales', 'calendar', 'documents', 'reports'];
+export function frontAreas(areas: NavArea[], role: { key: string; based_on?: string | null }, company = false): string[] {
+  const set = company ? SALES_FRONT : FRONT[role.key] ?? FRONT[role.based_on ?? ''] ?? FRONT.care_manager!;
+  const front = set.filter((key) => areas.some((a) => a.key === key));
+  // A person whose role opens few places has them all in front: More is for what does not fit.
+  return areas.length <= front.length + 1 ? areas.map((a) => a.key) : front;
 }
+/** The bar of a phone holds the first four places of the person's menu, then More. */
+export function phoneAreas(areas: NavArea[], front: string[]): NavArea[] {
+  return front.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
+}
+
+/** Admin is for people who configure the agency. */
 const configures = (can: (permission: string) => boolean) => ['setup.customize', 'setup.agency', 'setup.users', 'setup.roles'].some((p) => can(p));
 /** The Privacy Officer opens Admin too, with only the pages about privacy (PLAT-248). */
 export const isAdmin = (can: (permission: string) => boolean) => configures(can) || can('compliance.manage');

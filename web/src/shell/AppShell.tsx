@@ -12,8 +12,8 @@ import { OpeningReason } from '../modules/security/OpeningReason';
 import { MedicationWarningDialog } from '../modules/meds/MedicationWarning';
 import { WhatWasDone } from '../modules/crisis/CrisisMark';
 import { SigningCheck } from '../modules/security/SigningCheck';
-import { useQueryClient } from '@tanstack/react-query';
-import { Alert, App as AntApp, Avatar, Button, Dropdown, Input, Spin, Tooltip, Watermark } from 'antd';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Alert, App as AntApp, Button, Dropdown, Input, Spin, Watermark } from 'antd';
 import { leave, useOffline } from '../lib/offline';
 import { OfflineMark, useOfflineStore } from '../modules/offline/InApp';
 import '../styles/offline.css';
@@ -23,7 +23,6 @@ import { nameOf, setPageTitle } from '../lib/title';
 import type { Appearance } from '../App';
 import { activeAgency, api } from '../lib/api';
 import { AppearanceContext } from '../lib/appearance';
-import { initials } from '../lib/format';
 import { isCompany, useMeta } from '../lib/meta';
 import { LockedPage } from './Locked';
 import '../modules';
@@ -39,14 +38,15 @@ import { SupportBar } from '../modules/security/SupportAccess';
 import { SetupBack } from '../modules/setup/home/SetupBack';
 import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
-import { Icon, type IconName } from '../ui/Icon';
+import { Icon } from '../ui/Icon';
+import { Face } from '../ui/Face';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
 import { BrandLogo, BrandMark } from './Brand';
 import { SetupWatch } from './SetupWatch';
 import { useAskAdmin, useTurnedOff } from '../platform/denied';
 import { useSnippets } from '../platform/snippets';
-import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, listed, locate, permissionOfPage, phoneAreas, settingsFor, shortcuts } from './nav';
+import { buildAdmin, buildAreas, followWork, GROUPS, isAdmin, listed, locate, permissionOfPage, phoneAreas, frontAreas, settingsFor } from './nav';
 import { useMarked } from '../lib/way-back';
 import { Bell } from './Bell';
 import { Viewers } from './Viewers';
@@ -57,7 +57,7 @@ import { PausedServices } from './Paused';
 import { TemplateApprovals } from './TemplateApproval';
 import { FixFirst } from './FixFirst';
 import { ServiceLines } from './Service';
-import { FavoriteLinks, Star } from './Favorites';
+import { FavoriteLinks, PageStar, Star } from './Favorites';
 import { GlobalSearch } from './Search';
 import { Writing } from './Writing';
 import '../styles/nav.css';
@@ -70,12 +70,6 @@ const ReportConcern = lazy(() => import('../modules/compliance/ReportConcern').t
 const SearchPage = lazy(() => import('./Search').then((m) => ({ default: m.SearchPage })));
 const BulkChangesPage = lazy(() => import('./BulkBar').then((m) => ({ default: m.BulkChangesPage })));
 const RecordPage = lazy(() => import('../platform/RecordPage').then((m) => ({ default: m.RecordPage })));
-
-/** An icon that leads somewhere: one link with a name, not a button inside a link. */
-function IconLink({ to, label, icon, on }: { to: string; label: string; icon: IconName; on: boolean }) {
-  const navigate = useNavigate();
-  return <Tooltip title={label}><Button type="text" href={to} icon={<Icon name={icon} size={20} />} aria-label={label} aria-current={on ? 'page' : undefined} className={on ? 'is-active' : undefined} onClick={(e) => { if (e.metaKey || e.ctrlKey || e.shiftKey) return; e.preventDefault(); navigate(to); }} /></Tooltip>;
-}
 
 export function AppShell({ appearance, setAppearance, compact, setCompact }: { appearance: Appearance; setAppearance: (a: Appearance) => void; compact: boolean; setCompact: (c: boolean) => void }) {
   useUnsavedNotice(); useOfflineStore(); const kept = useOffline(); const { modal } = AntApp.useApp();
@@ -125,7 +119,10 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const areas = useMemo(() => followWork(allAreas, can), [allAreas, can]);
   // An address of the menu that this role does not have says so, instead of a page whose questions are all refused.
   const adminGroups = useMemo(() => buildAdmin(meta.objects, can, meta.off), [meta.objects, meta.off, can]);
-  const admin = isAdmin(can);
+  // What is new in the Inbox, beside its name in the menu: unread conversations and staff chat. The same count on a desktop and a phone.
+  const unread = useQuery({ queryKey: ['messaging', 'counts'], queryFn: () => api<{ counts: { unread: number } | null; chatUnread: number }>('/api/messaging/counts'), refetchInterval: 60_000, enabled: can('module.messaging') && !meta.support }).data;
+  const inboxNew = (unread?.counts?.unread ?? 0) + (unread?.chatUnread ?? 0);
+  const admin = isAdmin(can); const front = useMemo(() => frontAreas(listed(areas), meta.role, isCompany(meta)), [areas, meta]);
   // Pages that exist and are not this person's, in the menu or under Admin: they say so, and who to ask.
   const closed = useMemo(() => { const paths = (list: Array<{ pages: Array<{ path: string }> }>) => list.flatMap((a) => a.pages.map((p) => p.path.split('?')[0]!)); const all = () => true; const mine = new Set([...paths(allAreas), ...(admin ? paths(adminGroups) : [])]); return new Set([...paths(buildAreas(meta.objects, all, isCompany(meta))), ...paths(buildAdmin(meta.objects, all))].filter((p) => !mine.has(p))); }, [allAreas, adminGroups, admin, meta]);
   const askAdmin = useAskAdmin(); const turnedOff = useTurnedOff(permissionOfPage(location.pathname));
@@ -157,7 +154,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   } : where.kind === 'settings' ? {
     label: 'Settings', back: home, area: location.pathname.split('/')[2] ?? 'profile',
     areas: settingsFor(meta).map((x) => ({ key: x.key, label: x.label, icon: x.icon, path: `/settings/${x.key}`, pages: [] })),
-  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas: listed(areas), kept: (onGo) => <FavoriteLinks onGo={onGo} /> };
+  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas: listed(areas).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a)), front, pin: (p) => <PageStar path={p.path} label={p.label} />, kept: (onGo) => <FavoriteLinks onGo={onGo} /> };
   // The pages the search finds by their name and by the words people use for them (keywords in nav.tsx): the menu, and Admin for who has it.
   const findable = useMemo(() => [...areas.flatMap((a) => a.pages.flatMap((p) => [{ label: p.label, under: a.label, path: p.path, words: p.keywords ?? '' }, ...(p.views ?? []).map((v) => ({ label: v.label, under: a.label === p.label ? a.label : `${a.label}, ${p.label}`, path: v.to, words: v.keywords ?? '' }))])), ...adminGroups.flatMap((g) => g.pages.map((p) => ({ label: p.label, under: `Admin, ${g.label}`, path: p.path, words: p.keywords ?? '' }))), ...settingsFor(meta).map((x) => ({ label: x.label, under: 'Settings', path: `/settings/${x.key}`, words: '' }))], [areas, adminGroups, meta]);
   // A star stands beside the title of every page that can be a favorite.
@@ -185,18 +182,17 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   const listOf = kindKey === 'member' && !kindId && new URLSearchParams(location.search).get('by') === 'case' ? 'episode' : kindKey; // Members by case is the list of cases
   const ownNew = Boolean(listOf && !kindId && mayMake.some((o) => o.key === listOf));
   const createMenu = quickCreate.length > 0 && !ownNew && (
-    <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
+    <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button className="fr-new" icon={<Icon name="plus" />} aria-label="New" title="New task, member, referral and more"><span className="fr-tool-word">New</span><Icon name="down" size={12} /></Button></Dropdown>
   );
   const mine = usePlaces();
   const accountMenu = {
     items: [
-      { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span><span>{meta.role.name}</span></div> },
+      { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span></div> },
       { type: 'divider' as const },
       { key: 'appearance', icon: <Icon name="dark" />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
       { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
       ...(agencies ? [{ key: 'agency', icon: <Icon name="swap" />, label: 'Switch agency', children: agencies }] : []),
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
-      ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
       ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),
       ...(meta.platformOperator ? [{ key: 'console', icon: <Icon name="office" />, label: <Link to="/console">SupportSync console</Link> }] : []),
       { key: 'news', icon: <Icon name="flag" />, label: <Link to="/whats-new">What’s new</Link> },
@@ -211,7 +207,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   };
   const own = meta.agency.branding;
   const brand = {
-    to: '/', label: `${brandName} home`,
+    to: '/', label: `${brandName} home`, name: meta.agency.name,
     full: own.logoUrl ? <><span className="ss-own-logo"><img src={own.logoUrl} alt={own.appName ? '' : meta.agency.name} /></span>{own.appName && <span>{own.appName}</span>}</> : own.appName ? <span>{own.appName}</span> : <BrandLogo tone="auto" />,
     mark: own.logoUrl ? <span className="ss-own-logo"><img src={own.logoUrl} alt="" /></span> : <BrandMark />,
     place: agencies ? <Dropdown trigger={['click']} menu={{ items: agencies }}><button type="button" aria-label={`${meta.agency.name}, switch agency`}><span>{meta.agency.name}</span><Icon name="down" size={12} /></button></Dropdown> : own.logoUrl && own.logoNamed && !own.appName ? undefined : <div><span>{meta.agency.name}</span></div>,
@@ -219,28 +215,31 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, can)}
-      phoneMore={(
+      mainId="ss-main" going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, front).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a))}
+      phoneMore={<>{createMenu}<Link to="/settings/profile" className="fr-tool" aria-label="Settings"><Icon name="settings" size={20} /></Link></>}
+      foot={(onGo) => (
         <>
-          {createMenu}
-          <HelpButton named />
-          {admin && where.kind !== 'admin' && <Link to="/admin"><Button icon={<Icon name="admin" />}>Admin</Button></Link>}
-          <Link to="/settings/profile"><Button icon={<Icon name="settings" />}>Settings</Button></Link>
+          <ul className="fr-areas">
+            <li><HelpButton line /></li>
+            {admin && where.kind !== 'admin' && <li><Link to="/admin" className="fr-area" title="Admin" onClick={onGo}><Icon name="admin" size={20} /><span>Admin</span></Link></li>}
+          </ul>
+          <Dropdown trigger={['click']} placement="topLeft" menu={accountMenu}>
+            <button type="button" className="fr-me" aria-label={`${meta.user.name}, ${meta.role.name}: settings and sign out`}>
+              <Presence userId={meta.user.id}><Face name={meta.user.name} /></Presence>
+              <span><b>{meta.user.name}</b><small>{meta.role.name}</small></span>
+              <Icon name="more" size={16} />
+            </button>
+          </Dropdown>
         </>
       )}
       tools={(
         <>
           {can('feature.time_clock') && can('feature.agency_pages') && <ClockButton narrow={phone} />}
-          {!phone && where.kind === 'app' && <span className="fr-near">{shortcuts(areas).map((a) => <IconLink key={a.key} to={a.path} label={a.label} icon={a.icon} on={where.area?.key === a.key} />)}</span>}
-          {assistantOn && <Tooltip title="Assistant"><Button type="text" icon={<Spark />} aria-label="Assistant" aria-expanded={assistant} className={assistant ? 'is-active' : undefined} onClick={() => showAssistant(!assistant)} /></Tooltip>}
-          {!phone && <HelpButton />}
-          {!phone && admin && <IconLink to="/admin" label="Admin" icon="admin" on={where.kind === 'admin'} />}
-          {!phone && <IconLink to="/settings/profile" label="Settings" icon="settings" on={where.kind === 'settings'} />}
+          {/* The assistant is on every page: a named button in the bar, and on a phone a small round one above the menu. */}
+          {assistantOn && !phone && <Button type="text" icon={<Spark />} aria-label="Ask the assistant" aria-expanded={assistant} className={`fr-named fr-ask-bar${assistant ? ' is-active' : ''}`} onClick={() => showAssistant(!assistant)}><span className="fr-ask-word">Ask</span></Button>}
+          {assistantOn && phone && !assistant && <Button shape="circle" icon={<Spark />} aria-label="Ask the assistant" className="fr-ask" onClick={() => showAssistant(true)} />}
           <OfflineMark />
           <Bell />
-          <Dropdown trigger={['click']} menu={accountMenu}>
-            <Tooltip title={meta.user.name} placement="bottomRight"><Button type="text" className="ss-user-button" aria-label={`Account ${initials(meta.user.name)}`}><Presence userId={meta.user.id}><Avatar size={28} className="ss-avatar">{initials(meta.user.name)}</Avatar></Presence></Button></Tooltip>
-          </Dropdown>
         </>
       )}
       beside={assistantOn && assistant ? <AssistantPanel chat={chat} onClose={() => showAssistant(false)} /> : undefined}
