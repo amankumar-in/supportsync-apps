@@ -64,7 +64,7 @@ export function ReferralPage() {
   );
   return (
     <Page>
-      <Head title={member ?? 'No member yet'} tab={`County referral ${String(r.number)}`} back={back} status={<Status tone={tone}>{word}</Status>} actions={<MoreActions items={menu} />}
+      <Head title={member ? `County referral for ${member}` : `County referral ${String(r.number)}, no member yet`} tab={`County referral ${String(r.number)}`} back={back} status={<Status tone={tone}>{word}</Status>} actions={<MoreActions items={menu} />}
         about={<>{Boolean(r.member_id) && <MemberFacts id={String(r.member_id)} />}<span>{d.service_label}</span><span>{String(r.referral_number)}{Number(r.version) > 1 || d.versions.length > 1 ? `, version ${Number(r.version)}` : ''}</span></>} />
       <Notice of={[newer && { tone: 'info', title: `Version ${newer.version} is in use`, why: 'This is what the county authorized earlier.', action: <Button onClick={() => navigate(`/county-referrals/${newer.id}`)}>Open version {newer.version}</Button> }]} />
       {s && !open && <Lead icon={s.late ? 'late' : ICON[s.key]} tone={s.late ? 'bad' : ['safety', 'extend', 'close'].includes(s.key) ? 'warn' : 'here'} title={s.title} actions={step}>{[s.detail, s.due && `${s.late ? 'Was due' : 'Due'} ${formatDate(s.due)}.`].filter(Boolean).join(' ')}</Lead>}
