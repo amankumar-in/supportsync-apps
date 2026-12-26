@@ -886,6 +886,9 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-form-read .ant-form-item:not(:has(.ant-form-item)):is(:has(.ant-select-disabled .ant-select-selection-placeholder), :has(.ant-select-disabled .ant-select-placeholder), :has(.ant-picker-disabled input:placeholder-shown)) { display: none; }
 .ss-form-read .ant-form-item:not(:has(.ant-form-item)):is(:has(.ant-input-number-disabled input[value=""]), :has(input.ant-input:disabled[value=""])) { display: none; }
 .ss-form-read .ant-form-item-optional { display: none; }
+/* Every value of a form that is only read is ink, a date too, and stands at the left edge under its label like the words of a page. */
+.ss-form-read :is(input, textarea):disabled { color: var(--ant-color-text); -webkit-text-fill-color: var(--ant-color-text); cursor: default; }
+.ss-form-read :is(.ant-input-disabled, .ant-input-affix-wrapper-disabled, .ant-picker-disabled, .ant-input-number-disabled input, .ant-select-disabled .ant-select-selector, .ant-select-disabled) { padding-inline-start: 0; }
 
 /* The states of a view (Drafts, Rejected, To post), above its list. On a phone they stay on one line and slide. */
 .ss-states { display: flex; flex-wrap: wrap; margin-bottom: var(--ss-8); max-width: 100%; }

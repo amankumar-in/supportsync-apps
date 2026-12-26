@@ -155,7 +155,7 @@ export function ReferralPage() {
   return (
     <Page className="ri-detail">
       <RecordBack object="referral" record={r} to="/referrals" label="Referral inbox" />
-      <Head title={[r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Name not provided'}
+      <Head title={(() => { const who = [r.person_first_name, r.person_last_name].filter(Boolean).join(' '); return who ? `Referral for ${who}` : 'Referral, name not provided'; })()} tab="Referral"
         status={<><Tag color={status?.color ?? 'default'} variant="filled">{status?.label ?? String(r.status)}</Tag>{r.urgency === 'expedited' && <Tag color="red" variant="filled">Expedited</Tag>}</>}
         about={<>{facts}{r.status === 'duplicate' && r.duplicate_of_id ? <> · <Link to={`/referrals/${String(r.duplicate_of_id)}`}>Earlier referral</Link></> : null}</>}
         actions={<>
@@ -228,7 +228,7 @@ export function ReferralPage() {
         {r.direction !== 'out' && step === null && <StatusHistory referralId={id} memberId={d.member?.id ?? null} />}
         {step === null && Boolean(r.service_key) && <RequestServices referralId={id} />}
         {dialog === 'services' && <AddServices referralId={id} service={String(r.service_key)} services={services} onClose={() => setDialog(null)} />}
-        <AddInPlace><Form form={form} layout="vertical" className="l-min0" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
+        <AddInPlace><Form form={form} layout="vertical" className={editable ? 'l-min0' : 'l-min0 ss-form-read'} disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
             return (

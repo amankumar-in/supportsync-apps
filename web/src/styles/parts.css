@@ -304,6 +304,9 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-panel.is-flush > .pg-panel-body { padding: var(--ss-4) 0 var(--ss-8); }
 .pg-panel.is-flush .pg-nothing { padding: var(--ss-16) 0 var(--ss-24); }
 .pg-panel .pg-nothing { padding: var(--ss-8) 0; }
+/* Under a part's title, "nothing here" is a quiet line of that part: never larger than the title above it, and close to it. Only a page that is empty as a whole says so in the size of a lead. */
+:is(.pg-section, .pg-panel, .pg-block) .pg-nothing { padding: 0 0 var(--ss-8); }
+:is(.pg-section, .pg-panel, .pg-block) .pg-nothing h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 /* What to do now: the only tinted block of a page. */
 .pg-panel.is-next { --ss-sheet: var(--ss-16); margin-bottom: var(--ss-8); padding: var(--ss-4) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-coral-tint); }
 .pg-side .pg-panel > header h2 { font-size: var(--ss-text-body); }
