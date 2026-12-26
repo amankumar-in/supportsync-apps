@@ -1,5 +1,6 @@
 // Visits: who is waiting and what comes next today, the person's own sessions that still need an outcome or a signed note, and every past session.
 // One list, split by state. Precedent: Doxy.me's waiting room queue for today, Epic's telehealth encounter list for the rest. Requirements: TELE-002, 022, 063.
+import { ViewButton } from '../calendar/shared';
 import { StatusTag } from '../calendar/shared';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Input, Skeleton, Tabs } from 'antd';
@@ -45,7 +46,7 @@ function Queue() {
   ];
   return (
     <Page>
-      <Head title={NAME} tab={waiting ? `(${waiting}) ${NAME}` : NAME} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{can('note.create') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/dictations')}>Dictations</Button>}</>} />
+      <Head title={NAME} tab={waiting ? `(${waiting}) ${NAME}` : NAME} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{can('note.create') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/notes?tab=dictations')}>Dictations</Button>}<ViewButton at="visits" /></>} />
       <Tabs activeKey={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} items={[
         { key: 'today', label: <>Today <Count n={mine.length} /></> }, { key: 'finish', label: <>Incomplete{finish.data ? <> <Count n={finish.data.sessions.length} /></> : null}</> }, { key: 'past', label: 'All sessions' },
       ]} />

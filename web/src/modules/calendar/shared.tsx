@@ -251,11 +251,11 @@ export function HoursEditor({ value, onChange, format, weekStart = 0, extra }: {
   );
 }
 
-/** The day sheet, the day route and the room board are views of the calendar, chosen where Day, Week and Month are chosen (they were pages of their own until 2026-12-26). */
-export const SIDE_VIEWS = [{ key: 'day-sheet', label: 'Day sheet' }, { key: 'route', label: 'Day route' }, { key: 'room-board', label: 'Room board' }] as const;
+/** The day sheet, the day route, the room board and the list of video and phone visits are views of the calendar, chosen where Day, Week and Month are chosen (they were pages of their own until 2026-12-26). */
+export const SIDE_VIEWS = [{ key: 'day-sheet', label: 'Day sheet' }, { key: 'route', label: 'Day route' }, { key: 'room-board', label: 'Room board' }, { key: 'visits', label: 'Video and phone visits' }] as const;
 export type SideView = (typeof SIDE_VIEWS)[number]['key'];
 export const isSideView = (key: string): key is SideView => SIDE_VIEWS.some((v) => v.key === key);
-export const sideViewPath = (view: SideView, date?: string | null) => `/calendar/${view}${date && view !== 'room-board' ? `?date=${date}` : ''}`;
+export const sideViewPath = (view: SideView, date?: string | null) => (view === 'visits' ? '/visits' : `/calendar/${view}${date && view !== 'room-board' ? `?date=${date}` : ''}`);
 const GRIDS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['schedule', 'Schedule'], ['staff', 'By staff']] as const;
 /** The calendar's choice of views, as it stands on one of its three list views. */
 export function ViewButton({ at, date }: { at: SideView; date?: string }) {
