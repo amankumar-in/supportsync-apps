@@ -1,8 +1,8 @@
 // The prescribing work queue: what waits for approval, what is still to be sent, what failed, and what pharmacies ask.
 // Precedents: the DoseSpot notification queues and the athenaOne clinical inbox.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Segmented, Skeleton, Space } from 'antd';
-import { States } from '../../platform/Views';
+import { App, Button, Input, Skeleton, Space } from 'antd';
+import { Narrow, States } from '../../platform/Views';
 import { AccessView } from './PrescribersPage';
 import { ReportsView } from './ReportsPage';
 import { RxFrame, useRxView } from './Frame';
@@ -44,8 +44,7 @@ function Queue() {
     <RxFrame actions={<><MoreActions items={links} />{starts && <Button type="primary" onClick={() => (tab === 'requests' ? setRecording(true) : setAdding(true))}>{tab === 'requests' ? 'Record request' : 'New prescription'}</Button>}</>}>
       {d && <Notice of={[!d.on && { tone: 'info', title: d.problem ?? 'Prescribing is off for this agency.', action: can('setup.agency') ? <Button onClick={() => navigate('/admin/prescribing')}>Prescribing settings</Button> : undefined }]} />}
       {!d ? <Skeleton active /> : <>
-        <div className="ss-list-toolbar"><States value={tab} options={TABS.map(([key, label]) => ({ value: key, label, count: d.counts[key] }))} /></div>
-        {tab !== 'requests' && <div className="rx-bar"><Space wrap><Segmented aria-label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'My prescriptions' }]} /><Input.Search allowClear className="rx-find" placeholder="Medication or number" aria-label="Search prescriptions" onSearch={setFind} /></Space></div>}
+        <div className="ss-list-toolbar"><States value={tab} options={TABS.map(([key, label]) => ({ value: key, label, count: d.counts[key] }))} /><span className="ss-toolbar-spacer" />{tab !== 'requests' && <><Narrow label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All prescribers' }, { value: 'mine', label: 'My prescriptions' }]} /><Input.Search allowClear className="rx-find" placeholder="Medication or number" aria-label="Search prescriptions" onSearch={setFind} /></>}</div>
         {tab !== 'requests' ? <RxTable rows={d.rows} loading={q.isLoading} empty={TABS.find(([k]) => k === tab)![2]} /> : <DataTable<RequestRow> rowKey="id" loading={requests.isLoading} dataSource={requests.data?.rows ?? []} opens={{ to: (r) => (r.result_id ? `/prescriptions/${String(r.result_id)}` : `/o/member/${String(r.member_id)}?tab=chart-health`) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Member', 'Request']} locale={{ emptyText: 'No pharmacy requests' }} columns={[
           { title: 'Medication', render: (_, r) => <strong>{r.medication || String(r.number)}</strong> },
           { title: 'Member', render: (_, r) => (r._labels as Record<string, string> | undefined)?.member_id ?? '' },
