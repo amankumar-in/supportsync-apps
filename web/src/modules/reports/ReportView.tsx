@@ -156,7 +156,7 @@ function ReportPage({ id }: { id: string }) {
         setSavingShare(true);
         try { await api(`/api/reports/${report.id}`, { method: 'PATCH', json: values }); void message.success('Report saved'); await client.invalidateQueries({ queryKey: ['reports'] }); setPanel(null); } catch (error) { void message.error((error as Error).message); } finally { setSavingShare(false); }
       }} />
-      <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports/schedules'); }} />
+      <ScheduleDrawer open={panel === 'schedule'} target={{ kind: 'report', id: report.id, name: report.full_name, isPack }} onClose={(done) => { setPanel(null); if (done) navigate('/reports?view=schedules'); }} />
       {!isPack && <HowCounted open={panel === 'how'} onClose={() => setPanel(null)} reportId={report.id} title={report.full_name} />}
       {named && <ShareNamed report={report} open={panel === 'named'} onClose={() => setPanel(null)} />}
       {outside && <ReleaseDialog report={report} open={panel === 'release'} onClose={() => setPanel(null)} />}

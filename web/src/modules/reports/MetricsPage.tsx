@@ -1,6 +1,8 @@
 // Metric definitions: what each figure of the product counts, where its rule comes from and its version, the agency's own ones, and what cannot be counted, with
 // the reason. Precedent: Looker's data dictionary and Tableau's certified metrics.
-import { App, Button, Drawer, Input, Skeleton, Tabs } from 'antd';
+import { App, Button, Drawer, Input, Skeleton } from 'antd';
+import { States } from '../../platform/Views';
+import { ReportsFrame } from './Frame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -8,7 +10,7 @@ import { act } from '../../lib/act';
 import { formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Facts, Head, Nothing, Page, Section, Status } from '../../ui/Page';
+import { Facts, Nothing, Section, Status } from '../../ui/Page';
 import type { ReportDefinition } from './api';
 import { HowCountedBody, type HowCountedAnswer } from './HowCounted';
 
@@ -29,14 +31,13 @@ function MetricPanel({ metric, onClose }: { metric: MetricRow | null; onClose: (
 }
 
 export function MetricsPage() {
-  const metrics = useMetrics(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'metrics'; const [q, setQ] = useState(''); const [open, setOpen] = useState<string | null>(null);
+  const metrics = useMetrics(); const [params] = useSearchParams(); const tab = params.get('tab') === 'uncounted' ? 'uncounted' : 'metrics'; const [q, setQ] = useState(''); const [open, setOpen] = useState<string | null>(null);
   const data = metrics.data; const all = data?.metrics ?? []; const shown = all.filter((m) => `${m.name} ${m.area} ${m.means}`.toLowerCase().includes(q.trim().toLowerCase()));
   return (
-    <Page>
-      <Head title="Metric definitions" tab="Metric definitions" back={{ to: '/reports', label: 'Reports' }} />
+    <ReportsFrame>
       {!data ? (metrics.error ? <Nothing title="Could not load the definitions" action={<Button onClick={() => void metrics.refetch()}>Try again</Button>}>{(metrics.error as Error).message}</Nothing> : <Skeleton active />) : (
         <>
-          <Tabs activeKey={tab} onChange={(key) => setParams(key === 'metrics' ? {} : { tab: key }, { replace: true })} items={[{ key: 'metrics', label: `Metrics (${all.length})` }, { key: 'uncounted', label: `Not available (${data.uncounted.length})` }]} />
+          <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'metrics', label: 'Metrics', count: all.length }, { value: 'uncounted', label: 'Not available', count: data.uncounted.length }]} /></div>
           {tab === 'metrics' ? (
             <>
               <div className="ss-list-toolbar"><Input.Search className="ss-list-search" allowClear placeholder="Search" aria-label="Search metrics" value={q} onChange={(e) => setQ(e.target.value)} /></div>
@@ -53,6 +54,6 @@ export function MetricsPage() {
         </>
       )}
       <MetricPanel metric={all.find((m) => m.key === open) ?? null} onClose={() => setOpen(null)} />
-    </Page>
+    </ReportsFrame>
   );
 }

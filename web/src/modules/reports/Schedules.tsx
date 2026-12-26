@@ -1,6 +1,8 @@
 // Scheduled reports, what was delivered, and the page a delivery notice opens. Everybody gets a copy made with their own access.
 // Precedent: Salesforce's subscriptions list and Looker's schedule history.
-import { App, Button, Skeleton, Tabs } from 'antd';
+import { App, Button, Skeleton } from 'antd';
+import { States } from '../../platform/Views';
+import { ReportsFrame, reportsView } from './Frame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
@@ -21,7 +23,7 @@ const targetPath = (kind: string, id: string) => (kind === 'dashboard' ? `/dashb
 
 export function SchedulesPage() {
   const { message, modal } = App.useApp(); const client = useQueryClient(); const navigate = useNavigate(); const { meta } = useMeta(); const home = useReportsHome();
-  const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'runs' ? 'runs' : 'schedules'; const [editing, setEditing] = useState<Schedule | null>(null);
+  const [params] = useSearchParams(); const tab = params.get('tab') === 'runs' ? 'runs' : 'schedules'; const [editing, setEditing] = useState<Schedule | null>(null);
   const list = useQuery({ queryKey: ['reports', 'schedules'], queryFn: () => api<{ schedules: Schedule[]; canBuild: boolean }>('/api/reports/schedules') });
   const runs = useQuery({ queryKey: ['reports', 'runs'], queryFn: () => api<{ runs: RunRow[] }>('/api/reports/runs'), enabled: tab === 'runs' });
   const run = async (work: () => Promise<unknown>, done: string) => { try { await work(); void message.success(done); } catch (error) { void message.error((error as Error).message); } finally { await client.invalidateQueries({ queryKey: ['reports'] }); } };
@@ -39,9 +41,8 @@ export function SchedulesPage() {
 
   const query = tab === 'runs' ? runs : list; const rows = list.data?.schedules ?? [];
   return (
-    <Page>
-      <Head title="Scheduled reports" tab="Scheduled reports" back={{ to: '/reports', label: 'Reports' }} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'runs' ? { tab: 'runs' } : {}, { replace: true })} items={[{ key: 'schedules', label: list.data ? `Schedules (${rows.length})` : 'Schedules' }, { key: 'runs', label: 'Run history' }]} />
+    <ReportsFrame>
+      <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'schedules', label: 'Schedules', count: rows.length }, { value: 'runs', label: 'Run history' }]} /></div>
       {query.error ? <Nothing title="Could not load the schedules" action={<Button onClick={() => void query.refetch()}>Try again</Button>}>{(query.error as Error).message}</Nothing> : !query.data ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'schedules' ? (
         <DataTable<Schedule> rowKey="id" dataSource={rows} opens={{ run: (s) => (s.mine && list.data?.canBuild ? setEditing(s) : navigate(targetPath(s.target_kind, s.target_id))) }} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={['Schedule', 'Next run', 'Recipients']} locale={{ emptyText: 'No schedules' }}
           columns={[
@@ -64,12 +65,12 @@ export function SchedulesPage() {
           ]} />
       )}
       {editing && <ScheduleDrawer open target={{ kind: editing.target_kind, id: editing.target_id, name: editing.target_name ?? editing.name }} schedule={editing} onClose={() => setEditing(null)} />}
-    </Page>
+    </ReportsFrame>
   );
 }
 
 export function RunPage() {
-  const { id } = useParams(); const { message } = App.useApp(); const { can } = useMeta(); const back = { to: '/reports/schedules?tab=runs', label: 'Scheduled reports' };
+  const { id } = useParams(); const { message } = App.useApp(); const { can } = useMeta(); const back = { to: reportsView('schedules', 'tab=runs'), label: 'Scheduled reports' };
   const run = useQuery({ queryKey: ['reports', 'run-row', id], queryFn: () => api<RunRow>(`/api/reports/runs/${id}`), retry: false }); const r = run.data;
   if (!r) return <Page><Head title="Report" back={back} />{run.error ? <Nothing title="Could not open this delivery" action={<Button onClick={() => void run.refetch()}>Try again</Button>}>{(run.error as Error).message}</Nothing> : <Skeleton active paragraph={{ rows: 5 }} />}</Page>;
   const period = typeof r.filters?.date === 'string' ? PERIODS.find((p) => p.value === r.filters!.date)?.label : null; const file = r.file_name && can('data.export');

@@ -22,7 +22,7 @@ export function DashboardPage() {
     <Page>
       <Notice of={[d.archived_at && { tone: 'info', title: 'Archived', why: 'It’s hidden from lists and its schedules are paused.', action: d.canChange && <Button size="small" onClick={() => void shelf.archive(item, false)}>Restore</Button> }]} />
       <DashboardView dashboard={d} back={BACK} menu={[{ type: 'divider' }, ...shelf.items(item, can('reports.build') && can('data.export') ? [{ key: 'schedule', label: 'Schedule', onClick: () => setSchedule(true) }] : [])]} />
-      <ScheduleDrawer open={schedule} target={{ kind: 'dashboard', id: d.id, name: d.name }} onClose={(done) => { setSchedule(false); if (done) navigate('/reports/schedules'); }} />
+      <ScheduleDrawer open={schedule} target={{ kind: 'dashboard', id: d.id, name: d.name }} onClose={(done) => { setSchedule(false); if (done) navigate('/reports?view=schedules'); }} />
     </Page>
   );
 }

@@ -1,6 +1,8 @@
 // Required reports: what is due to a plan, the state or the federal government, and where each stands. Precedent: Workiva's compliance calendar.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Skeleton, Switch, Tabs } from 'antd';
+import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select, Skeleton, Switch } from 'antd';
+import { States } from '../../platform/Views';
+import { ReportsFrame } from './Frame';
 import dayjs, { type Dayjs } from 'dayjs';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -13,7 +15,7 @@ import { DateInput, LookupInput, UserInput } from '../../platform/FieldInput';
 import { DatePicker } from '../../platform/pickers';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Notice, Page, Status, type Tone } from '../../ui/Page';
+import { Nothing, Notice, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { ChecksInput, checksOf, checksShown, LayoutInput, layoutOf, layoutShown, type Check, type ChecksShown, type Layout, type LayoutShown } from './RequiredFile';
 import '../../styles/required.css';
@@ -37,13 +39,12 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(
 const Owner = ({ name }: { name: string | null }) => (name ? <>{name}</> : <Status tone="warn">No owner</Status>);
 
 export function RequiredReportsPage() {
-  const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const [form, setForm] = useState<{ rule?: Rule } | null>(null);
+  const [params] = useSearchParams(); const navigate = useNavigate(); const [form, setForm] = useState<{ rule?: Rule } | null>(null);
   const q = useQuery({ queryKey: ['reports', 'required'], queryFn: () => act<Answer>('list_required_reports', {}) }); const d = q.data;
-  const tab = ['sent', 'all'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'due'; const sent = tab === 'sent'; const n = (x?: unknown[]) => (x ? ` (${x.length})` : '');
+  const tab = ['sent', 'all'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'due'; const sent = tab === 'sent';
   return (
-    <Page>
-      <Head title="Required reports" tab="Required reports" actions={d?.can_edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({})}>Add report</Button>} />
-      <Tabs activeKey={tab} onChange={(t) => setParams(t === 'due' ? {} : { tab: t }, { replace: true })} items={[{ key: 'due', label: `Due${n(d?.due)}` }, { key: 'sent', label: `Sent${n(d?.sent)}` }, { key: 'all', label: `All reports${n(d?.reports)}` }]} />
+    <ReportsFrame actions={d?.can_edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setForm({})}>Add report</Button>}>
+      <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'due', label: 'Due', count: d?.due.length }, { value: 'sent', label: 'Sent', count: d?.sent.length }, { value: 'all', label: 'All reports', count: d?.reports.length }]} /></div>
       {q.error ? <Nothing title="Could not load the required reports" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing> : !d ? <Skeleton active paragraph={{ rows: 6 }} /> : tab === 'all' ? (
         <DataTable<Listed> rowKey={(r) => r.id ?? `${r.name}${r.goes_to}`} dataSource={d.reports} opens={{ run: (r) => (r.path ? navigate(r.path) : r.edit && d.can_edit ? setForm({ rule: r.edit }) : undefined) }} pagination={false} cards={['Goes to', 'Frequency', 'Owner']} locale={{ emptyText: 'No required reports' }} columns={[
           { title: 'Report', dataIndex: 'name', render: (v: string, r) => <div className="rp-name"><b>{v}</b>{!r.active && <Status tone="none">Off</Status>}</div> }, { title: 'Recipient', dataIndex: 'goes_to', width: 200 }, { title: 'Frequency', dataIndex: 'every', width: 150 },
@@ -58,7 +59,7 @@ export function RequiredReportsPage() {
         ]} />
       )}
       {form && d && <ReportForm rule={form.rule} figures={d.figures} onClose={(saved) => { setForm(null); if (saved) void q.refetch(); }} />}
-    </Page>
+    </ReportsFrame>
   );
 }
 

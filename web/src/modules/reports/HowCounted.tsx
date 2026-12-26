@@ -39,7 +39,7 @@ export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
 export function HowCounted({ open, onClose, reportId, definition, title }: { open: boolean; onClose: () => void; reportId?: string; definition?: ReportDefinition; title: string }) {
   const how = useQuery({ queryKey: ['reports', 'how-counted', reportId ?? definition], queryFn: () => api<HowCountedAnswer>('/api/reports/how-counted', { json: reportId ? { reportId } : { definition } }), enabled: open, retry: false });
   return (
-    <Drawer open={open} onClose={onClose} size={640} title="How this is counted" extra={<Link to="/reports/metrics">All definitions</Link>} destroyOnHidden>
+    <Drawer open={open} onClose={onClose} size={640} title="How this is counted" extra={<Link to="/reports?view=metrics">All definitions</Link>} destroyOnHidden>
       <h3 className="rp-panel-name">{title}</h3>
       {how.isLoading ? <Skeleton active /> : how.data ? <HowCountedBody how={how.data} /> : <Nothing title="Could not load" action={<Button onClick={() => void how.refetch()}>Try again</Button>}>{(how.error as Error | null)?.message}</Nothing>}
     </Drawer>

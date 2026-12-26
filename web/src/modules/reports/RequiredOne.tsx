@@ -36,7 +36,7 @@ const nameOf = (d: One) => `${d.report.name}${d.period ? `, ${d.period}` : ''}`;
 export function RequiredReportPage() {
   const { id = '' } = useParams(); const [params] = useSearchParams(); const { message } = App.useApp(); const phone = useSize() === 'phone'; const [form] = Form.useForm(); const [busy, setBusy] = useState(false);
   const q = useQuery({ queryKey: ['reports', 'required', id], queryFn: () => act<One>('get_required_report', { id }) }); const [step, setStep] = useState<Step | null>(params.get('preview') ? 'preview' : null); const saving = useRef(new Set<Promise<unknown>>());
-  const d = q.data; const counts = useMemo<Counts>(() => Object.fromEntries((d?.figures?.rows ?? []).map((r) => [r.key, { label: r.label, now: r.now, before: r.before }])), [d?.figures]); const back = { to: '/reports/required', label: 'Required reports' };
+  const d = q.data; const counts = useMemo<Counts>(() => Object.fromEntries((d?.figures?.rows ?? []).map((r) => [r.key, { label: r.label, now: r.now, before: r.before }])), [d?.figures]); const back = { to: '/reports?view=required', label: 'Required reports' };
   if (q.error) return <Page><Head title="Required report" back={back} /><Nothing title="Could not load the report" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{(q.error as Error).message}</Nothing></Page>;
   if (!d) return <Page><Skeleton active paragraph={{ rows: 10 }} /></Page>;
   const settled = () => Promise.all([...saving.current]);

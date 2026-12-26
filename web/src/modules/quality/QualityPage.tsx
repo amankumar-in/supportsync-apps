@@ -1,7 +1,8 @@
 // Reports › Quality measures. Precedent: athenaOne Quality Management and Azara DRVS measure lists: rate against target, last year, gaps.
 import { SettingOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
-import { App, Button, Checkbox, InputNumber, Modal, Radio, Tag, Typography } from 'antd';
+import { ReportsFrame } from '../reports/Frame';
+import { App, Button, Checkbox, InputNumber, Modal, Radio, Tag } from 'antd';
 import { useState } from 'react';
 import { LeftOut } from '../../platform/LeftOut';
 import { DataTable } from '../../platform/DataTable';
@@ -17,10 +18,9 @@ type Row = Facts & Rate & { last_year: number | null };
 const pct = (v: number | null) => (v === null ? '—' : `${v}%`);
 export function QualityPage() {
   const [scope, set, search] = useScope(); const { data, isLoading, error, refetch } = useMeasures(scope); const [settings, setSettings] = useState(false); const [exporting, setExporting] = useState(false); const { can } = useMeta();
-  if (error) return <LoadError page error={error} onRetry={() => void refetch()} />;
+  if (error) return <ReportsFrame><LoadError error={error} onRetry={() => void refetch()} /></ReportsFrame>;
   return (
-    <div className="ss-page">
-      <header className="ss-page-head"><Typography.Title level={1} className="ss-page-title">Quality measures</Typography.Title><div className="pg-actions">{can('data.export&member.export') && <Button onClick={() => setExporting(true)}>Export results</Button>}{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</div></header>
+    <ReportsFrame actions={<>{can('data.export&member.export') && <Button onClick={() => setExporting(true)}>Export results</Button>}{data?.can_set && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}</>}>
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
       <DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No quality measures' }} columns={[
@@ -32,7 +32,7 @@ export function QualityPage() {
       <p className="qm-note">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p>
       {exporting && <ExportResults scope={scope} onClose={() => setExporting(false)} />}
       {settings && data && <SettingsDialog all={data.all} onClose={() => setSettings(false)} />}
-    </div>
+    </ReportsFrame>
   );
 }
 /** The results as a file for the program that asked for them. */
