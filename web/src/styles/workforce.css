@@ -5,12 +5,13 @@
 .wf-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .wf-filters .wf-search { width: 280px; max-width: 100%; }
 .wf-filters .ant-select { min-width: 160px; }
-.wf-figures { display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 12px 16px; border: 1px solid var(--ss-line); border-radius: 8px; }
-.wf-figure { display: flex; flex-direction: column; min-width: 110px; }
-.wf-figure-value { font-size: 22px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
-.wf-figure-label { font-size: 12px; color: var(--ant-color-text-secondary); }
+/* Figures about staff are one quiet line of facts, a number and its word, never tiles. */
+.wf-figures { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-24); }
+.wf-figure { display: flex; align-items: baseline; gap: var(--ss-4); }
+.wf-figure-value { font-weight: 600; font-variant-numeric: tabular-nums; }
+.wf-figure-label { color: var(--ant-color-text-secondary); }
 .wf-figure a { color: inherit; }
-.wf-figure-alert .wf-figure-value { color: #b42318; }
+.wf-figure-alert .wf-figure-value { color: var(--ss-bad); }
 .wf-profile { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 20px; align-items: start; }
 .wf-profile-side { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--ss-line); border-radius: 8px; }
 .wf-profile-name { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
