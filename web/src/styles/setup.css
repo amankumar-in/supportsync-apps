@@ -148,7 +148,10 @@
   .st-defaults > li { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); }
   .st-list > li { flex-wrap: wrap; }
   .st-list > li > span { flex-basis: calc(100% - var(--ss-32)); }
+  .st-list > li > .ant-btn { margin-inline-start: var(--ss-32); padding-inline: 0; }
 }
 .st-quiet { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .st-link { padding: 0; height: auto; display: block; }
 .st-origin-cell { min-width: 13em; }
+/* Marking a step by hand is the exception: a word in the link color at the end of its line. */
+.st-list > li > .ant-btn.ant-btn-text { color: var(--ant-color-link); }
