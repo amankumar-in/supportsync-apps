@@ -354,3 +354,9 @@ p.vv-late { margin: 0; }
 @media (max-width: 760px) { .vv-call a { min-height: var(--ss-touch); display: inline-flex; align-items: center; } }
 .vv-room .vv-call a, .vv-room .vv-call b { color: inherit; }
 .vv-title { margin: var(--ss-12) 0 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
+
+/* What a visit is for: three short lists under each other, each with its head. */
+.vv-today { display: grid; gap: calc(var(--ss-8) * 1.5); }
+.vv-today ul { margin: calc(var(--ss-8) / 2) 0 0; padding-left: calc(var(--ss-8) * 2.25); }
+.vv-today li { margin: calc(var(--ss-8) / 4) 0; }
+.vv-today p { margin: calc(var(--ss-8) / 2) 0 0; }

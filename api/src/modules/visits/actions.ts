@@ -20,6 +20,7 @@ import './from-note.js';
 import * as share from './share.js';
 import * as scribe from './scribe.js';
 import * as more from './scribe-more.js';
+import { visitToday } from './care.js';
 import { SPOKEN_FIELDS } from './scribe-write.js';
 import { TAGS, visitSettings, type CaptureSettings, type Tag } from './settings.js';
 
@@ -182,5 +183,6 @@ defineAction({ name: 'translate_member_summary', title: 'Translate summary into 
 defineAction({ name: 'approve_member_summary', title: 'Approve summary', effect: 'final', permission: ['note.view'], description: 'Approves the wording of a summary. Sending it is a separate step.', input: z.object({ summary_id: summary, text: z.string().trim().min(1, 'Summary is required.').max(6000).describe('The text as approved.') }), run: (ctx, i) => more.approveSummary(ctx, i.summary_id, i.text) });
 defineAction({ name: 'send_member_summary', title: 'Send summary', effect: 'final', permission: ['conversation.create'], description: 'Sends the approved summary to the member as a secure message in the member app.', input: z.object({ summary_id: summary }), run: (ctx, i) => more.sendSummary(ctx, i.summary_id) });
 
+defineAction({ name: 'show_visit_today', title: 'What a visit is for', effect: 'read', permission: ['calendar_event.view'], description: 'What the last signed note left to do, the open goals of the care plan and the open tasks about the member of a visit, read from the chart without AI.', input: z.object({ visit_id: z.uuid('Visit is required.').describe('The visit.') }), run: (ctx, i) => visitToday(ctx, i.visit_id) });
 defineAction({ name: 'get_session_brief', title: 'Pre-visit brief', effect: 'read', permission: ['member.view'], description: 'What happened last with a member and what to ask today, each line with its source. Written when it is opened and kept nowhere.', input: z.object({ member_id: z.uuid('Member is required.').describe('The member.') }), run: (ctx, i) => more.sessionBrief(ctx, i.member_id) });
 defineAction({ name: 'get_telehealth_use', title: 'Telehealth use', effect: 'read', permission: ['reports.view'], description: 'Visits by kind and outcome, average wait, lost connections, and how note drafts are used. Names nobody.', input: z.object({ from: z.iso.date().nullable().optional().describe('First day. Left out: 30 days.'), to: z.iso.date().nullable().optional().describe('Last day. Left out: today.') }), run: (ctx, i) => more.useReport(ctx, i) });

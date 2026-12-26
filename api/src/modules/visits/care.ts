@@ -6,8 +6,8 @@ import { addDays, agencyToday, dayIn } from '../../lib/agency-date.js';
 import { query } from '../../db/client.js';
 import { now } from '../../lib/clock.js';
 import type { Ctx } from '../../lib/context.js';
-import { badRequest, forbidden } from '../../lib/errors.js';
-import { updateRecord, visibleIds } from '../../platform/engine.js';
+import { badRequest, forbidden, ifMissing } from '../../lib/errors.js';
+import { getRecord, listRecords, updateRecord, visibleIds } from '../../platform/engine.js';
 import { createNote } from '../clinical/notes.js';
 import { OUTCOMES, hostVisit, seatsOf, staffVisit, writeLog, type Outcome, type SeatRow, type VisitRow } from './service.js';
 
@@ -174,4 +174,23 @@ export async function inviteStaff(ctx: Ctx, id: string, userId: string, purpose:
   await notify(ctx.agency.id, userId, { title: `${ctx.user.name} asked you to ${purpose === 'observe' ? 'observe' : 'join'} a video visit`, body: 'Open the visit to join the waiting room.', link: `/visits/${visit.id}` });
   await writeLog(visit, { kind: 'staff_invited', label: ctx.user.name, userId: ctx.user.id, detail: { invited: person.name, purpose } });
   return { invited: person.name };
+}
+
+/**
+ * What a visit is for, read from the chart with this person's own access and without AI: what the last signed note left to do,
+ * the open goals of the care plan, and the open tasks about the member. A part the person may not see is left out as a whole.
+ */
+export async function visitToday(ctx: Ctx, id: string) {
+  const { visit } = await staffVisit(ctx, id); const memberId = visit.member_id;
+  if (!memberId || !(await getRecord(ctx, 'member', memberId).catch(ifMissing(null)))) return { last: null, goals: null, tasks: null };
+  const of = { field: 'member_id', op: 'eq' as const, value: memberId };
+  const last = !ctx.can('note.view') ? null : (await listRecords(ctx, 'note', { filters: [of, { field: 'status', op: 'in', value: ['signed', 'amended', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }, { field: 'created_at', dir: 'desc' }], pageSize: 1 })).records[0] ?? null;
+  const plans = !ctx.can('care_plan.view') ? null : (await listRecords(ctx, 'care_plan', { filters: [of, { field: 'status', op: 'eq', value: 'active' }], pageSize: 5 })).records;
+  const goals = !plans ? null : !plans.length ? [] : (await listRecords(ctx, 'care_plan_goal', { filters: [{ field: 'care_plan_id', op: 'in', value: plans.map((p) => String(p.id)) }], sort: [{ field: 'position', dir: 'asc' }], pageSize: 40 })).records.filter((g) => !['met', 'not_met', 'discontinued'].includes(String(g.status ?? '')));
+  const tasks = !ctx.can('task.view') ? null : (await listRecords(ctx, 'task', { filters: [of, { field: 'status', op: 'in', value: ['open', 'in_progress', 'waiting'] }], sort: [{ field: 'due_date', dir: 'asc' }], pageSize: 8 })).records;
+  return {
+    last: last ? { id: String(last.id), date: (last.service_date as string | null) ?? null, steps: ((last.next_steps ?? []) as Array<{ text?: string }>).map((x) => String(x.text ?? '').trim()).filter(Boolean) } : null,
+    goals: goals ? { plan: plans![0] ? String(plans![0].id) : null, list: goals.map((g) => ({ id: String(g.id), goal: String(g.goal ?? '') })).filter((g) => g.goal) } : null,
+    tasks: tasks ? tasks.map((t) => ({ id: String(t.id), subject: String(t.subject ?? ''), due: (t.due_date as string | null) ?? null })) : null,
+  };
 }
