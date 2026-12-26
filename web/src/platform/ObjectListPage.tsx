@@ -462,7 +462,7 @@ export function ObjectListPage({ object, keep, fixedFilters, fixedWithin, embedd
       {aroundTable(error ? (
         <Nothing title={error instanceof Error ? error.message : 'Could not load the list.'} action={<Button onClick={() => void refetch()}>Retry</Button>} />
       ) : none ? (
-        <Nothing title={`No ${called?.items ?? itemsOf(def)}${ownOnly ? ` ${ownOnly}` : ''}`} action={embedded && !fixedFilters ? <>{more}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
+        <Nothing title={`No ${called?.items ?? itemsOf(def)}${ownOnly ? ` ${ownOnly}` : ''}`} action={embedded && !fixedFilters ? <>{!noCreate && !def.kept ? listActionFor(object) : null}{create}</> : never ? (importItem ? <Button icon={<Icon name="upload" />} onClick={importItem.onClick}>Import</Button> : undefined) : create || undefined} />
       ) : layout === 'board' && def.stageField ? (
         <BoardView def={def} params={params} boardField={boardField || def.stageField} onBoardField={setBoardField} fields={columns.join() === def.listColumns.join() ? undefined : columns} />
       ) : (
