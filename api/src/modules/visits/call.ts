@@ -6,17 +6,11 @@ import { memberReach } from '../members/contact-use.js';
 import { safeContactProblem } from '../programs/safe-contact.js';
 
 /** The fields of a member that answer this. */
-export const CALL_FIELDS = 'phone, safe_phone, phone_alt, phone_no_calls, phone_alt_no_calls, ok_voicemail, phone_alt_ok_voicemail, confidential_phone, safety_hold';
+export const CALL_FIELDS = 'phone, phone_alt, phone_no_calls, phone_alt_no_calls, ok_voicemail, phone_alt_ok_voicemail, confidential_phone, safety_hold';
 export interface CallNumber { phone: string | null; notes: string[]; why: string | null }
 
 export async function numberToCall(ctx: Ctx, member: Record<string, unknown> & { id?: unknown }): Promise<CallNumber> {
   const reach = memberReach(member, 'screen'); const reasons = new Set<string>();
-  // A safe number on file is the only one to call (COMP-160): the other numbers are not offered.
-  const safe = typeof member.safe_phone === 'string' && member.safe_phone.trim() ? member.safe_phone : null;
-  if (safe) {
-    const unsafe = await safeContactProblem(ctx.agency.id, String(member.id), agencyToday(ctx), safe);
-    return unsafe ? { phone: null, notes: [], why: unsafe } : { phone: safe, notes: ['Safe number', member.ok_voicemail === false && 'No voicemail', member.safety_hold === true && 'Safety hold'].filter((x): x is string => Boolean(x)), why: null };
-  }
   for (const [phone, noCalls, voicemail] of [[reach.phone, member.phone_no_calls === true, member.ok_voicemail], [reach.phoneAlt, member.phone_alt_no_calls === true, member.phone_alt_ok_voicemail]] as const) {
     if (!phone) continue; if (noCalls) { reasons.add('Don’t call the number on file.'); continue; }
     const unsafe = await safeContactProblem(ctx.agency.id, String(member.id), agencyToday(ctx), phone); if (unsafe) { reasons.add(unsafe); continue; }

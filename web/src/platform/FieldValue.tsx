@@ -104,7 +104,7 @@ export function FieldValue({ field, record, compact, plain }: { field: FieldDef;
       if (/fax/.test(field.key)) return <span className="ss-keep">{formatPhone(value)}</span>;
       // A member with a safe number: the other number is read, never pressed, and the safe one is offered beside it (lib/phone-note.ts, `dialOf`).
       if (field.key === 'phone' && dialOf(record).safe) return <Dial of={record} id={record.id} />;
-      if (field.key === 'phone_alt' && dialOf(record).safe) return <span className="ss-keep">{formatPhone(value)} <span className="ss-dial-other">do not use</span></span>;
+      if (field.key === 'phone_alt' && dialOf(record).safe) return <span className="ss-keep">{formatPhone(value)}</span>;
       // A record page asks how the call went as soon as its own number is dialed (ActivityTimeline).
       const link = <a href={`tel:${String(value)}`} data-dial={record.id} onClick={(e) => e.stopPropagation()}>{formatPhone(value)}</a>;
       const notes = phoneNotes(record, field.key);

@@ -180,6 +180,13 @@ export function useLate(): number | null {
   return all.filter((i) => whenOf(i) === 'late').length + lines.reduce((n, l) => n + l.late, 0);
 }
 
+/** Of what is late, how many are tasks: the greeting says both, because a table of staff beside it counts only tasks. */
+export function useLateTasks(): number {
+  const work = useMyWork(); const gaps = useGaps(); const w = work.data; if (!w) return 0;
+  const { all, whenOf } = waitingOf(w, gaps.data?.gaps ?? [], false);
+  return all.filter((i) => i.section === 'tasks' && whenOf(i) === 'late').length;
+}
+
 /** Whether the list has nothing at all to say, so that Home says it in its first sentence and shows no empty part. */
 export function useNothingWaiting(): boolean {
   const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const gaps = useGaps(); const drafts = useDrafts(); const { can } = useMeta();
