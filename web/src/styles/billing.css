@@ -190,10 +190,6 @@
 .bl-needs { display: block; max-width: 26rem; white-space: normal; }
 td .bl-needs { min-width: 16rem; }
 .ss-stack td .bl-needs { min-width: 0; }
-.bl-more-filters { display: grid; gap: var(--ss-12); width: 34ch; }
-.bl-more-filters .ant-select, .bl-more-filters .ant-picker { width: 100%; }
-.bl-more-filters { max-height: 65dvh; overflow-y: auto; }
-@media (min-width: 768px) { .bl-more-filters:has(> :nth-child(7)) { width: 70ch; grid-template-columns: 1fr 1fr; } }
 @media (max-width: 600px) {
   .bl-form-row, .bl-form-row.is-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .bl-form-row:not(.is-four) { grid-template-columns: minmax(0, 1fr); }

@@ -64,8 +64,9 @@
   .cal-toolbar > .cal-title { order: -3; flex: 0 1 auto; font-size: var(--ss-text-lead); font-weight: 600; text-align: start; }
   .cal-toolbar > .cal-step { order: -2; }
   /* A long name of the view is cut before the gear goes to a line of its own. */
-  .cal-toolbar > .ss-toolbar-spacer ~ .ant-btn:not(.ant-btn-icon-only, .cal-step) { flex: 100 1 0; min-width: 0; max-width: max-content; }
-  .cal-toolbar > .ss-toolbar-spacer ~ .ant-btn:not(.ant-btn-icon-only, .cal-step) > span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  /* A list that is a view of the calendar (visits, room board) is named by its view: the name leads the bar, and today's date gives way to it. */
+  .cal-toolbar:has(> .cal-title-fixed) > .cal-view-button { order: -3; font-weight: 600; }
+  .cal-toolbar > .cal-title-fixed { display: none; }
 }
 /* The week on a phone: seven days to tap under the bar. */
 .cal-week { display: flex; align-items: center; gap: var(--ss-4); padding: 0 var(--ss-4) var(--ss-8); border-bottom: 1px solid var(--ant-color-border-secondary); flex: none; }

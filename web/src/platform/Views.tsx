@@ -1,10 +1,12 @@
 // One page for one kind of work. What were pages of their own until 2026-12-26 (Claims, Batches, Payer files; the six lists of Payments) are views of one page:
 // one head, the views as tabs under it (`?view=`), and the states of a view (Drafts, Rejected, To post) as a choice in the line above its list (`?tab=`).
-import { App, Radio, Select, Tabs } from 'antd';
+import { App, Button, Popover, Radio, Select, Tabs } from 'antd';
 import { useEffect, type ReactNode } from 'react';
 import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useMeta } from '../lib/meta';
 import { Count, Head, Page } from '../ui/Page';
+import { Icon } from '../ui/Icon';
+import { useSize } from '../ui/size';
 
 export interface ViewDef<K extends string = string> { key: K; label: string; /** One right, or several of which one is enough. None: everybody. */ may?: string | string[]; /** The address the server names when this view's feature is off for the person (`meta.off`): the view is not there then. */ off?: string }
 /** The address of a view, with what it is asked for. The first view is the page's own address. */
@@ -52,4 +54,13 @@ export function States<V extends string>({ options, value, onChange, go, keeps }
   const [, setParams] = useSearchParams(); const ask = useLeave(); const leave = keeps ? (run: () => void) => run() : ask; const shown = options.filter((o): o is Exclude<typeof o, false> => Boolean(o));
   return <Radio.Group className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
     onChange={(e) => leave(() => { const v = e.target.value as V; if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); })} />;
+}
+
+/** The filters that do not stand in the row, behind one word that says how many are set. */
+export function MoreFilters({ active, children }: { active: number; children: ReactNode }) {
+  return <Popover trigger="click" placement="bottomLeft" content={<div className="ss-more-filters">{children}</div>}><Button type="text" icon={<Icon name="filter" />} className={active ? 'ls-on' : undefined}>Filter{active > 0 && <b>{active}</b>}</Button></Popover>;
+}
+/** The filters of a list: in its bar on a desk, and on a phone behind the one word Filter, so that the first record is seen. */
+export function FilterFold({ active, children }: { active: number; children: ReactNode }) {
+  return useSize() === 'phone' ? <MoreFilters active={active}>{children}</MoreFilters> : <>{children}</>;
 }

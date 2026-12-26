@@ -1,4 +1,5 @@
 // The audit log. Precedents: Salesforce Setup Audit Trail (one list, filters, download) and the access report of Epic, which asks why it is opened.
+import { FilterFold } from '../../platform/Views';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Select, Tag } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -48,12 +49,14 @@ export function AuditTrail() {
       <Notice of={[query.error && { tone: 'bad', title: (query.error as Error).message }, d?.check && !d.check.intact && { tone: 'bad', title: `The check on ${formatDateTime(d.check.at)} found an entry that was changed or removed. Contact support.` }]} />
       <div className="ss-list-toolbar">
         <Input.Search allowClear placeholder="Search" aria-label="Search audit log" onSearch={(v) => set({ q: v.trim() })} className="ss-list-search" />
-        <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="User" aria-label="User" className="ss-filter-field" onChange={(userId) => set({ userId })} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
+        <FilterFold active={[...Object.values(rest), range].filter(Boolean).length}>
+        <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="User" aria-label="User" className="ss-filter-field" value={filters.userId} onChange={(userId) => set({ userId })} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
         {can('member.view') && <div className="ss-filter-field"><RecordSelect object="member" ariaLabel="Member" placeholder="Member" value={filters.memberId ?? null} onChange={(v: string | null) => set({ memberId: v ?? undefined })} /></div>}
-        <Select allowClear placeholder="Action" aria-label="Action" className="ss-filter-op" onChange={(action) => set({ action })} options={Object.entries(ACTIONS).filter(([value]) => value !== 'refused').map(([value, label]) => ({ value, label }))} />
-        <Select allowClear placeholder="Outcome" aria-label="Outcome" className="ss-filter-op" onChange={(outcome) => set({ outcome })} options={[{ value: 'allowed', label: 'Allowed' }, { value: 'refused', label: 'Refused' }]} />
-        <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Record type" aria-label="Record type" className="ss-filter-field" onChange={(object) => set({ object })} options={meta.objects.map((o) => ({ value: o.key, label: o.label }))} />
-        <DatePicker.RangePicker format={DATE_FORMATS} onChange={(v) => set({ range: v as [Dayjs, Dayjs] | null })} />
+        <Select allowClear placeholder="Action" aria-label="Action" className="ss-filter-op" value={filters.action} onChange={(action) => set({ action })} options={Object.entries(ACTIONS).filter(([value]) => value !== 'refused').map(([value, label]) => ({ value, label }))} />
+        <Select allowClear placeholder="Outcome" aria-label="Outcome" className="ss-filter-op" value={filters.outcome} onChange={(outcome) => set({ outcome })} options={[{ value: 'allowed', label: 'Allowed' }, { value: 'refused', label: 'Refused' }]} />
+        <Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Record type" aria-label="Record type" className="ss-filter-field" value={filters.object} onChange={(object) => set({ object })} options={meta.objects.map((o) => ({ value: o.key, label: o.label }))} />
+        <DatePicker.RangePicker format={DATE_FORMATS} value={range ?? null} onChange={(v) => set({ range: v as [Dayjs, Dayjs] | null })} />
+        </FilterFold>
       </div>
       <DataTable<Entry> opens={null} rowKey="id" size="small" loading={query.isFetching} dataSource={d?.entries ?? []} scroll={{ x: 'max-content' }} cards={['Details', 'User', 'Action']} locale={{ emptyText: 'No entries' }}
         pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, onChange: setPage, showSizeChanger: false, showTotal: (t) => `${formatNumber(t)} ${t === 1 ? 'entry' : 'entries'}` }}

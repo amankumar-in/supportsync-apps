@@ -1,5 +1,6 @@
 // Every change of setup: what, who, when, before and after, and an earlier version put back. Precedent: Salesforce "View Setup Audit Trail" for the list, and
 // a document's version history for the panel.
+import { FilterFold } from '../../platform/Views';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Input, Select, Skeleton, Space } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -33,11 +34,13 @@ export function HistoryPage() {
     <Notice of={[query.error && { tone: 'bad', title: (query.error as Error).message }]} />
     <div className="ss-list-toolbar">
       <Input.Search key={params.get('q') ?? ''} allowClear defaultValue={params.get('q') ?? ''} placeholder="Search" aria-label="Search setup history" className="ss-list-search" onSearch={(q) => set('q', q.trim())} />
+      <FilterFold active={[params.get('kind'), params.get('user'), range?.[0] || range?.[1]].filter(Boolean).length}>
       <Select allowClear aria-label="Kind" placeholder="Kind" className="fs-show" value={params.get('kind')} showSearch={{ optionFilterProp: 'label' }} options={d?.kinds ?? []} onChange={(v) => set('kind', v)} />
       <Select allowClear aria-label="User" placeholder="User" className="fs-show" value={params.get('user')} showSearch={{ optionFilterProp: 'label' }} options={(d?.people ?? []).map((p) => ({ value: p.id, label: p.name }))} onChange={(v) => set('user', v)} />
       <DatePicker.RangePicker allowEmpty={[true, true]} format={DATE_FORMATS} value={range} onChange={(v) => { setPage(1); setRange(v as [Dayjs | null, Dayjs | null] | null); }} />
+      </FilterFold>
     </div>
-    <DataTable<Entry> rowKey="id" loading={query.isFetching} dataSource={d?.entries ?? []} cards={['Kind', 'What changed']} opens={{ run: setOpen }} locale={{ emptyText: 'No changes' }} pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, showSizeChanger: false, hideOnSinglePage: true, onChange: setPage }} columns={[
+    <DataTable<Entry> rowKey="id" loading={query.isFetching} dataSource={d?.entries ?? []} cards={['By']} opens={{ run: setOpen }} locale={{ emptyText: 'No changes' }} pagination={{ current: page, pageSize: 50, total: d?.total ?? 0, showSizeChanger: false, hideOnSinglePage: true, onChange: setPage }} columns={[
       { title: 'Item', key: 'label', render: (_, e) => <strong>{e.label}</strong> },
       { title: 'Kind', dataIndex: 'kind_label' },
       { title: 'What changed', key: 'words', className: 'fs-words', render: (_, e) => e.words || WHAT[e.what][0] },

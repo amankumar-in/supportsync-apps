@@ -263,7 +263,7 @@ export function CalPage({ title, subtitle, extra, children, wide, view, views }:
   if (view) return (
     <div className="cal-side">
       <h2 className="cal-side-title">{title}{subtitle ? <>, {subtitle}</> : null}</h2>
-      {extra && <div className="ss-list-toolbar cal-side-tools cal-no-print">{extra}</div>}
+      {extra && <div className="ss-list-toolbar l-wrap cal-side-tools cal-no-print">{extra}</div>}
       {children}
     </div>
   );

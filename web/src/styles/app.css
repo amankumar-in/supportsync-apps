@@ -1089,3 +1089,15 @@ span > a + .ss-phone-note { margin-inline-start: 6px; }
   .ss-content > :is(.cal-page, .msg-inbox, .chat, .pg-fill) { flex: 1 1 0; height: auto; min-height: 0; }
   .ss-content:has(> :is(.cal-page, .msg-inbox, .chat, .pg-fill)) > .fr-tabs { flex: none; }
 }
+
+/* The filters behind the word Filter: one under the other, each as wide as the sheet. */
+.ss-more-filters { display: grid; gap: var(--ss-12); width: 34ch; }
+.ss-more-filters .ant-select, .ss-more-filters .ant-picker { width: 100%; }
+.ss-more-filters { max-height: 65dvh; overflow-y: auto; }
+@media (min-width: 768px) { .ss-more-filters:has(> :nth-child(7)) { width: 70ch; grid-template-columns: 1fr 1fr; } }
+.ss-more-filters :is(.ant-input-affix-wrapper, .ant-input-number, .ant-btn) { width: 100%; }
+/* A notice above every page (the console's own warning) keeps its distance from the page under it, on a phone too. */
+main.ss-content > .ant-alert.ant-alert-banner { margin-block-end: var(--ss-16) !important; }
+/* A row of states that is wider than a phone runs on sideways: its end fades while there is more to come, so that a cut word reads as "more this way". */
+@keyframes ss-more-this-way { from, 94% { mask-image: linear-gradient(to right, black calc(100% - var(--ss-32)), transparent); } to { mask-image: none; } }
+@supports (animation-timeline: scroll()) { @media (max-width: 767px) { .ss-states, .ant-segmented-group { animation: ss-more-this-way linear both; animation-timeline: scroll(self inline); } } }

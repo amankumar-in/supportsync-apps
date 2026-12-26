@@ -1,4 +1,5 @@
 // What rules did: each run with its record, version, outcome, times and, opened, each action. A failed run can be run again from where it failed.
+import { FilterFold } from '../../../platform/Views';
 import { recordPath } from '../../../platform/FieldValue';
 import { App, Button, Drawer, Input, Select } from 'antd';
 import { useState } from 'react';
@@ -42,11 +43,13 @@ export function Runs({ ruleId }: { ruleId?: string }) {
     <>
       <div className="ss-list-toolbar">
         <Input.Search className="ss-list-search" allowClear placeholder="Search records" aria-label="Search records" value={q} onChange={(e) => { setQ(e.target.value); if (!e.target.value) first(setWords)(''); }} onSearch={first(setWords)} />
+        <FilterFold active={[rule, status, from, to].filter(Boolean).length}>
         {!ruleId && <Select className="au-filter" allowClear placeholder="Rule" aria-label="Rule" value={rule} options={rules.map((r) => ({ value: r.id, label: r.name }))} showSearch={searchBox(rules.length)} popupMatchSelectWidth={false} onChange={first(setRule)} />}
         <Select className="au-filter" allowClear placeholder="Outcome" aria-label="Outcome" value={status} showSearch={false} popupMatchSelectWidth={false} options={['success', 'partial', 'failed', 'no_action', 'waiting', 'paused', 'stopped_limit', 'stopped_loop', 'cancelled'].map((s) => ({ value: s, label: RUN_STATUS[s]!.label }))} onChange={first(setStatus)} />
         <DateInput className="au-filter" aria-label="From" placeholder="From" value={from ?? undefined} onChange={(v) => first(setFrom)(v ?? null)} /><DateInput className="au-filter" aria-label="To" placeholder="To" value={to ?? undefined} onChange={(v) => first(setTo)(v ?? null)} />
+        </FilterFold>
       </div>
-      <DataTable<RuleRun> opens={{ run: setOpen }} rowKey="id" loading={isLoading} dataSource={data?.runs} cards={['outcome', 'record', 'at']} locale={{ emptyText: <Nothing title={filtered ? 'No runs found' : 'No runs'} /> }} pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
+      <DataTable<RuleRun> opens={{ run: setOpen }} rowKey="id" loading={isLoading} dataSource={data?.runs} cards={['Record']} locale={{ emptyText: <Nothing title={filtered ? 'No runs found' : 'No runs'} /> }} pagination={{ current: page, pageSize: 25, total: data?.total ?? 0, onChange: setPage, showSizeChanger: false, hideOnSinglePage: true }} columns={[
         { title: 'Rule', key: 'rule', width: '26%', render: (_, r) => <b>{r.rule_name}</b> },
         { title: 'Record', key: 'record', render: (_, r) => r.record_name ?? (r.record_id ? 'Restricted' : '') },
         { title: 'Started by', key: 'by', render: (_, r) => RUN_START[r.trigger_type] ?? 'An older version' },

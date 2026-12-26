@@ -1,4 +1,5 @@
 // Outgoing referrals for the whole agency: a work queue split by state, with a board by status.
+import { FilterFold } from '../../../platform/Views';
 import { EnteredInError } from '../../../platform/EnteredInError';
 import { Button, Input, Select, Tabs } from 'antd';
 import { useMemo, useState } from 'react';
@@ -32,10 +33,12 @@ export function ReferralsOutPage() {
       <Tabs activeKey={view} onChange={(k) => set('tab', k === 'open' ? null : k)} items={[tab('open', 'Open', c?.open), tab('overdue', 'Follow-up overdue', c?.followUpOverdue, true), tab('stale', 'No response', c?.stale), tab('draft', 'Drafts', c?.drafts), tab('board', 'Board'), tab('closed', 'Closed')]} />
       <div className="ss-list-toolbar">
         <Input className="cr-search" allowClear prefix={<Icon name="search" size={16} />} placeholder="Search referrals" aria-label="Search referrals" value={search} onChange={(e) => setSearch(e.target.value)} />
+        <FilterFold active={[service, age, mine].filter(Boolean).length}>
         <Select className="cr-filter" allowClear placeholder="Service" aria-label="Service" showSearch={searchBox(services.length)} value={service} onChange={setService} options={services} />
         {['open', 'overdue', 'stale'].includes(view) && <Select className="cr-filter" allowClear placeholder="Days since sent" aria-label="Days since sent" value={age} onChange={setAge} options={Object.entries(AGE_LABEL).map(([value, label]) => ({ value, label }))} />}
         {view === 'board' && <Select<Path> className="cr-filter" aria-label="Path" value={path} onChange={setPath} options={[{ value: 'own', label: 'Not tracked by a plan' }, { value: 'plan', label: 'Tracked by a health plan' }]} />}
         <Select className="cr-filter" allowClear aria-label="Owner" placeholder="All owners" value={mine ? 'mine' : undefined} onChange={(v?: string) => set('mine', v ? '1' : null)} options={[{ value: 'mine', label: 'My referrals' }]} />
+        </FilterFold>
       </div>
       {work.error || (view === 'closed' && closed.error) ? <LoadError error={work.error ?? closed.error} onRetry={() => { void work.refetch(); void closed.refetch(); }} />
         : view === 'board' ? <ReferralBoard rows={rows} tracked={path === 'plan'} canEdit={can('referral_out.edit')} onMove={(r, status) => setMove({ id: r.id, status })} />

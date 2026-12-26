@@ -50,7 +50,7 @@
 }
 @media (max-width: 767px) {
   .wf-agenda-day { grid-template-columns: minmax(0, 1fr); gap: 4px; }
-  .wf-filters .ant-select, .wf-filters .wf-search { width: 100%; max-width: none; }
+  .wf-filters .wf-search { width: 100%; max-width: none; } .wf-filters .ant-select { flex: 1 1 40%; min-width: 0; }
 }
 .wf-tag-gap { margin-left: 8px; }
 .wf-missing { display: block; min-width: 220px; max-width: 320px; white-space: normal; }

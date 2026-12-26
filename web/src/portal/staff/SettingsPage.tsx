@@ -1,5 +1,6 @@
 // Admin › Member website: what members see, the words above the message box, and how invitations work. Precedent: Epic MyChart
 // administration and the portal settings of SimplePractice.
+import { useSize } from '../../ui/size';
 import { Head, Page, Section } from '../../ui/Page';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Card, Checkbox, Form, Input, InputNumber, Select, Tabs, Tag, Typography } from 'antd';
@@ -17,6 +18,7 @@ interface Answer { queues: Array<{ value: string; label: string }>; scoreForms: 
 const PLACE: Record<string, string> = { score_forms: 'notes', note_delay_days: 'notes', note_delay_types: 'notes', note_delay_programs: 'notes', notes_off_reason: 'notes', todo_rules: 'todo', prepare_days: 'todo', grant_reminder_days: 'helpers', proof_policy: 'helpers' };
 export function MemberAppSettingsPage() {
   const { data, error, refetch } = useQuery({ queryKey: ['member-app-settings'], queryFn: () => act<Answer>('get_portal_settings', {}) }); const { message } = App.useApp(); const client = useQueryClient(); const [busy, setBusy] = useState(false); const [params, setParams] = useSearchParams(); const tab = params.get('tab') ?? 'see'; const setTab = (key: string) => setParams(key === 'see' ? {} : { tab: key }, { replace: true });
+  const [form] = Form.useForm(); const phone = useSize() === 'phone';
   if (error) return <LoadError page error={error} onRetry={() => void refetch()} />; if (!data) return <div className="ss-page" aria-busy="true" />;
   const save = async (v: Omit<Settings, 'hidden'> & { shown: string[] }) => {
     const { shown, ...rest } = v; setBusy(true);
@@ -24,15 +26,15 @@ export function MemberAppSettingsPage() {
   };
   const approve = async () => { setBusy(true); try { await act('approve_member_spanish', {}); void message.success('Spanish words approved'); await refetch(); } catch (e) { void message.error(e instanceof ApiError ? e.message : 'Could not approve.'); } finally { setBusy(false); } };
   const unsure = (label: string) => <>{label} <Tag color="gold">Not confirmed</Tag></>; const need = (label: string) => [{ required: true, message: `${label} is required.` }];
+  const saves = <Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button>;
   return (
     <Page>
-      <Head title="Member website" tab="Member website" />
-      <p className="pa-counts">{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</p>
+      <Head title="Member website" tab="Member website" about={<>{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</>} actions={!phone && saves} reach={phone ? saves : undefined} />
       {data.spanish.waiting && <Card className="ss-gap-bottom" title="Spanish text pending approval">
         <p>Members who read Spanish see the standard text until a second person approves yours{data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.</p>
         {!data.spanish.mine && <Button data-saves loading={busy} onClick={() => void approve()}>Approve Spanish text</Button>}
       </Card>}
-      <Form layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
+      <Form form={form} layout="vertical" className="pa-form" requiredMark={false} initialValues={{ ...data.settings, shown: data.parts.map((p) => p.value).filter((p) => !data.settings.hidden.includes(p)) }} onFinish={(v) => void save(v)} onFinishFailed={({ errorFields }) => { const at = errorFields[0]?.name[0]; if (at) setTab(PLACE[String(at)] ?? 'sign'); }}>
         <Tabs activeKey={tab} onChange={setTab} items={[
           { key: 'see', label: 'What members see', forceRender: true, children: <>
           <Section title="Sections">
@@ -145,7 +147,6 @@ export function MemberAppSettingsPage() {
           </Section>
           </> },
         ]} />
-        <footer className="pa-save"><Button type="primary" htmlType="submit" loading={busy}>Save</Button></footer>
       </Form>
     </Page>
   );

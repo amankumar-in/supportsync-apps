@@ -1,7 +1,7 @@
 // Words, tags and small building blocks shared by every billing screen.
 import { chargesView, claimsView, homeView, payments } from './PaymentsFrame';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Popover, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
+import { App, Button, Form, Input, Modal, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
@@ -139,14 +139,7 @@ export function NothingHere({ text, children }: { text: string; children?: React
 /** True on a phone-sized screen. */
 export const usePhone = () => useSize() === 'phone';
 
-/** The filters that do not stand in the row, behind one button that says how many are set. */
-export function MoreFilters({ active, children }: { active: number; children: ReactNode }) {
-  return <Popover trigger="click" placement="bottomLeft" content={<div className="bl-more-filters">{children}</div>}><Button type="text" icon={<Icon name="filter" />} className={active ? 'ls-on' : undefined}>Filter{active > 0 && <b>{active}</b>}</Button></Popover>;
-}
-/** On a phone the filters fold behind one button so the list is visible; on larger screens they show in a row. */
-export function FilterFold({ active, children }: { active: number; children: ReactNode }) {
-  return usePhone() ? <MoreFilters active={active}>{children}</MoreFilters> : <>{children}</>;
-}
+export { FilterFold, MoreFilters } from '../../platform/Views';
 
 // ----- Page frame -----
 /** The frame of every billing screen: title, subtitle and buttons. */
