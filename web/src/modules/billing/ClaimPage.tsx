@@ -88,7 +88,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   const blocked = Boolean(findings && !findings.passed); const unchecked = draft && !findings;
   const electronic = way.way === 'edi_837p';
   const main = draft ? (!blocked && !unchecked && !canSubmit ? null : blocked || unchecked ? <Button type="primary" loading={busy === 'check'} onClick={() => void check()}>{unchecked ? 'Check claim' : 'Check again'}</Button> : ownWork ? null : <Button type="primary" onClick={() => setAsk('approve')}>Approve</Button>)
-    : approved && canSubmit ? (electronic ? (claim.batch_id ? <Button type="primary" onClick={() => navigate(`${paths.batches}?q=${claim.batch_id}`)}>Go to batch {claim.batch_id}</Button> : <Button type="primary" loading={busy === 'batch'} onClick={() => void batch()}>Create batch</Button>) : <Button type="primary" onClick={() => setAsk('submission')}>Record submission</Button>)
+    : approved && canSubmit ? (electronic ? (claim.batch_id ? <Button type="primary" onClick={() => navigate(`${paths.batches}&q=${claim.batch_id}`)}>Go to batch {claim.batch_id}</Button> : <Button type="primary" loading={busy === 'batch'} onClick={() => void batch()}>Create batch</Button>) : <Button type="primary" onClick={() => setAsk('submission')}>Record submission</Button>)
       : rejected && canReturn ? <Button type="primary" onClick={toDraft}>Return to draft</Button> : noAnswer && canSubmit ? <Button type="primary" onClick={() => setAsk('answer')}>Record payer’s answer</Button> : null;
   const beside = approved && !electronic ? (way.way === 'paper' ? <Button onClick={print}>Print form</Button> : way.way === 'invoice' ? <Button loading={busy === 'invoice'} onClick={() => void invoice()}>Download invoice</Button> : <Button onClick={() => go('forms')}>Website worksheet</Button>)
     : waiting && !byHand ? <Button loading={busy === 'inquire'} onClick={() => void inquire()}>Check status with payer</Button> : null;
@@ -113,7 +113,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
     can('claim.edit') && { key: 'worked', label: claim.worked ? 'Mark not worked' : 'Mark worked', onClick: () => void run('worked', async () => { await billingPost('/claims/worked', { claimIds: [claim.id], worked: !claim.worked }); return claim.worked ? 'Marked not worked' : 'Marked worked'; }) },
     claim.form !== 'invoice' && !(approved && way.way === 'paper') && { key: 'print', label: facility ? 'Print UB-04' : 'Print CMS-1500', onClick: print },
     claim.form === 'invoice' && !approved && { key: 'invoice', label: 'Download invoice', onClick: () => void invoice() },
-    can('billing_transaction.view') && lines.length > 0 && { key: 'history', label: 'Print payment history', onClick: () => navigate(`${paths.posted}/print?claim=${claim.id}`) },
+    can('billing_transaction.view') && lines.length > 0 && { key: 'history', label: 'Print payment history', onClick: () => navigate(`${paths.postedPrint}?claim=${claim.id}`) },
     { key: 'record', label: 'Full record', onClick: () => navigate(paths.record('claim', claim.id)) },
     canFix && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { type: 'divider' as const },
     canFix && ((draft && !(isVoid && claim.original_claim_id)) || rejected || correctable) && { key: 'void', danger: true, label: sent ? 'Void claim' : isFix ? 'Discard replacement' : 'Discard claim', onClick: cancel },

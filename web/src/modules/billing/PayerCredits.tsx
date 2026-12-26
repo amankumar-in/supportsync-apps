@@ -1,7 +1,7 @@
 // Payer money that is not on a charge yet: the list, and one amount with where it went. Precedent: unapplied insurance payments and refund requests in
 // Tebra. Also the dialogs that hold money, move a takeback, post a negative payment and move a balance.
-import { PageSwitch } from '../../shell/PageSwitch';
-import { App, Button, Form, Input, InputNumber, Select, Skeleton, Tabs } from 'antd';
+import { PaymentsFrame, States } from './PaymentsFrame';
+import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
@@ -11,7 +11,7 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status, type Tone } from '../../ui/Page';
 import { act } from '../cards/data';
 import { useAlone, useBillingRefresh } from './data';
 import { SecondPerson, useSecondPerson } from './SecondPerson';
@@ -48,13 +48,11 @@ const useCredits = (input: { all: boolean; credit_id?: string }, on = true) => u
 const openRefund = (c: Credit) => c.moves.filter((m) => m.kind === 'refund' && (m.status === 'requested' || m.status === 'approved')).at(-1);
 export function UnappliedPage() {
   const { can } = useMeta(); const allowed = can('remittance.view'); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'all' ? 'all' : 'open'; const payer = params.get('payer'); const [adding, setAdding] = useState(false); const q = useCredits({ all: tab === 'all' }, allowed); const payers = usePayers();
-  if (!allowed) return <Page><NoAccess what="see unapplied money" /></Page>;
+  if (!allowed) return null;
   const all = q.data?.credits ?? []; const held = [...new Set(all.map((c) => c.payer_id))]; const wanted = payers.ids(payer); const rows = wanted ? all.filter((c) => wanted.includes(c.payer_id)) : all; const left = rows.reduce((s, c) => s + c.left_amount, 0);
   return (
-    <Page className="ss-list">
-      <Head title="Unapplied money" about={<><PageSwitch />{left > 0.004 ? ` ${money(left)} isn’t applied to a charge yet` : null}</>} actions={q.data?.can_edit && <Button type="primary" onClick={() => setAdding(true)}>Hold money</Button>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && all.length ? <Count n={all.length} /> : null}</> }, { key: 'all', label: 'All' }]} />
-      {(held.length > 1 || payer) && <div className="ss-list-toolbar"><PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} /></div>}
+    <PaymentsFrame about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <Button type="primary" onClick={() => setAdding(true)}>Hold money</Button>}>
+      <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'open', label: 'Open', count: tab === 'open' ? all.length : 0 }, { value: 'all', label: 'All' }]} />{(held.length > 1 || payer) && <PayerFilter value={payer} only={held} onChange={(v) => setParams((now) => { const next = new URLSearchParams(now); if (v) next.set('payer', v); else next.delete('payer'); return next; })} />}</div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load unapplied money" /> : (
         <DataTable<Credit> opens={{ to: (c) => paths.unappliedItem(c.id) }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Payer', 'Not applied', 'Received', 'Refund']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'amount') }} locale={{ emptyText: <Nothing title={tab === 'open' ? 'All payer money is applied' : 'No unapplied money yet'} /> }} columns={[
           { title: 'Number', key: 'n', render: (_, c) => <b className="ss-keep">{c.number}</b> }, { title: 'Payer', key: 'p', render: (_, c) => <><span className="bl-payer">{c.payer}</span>{c.reference && <span className="bl-under">{c.reference}</span>}</> }, { title: 'Received', key: 'd', render: (_, c) => <span className="ss-keep">{formatDate(c.received_on)}</span> }, { title: 'Why', key: 'w', render: (_, c) => KIND[c.kind] ?? c.kind },
@@ -62,7 +60,7 @@ export function UnappliedPage() {
         ]} />
       )}
       {adding && <HoldMoney onClose={() => { setAdding(false); void q.refetch(); }} />}
-    </Page>
+    </PaymentsFrame>
   );
 }
 

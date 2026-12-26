@@ -1,8 +1,11 @@
 // Claims: every claim, one list split by where it stands. Follows the claim worklists of the leading clearinghouses and practice systems: the
 // finding or the payer's answer stands in the row, filters reach every fact on the claim, and steps work on one claim or many.
 // Older links with ?show= or ?status= still open the right tab.
-import { PageSwitch } from '../../shell/PageSwitch';
-import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, Tabs, type TableProps } from 'antd';
+import { BatchList } from './BatchesPage';
+import { PayerFiles } from './PayerFilesPage';
+import { CLAIM_VIEWS, ClaimsFrame, States, type ClaimsView } from './PaymentsFrame';
+import { useViews } from './Views';
+import { App, Button, Dropdown, Form, Input, InputNumber, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -15,7 +18,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
@@ -49,9 +52,11 @@ function stateFilters(tab: Tab, silentDays: number): Filter[] {
 interface Checked { id: string; number: string; state: 'errors' | 'warnings' | 'clean' | 'sent'; errors: number; warnings: number; first?: string | null }
 interface Asked { claimId?: string; tone: string }
 
+const SHOW: Record<ClaimsView, () => React.ReactNode> = { claims: () => <ClaimList />, batches: () => <BatchList />, files: () => <PayerFiles /> };
+/** Claims, with the batches they are sent in and the files that went to and came from payers as views of the same page. */
 export function ClaimsPage() {
-  const { can } = useMeta();
-  return can('claim.view') ? <ClaimList /> : <Page><NoAccess what="see claims" /></Page>;
+  const { view } = useViews(CLAIM_VIEWS);
+  return view ? SHOW[view]() : <Page><NoAccess what="see claims" /></Page>;
 }
 
 function ClaimList() {
@@ -132,13 +137,11 @@ function ClaimList() {
     ...(canEdit ? [{ key: 'tags', label: 'Change tags', onClick: () => setTagging(true) }, { key: 'worked', label: chosen.every((c) => c.worked) ? 'Mark not worked' : 'Mark worked', onClick: () => void markWorked(chosen, !chosen.every((c) => c.worked)) }] : []),
     { key: 'print', label: 'Print claim forms', onClick: () => navigate(`${paths.claims}/print?ids=${chosen.filter((c) => c.form !== 'invoice').map((c) => c.id).join(',')}`), disabled: chosen.every((c) => c.form === 'invoice') },
   ];
-  const tabOf = (t: Tab, words: string, n?: number, late?: boolean) => ({ key: t, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
   const lead = tab === 'approved' && canSubmit ? <Button type="primary" loading={busy === 'batch'} disabled={!countOf('approved')} onClick={() => void batchAll()}>Create batches</Button> : tab === 'no_response' && canSubmit ? <Button loading={busy === 'status'} disabled={!silent.data?.total} onClick={() => void askStatus(null)}>Check all statuses</Button> : null;
   return (
-    <Page className="ss-list">
-      <Head title="Claims" about={<PageSwitch />} actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
-        ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[tabOf('draft', 'Drafts', countOf('draft')), tabOf('approved', 'Approved', countOf('approved')), tabOf('submitted', 'With the payer', countOf(...WITH_PAYER)), tabOf('rejected', 'Rejected', countOf('rejected'), true), tabOf('no_response', 'No answer', silent.data?.total, true), tabOf('balance', 'Open balance', owing.data?.total), tabOf('all', 'All')]} />
+    <ClaimsFrame actions={<><MoreActions items={[...files('claim', listParams, ['number', 'frequency', 'form', 'status', 'member_id', 'payer_id', 'payer_claim_number', 'service_from', 'service_to', 'line_count', 'staff_ids', 'site_ids', 'total_charge', 'total_expected', 'total_paid', 'total_adjusted', 'patient_responsibility', 'written_off', 'balance', 'hold_reasons', 'tags', 'batch_id', 'submitted_at', 'last_status', 'adjudicated_at', 'filing_deadline', 'prepared_by', 'approved_by'],
+        ['number', 'member_id', 'payer_id', 'status', 'service_from', 'service_to', 'total_charge', 'total_paid', 'balance', 'submitted_at', 'filing_deadline', 'payer_claim_number']), ...(before && canEdit ? [{ key: 'check', label: 'Recheck', disabled: !rows.length || tab === 'rejected', onClick: () => void recheck(rows) }] : [])]} />{lead}</>}>
+      <States value={tab} go={go} options={[{ value: 'draft', label: 'Drafts', count: countOf('draft') }, { value: 'approved', label: 'Approved', count: countOf('approved') }, { value: 'submitted', label: 'With the payer', count: countOf(...WITH_PAYER) }, { value: 'rejected', label: 'Rejected', count: countOf('rejected'), late: true }, { value: 'no_response', label: 'No answer', count: silent.data?.total, late: true }, { value: 'balance', label: 'Open balance', count: owing.data?.total }, { value: 'all', label: 'All' }]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search claims" aria-label="Search claims" value={text} onChange={(e) => setText(e.target.value)} />
         {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}
@@ -170,7 +173,7 @@ function ClaimList() {
         <DataTable<Checked> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={[...checked].sort((a, b) => ORDER.indexOf(a.state) - ORDER.indexOf(b.state))} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} cards={['Result', 'First finding']}
           columns={[{ title: 'Claim', render: (_, x) => <b className="ss-keep">{x.number}</b> }, { title: 'Result', render: (_, x) => (x.state === 'errors' ? <Status tone="bad">{count(x.errors, 'error')}</Status> : x.state === 'warnings' ? <Status tone="warn">{count(x.warnings, 'warning')}</Status> : x.state === 'sent' ? 'Already sent' : 'Passed') }, { title: 'First finding', render: (_, x) => <span className="bl-needs">{x.first}</span> }]} />
       </Modal>}
-    </Page>
+    </ClaimsFrame>
   );
 }
 const ORDER = ['errors', 'warnings', 'clean', 'sent'];

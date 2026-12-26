@@ -1,7 +1,7 @@
 // Batches: the claim files, split by where each stands. Follows the submission queue of the leading clearinghouses: what waits to be sent
 // comes first, and for each file sent the answers are counted in its row. Older links with ?show= still open the right tab.
-import { PageSwitch } from '../../shell/PageSwitch';
-import { App, Button, Input, Modal, Tabs, Tag, type TableProps } from 'antd';
+import { ClaimsFrame, States } from './PaymentsFrame';
+import { App, Button, Input, Modal, Tag, type TableProps } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -16,11 +16,11 @@ import type { Filter } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Notice, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Notice, Nothing, Status } from '../../ui/Page';
 import { AckImportDrawer } from './AckImport';
 import { useBillingRefresh, useSettings } from './data';
 import { useMakeBatches } from './makeBatches';
-import { AgeTag, count, errorText, FilterFold, label, LoadError, Money, NoAccess, PickTag, paths, useListExport } from './shared';
+import { AgeTag, count, errorText, FilterFold, label, LoadError, Money, PickTag, paths, useListExport } from './shared';
 import type { Batch } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -46,8 +46,7 @@ export function BatchStatus({ batch: b }: { batch: Batch }) {
   return open ? <Status tone="info">{yes ? `${count(open, 'claim')} not answered` : 'File accepted, claims not answered'}</Status> : <Status tone="good">All claims accepted</Status>;
 }
 
-export function BatchesPage() { return useMeta().can('claim.view') ? <BatchList /> : <Page><NoAccess what="see claim batches" /></Page>; }
-function BatchList() {
+export function BatchList() {
   const { can, meta } = useMeta(); const tz = meta.agency.timezone; const { message } = App.useApp(); const refresh = useBillingRefresh(); const settings = useSettings(); const [params, setParams] = useSearchParams();
   const asked = params.get('tab') ?? params.get('show') ?? ''; const tab: Tab = TABS.includes(asked as Tab) ? (asked as Tab) : OLD[asked] ?? 'ready'; const payer = params.get('payer'); const from = params.get('from'); const to = params.get('to');
   const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [importing, setImporting] = useState(false); const [busy, setBusy] = useState(false);
@@ -81,18 +80,16 @@ function BatchList() {
       void message.success(`Checking ${count(out.members, 'member')}`); go(`/eligibility?batch=${out.batches[0]}`);
     } catch (e) { void message.error(e instanceof Error ? e.message : 'The check could not be started.'); } finally { setChecking(false); }
   };
-  const tabOf = (key: Tab, words: string, n?: number, late?: boolean) => ({ key, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
   const importItem = { key: 'import', label: 'Import acknowledgment', onClick: () => setImporting(true) };
   return (
-    <Page className="ss-list">
-      <Head title="Batches" about={<PageSwitch />} actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>} />
+    <ClaimsFrame actions={<><MoreActions items={[...(can('billing.post') ? [importItem] : []), ...files('billing_batch', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: tab === 'waiting' ? 'asc' : 'desc' }] }, ['number', 'payer_id', 'route', 'transport', 'status', 'claim_count', 'total_charge', 'created_at', 'sent_at', 'sent_by', 'ack_999_result', 'accepted_count', 'rejected_count'])]} />{canSubmit && <Button type="primary" loading={busy} onClick={() => void batchAll()}>Create batches</Button>}</>}>
       <Notice of={[usage === 'T' && { tone: 'warn', title: 'Files are marked as tests', why: 'Payers do not pay claims in test files. An administrator changes this in Billing setup, under Connections.' },
         unchecked > 0 && { tone: 'warn', title: `${count(unchecked, 'charge')} ${unchecked === 1 ? 'waits' : 'wait'} for an eligibility check`, why: 'A claim is created after eligibility is checked for the date of service.', action: <Button size="small" onClick={() => setListing(true)}>Review dates</Button> }]} />
       <Modal open={listing} width={720} title="Dates of service without an eligibility check" onCancel={() => setListing(false)} okText="Check eligibility" confirmLoading={checking} onOk={() => void checkAll()} footer={can('eligibility.run') ? undefined : null}>
         <DataTable<Uncovered> rowKey="id" size="middle" dataSource={waits.data?.dates ?? []} opens={{ to: (r) => `/billing/charges?charge=${r.id}` }} cards={['Date of service', 'Payer']} pagination={{ pageSize: 10, hideOnSinglePage: true, showSizeChanger: false }}
           columns={[{ title: 'Member', render: (_, r) => <b>{r.member}</b> }, { title: 'Date of service', render: (_, r) => formatDate(r.service_date) }, { title: 'Payer', dataIndex: 'payer' }]} />
       </Modal>
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => narrow({ tab: k, unanswered: null })} items={[tabOf('ready', 'Ready to send', ready), tabOf('waiting', 'Submitted', waiting), tabOf('answered', 'Payer responded'), tabOf('problems', 'Problems', problems, true), tabOf('all', 'All')]} />
+      <States value={tab} go={(k) => narrow({ tab: k, unanswered: null })} options={[{ value: 'ready', label: 'Ready to send', count: ready }, { value: 'waiting', label: 'Submitted', count: waiting }, { value: 'answered', label: 'Payer responded' }, { value: 'problems', label: 'Problems', count: problems, late: true }, { value: 'all', label: 'All' }]} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Batch or file name" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
         <FilterFold active={[payer, from].filter(Boolean).length}>
@@ -109,7 +106,7 @@ function BatchList() {
           pagination={{ current: page, pageSize: 25, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showSizeChanger: false, showTotal: (t) => count(t, 'batch', 'batches') }} />
       )}
       <AckImportDrawer open={importing} onClose={() => setImporting(false)} />
-    </Page>
+    </ClaimsFrame>
   );
 }
 interface Uncovered { id: string; member: string; payer: string; service_date: string }

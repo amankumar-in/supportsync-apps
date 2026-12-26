@@ -1,5 +1,5 @@
 // Services one member had in two programs at the same time, by month. A clinician and a biller each say whether they were separate; a correction becomes a task.
-import { PageSwitch } from '../../shell/PageSwitch';
+import { ChargesFrame } from './PaymentsFrame';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Form, Input } from 'antd';
 import { DatePicker } from '../../platform/pickers';
@@ -10,9 +10,9 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
-import { Facts, Head, Nothing, Page, Status } from '../../ui/Page';
+import { Facts, Nothing, Status } from '../../ui/Page';
 import { act } from '../cards/data';
-import { count, FormDialog, LoadError, NoAccess, required } from './shared';
+import { count, FormDialog, LoadError, required } from './shared';
 
 type Side = 'clinical' | 'billing';
 interface Line { id: string; number: string; program: string; code: string | null; on: string; from: string; to: string; staff: string | null }
@@ -27,11 +27,10 @@ export function ProgramOverlapsPage() {
   const { can } = useMeta(); const client = useQueryClient(); const [params, setParams] = useSearchParams(); const [asked, setAsked] = useState<Overlap | null>(null);
   const month = params.get('month') ?? dayjs(agencyToday()).subtract(1, 'month').format('YYYY-MM'); const allowed = can('service_line.view');
   const q = useQuery({ queryKey: ['program-overlaps', month], enabled: allowed, queryFn: () => act<{ may: Side[]; overlaps: Overlap[] }>('list_program_overlaps', { month }) });
-  if (!allowed) return <Page><NoAccess what="see charges" /></Page>;
+  if (!allowed) return null;
   const may = q.data?.may ?? []; const rows = q.data?.overlaps ?? [];
   return (
-    <Page className="ss-list">
-      <Head title="Program overlaps" about={<PageSwitch />} actions={<DatePicker inputReadOnly picker="month" allowClear={false} format="MMMM YYYY" aria-label="Month" value={dayjs(`${month}-01`)} onChange={(d) => { if (d) setParams({ month: d.format('YYYY-MM') }); }} />} />
+    <ChargesFrame actions={<DatePicker inputReadOnly picker="month" allowClear={false} format="MMMM YYYY" aria-label="Month" value={dayjs(`${month}-01`)} onChange={(d) => { if (d) setParams((now) => { const next = new URLSearchParams(now); next.set('month', d.format('YYYY-MM')); return next; }); }} />}>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load program overlaps" /> : (
         <DataTable<Overlap> opens={{ run: (r) => setAsked(r) }} rowKey={(r) => `${r.first.id}${r.second.id}`} loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Date', 'Overlap', 'Clinical review', 'Billing review']} locale={{ emptyText: <Nothing title="No services in two programs at the same time" /> }}
           pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (n) => count(n, 'overlap') }} columns={[
@@ -40,7 +39,7 @@ export function ProgramOverlapsPage() {
           ]} />
       )}
       {asked && <Review of={asked} may={may} onClose={() => setAsked(null)} onSaved={() => { setAsked(null); void client.invalidateQueries({ queryKey: ['program-overlaps'] }); }} />}
-    </Page>
+    </ChargesFrame>
   );
 }
 

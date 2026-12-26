@@ -1,14 +1,16 @@
 // Billing home: what waits for a person, in the order money moves, and where the charges of a period stand.
 // Precedent: the work queue lists of the leading hospital and practice billing products: one row per queue with its items, the money in it, the age of the
 // oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
-import { PageSwitch } from '../../shell/PageSwitch';
-import { Tabs } from 'antd';
+import { BalancesPage } from './BalancesPage';
+import { MonthClosePage } from './MonthClose';
+import { useViews } from './Views';
+import { HOME_VIEWS, HomeFrame, States, type HomeView } from './PaymentsFrame';
 import { formatNumber } from '../../lib/format';
 import { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { useAll, useBilling } from './data';
 import { EncountersTab } from './EncountersTab';
 import { RevenueTab } from './RevenueTab';
@@ -20,25 +22,28 @@ interface Row { id: string; key: string; stage: string; label: string; count: nu
 
 const STAGES: Record<string, string> = { charges: 'Charges', claims: 'Claims', payer: 'Payer response', payments: 'Payments', follow_up: 'Follow-up' };
 const LINKS: Record<string, string> = {
-  held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft&checks=passed`, draft_errors: `${paths.claims}?tab=draft&checks=errors`, approved: `${paths.claims}?tab=approved`, batches: `${paths.batches}?tab=ready`, batch_problems: `${paths.batches}?tab=problems`,
-  waiting999: `${paths.batches}?tab=waiting&unanswered=1`, rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
-  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: `${paths.balances}?tab=approve`, overpayments: paths.overpayments,
+  held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft&checks=passed`, draft_errors: `${paths.claims}?tab=draft&checks=errors`, approved: `${paths.claims}?tab=approved`, batches: `${paths.batches}&tab=ready`, batch_problems: `${paths.batches}&tab=problems`,
+  waiting999: `${paths.batches}&tab=waiting&unanswered=1`, rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
+  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: `${paths.balances}&tab=approve`, overpayments: paths.overpayments,
 };
 
-export function BillingHome() {
-  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const [empty, setEmpty] = useState(false);
+const SHOW: Record<HomeView, () => React.ReactNode> = { home: () => <Overview />, balances: () => <BalancesPage />, close: () => <MonthClosePage /> };
+/** Billing: the work queues and figures, with open balances and the month close as views of the same page. */
+export function BillingHome() { const { view } = useViews(HOME_VIEWS); return view ? SHOW[view]() : <Page><NoAccess what="see billing" /></Page>; }
+
+function Overview() {
+  const { can } = useMeta(); const navigate = useNavigate(); const [params] = useSearchParams(); const [empty, setEmpty] = useState(false);
   const work = can('claim.view') || can('service_line.view'); const figures = can('reports.view'); const programs = useAll('program', { sort: [{ field: 'name', dir: 'asc' }] }, can('program.view')); const ecm = can('service_line.view') && (programs.data ?? []).some((p) => p.type === 'ecm' || p.type === 'reentry');
   const asked = params.get('tab'); const tab = asked === 'encounters' && can('service_line.view') ? 'encounters' : figures && (asked === 'revenue' || !work) ? 'revenue' : 'work';
   const queues = useBilling<{ asOf: string; atStake: number | null; queues: Queue[] }>(['work-queues'], '/work-queues', { enabled: work });
-  if (!work && !figures) return <Page><NoAccess what="see billing" /></Page>;
+  if (!work && !figures) return null;
   const all = queues.data?.queues ?? []; const open = all.filter((q) => q.count > 0); const stake = queues.data?.atStake;
-  const items = [...(tab === 'work' ? [{ key: 'empty', label: empty ? 'Hide empty queues' : 'Show empty queues', onClick: () => setEmpty(!empty) }] : []), ...(figures ? [{ key: 'reports', label: 'Billing reports', onClick: () => navigate(paths.reports) }, { key: 'close', label: 'Month close', onClick: () => navigate('/billing/month-close') }] : [])];
+  const items = [...(tab === 'work' ? [{ key: 'empty', label: empty ? 'Hide empty queues' : 'Show empty queues', onClick: () => setEmpty(!empty) }] : []), ...(figures ? [{ key: 'reports', label: 'Billing reports', onClick: () => navigate(paths.reports) }] : [])];
   return (
-    <Page className="ss-list">
-      <Head title="Billing home" about={<><PageSwitch />{tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? ` ${money(stake)} in the queues below, each charge counted once` : null}</>} actions={items.length > 0 && <MoreActions items={items} />} />
-      {work && (figures || ecm) && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} items={[{ key: 'work', label: 'Work queues' }, ...(figures ? [{ key: 'revenue', label: 'Revenue' }] : []), ...(ecm || tab === 'encounters' ? [{ key: 'encounters', label: 'ECM encounters' }] : [])]} />}
+    <HomeFrame about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} in the queues below, each charge counted once` : undefined} actions={items.length > 0 && <MoreActions items={items} />}>
+      {work && (figures || ecm) && <States value={tab} options={[{ value: 'work', label: 'Work queues' }, figures && { value: 'revenue' as const, label: 'Revenue' }, (ecm || tab === 'encounters') && { value: 'encounters' as const, label: 'ECM encounters' }]} />}
       {tab === 'revenue' ? <RevenueTab /> : tab === 'encounters' ? <EncountersTab /> : queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : <Queues all={empty ? all : open} loading={queues.isLoading} />}
-    </Page>
+    </HomeFrame>
   );
 }
 

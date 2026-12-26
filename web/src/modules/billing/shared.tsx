@@ -1,4 +1,5 @@
 // Words, tags and small building blocks shared by every billing screen.
+import { chargesView, claimsView, homeView, payments } from './PaymentsFrame';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Popover, Select, Skeleton, Tag, Tooltip, type FormInstance } from 'antd';
 import dayjs from 'dayjs';
@@ -37,8 +38,8 @@ export const label = (row: RecordRow | null | undefined, field: string, fallback
 
 // ----- Paths -----
 export const paths = {
-  home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: '/billing/batches', files: '/billing/files', batch: (id: string) => `/billing/batches/${id}`,
-  remittances: '/billing/remittances', addRemittance: '/billing/remittances?add=file', unapplied: '/billing/unapplied', unappliedItem: (id: string) => `/billing/unapplied/${id}`, paymentBatches: '/billing/payment-batches', paymentBatch: (id: string) => `/billing/payment-batches/${id}`, deposits: '/billing/deposits', posted: '/billing/posted', postingRules: '/billing/posting-rules', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up/${id}`, letter: (id: string) => `/billing/follow-up/${id}/letter`, balances: '/billing/balances', overpayments: '/billing/overpayments', overpayment: (id: string) => `/billing/overpayments/${id}`, playbook: '/billing/playbook',
+  home: '/billing', charges: '/billing/charges', claims: '/billing/claims', claim: (id: string) => `/billing/claims/${id}`, batches: claimsView('batches'), files: claimsView('files'), batch: (id: string) => `/billing/batches/${id}`,
+  remittances: '/billing/remittances', addRemittance: '/billing/remittances?add=file', unapplied: payments('unapplied'), unappliedItem: (id: string) => `/billing/unapplied/${id}`, paymentBatches: payments('batches'), paymentBatch: (id: string) => `/billing/payment-batches/${id}`, deposits: payments('deposits'), posted: payments('posted'), postedPrint: '/billing/posted/print', postingRules: '/billing/posting-rules', remittance: (id: string) => `/billing/remittances/${id}`, followUp: '/billing/follow-up', followUpItem: (id: string) => `/billing/follow-up/${id}`, letter: (id: string) => `/billing/follow-up/${id}/letter`, balances: homeView('balances'), monthClose: homeView('close'), programOverlaps: chargesView('overlaps'), overpayments: payments('overpayments'), overpayment: (id: string) => `/billing/overpayments/${id}`, playbook: '/billing/playbook',
   reports: '/billing/reports', expectedCharges: '/billing/expected-charges', setup: '/billing/setup', setupAt: (area: string, id?: string) => `/billing/setup/${area}${id ? `/${id}` : ''}`, memberAccounts: '/billing/member-accounts', memberAccount: (id: string) => `/billing/member-accounts/${id}`, record: (object: string, id: string) => `/o/${object}/${id}`,
 };
 

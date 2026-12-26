@@ -1,9 +1,9 @@
 // Payer money that has to go back: the list by return-by date, and one case worked in order. The notice is written, a second person approves the
 // notice and the return, and the return is recorded with its proof. The agency sends the notice and the money itself.
-import { PageSwitch } from '../../shell/PageSwitch';
+import { PaymentsFrame, States } from './PaymentsFrame';
 import { useOpened } from '../../lib/opened';
 import { AiText } from '../ai/AiText';
-import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
+import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -13,7 +13,7 @@ import { useRecord, useRecords } from '../../lib/records';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, LookupInput, PicklistInput, UserInput } from '../../platform/FieldInput';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Stages, Status } from '../../ui/Page';
 import { RecordFiles } from '../documents/files/RecordFiles';
 import { ReturnFields } from './BalancesPage';
 import { billingPost, useBilling, useAlone, useBillingRefresh } from './data';
@@ -28,14 +28,13 @@ const lines = (of: Array<{ key: string; label: string }>) => <span className="bl
 const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.notice_approved_by && !(r.notice_checklist as string[] | null)?.length ? 'Write the notice' : !r.notice_approved_by ? 'Approve the notice' : !r.approved_by ? 'Approve the return' : 'Refund payer');
 
 export function OverpaymentsPage() {
-  const { can } = useMeta(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'closed' ? 'closed' : 'open'; const [page, setPage] = useState(1); const [adding, setAdding] = useState(false); const allowed = can('overpayment_case.view');
+  const { can } = useMeta(); const navigate = useNavigate(); const refresh = useBillingRefresh(); const [params] = useSearchParams(); const tab = params.get('tab') === 'closed' ? 'closed' : 'open'; const [page, setPage] = useState(1); const [adding, setAdding] = useState(false); const allowed = can('overpayment_case.view');
   const ask = (t: string) => ({ filters: [{ field: 'status', op: t === 'open' ? 'in' as const : 'not_in' as const, value: OPEN }], sort: [{ field: 'return_by', dir: t === 'open' ? 'asc' as const : 'desc' as const }] });
   const files = useListExport(); const list = useRecords('overpayment_case', { ...ask(tab), page, pageSize: 50 }, allowed); const open = useRecords('overpayment_case', { ...ask('open'), page: 1, pageSize: 1 }, allowed);
-  if (!allowed) return <Page><NoAccess what="see overpayments" /></Page>;
+  if (!allowed) return null;
   return (
-    <Page className="ss-list">
-      <Head title="Overpayments" about={<PageSwitch />} actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} items={[{ key: 'open', label: <>To return{open.data?.total ? <Count n={open.data.total} /> : null}</> }, { key: 'closed', label: 'Closed' }]} />
+    <PaymentsFrame actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>}>
+      <div className="ss-list-toolbar"><States value={tab} onChange={() => setPage(1)} options={[{ value: 'open', label: 'To return', count: open.data?.total ?? 0 }, { value: 'closed', label: 'Closed' }]} /></div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load overpayments" /> : (
         <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount', tab === 'open' ? 'Return by' : 'Returned', tab === 'open' ? 'Next step' : 'Status']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}
           pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'overpayment') }} columns={[
@@ -45,7 +44,7 @@ export function OverpaymentsPage() {
           ]} />
       )}
       {adding && <CaseForm onClose={() => setAdding(false)} onSaved={(id) => { refresh(); navigate(paths.overpayment(id)); }} />}
-    </Page>
+    </PaymentsFrame>
   );
 }
 

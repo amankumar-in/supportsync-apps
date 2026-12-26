@@ -1,6 +1,6 @@
 // Posted payments: finds claims by what was posted on them, with totals over the whole search, and shows every ledger entry of a claim with who entered it.
 // Precedent: payment posting search and the payment history print of the benchmark EHR and Tebra. The filters stand in the address, so the print page asks the same question.
-import { PageSwitch } from '../../shell/PageSwitch';
+import { PaymentsFrame, payments } from './PaymentsFrame';
 import { Button, Drawer, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -39,8 +39,8 @@ export function PostingsPage() {
   const { can, picklist } = useMeta(); const phone = usePhone(); const navigate = useNavigate(); const allowed = can('billing_transaction.view'); const [params, setParams] = useSearchParams(); const p = read(params); const [text, setText] = useState(p.q ?? ''); const [page, setPage] = useState(1); const [open, setOpen] = useState<Found | null>(null);
   const update = (changes: Partial<Record<Key, string | null>>) => { setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) { if (v) next.set(k, v); else next.delete(k); } return next; }, { replace: true }); setPage(1); };
   useEffect(() => { const t = setTimeout(() => { if ((p.q ?? '') !== text.trim()) update({ q: text.trim() || null }); }, 300); return () => clearTimeout(t); }); // The search box writes the address a moment after the last key.
-  const q = useSearch(p, PAGE, (page - 1) * PAGE, allowed); const rows = q.data?.claims ?? []; const t = q.data?.totals; const found = t?.claims ?? 0; const asked = params.toString();
-  if (!allowed) return <Page><NoAccess what="see posted payments" /></Page>;
+  const q = useSearch(p, PAGE, (page - 1) * PAGE, allowed); const rows = q.data?.claims ?? []; const t = q.data?.totals; const found = t?.claims ?? 0; const asked = new URLSearchParams(Object.entries(p).filter((e): e is [string, string] => Boolean(e[1]))).toString();
+  if (!allowed) return null;
   const options = (list: string) => (picklist(list)?.options ?? []).map((o) => ({ value: o.value, label: o.label })); const one = (key: Key, name: string, list: Array<{ value: string; label: string }>) => <Select key={key} allowClear className="bl-filter" placeholder={name} aria-label={name} value={p[key] ?? undefined} options={list} showSearch={searchBox(list.length)} onChange={(v?: string) => update({ [key]: v ?? null })} />;
   const range = (a: Key, b: Key, name: string, words: string) => <DatePicker.RangePicker key={a} aria-label={name} format={DATE_FORMATS} placeholder={[`${words} from`, 'to']} value={p[a] && p[b] ? [dayjs(p[a]), dayjs(p[b])] : null} onChange={(d) => update({ [a]: d?.[0]?.format('YYYY-MM-DD') ?? null, [b]: d?.[1]?.format('YYYY-MM-DD') ?? null })} />;
   const amount = (key: Key, name: string) => <InputNumber key={key} className="ss-full" precision={2} prefix="$" placeholder={name} aria-label={name} value={p[key] === null ? null : Number(p[key])} onChange={(v) => update({ [key]: v === null ? null : String(v) })} />;
@@ -48,11 +48,10 @@ export function PostingsPage() {
   const rest = [<PayerFilter key="p" value={p.payer} onChange={(v) => update({ payer: v ?? null })} />, <LookupInput key={`m${p.member}`} object="member" placeholder="Member" value={p.member ?? undefined} onChange={(v) => update({ member: (v as string | null) ?? null })} />, <UserInput key="s" placeholder="Staff" value={p.staff ?? undefined} onChange={(v) => update({ staff: (v as string | null) ?? null })} />, ...(can('site.view') ? [<LookupInput key={`t${p.site}`} object="site" placeholder="Site" value={p.site ?? undefined} onChange={(v) => update({ site: (v as string | null) ?? null })} />] : []), range('serviceFrom', 'serviceTo', 'Date of service', 'Service'), range('sentFrom', 'sentTo', 'Date sent', 'Sent'), one('all', 'Claims with posted payments', [{ value: 'yes', label: 'Also claims with nothing posted' }]), one('owes', 'Who owes', OWES), one('reason', 'Write-off reason', options('write_off_reason')), one('tag', 'Tag', options('claim_tag')), amount('least', 'Balance at least'), amount('most', 'Balance at most')];
   const restOn = [p.payer, p.member, p.staff, p.site, p.serviceFrom, p.sentFrom, p.owes, p.reason, p.tag, p.least, p.most, p.all].filter((x) => x !== null).length; const mainOn = [p.postedFrom, p.type].filter(Boolean).length;
   return (
-    <Page className="ss-list">
-      <Head title="Posted payments" about={<PageSwitch />} actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />} />
+    <PaymentsFrame actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.postedPrint}?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />}>
       <div className="ss-list-toolbar">
         <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Claim or check number" aria-label="Search posted payments" value={text} onChange={(e) => setText(e.target.value)} />
-        {phone ? <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}{asked && <Button type="text" onClick={() => { setText(''); setParams({}, { replace: true }); setPage(1); }}>Clear</Button>}
+        {phone ? <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}{asked && <Button type="text" onClick={() => { setText(''); update(Object.fromEntries(KEYS.map((k) => [k, null])));  }}>Clear</Button>}
       </div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posted payments" /> : <>
         {t && found > 0 && <div className="bl-totals"><Facts items={totalFacts(t)} /></div>}
@@ -62,14 +61,14 @@ export function PostingsPage() {
         ]} />
       </>}
       {open && <ClaimEntries c={open} onClose={() => setOpen(null)} />}
-    </Page>
+    </PaymentsFrame>
   );
 }
 
 function ClaimEntries({ c, onClose }: { c: Found; onClose: () => void }) {
   const q = useEntries([c.id]); const pick = usePickLabel();
   return (
-    <Drawer open size={960} title={`${c.member}, ${c.number}`} onClose={onClose} extra={<div className="bl-row"><Link className="ant-btn ant-btn-default" to={`${paths.posted}/print?claim=${c.id}`}>Print</Link><Link className="ant-btn ant-btn-default" to={paths.claim(c.id)}>Go to claim</Link></div>}>
+    <Drawer open size={960} title={`${c.member}, ${c.number}`} onClose={onClose} extra={<div className="bl-row"><Link className="ant-btn ant-btn-default" to={`${paths.postedPrint}?claim=${c.id}`}>Print</Link><Link className="ant-btn ant-btn-default" to={paths.claim(c.id)}>Go to claim</Link></div>}>
       <Facts items={[['Payer', c.payer ?? 'None'], ['Service', span(c)], ['Sent', formatDate(c.sent_on) || 'Not sent'], ['Charged', money(c.charged)], ['Paid', money(c.paid)], ['Balance', money(c.balance)]]} />
       <Section title="Entries" count={q.data?.entries.length || undefined}>
         {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : <DataTable<Entry> className="bl-panel-table" opens={{ to: (e) => (e.remittance_id ? paths.remittance(e.remittance_id) : null) }} rowKey="id" loading={q.isLoading} pagination={false} scroll={{ x: 'max-content' }} dataSource={q.data?.entries ?? []} cards={['Amount', 'Charge', 'Entered by']} locale={{ emptyText: <Nothing title="Nothing posted on this claim" /> }} columns={[
@@ -94,7 +93,7 @@ export function PostingsPrintPage() {
   const failed = q.error ?? e.error ?? error; const ready = Boolean(t) && (!claims.length || Boolean(e.data));
   return (
     <Page className="bl-print-page">
-      <Head tab="Payment history" title="Print payment history" back={one ? { to: paths.claim(one.id), label: 'Claim' } : { to: `${paths.posted}${rest ? `?${rest}` : ''}`, label: 'Posted payments' }} actions={<Button type="primary" icon={<Icon name="print" />} disabled={!ready || !claims.length} onClick={() => void print()}>Print</Button>} />
+      <Head tab="Payment history" title="Print payment history" back={one ? { to: paths.claim(one.id), label: 'Claim' } : { to: payments('posted', rest), label: 'Posted payments' }} actions={<Button type="primary" icon={<Icon name="print" />} disabled={!ready || !claims.length} onClick={() => void print()}>Print</Button>} />
       <div className="bl-no-print"><Notice of={[Boolean(t && t.claims > claims.length) && { tone: 'warn', title: `Only the first ${claims.length} of ${formatNumber(t!.claims)} claims are printed`, why: 'Go back and narrow the search to print the rest.' }]} /></div>
       {failed ? <LoadError error={failed} title="Couldn’t create the payment history" /> : !ready ? <Skeleton active /> : !claims.length ? <Nothing title="Nothing found" /> : (
         <article className="bl-doc">

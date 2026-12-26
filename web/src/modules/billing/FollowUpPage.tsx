@@ -26,7 +26,7 @@ import { PayerFilter, usePayers } from './payerFilter';
 
 const EMPTY: Record<FollowUpTab, string> = { open: 'Nothing to follow up', rejection: 'No rejected claims', denial: 'No denials', underpayment: 'No underpayments', no_response: 'No claims without an answer', appealed: 'Nothing under appeal', closed: 'No closed items' };
 /** Older links: the queues that now have a page of their own. */
-const MOVED: Record<string, string> = { balances: paths.balances, 'write-offs': `${paths.balances}?tab=approve`, overpayments: paths.overpayments };
+const MOVED: Record<string, string> = { balances: paths.balances, 'write-offs': `${paths.balances}&tab=approve`, overpayments: paths.overpayments };
 interface ViewState { tab: FollowUpTab; filters: FollowUpFilters; sort: string }
 
 export function FollowUpPage() {

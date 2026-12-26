@@ -6,7 +6,7 @@ import { articleFor, ARTICLES, searchHelp, type Article } from './articles';
 
 const rich = (t: string) => t.split(/\*\*(.+?)\*\*/).map((x, i) => (i % 2 ? <strong key={i}>{x}</strong> : <Fragment key={i}>{x}</Fragment>));
 export function HelpTopics({ pathname }: { pathname: string }) {
-  const [q, setQ] = useState(''); const [article, setArticle] = useState<Article | null>(() => articleFor(pathname)); const found = searchHelp(q); const areas = [...new Set(ARTICLES.map((a) => a.area))];
+  const [q, setQ] = useState(''); const [article, setArticle] = useState<Article | null>(() => articleFor(pathname, new URLSearchParams(window.location.search).get('view'))); const found = searchHelp(q); const areas = [...new Set(ARTICLES.map((a) => a.area))];
   return (
     <>
       <Input.Search allowClear placeholder="Search help" aria-label="Search help" value={q} onChange={(e) => { setQ(e.target.value); setArticle(null); }} />

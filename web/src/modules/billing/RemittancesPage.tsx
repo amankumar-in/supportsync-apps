@@ -1,11 +1,10 @@
 // Remittances: what payers say they paid, split by what is left to do: lines to post, lines without a charge, payments the bank has not shown yet.
 // Follows the remittance lists of the leading claim products: claims posted and claims to post stand in each row. Older links with ?show= still work.
-import { RemitAddPanel } from './RemitAdd';
-import { PageSwitch } from '../../shell/PageSwitch';
-import { Button, Input, InputNumber, Select, Tabs } from 'antd';
+import { PaymentsFrame, States } from './PaymentsFrame';
+import { Button, Input, InputNumber, Select } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { useNavigate, useSearchParams } from 'react-router';
 import { DATE_FORMATS } from '../../lib/dates-input';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -15,10 +14,10 @@ import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page } from '../../ui/Page';
+import { MoreActions, Nothing } from '../../ui/Page';
 import { whyOpen } from './remitShared';
 import { Service } from './Service';
-import { count, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { count, label, LoadError, Money, MoreFilters, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
 import type { RemitLine, Remittance } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -26,18 +25,10 @@ type Tab = 'post' | 'unmatched' | 'deposit' | 'all';
 const TABS: Tab[] = ['post', 'unmatched', 'deposit', 'all'];
 const OF: Record<Exclude<Tab, 'unmatched'>, Filter[]> = { post: [{ field: 'to_post', op: 'eq', value: true }], deposit: [{ field: 'status', op: 'ne', value: 'reconciled' }], all: [] };
 const EMPTY: Record<Tab, string> = { post: 'Nothing to post', unmatched: 'All lines are matched', deposit: 'Every payment is reconciled', all: 'No remittances yet' };
-/** Older links, and the lists that now have a page of their own. */
-const MOVED: Record<string, string> = { credits: paths.unapplied, batches: paths.paymentBatches, deposits: paths.deposits, 'to-post': paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, unreconciled: `${paths.remittances}?tab=deposit`, all: `${paths.remittances}?tab=all` };
 
-export function RemittancesPage() {
-  const { can } = useMeta(); const [params] = useSearchParams(); const batch = params.get('batch'); const moved = MOVED[params.get('show') ?? ''];
-  if (batch) return <Navigate replace to={paths.paymentBatch(batch)} />;
-  if (moved) return <Navigate replace to={moved} />;
-  return can('remittance.view') ? <List /> : <Page><RemitAddPanel /><NoAccess what="see remittances" /></Page>;
-}
 
 const KEYS = ['payer', 'status', 'source', 'from', 'to', 'least', 'most'] as const; type Key = (typeof KEYS)[number];
-function List() {
+export function RemittancesView() {
   const { can, picklist } = useMeta(); const navigate = useNavigate(); const phone = usePhone(); const pick = usePickLabel(); const [params, setParams] = useSearchParams(); const lines = can('remittance_line.view');
   const asked = params.get('tab') as Tab; const tab: Tab = TABS.includes(asked) && (asked !== 'unmatched' || lines) ? asked : 'post'; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as Record<Key, string | null>;
   const [text, setText] = useState(params.get('q') ?? ''); const [q, setQ] = useState(text); const [page, setPage] = useState(1);
@@ -55,13 +46,10 @@ function List() {
   const money = (key: Key, name: string) => <InputNumber key={key} className="ss-full" min={0} precision={2} prefix="$" placeholder={name} aria-label={name} value={p[key] ? Number(p[key]) : null} onChange={(v) => update({ [key]: v ? String(v) : null })} />;
   const rest = [one('status', 'Status', options('remit_status')), one('source', 'Source', options('remit_source')), money('least', 'Paid at least'), money('most', 'Paid at most')]; const restOn = [p.status, p.source, p.least, p.most].filter(Boolean).length;
   const clear = () => { setText(''); setQ(''); update(Object.fromEntries(KEYS.map((k) => [k, null]))); };
-  const tabs = [{ key: 'post', label: <>To post{toPost.data?.total ? <Count n={toPost.data.total} /> : null}</> }, ...(lines ? [{ key: 'unmatched', label: <>Lines without a charge{open.data?.total ? <Count n={open.data.total} /> : null}</> }] : []), { key: 'deposit', label: <>Not reconciled{toBank.data?.total ? <Count n={toBank.data.total} /> : null}</> }, { key: 'all', label: 'All' }];
   return (
-    <Page className="ss-list">
-      <RemitAddPanel />
-      <Head title="Remittances" about={<PageSwitch />} actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : files('remittance', ask, ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'source', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'claims_done', 'claims_waiting', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount', 'deposit_reference'],
-        ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount'])), ...(can('billing_transaction.view') ? [{ key: 'p', label: 'Posted payments', onClick: () => navigate(paths.posted) }] : []), { key: 'u', label: 'Unapplied money', onClick: () => navigate(paths.unapplied) }, ...(can('payment_batch.view') ? [{ key: 'b', label: 'Payment batches', onClick: () => navigate(paths.paymentBatches) }] : []), ...(can('bank_deposit.view') ? [{ key: 'd', label: 'Bank deposits', onClick: () => navigate(paths.deposits) }] : []), { key: 'r', label: 'Posting rules', onClick: () => navigate(paths.postingRules) }]} />{can('billing.post') && <Button type="primary" onClick={() => navigate(paths.addRemittance)}>Add remittance</Button>}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => update({ tab: t === 'post' ? null : t })} items={tabs} />
+    <PaymentsFrame actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : files('remittance', ask, ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'source', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'claims_done', 'claims_waiting', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount', 'deposit_reference'],
+        ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount'])), { key: 'r', label: 'Posting rules', onClick: () => navigate(paths.postingRules) }]} />{can('billing.post') && <Button type="primary" onClick={() => navigate(paths.addRemittance)}>Add remittance</Button>}</>}>
+      <div className="ss-list-toolbar"><States value={tab} onChange={() => setPage(1)} options={[{ value: 'post', label: 'To post', count: toPost.data?.total ?? 0 }, ...(lines ? [{ value: 'unmatched' as const, label: 'Lines without a charge', count: open.data?.total ?? 0 }] : []), { value: 'deposit', label: 'Not reconciled', count: toBank.data?.total ?? 0 }, { value: 'all', label: 'All' }]} /></div>
       {tab === 'unmatched' ? <Unmatched /> : <>
         <div className="ss-list-toolbar">
           <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Number or check" aria-label="Search remittances" value={text} onChange={(e) => setText(e.target.value)} />
@@ -80,7 +68,7 @@ function List() {
             ]} />
         )}
       </>}
-    </Page>
+    </PaymentsFrame>
   );
 }
 

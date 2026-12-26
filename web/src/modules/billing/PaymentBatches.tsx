@@ -1,8 +1,8 @@
 // Payment batches: add up the checks, enter each one, and post when the entries equal the total. Precedent: payment batches in
 // athenaCollector and Kareo, with a deposit slip to print.
-import { PageSwitch } from '../../shell/PageSwitch';
+import { PaymentsFrame, States } from './PaymentsFrame';
 import { historyItem } from '../../platform/FieldValue';
-import { App, Button, Form, Input, InputNumber, Progress, Select, Skeleton, Tabs, Upload } from 'antd';
+import { App, Button, Form, Input, InputNumber, Progress, Select, Skeleton, Upload } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ import { DateInput, LookupInput } from '../../platform/FieldInput';
 import { DatePicker } from '../../platform/pickers';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Columns, Count, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
+import { Columns, Facts, Head, MoreActions, Nothing, Notice, Page, Section, Side, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { uploadFile } from '../documents/api';
 import { useBillingRefresh } from './data';
@@ -31,16 +31,15 @@ const day = (v: string) => String(v).slice(0, 10); const from = (i: Item) => (i.
 const BatchTag = ({ b, ok }: { b: Batch; ok?: boolean }) => (b.status === 'posted' ? <Status tone="good">Posted</Status> : ok ? <Status tone="info">Ready to post</Status> : <Status tone="warn">Open</Status>);
 
 export function PaymentBatchesPage() {
-  const { can } = useMeta(); const allowed = can('payment_batch.view'); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const tab = params.get('tab') === 'posted' ? 'posted' : 'open'; const [text, setText] = useState(''); const [q, setQ] = useState(''); const [payer, setPayer] = useState<string>(); const [member, setMember] = useState<string>(); const [dates, setDates] = useState<[string, string]>(); const [adding, setAdding] = useState(false);
+  const { can } = useMeta(); const allowed = can('payment_batch.view'); const navigate = useNavigate(); const [params] = useSearchParams(); const tab = params.get('tab') === 'posted' ? 'posted' : 'open'; const [text, setText] = useState(''); const [q, setQ] = useState(''); const [payer, setPayer] = useState<string>(); const [member, setMember] = useState<string>(); const [dates, setDates] = useState<[string, string]>(); const [adding, setAdding] = useState(false);
   useEffect(() => { const t = setTimeout(() => setQ(text.trim()), 250); return () => clearTimeout(t); }, [text]);
   const input = { status: tab, ...(q ? { q } : {}), ...askedPayer(payer), ...(member ? { member_id: member } : {}), ...(dates ? { from: dates[0], to: dates[1] } : {}) };
   const list = useQuery({ queryKey: ['billing', 'payment-batches', input], queryFn: () => act<{ batches: Batch[] }>('list_payment_batches', input), enabled: allowed }); const rows = list.data?.batches ?? []; const on = [payer, member, dates].filter(Boolean).length;
-  if (!allowed) return <Page><NoAccess what="see payment batches" /></Page>;
+  if (!allowed) return null;
   return (
-    <Page className="ss-list">
-      <Head title="Payment batches" about={<PageSwitch />} actions={can('billing.post') && <Button type="primary" onClick={() => setAdding(true)}>New batch</Button>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && !on && !q && rows.length ? <Count n={rows.length} /> : null}</> }, { key: 'posted', label: 'Posted' }]} />
+    <PaymentsFrame actions={can('billing.post') && <Button type="primary" onClick={() => setAdding(true)}>New batch</Button>}>
       <div className="ss-list-toolbar">
+        <States value={tab} options={[{ value: 'open', label: 'Open', count: tab === 'open' && !on && !q ? rows.length : 0 }, { value: 'posted', label: 'Posted' }]} />
         <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Name, number or check" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />
         <MoreFilters active={on}><PayerFilter value={payer} onChange={setPayer} /><LookupInput key={`m${member ?? ''}`} object="member" value={member} placeholder="Member" onChange={(v) => setMember((v as string | null) ?? undefined)} /><DatePicker.RangePicker aria-label="Deposit date" format={DATE_FORMATS} placeholder={['Deposited from', 'to']} value={dates ? [dayjs(dates[0]), dayjs(dates[1])] : null} onChange={(d) => setDates(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : undefined)} /></MoreFilters>
         {(on > 0 || q) && <Button type="text" onClick={() => { setText(''); setQ(''); setPayer(undefined); setMember(undefined); setDates(undefined); }}>Clear</Button>}
@@ -52,7 +51,7 @@ export function PaymentBatchesPage() {
         ]} />
       )}
       {adding && <BatchForm onClose={() => setAdding(false)} onSaved={(b) => navigate(paths.paymentBatch(b.batch.id))} />}
-    </Page>
+    </PaymentsFrame>
   );
 }
 

@@ -1,7 +1,9 @@
 // Charges: every service on its way to a claim, one list split by state. Follows the charge review queues of the leading practice systems: what holds a
 // charge stands in its row, the oldest hold first, and steps work on one charge or many. Older links with ?show= or ?status= still open the right tab.
-import { PageSwitch } from '../../shell/PageSwitch';
-import { App, Button, Dropdown, Input, Modal, Select, Tabs, type TableProps } from 'antd';
+import { ProgramOverlapsPage } from './ProgramOverlapsPage';
+import { useViews } from './Views';
+import { CHARGE_VIEWS, ChargesFrame, States } from './PaymentsFrame';
+import { App, Button, Dropdown, Input, Modal, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
@@ -15,7 +17,7 @@ import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
 import { Service } from './Service';
 import { StartImport } from '../imports/StartImport';
 import { ChargeBatches } from './ChargeBatches';
@@ -55,10 +57,10 @@ function stateFilters(tab: Tab, warnDays: number, approval: boolean): Filter[] {
 interface BuildResult { claims: Array<RecordRow & { number: string; scrub_passed: boolean | null; scrub_results?: { warnings: unknown[] } | null; total_charge: number | null }>; skipped: Array<{ line: string; reason: string }> }
 
 export function ChargesPage() {
-  const { can } = useMeta(); const [params] = useSearchParams(); const beside = BESIDE[params.get('tab') ?? params.get('show') ?? ''];
+  const { can } = useMeta(); const [params] = useSearchParams(); const beside = BESIDE[params.get('tab') ?? params.get('show') ?? '']; const { view } = useViews(CHARGE_VIEWS);
   if (!can('service_line.view')) return <Page><NoAccess what="see charges" /></Page>;
   if (beside) return <Page>{beside.title && <Head title={beside.title} back={{ to: paths.charges, label: 'Charges' }} />}{beside.show()}</Page>;
-  return <ChargeList />;
+  return view === 'overlaps' ? <ProgramOverlapsPage /> : <ChargeList />;
 }
 
 function ChargeList() {
@@ -127,16 +129,14 @@ function ChargeList() {
     canEdit && { key: 'recheck', label: 'Check again', disabled: !open.length, onClick: () => void recheck(open.map((r) => r.id)) }, canEdit && { key: 'change', label: 'Correct', disabled: !open.length, onClick: () => setAsk('change') }, canEdit && { key: 'hold', label: 'Put on hold', disabled: !open.length, onClick: () => setAsk('hold') },
     canEdit && byHand.length > 0 && { key: 'release', label: 'Release from hold', onClick: () => setAsk('release') }, mayDecide && canEdit && held.length > 0 && { key: 'accept', label: 'Accept a check', onClick: () => setAsk('accept') }, canEdit && { key: 'not_billable', label: 'Mark not billable', disabled: !open.length, onClick: () => setAsk('not_billable') },
   ].filter((x) => x !== false);
-  const label2 = (t: Tab, words: string, n?: number, late?: boolean) => ({ key: t, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
   const ready = (c?.ready ?? 0) + (approval ? 0 : c?.encounter_only ?? 0);
   return (
-    <Page className="ss-list">
-      <Head title="Charges" about={<PageSwitch />} actions={<>
+    <ChargesFrame actions={<>
         <MoreActions items={[...(can('service_line.create') ? [{ key: 'entry', label: 'Enter several charges', onClick: () => go('entry') }] : []), ...(can('data.import') && can('service_line.create') && can('service_line.import') ? [{ key: 'import', label: 'Import charges', onClick: () => setImporting(true) }] : []), ...(can('reports.view') ? [{ key: 'expected', label: 'Expected charges', onClick: () => navigate(paths.expectedCharges) }] : []), ...(own ? files('service_line', listParams, ['number', 'service_date', 'member_id', 'service_code', 'revenue_code', 'modifier_1', 'modifier_2', 'modifier_3', 'modifier_4', 'units', 'minutes', 'diagnosis_1', 'diagnosis_2', 'diagnosis_3', 'diagnosis_4', 'place_of_service', 'rendering_user_id', 'payer_id', 'program_id', 'authorization_id', 'charge', 'expected', 'paid', 'balance', 'status', 'hold_reason', 'held_at', 'filing_deadline', 'claim_id'],
           ['number', 'service_date', 'member_id', 'service_code', 'modifier_1', 'units', 'payer_id', 'charge', 'paid', 'balance', 'status', 'hold_reason', 'filing_deadline']) : []), ...(can('eligibility.run') ? [{ key: 'eligibility', label: 'Check eligibility', onClick: () => setEligibility(true) }] : []), ...(canEdit ? [{ key: 'recheck', label: 'Recheck held charges', disabled: !c?.held, onClick: () => void recheck(null) }] : []), { type: 'divider' }, { key: 'holds', label: 'Holds on groups', onClick: () => go('holds') }, { key: 'review', label: 'Staff service review', onClick: () => go('review') }, { key: 'rules', label: 'Billing rules', onClick: () => go('rules') }]}>{can('service_line.create') && <Button icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add charge</Button>}</MoreActions>
         {canBuild && chosen.length === 0 && <Button type="primary" loading={busy === 'build'} disabled={!ready} onClick={buildAll}>Create claims</Button>}
-      </>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[...(approval || tab === 'approve' ? [label2('approve', 'To approve', c?.to_approve)] : []), label2('ready', 'Ready to bill', c?.ready), label2('held', 'On hold', c?.held), label2('missing', 'Missing'), label2('deadline', 'Filing deadline', c?.deadline_risk, true), ...(c?.encounter_only || tab === 'encounter_only' ? [label2('encounter_only', 'Reported only', c?.encounter_only)] : []), label2('on_claim', 'On claim'), label2('billed', 'Finished'), label2('non_billable', 'Not billable'), label2('all', 'All')]} />
+      </>}>
+      <States<Tab> value={tab} go={go} options={[...(approval || tab === 'approve' ? [{ value: 'approve' as const, label: 'To approve', count: c?.to_approve }] : [false as const]), { value: 'ready' as const, label: 'Ready to bill', count: c?.ready }, { value: 'held' as const, label: 'On hold', count: c?.held }, { value: 'missing' as const, label: 'Missing' }, { value: 'deadline' as const, label: 'Filing deadline', count: c?.deadline_risk, late: true }, ...(c?.encounter_only || tab === 'encounter_only' ? [{ value: 'encounter_only' as const, label: 'Reported only', count: c?.encounter_only }] : [false as const]), { value: 'on_claim' as const, label: 'On claim' }, { value: 'billed' as const, label: 'Finished' }, { value: 'non_billable' as const, label: 'Not billable' }, { value: 'all' as const, label: 'All' }]} />
       {tab === 'missing' ? <MissingCharges /> : tab === 'non_billable' ? <NotBillable onOpen={(id) => update({ charge: id })} /> : (
         <>
           <div className="ss-list-toolbar">
@@ -170,6 +170,6 @@ function ChargeList() {
         <DataTable<BuildResult['claims'][number]> scroll={{ x: 'max-content' }} size="small" rowKey="id" dataSource={built.claims} pagination={{ pageSize: 10, hideOnSinglePage: true }} opens={{ to: (x) => paths.claim(x.id) }} columns={[{ title: 'Claim', render: (_, x) => <b>{x.number}</b> }, { title: 'Checks', render: (_, x) => (x.scrub_passed ? (x.scrub_results?.warnings.length ? <Status tone="warn">{count(x.scrub_results.warnings.length, 'warning')}</Status> : 'Passed') : <Status tone="bad">Needs a fix</Status>) }, { title: 'Amount', align: 'right', render: (_, x) => <Money value={x.total_charge} /> }]} />
         {built.skipped.length > 0 && <><h3 className="ss-gap-top">{count(built.skipped.length, 'charge')} left out</h3><ul className="bl-plain-list">{built.skipped.slice(0, 10).map((s, i) => <li key={i}>{s.reason}</li>)}</ul></>}
       </Modal>}
-    </Page>
+    </ChargesFrame>
   );
 }

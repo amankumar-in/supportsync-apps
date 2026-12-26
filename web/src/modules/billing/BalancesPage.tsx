@@ -1,17 +1,17 @@
 // Money left on charges, and what waits for a second person: open balances chosen together for one write-off request, and the write-offs and refunds to approve.
-import { PageSwitch } from '../../shell/PageSwitch';
+import { HomeFrame, States } from './PaymentsFrame';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Select, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select } from 'antd';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { billingPost, useBilling, useBillingRefresh } from './data';
 import { Service } from './Service';
-import { count, FormDialog, LoadError, Money, money, MoreFilters, NoAccess, paths, PickTag, ReasonField, ReasonModal, usePhone, type ReasonRequest, useExportMenu } from './shared';
+import { count, FormDialog, LoadError, Money, money, MoreFilters, paths, PickTag, ReasonField, ReasonModal, usePhone, type ReasonRequest, useExportMenu } from './shared';
 import type { LedgerEntry } from './types';
 import { WriteOffMany } from './WriteOff';
 import { askedPayer, PayerFilter } from './payerFilter';
@@ -21,16 +21,15 @@ type Pending = LedgerEntry & { claim_number: string | null; member_name: string 
 interface Requests { requests: Pending[]; canApprove: boolean; twoPeople: boolean }
 
 export function BalancesPage() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const canAsk = can('billing.request_write_off'); const canDecide = can('billing.write_off'); const lists = can('service_line.view');
+  const { can } = useMeta(); const [params] = useSearchParams(); const canAsk = can('billing.request_write_off'); const canDecide = can('billing.write_off'); const lists = can('service_line.view');
   const pending = useBilling<Requests>(['write-offs-pending'], '/write-offs/pending', { enabled: canAsk || canDecide }); const tab = params.get('tab') === 'approve' || !lists ? 'approve' : 'open';
-  if (!lists && !canAsk && !canDecide) return <Page><NoAccess what="see open balances" /></Page>;
+  if (!lists && !canAsk && !canDecide) return null;
   const waiting = pending.data?.requests.length ?? 0;
   return (
-    <Page className="ss-list">
-      <Head title="Open balances" about={<PageSwitch />} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[...(lists ? [{ key: 'open', label: 'Not paid' }] : []), ...(canAsk || canDecide ? [{ key: 'approve', label: <>To approve{waiting ? <Count n={waiting} /> : null}</> }] : [])]} />
+    <HomeFrame>
+      <States value={tab} options={[lists && { value: 'open' as const, label: 'Not paid' }, (canAsk || canDecide) && { value: 'approve' as const, label: 'To approve', count: waiting }]} />
       {tab === 'open' ? <Open canAsk={canAsk} /> : <ToApprove query={pending} />}
-    </Page>
+    </HomeFrame>
   );
 }
 
