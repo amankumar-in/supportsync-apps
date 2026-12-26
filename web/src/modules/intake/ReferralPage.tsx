@@ -233,7 +233,9 @@ export function ReferralPage() {
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
             // A decided referral is read: what was recorded, and the fields that can still be completed. The rest is not shown empty.
             const empty = (key: string) => r[key] == null || r[key] === '' || r[key] === false || (Array.isArray(r[key]) && !(r[key] as unknown[]).length);
-            const kept = (key: string) => editable || step !== null || !empty(key) || (accepted && AFTER.includes(key));
+            // An empty field that matters is still said: what the referral lacked, and a guardian's consent for somebody under 18.
+            const open = (key: string) => !editable && step === null && empty(key) && !(accepted && AFTER.includes(key));
+            const kept = (key: string) => editable || step !== null || !empty(key) || (accepted && AFTER.includes(key)) || missing.has(key) || (key === 'guardian_consent' && d.minor);
             if (!s.fields.some(kept)) return null;
             const body = (
                 <div className="ri-grid">
@@ -242,15 +244,19 @@ export function ReferralPage() {
                     if (!f) return null;
                     const planned = d.planValues[key];
                     return (
-                      <Form.Item key={key} name={key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{key === 'payer_id' && d.planVerified === false && <Tag color="orange" variant="outlined" className="ri-chip">Plan not verified</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
+                      <Form.Item key={key} name={open(key) ? undefined : key} className={missing.has(key) ? 'ri-missing' : ''} label={<span>{f.label}{missing.has(key) && <Tag color="orange" variant="outlined" className="ri-chip">Missing</Tag>}{key === 'payer_id' && d.planVerified === false && <Tag color="orange" variant="outlined" className="ri-chip">Plan not verified</Tag>}{r.origin === 'plan_assignment_file' && Boolean(r[key]) && (planned === undefined || String(planned) === String(r[key])) && ['person_first_name', 'person_last_name', 'person_dob', 'person_cin', 'populations'].includes(key) && <Tag color="blue" variant="outlined" className="ri-chip">From plan</Tag>}</span>}
                         extra={f.help}>
-                        <FieldInput field={f} among={key === 'service_key' ? services.map((s) => s.key) : undefined} disabled={!editable && !(accepted && AFTER.includes(key))} />
+                        {open(key) ? <span className="l-quiet">Not answered</span> : <FieldInput field={f} among={key === 'service_key' ? services.map((s) => s.key) : undefined} disabled={!editable && !(accepted && AFTER.includes(key))} />}
                       </Form.Item>
                     );
                   })}
                 </div>
             );
-            if (!editable && step === null && s.key !== 'member') return <Fold key={s.key} title={s.label} summary={((n: number) => (n === 1 ? '1 answer' : `${n} answers`))(s.fields.filter((key) => !empty(key)).length)}>{body}</Fold>;
+            if (!editable && step === null && s.key !== 'member') {
+              // A fold that holds an unanswered field that matters stands open and says so.
+              const lacking = s.fields.filter((key) => kept(key) && open(key)).length; const said = s.fields.filter((key) => !empty(key)).length;
+              return <Fold key={s.key} title={s.label} open={lacking > 0} summary={`${said === 1 ? '1 answer' : `${said} answers`}${lacking ? `, ${lacking} not answered` : ''}`}>{body}</Fold>;
+            }
             return (
               <section key={s.key} className="ri-section" aria-label={s.label}>
                 <Typography.Title level={5}>{s.label}</Typography.Title>
@@ -279,7 +285,7 @@ export function ReferralPage() {
             {r.direction !== 'out' && d.ecm !== false && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
             {r.direction !== 'out' && (step === null || step === 2) && Boolean(r.program_id) && <ProgramCriteria referralId={id} programId={String(r.program_id)} editable={editable} />}
           </>;
-          return !editable && r.direction !== 'out' && (d.ecm !== false || Boolean(r.program_id)) ? <Fold title="Eligibility checklist" summary="As it stood when the referral was decided">{lists}</Fold> : lists;
+          return !editable && r.direction !== 'out' && (d.ecm !== false || Boolean(r.program_id)) ? <Fold title="Eligibility checklist" summary="Populations of focus and other programs">{lists}</Fold> : lists;
         })()}
         {step === null && can('document.view') && (
           <section className="ri-section ri-files" aria-label="Referral documents">

@@ -77,6 +77,9 @@
 .pg-facts dd :is(.ant-tag, .ant-typography) { max-width: 100%; white-space: normal; }
 .pg-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .pg-nothing { padding: var(--ss-32) 0; }
+/* Nothing there and nothing to do about it here: a quiet line, never louder than the title above it. */
+.pg-nothing:not(:has(> p, > .ant-btn, > a, > .ant-space)) { padding: var(--ss-8) 0; }
+.pg-nothing:not(:has(> p, > .ant-btn, > a, > .ant-space)) h2 { font-size: inherit; line-height: inherit; font-weight: 400; color: var(--ant-color-text-secondary); }
 .pg-nothing p { max-width: 60ch; margin: 3px 0 var(--ss-16); color: var(--ant-color-text-secondary); }
 .pg-nothing > :is(.ant-btn, a, .ant-space) { display: inline-flex; margin-top: var(--ss-12); }
 /* A lead right under a page's head keeps its distance from the line about the page. */
