@@ -1,4 +1,5 @@
 // What sits on top of a member's chart: the photo and the sticky notes. Precedent: the Epic Storyboard and its sticky note.
+import { Face } from '../../ui/Face';
 import { CloseOutlined, PushpinOutlined, UserOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Avatar, Button, Checkbox, Dropdown, Form, Input, Modal, Segmented, Select, Tooltip, Upload } from 'antd';
@@ -26,7 +27,8 @@ export function MemberPhoto({ member, size = 48, canEdit }: { member: RecordRow;
       await save(doc.id);
     } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); }
   };
-  const face = <Avatar size={size} src={photo.url ?? undefined} icon={<UserOutlined />} alt={photo.url ? `Photo of ${name}` : ''} />;
+  // Without a photo: the person's initials, as everywhere else.
+  const face = photo.url ? <Avatar size={size} src={photo.url} alt={`Photo of ${name}`} /> : size >= 48 ? <Face name={name} size="head" /> : <Avatar size={size} icon={<UserOutlined />} alt="" />;
   if (!canEdit) return face;
   return (
     <>

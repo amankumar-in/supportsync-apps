@@ -1,8 +1,8 @@
 // The head of a member's record. Under the name, at every size: date of birth, allergies, and what must not be missed (safety, an
 // interpreter, alerts from screenings, a recent hospital stay). Beside it: tasks, a contact, a note. Everything else is in the menu.
 import { useQueryClient } from '@tanstack/react-query';
-import { Button, Tooltip } from 'antd';
-import { useState, type ReactElement } from 'react';
+import { Button, Popover, Tooltip } from 'antd';
+import { useContext, useState } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
 import { phoneNotes } from '../../lib/phone-note';
@@ -14,12 +14,13 @@ import type { RecordRow } from '../../lib/types';
 import { RecordForm } from '../../platform/RecordForm';
 import { Icon } from '../../ui/Icon';
 import { Kept } from '../../ui/Frame';
-import { Status } from '../../ui/Page';
+import { Status, TitleMark, type Situation } from '../../ui/Page';
+import { useSize } from '../../ui/size';
 import { useChart } from '../clinical/api';
 import type { RecordHead } from '../registry';
 import { MemberTodos } from '../tasks/MemberTodos';
 import { later } from '../../lib/ahead';
-import { useCase, useHolds } from './case';
+import { useCase } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
 import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
@@ -27,6 +28,7 @@ import { MemberSummary } from './MemberSummary';
 import { allergyName, allergyWords } from '../../lib/allergy-words';
 
 const ChartSearchDrawer = later(() => import('./ChartSearchPage'), 'ChartSearchDrawer', true);
+import { useOpenCrisis } from '../crisis/CrisisMark';
 
 /** Full years on a day. */
 export const yearsOld = (born: string, today: string) => Number(today.slice(0, 4)) - Number(born.slice(0, 4)) - (today.slice(5, 10) < born.slice(5, 10) ? 1 : 0);
@@ -43,13 +45,14 @@ export function ageWords(born: string, today: string, years: number | null) {
 }
 
 
-/** The member in one line while the page is scrolled: name, age, language, plan and program, and flags that say nothing about health or a sensitive case. */
+/** The member in the top bar while the page is scrolled: name, age and date of birth, allergies, a safety hold, language, plan and program. Nothing of a sensitive case. */
 function KeptMember({ member }: { member: RecordRow }) {
-  const { option } = useMeta(); const born = member.date_of_birth ? String(member.date_of_birth) : null; const name = [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' ') || String(member._name ?? '');
+  const { option, can } = useMeta(); const allergies = useChart(can('allergy.view') ? member.id : undefined).data?.allergies; const born = member.date_of_birth ? String(member.date_of_birth) : null; const name = [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' ') || String(member._name ?? '');
   const language = member.spoken_language ? option('language', member.spoken_language)?.label ?? null : null; const plan = [member.primary_payer, member.programs].filter(Boolean).join(', ');
   return (
     <Kept>
-      <strong>{name}</strong>{born && <span>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}</span>}
+      <strong>{name}</strong>{born && <span>{ageWords(born, agencyToday(), yearsOld(born, agencyToday()))}, born {formatDate(born)}</span>}
+      {allergies && (allergies.list.length > 0 ? <span className="is-alert">Allergies: {allergyWords(allergies.list)}</span> : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
       {Boolean(member.safety_hold) && <span className="is-alert">Safety hold</span>}
       {Boolean(language || member.interpreter_needed) && <span>{[language, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ')}</span>}
       {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reading language: {option('language', member.written_language)?.label}</span>}
@@ -58,61 +61,99 @@ function KeptMember({ member }: { member: RecordRow }) {
   );
 }
 
-interface Warning { flag?: string; key?: string; label?: string; message?: string; form_name?: string; severity?: string }
-/** About somebody's safety, by its name as well: a warning that came without its weight is not a light one. */
-const isDanger = (f: Warning) => f.severity === 'critical' || f.severity === 'high' || /suicid|harm_to_others|safety|abuse/.test(f.flag ?? f.key ?? '');
-const warningWords = (f: Warning) => f.label ?? flagWords(f.flag ?? f.key ?? '');
+/** What can harm somebody: a critical or high alert of a screening (suicide risk, violence at home), and by its name as well: a warning that came without its weight is not a light one. */
+const harms = (f: { severity?: string | null; flag?: string; key?: string }) => f.severity === 'critical' || f.severity === 'high' || /suicid|harm_to_others|safety|abuse/.test(f.flag ?? f.key ?? '');
 /** What is dangerous always stands, first and in red. */
-const Dangers = ({ flags }: { flags: Warning[] | undefined }) => (flags ?? []).filter(isDanger).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className="is-alert" tabIndex={0}><Icon name="warning" />{warningWords(f)}</span></Tooltip>);
-/** The others: two of them, and how many more. */
-function OtherWarnings({ flags }: { flags: Warning[] | undefined }) {
-  const all = (flags ?? []).filter((f) => !isDanger(f)); const rest = all.slice(2);
-  return <>{all.slice(0, 2).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className="is-warn" tabIndex={0}><Icon name="warning" />{warningWords(f)}</span></Tooltip>)}{rest.length > 0 && <Tooltip title={rest.map(warningWords).join(', ')}><span className="is-warn" tabIndex={0} aria-label={`More warnings: ${rest.map(warningWords).join(', ')}`}>+{rest.length}</span></Tooltip>}</>;
-}
-
-/** Who put a safety warning on the member and when, on the warning itself (pointer, focus or a tap). */
-function Recorded({ at, children }: { at?: { by: string | null; on: string }; children: ReactElement }) {
-  return <Tooltip trigger={['hover', 'focus', 'click']} title={at ? `Recorded ${formatDate(at.on)}${at.by ? ` by ${at.by}` : ''}` : undefined}>{children}</Tooltip>;
-}
+const Dangers = ({ flags }: { flags: Array<{ flag?: string; key?: string; label?: string; message?: string; form_name?: string; severity?: string }> | undefined }) => (flags ?? []).filter(harms).map((f, i) => <Tooltip key={i} title={f.message ?? f.form_name}><span className="is-alert" tabIndex={0}><Icon name="warning" />{f.label ?? flagWords(f.flag ?? f.key ?? '')}</span></Tooltip>);
+/** Who put a safety warning on the member and when. */
+const recorded = (at?: { by: string | null; on: string }) => (at ? `Recorded ${formatDate(at.on)}${at.by ? ` by ${at.by}` : ''}` : null);
 
 function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
+  const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
   const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
-  const holds = useHolds(member);
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
   const label = (list: string, v: unknown) => (v ? option(list, v)?.label ?? String(v) : null);
   const age = chart?.member.age ?? null; const allergies = chart?.allergies;
-  const stay = chart?.transitions.find((t) => !t.follow_up_done_on && t.discharge_date);
   const safety = (member.safety_flags as string[] | null | undefined) ?? []; const primary = chart?.problems.primary;
+  const stage = ep ? label('episode_stage', ep.stage) : null; const speaks = [member.spoken_language && member.spoken_language !== 'english' ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ');
+  // Three lines, each of its own kind (athenaOne's chart banner, Attio's record on a phone): who this is, how to reach and talk with them, and what can harm somebody.
+  // Only harm is red, in plain words and said once; work that waits stands in the notice under the head, not here.
+  const talk = safety.filter((f) => TALK.includes(f)).map((f) => (label('safety_flag', f) ?? flagWords(f)).toLowerCase());
+  const harm = [
+    // While the red line of a person in danger stands, the safety hold is said inside it: one warning above the tabs, not two.
+    member.safety_hold && !danger ? 'Safety hold' : null,
+    ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? flagWords(f)),
+    ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
+    allergies && allergies.list.length > 0 ? `Allergies: ${allergyWords(allergies.list)}` : null,
+  ].filter((x): x is string => Boolean(x));
+  const rules = reachRules(member);
   return (
-    <span className="pg-who" role="group" aria-label="Member summary">
+    <div className="mh" role="group" aria-label="Member summary">
       <KeptMember member={member} />
-      {Boolean(member.safety_hold) && <Recorded at={chart?.warnings?.hold}><span className="is-alert" tabIndex={0}><Icon name="shield" />Safety hold</span></Recorded>}
-      {safety.map((f) => <Recorded key={f} at={chart?.warnings?.[f]}><span className="is-alert" tabIndex={0}><Icon name="warning" />{label('safety_flag', f) ?? flagWords(f)}</span></Recorded>)}
-      <Dangers flags={chart?.flags} />
-      {member.date_of_birth ? <span>Born {formatDate(member.date_of_birth)}{age !== null && `, ${ageWords(String(member.date_of_birth), agencyToday(), age)}`}</span> : <span>No date of birth</span>}
-      {Boolean(member.number) && <span>{String(member.number)}</span>}
-      {phone ? <span className={notes.length ? 'is-alert' : undefined}><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && notes.join(', ')}</span> : <span>No phone</span>}
-      {allergies && (allergies.list.length > 0
-        ? <Tooltip title={allergies.list.map((a) => `${allergyName(a)}${a.reaction ? ` (${a.reaction})` : ''}${a.created_at ? `, recorded ${formatDate(String(a.created_at).slice(0, 10))}${a._labels?.created_by ? ` by ${a._labels.created_by}` : ''}` : ''}`).join(', ')}><span className="is-alert" tabIndex={0}>Allergies: {allergyWords(allergies.list)}</span></Tooltip>
-        : <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>)}
-      {Number(member.contact_overdue_days) > 0 && <span className="is-alert">Contact {count(Number(member.contact_overdue_days), 'day')} overdue</span>}
-      {current?.alerts?.map((a) => <span key={a.text} className="is-warn"><Icon name="warning" /><Link to={a.path}>{a.text}{a.on ? ` ${formatDate(a.on)}` : ''}</Link></span>)}
-      {holds.length > 0 && <Tooltip title={holds.map((h) => h.reason).join(' ')}><span className="is-warn" tabIndex={0}><Icon name="warning" />{count(holds.length, 'hold')}</span></Tooltip>}
-      <OtherWarnings flags={chart?.flags} />
-      {stay && <span className="is-warn"><Icon name="late" />Hospital follow-up due{stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}</span>}
-      {Boolean(member.interpreter_needed || (member.spoken_language && member.spoken_language !== 'english')) && <span>{[member.spoken_language ? label('language', member.spoken_language) : null, member.interpreter_needed ? 'interpreter' : null].filter(Boolean).join(', ') || 'Interpreter needed'}</span>}
-      {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span>Reading language: {label('language', member.written_language)}</span>}
-      {Boolean(member.preferred_contact || member.best_time) && <span>Best time to call: {[member.preferred_contact ? label('contact_method', member.preferred_contact)?.toLowerCase() : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
-      {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x}>{x}</span>)}
-      {ep && <span>{[episode?._labels?.program_id, label('episode_stage', ep.stage)].filter(Boolean).join(', ')}</span>}
-      {manager && <span>Care manager {personName(manager)}</span>}
-      {primary && <span>{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
-    </span>
+      <p className="mh-id">
+        {ep && <span className="mh-case"><b>{String(episode?._labels?.program_id ?? 'Case')}</b>{stage ? `, ${stage.toLowerCase()}` : ''}</span>}
+        {member.date_of_birth ? <span>{age !== null ? <>{ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}</span> : <span>No date of birth</span>}
+        {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
+        {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
+        {primary && <span className="mh-more">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
+      </p>
+      <p className="mh-id">
+        {phone ? <span><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && <b className="mh-note">{notes.join(', ')}</b>}</span> : <span>No phone</span>}
+        {speaks && <span>{speaks}</span>}
+        {talk.filter((t) => !(member.interpreter_needed && t.startsWith('interpreter'))).map((t) => <span key={t}>{t}</span>)}
+        {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span className="mh-more">Reads {label('language', member.written_language)}</span>}
+        {Boolean(member.preferred_contact || member.best_time) && <span>Best reached {[member.preferred_contact ? `by ${label('contact_method', member.preferred_contact)?.toLowerCase()}` : null, member.best_time ? String(member.best_time) : null].filter(Boolean).join(', ')}</span>}
+        {allergies && allergies.list.length === 0 && <span>{allergies.noKnownAllergies ? 'No known allergies' : 'Allergies not recorded'}</span>}
+        {Boolean(member.date_of_birth) && age !== null && <span className="mh-born-apart">Born {formatDate(member.date_of_birth)}</span>}
+        {!ep && manager && <span>Care manager {personName(manager)}</span>}
+      </p>
+      {harm.length > 0 && (
+        <Popover trigger="click" placement="bottomLeft" content={
+          <div className="mh-harm">
+            <ul>
+              {Boolean(member.safety_hold) && <li><b>Safety hold</b>Contact details do not change on the member website while it stands.{recorded(chart?.warnings?.hold) && <small>{recorded(chart?.warnings?.hold)}</small>}</li>}
+              {safety.filter((f) => !TALK.includes(f)).map((f) => <li key={f}><b>{label('safety_flag', f) ?? flagWords(f)}</b>{recorded(chart?.warnings?.[f])}</li>)}
+              {(chart?.flags ?? []).filter(harms).map((f, i) => <li key={i}><b>{f.label ?? flagWords(f.flag ?? f.key ?? '')}</b>{f.message ?? f.form_name}</li>)}
+              {allergies?.list.map((a, i) => <li key={`a${i}`}><b>{allergyName(a)}</b>{a.reaction ? String(a.reaction) : 'Allergy'}{a.created_at ? `, recorded ${formatDate(String(a.created_at).slice(0, 10))}${a._labels?.created_by ? ` by ${a._labels.created_by}` : ''}` : ''}</li>)}
+            </ul>
+            {rules && <p>{rules}</p>}
+            <Link to={`/o/member/${member.id}?tab=details`}>Safety section</Link>
+          </div>
+        }>
+          <button type="button" className="mh-danger" aria-label={`Safety: ${harm.join(', ')}. Show details`}><Icon name="warning" />{harm.map((h) => <span key={h}>{h}</span>)}</button>
+        </Popover>
+      )}
+    </div>
   );
+}
+
+/** Flags that say how to talk with or write to a member; they are plain words beside the phone number. Every other flag can harm somebody and stands in the red line. */
+const TALK = ['interpreter_needed', 'hearing_or_vision_support', 'do_not_leave_voicemail', 'do_not_send_mail', 'no_fixed_address'];
+/** How it is safe to reach this member, said before anybody does (COMP-160). */
+export function reachRules(member: RecordRow) {
+  return [
+    typeof member.safe_phone === 'string' && member.safe_phone && `Safe number ${formatPhone(member.safe_phone)}.`,
+    member.ok_voicemail === false && 'No voicemail.', member.unsafe_to_text === true && 'Unsafe to text.',
+    typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' && `No messages from ${member.quiet_start.slice(0, 5)} to ${member.quiet_end.slice(0, 5)}.`,
+    member.confidential_address === true && 'The address is confidential: never say it, and never ask why.', member.discreet_notices === true && 'Notices say nothing about care.',
+  ].filter(Boolean).join(' ');
+}
+
+/** Work on a member that waits for somebody (a missed appointment, an approval that ends, a screening's answer, a stay to follow up): lines of the one notice under the head, never marks in it. */
+export function useLookAt(member: RecordRow): Situation[] {
+  const { can } = useMeta(); const current = useCase(member.id).data;
+  const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view'); const chart = useChart(allowed ? String(member.id) : undefined).data;
+  const stay = chart?.transitions.find((t) => !t.follow_up_done_on && t.discharge_date);
+  return [
+    ...(current?.alerts ?? []).map((a) => ({ tone: 'warn' as const, title: `${a.text}${a.on ? ` ${formatDate(a.on)}` : ''}`, action: <Link to={a.path}><Button size="small">Open</Button></Link> })),
+    ...(Number(member.contact_overdue_days) > 0 ? [{ tone: 'warn' as const, title: `Contact ${count(Number(member.contact_overdue_days), 'day')} late` }] : []),
+    ...(stay ? [{ tone: 'warn' as const, title: `Hospital follow-up due${stay.follow_up_due ? ` ${formatDate(stay.follow_up_due)}` : ''}` }] : []),
+    ...(chart?.flags ?? []).filter((f) => !harms(f)).map((f) => ({ tone: 'warn' as const, title: f.label ?? flagWords(f.flag ?? f.key ?? ''), why: f.message ?? f.form_name })),
+  ];
 }
 
 /** Who the member is, for a screen that is about a member but is not the record: a note, a care plan, a form, a visit, a conversation, a claim. Alerts and a safety hold are never folded; the rest is one press away. */
@@ -142,9 +183,10 @@ function Buttons({ member }: { member: RecordRow }) {
   return (
     <>
       <MemberTodos memberId={member.id} memberName={String(member.first_name ?? member._name ?? 'this member')} />
-      {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} aria-label={contactName} onClick={() => setContact(true)}><span className="pg-word">{contactName}</span></Button>}
-      <Button icon={<Icon name="search" />} aria-label="Search chart" onClick={() => setFind('')} />
-      <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<Icon name="note" />}>New note</Button></Link>
+      {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} onClick={() => setContact(true)}>{contactName}</Button>}
+      {can('conversation.view') && <Link className="mh-talk" to={`/o/member/${member.id}?tab=messages`}><Button icon={<Icon name="chat" />} aria-label="Message" /></Link>}
+      {can('note.create') && <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button type="primary" icon={<Icon name="note" />}>Write note</Button></Link>}
+      <Button className="mh-find" icon={<Icon name="search" />} aria-label="Search chart" title="Search chart" onClick={() => setFind('')} />
       {find !== null && <ChartSearchDrawer id={member.id} first={find} onClose={() => setFind(null)} />}
       {contact && <ContactDialog memberId={member.id} onClose={(logged) => { setContact(false); if (logged) void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
@@ -155,21 +197,26 @@ function Folded({ member }: { member: RecordRow }) {
   const { can } = useMeta(); const client = useQueryClient(); const ep = useCase(member.id).data?.episode;
   const [form, setForm] = useState<null | { object: string; defaults: Record<string, unknown>; title: string }>(null);
   const base = { member_id: member.id, ...(ep ? { episode_id: ep.id } : {}) };
+  // On a phone the top right holds the dots, the call, the message and the note, so the star stands under the dots, as on a list.
+  const star = useContext(TitleMark); const phone = useSize() === 'phone';
   return (
     <>
+      <Link to={`/o/member/${member.id}/search`}><Button icon={<Icon name="search" />}>Search chart</Button></Link>
       {can('task.create') && <Button icon={<Icon name="tasks" />} onClick={() => setForm({ object: 'task', defaults: { ...base, status: 'open' }, title: 'New task' })}>New task</Button>}
       <Link to={`/referrals-out?new=1&member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button icon={<Icon name="referrals" />}>Refer out</Button></Link>
       {can('transition_event.create') && <Button data-saves icon={<Icon name="swap" />} onClick={() => setForm({ object: 'transition_event', defaults: { member_id: member.id }, title: 'Record transition' })}>Record transition</Button>}
       {ep && ['enrolled', 'outreach'].includes(ep.stage) && can('episode.edit') && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>Close case</Button></Link>}
       {ep && ['closing', 'closed'].includes(ep.stage) && <Link to={`/closing/${ep.id}`}><Button icon={<Icon name="flag" />}>{ep.stage === 'closing' ? 'Continue closing' : 'Closing summary'}</Button></Link>}
       <AddStickyNote memberId={member.id} />
+      {phone && star && <div className="ls-star">{star(String(member._name ?? 'Member'))}<span>Favorite</span></div>}
       {form && <RecordForm object={form.object} open defaults={form.defaults} title={form.title} onClose={() => setForm(null)} onSaved={() => { setForm(null); void client.invalidateQueries({ queryKey: ['case', member.id] }); }} />}
     </>
   );
 }
 
 function Standing({ member }: { member: RecordRow }) {
-  const { option } = useMeta(); if (!member.status) return null;
+  // An active member with a case says so in the line under the name ("enrolled"); only another state gets the mark.
+  const { option } = useMeta(); if (!member.status || (member.status === 'active' && member.case_stages)) return null;
   // Somebody inactive says since when and why, here where it is asked.
   const why = member.status === 'inactive' && member.inactive_reason ? option('member_inactive_reason', String(member.inactive_reason))?.label : null;
   const since = member.status === 'inactive' && member.inactive_on ? ` since ${formatDate(member.inactive_on)}` : '';
@@ -177,7 +224,10 @@ function Standing({ member }: { member: RecordRow }) {
 }
 const Photo = ({ member }: { member: RecordRow }) => <MemberPhoto member={member} canEdit={useMeta().can('member.edit')} />;
 
+/** The name as it is said: given name first. Lists keep the family name first, because that is how they are sorted. */
+const said = (member: RecordRow) => [member.preferred_name || member.first_name, member.last_name].filter(Boolean).join(' ') || undefined;
 export const memberHead = (member: RecordRow): RecordHead => ({
   story: 'timeline',
+  title: said(member),
   shown: ['number', 'phone', 'care_manager_id', 'spoken_language', 'written_language', 'interpreter_needed', 'preferred_contact', 'best_time', 'sex_at_birth', 'pronouns', 'safety_flags', 'primary_payer', 'programs', 'case_stages', 'contact_overdue_days'], facts: <MemberCoverageFacts member={member} />, photo: <Photo member={member} />, status: <Standing member={member} />, about: <About member={member} />, buttons: <Buttons member={member} />, folded: <Folded member={member} />,
 });

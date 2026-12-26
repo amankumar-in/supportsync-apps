@@ -3,12 +3,12 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { act } from '../../lib/act';
-import { formatDate } from '../../lib/format';
+import { dueWords } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { hideName, usePrivacy } from '../../lib/privacy';
 import { useSize } from '../../ui/size';
 
-interface Step { title: string; tone: string; link: string | null; due: string | null; name: string | null }
+interface Step { title: string; tone: string; link: string | null; due: string | null; name: string | null; now?: boolean }
 
 export function useNextStep(ids: string[]) {
   const [privacy] = usePrivacy(); const phone = useSize() === 'phone'; const { can } = useMeta(); const on = can('member.view');
@@ -17,10 +17,11 @@ export function useNextStep(ids: string[]) {
   return (id: string) => {
     if (steps.isError) return <span className="ss-quiet">Not loaded</span>;
     if (!steps.data) return null;
-    const t = steps.data.steps[id]; if (!t) return <span className="ss-quiet">None</span>;
-    const today = steps.data.today; const short = (d: string) => formatDate(d).replace(/, \d{4}$/, '');
-    const words = <><span>{privacy && t.name ? hideName(t.title, t.name) : t.title}</span><small>{!t.due ? (t.tone === 'bad' ? 'Late' : 'No due date') : t.due < today ? `Late, due ${short(t.due)}` : t.due === today ? 'Today' : short(t.due)}</small></>;
-    const look = `ls-next${t.tone === 'bad' || (t.due && t.due < today) ? ' is-late' : t.due === today ? ' is-today' : ''}`;
+    const t = steps.data.steps[id]; if (!t) return null;
+    const due = dueWords(t.due, steps.data.today); const late = t.tone === 'bad' || due.look === 'is-late';
+    const title = privacy && t.name ? hideName(t.title, t.name) : t.title;
+    const words = <><span title={title}>{title}</span>{(due.words || late) && <small>{t.now ? 'Now' : due.words || 'Late'}</small>}</>;
+    const look = `ls-next${late ? ' is-late' : due.look ? ` ${due.look}` : ''}`;
     // On a phone the whole row is one thing to tap and it opens the member, where the step stands first.
     return t.link && !phone ? <Link to={t.link} className={look}>{words}</Link> : <span className={look}>{words}</span>;
   };
