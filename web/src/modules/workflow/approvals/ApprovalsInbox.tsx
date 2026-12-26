@@ -1,4 +1,5 @@
 // Approvals: everything that waits for a decision, in one place. Requests about records come from the agency's approval processes; scheduling requests and report releases have a tab of their own.
+import { PageSwitch } from '../../../shell/PageSwitch';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Drawer, Dropdown, Skeleton, Tabs } from 'antd';
 import { lazy, Suspense } from 'react';
@@ -71,7 +72,7 @@ export function ApprovalsInbox() {
   const loading = <Skeleton active paragraph={{ rows: 6 }} />;
   return (
     <Page>
-      <Head title="Approvals" actions={admin && <MoreActions items={[{ key: 'setup', label: 'Set up approvals', onClick: () => void navigate('/setup/approvals') }]} />} />
+      <Head title="Approvals" about={<PageSwitch />} actions={admin && <MoreActions items={[{ key: 'setup', label: 'Set up approvals', onClick: () => void navigate('/setup/approvals') }]} />} />
       {/* Notes, care plans and closures are approved in Supervision, where their content shows: say so here, or "For me 0" reads as nothing to approve. */}
       <Notice of={[waiting('reviews') > 0 && { tone: 'info', title: `For your review in Supervision: ${waiting('reviews')}`, action: <Button size="small" onClick={() => void navigate('/supervision')}>Open Supervision</Button> }]} />
       <Tabs className="ss-view-tabs" destroyOnHidden activeKey={tab} onChange={(key) => set({ tab: key, list: null })} items={[

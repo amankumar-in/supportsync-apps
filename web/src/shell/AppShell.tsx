@@ -192,7 +192,6 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
       { key: 'appearance', icon: <Icon name="dark" />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
       { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
       ...(agencies ? [{ key: 'agency', icon: <Icon name="swap" />, label: 'Switch agency', children: agencies }] : []),
-      { key: 'profile', icon: <Icon name="person" />, label: <Link to="/settings/profile">Profile</Link> },
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(admin ? [{ key: 'admin', icon: <Icon name="admin" />, label: <Link to="/admin">Admin</Link> }] : []),
       ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),

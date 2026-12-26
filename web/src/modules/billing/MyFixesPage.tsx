@@ -1,6 +1,7 @@
 // My billing fixes: what the signed-in person has to put right so that their services can be billed, and how billing stands for each of their own
 // contacts. Each fix leads to the field where it is made, so people who cannot see charges can still clear them; the charge is checked again by
 // itself. No rate or amount is shown here.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { useQuery } from '@tanstack/react-query';
 import { Select, Tabs } from 'antd';
 import dayjs from 'dayjs';
@@ -24,7 +25,7 @@ export function MyFixesPage() {
   const q = useQuery({ queryKey: ['billing', 'fixes', 'mine'], queryFn: () => api<{ fixes: Fix[] }>('/api/billing/fixes/mine'), refetchInterval: 60_000 });
   return (
     <Page className="ss-list">
-      <Head title="My billing fixes" />
+      <Head title="My billing fixes" about={<PageSwitch />} />
       {mine && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === 'fixes' ? {} : { tab: k })} items={[{ key: 'fixes', label: <>To fix{q.data?.fixes.length ? <Count n={q.data.fixes.length} /> : null}</> }, { key: 'services', label: 'My services' }]} />}
       {tab === 'services' ? <MyServices /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load billing fixes" /> : (
         <DataTable<Fix> scroll={{ x: 'max-content' }} rowKey={(f) => `${f.line_id}:${f.code}`} loading={q.isLoading} dataSource={q.data?.fixes ?? []} pagination={{ pageSize: 50, hideOnSinglePage: true }} opens={{ to: (f) => place(f)?.to ?? null }} cards={['To fix', 'Fix in', 'Waiting']} locale={{ emptyText: <Nothing title="Nothing to fix" /> }} columns={[

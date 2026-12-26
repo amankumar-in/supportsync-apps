@@ -78,6 +78,8 @@ export function RecordPage(props: { object?: string; extras?: (record: RecordRow
   if (plain && params.object === 'episode') return <MemberCaseOf id={params.id!}><RecordPageInner {...props} /></MemberCaseOf>;
   // An appointment has one screen: its panel in the calendar, on its day.
   if (plain && params.object === 'calendar_event') return <AppointmentOf id={params.id!}><RecordPageInner {...props} /></AppointmentOf>;
+  // A conversation has one screen: the Inbox, where its messages are.
+  if (plain && params.object === 'conversation') return <ConversationOf id={params.id!}><RecordPageInner {...props} /></ConversationOf>;
   // A task has one screen: its panel in Tasks (Asana's single task pane), not a record page.
   if ((props.object ?? params.object) === 'task' && params.id) return <Navigate to={`/tasks?task=${params.id}`} replace />;
   // Incoming referrals open on the referral page (research CM-S04).
@@ -108,6 +110,12 @@ function AppointmentOf({ id, children }: { id: string; children: ReactNode }) {
   if (!asked.isFetched) return <Page><Skeleton active /></Page>;
   const event = asked.data?.event;
   return event ? <Navigate to={`/calendar?date=${zoned(event.start_at).format('YYYY-MM-DD')}&event=${encodeURIComponent(id)}`} replace /> : <>{children}</>;
+}
+/** Goes to the conversation in the Inbox. Who has no Inbox, or may not open it, stays on the record's own page. */
+function ConversationOf({ id, children }: { id: string; children: ReactNode }) {
+  const { can } = useMeta(); const inbox = can('conversation.view') && can('module.messaging'); const asked = useRecord('conversation', inbox ? id : undefined);
+  if (inbox && !asked.isFetched) return <Page><Skeleton active /></Page>;
+  return inbox && asked.data ? <Navigate to={`/inbox?c=${id}`} replace /> : <>{children}</>;
 }
 /** Goes to the member of a case. Who may not open the member, or a case without one, stays on the case's own page. */
 function MemberCaseOf({ id, children }: { id: string; children: ReactNode }) {
