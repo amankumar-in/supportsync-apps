@@ -47,7 +47,8 @@ const VIEWS_OF: Record<string, NavView[]> = {
   '/forms': [{ label: 'Form responses', to: '/forms?tab=responses', was: '/forms/responses', may: 'form_response.view', keywords: 'completed forms answers' }],
 };
 /** Whether the address on screen is this view: its path, and every word of its own address. */
-export const atView = (view: NavView, pathname: string, search: string): boolean => { const [path, query = ''] = view.to.split('?'); if (path !== pathname) return false; const here = new URLSearchParams(search); return [...new URLSearchParams(query)].every(([k, v]) => here.get(k) === v); };
+// A view of the calendar carries its day at the end of the address.
+export const atView = (view: NavView, pathname: string, search: string): boolean => { const [path, query = ''] = view.to.split('?'); if (path !== pathname && !(pathname.startsWith(`${path}/`) && /^\d{4}-\d{2}-\d{2}$/.test(pathname.slice(path!.length + 1)))) return false; const here = new URLSearchParams(search); return [...new URLSearchParams(query)].every(([k, v]) => here.get(k) === v); };
 
 /** Who works with compliance. Everybody else reports a concern from their own menu and reads the policies under Documents. */
 const COMPLIANCE = ['compliance.manage', 'grievance.view', 'incident_report.view', 'privacy_incident.view', 'records_request.view', 'safety.lift_hold', 'phi.break_glass', 'privacy.grant_sensitive'];

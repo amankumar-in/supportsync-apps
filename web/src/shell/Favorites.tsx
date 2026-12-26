@@ -21,6 +21,8 @@ const ID = '[0-9a-f]{8}-[0-9a-f-]{27}';
 function targetOf(pathname: string, search: string, meta: Meta, pages: Set<string>, views: NavView[]): Target | null {
   // A list inside a page is a favorite of its own, under its own name.
   const inside = views.filter((v) => atView(v, pathname, search)).sort((a, b) => b.to.length - a.to.length)[0]; if (inside) return { path: inside.to, was: inside.was, label: inside.label };
+  // The calendar's address names its view and day; the favorite is the calendar.
+  if (/^\/calendar\/[a-z_-]+\/\d{4}-\d{2}-\d{2}$/.test(pathname) && pages.has('/calendar')) return { path: '/calendar' };
   const one = new RegExp(`^(.*)/(${ID})$`).exec(pathname);
   if (one) {
     const [, before, id] = one; const own = /^\/o\/([a-z_]+)$/.exec(before!)?.[1] ?? meta.objects.find((o) => o.route === before && recordPath(o.key, id!) === pathname)?.key;

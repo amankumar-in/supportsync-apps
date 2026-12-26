@@ -9,11 +9,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { StartImport } from '../imports/StartImport';
+import { TitleMark } from '../../ui/Page';
 import { isLocked, useCalActions } from './actions';
 import { ServiceTypeDialog } from './ServiceTypeDialog';
 import { hasFilters, runCalendarSearch, SearchFilterBar, SearchResults, type SearchFilters } from './CalendarSearch';
@@ -94,9 +95,12 @@ function Calendar() {
   const side: SideView | null = params.view && isSideView(params.view) ? params.view : null;
   const view: ViewKey = side ? 'day' : isView(params.view) ? params.view : phone && settings.default_view === 'week' ? 'day' : settings.default_view;
   const at: ViewKey | SideView = side ?? view;
-  const date = isDay(params.date) ? params.date : today;
+  /** The room board shows now and the visits list today, whatever day was open: on these two the bar says today and its arrows and date choice are away. */
+  const fixed = side === 'room-board' || side === 'visits';
+  const date = fixed ? today : isDay(params.date) ? params.date : today;
   usePrintRecord('calendar', date);
-  const go = useCallback((nextView: ViewKey | SideView, nextDate: string, replace = false) => navigate(`/calendar/${nextView}/${nextDate}${search.toString() ? `?${search}` : ''}`, { replace }), [navigate, search]);
+  // The words of the address (a list's state, whose day) belong to the view they were chosen in: another view starts without them.
+  const go = useCallback((nextView: ViewKey | SideView, nextDate: string, replace = false) => navigate(`/calendar/${nextView}/${nextDate}${nextView === at && search.toString() ? `?${search}` : ''}`, { replace }), [navigate, search, at]);
   // Links in notifications and tasks name a day and an entry (?date=…&event=…): go to the day, open the entry, and leave a clean address.
   const linkedDay = search.get('date'); const linkedEvent = search.get('event');
   const { showEvent } = host;
@@ -107,8 +111,8 @@ function Calendar() {
       if (linkedEvent) fetchEvent(linkedEvent).then((r) => { showEvent(r.event); if (!isDay(linkedDay ?? undefined)) navigate(`/calendar/${at}/${zoned(r.event.start_at).format('YYYY-MM-DD')}${rest.toString() ? `?${rest}` : ''}`, { replace: true }); }).catch(() => void message.warning('This appointment was deleted or is not shared with you.'));
       return;
     }
-    if ((!isView(params.view) && !side) || !isDay(params.date)) go(at, date, true);
-  }, [params.view, params.date, view, side, at, date, go, linkedDay, linkedEvent, search, navigate, showEvent, message]);
+    if ((!isView(params.view) && !side) || !isDay(params.date) || (fixed && params.date !== date)) go(at, date, true);
+  }, [params.view, params.date, view, side, at, fixed, date, go, linkedDay, linkedEvent, search, navigate, showEvent, message]);
   // On a phone, Week and Custom show three days (as Google Calendar does); seven columns do not fit.
   const shown: ViewKey = phone && ['week', 'work_week', 'custom'].includes(view) ? 'custom' : view;
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
@@ -252,6 +256,8 @@ function Calendar() {
   // ----- Moving -----
   const onMove = useCallback((event: CalEvent, change: Record<string, unknown>, copy: boolean) => { void actions.moveEvent(event, change, { copy }); }, [actions]);
   const [focused, setFocused] = useState<CalEvent | null>(null);
+  // The chosen appointment and the quick card belong to the view they were made in: in another view nobody sees them, so no key may act on them.
+  useEffect(() => { setFocused(null); setQuick(null); }, [at]);
   // Right-click on an entry: the same actions as its details, each only for a person allowed to take it.
   const reschedule = useReschedule();
   const [serviceType, setServiceType] = useState<CalEvent | null>(null);
@@ -295,6 +301,7 @@ function Calendar() {
   const [columnsOpen, setColumnsOpen] = useState(false);
 
   // ----- Keyboard shortcuts -----
+  const mark = useContext(TitleMark);
   const pageRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!settings.keyboard_shortcuts) return;
@@ -306,6 +313,15 @@ function Calendar() {
       const k = e.key;
       const views: Record<string, ViewKey> = { '1': 'day', d: 'day', '2': 'week', w: 'week', '3': 'month', m: 'month', '4': 'custom', x: 'custom', '5': 'schedule', a: 'schedule', '6': 'year', y: 'year' };
       if (views[k]) { e.preventDefault(); pickView(views[k]!); return; }
+      // Under a list only the keys that mean something there: the views above, the day (not where the list is always today's) and the help.
+      if (side) {
+        if (k === '?') { e.preventDefault(); setShortcutsOpen(true); }
+        else if (!fixed && k === 't') { e.preventDefault(); go(at, today); }
+        else if (!fixed && (k === 'j' || k === 'n')) { e.preventDefault(); step(1); }
+        else if (!fixed && (k === 'k' || k === 'p')) { e.preventDefault(); step(-1); }
+        else if (!fixed && k === 'g') { e.preventDefault(); setGoOpen(true); }
+        return;
+      }
       switch (k) {
         case 'c': e.preventDefault(); createAt('appointment'); break;
         case 't': e.preventDefault(); go(at, today); break;
@@ -338,7 +354,7 @@ function Calendar() {
 
   // "/" searches the calendar here (it is caught before the app-wide search box takes it).
   useEffect(() => {
-    if (!settings.keyboard_shortcuts) return;
+    if (!settings.keyboard_shortcuts || side) return; // A list has no search of the calendar: "/" goes to the app's search.
     const slash = (e: KeyboardEvent) => {
       const t = e.target as HTMLElement;
       if (e.key !== '/' || e.metaKey || e.ctrlKey || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || t.isContentEditable) return;
@@ -346,7 +362,7 @@ function Calendar() {
     };
     window.addEventListener('keydown', slash, true);
     return () => window.removeEventListener('keydown', slash, true);
-  }, [settings.keyboard_shortcuts]);
+  }, [settings.keyboard_shortcuts, side]);
 
   // ----- Swipe between ranges on touch screens -----
   const swipe = useRef<{ x: number; y: number; t: number } | null>(null);
@@ -432,10 +448,12 @@ function Calendar() {
   const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : at, d); setRailDrawer(false); }} onCreate={(k) => { setRailDrawer(false); createAt(k); }} onFindTime={() => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); }} />;
 
   return (
-    <div ref={pageRef} className={cx('cal-page', railOpen && !railOver && !side && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
+    <div ref={pageRef} className={cx('cal-page', railOpen && !railOver && !side && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone && !side ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <header className="cal-toolbar">
         {!side && <Tooltip title={railOver ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !railOver ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !railOver ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>}
         {phone ? <h1 className="ss-sr-only">Calendar</h1> : <Typography.Title level={1} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
+        {mark?.('Calendar')}
+        {fixed ? <span className="cal-title cal-title-fixed">{title}</span> : <>
         <Tooltip title={longDate(today)}><Button onClick={() => go(at, today)} className="cal-today">Today</Button></Tooltip>
         <Space.Compact className="cal-step">
           <Tooltip title={`Previous ${view === 'month' ? 'month' : view === 'year' ? 'year' : view === 'day' || view === 'staff' || view === 'rooms' ? 'day' : 'period'} (K)`}><Button type="text" icon={<LeftOutlined />} aria-label="Previous" onClick={() => step(-1)} /></Tooltip>
@@ -453,6 +471,7 @@ function Calendar() {
         >
           <button type="button" className="cal-title" aria-label={`${title}. Go to a date (G)`}>{title}</button>
         </Popover>
+        </>}
         <span className="ss-toolbar-spacer" />
         {(events.isFetching || hours.isFetching) && events.data && <span className="cal-syncing" aria-live="polite">Updating…</span>}
         {side ? null : searchOpen ? !phone && (
