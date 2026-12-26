@@ -68,6 +68,7 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
           {c.callback ? <><span>{formatPhone(c.callback.phone)}</span>{by(c.callback)}</> : may ? (
             <Form layout="vertical" requiredMark={false} size="small" initialValues={{ phone: formatPhone(v.member?.call.phone ?? '') }} onFinish={(x: { phone: string }) => void save({ callback: { phone: x.phone, confirmed: true } })}>
               <div className="vv-row"><Form.Item name="phone" rules={neededText('Phone number')} noStyle><Input className="vv-phone" maxLength={40} inputMode="tel" aria-label="Phone number" placeholder="Phone number" /></Form.Item><Button size="small" htmlType="submit" disabled={busy}>Confirm number</Button></div>
+              {(v.member?.call.notes.length ?? 0) > 0 && <small className="vv-call"><b>{v.member!.call.notes.join(', ')}</b></small>}
             </Form>
           ) : <span>Not confirmed</span>}
         </Check>
