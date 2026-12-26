@@ -1,6 +1,7 @@
 /* The page frame every signed-in screen stands in: the menu on the left, the bar on top, the page. The title starts at the same
    place on every screen (styles/tokens.css, "The page frame"). A tablet held upright gets a rail of icons, a phone a bar at the
    bottom with everything else under More. The agency app and the console both use it. */
+import { useSize } from './size';
 import { Drawer, Dropdown } from 'antd';
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -226,6 +227,8 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   const [slot, setSlot] = useState<HTMLElement | null>(null); const [keptSlot, setKeptSlot] = useState<HTMLElement | null>(null); const [actsSlot, setActsSlot] = useState<HTMLElement | null>(null); const [nameSlot, setNameSlot] = useState<HTMLElement | null>(null);
   // A page's actions stand in the bar while the bar is wide: a desktop, with the menu and the assistant as they are. Narrower, they stand in the page.
   const bar = useRef<HTMLElement>(null); const [wide, setWide] = useState(0);
+  // A list's name stands in the bar on a phone only: by the screen, as the styles ask, not by the bar, which is as narrow on a small tablet with its rail.
+  const phoneWide = useSize() === 'phone';
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
   const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide }), [wide, actsSlot]);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
@@ -259,7 +262,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
           {create && <div className="fr-create">{create}</div>}
         </header>
         <OneLine going={going} />
-        <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={wide <= 600 ? nameSlot : null}><ActsSlot value={acts}>{children}</ActsSlot></NameSlot></KeptSlot></BarSlot></Above></main>
+        <main id={mainId} className="ss-content" tabIndex={-1}><PlaceTabs menu={menu} /><Above value={above}><BarSlot value={slot}><KeptSlot value={keptSlot}><NameSlot value={phoneWide ? nameSlot : null}><ActsSlot value={acts}>{children}</ActsSlot></NameSlot></KeptSlot></BarSlot></Above></main>
       </div>
       {beside}
       <nav className="fr-bottom" aria-label="Main">

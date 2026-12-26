@@ -7,7 +7,7 @@ import { CalendarOutlined, DeleteOutlined, DownOutlined, EditOutlined, MoreOutli
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Checkbox, Dropdown, Empty, Input, Modal, Skeleton, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
+import { Fragment, useEffect, useMemo, useState, type DragEvent, type ReactNode } from 'react';
 import { api } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listEvery } from '../../lib/records';
@@ -37,7 +37,7 @@ const sorters: Record<Exclude<MySort, 'manual' | `own:${string}`>, (a: TaskRow, 
 };
 
 export interface MyFilter { q: string; type: string | null; priority: string | null; due: 'week' | 'overdue' | null }
-export function MyTasks({ layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide, same, onCount }: { /** How many tasks the status, the search and the filters leave, and how many of them are `same`. */ onCount?: (kept: number, same: number) => void; /** Tasks that an approval or a billing fix about the same record stands for: counted always, left out with `hide`. */ same?: string[]; /** Leave the `same` tasks out: their other row is in the list. */ hide?: boolean; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
+export function MyTasks({ waiting, layout, show, sort, group, then, selecting, openId, onOpen, filter, onAddOnDay, hide, same, onCount }: { /** The rows of approvals and fixes, placed among the sections of the list. */ waiting?: ReactNode; /** How many tasks the status, the search and the filters leave, and how many of them are `same`. */ onCount?: (kept: number, same: number) => void; /** Tasks that an approval or a billing fix about the same record stands for: counted always, left out with `hide`. */ same?: string[]; /** Leave the `same` tasks out: their other row is in the list. */ hide?: boolean; layout: MyLayout; show: MyShow; sort: MySort; group: GroupField | null; then: GroupField | null; /** Boxes to tick, for a screen without Ctrl and Shift. */ selecting: boolean; openId: string | null; onOpen: (id: string) => void; filter: MyFilter; onAddOnDay?: (day: string) => void }) {
   const { meta, option, object } = useMeta();
   const { message, modal } = App.useApp();
   const actions = useTaskActions(onOpen);
@@ -109,11 +109,13 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
   if (board.error || tasks.error) return <Alert type="error" showIcon title="Tasks could not be loaded." action={<Button size="small" onClick={() => { void board.refetch(); void tasks.refetch(); }}>Retry</Button>} />;
   if (board.isPending || tasks.isPending) return <Skeleton active paragraph={{ rows: 8 }} />;
   const sections = board.data!.sections;
-  // Danger, messages to read, Overdue (each when there is any) and Today stand first; the person's own order of the others is kept.
+  // Danger, messages to read, Late (each when there is any) and Today stand first; the person's own order of the others is kept.
   const urgent = bySection.get(SAFETY)?.length ? [{ id: SAFETY, name: 'Someone may be in danger', builtin: SAFETY, position: 0 }] : [];
   const read = bySection.get(READ)?.length ? [{ id: READ, name: 'Messages to read first', builtin: READ, position: 0 }] : [];
-  const late = bySection.get(OVERDUE)?.length ? [{ id: OVERDUE, name: 'Overdue', builtin: OVERDUE, position: 0 }] : [];
+  const late = bySection.get(OVERDUE)?.length ? [{ id: OVERDUE, name: 'Late', builtin: OVERDUE, position: 0 }] : [];
   const ordered: Section[] = [...urgent, ...read, ...late, ...sections.filter((s) => s.builtin === 'today'), ...sections.filter((s) => s.builtin !== 'today')];
+  // What waits for an approval or a fix stands under danger and what is late, above the person's own sections.
+  const firstOwn = ordered.findIndex((s) => !fixed(s.id));
   const movable = sections.filter((s) => s.builtin !== 'today');
 
   const place = async (taskId: string, sectionId: string, beforeId?: string) => {
@@ -277,6 +279,7 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
       <div className="tk-list tk-list-my">
         {bar}{cut}
         {total === 0 && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks" />}
+        {waiting}
         {grouped.map((g) => part(g, `g:${g.key}`, false))}
       </div>
     );
@@ -286,12 +289,13 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
     <div className="tk-list tk-list-my">
       {bar}{cut}
       {total === 0 && show === 'incomplete' && <Empty className="tk-empty-my" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No tasks assigned" />}
-      {ordered.map((s) => {
+      {ordered.map((s, at) => {
         const list = bySection.get(s.id) ?? [];
         const closed = collapsed.includes(s.id);
         const due = s.builtin === 'today' ? today : null;
         return (
-          <section key={s.id} className={`tk-group tk-section${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
+          <Fragment key={s.id}>{at === firstOwn && waiting}
+          <section className={`tk-group tk-section${dragging ? ' is-drop' : ''}`} aria-label={s.name} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id)}>
             <div className="tk-section-head">
               <button type="button" className="tk-section-toggle" aria-expanded={!closed} onClick={() => toggle(s.id)}>
                 <DownOutlined className={closed ? 'is-closed' : undefined} /> <span className={s.id === SAFETY ? 'tk-section-name is-bad' : 'tk-section-name'}>{s.name}</span> <span className="tk-group-count">{list.length}</span>
@@ -311,8 +315,10 @@ export function MyTasks({ layout, show, sort, group, then, selecting, openId, on
               </>
             )}
           </section>
+          </Fragment>
         );
       })}
+      {firstOwn < 0 && waiting}
       <Button type="text" icon={<PlusOutlined />} onClick={addSection} className="tk-add-section">Add section</Button>
     </div>
   );
