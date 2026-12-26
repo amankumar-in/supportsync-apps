@@ -241,7 +241,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const noteStep = (event.status === 'completed' || event.status === 'in_session') && isAppointment
     ? (event.note_id
       ? <Button type="primary" onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-      : can('note.create') && !visitPage ? <Button type="primary" onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button> : null)
+      : can('note.create') && !visitPage ? <Button type="primary" onClick={() => { onClose(); void actions.startNote(event); }}>{care?.note_begun ? 'Open note' : 'Write note'}</Button> : null)
     : null;
   const step = visitPage
     ? <Button type="primary" loading={openingVisit} onClick={() => void openVisit()}>Open visit</Button>
@@ -328,7 +328,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
-      {isAppointment && !off && event.can_edit && event.id && !visitPage && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
+      {isAppointment && !off && event.can_edit && event.id && !visitPage && !closed && event.status !== 'completed' && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
 
       <div className="cal-details-body">
         {where}

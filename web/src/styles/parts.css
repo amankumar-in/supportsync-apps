@@ -674,3 +674,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ac-ways :is(a, button) > .ss-icon { color: var(--ant-color-text-tertiary); }
 .ac-ways :is(a, button):hover > span { text-decoration: underline; }
 .ac-ways .is-danger, .ac-ways .is-danger > .ss-icon:first-child { color: var(--ant-color-error); }
+/* In a page's actions only the step is filled. Every other action is its sign and its word, without a
+   frame, so the step is the one shape the eye finds (ui/Actions.tsx). */
+:root .pg-actions .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
+:root .pg-actions .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }

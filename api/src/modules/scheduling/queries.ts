@@ -211,6 +211,8 @@ async function careFacts(ctx: Ctx, row: EventRow) {
     coverage: ctx.can('eligibility_check.view') ? (check ? { check_id: check.id, status: check.status, active: check.active, headline: check.headline, payer: check.payer, checked_at: (check.run_at ?? check.created_at).toISOString() } : { check_id: null, status: null, active: null, headline: null, payer: null, checked_at: null }) : null,
     can_check: ctx.can('eligibility.run'), consent, needs: await visitNeeds(ctx, row, row.member_id), missed: await missedVisits(ctx.agency, row.member_id), missed_fee: await missedFee(ctx, row), charge: await chargeOf(ctx, row),
     home: await homeOf(ctx, row), authorization: await authorizationOf(ctx, row),
+    // A note begun from the visit's own page stands on the visit, not on the appointment: the step then says Open note, as it will do.
+    note_begun: ctx.can('note.view') && !row.note_id ? (await query<{ n: number }>(`select count(*)::int as n from o_note where agency_id = $1 and member_id = $3 and deleted_at is null and coalesce(status, '') not in ('entered_in_error', 'superseded') and (appointment_id = $2 or visit_id in (select id::text from video_visit where agency_id = $1 and event_id::text = $2))`, [ctx.agency.id, row.id, row.member_id]))[0]!.n > 0 : false,
   };
 }
 
