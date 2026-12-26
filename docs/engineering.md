@@ -54,7 +54,7 @@ The owner approved the look on 2026-12-23. It is built once and shared: `web/src
 
 - **Five layouts.** List; record (`Columns`); document; canvas (`Page fill`: calendar, inbox, boards); form in a side panel. A long form is a document.
 - **Color.** Blue is for what can be pressed. Coral is for where you are, what is new, and what AI or the system prepared. Crimson is for errors and late
-  work only; work that is not finished is amber. Totals are gray. One solid button per screen, last at the right edge.
+  work only; work that is not finished is amber. Totals are gray. One solid button per screen, at the right edge; only `…` stands after it.
 - **Text.** 28 title, 20 lead and figures, 16 section, 14 body, 13 second line, 12 tag; 16 and 18 inside a document. No capitals as decoration.
 - **Spaces.** 4, 8, 12, 16, 24, 32, 48.
 - **Late work** has a clock or warning icon. A ticked box means done, never something still to do.

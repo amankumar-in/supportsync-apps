@@ -14,12 +14,13 @@ import { usePreference } from '../../lib/preference';
 import { pushOff, pushOn, pushSupported, setPushSound } from '../../lib/push';
 import { playTone } from '../../lib/tone';
 import { api, ApiError } from '../../lib/api';
-import { agencyToday, fromNow, formatDate, zoned } from '../../lib/format';
+import { agencyToday, count, fromNow, formatDate, zoned } from '../../lib/format';
 import { SnoozeDialog } from './Dialogs';
 import { NoticePhone } from './NoticePhone';
 import { errorText, fullWhen } from './data';
 import { DataTable } from '../../platform/DataTable';
 import { Icon } from '../../ui/Icon';
+import { useSize } from '../../ui/size';
 import { Head, Nothing, Page } from '../../ui/Page';
 import '../../styles/messaging.css';
 
@@ -50,6 +51,7 @@ function Centre() {
   const [replying, setReplying] = useState<string | null>(null);
   const [reply, setReply] = useState('');
   const [sending, setSending] = useState(false);
+  const phone = useSize() === 'phone';
   const { data, isLoading, error, refetch } = useQuery({ queryKey: ['notification-centre', filter, from, page], queryFn: () => api<{ items: Notice[]; people: Array<{ id: string; name: string }>; total: number; unread: number }>(`/api/messaging/notifications?filter=${filter}&page=${page}${from ? `&from=${encodeURIComponent(from)}` : ''}`), refetchInterval: 30_000 });
   const update = async (body: Record<string, unknown>, done?: string) => {
     try { await api('/api/messaging/notifications/update', { json: body }); if (done) message.success(done); setSelected([]); await refetch(); void client.invalidateQueries({ queryKey: ['notifications'] }); }
@@ -90,25 +92,28 @@ function Centre() {
   const dayOf = (n: Notice) => { const day = zoned(n.created_at).format('YYYY-MM-DD'); return day >= today ? 'Today' : day === yesterday ? 'Yesterday' : formatDate(day); };
   const days: Array<{ day: string | null; rows: Notice[] }> = [];
   for (const n of items) { const day = filter === 'priority' ? null : dayOf(n); const last = days[days.length - 1]; if (last && last.day === day) last.rows.push(n); else days.push({ day, rows: [n] }); }
+  const unread = data?.unread ?? 0; const whole = filter === 'all' && !from && (data?.total ?? 0) > 0;
+  // Marking everything read cannot be taken back as it was, so it asks and says how many.
+  const readAll = () => modal.confirm({ title: `Mark ${count(unread, 'notification')} as read?`, content: 'They stay in the list.', okText: 'Mark all as read', onOk: () => update({ all: true, read: true }, 'All marked as read') });
   const archiveAll = () => modal.confirm({ title: 'Archive all notifications?', content: 'They move to Archived, where you can bring any of them back.', okText: 'Archive all', onOk: () => update({ all: true, archived: true }, 'Archived') });
-  const tools = [{ key: 'settings', label: 'Notification settings', onClick: () => navigate('/settings/notifications') }, ...(filter === 'all' && !from && (data?.total ?? 0) > 0 ? [{ key: 'archive', label: 'Archive all', onClick: archiveAll }] : [])];
+  const tools = [{ key: 'settings', label: 'Notification settings', onClick: () => navigate('/settings/notifications') }, ...(whole && unread > 0 && phone ? [{ key: 'read', label: 'Mark all as read', onClick: readAll }] : []), ...(whole ? [{ key: 'archive', label: 'Archive all', onClick: archiveAll }] : [])];
   return (<>
     <Head title="Notifications" tab="Notifications" actions={<Dropdown trigger={['click']} menu={{ items: tools }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>} />
     <Tabs activeKey={kind ? 'all' : filter} onChange={pick} items={STATES.map(([key, label]) => ({ key, label: key === 'unread' && data?.unread && filter !== 'archived' ? `${label} (${data.unread})` : label }))} />
-    <div className="ss-list-toolbar notice-bar">
-      <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [kind ? filter : 'all'], onClick: ({ key }) => pick(key), items: [{ key: 'all', label: 'All kinds' }, { type: 'divider' as const }, ...KINDS.map(([key, label]) => ({ key, label }))] }}>
-        <Button type="text" icon={<Icon name="filter" />} className={kind ? 'ls-on' : undefined}>{kind ? kind[1] : 'All kinds'}</Button>
-      </Dropdown>
-      {(people.length > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />}
+    <div className={`ss-list-toolbar notice-bar${selected.length ? ' is-picked' : ''}`}>
       {selected.length > 0 ? <>
         <span className="msg-quiet">{selected.length} selected</span>
         <Button type="text" onClick={() => void update({ ids: allOf(selected), read: true })}>Mark as read</Button>
         <Button type="text" onClick={() => void update({ ids: allOf(selected), read: false })}>Mark as unread</Button>
         <Button type="text" onClick={() => setSnoozing(selected)}>Snooze</Button>
         <Button type="text" onClick={() => void update({ ids: allOf(selected), archived: filter !== 'archived' }, filter === 'archived' ? 'Unarchived' : 'Archived')}>{filter === 'archived' ? 'Unarchive' : 'Archive'}</Button>
-      </> : filter === 'all' && !from && (data?.total ?? 0) > 0 ? <span className="notice-clear">
-        {(data?.unread ?? 0) > 0 && <Button type="text" icon={<Icon name="check" />} aria-label="Mark all as read" onClick={() => void update({ all: true, read: true }, 'All marked as read')}><span className="ls-word">Mark all as read</span></Button>}
-      </span> : null}
+      </> : <>
+      <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [kind ? filter : 'all'], onClick: ({ key }) => pick(key), items: [{ key: 'all', label: 'All kinds' }, { type: 'divider' as const }, ...KINDS.map(([key, label]) => ({ key, label }))] }}>
+          <Button type="text" icon={<Icon name="filter" />} className={kind ? 'ls-on' : undefined}>{kind ? kind[1] : 'All kinds'}</Button>
+        </Dropdown>
+        {(people.length > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />}
+        {whole && unread > 0 && !phone && <span className="notice-clear"><Button type="text" icon={<Icon name="check" />} onClick={readAll}>Mark all as read</Button></span>}
+      </>}
     </div>
     {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <Nothing title="No notifications" /> : (
       days.map(({ day, rows }) => (<section key={day ?? 'all'} className="notice-day" aria-label={day ?? 'Notifications'}>

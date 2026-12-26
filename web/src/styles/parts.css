@@ -32,7 +32,8 @@
 .pg-more .ant-menu-item { width: 100%; height: var(--ss-touch); margin: 0; padding-inline: var(--ss-16) !important; color: var(--ss-ink); line-height: var(--ss-touch); }
 .ant-popover.pg-more .ant-menu .ant-menu-item > :is(svg, .ss-icon, .anticon) + .ant-menu-title-content { margin-inline-start: var(--ss-12); }
 .pg-actions .pg-actions { display: contents; }
-.pg-actions .ant-btn[aria-label='More actions'] { order: -1; }
+/* The dots close the row: what a person reads first is the step, the rare tools stand after it at the edge. */
+.pg-actions .ant-btn[aria-label='More actions'] { order: 99; }
 
 .pg-columns { display: grid; grid-template-columns: minmax(0, 1fr) var(--ss-side); gap: var(--ss-32) var(--ss-col); align-items: start; }
 .pg-columns.is-document { column-gap: var(--ss-32); }

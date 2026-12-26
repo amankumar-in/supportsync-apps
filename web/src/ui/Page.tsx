@@ -29,7 +29,7 @@ export function Panel({ title, count, extra, children, className, flush, tone }:
 /** What the agency app puts beside the title of a page: the star that makes it a favorite. */
 export const TitleMark = createContext<((title: string) => ReactNode) | null>(null);
 
-/** The head: title and status, one line about it, and the actions. More actions stands first, the one solid button last.
+/** The head: title and status, one line about it, and the actions. The lesser actions stand first, then the one solid button; the dots of More actions close the row at the edge.
  *  While the top bar has room (a desktop), the actions stand there, before the app's own tools, and stay while the page scrolls; without room they stand at the right edge of the head.
  *  Once the head has scrolled away, the bar names the page. A head inside a drawer or dialog keeps its actions.
  *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person).

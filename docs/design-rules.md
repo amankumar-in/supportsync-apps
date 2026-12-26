@@ -22,7 +22,7 @@ On a phone, content sits straight on the page: no card or box around a whole scr
 ## 2. The frame
 1. The way back (`Head back`) is in the top bar. The title never moves.
 2. Title, then one status, then one line of facts about it. On every screen about a member: name, date of birth, allergies (`MemberFacts`).
-3. Actions at the right edge: `…` first, then at most one other button, then the **one solid button: the real next step** for this person now. Nothing to do means no solid button.
+3. Actions at the right edge: at most one other button, then the **one solid button: the real next step** for this person now, then `…`, which closes the row. Nothing to do means no solid button.
 4. No sentence that explains what the page is for. Help does that.
 
 ## 3. What leads the page
