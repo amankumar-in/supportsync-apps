@@ -318,7 +318,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ss-record.pg-open .pg-side > .pg-block:last-child { border-bottom: 0; }
 .ss-record.pg-open .pg-side > .pg-block > header { min-height: 32px; margin-bottom: var(--ss-4); border-bottom: 0; }
 .ss-record.pg-open .pg-main > .pg-stages { padding: var(--ss-16) 0; }
-@media (max-width: 1000px) {
+@media (max-width: 1100px) {
   .ss-record.pg-open > .pg-columns { grid-template-columns: minmax(0, 1fr); }
   .ss-record.pg-open > .pg-columns > .pg-side { order: 0; padding: var(--ss-16) 0 0; border-inline-end: 0; border-top: 1px solid var(--ss-line); }
 }
@@ -363,8 +363,14 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* The head keeps its words on their lines: when the actions do not fit beside them, they go under. */
 .ss-record.pg-open > .pg-head > .pg-head-main { flex-basis: 360px; }
 @media (max-width: 1100px) { .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; } .ss-record.pg-open > .pg-head .pg-word { display: none; } }
-/* A tablet: the actions stand on a line of their own above the name, so that the person's lines keep the whole width. */
-@media (min-width: 601px) and (max-width: 1039px) {
+/* Where the top bar has no room for a record's buttons, they stand on the name's line, at its right; the person's lines under the name keep the whole width. */
+@media (min-width: 801px) and (max-width: 1039px) {
+  .ss-record.pg-open > .pg-head { position: relative; }
+  .ss-record.pg-open > .pg-head > .pg-actions { position: absolute; inset-block-start: 0; inset-inline-end: 0; width: auto; max-width: none; }
+  .ss-record.pg-open > .pg-head .pg-title { padding-inline-end: 26rem; }
+}
+/* A narrow tablet: the actions stand on a line of their own above the name. */
+@media (min-width: 601px) and (max-width: 800px) {
   .ss-record.pg-open > .pg-head { flex-wrap: wrap; }
   .ss-record.pg-open > .pg-head > .pg-actions { order: -1; flex: 1 1 100%; max-width: none; justify-content: flex-end; }
   .ss-record.pg-open > .pg-head > .pg-head-main { flex: 1 1 100%; }
@@ -451,7 +457,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-lead-words .is-late { color: var(--ss-bad); font-weight: 600; }
 
 /* A general record (Folk, Attio): the facts in a narrow column that stays, with the label beside the value; the work around the record in the wide part. */
-@media (min-width: 1001px) { .ss-record.pg-open.rc-whole > .pg-columns { grid-template-columns: var(--ss-record-side) minmax(0, 1fr); } }
+@media (min-width: 1101px) { .ss-record.pg-open.rc-whole > .pg-columns { grid-template-columns: var(--ss-record-side) minmax(0, 1fr); } }
 .rd-beside .ant-descriptions-item-container { display: flex; align-items: baseline; gap: var(--ss-12); }
 .rd-beside .ant-descriptions-item-label { flex: none; width: var(--ss-fact-label); color: var(--ant-color-text-secondary); }
 .rd-beside .ant-descriptions-item-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
@@ -473,8 +479,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .rc-short li span { min-width: 0; color: var(--ant-color-text-secondary); }
 .ss-record.pg-open.rc-whole.is-bare > .pg-columns { grid-template-columns: minmax(0, var(--ss-read)); }
 .rc-whole.is-bare > .pg-columns > .pg-side { border-inline-end: 0; }
-@media (min-width: 1001px) { .rc-whole:not(.is-bare) > .pg-columns > .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-16)); min-height: 0; overflow-y: auto; } }
-@media (max-width: 1000px) { .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { order: -1; border-top: 0; } }
+@media (min-width: 1101px) { .rc-whole:not(.is-bare) > .pg-columns > .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-16)); min-height: 0; overflow-y: auto; } }
+@media (max-width: 1100px) { .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { order: -1; border-top: 0; } }
 .rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { min-height: var(--ss-32); padding-block: var(--ss-4); color: var(--ant-color-text-secondary); }
 .rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-typography { font-size: var(--ss-text-small); font-weight: 600; color: inherit; }
 .rd-beside.ant-collapse > .ant-collapse-item:first-child > .ant-collapse-header { display: none; }
@@ -491,7 +497,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (min-width: 601px) { .rc-whole.is-bare .rd-beside .ant-descriptions-item-label { width: var(--ss-fact-label-wide); } }
 
 /* The line between the facts and the work runs from top to bottom, as in Folk; rows stand 28 apart and one larger gap leads a group. */
-@media (min-width: 1001px) {
+@media (min-width: 1101px) {
   .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { position: relative; column-gap: var(--ss-48); border-top: 0; align-items: stretch; }
   .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--ss-record-side) + var(--ss-24)); width: 1px; background: var(--ant-color-border-secondary); }
   .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { align-self: start; padding-inline-end: 0; border-inline-end: 0; }
@@ -523,7 +529,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .rc-short.has-long li > :nth-child(n + 3) { grid-column: 1 / -1; }
 }
 /* The line reaches the foot of the page also when little stands on it; the first heading stands as close under the tabs as the first fact on the left. */
-@media (min-width: 1001px) {
+@media (min-width: 1101px) {
   .ss-record.pg-open.rc-whole:not(.is-bare) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ss-top)); }
   .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { flex: 1 1 auto; align-content: start; }
   .rc-short li { align-items: center; }
@@ -600,3 +606,5 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-figures dd button:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: var(--ss-radius); }
 .pg-figures dd.pg-figure-note { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; line-height: 18px; }
 @media (max-width: 600px) { .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* A phone has one search, in the top bar; the chart search stands under the dots there. */
+@media (max-width: 600px) { .ss-record.pg-open > .pg-head > .pg-actions > .mh-find { display: none; } }

@@ -162,6 +162,7 @@
 .ov-now dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ov-now dd { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 600; line-height: 24px; overflow-wrap: anywhere; }
 .ov-now dd.is-late, .ov-date.is-late { color: var(--ss-bad); }
+.ov-now dd.is-soon, .ov-now dd.is-soon a { color: var(--ss-warn); }
 .ov-now dd.ov-note { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; line-height: 18px; }
 .ov-rows, .ov-team { list-style: none; margin: 0; padding: 0; }
 .ov-rows li { display: flex; align-items: center; gap: var(--ss-16); min-height: 44px; padding: 6px 0; border-top: 1px solid var(--ss-line); }

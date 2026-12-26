@@ -124,7 +124,7 @@ export function ActivityTimeline({ object, id, canAdd, allTo, frame, only }: { o
   const begun = htmlToText(data?.draft);
   const tools = canAdd && !writing && <span className="at-start">{crm
     ? <Meet object={object} recordId={id} onDone={() => void refresh()}>{(more, pick) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'note', label: begun ? 'Continue draft' : 'Note' }, { key: 'contact', label: 'Call or other contact' }, ...more], onClick: ({ key }) => (key === 'note' ? setWriting(true) : key === 'contact' ? setLogging('typed') : pick(key)) }}><Button size="small">Log activity</Button></Dropdown>}</Meet>
-    : <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : contactLog ? 'Note for the team' : 'Log activity'}</Button>}</span>;
+    : <Button size="small" icon={contactLog && !begun ? <Icon name="chat" /> : undefined} onClick={() => setWriting(true)}>{begun ? 'Continue draft' : contactLog ? 'Comment for the team' : 'Log activity'}</Button>}</span>;
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 

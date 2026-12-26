@@ -99,7 +99,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
   const consents = await safe(async () => withoutClosed((await listRecords(ctx, 'consent', { filters: [{ field: 'member_id', op: 'eq', value: memberId }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 20 })).records), [] as RecordRow[]);
   const ascmi = consents.find((c) => String(c.type ?? '').startsWith('ascmi')) ?? null;
   // What the member's head warns about, each with the page that settles it (MEMB-220). The lead time is the agency's own (authorization warnings).
-  const alerts: Array<{ text: string; path: string; on?: string }> = [];
+  const alerts: Array<{ text: string; path: string; on?: string; kind?: 'authorization' }> = [];
   const lead = authSettings(ctx.agency).alertDays[0]!;
   const missed = ctx.can('calendar_event.view') ? await safe(async () => withoutClosed((await listRecords(ctx, 'calendar_event', { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'eq', value: 'no_show' }, { field: 'start_at', op: 'gte', value: addDays(today, -30) }], pageSize: 20 })).records), []) : [];
   if (missed.length) alerts.push({ text: `${count(missed.length, 'missed appointment')} in 30 days`, path: `/o/member/${memberId}?tab=timeline` });
@@ -112,7 +112,7 @@ export async function caseOverview(ctx: Ctx, memberId: string, episodeId?: strin
     ?? auths.find((a) => type(a) && ['draft', 'submitted', 'pended'].includes(String(a.status))) ?? null;
   const service = current((a) => String(a.type ?? 'initial') !== 'outreach');
   const approvalEnds = day(service?.end_date);
-  if (approvalEnds && ['approved', 'partial'].includes(String(service!.status)) && approvalEnds >= today && approvalEnds <= addDays(today, lead)) alerts.push({ text: 'Approval ends', on: approvalEnds, path: `/o/authorization/${String(service!.id)}` });
+  if (approvalEnds && ['approved', 'partial'].includes(String(service!.status)) && approvalEnds >= today && approvalEnds <= addDays(today, lead)) alerts.push({ text: 'Approval ends', kind: 'authorization', on: approvalEnds, path: `/o/authorization/${String(service!.id)}` });
   const outreach = current((a) => String(a.type) === 'outreach');
 
   const coverage = await safe(async () => (await query<{ active: boolean | null; payer_id: string | null; run_at: string; payer: string | null }>(

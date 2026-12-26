@@ -88,6 +88,13 @@ function About({ member }: { member: RecordRow }) {
     member.safety_hold && !danger ? 'Safety hold' : null,
     ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? flagWords(f)),
     ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
+    // How it is safe to reach this person stands in the same line, readable without a press: a member can set each of these alone on the member website,
+    // and the page must warn also when nothing else does (COMP-160).
+    member.unsafe_to_text === true ? 'Unsafe to text' : null,
+    member.confidential_address === true ? 'Confidential address' : null,
+    typeof member.safe_phone === 'string' && member.safe_phone ? `Safe number ${formatPhone(member.safe_phone)}` : null,
+    typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' ? `No messages ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}` : null,
+    member.discreet_notices === true && !member.safety_hold ? 'Discreet notices' : null,
     allergies && allergies.list.length > 0 ? `Allergies: ${allergyWords(allergies.list)}` : null,
   ].filter((x): x is string => Boolean(x));
   const rules = reachRules(member);
@@ -99,7 +106,7 @@ function About({ member }: { member: RecordRow }) {
         {member.date_of_birth ? <span>{age !== null ? <>{ageWords(String(member.date_of_birth), agencyToday(), age)}<span className="mh-born">, born {formatDate(member.date_of_birth)}</span></> : `Born ${formatDate(member.date_of_birth)}`}</span> : <span>No date of birth</span>}
         {Boolean(member.number) && <span className="mh-more">{String(member.number)}</span>}
         {[label('sex_at_birth', member.sex_at_birth), label('pronouns', member.pronouns)].filter(Boolean).map((x) => <span key={x} className="mh-more">{x}</span>)}
-        {primary && <span className="mh-more">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
+        {primary && <span className="mh-dx">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
       </p>
       <p className="mh-id">
         {phone ? <span><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && <b className="mh-note">{notes.join(', ')}</b>}</span> : <span>No phone</span>}
@@ -133,12 +140,14 @@ function About({ member }: { member: RecordRow }) {
 
 /** Flags that say how to talk with or write to a member; they are plain words beside the phone number. Every other flag can harm somebody and stands in the red line. */
 const TALK = ['interpreter_needed', 'hearing_or_vision_support', 'do_not_leave_voicemail', 'do_not_send_mail', 'no_fixed_address'];
+/** A time of day as people read it: "9:00 PM" from "21:00:00". */
+const formatClockTime = (t: string) => { const [h, m] = t.split(':').map(Number); return `${((h! + 11) % 12) + 1}:${String(m ?? 0).padStart(2, '0')} ${h! < 12 ? 'AM' : 'PM'}`; };
 /** How it is safe to reach this member, said before anybody does (COMP-160). */
 export function reachRules(member: RecordRow) {
   return [
     typeof member.safe_phone === 'string' && member.safe_phone && `Safe number ${formatPhone(member.safe_phone)}.`,
     member.ok_voicemail === false && 'No voicemail.', member.unsafe_to_text === true && 'Unsafe to text.',
-    typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' && `No messages from ${member.quiet_start.slice(0, 5)} to ${member.quiet_end.slice(0, 5)}.`,
+    typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' && `No messages from ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}.`,
     member.confidential_address === true && 'The address is confidential: never say it, and never ask why.', member.discreet_notices === true && 'Notices say nothing about care.',
   ].filter(Boolean).join(' ');
 }
@@ -184,7 +193,8 @@ function Buttons({ member }: { member: RecordRow }) {
     <>
       <MemberTodos memberId={member.id} memberName={String(member.first_name ?? member._name ?? 'this member')} />
       {can('outreach_attempt.view') && <Button icon={<Icon name="phone" />} onClick={() => setContact(true)}>{contactName}</Button>}
-      {can('conversation.view') && <Link className="mh-talk" to={`/o/member/${member.id}?tab=messages`}><Button icon={<Icon name="chat" />} aria-label="Message" /></Link>}
+      {/* The sign for a message stands only where a message may be written: not for a member who takes no texts or for whom a text is unsafe. Messages stays a tab. */}
+      {can('conversation.view') && member.unsafe_to_text !== true && member.ok_text !== false && <Link className="mh-talk" to={`/o/member/${member.id}?tab=messages`}><Button icon={<Icon name="chat" />} aria-label="Message" /></Link>}
       {can('note.create') && <Link className="pg-grow" to={`/notes/new?member=${member.id}${ep ? `&episode=${ep.id}` : ''}`}><Button type="primary" icon={<Icon name="note" />}>Write note</Button></Link>}
       <Button className="mh-find" icon={<Icon name="search" />} aria-label="Search chart" title="Search chart" onClick={() => setFind('')} />
       {find !== null && <ChartSearchDrawer id={member.id} first={find} onClose={() => setFind(null)} />}
