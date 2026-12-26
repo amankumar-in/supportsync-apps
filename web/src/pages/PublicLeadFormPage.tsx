@@ -65,7 +65,8 @@ export function PublicLeadFormPage() {
             <h1>{data.heading && !(data.kind === 'referral' && lang === 'es') ? data.heading : data.kind === 'referral' ? t.referralHeading : 'Contact us'}</h1>
             {data.intro && <p className="crm-public-intro">{data.intro}</p>}
             {data.kind === 'referral' && <p>{t.next}{data.phone ? ` ${t.help(data.phone)}` : ''}</p>}
-            <p><Calls>{data.kind === 'referral' ? t.emergency : data.kind === 'partner' ? 'Do not include details about the people you serve.' : 'Do not include medical details. In an emergency, call 911.'}</Calls></p>
+            {/* The agency's own words may already ask a partner for no health details: then the built-in sentence would say it twice. Anything else keeps it. */}
+            {!(data.kind === 'partner' && /health (information|details)/i.test(data.intro ?? '')) && <p><Calls>{data.kind === 'referral' ? t.emergency : data.kind === 'partner' ? 'Do not include details about the people you serve.' : 'Do not include medical details. In an emergency, call 911.'}</Calls></p>}
             {data.kind === 'referral' && lang === 'es' && <p>{t.unreviewed}</p>}
             <Form form={form} layout="vertical" onFinish={(v: Record<string, unknown>) => void submit(v)} requiredMark="optional" scrollToFirstError>
               <LeadFormFields questions={questions} words={data.kind !== 'referral' ? { lang: 'en', first: t.first, required: t.required } : lang === 'es'
