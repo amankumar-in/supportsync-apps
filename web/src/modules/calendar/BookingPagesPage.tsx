@@ -3,7 +3,7 @@
 // questions, and what members may change afterwards. Each page has a public link, single-use
 // personal links, and numbers on how it is used.
 import { useOpened } from '../../lib/opened';
-import { Link, useSearchParams } from 'react-router';
+import { Link, Navigate, useSearchParams } from 'react-router';
 import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -31,8 +31,14 @@ export function BookingPagesPage() {
   const { message } = App.useApp();
   const pages = useQuery({ queryKey: ['cal', 'booking-pages'], queryFn: () => cal<{ pages: PageRow[] }>('/api/calendar/booking-pages') });
   // A link to one booking page opens its form here (`recordPath`).
-  const [asked, setAsked] = useSearchParams(); const [editing, setEditingTo] = useState<string | 'new' | null>(() => (may('edit') ? asked.get('page') : null));
+  const [asked, setAsked] = useSearchParams(); const want = asked.get('page'); const [editing, setEditingTo] = useState<string | 'new' | null>(null);
   const setEditing = (to: string | 'new' | null) => { setEditingTo(to); if (!to && asked.has('page')) setAsked((now) => { const next = new URLSearchParams(now); next.delete('page'); return next; }, { replace: true }); };
+  const found = pages.data?.pages; const mayEdit = may('edit');
+  useEffect(() => {
+    if (!want || !found || !mayEdit) return;
+    if (found.some((p) => p.id === want)) setEditingTo(want);
+    else { void message.warning('This booking page was deleted or does not exist.'); setAsked((now) => { const next = new URLSearchParams(now); next.delete('page'); return next; }, { replace: true }); }
+  }, [want, found, mayEdit, message, setAsked]);
   const [stats, setStats] = useState<PageRow | null>(null);
   const [linkFor, setLinkFor] = useState<PageRow | null>(null);
   const [embed, setEmbed] = useState<PageRow | null>(null);
@@ -57,6 +63,8 @@ export function BookingPagesPage() {
             ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown> },
           ]} />
       )}
+      {/* Who may only read a booking page reads it on the general page, as before. */}
+      {want && !may('edit') && <Navigate replace to={`/o/booking_page/${want}?record=1`} />}
       {editing && <PageEditor id={editing === 'new' ? null : editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); void pages.refetch(); }} />}
       {stats && <StatsDrawer page={stats} onClose={() => setStats(null)} />}
       {embed && <EmbedDialog page={embed} onClose={() => setEmbed(null)} />}

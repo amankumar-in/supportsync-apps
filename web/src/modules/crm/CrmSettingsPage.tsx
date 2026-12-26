@@ -1,5 +1,6 @@
 // Admin › CRM settings: how fast leads are answered, when partner agreements are renewed, how long closed leads are kept, and who gets the leads.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useUnsavedView } from '../../platform/Views';
 import { CrmFrame } from './Frame';
 import { Checkbox, App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -35,7 +36,7 @@ export function CrmSettingsPage() {
 }
 
 function SettingsForm({ start }: { start: Settings }) {
-  const { picklist, meta } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [s, setS] = useState(start); const [changed, setChanged] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const { picklist, meta } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [s, setS] = useState(start); const [changed, setChanged] = useState(false); useUnsavedView(changed); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const shares = useQuery({ queryKey: ['crm-shares'], queryFn: () => api<{ people: Share[] }>('/api/actions/get_lead_distribution', { json: {} }) });
   const set = (patch: Partial<Settings>) => { setS({ ...s, ...patch }); setChanged(true); }; const options = (key: string) => (picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   const rule = (i: number, patch: Partial<Rule>) => set({ response_rules: s.response_rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });

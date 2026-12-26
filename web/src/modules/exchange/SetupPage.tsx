@@ -12,7 +12,7 @@ import { UserInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Fold, Folds, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
-import { States } from '../../platform/Views';
+import { States, useUnsavedView } from '../../platform/Views';
 import { ExchangeFrame } from './Frame';
 import '../../styles/exchange.css';
 import { count, errorText, FormDialog, FormError, Loaded, NoAccess, required } from '../billing/shared';
@@ -68,16 +68,16 @@ function Rules({ options }: { options: Options }) {
   return <Loaded query={query} rows={8} title="Could not load the rules">{(d) => <RulesForm key={JSON.stringify(d.settings)} options={options} settings={d.settings} canEdit={d.canEdit} />}</Loaded>;
 }
 function RulesForm({ options, settings, canEdit }: { options: Options; settings: Settings; canEdit: boolean }) {
-  const { message } = App.useApp(); const { picklist } = useMeta(); const refresh = useExchangeRefresh(); const schemas = useSchemas(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null);
+  const { message } = App.useApp(); const { picklist } = useMeta(); const refresh = useExchangeRefresh(); const schemas = useSchemas(); const [form] = Form.useForm(); const [busy, setBusy] = useState(false); const [error, setError] = useState<string | null>(null); const [touched, setTouched] = useState(false); useUnsavedView(touched);
   const plans = options.profiles.filter((p) => !p.is_reference && p.payer_id).map((p) => ({ id: p.payer_id!, name: options.payers.find((x) => x.id === p.payer_id)?.name ?? p.name })); const methods = (picklist('outreach_method')?.options ?? []).filter((m) => m.active !== false); const cs = options.programs.filter((p) => p.type === 'cs');
   const services = (schemas.data?.files.find((f) => f.id === 'CS_RTF')?.columns ?? []).filter((c) => c.format === 'ind1').map((c) => ({ value: c.id, label: c.label.split(': ').slice(1).join(': ') || c.label }));
   const save = async (v: Partial<Settings>) => {
     setBusy(true); setError(null);
-    try { await api('/api/exchange/settings', { method: 'PUT', json: { ...v, taskAssigneeId: v.taskAssigneeId ?? null, backupId: v.backupId ?? null, ackDays: clean(v.ackDays), repeatReferralStatus: clean(v.repeatReferralStatus), csServiceByProgram: clean(v.csServiceByProgram), crosswalks: { outreachMethod: nulls(v.crosswalks?.outreachMethod), interactionMethod: nulls(v.crosswalks?.interactionMethod) } } }); message.success('Saved'); refresh(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+    try { await api('/api/exchange/settings', { method: 'PUT', json: { ...v, taskAssigneeId: v.taskAssigneeId ?? null, backupId: v.backupId ?? null, ackDays: clean(v.ackDays), repeatReferralStatus: clean(v.repeatReferralStatus), csServiceByProgram: clean(v.csServiceByProgram), crosswalks: { outreachMethod: nulls(v.crosswalks?.outreachMethod), interactionMethod: nulls(v.crosswalks?.interactionMethod) } } }); message.success('Saved'); setTouched(false); refresh(); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
   const days = (name: string, label: string, min: number, max: number, extra?: string) => <Form.Item name={name} label={label} extra={extra} rules={[required(label)]}><InputNumber min={min} max={max} precision={0} className="ss-full" /></Form.Item>;
   return (
-    <Form form={form} layout="vertical" requiredMark="optional" disabled={!canEdit} initialValues={settings} onFinish={(v) => void save(v as Partial<Settings>)}>
+    <Form form={form} layout="vertical" requiredMark="optional" disabled={!canEdit} initialValues={settings} onValuesChange={() => setTouched(true)} onFinish={(v) => void save(v as Partial<Settings>)}>
       <Section title="Approval and tasks">
         <Form.Item name="requireSecondApprover" label="Require second approval" valuePropName="checked"><Switch /></Form.Item>
         <div className="bl-form-row"><Form.Item name="taskAssigneeId" label="Assign tasks to"><UserInput /></Form.Item><Form.Item name="backupId" label="Backup"><UserInput /></Form.Item></div>

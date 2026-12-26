@@ -1,6 +1,6 @@
 // Admin › CRM settings › Lead conversion: which lead fields go along to the records a conversion makes (precedent: Salesforce lead field mapping).
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { States } from '../../platform/Views';
+import { States, useUnsavedView } from '../../platform/Views';
 import { CrmFrame } from './Frame';
 import { App, Button, Select, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -26,7 +26,7 @@ export function ConversionPage() {
 
 function Editor({ targets }: { targets: Target[] }) {
   const { message } = App.useApp(); const client = useQueryClient(); const [key, setKey] = useState(targets[0]!.key); const [all, setAll] = useState<Record<string, Pair[]>>(() => Object.fromEntries(targets.map((t) => [t.key, t.own])));
-  const [changed, setChanged] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const [changed, setChanged] = useState(false); useUnsavedView(changed); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const target = targets.find((t) => t.key === key)!; const rows = all[key]!; const set = (next: Pair[]) => { setAll({ ...all, [key]: next }); setChanged(true); };
   const save = async () => {
     setBusy(true); setProblem(null);

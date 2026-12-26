@@ -1,5 +1,6 @@
 // Admin › CRM settings › Lead scoring: points for what is on a lead and for what happened with it. People who ask for care are never scored on health.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useUnsavedView } from '../../platform/Views';
 import { CrmFrame } from './Frame';
 import { App, Button, Checkbox, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -25,7 +26,7 @@ export function ScoringPage() {
 }
 
 function Editor({ start }: { start: Answer }) {
-  const { picklist } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [who, setWho] = useState<'partner' | 'member'>('partner'); const [all, setAll] = useState<Rules>({ partner: start.partner, member: start.member }); const [changed, setChanged] = useState(false); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
+  const { picklist } = useMeta(); const { message } = App.useApp(); const client = useQueryClient(); const [who, setWho] = useState<'partner' | 'member'>('partner'); const [all, setAll] = useState<Rules>({ partner: start.partner, member: start.member }); const [changed, setChanged] = useState(false); useUnsavedView(changed); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const part = all[who]; const fields = start.fields[who]; const set = (patch: Partial<Part>) => { setAll({ ...all, [who]: { ...part, ...patch } }); setChanged(true); }; const rule = (i: number, r: Rule) => set({ rules: part.rules.map((x, j) => (j === i ? r : x)) });
   const looks = [{ label: 'Fields', options: fields.map((f) => ({ value: `field:${f.key}`, label: f.label })) }, { label: 'Activity', options: start.events.map((e) => ({ value: `event:${e.key}`, label: e.label })) }];
   const save = async () => {
