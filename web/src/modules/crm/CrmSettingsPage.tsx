@@ -1,5 +1,6 @@
 // Admin › CRM settings: how fast leads are answered, when partner agreements are renewed, how long closed leads are kept, and who gets the leads.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CrmFrame } from './Frame';
 import { Checkbox, App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { Link } from 'react-router';
@@ -8,7 +9,7 @@ import { isCompany, useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
+import { Nothing, Notice, Page, Section } from '../../ui/Page';
 import { MailLoggingRules } from '../messaging/MailLogging';
 import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
@@ -45,8 +46,7 @@ function SettingsForm({ start }: { start: Settings }) {
   };
   const sources = options('lead_source'); const priorities = options('priority');
   return (
-    <Page>
-      <Head title="CRM settings" tab="CRM settings" actions={changed && <Button type="primary" loading={busy} disabled={incomplete} onClick={() => void save()}>Save settings</Button>} />
+    <CrmFrame actions={changed && <Button type="primary" loading={busy} disabled={incomplete} onClick={() => void save()}>Save settings</Button>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form layout="vertical">
         <Section title="Response time">
@@ -94,6 +94,6 @@ function SettingsForm({ start }: { start: Settings }) {
             columns={[{ title: 'Owner', dataIndex: 'name', render: (v: string) => <b>{v}</b> }, { title: 'Last 30 days', dataIndex: 'given', align: 'right' }, { title: 'Open', dataIndex: 'open', align: 'right' }]} />
         )}
       </Section>
-    </Page>
+    </CrmFrame>
   );
 }

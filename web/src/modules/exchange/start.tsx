@@ -24,7 +24,7 @@ const onlyPlan = (o: Options) => { const mine = [...new Set(o.profiles.map((p) =
 export const PlanSelect = ({ options, value, onChange, id }: { options: Options; value?: string; onChange?: (v: string) => void; id?: string }) => <Select id={id} value={value} onChange={onChange} placeholder="Select" showSearch={searchBox(options.payers.length)} options={options.payers.map((p) => ({ value: p.id, label: p.name }))} />;
 
 function setupGap(options: Options, payer: string | undefined, go: (to: string) => void): Situation | false {
-  return Boolean(payer) && !planOf(options, payer) && { tone: 'warn', title: 'This plan has no file setup', action: options.can.createSetup && <Button size="small" onClick={() => go(`${paths.setup}?newFor=${payer}`)}>Add setup</Button> };
+  return Boolean(payer) && !planOf(options, payer) && { tone: 'warn', title: 'This plan has no file setup', action: options.can.createSetup && <Button size="small" onClick={() => go(`${paths.setup}&newFor=${payer}`)}>Add setup</Button> };
 }
 
 export function ReceiveFile({ options, start, onClose }: { options: Options; start: Start; onClose: () => void }) {

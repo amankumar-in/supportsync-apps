@@ -4,7 +4,7 @@ import { withQuery } from '../../platform/Views';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Dropdown, Form, Input, InputNumber, Select, Tabs, type MenuProps, type TableProps } from 'antd';
 import { useEffect, useState } from 'react';
-import { Navigate, useNavigate, useSearchParams } from 'react-router';
+import { Navigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { formatDate, formatMoney } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -18,6 +18,7 @@ import { Count, Head, MoreActions, Nothing, Page } from '../../ui/Page';
 import { billingPost, useAll, useBillingRefresh } from './data';
 import { AGE_BANDS, DEADLINES, inTab, isOpen, KEYS, logAction, patchItem, TAB_FILTERS, TABS, toFilters, type FilterKey, type FollowUpFilters, type FollowUpTab } from './followUpData';
 import { NoteDialog } from './FollowUpWork';
+import { Playbook } from './PlaybookPage';
 import { RebillModal } from './Rebill';
 import { RejectionList, useRejections } from './RejectionList';
 import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, required, usePhone, usePickLabel, useListExport } from './shared';
@@ -34,12 +35,13 @@ export function FollowUpPage() {
   const { can } = useMeta(); const [params] = useSearchParams(); const item = params.get('item'); const moved = MOVED[params.get('view') ?? ''];
   if (item) return <Navigate replace to={paths.followUpItem(item)} />;
   if (moved) return <Navigate replace to={moved} />;
-  return can('work_item.view') ? <Worklist /> : <Page><NoAccess what="see denials and follow-up" /></Page>;
+  // Who may read the playbook and not the worklist sees the playbook alone, as on its old page.
+  return can('work_item.view') ? <Worklist /> : can('denial_playbook.view') ? <Page className="ss-list"><Head title="Denials and follow-up" about="Playbook" /><Playbook /></Page> : <Page><NoAccess what="see denials and follow-up" /></Page>;
 }
 
 function Worklist() {
-  const { can, meta, picklist } = useMeta(); const { message, modal } = App.useApp(); const navigate = useNavigate(); const client = useQueryClient(); const refresh = useBillingRefresh(); const phone = usePhone(); const pick = usePickLabel(); const [params, setParams] = useSearchParams();
-  const asked = params.get('tab') ?? params.get('type') ?? ''; const tab: FollowUpTab = asked === 'resolved' ? 'closed' : TABS.includes(asked as FollowUpTab) ? (asked as FollowUpTab) : 'open'; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as FollowUpFilters;
+  const { can, meta, picklist } = useMeta(); const { message, modal } = App.useApp(); const client = useQueryClient(); const refresh = useBillingRefresh(); const phone = usePhone(); const pick = usePickLabel(); const [params, setParams] = useSearchParams();
+  const asked = params.get('tab') ?? params.get('type') ?? ''; const book = asked === 'playbook' && can('denial_playbook.view'); const tab: FollowUpTab = asked === 'resolved' ? 'closed' : TABS.includes(asked as FollowUpTab) ? (asked as FollowUpTab) : 'open'; const p = Object.fromEntries(KEYS.map((k) => [k, params.get(k)])) as FollowUpFilters;
   const [text, setText] = useState(params.get('q') ?? ''); const [q, setQ] = useState(text); const [page, setPage] = useState(1); const [pageSize, setPageSize] = useState(50); const [chosen, setChosen] = useState<WorkItem[]>([]); const [ask, setAsk] = useState<'assign' | 'note' | 'write-off' | 'save' | null>(null); const [rebilling, setRebilling] = useState<Claim[] | null>(null); const [busy, setBusy] = useState(false);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const update = (changes: Record<string, string | null | undefined>) => { setParams((now) => { const next = new URLSearchParams(now); next.delete('type'); for (const [k, v] of Object.entries({ tab, ...changes })) { if (v) next.set(k, v); else next.delete(k); } return next; }); setPage(1); setChosen([]); };
@@ -81,14 +83,15 @@ function Worklist() {
   const tabOf = (t: FollowUpTab, words: string, late?: boolean) => { const k = t === 'closed' ? 0 : t === 'rejection' && can('claim.view') ? everyRejection.data?.claims ?? 0 : n(t); return { key: t, label: <>{words}{k ? <Count n={k} tone={late ? 'late' : undefined} /> : null}</> }; };
   const menu = [
     ...files('work_item', listParams, ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'payer_reason_text', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id', 'follow_up_on', 'outcome', 'recovered'],
-      ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id']), ...(can('denial_playbook.view') ? [{ key: 'playbook', label: 'Playbook', onClick: () => navigate(paths.playbook) }] : []), { type: 'divider' as const },
+      ['number', 'type', 'status', 'claim_id', 'member_id', 'payer_id', 'payer_reason_codes', 'root_cause', 'amount', 'received_on', 'deadline', 'assignee_id']), { type: 'divider' as const },
     ...saved.map((v) => ({ key: v.id, label: `${v.name}${v.shared ? ' (shared)' : ''}`, onClick: () => show(v) })), ...(filtered && !viewing ? [{ key: 'save', label: 'Save this view', onClick: () => setAsk('save') }] : []), ...(viewing && (!viewing.shared || can('setup.customize')) ? [{ key: 'drop', danger: true, label: `Delete the view ${viewing.name}`, onClick: () => removeView(viewing) }] : []),
   ].filter((x, i, all) => !('type' in x) || i < all.length - 1) as NonNullable<MenuProps['items']>;
   const sum = chosen.reduce((s, r) => s + Number(r.amount ?? 0), 0);
   return (
     <Page className="ss-list">
-      <Head title="Denials and follow-up" about={viewing?.name} actions={<MoreActions items={menu} />} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => update({ tab: t, sort: null, view_id: null })} items={[tabOf('open', 'All open'), tabOf('rejection', 'Rejections', true), tabOf('denial', 'Denials', true), tabOf('underpayment', 'Underpayments'), tabOf('no_response', 'No answer'), tabOf('appealed', 'Appealed'), tabOf('closed', 'Closed')]} />
+      <Head title="Denials and follow-up" about={book ? undefined : viewing?.name} actions={!book && <MoreActions items={menu} />} />
+      <Tabs className="ss-view-tabs" activeKey={book ? 'playbook' : tab} onChange={(t) => update({ tab: t, sort: null, view_id: null })} items={[tabOf('open', 'All open'), tabOf('rejection', 'Rejections', true), tabOf('denial', 'Denials', true), tabOf('underpayment', 'Underpayments'), tabOf('no_response', 'No answer'), tabOf('appealed', 'Appealed'), tabOf('closed', 'Closed'), ...(can('denial_playbook.view') ? [{ key: 'playbook', label: 'Playbook' }] : [])]} />
+      {book ? <Playbook /> : <>
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder={grouped ? 'Search claims' : 'Search follow-up'} aria-label={grouped ? 'Search claims' : 'Search follow-up'} value={text} onChange={(e) => setText(e.target.value)} />
         {phone ? <MoreFilters active={mainOn + restOn}>{[...main, ...rest]}</MoreFilters> : <>{main}{rest.length > 0 && <MoreFilters active={restOn}>{rest}</MoreFilters>}</>}
@@ -110,6 +113,7 @@ function Worklist() {
           locale={{ emptyText: <Nothing title={filtered ? 'Nothing found' : EMPTY[tab]} /> }}
           pagination={{ current: page, pageSize, total, showSizeChanger: true, pageSizeOptions: [25, 50, 100, 200], hideOnSinglePage: total <= 25, onChange: (at, size) => { setPage(size === pageSize ? at : 1); setPageSize(size); }, showTotal: (k) => count(k, 'item') }} />
       )}
+      </>}
       <RebillModal claims={rebilling} onClose={() => setRebilling(null)} onDone={() => setChosen([])} />
       {ask === 'assign' && <FormDialog<{ user: string }> title={`Assign ${count(chosen.length, 'item')}`} ok="Assign" onClose={() => setAsk(null)} onSave={(v) => each((x) => patchItem(x.id, { assignee_id: v.user }), 'Assigned')}><Form.Item name="user" label="Assign to" rules={[required('Assign to')]}><UserInput /></Form.Item></FormDialog>}
       {ask === 'note' && <NoteDialog n={chosen.length} onClose={() => setAsk(null)} onRun={(action, words) => each((x) => logAction(x, meta.user.name, action, words), 'Note added')} />}

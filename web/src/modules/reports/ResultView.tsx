@@ -8,6 +8,7 @@ import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatNumber } from '../../lib/format';
 import { DataTable } from '../../platform/DataTable';
 import { recordPath } from '../../platform/FieldValue';
+import { withQuery } from '../../platform/Views';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
 import { Nothing, Status } from '../../ui/Page';
@@ -187,7 +188,7 @@ function Missing({ text, column, columns, row, object }: { text: string; column:
   return <>{parts.map((part, i) => {
     const field = column.fill?.find((x) => x.label === part)?.field; const via = field?.includes('.') ? field.split('.')[0]! : null; const at = columns.find((c) => c.field === via);
     const to = !field ? null : via ? (at && row.links[at.id]) ?? null : { object, id: row.id };
-    return <span key={part}>{i > 0 && ', '}{to && can(`${to.object}.edit`) ? <Link to={`${recordPath(to.object, to.id)}?edit=1&field=${field!.split('.').at(-1)!}`}>{part}</Link> : part}</span>;
+    return <span key={part}>{i > 0 && ', '}{to && can(`${to.object}.edit`) ? <Link to={withQuery(recordPath(to.object, to.id), `edit=1&field=${field!.split('.').at(-1)!}`)}>{part}</Link> : part}</span>;
   })}</>;
 }
 

@@ -58,7 +58,7 @@ registerModule({
     { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },
     { path: '/forms', element: page(() => import('./forms/FormsPage'), 'FormsPage') },
     { path: '/forms/responses', element: () => <ToTab to="/forms?tab=responses" /> },
-    { path: '/forms/packets', element: page(() => import('./forms/PacketsPage'), 'PacketsPage') },
+    { path: '/forms/packets', element: () => <Navigate replace to="/setup/forms?tab=packets" /> },
     { path: '/forms/responses/:id', element: page(() => import('./forms/ResponsePage'), 'ResponsePage') },
     { path: '/forms/responses/:id/print', element: page(() => import('./forms/ResponsePrintPage'), 'ResponsePrintPage') },
     { path: '/setup/forms', element: page(() => import('./builder/FormLibraryPage'), 'FormLibraryPage') },

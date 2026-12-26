@@ -9,7 +9,7 @@ import { Facts, Status, type Tone } from '../../ui/Page';
 import { PickTag } from '../billing/shared';
 import type { FileKind, FileRow, Fix, Options, Problem, ProfileStatus, PublicSource, SendRoute } from './types';
 
-export const paths = { list: '/exchange', tab: (t: string) => `/exchange?tab=${t}`, file: (id: string) => `/exchange/files/${id}`, setup: '/exchange/setup', setupTab: (t: string) => `/exchange/setup?tab=${t}`, plan: (id: string) => `/exchange/setup/${id}`, connection: (id: string) => `/exchange/connections/${id}` };
+export const paths = { list: '/exchange', tab: (t: string) => `/exchange?tab=${t}`, file: (id: string) => `/exchange/files/${id}`, setup: '/exchange?view=setup', setupTab: (t: string) => `/exchange?view=setup&tab=${t}`, plan: (id: string) => `/exchange/setup/${id}`, connection: (id: string) => `/exchange/connections/${id}` };
 export const FILE_ROUTES: Record<SendRoute, string> = { sftp: 'Secure file transfer (SFTP)', portal: 'Plan’s portal', secure_email: 'Secure email' };
 export const routeWord = (r: string | null | undefined) => (r ? ({ ...FILE_ROUTES, not_set: 'Not set', upload: 'Uploaded', download: 'Downloaded' } as Record<string, string>)[r] ?? r : '');
 

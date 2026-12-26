@@ -3,6 +3,7 @@
 // questions, and what members may change afterwards. Each page has a public link, single-use
 // personal links, and numbers on how it is used.
 import { useOpened } from '../../lib/opened';
+import { Link, useSearchParams } from 'react-router';
 import { PersonalLink } from './PersonalLink';
 import { CopyOutlined, DeleteOutlined, EllipsisOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -29,7 +30,9 @@ export function BookingPagesPage() {
   const { can } = useMeta(); const may = (action: string) => can(`booking_page.${action}`) && can('scheduling.manage_others');
   const { message } = App.useApp();
   const pages = useQuery({ queryKey: ['cal', 'booking-pages'], queryFn: () => cal<{ pages: PageRow[] }>('/api/calendar/booking-pages') });
-  const [editing, setEditing] = useState<string | 'new' | null>(null);
+  // A link to one booking page opens its form here (`recordPath`).
+  const [asked, setAsked] = useSearchParams(); const [editing, setEditingTo] = useState<string | 'new' | null>(() => (may('edit') ? asked.get('page') : null));
+  const setEditing = (to: string | 'new' | null) => { setEditingTo(to); if (!to && asked.has('page')) setAsked((now) => { const next = new URLSearchParams(now); next.delete('page'); return next; }, { replace: true }); };
   const [stats, setStats] = useState<PageRow | null>(null);
   const [linkFor, setLinkFor] = useState<PageRow | null>(null);
   const [embed, setEmbed] = useState<PageRow | null>(null);
@@ -50,7 +53,7 @@ export function BookingPagesPage() {
             { title: 'Booking', dataIndex: 'mode', render: (v: string) => (v === 'instant' ? 'Instant' : 'Approval required') },
             { title: '', key: 'more', width: 56, render: (_, p) => <Dropdown trigger={['click']} menu={{ items: [
               ...(may('edit') ? [{ key: 'edit', label: 'Edit', onClick: () => setEditing(p.id) }] : []),
-              { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) },
+              { key: 'link', label: 'Create personal link', onClick: () => setLinkFor(p) }, { key: 'embed', label: 'Embed', onClick: () => setEmbed(p) }, { key: 'stats', label: 'Usage', onClick: () => setStats(p) }, { key: 'record', label: <Link to={`/o/booking_page/${p.id}?record=1`}>All fields and files</Link> },
             ] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${p.name}`} /></Dropdown> },
           ]} />
       )}

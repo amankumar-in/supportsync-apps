@@ -1,5 +1,6 @@
 // Admin › CRM settings › Pipelines: the stages of opportunities and leads, in order, and what each one asks for (precedent: HubSpot pipelines, Salesforce Path).
 import { useQuery } from '@tanstack/react-query';
+import { CrmFrame } from './Frame';
 import { App, Button, Checkbox, Drawer, Form, Input, InputNumber, Select } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -8,7 +9,7 @@ import { useMeta } from '../../lib/meta';
 import { inProcess, resultOf } from '../../lib/pipeline';
 import type { PicklistOption } from '../../lib/types';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Head, MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Notice, Page, Section, Status } from '../../ui/Page';
 import { toneOf } from '../../ui/tone';
 import { MoveRecordsTo, moveAll, MovesTo, useStanding } from '../setup/stage-moves';
 import { SortRows } from './SortRows';
@@ -82,7 +83,7 @@ function PipelinePanel({ start, onSave, onClose }: { start: PicklistOption; onSa
 }
 
 export function PipelinesPage() {
-  const { can, picklist, object, refresh } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const [editing, setEditing] = useState<{ what: 'stage' | 'pipeline'; option: PicklistOption } | null>(null); const [problem, setProblem] = useState<string | null>(null);
+  const { can, picklist, object, refresh } = useMeta(); const { message, modal } = App.useApp(); const [params, setParams] = useSearchParams(); const keep = (next: Record<string, string | null>) => setParams((now) => { const p = new URLSearchParams(now); for (const [k, v] of Object.entries(next)) if (v) p.set(k, v); else p.delete(k); return p; }, { replace: true }); const [editing, setEditing] = useState<{ what: 'stage' | 'pipeline'; option: PicklistOption } | null>(null); const [problem, setProblem] = useState<string | null>(null);
   const kind: Kind = params.get('of') === 'leads' ? 'lead' : 'opportunity'; const k = KINDS[kind];
   const pipelines = picklist('opportunity_pipeline')?.options ?? []; const process = params.get('pipeline'); const all = picklist(k.list)?.options ?? []; const shown = all.filter((o) => kind === 'lead' || !process || inProcess(o, process));
   if (!can('setup.customize')) return <Page><Nothing title="You cannot open pipelines"><AskAdmin /></Nothing></Page>;
@@ -105,21 +106,20 @@ export function PipelinesPage() {
     o.required?.length ? `Needs ${o.required.length > 2 ? plural(o.required.length, 'field') : o.required.map(field).join(' and ')}` : '', o.moves_to?.length ? `Moves to ${plural(o.moves_to.length, 'stage')}` : '', o.roles?.length ? `For ${plural(o.roles.length, 'role')}` : '', o.stale_days ? `Quiet after ${plural(o.stale_days, 'day')}` : '',
   ];
   return (
-    <Page>
-      <Head back={{ to: '/admin/crm', label: 'CRM settings' }} title="Pipelines" tab="Pipelines"
-        actions={<><MoreActions items={[{ key: 'reset', label: `Reset ${k.many.toLowerCase()} to standard`, onClick: reset }]} /><Button type="primary" onClick={() => setEditing({ what: 'stage', option: { value: '', label: '', color: 'blue', active: true, ...(process ? { pipelines: [process] } : {}) } })}>Add {k.one}</Button></>} />
+    <CrmFrame
+        actions={<><MoreActions items={[{ key: 'reset', label: `Reset ${k.many.toLowerCase()} to standard`, onClick: reset }]} /><Button type="primary" onClick={() => setEditing({ what: 'stage', option: { value: '', label: '', color: 'blue', active: true, ...(process ? { pipelines: [process] } : {}) } })}>Add {k.one}</Button></>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Choose label="Records" value={kind} onChange={(v) => setParams(v === 'lead' ? { of: 'leads' } : {}, { replace: true })} options={[{ value: 'opportunity', label: 'Opportunities' }, { value: 'lead', label: 'Leads' }]} />
+      <Choose label="Records" value={kind} onChange={(v) => keep({ of: v === 'lead' ? 'leads' : null, pipeline: null })} options={[{ value: 'opportunity', label: 'Opportunities' }, { value: 'lead', label: 'Leads' }]} />
       {kind === 'opportunity' && (
         <Section title="Pipelines" count={pipelines.length} extra={<Button onClick={() => setEditing({ what: 'pipeline', option: { value: '', label: '', active: true } })}>Add pipeline</Button>}>
           <SortRows onOrder={(keys) => void order('opportunity_pipeline', pipelines, keys)} rows={pipelines.map((p) => ({ key: p.value, name: p.label, facts: [p.active === false && 'Not in use', plural(all.filter((s) => s.active !== false && inProcess(s, p.value)).length, 'stage'), p.forward_only && 'Only moves forward'], onOpen: () => setEditing({ what: 'pipeline', option: p }) }))} />
         </Section>
       )}
-      <Section title={k.many} count={shown.length} extra={kind === 'opportunity' && pipelines.length > 1 && <Select aria-label="Pipeline" className="crm-pick" value={process ?? ''} onChange={(v) => setParams(v ? { pipeline: v } : {}, { replace: true })} options={[{ value: '', label: 'All pipelines' }, ...pipelines.map((p) => ({ value: p.value, label: p.label }))]} />}>
+      <Section title={k.many} count={shown.length} extra={kind === 'opportunity' && pipelines.length > 1 && <Select aria-label="Pipeline" className="crm-pick" value={process ?? ''} onChange={(v) => keep({ pipeline: v || null })} options={[{ value: '', label: 'All pipelines' }, ...pipelines.map((p) => ({ value: p.value, label: p.label }))]} />}>
         <SortRows onOrder={(keys) => void order(k.list, all, keys)} rows={shown.map((o) => ({ key: o.value, name: o.label, title: <Status tone={toneOf(o.color)}>{o.label}</Status>, facts: factsOf(o), onOpen: () => setEditing({ what: 'stage', option: o }) }))} />
       </Section>
       {editing?.what === 'stage' && <StagePanel kind={kind} start={editing.option} onClose={() => setEditing(null)} onSave={(o) => store(k.list, all, o, kind === 'lead' ? 'Status saved' : 'Stage saved')} />}
       {editing?.what === 'pipeline' && <PipelinePanel start={editing.option} onClose={() => setEditing(null)} onSave={(o) => store('opportunity_pipeline', pipelines, o, 'Pipeline saved')} />}
-    </Page>
+    </CrmFrame>
   );
 }

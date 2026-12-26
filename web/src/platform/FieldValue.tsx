@@ -32,7 +32,9 @@ const PAGES: Record<string, string> = {
   exchange_file: '/exchange/files', exchange_profile: '/exchange/setup', exchange_connection: '/exchange/connections',
   grant: '/funding/grants', payment_batch: '/billing/payment-batches', report_release: '/reports/releases',
 };
-export const recordPath = (object: string, id: string) => `${PAGES[object] ?? `/o/${object}`}/${id}`;
+/** A record that is read and worked on inside its list, opened by a word in the address. "All fields and files" there leads to the general page (`?record=1`). */
+const OPENED_IN: Record<string, (id: string) => string> = { eligibility_batch: (id) => `/eligibility?batch=${id}`, booking_page: (id) => `/calendar/booking-pages?page=${id}` };
+export const recordPath = (object: string, id: string) => OPENED_IN[object]?.(id) ?? `${PAGES[object] ?? `/o/${object}`}/${id}`;
 /** In the "More actions" of such a page: its audit trail, in a side panel on the page itself (RecordPanels.tsx). */
 export const historyItem = (object: string, id: string) => ({ key: 'record', label: 'Audit trail', onClick: () => showRecordPanel({ what: 'history', object, id }) });
 /** Beside it where the record's own page does not show its files. */

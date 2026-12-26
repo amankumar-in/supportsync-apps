@@ -1,6 +1,6 @@
 // Health plan files: what is due, the rows that wait for a person, deliveries that need work, and every file. Precedent: the file and batch
 // status lists of the leading clearinghouses (docs/requirements/screen-precedents.md): overdue is a status of its row, never a banner or a tile.
-import { Button, Input, Select, Tabs, type TableProps } from 'antd';
+import { Button, Input, Select, type TableProps } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
 import { Navigate, useNavigate, useSearchParams } from 'react-router';
@@ -11,11 +11,14 @@ import { DataTable } from '../../platform/DataTable';
 import { DatePicker } from '../../platform/pickers';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Notice, Nothing, Page, Status, type Tone } from '../../ui/Page';
+import { MoreActions, Notice, Nothing, Page, Status, type Tone } from '../../ui/Page';
+import { States, withQuery } from '../../platform/Views';
 import { count, FilterFold, Loaded, LoadError, NoAccess } from '../billing/shared';
 import '../../styles/exchange.css';
 import { useLog, useOptions, useOverview } from './data';
 import { DeliveryList } from './Deliveries';
+import { ExchangeFrame, useExchangeView } from './Frame';
+import { FileSetup } from './SetupPage';
 import { ReviewList } from './Review';
 import { FileStatus, nameOf, paths, period } from './shared';
 import { PrepareFile, ReceiveFile, RecordByHand, type Start } from './start';
@@ -26,27 +29,25 @@ type Tab = (typeof TABS)[number];
 const OLD: Record<string, Tab> = { overview: 'due', review: 'rows', log: 'files' };
 
 export function ExchangePage() {
-  const { can } = useMeta(); const [params] = useSearchParams(); const old = params.get('tab'); const file = params.get('file');
+  const { can } = useMeta(); const [params] = useSearchParams(); const { view } = useExchangeView(); const old = view === 'setup' ? null : params.get('tab'); const file = params.get('file');
   if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
   // Links in tasks and messages written before the pages had addresses of their own.
   if (file) return <Navigate replace to={paths.file(file)} />;
-  if (old === 'setup') return <Navigate replace to={params.get('profile') ? paths.plan(params.get('profile')!) : `${paths.setup}${params.get('newFor') ? `?newFor=${params.get('newFor')}` : ''}`} />;
+  if (old === 'setup') return <Navigate replace to={params.get('profile') ? paths.plan(params.get('profile')!) : withQuery(paths.setup, params.get('newFor') ? `newFor=${params.get('newFor')}` : '')} />;
   if (old === 'settings' || old === 'connections') return <Navigate replace to={paths.setupTab(old === 'settings' ? 'rules' : 'connections')} />;
-  return <Files />;
+  return view === 'setup' ? <FileSetup /> : <Files />;
 }
 
 function Files() {
-  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const options = useOptions(); const overview = useOverview(); const o = options.data; const c = overview.data?.counts;
+  const { can } = useMeta(); const [params, setParams] = useSearchParams(); const options = useOptions(); const overview = useOverview(); const o = options.data; const c = overview.data?.counts;
   const asked = params.get('tab') ?? ''; const start: Start = { kind: params.get('kind'), payer: params.get('payer'), from: params.get('from'), to: params.get('to') };
   const [open, setOpen] = useState<{ what: 'receive' | 'prepare' | 'hand'; start: Start } | null>(asked === 'receive' || asked === 'send' ? { what: asked === 'send' ? 'prepare' : 'receive', start } : null);
   const rows = can('exchange_file.edit') || can('exchange_file.create'); const tab: Tab = TABS.includes(asked as Tab) && (asked !== 'rows' || rows) ? (asked as Tab) : OLD[asked] && (OLD[asked] !== 'rows' || rows) ? OLD[asked]! : 'due';
   const go = (key: string) => setParams(key === 'due' ? {} : { tab: key }); const close = () => { setOpen(null); if (asked === 'receive' || asked === 'send') setParams({}, { replace: true }); };
-  const tabOf = (key: Tab, words: string, n?: number, late?: boolean) => ({ key, label: <>{words}{n ? <Count n={n} tone={late ? 'late' : undefined} /> : null}</> });
-  const items = [...(o?.can.send ? [{ key: 'hand', label: 'Record a manual file', onClick: () => setOpen({ what: 'hand', start: {} }) }] : []), { key: 'setup', label: 'File setup', onClick: () => void navigate(paths.setup) }];
+  const items = [...(o?.can.send ? [{ key: 'hand', label: 'Record a manual file', onClick: () => setOpen({ what: 'hand', start: {} }) }] : [])];
   return (
-    <Page className="ss-list">
-      <Head title="Health plan files" actions={<><MoreActions items={items}>{o?.can.receive && <Button onClick={() => setOpen({ what: 'receive', start: {} })}>Receive file</Button>}</MoreActions>{o?.can.send && o.can.receive && <Button type="primary" onClick={() => setOpen({ what: 'prepare', start: {} })}>Prepare file</Button>}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={go} items={[tabOf('due', 'Due', c?.overdue, true), ...(rows ? [tabOf('rows', 'Rows to review', c?.review)] : []), tabOf('deliveries', 'Deliveries', c?.deliveries, true), tabOf('files', 'All files')]} />
+    <ExchangeFrame actions={<><MoreActions items={items}>{o?.can.receive && <Button onClick={() => setOpen({ what: 'receive', start: {} })}>Receive file</Button>}</MoreActions>{o?.can.send && o.can.receive && <Button type="primary" onClick={() => setOpen({ what: 'prepare', start: {} })}>Prepare file</Button>}</>}>
+      <div className="ss-list-toolbar"><States<Tab> value={tab} go={go} options={[{ value: 'due', label: 'Due', count: c?.overdue, late: true }, rows && { value: 'rows', label: 'Rows to review', count: c?.review }, { value: 'deliveries', label: 'Deliveries', count: c?.deliveries, late: true }, { value: 'files', label: 'All files' }]} /></div>
       <Loaded query={options} title="Could not load health plan files">{(opts) => <>
         {tab === 'due' && <Loaded query={overview} rows={8} title="Could not load the calendar">{(d) => <Due data={d} options={opts} open={(what, s) => setOpen({ what, start: s })} />}</Loaded>}
         {tab === 'rows' && <ReviewList options={opts} />}
@@ -56,7 +57,7 @@ function Files() {
       {o && open?.what === 'receive' && <ReceiveFile options={o} start={open.start} onClose={close} />}
       {o && open?.what === 'prepare' && <PrepareFile options={o} start={open.start} onClose={close} />}
       {o && open?.what === 'hand' && <RecordByHand options={o} onClose={close} />}
-    </Page>
+    </ExchangeFrame>
   );
 }
 

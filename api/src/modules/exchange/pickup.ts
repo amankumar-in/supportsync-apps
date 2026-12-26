@@ -25,7 +25,7 @@ import { pullFiles, pullKey, release } from './sftp.js';
 export interface Collected { files: Array<{ id: string; number: string; fileName: string; status: string; duplicate: boolean }>; left: string[]; problems: string[] }
 /** Takes in every file whose name the plan's setup knows. Other names are reported and stay where they are. */
 export async function collectPlanFiles(ctx: Ctx, connection: RecordRow, options: { kind?: string | null; nameContains?: string | null } = {}): Promise<Collected> {
-  const setup = await profileForPayer(ctx, String(connection.payer_id)); if (!setup) throw needs('This plan has no file setup yet. Add it first, so that its files are recognized by their names.', { to: '/exchange/setup', label: 'Open plan file setup' }); const profile = toProfile(setup);
+  const setup = await profileForPayer(ctx, String(connection.payer_id)); if (!setup) throw needs('This plan has no file setup yet. Add it first, so that its files are recognized by their names.', { to: '/exchange?view=setup', label: 'Open plan file setup' }); const profile = toProfile(setup);
   const kindOf = (name: string) => { const known = recognizeName(profile, name)?.kind; return known && isInboundKind(known) ? known : null; };
   const left: string[] = []; const out: Collected = { files: [], left, problems: [] };
   // Staff who name the kind themselves take the files their words fit; by itself only known names are read.

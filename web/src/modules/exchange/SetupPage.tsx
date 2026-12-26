@@ -1,7 +1,7 @@
 // Setup of health plan files: one plan setup per plan, the agency's rules, the connections and the state layout.
 // Precedent: the payer enrollment list of the leading clearinghouses: a table of plans with what is confirmed, each opening its own page.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Form, Input, InputNumber, Select, Switch, Tabs } from 'antd';
+import { App, Button, Form, Input, InputNumber, Select, Switch } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -11,7 +11,9 @@ import { DataTable } from '../../platform/DataTable';
 import { UserInput } from '../../platform/FieldInput';
 import { RecordForm } from '../../platform/RecordForm';
 import { Choose, searchBox } from '../../ui/Choose';
-import { Fold, Folds, Head, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
+import { Fold, Folds, Notice, Nothing, Page, Section, Status } from '../../ui/Page';
+import { States } from '../../platform/Views';
+import { ExchangeFrame } from './Frame';
 import '../../styles/exchange.css';
 import { count, errorText, FormDialog, FormError, Loaded, NoAccess, required } from '../billing/shared';
 import { useExchangeRefresh, useOptions, useSchemas, useSettings } from './data';
@@ -19,18 +21,18 @@ import { nameOf, paths, ProfileTag } from './shared';
 import type { ConnectionOption, FileKind, Options, ProfileOption, SchemaColumn, Settings } from './types';
 
 const TABS = ['plans', 'rules', 'connections', 'layout'];
-export function SetupPage() {
+/** The view File setup of Health plan files. */
+export function FileSetup() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const options = useOptions(); const o = options.data; const newFor = params.get('newFor'); const [adding, setAdding] = useState<'setup' | 'connection' | null>(newFor ? 'setup' : null); const navigate = useNavigate(); const refresh = useExchangeRefresh();
   if (!can('exchange_file.view')) return <Page><NoAccess what="see health plan files" /></Page>;
-  const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'plans'; const close = () => { setAdding(null); if (newFor) setParams({}, { replace: true }); };
+  const tab = TABS.includes(params.get('tab') ?? '') ? params.get('tab')! : 'plans'; const close = () => { setAdding(null); if (newFor) setParams((now) => { const next = new URLSearchParams(now); next.delete('newFor'); return next; }, { replace: true }); };
   return (
-    <Page className="ss-list">
-      <Head title="File setup" back={{ to: paths.list, label: 'Health plan files' }} actions={tab === 'plans' && o?.can.createSetup ? <Button type="primary" onClick={() => setAdding('setup')}>Add plan setup</Button> : tab === 'connections' && can('exchange_connection.create') ? <Button type="primary" onClick={() => setAdding('connection')}>Add connection</Button> : undefined} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(k) => setParams(k === 'plans' ? {} : { tab: k })} items={[{ key: 'plans', label: 'Plans' }, { key: 'rules', label: 'Rules' }, ...(o?.can.seeConnections ? [{ key: 'connections', label: 'Connections' }] : []), { key: 'layout', label: 'State layout' }]} />
+    <ExchangeFrame actions={tab === 'plans' && o?.can.createSetup ? <Button type="primary" onClick={() => setAdding('setup')}>Add plan setup</Button> : tab === 'connections' && can('exchange_connection.create') ? <Button type="primary" onClick={() => setAdding('connection')}>Add connection</Button> : undefined}>
+      <div className="ss-list-toolbar"><States value={tab} options={[{ value: 'plans', label: 'Plans' }, { value: 'rules', label: 'Rules' }, Boolean(o?.can.seeConnections) && { value: 'connections', label: 'Connections' }, { value: 'layout', label: 'State layout' }]} /></div>
       <Loaded query={options} rows={6} title="Could not load the setup">{(d) => <>{tab === 'plans' && <Plans options={d} />}{tab === 'rules' && <Rules options={d} />}{tab === 'connections' && d.can.seeConnections && <Connections options={d} />}{tab === 'layout' && <StateLayout />}</>}</Loaded>
       {o && adding === 'setup' && <AddSetup options={o} payer={newFor} onClose={close} />}
       {adding === 'connection' && <RecordForm object="exchange_connection" open defaults={{ route: 'sftp', usage: 'T' }} title="Add connection" onClose={close} onSaved={(r: { id: string }) => { refresh(); void navigate(paths.connection(r.id)); }} />}
-    </Page>
+    </ExchangeFrame>
   );
 }
 

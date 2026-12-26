@@ -265,7 +265,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'form_packet', label: 'Form packet', plural: 'Form packets', group: 'clinical', icon: 'form', route: '/forms/packets', description: 'Forms and consents given together', nameField: 'name',
+  key: 'form_packet', label: 'Form packet', plural: 'Form packets', group: 'clinical', icon: 'form', route: '/setup/forms?tab=packets', description: 'Forms and consents given together', nameField: 'name',
   fields: [
     text('name', 'Packet name', { required: true, searchable: true }), area('description', 'Description'), pick('status', 'Status', 'form_packet_status', { default: 'active' }),
     json('items', 'Forms and consents', { ownScreen: true }), ref('program_id', 'Program', 'program'),

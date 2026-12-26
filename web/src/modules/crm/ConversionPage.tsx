@@ -1,13 +1,15 @@
 // Admin › CRM settings › Lead conversion: which lead fields go along to the records a conversion makes (precedent: Salesforce lead field mapping).
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Select, Skeleton, Tabs } from 'antd';
+import { States } from '../../platform/Views';
+import { CrmFrame } from './Frame';
+import { App, Button, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
+import { Nothing, Notice, Page, Section } from '../../ui/Page';
 import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
 
@@ -31,10 +33,9 @@ function Editor({ targets }: { targets: Target[] }) {
     try { await act('save_lead_field_map', all); setChanged(false); await client.invalidateQueries({ queryKey: ['lead-field-map'] }); message.success('Field mapping saved'); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save the field mapping.'); } finally { setBusy(false); }
   };
   return (
-    <Page>
-      <Head back={{ to: '/admin/crm', label: 'CRM settings' }} title="Lead conversion" tab="Lead conversion" actions={changed && <Button type="primary" loading={busy} disabled={Object.values(all).some((list) => list.some((p) => !p.from || !p.to))} onClick={() => void save()}>Save mapping</Button>} />
+    <CrmFrame actions={changed && <Button type="primary" loading={busy} disabled={Object.values(all).some((list) => list.some((p) => !p.from || !p.to))} onClick={() => void save()}>Save mapping</Button>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Tabs activeKey={key} onChange={setKey} items={targets.map((t) => ({ key: t.key, label: t.label }))} />
+      <div className="ss-list-toolbar"><States value={key} go={setKey} options={targets.map((t) => ({ value: t.key, label: t.label }))} /></div>
       <Section title="Your fields" count={rows.length} extra={<Button onClick={() => set([...rows, {}])}>Add field</Button>}>
         {rows.length === 0 ? <Nothing title="No fields added" /> : (
           <div className="crm-rules">
@@ -55,6 +56,6 @@ function Editor({ targets }: { targets: Target[] }) {
       <Section title="Standard fields" count={target.fixed.length}>
         <DataTable rowKey="to" size="small" pagination={false} opens={null} dataSource={target.fixed} columns={[{ title: 'Lead', dataIndex: 'from', render: (v: string) => <b>{v}</b> }, { title: target.label, dataIndex: 'to' }]} />
       </Section>
-    </Page>
+    </CrmFrame>
   );
 }

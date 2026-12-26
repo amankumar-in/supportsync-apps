@@ -9,24 +9,23 @@ import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Status } from '../../ui/Page';
 import { MergeEditor } from '../documents/merge/MergeEditor';
 import { useAll, useBillingRefresh } from './data';
 import { LETTER_FIELDS, LETTER_KINDS } from './followUpData';
-import { count, errorText, FormError, label, LoadError, NoAccess, paths, PickTag, placeError, required } from './shared';
+import { count, errorText, FormError, label, LoadError, NoAccess, PickTag, placeError, required } from './shared';
 
 interface Values { reason_code: string; payer_id?: string | null; category?: string | null; action: string; letter_kind?: string | null; letter?: string | null; active?: boolean }
-const BACK = { to: paths.followUp, label: 'Denials and follow-up' };
 
-export function PlaybookPage() {
+/** The list, as the last tab of Denials and follow-up. It was a page of its own until 2026-12-26. */
+export function Playbook() {
   const { can } = useMeta(); const allowed = can('denial_playbook.view'); const [text, setText] = useState(''); const [q, setQ] = useState(''); const [page, setPage] = useState(1); const [open, setOpen] = useState<{ id: string | null } | null>(null);
   useEffect(() => { const t = setTimeout(() => { setQ(text.trim()); setPage(1); }, 250); return () => clearTimeout(t); }, [text]);
   const list = useRecords('denial_playbook', { q: q || undefined, sort: [{ field: 'reason_code', dir: 'asc' }], page, pageSize: 50 }, allowed);
-  if (!allowed) return <Page><NoAccess what="see the playbook" /></Page>;
+  if (!allowed) return <NoAccess what="see the playbook" />;
   return (
-    <Page className="ss-list">
-      <Head title="Playbook" back={BACK} actions={can('denial_playbook.create') && <Button type="primary" onClick={() => setOpen({ id: null })}>New entry</Button>} />
-      <div className="ss-list-toolbar"><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search reason codes" aria-label="Search reason codes" value={text} onChange={(e) => setText(e.target.value)} /></div>
+    <>
+      <div className="ss-list-toolbar"><Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search reason codes" aria-label="Search reason codes" value={text} onChange={(e) => setText(e.target.value)} /><span className="ss-toolbar-spacer" />{can('denial_playbook.create') && <Button type="primary" onClick={() => setOpen({ id: null })}>New entry</Button>}</div>
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load the playbook" /> : (
         <DataTable<RecordRow> opens={{ run: (r) => setOpen({ id: r.id }) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'What to do', 'Letter']} locale={{ emptyText: <Nothing title={q ? 'Nothing found' : 'No entries'} /> }} pagination={{ current: page, pageSize: 50, total: list.data?.total ?? 0, onChange: setPage, hideOnSinglePage: true, showTotal: (k) => count(k, 'entry', 'entries') }} columns={[
           { title: 'Reason code', key: 'c', render: (_, r) => <><b>{String(r.reason_code)}</b>{r.active === false && <> <Status tone="none">Off</Status></>}</> }, { title: 'Payer', key: 'p', render: (_, r) => label(r, 'payer_id', 'All payers') }, { title: 'Root cause', key: 'r', render: (_, r) => <PickTag list="denial_root_cause" value={r.category} /> },
@@ -34,7 +33,7 @@ export function PlaybookPage() {
         ]} />
       )}
       {open && <PlaybookPanel id={open.id} onClose={() => setOpen(null)} />}
-    </Page>
+    </>
   );
 }
 

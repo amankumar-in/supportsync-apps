@@ -6,6 +6,7 @@ import { OverpaymentsPage } from './OverpaymentsPage';
 import { UnappliedPage } from './PayerCredits';
 import { PaymentBatchesPage } from './PaymentBatches';
 import { usePaymentsView, type PaymentsView } from './PaymentsFrame';
+import { PostingRules } from './PostingRules';
 import { PostingsPage } from './PostingsPage';
 import { RemitAddPanel } from './RemitAdd';
 import { RemittancesView } from './RemittancesPage';
@@ -13,7 +14,7 @@ import { NoAccess, paths } from './shared';
 
 /** Older links to lists that were once tabs of Remittances. */
 const MOVED: Record<string, string> = { credits: paths.unapplied, batches: paths.paymentBatches, deposits: paths.deposits, 'to-post': paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, unreconciled: `${paths.remittances}?tab=deposit`, all: `${paths.remittances}?tab=all` };
-const SHOW: Record<PaymentsView, () => React.ReactNode> = { remittances: () => <RemittancesView />, batches: () => <PaymentBatchesPage />, deposits: () => <DepositsPage />, unapplied: () => <UnappliedPage />, posted: () => <PostingsPage />, overpayments: () => <OverpaymentsPage /> };
+const SHOW: Record<PaymentsView, () => React.ReactNode> = { remittances: () => <RemittancesView />, batches: () => <PaymentBatchesPage />, deposits: () => <DepositsPage />, unapplied: () => <UnappliedPage />, posted: () => <PostingsPage />, overpayments: () => <OverpaymentsPage />, rules: () => <PostingRules /> };
 
 export function PaymentsPage() {
   const [params] = useSearchParams(); const { view, closed } = usePaymentsView(); const batch = params.get('batch'); const moved = MOVED[params.get('show') ?? ''];

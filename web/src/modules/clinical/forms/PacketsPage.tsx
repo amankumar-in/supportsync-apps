@@ -8,7 +8,7 @@ import { useMeta } from '../../../lib/meta';
 import { listRecords } from '../../../lib/records';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
-import { Head, Page, Status } from '../../../ui/Page';
+import { Status } from '../../../ui/Page';
 import { errorText, useClinical, type FormRow } from '../api';
 import { Loadable } from '../shared';
 import { usePackets, type Packet } from './Assign';
@@ -16,15 +16,15 @@ import '../../../styles/clinical.css';
 
 type Item = Packet['items'][number];
 
-export function PacketsPage() {
+/** The packets, as a tab of Forms (`builder/FormLibraryPage.tsx`), which holds the button for a new one. It was a page of its own until 2026-12-26. */
+export function Packets({ adding, onAdded }: { adding: boolean; onAdded: () => void }) {
   const { can } = useMeta();
   const q = usePackets();
-  const [open, setOpen] = useState<Packet | 'new' | null>(null);
+  const [chosen, setOpen] = useState<Packet | null>(null); const open = adding ? 'new' as const : chosen; const close = () => { setOpen(null); onAdded(); };
   const build = can('forms.build');
   const when = (p: Packet) => [p.triggers?.case_opened ? 'When a case opens' : '', p.triggers?.every_days ? `Every ${p.triggers.every_days} days` : '', p.schedule?.points?.length ? `At ${p.schedule.points.map((x) => x.label).join(', ')}` : ''].filter(Boolean).join(' · ') || 'By hand';
   return (
-    <Page>
-      <Head title="Form packets" tab="Form packets" back={{ to: '/setup/forms', label: 'Forms' }} actions={build && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>New packet</Button>} />
+    <>
       <Loadable query={q}>
         {(d) => <DataTable<Packet> opens={build ? { run: (p) => setOpen(p) } : null} rowKey="id" dataSource={d.packets} pagination={false} locale={{ emptyText: 'No packets' }} cards={['Status', 'Assigned']}
           columns={[
@@ -34,8 +34,8 @@ export function PacketsPage() {
             { title: 'Status', key: 'status', render: (_, p) => <Status tone={p.status === 'active' ? 'good' : 'none'}>{p.status === 'active' ? 'Active' : 'Retired'}</Status> },
           ]} />}
       </Loadable>
-      {open !== null && <PacketForm packet={open === 'new' ? null : open} onDone={() => { setOpen(null); void q.refetch(); }} onClose={() => setOpen(null)} />}
-    </Page>
+      {open !== null && <PacketForm packet={open === 'new' ? null : open} onDone={() => { close(); void q.refetch(); }} onClose={close} />}
+    </>
   );
 }
 

@@ -1,6 +1,6 @@
 // How a payer's reason codes are posted, and whose remittances post by themselves. A rule is asked for with its source and used after a second person
 // approves it. Precedent: posting rules by payer and adjustment code in the leading remittance automation products.
-import { App, Button, Form, Input, Select, Tabs } from 'antd';
+import { App, Button, Form, Input, Select } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -9,12 +9,13 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { LookupInput } from '../../platform/FieldInput';
 import { Choose } from '../../ui/Choose';
-import { Count, Head, MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Page, Section, Status } from '../../ui/Page';
 import { act } from '../cards/data';
 import { saveSettings, useAll, useBillingRefresh, useSettings } from './data';
+import { PaymentsFrame, States } from './PaymentsFrame';
 import { ReasonInput } from './RemitManual';
 import { SecondPerson } from './SecondPerson';
-import { count, errorText, FormDialog, LoadError, NoAccess, paths, ReasonModal, required, type ReasonRequest } from './shared';
+import { count, errorText, FormDialog, LoadError, NoAccess, ReasonModal, required, type ReasonRequest } from './shared';
 
 type Action = 'contractual' | 'case_rate' | 'member' | 'denial' | 'ignore';
 interface Rule { id: string; payer_id: string | null; payer: string | null; reason: string; meaning: string | null; action: Action; note: string; status: 'proposed' | 'approved' | 'returned' | 'ended'; asked_by: string; asked_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null; mine: boolean }
@@ -22,8 +23,8 @@ interface Rules { rules: Rule[]; can_ask: boolean; can_approve: boolean; alone: 
 const ACTIONS: Array<{ value: Action; label: string; note: string }> = [{ value: 'contractual', label: 'Contractual adjustment', note: 'Adjusted off the charge' }, { value: 'case_rate', label: 'Paid under the case rate', note: 'Adjusted off: another charge carries the payment' }, { value: 'member', label: 'Member or next payer owes it', note: 'Stays on the balance.' }, { value: 'denial', label: 'Denial', note: 'Goes to Denials and follow-up.' }, { value: 'ignore', label: 'Ignore', note: 'Nothing is posted for it. The amount stays on the balance.' }]; const words = (a: Action) => ACTIONS.find((x) => x.value === a)!.label;
 const Tag = ({ r }: { r: Rule }) => (r.status === 'approved' ? <Status tone="good">In use</Status> : r.status === 'proposed' ? <Status tone="warn">To approve</Status> : <Status tone="none">{r.status === 'returned' ? 'Returned' : 'Ended'}</Status>);
 
-export function PostingRulesPage() {
-  const { can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const allowed = can('claim.view') || can('setup.agency'); const [params, setParams] = useSearchParams(); const tab = ['ended', 'automatic'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'rules'; const [adding, setAdding] = useState(false); const [reason, setReason] = useState<ReasonRequest | null>(null);
+export function PostingRules() {
+  const { can } = useMeta(); const { message, modal } = App.useApp(); const refresh = useBillingRefresh(); const allowed = can('claim.view') || can('setup.agency'); const [params] = useSearchParams(); const tab = ['ended', 'automatic'].includes(params.get('tab') ?? '') ? params.get('tab')! : 'rules'; const [adding, setAdding] = useState(false); const [reason, setReason] = useState<ReasonRequest | null>(null);
   const q = useQuery({ queryKey: ['billing', 'posting-rules'], queryFn: () => act<Rules>('list_posting_rules', { ended: true }), enabled: allowed }); const all = q.data?.rules ?? []; const rows = all.filter((r) => (tab === 'ended') === ['ended', 'returned'].includes(r.status)); const waiting = all.filter((r) => r.status === 'proposed').length;
   if (!allowed) return <Page><NoAccess what="see posting rules" /></Page>;
   const about = (r: Rule) => `${r.reason} from ${r.payer ?? 'every payer'}: ${words(r.action).toLowerCase()}. Source: ${r.note}`; const run = async (name: string, input: Record<string, unknown>, said: string) => { await act(name, input); refresh(); message.success(said); };
@@ -31,9 +32,8 @@ export function PostingRulesPage() {
   const end = (r: Rule) => modal.confirm({ title: r.status === 'proposed' ? 'Withdraw this rule?' : 'End this rule?', content: r.status === 'proposed' ? undefined : 'Payments already posted with it don’t change.', okText: r.status === 'proposed' ? 'Take back' : 'End rule', okButtonProps: { danger: true }, onOk: async () => { try { await run('end_posting_rule', { rule_id: r.id }, r.status === 'proposed' ? 'Rule withdrawn' : 'Rule ended'); } catch (e) { message.error(errorText(e)); } } });
   const decides = (r: Rule) => r.status === 'proposed' && q.data?.can_approve && (!r.mine || q.data.alone);
   return (
-    <Page className="ss-list">
-      <Head title="Posting rules" back={{ to: paths.remittances, label: 'Remittances' }} actions={q.data?.can_ask && tab !== 'automatic' && <Button type="primary" onClick={() => setAdding(true)}>New rule</Button>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'rules' ? {} : { tab: t })} items={[{ key: 'rules', label: <>Rules{waiting ? <Count n={waiting} /> : null}</> }, { key: 'ended', label: 'Ended' }, { key: 'automatic', label: 'Automatic posting' }]} />
+    <PaymentsFrame actions={q.data?.can_ask && tab !== 'automatic' && <Button type="primary" onClick={() => setAdding(true)}>New rule</Button>}>
+      <div className="ss-list-toolbar"><States value={tab as 'rules' | 'ended' | 'automatic'} options={[{ value: 'rules', label: 'Rules', count: waiting }, { value: 'ended', label: 'Ended' }, { value: 'automatic', label: 'Automatic posting' }]} /></div>
       {tab === 'automatic' ? <Automatic /> : q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posting rules" /> : (
         <DataTable<Rule> opens={null} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Payer', 'Posted as', 'Source', 'Status']} pagination={{ pageSize: 50, hideOnSinglePage: true, showTotal: (t) => count(t, 'rule') }} locale={{ emptyText: <Nothing title={tab === 'ended' ? 'No ended rules' : 'No rules yet'} /> }} columns={[
           { title: 'Reason code', key: 'r', render: (_, r) => <span className="bl-needs"><b className="bl-code">{r.reason}</b>{r.meaning && <span className="bl-under">{r.meaning}</span>}</span> }, { title: 'Payer', key: 'p', render: (_, r) => r.payer ?? 'Every payer' }, { title: 'Posted as', key: 'a', render: (_, r) => words(r.action) }, { title: 'Source', key: 's', render: (_, r) => <span className="bl-needs">{r.note}{r.decision_note && <span className="bl-under">{r.decided_by}: {r.decision_note}</span>}</span> },
@@ -47,7 +47,7 @@ export function PostingRulesPage() {
         <Form.Item name="action" label="Posted as" rules={[required('Posted as')]}><Select placeholder="Select" options={ACTIONS} optionRender={(o) => <>{o.label}<span className="bl-under">{(o.data as { note: string }).note}</span></>} /></Form.Item>
         <Form.Item name="note" label="Source" extra="Where the payer states this, such as a contract, letter or remittance." rules={[required('Source')]}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={500} /></Form.Item>
       </FormDialog>}
-    </Page>
+    </PaymentsFrame>
   );
 }
 const CodeField = ({ value, onChange }: { value?: string; onChange?: (v: string) => void }) => <ReasonInput label="Reason code" value={value ?? ''} onChange={(v) => onChange?.(v)} />;

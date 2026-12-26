@@ -1,12 +1,13 @@
 // Admin › CRM settings › Lead scoring: points for what is on a lead and for what happened with it. People who ask for care are never scored on health.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { CrmFrame } from './Frame';
 import { App, Button, Checkbox, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useState } from 'react';
 import { act } from '../../lib/act';
 import { useMeta } from '../../lib/meta';
 import { Choose, searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Head, Nothing, Notice, Page, Section } from '../../ui/Page';
+import { Nothing, Notice, Page, Section } from '../../ui/Page';
 import { AskAdmin } from '../../platform/denied';
 import '../../styles/crm.css';
 
@@ -32,8 +33,7 @@ function Editor({ start }: { start: Answer }) {
     try { await act('save_scoring_rules', { ...all }); setChanged(false); await client.invalidateQueries({ queryKey: ['lead-scoring'] }); message.success('Lead scoring saved'); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save lead scoring.'); } finally { setBusy(false); }
   };
   return (
-    <Page>
-      <Head back={{ to: '/admin/crm', label: 'CRM settings' }} title="Lead scoring" tab="Lead scoring" actions={changed && <Button type="primary" loading={busy} disabled={(['partner', 'member'] as const).some((p) => all[p].rules.some((r) => r.points === null || (r.kind === 'field' ? !r.field : !r.event)))} onClick={() => void save()}>Save scoring</Button>} />
+    <CrmFrame actions={changed && <Button type="primary" loading={busy} disabled={(['partner', 'member'] as const).some((p) => all[p].rules.some((r) => r.points === null || (r.kind === 'field' ? !r.field : !r.event)))} onClick={() => void save()}>Save scoring</Button>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Choose label="Lead type" value={who} onChange={setWho} options={[{ value: 'partner', label: 'Partner inquiries' }, { value: 'member', label: 'Prospective members' }]} />
       <Form layout="vertical" className="crm-gap"><Checkbox checked={part.on} onChange={(e) => set({ on: e.target.checked })}>Score {who === 'partner' ? 'partner inquiries' : 'prospective members'}</Checkbox></Form>
@@ -57,6 +57,6 @@ function Editor({ start }: { start: Answer }) {
           )}
         </Section>
       )}
-    </Page>
+    </CrmFrame>
   );
 }

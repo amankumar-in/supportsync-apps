@@ -66,6 +66,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 - An appointment opens in the calendar on its day: a link to one is `/calendar?event=<instance id>` (one date of a repeating one), and `/o/calendar_event/<id>` forwards there when the calendar can show it. Its history is a side panel; "All fields and files" in the panel leads to the record (`?record=1`).
 - A record has a page: the generic `RecordPage`, or its own page when the work has steps (note editor, claim, closing).
   Its own page carries the same `Head`: the way back in the top bar, name, status, one line about it, then actions.
+  A record that is worked on inside its list (a booking page, an eligibility run) is named in `OPENED_IN` there: its link opens the list with the record open, and "All fields and files" leads to the general page.
   A type with its own page is named in `PAGES` (`platform/FieldValue.tsx`): `recordPath` then leads every list, link and search there, and `historyItem` and `filesItem` in the page's "More actions" open its audit trail and files in a side panel on that page (`platform/RecordPanels.tsx`).
 - Create and edit happen in a right-hand drawer (`RecordForm`, `ss-form-drawer`), with Cancel and one primary button that
   names the action. A short question with one to four fields is a `Modal`. A drawer on top of a drawer is refused.

@@ -119,7 +119,7 @@ function Builder({ saved, start, answer }: { saved?: LeadForm; start: { name: st
       : saved && !saved.active && !needs && editable ? <Button type="primary" onClick={() => void turn(true)}>Turn on</Button> : saved?.active ? <Button type="primary" onClick={() => setSharing(true)}>Share form</Button> : null;
   return (
     <Page>
-      <Head back={{ to: '/crm/lead-forms', label: 'Web-to-lead forms' }} tab={name || 'Lead form'} title={name || 'New form'} status={saved && (needs ? <Status tone="warn">Needs approval</Status> : saved.active ? <Status tone="good">On</Status> : <Status tone="none">Off</Status>)}
+      <Head back={{ to: '/admin/crm?view=forms', label: 'Web-to-lead forms' }} tab={name || 'Lead form'} title={name || 'New form'} status={saved && (needs ? <Status tone="warn">Needs approval</Status> : saved.active ? <Status tone="good">On</Status> : <Status tone="none">Off</Status>)}
         about={config.kind === 'partner' ? 'For partners' : referral ? 'Referrals go to the referral inbox' : 'For people who ask for services'}
         actions={<><MoreActions items={saved && editable && saved.active ? [{ key: 'off', label: 'Turn off', onClick: () => void turn(false) }] : []}>{!referral && <Button onClick={() => setTrying(true)}>Try form</Button>}</MoreActions>{main}</>} />
       <Notice of={[

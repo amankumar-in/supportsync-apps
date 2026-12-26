@@ -112,7 +112,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'exchange_file_row') return `/exchange/files/${id}`;
   if (kind === 'exchange_connection' || kind === 'plan_pickup') return `/exchange/connections/${id}`;
   if (kind === 'exchange-report' || kind === 'exchange-late') return '/exchange';
-  if (kind === 'posting-rule') return '/billing/posting-rules';
+  if (kind === 'posting-rule') return '/billing/remittances?view=rules';
   if (kind === 'member_refund') return '/billing/member-accounts?tab=refunds';
   if (kind === 'service_line' && (step === 'funding' || step === 'visit') || kind === 'visit_payment') return `/billing/charges?tab=all&charge=${id}`;
   if (kind === 'amend' && step) return `/notes/${step}`;

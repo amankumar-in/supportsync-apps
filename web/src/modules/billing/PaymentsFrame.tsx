@@ -5,10 +5,12 @@ import { Navigate, useLocation } from 'react-router';
 import { useViews, viewPath, ViewsFrame, type ViewDef } from '../../platform/Views';
 
 export { States } from '../../platform/Views';
-export type PaymentsView = 'remittances' | 'batches' | 'deposits' | 'unapplied' | 'posted' | 'overpayments';
+export type PaymentsView = 'remittances' | 'batches' | 'deposits' | 'unapplied' | 'posted' | 'overpayments' | 'rules';
 export const PAYMENT_VIEWS: Array<ViewDef<PaymentsView>> = [
   { key: 'remittances', label: 'Remittances', may: 'remittance.view' }, { key: 'batches', label: 'Batches', may: 'payment_batch.view' }, { key: 'deposits', label: 'Bank deposits', may: 'bank_deposit.view' },
   { key: 'unapplied', label: 'Unapplied money', may: 'remittance.view' }, { key: 'posted', label: 'Posted payments', may: 'billing_transaction.view' }, { key: 'overpayments', label: 'Overpayments', may: 'overpayment_case.view' },
+  // How reason codes are posted, and whose remittances post by themselves: a page of its own until 2026-12-26, with the same two rights.
+  { key: 'rules', label: 'Posting rules', may: ['claim.view', 'setup.agency'] },
 ];
 export const payments = (view: PaymentsView, query = '') => viewPath('/billing/remittances', 'remittances', view, query);
 export const usePaymentsView = () => useViews(PAYMENT_VIEWS);

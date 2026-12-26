@@ -41,7 +41,7 @@ export async function templateUses(agencyId: string, id: string): Promise<Templa
 
 /** Setup that names a form, by its ID or by its key in quotes. `$2` is the ID, `$3` the key. */
 const FORM_PLACES: Array<{ kind: string; to: (id: string) => string; sql: string }> = [
-  { kind: 'Packet', to: () => '/forms/packets', sql: `select id::text, name from o_form_packet t where agency_id = $1 and deleted_at is null and status = 'active' and position($2 in items::text) > 0` },
+  { kind: 'Packet', to: () => '/setup/forms?tab=packets', sql: `select id::text, name from o_form_packet t where agency_id = $1 and deleted_at is null and status = 'active' and position($2 in items::text) > 0` },
   { kind: 'Automation rule', to: () => '/setup/automation', sql: `select id::text, name from auto_rule where agency_id = $1 and deleted_at is null and (position($2 in body::text) > 0 or position('"' || $3 || '"' in body::text) > 0)` },
   { kind: 'Workflow', to: () => '/setup/workflows', sql: `select distinct d.id::text, d.name from wf_definition d join wf_definition_version v on v.definition_id = d.id where d.agency_id = $1 and d.status <> 'archived' and v.version >= coalesce(d.published_version, 0) and (position($2 in v.body::text) > 0 or position('"' || $3 || '"' in v.body::text) > 0)` },
   { kind: 'Appointment type', to: () => '/setup/calendar', sql: `select id::text, name from o_appointment_type t where agency_id = $1 and deleted_at is null and position($2 in to_jsonb(t)::text) > 0` },

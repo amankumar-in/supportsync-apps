@@ -1,4 +1,5 @@
 import { later, lazy } from '../../lib/ahead';
+import { ToCrm } from './Frame';
 import { registerBulkAction, registerListAction, registerListColumn, registerListFoot, registerListViews, registerModule, registerRecordExtras, registerRecordLayout } from '../registry';
 import { NearMe } from './NearMe';
 import { TextFromPhone } from '../../platform/TextFromPhone';
@@ -75,14 +76,13 @@ registerListViews('opportunity', [
 registerModule({
   routes: [
     { path: 'duplicates', element: lazy(() => import('./DuplicatesPage').then((m) => ({ default: m.DuplicatesPage }))) },
-    { path: 'crm/lead-forms', element: lazy(() => import('./LeadFormsPage').then((m) => ({ default: m.LeadFormsPage }))) },
+    { path: 'crm/lead-forms', element: () => <ToCrm view="forms" /> },
     { path: 'crm/lead-forms/:id', element: lazy(() => import('./LeadFormPage').then((m) => ({ default: m.LeadFormPage }))) },
     { path: 'crm/activities', element: lazy(() => import('./ActivitiesPage').then((m) => ({ default: m.ActivitiesPage }))) },
     { path: 'crm/forecast', element: lazy(() => import('./ForecastPage').then((m) => ({ default: m.ForecastPage }))) },
-    { path: 'admin/crm/pipelines', element: lazy(() => import('./PipelinesPage').then((m) => ({ default: m.PipelinesPage }))) },
-    { path: 'admin/crm/scoring', element: lazy(() => import('./ScoringPage').then((m) => ({ default: m.ScoringPage }))) },
-    { path: 'admin/crm/conversion', element: lazy(() => import('./ConversionPage').then((m) => ({ default: m.ConversionPage }))) },
-    { path: 'admin/crm', element: lazy(() => import('./CrmSettingsPage').then((m) => ({ default: m.CrmSettingsPage }))) },
+    { path: 'admin/crm/pipelines', element: () => <ToCrm view="pipelines" /> },
+    { path: 'admin/crm/scoring', element: () => <ToCrm view="scoring" /> },
+    { path: 'admin/crm/conversion', element: () => <ToCrm view="conversion" /> },
+    { path: 'admin/crm', element: lazy(() => import('./CrmSetupPage').then((m) => ({ default: m.CrmSetupPage }))) },
   ],
-  nav: [{ key: 'crm-lead-forms', label: 'Web-to-lead forms', path: '/crm/lead-forms', group: 'crm', permission: 'lead.view', order: 90 }],
 });

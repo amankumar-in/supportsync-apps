@@ -1,6 +1,7 @@
 // Setup, forms: every form the agency uses, the templates to start from, and the look and rules all forms share. Precedents: Jotform's form list
 // and template gallery, REDCap's instrument library.
 import { useQueryClient, useQuery } from '@tanstack/react-query';
+import { Packets } from '../forms/PacketsPage';
 import { App, Button, Checkbox, Drawer, Form, Input, Select, Tabs, Upload, Skeleton } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
@@ -32,7 +33,7 @@ export function FormLibraryPage() {
   const { can, option } = useMeta(); const phone = useSize() === 'phone';
   const refresh = useRefreshClinical();
   const [params, setParams] = useSearchParams();
-  const tab = params.get('tab') ?? 'forms';
+  const tab = params.get('tab') ?? 'forms'; const [newPacket, setNewPacket] = useState(false);
   const [category, setCategory] = useState<string>();
   const [q, setQ] = useState('');
   const [newOpen, setNewOpen] = useState(false);
@@ -72,12 +73,12 @@ export function FormLibraryPage() {
       <Head title="Forms" tab="Forms" actions={<>
         <MoreActions items={[
           ...(build ? [{ key: 'import', label: 'Import form file', onClick: () => { setCopyFrom(null); setImporting(true); setNewOpen(true); } }, { key: 'seed', label: 'Add standard forms', onClick: () => void seed() }] : []),
-          { key: 'packets', label: 'Form packets', onClick: () => navigate('/forms/packets') },
           ...(can('setup.customize') ? [{ key: 'settings', label: 'Form settings', onClick: () => setSettingsOpen(true) }] : []),
         ]} />
-        {build && <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setCopyFrom(null); setImporting(false); setNewOpen(true); }}>New form</Button>}
+        {build && (tab === 'packets' ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setNewPacket(true)}>New packet</Button> : <Button type="primary" icon={<Icon name="plus" />} onClick={() => { setCopyFrom(null); setImporting(false); setNewOpen(true); }}>New form</Button>)}
       </>} />
-      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'drafts', label: `Drafts (${all.filter((f) => f.status === 'draft').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }]} />
+      <Tabs activeKey={tab} onChange={(key) => setParams(key === 'forms' ? {} : { tab: key }, { replace: true })} items={[{ key: 'forms', label: `Forms (${all.filter((f) => f.status !== 'retired').length})` }, { key: 'drafts', label: `Drafts (${all.filter((f) => f.status === 'draft').length})` }, { key: 'templates', label: 'Templates' }, { key: 'retired', label: `Retired (${all.filter((f) => f.status === 'retired').length})` }, ...(can('form_packet.view') ? [{ key: 'packets', label: 'Packets' }] : [])]} />
+      {tab === 'packets' ? <Packets adding={newPacket} onAdded={() => setNewPacket(false)} /> : <>
       <div className="clb-filters">
         <Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} />
         {tab !== 'templates' && <Select virtual={false} allowClear aria-label="Category" placeholder="Category" value={category} onChange={setCategory} options={[...new Set(all.map((f) => f.category))].map((v) => ({ value: v, label: categoryLabel(v) }))} />}
@@ -108,6 +109,7 @@ export function FormLibraryPage() {
             ]} />
         ))}
       </Loadable>
+      </>}
       <NewFormModal open={newOpen} importing={importing} copyFrom={copyFrom} onClose={() => setNewOpen(false)} onCreated={(d) => { setNewOpen(false); refresh(); open(d); }} />
       <LicenseModal form={license} onClose={() => setLicense(null)} onDone={() => { setLicense(null); refresh(); }} />
       <LoadWordingModal form={wording} onClose={() => setWording(null)} onDone={() => { setWording(null); refresh(); }} />
