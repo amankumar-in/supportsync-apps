@@ -781,3 +781,6 @@
 /* A helper for one fact (check coverage, scan the card, view the roster) is a word beside that fact. */
 :root .cal-details-body .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-link); padding-inline: var(--ss-4); }
 :root .cal-details-body .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
+/* The offer of a safety check-in is a helper of the place: a sign and a word in line with the facts, never a loose pill. */
+:root .cal-details-safety .ant-btn.ant-btn-default { border-color: transparent; background: none; box-shadow: none; padding-inline: 0; color: var(--ant-color-link); }
+:root .ss-page .cal-details-safety { padding-inline-start: 0; }

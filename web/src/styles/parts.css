@@ -696,3 +696,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   :not(.ss-record.pg-open) > .pg-head:has(> .pg-actions .ant-btn-primary):has(> .pg-actions .ant-btn[aria-label='More actions']) > .pg-head-main { padding-inline-end: var(--ss-touch); }
   :not(.ss-record.pg-open) > .pg-head:has(> .pg-actions .ant-btn-primary) > .pg-actions .ant-btn[aria-label='More actions'] { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
 }
+/* What a notice offers is a word at its end, in the color of a link. */
+:root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; padding-inline: var(--ss-4); }
+:root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { color: var(--ant-color-link); }
+:root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }

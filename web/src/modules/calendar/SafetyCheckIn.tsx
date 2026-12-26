@@ -1,4 +1,5 @@
 // A field worker's safety check-in on a visit: start with the minutes expected, check out when done.
+import { Icon } from '../../ui/Icon';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Form, InputNumber, Modal, Select, Space } from 'antd';
 import { useState } from 'react';
@@ -29,7 +30,7 @@ export function SafetyCheckIn({ eventId, offer = true }: { eventId: string; offe
           <span>Safety check-in until {formatClock(d.expected_end!)}{d.alerted_at ? ', alert sent' : ''}</span>
           {d.mine && <Button type="primary" onClick={() => void run('end_safety_checkin', {}, 'Checked out')}>Check out safely</Button>}
         </Space>
-      ) : <Button onClick={() => setOpen(true)}>Start safety check-in</Button>}
+      ) : <Button icon={<Icon name="shield" />} onClick={() => setOpen(true)}>Start safety check-in</Button>}
       <Modal open={open} title="Start safety check-in" okText="Start check-in" destroyOnHidden onCancel={() => setOpen(false)}
         onOk={() => void form.validateFields().then((v) => run('start_safety_checkin', { minutes: v.minutes, backup_id: v.backup_id ?? null }, 'Check-in started'))}>
         <Form form={form} layout="vertical" initialValues={{ minutes: 60 }} preserve={false}>
