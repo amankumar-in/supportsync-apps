@@ -67,7 +67,21 @@ export const formatClock = (value: unknown, lang: 'en' | 'es' = 'en') => {
   return Number.isNaN(d.getTime()) ? '' : new Intl.DateTimeFormat(lang === 'es' ? 'es-US' : 'en-US', { timeZone: clockZone, hour: 'numeric', minute: '2-digit', ...(zoneNamed ? { timeZoneName: 'short' as const } : {}) }).format(d);
 };
 export const formatTime = (value: unknown) => (value ? dayjs(String(value), 'HH:mm').format('h:mm A') : '');
-export const fromNow = (value: unknown) => (value ? dayjs(String(value)).fromNow() : '');
+/** How long ago. A moment that this clock has not reached yet (a server a little ahead) is "just now", never "in 3 minutes" for something that happened. */
+/** Words that hold days ("Dec 23, 2026 3:00 PM"): a day within half a year of today needs no year, and a day or a time never breaks over two lines. */
+export const nearDays = (text: string) => text
+  .replace(/\b([A-Z][a-z]{2}) (\d{1,2}), (\d{4})\b/g, (_all, m: string, d: string, y: string) => { const day = dayjs(`${m} ${d}, ${y}`); return day.isValid() && Math.abs(day.diff(agencyDay(), 'day')) < 183 ? `${m}\u00a0${d}` : `${m}\u00a0${d}, ${y}`; })
+  .replace(/(\d{1,2}:\d{2}) ([AP]M)\b/g, '$1\u00a0$2');
+export const fromNow = (value: unknown) => (!value ? '' : dayjs(String(value)).isAfter(dayjs()) ? 'just now' : dayjs(String(value)).fromNow());
+/** When a piece of work is due, in the same words on every page: "Late, due Dec 23" (red), "Today", else the day. Nothing when it has no date.
+ * A row of a list is `short` ("Late, Dec 23"), so that the work beside it keeps its room. */
+export function dueWords(due: string | null | undefined, today: string, short = false): { words: string; look: '' | 'is-late' | 'is-today' } {
+  if (!due) return { words: '', look: '' };
+  // The year is said only when the day is more than about ten months away, in either direction.
+  const far = Math.abs(Date.parse(`${due.slice(0, 10)}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) > 300 * 86400000;
+  const day = formatDate(due).replace(/, \d{4}$/, far ? `, ${due.slice(0, 4)}` : ''); const next = new Date(Date.parse(`${today}T12:00:00Z`) + 86400000).toISOString().slice(0, 10);
+  return due < today ? { words: short ? `Late, ${day}` : `Late, due ${day}`, look: 'is-late' } : due === today ? { words: 'Today', look: 'is-today' } : { words: due.slice(0, 10) === next ? 'Tomorrow' : day, look: '' };
+}
 export const formatMoney = (value: unknown) => (value === null || value === undefined || value === '' ? '' : Number(value).toLocaleString('en-US', { style: 'currency', currency: 'USD' }));
 /** Minutes as people say them: 1 h 30 min. */
 export const formatMinutes = (value: unknown) => { const n = Math.round(Number(value)); const h = Math.floor(Math.abs(n) / 60); const m = Math.abs(n) % 60; return `${n < 0 ? '−' : ''}${[h ? `${h} h` : '', m || !h ? `${m} min` : ''].filter(Boolean).join(' ')}`; };

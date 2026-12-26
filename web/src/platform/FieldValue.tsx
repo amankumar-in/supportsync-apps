@@ -6,7 +6,7 @@ import { phoneNotes } from '../lib/phone-note';
 import { Stars } from './Stars';
 import { ListNames } from './ListInput';
 import { Structure } from './Structure';
-import { CheckCircleFilled, LockOutlined, MinusCircleOutlined } from '@ant-design/icons';
+import { LockOutlined } from '@ant-design/icons';
 import { Avatar, Tag, Tooltip, Typography } from 'antd';
 import { Link } from 'react-router';
 import { formatDate, formatDateTime, formatDecimals, formatMinutes, formatMoney, formatNumber, formatPhone, formatTime, initials } from '../lib/format';
@@ -40,11 +40,14 @@ export const historyItem = (object: string, id: string) => ({ key: 'record', lab
 /** Beside it where the record's own page does not show its files. */
 export const filesItem = (object: string, id: string) => ({ key: 'record-files', label: 'Files', onClick: () => showRecordPanel({ what: 'files', object, id }) });
 
-const STANDS = /status|stage|state$|outcome|decision|result/;
+export const STANDS = /status|stage|state$|outcome|decision|result/;
+/** A worked-out field whose words are the values of a list: each is shown as that value, with its mark. */
+const VALUES_OF: Record<string, string> = { case_stages: 'episode_stage' };
 
 /** Shows one field of a record the way a person would read it. `compact` is for table cells. */
-export function FieldValue({ field, record, compact }: { field: FieldDef; record: RecordRow; compact?: boolean }) {
-  const { option, personName, can } = useMeta();
+/** `plain`: how it stands is said in words only, because another column of the list carries the mark. */
+export function FieldValue({ field, record, compact, plain }: { field: FieldDef; record: RecordRow; compact?: boolean; plain?: boolean }) {
+  const { option, picklist, personName, can } = useMeta();
   const value = record[field.key];
   if (record._masked?.includes(field.key)) {
     if (field.apart) return <span className="ss-masked"><LockOutlined /> Confidential</span>;
@@ -52,20 +55,28 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
   }
   if (value === null || value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) return <span className="ss-empty">—</span>;
 
+  const values = VALUES_OF[field.key];
+  if (values && typeof value === 'string' && !plain) {
+    const options = picklist(values)?.options ?? [];
+    return <span className="ss-tags">{value.split(', ').map((word) => { const opt = options.find((o) => o.label === word || o.value === word.toLowerCase()); return <Tag key={word} color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? word}</Tag>; })}</span>;
+  }
+
   // A stored zone (America/Los_Angeles) reads by its name.
   if (/time_zone$/.test(field.key)) return <>{zoneName(String(value))}</>;
 
   switch (field.type) {
     case 'picklist': {
-      const opt = option(field.picklist, value);
+      // Where the agency has its own name for the value, that is the one people read.
+      const own = field.ownIn && !record._masked?.includes(field.ownIn.field) ? record[field.ownIn.field] : null;
+      const opt = (own ? option(field.ownIn!.list, own) : undefined) ?? option(field.picklist, value);
       // The server may say a range more exactly to who may see it (a partner's referral count).
       const said = record?._labels?.[field.key]; if (said) return <>{said}</>;
-      // A tag marks how something stands. A plain fact (a county, a language, a normal priority) is words.
-      if (value === 'normal' || ((!opt?.color || opt.color === 'default') && !STANDS.test(field.key))) return <>{opt?.label ?? String(value)}</>;
+      // A mark is only for how something stands and can move on (a status, a stage, a decision). Every other choice (a county, a US state, a count, a normal priority) is plain words.
+      if (plain || value === 'normal' || !STANDS.test(field.key) || field.picklist === 'us_state') return <>{opt?.label ?? String(value)}</>;
       return <Tag color={opt?.color && opt.color !== 'default' ? opt.color : undefined} variant="filled">{opt?.label ?? String(value)}</Tag>;
     }
     case 'multipicklist':
-      return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v} variant="filled">{option(field.picklist, v)?.label ?? v}</Tag>)}</span>;
+      return <>{(value as string[]).map((v) => option(field.picklist, v)?.label ?? v).join(', ')}</>;
     case 'tags':
       return <span className="ss-tags">{(value as string[]).map((v) => <Tag key={v}>{v}</Tag>)}</span>;
     case 'lookup': {
@@ -85,8 +96,9 @@ export function FieldValue({ field, record, compact }: { field: FieldDef; record
       if (field.display === 'duration') return <span className="ss-num">{formatMinutes(value)}</span>;
       return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}</span>;
     case 'percent': return <span className="ss-num">{field.decimals !== undefined ? formatDecimals(value, field.decimals) : formatNumber(value)}%</span>;
-    case 'boolean': return value ? <span className="ss-yes"><CheckCircleFilled /> Yes</span> : <span className="ss-no"><MinusCircleOutlined /> No</span>;
-    case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value)}</a>;
+    // Yes and No are words, without a mark: a mark is for a status that moves.
+    case 'boolean': return <>{value ? 'Yes' : 'No'}</>;
+    case 'email': return <a href={`mailto:${String(value)}`} onClick={(e) => e.stopPropagation()}>{String(value).split('@')[0]}<wbr />{String(value).includes('@') ? `@${String(value).split('@').slice(1).join('@')}` : ''}</a>;
     case 'phone': {
       if (/fax/.test(field.key)) return <span className="ss-keep">{formatPhone(value)}</span>;
       // A record page asks how the call went as soon as its own number is dialed (ActivityTimeline).

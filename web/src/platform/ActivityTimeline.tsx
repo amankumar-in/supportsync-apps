@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Badge, Button, Dropdown, Form, Input, Segmented, Select, Skeleton, Tooltip } from 'antd';
 import { useEffect, useMemo, useState } from 'react';
 import { ApiError, api } from '../lib/api';
-import { formatDate, formatDateTime, fromNow } from '../lib/format';
+import { agencyToday, displayTimeZone, dueWords, formatDate, formatDateTime, fromNow, nearDays } from '../lib/format';
 import { useMeta } from '../lib/meta';
 import { canKeep, keep } from '../lib/offline';
 import { htmlToText, textToHtml } from '../lib/richtext';
@@ -17,7 +17,7 @@ import { NoteEditor } from './NoteEditor';
 import { Edited, Files, resolveNote, type Said, Talk, useNotTold, Versions, Words } from './Talk';
 import { Drop } from '../ui/Drop';
 import { Icon, type IconName } from '../ui/Icon';
-import { Nothing, Notice, Status } from '../ui/Page';
+import { Nothing, Notice, Panel, Side, Status } from '../ui/Page';
 
 interface Entry { id: string; type: string; subject: string | null; body: string | null; pinned: boolean; occurred_at: string; user_id: string | null; user_name: string | null; edited_at?: string | null; resolved_at?: string | null; resolved_by_name?: string | null; replies?: Said[]; meta: Record<string, unknown> }
 interface Data { entries: Entry[]; upcoming?: Planned[]; more?: boolean; draft?: string | null }
@@ -62,9 +62,11 @@ function Thread({ of }: { of: Entry[] }) {
   );
 }
 
+/** The agency's day of a planned thing, as the day itself. */
+const dayIn = (at: string) => { const m = /^(\d{4}-\d{2}-\d{2})(?:$|T00:00:00)/.exec(at); return m ? m[1]! : new Intl.DateTimeFormat('en-CA', { timeZone: displayTimeZone() }).format(new Date(at)); };
 interface Narrow { kind?: string | null; who?: string | null; from?: string | null; to?: string | null }
 
-export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string; id: string; canAdd: boolean; /** Where the whole story of this record stands, when the page has it as a tab. */ allTo?: string }) {
+export function ActivityTimeline({ object, id, canAdd, allTo, frame, only }: { object: string; id: string; canAdd: boolean; /** Where the whole story of this record stands, when the page has it as a tab. */ allTo?: string; /** The part of the page it stands in: its buttons then stand beside the heading Activity. */ frame?: 'side' | 'panel'; /** `planned`: only what is late or next, as a part of its own, and nothing when there is none. `past`: everything but that. */ only?: 'planned' | 'past' }) {
   const { meta, option, object: getObject } = useMeta();
   const { message, modal } = App.useApp();
   // On a member, a call, text, email or meeting is a contact attempt: one log, read by the outreach count, clocks and billing.
@@ -117,18 +119,43 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
   const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { notTold((await api<{ not_told?: string[] }>(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } })).not_told); } catch (e) { const rich = (note as { rich?: string; body?: string }); if (!(await keptHere(e, { type: 'note', body: rich.rich ? htmlToText(rich.rich) : rich.body }))) { failed(e); throw null; } } setWriting(false); void refresh(); };
   const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
-  const begun = htmlToText(data?.draft); const start = begun ? <span className="at-draft">Draft: {begun}</span> : crm ? 'Write a note' : contactLog ? 'Write a note for the team' : 'Log a note, call or text';
+  // What opens the editor is a button beside the heading, never a line that looks like a field. A begun draft says so, with its first words under the heading.
+  // One button at the heading on every record: on a member it opens the editor, elsewhere it offers the note, the contact and the meeting.
+  const begun = htmlToText(data?.draft);
+  const tools = canAdd && !writing && <span className="at-start">{crm
+    ? <Meet object={object} recordId={id} onDone={() => void refresh()}>{(more, pick) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'note', label: begun ? 'Continue draft' : 'Note' }, { key: 'contact', label: 'Call or other contact' }, ...more], onClick: ({ key }) => (key === 'note' ? setWriting(true) : key === 'contact' ? setLogging('typed') : pick(key)) }}><Button size="small">Log activity</Button></Dropdown>}</Meet>
+    : <Button size="small" onClick={() => setWriting(true)}>{begun ? 'Continue draft' : contactLog ? 'Note for the team' : 'Log activity'}</Button>}</span>;
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
-  return (
+  // The circle of an open task finishes it, as in Tasks, and a wrong press can be taken back for a few seconds.
+  const finishTask = async (taskId: string, subject: string) => {
+    const again = () => { void client.invalidateQueries({ queryKey: ['records', 'task'] }); void client.invalidateQueries({ queryKey: ['tasks'] }); void refresh(); };
+    try {
+      await api(`/api/o/task/${taskId}`, { method: 'PATCH', json: { status: 'done' } }); again(); const key = `done-${taskId}`;
+      const undo = async () => { message.destroy(key); try { await api(`/api/o/task/${taskId}`, { method: 'PATCH', json: { status: 'open' } }); again(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not reopen the task.'); } };
+      void message.open({ key, type: 'success', duration: 8, content: <span>Completed: {subject} <Button type="link" size="small" onClick={() => void undo()}>Undo</Button></span> });
+    } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); }
+  };
+  const planned = (data?.upcoming?.length ?? 0) > 0 && (
+        <section className="at-planned" aria-label="Planned">
+          {only !== 'planned' && <h3>Planned</h3>}
+          <ul>{data!.upcoming!.map((p) => (
+            <li key={p.id}>{p.kind === 'task' ? <button type="button" className="at-tick" aria-label={`Mark complete: ${plain(p.subject)}`} onClick={() => void finishTask(p.id, plain(p.subject))}><Icon name="todo" size={20} /></button> : <Icon name="calendar" size={20} />}<div>
+              <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
+              <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue && p.at ? dueWords(dayIn(p.at), agencyToday()).words : p.overdue ? 'Late' : p.at ? nearDays(p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
+            </div></li>
+          ))}</ul>
+        </section>
+  );
+  if (only === 'planned') return planned ? <Panel title="Late or next" className="at-next">{planned}</Panel> : null;
+  const body = (
     <div className="ss-activity">
       {contact && <ContactDialog memberId={id} method={contact} onClose={() => { setContact(null); void refresh(); }} />}
       {versions && <Versions id={versions} noun="note" onClose={() => setVersions(null)} />}
       {logging && <LogContact object={object} id={id} dialed={logging === 'dialed'} onClose={(saved) => { setLogging(null); if (saved) void refresh(); }} />}
-      {canAdd && !writing && (crm
-        ? <div className="at-start"><button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button><Button icon={<Icon name="phone" />} onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} onDone={() => void refresh()} /></div>
-        : <button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button>)}
+      {!frame && tools}
+      {canAdd && !writing && begun && <p className="at-draft">{begun}</p>}
       {/* On a member a call, text or meeting is logged with Log contact in the head, the one way to do it: this box only writes the short note for the team. */}
       {canAdd && writing && !crm && !contactLog && <Segmented size="small" block value={type} onChange={(value) => { setType(String(value)); setProblem(null); }} options={types.map((t) => ({ value: t.value, label: t.label }))} />}
       {canAdd && writing && type === 'note' && <NoteEditor object={object} id={id} draft start={data?.draft} okText="Save note" hint={!crm ? undefined : object === 'lead' ? 'Leave out health details' : 'Leave out member details'} problem={problem} onSave={saveNote} onCancel={cancel} />}
@@ -154,17 +181,7 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
           )}
         </Form>
       )}
-      {(data?.upcoming?.length ?? 0) > 0 && (
-        <section className="at-planned" aria-label="Planned">
-          <h3>Planned</h3>
-          <ul>{data!.upcoming!.map((p) => (
-            <li key={p.id}><Icon name={p.kind === 'task' ? 'tasks' : 'calendar'} size={20} /><div>
-              <div className="at-what"><Link to={p.link}>{plain(p.subject)}</Link></div>
-              <div className={p.overdue ? 'at-by is-late' : 'at-by'}>{p.overdue && <Icon name="warning" size={12} />}{[p.overdue ? 'Overdue' : null, p.at ? (p.all_day ? formatDate(p.at) : formatDateTime(p.at)) : 'No date', p.person].filter(Boolean).join(', ')}</div>
-            </div></li>
-          ))}</ul>
-        </section>
-      )}
+      {only !== 'past' && planned}
       {(got.length > FIRST || set > 0) && (
         <div className="at-find">
           <Input allowClear prefix={<Icon name="search" />} aria-label="Search activity" placeholder="Search" value={find} onChange={(e) => setFind(e.target.value)} />
@@ -176,7 +193,7 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
               <Form.Item label="To"><DateInput value={narrow.to ?? undefined} onChange={(v) => setNarrow({ ...narrow, to: (v as string | null) ?? null })} /></Form.Item>
               <Button disabled={!set} onClick={() => setNarrow({})}>Clear filters</Button>
             </Form>
-          )}><Button icon={<Icon name="filter" />} aria-label={set ? `Filter activity, ${set} set` : 'Filter activity'}><Badge count={set} size="small" color="var(--ant-color-primary)" /></Button></Drop>
+          )}><Button icon={<Icon name="filter" />} aria-label={set ? `Filter activity, ${set} set` : 'Filter activity'}>{set > 0 && <Badge count={set} size="small" color="var(--ant-color-primary)" />}</Button></Drop>
         </div>
       )}
       {isLoading ? <Skeleton active /> : error ? <Nothing title="Activity could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : !entries.length ? <p className="ss-quiet">{got.length ? 'Nothing found' : 'No activity yet'}</p> : (
@@ -186,7 +203,7 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
               <li key="filed"><Icon name="file" size={20} /><div>
                 <button type="button" className="at-what at-group" aria-expanded={copies} onClick={() => setCopies(!copies)}>{filed.length} documents filed<Icon name={copies ? 'up' : 'down'} size={12} /></button>
                 {copies && <ul className="at-copies">{filed.map((e) => <li key={e.id}>{e.meta.link ? <Link to={String(e.meta.link)}>{plain(e.meta.text)}</Link> : plain(e.meta.text)}</li>)}</ul>}
-                <div className="at-by">Copies of finished records, last {fromNow(entry.occurred_at)}</div>
+                <div className="at-by">{fromNow(entry.occurred_at)}</div>
               </div></li>
             );
             const m = entry.meta ?? {}; const related = entry.type === 'related'; const attempt = Boolean(m.attempt); const outcome = m.outcome ? option('outreach_outcome', m.outcome) : null;
@@ -197,7 +214,7 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
               <li key={entry.id} className={entry.pinned ? 'is-pinned' : undefined}>
                 <Icon name={icon(entry.type, m.kind)} size={20} />
                 <div>
-                  {related && <div className="at-what">{m.link ? <Link to={String(m.link)}>{plain(m.text)}</Link> : plain(m.text)}{Boolean(m.when) && `, ${formatDateTime(m.when)}`}</div>}
+                  {related && <div className="at-what">{m.link ? <Link to={String(m.link)}>{nearDays(plain(m.text))}</Link> : nearDays(plain(m.text))}{Boolean(m.when) && `, ${nearDays(formatDateTime(m.when))}`}</div>}
                   {Boolean(m.outcome) && !related && <div className="at-what"><Status tone={outcome?.color === 'green' ? 'good' : 'none'}>{outcome?.label ?? String(m.outcome)}</Status> <span className="ss-quiet">{[m.method ? option('outreach_method', m.method)?.label ?? String(m.method) : '', m.minutes ? `${String(m.minutes)} min` : '', m.contact_used ? String(m.contact_used) : '', m.next_attempt_on || m.next_on ? `next ${attempt ? 'attempt ' : 'step '}${formatDate(m.next_attempt_on ?? m.next_on)}` : ''].filter(Boolean).join(', ')}</span></div>}
                   {entry.subject && <div className="at-what">{plain(entry.subject)}</div>}
                   {Boolean(m.thread) && threads.has(String(m.thread)) && <Thread of={threads.get(String(m.thread))!} />}
@@ -227,4 +244,5 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
       {entries.length > FIRST && (allTo ? <Link className="at-all" to={allTo}>Open timeline</Link> : <Button type="link" className="at-all" onClick={() => setAll(!all)}>{all ? 'Show fewer' : `Show all ${entries.length}`}</Button>)}
     </div>
   );
+  return frame === 'side' ? <Side title="Activity" extra={tools}>{body}</Side> : frame === 'panel' ? <Panel title="Activity" extra={tools}>{body}</Panel> : body;
 }

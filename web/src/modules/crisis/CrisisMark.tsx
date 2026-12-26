@@ -52,9 +52,13 @@ export const crisisLine = (crisis: OpenCrisis | null | undefined, onChanged: () 
   why: `Raised ${formatDateTime(crisis.since)}.${crisis.people.length ? ` ${list(crisis.people)} ${crisis.people.length === 1 ? 'has' : 'have'} an urgent task.` : ''}`, action: <CrisisActions crisis={crisis} onChanged={onChanged} inTask={inTask} />,
 } : null);
 
-export function MemberCrisis({ memberId }: { memberId: string }) {
-  const q = useQuery({ queryKey: ['crisis', memberId], queryFn: () => act<{ crisis: OpenCrisis | null }>('get_open_crisis', { member_id: memberId }), refetchInterval: 60_000 });
-  return <Notice of={[crisisLine(q.data?.crisis, () => void q.refetch())]} />;
+/** Whether the red line of a person in danger stands on this member's page. The page then keeps its other warnings inside or behind that line. */
+export const useOpenCrisis = (memberId: string) => useQuery({ queryKey: ['crisis', memberId], queryFn: () => act<{ crisis: OpenCrisis | null }>('get_open_crisis', { member_id: memberId }), refetchInterval: 60_000 });
+
+/** `hold`: the member has a safety hold, which is then said inside the red block and not on a line of its own. */
+export function MemberCrisis({ memberId, hold }: { memberId: string; hold?: boolean }) {
+  const q = useOpenCrisis(memberId); const line = crisisLine(q.data?.crisis, () => void q.refetch());
+  return <Notice of={[line && hold ? { ...line, why: <><b className="pg-notice-harm">Safety hold.</b>{line.why}</> } : line]} />;
 }
 
 /** In the task itself, above why it was made. */
