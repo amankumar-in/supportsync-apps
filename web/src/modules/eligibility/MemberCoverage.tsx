@@ -170,7 +170,7 @@ export function MemberCoverageTab({ member }: { member: RecordRow }) {
       <div className="elig-show"><span className="ss-toolbar-spacer" />{runner.finds && <Button onClick={() => setFinding(true)}>Find Medicare number</Button>}<ScanCardButton kind="insurance" memberId={member.id} onSaved={cardSaved} />{can('coverage.create') && <Button onClick={() => setAdding(true)}>Add coverage</Button>}</div>
       {!all.length && <Nothing title="No coverage" />}{current.map(block)}
       {past.length > 0 && <Button type="text" onClick={() => setOld(!old)}>{old ? 'Hide coverage not in force' : `Show ${past.length} not in force`}</Button>}{old && past.map(block)}
-      <Section title="Checks" extra={<Link to={`/eligibility?member=${member.id}`}>Open eligibility</Link>}><MemberTimeline memberId={member.id} onOpen={runner.open} limit={8} /></Section>
+      <Section title="Checks" extra={<Link to={`/eligibility?member=${member.id}`}>All eligibility checks</Link>}><MemberTimeline memberId={member.id} onOpen={runner.open} limit={8} /></Section>
       {runner.portal}{askedOf && <CoverageDialog kind="msp" coverage={askedOf} checks={[]} onClose={doneAsking} onSaved={refresh} />}{dialog && <CoverageDialog kind={dialog.kind} coverage={dialog.coverage} checks={history.data.checks} onClose={() => setDialog(null)} onSaved={refresh} />}
       {finding && <FindMedicareNumber member={member} onClose={() => setFinding(false)} onAddCoverage={can('coverage.create') ? () => { setFinding(false); setAdding(true); } : undefined} />}
       {reviewing && <ScanCard key={reviewing} kind="insurance" memberId={member.id} scanId={reviewing} onClose={() => review(null)} onSaved={cardSaved} />}

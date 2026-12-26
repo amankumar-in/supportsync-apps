@@ -707,3 +707,8 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .ant-table-wrapper .ant-table-tbody .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ant-color-fill); color: var(--ss-ink); }
 .ant-table-wrapper .ant-table-tbody .ant-btn-default:not(.ant-btn-dangerous, :disabled, .ant-btn-icon-only, .ant-btn-circle, .ant-dropdown-trigger) { padding-inline: var(--ss-4); border-color: transparent; background: none; color: var(--ant-color-link); box-shadow: none; }
 .ant-table-wrapper .ant-table-tbody .ant-btn-default:not(.ant-btn-dangerous, :disabled, .ant-btn-icon-only, .ant-btn-circle, .ant-dropdown-trigger):hover { background: var(--ant-color-fill-tertiary); color: var(--ant-color-link); }
+
+/* When a page says what to do now (its lead with a button), that button is the page's one solid step: the usual main action of the head
+   steps back to a word with its sign, in the head and in the top bar alike. */
+body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled) { border-color: transparent; background: none; color: var(--ss-ink); box-shadow: none; }
+body:has(.ss-page .pg-lead-do .ant-btn-primary) .pg-actions:not(.is-reach) .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
