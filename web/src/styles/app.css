@@ -901,6 +901,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-view > small, .ls-view-line > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ls-view-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-24); }
 .ss-page > .ss-table .ant-table-tbody > tr > td, .ss-page .ant-table-wrapper .ant-table-tbody > tr > td { white-space: nowrap; }
+/* The sentence under a name in a row is read, so it wraps, at a width that reads well: the list never grows wider than its page for it. */
+.ss-page .ant-table-wrapper .ant-table-tbody > tr > td > strong + div { max-width: 72ch; white-space: normal; }
 /* One line a row from tablet width on: the number stands beside the name, the day beside the next step. On a phone a row is a card and keeps two lines. */
 @media (min-width: 768px) {
   .ss-page .ant-table-tbody .ls-name, .ss-page .ant-table-tbody .ls-next { display: flex; align-items: baseline; gap: var(--ss-12); }
