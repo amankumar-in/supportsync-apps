@@ -93,7 +93,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'injection' && memberId) return `/o/member/${memberId}?tab=chart-health`;
   if (kind === 'prescription') return `/prescriptions/${id}`;
   if (kind === 'rx_request') return '/prescriptions?tab=requests';
-  if (kind === 'rx_incident') return '/prescriptions/reports?tab=incidents';
+  if (kind === 'rx_incident') return '/prescriptions?view=reports&tab=incidents';
   if (kind === 'funding_flag') return step === 'void' && day ? `/billing/claims/${day}` : `/funding?tab=flags&flag=${id}`;
   if (kind === 'grant_report' && day) return `/funding/grants/${day}?tab=deliverables&open=${id}`;
   if (kind === 'time_entry') return '/workforce/time';

@@ -33,7 +33,7 @@ export function SettingsPage() {
       <Columns side={<>
         {!d.network.connected && <Side title="Not connected"><ul className="rx-plain">{['Electronic sending and cancellation', 'Pharmacy renewal and change messages', 'Pharmacy directory', 'Drug database and interaction checks', 'Formulary, copay, and prior authorization', 'Medication history from pharmacies'].map((x) => <li key={x}>{x}</li>)}</ul></Side>}
         <Side title="Not confirmed"><ul className="rx-plain"><li>Meeting 21 CFR 1311 for controlled substances. There is no third-party audit or certification.</li><li>Whether state law requires electronic sending or a security prescription form.</li><li>Whether state law requires a monitoring database check before a given prescription.</li></ul></Side>
-        <Side title="Related"><ul className="rx-plain"><li><Link to="/prescriptions/prescribers">Controlled substance access</Link></li><li><Link to="/prescriptions/pharmacies">Pharmacies</Link></li></ul></Side>
+        <Side title="Related"><ul className="rx-plain"><li><Link to="/prescriptions?view=access">Controlled substance access</Link></li><li><Link to="/prescriptions/pharmacies">Pharmacies</Link></li></ul></Side>
       </>}>
         <Form form={form} layout="vertical" initialValues={s} disabled={!d.can_edit}>
           <Section title="Vendor contract"><div className="rxd-two">

@@ -1,5 +1,6 @@
 // Who may prescribe controlled substances: identity proofing by one person, access granted by another, and the DEA
 // registration and state license on file for each location.
+import { RxFrame } from './Frame';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Modal, Skeleton } from 'antd';
 import { useState } from 'react';
@@ -8,7 +9,7 @@ import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { DateInput } from '../../platform/FieldInput';
-import { Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
+import { MoreActions, Nothing, Status } from '../../ui/Page';
 import { ReasonDialog } from './parts';
 import { act, problem } from './types';
 import '../../styles/rx.css';
@@ -17,18 +18,16 @@ interface Credential { id: string; type: string; number: string | null; location
 interface Prescriber { id: string; name: string; two_step: boolean; access: { id: string; status: string; proofed_on: string; requested_by: string; requested_by_name: string | null; granted_by_name: string | null } | null; credentials: Credential[] }
 const need = (label: string) => [{ required: true, message: `${label} is required.` }];
 
-export function PrescribersPage() {
+export function AccessView() {
   const { can } = useMeta(); const { message } = App.useApp(); const [proofing, setProofing] = useState<Prescriber | null>(null); const [revoking, setRevoking] = useState<Prescriber | null>(null);
   const q = useQuery({ queryKey: ['rx', 'prescribers'], queryFn: () => act<{ prescribers: Prescriber[]; can_manage: boolean; me: string }>('list_controlled_prescribers') });
-  const back = { to: '/prescriptions', label: 'Prescriptions' };
-  if (q.error && !q.data) return <Page><Head title="Controlled substance access" back={back} /><Nothing title="This list could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></Page>;
+  if (q.error && !q.data) return <RxFrame><Nothing title="This list could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></RxFrame>;
   const d = q.data;
   const grant = async (p: Prescriber) => { try { await act('grant_controlled_access', { access_id: p.access!.id }); void message.success('Access granted'); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const creds = (p: Prescriber, type: string) => p.credentials.filter((c) => c.type === type);
   const lines = (list: Credential[]) => (list.length ? <ul className="rx-plain">{list.map((c) => <li key={c.id} className={c.expired ? 'rx-late' : undefined}>{[c.number, c.location, c.expires_on ? `${c.expired ? 'expired' : 'expires'} ${formatDate(c.expires_on)}` : 'no expiration date', c.verified ? null : 'not verified'].filter(Boolean).join(' · ')}</li>)}</ul> : 'None on file');
   return (
-    <Page>
-      <Head title="Controlled substance access" tab="Controlled substance access" back={back} about="21 CFR 1311: not confirmed (no third-party audit or certification)" actions={can('workforce.manage') ? <Link to="/workforce/credentials"><Button>Credentials</Button></Link> : undefined} />
+    <RxFrame about="21 CFR 1311: not confirmed (no third-party audit or certification)" actions={can('workforce.manage') ? <Link to="/workforce/credentials"><Button>Credentials</Button></Link> : undefined}>
       {!d ? <Skeleton active /> : <DataTable<Prescriber> rowKey="id" dataSource={d.prescribers} opens={null} pagination={false} cards={['Access']} locale={{ emptyText: 'No prescribers' }} columns={[
         { title: 'Prescriber', render: (_, p) => <strong>{p.name}</strong> },
         { title: 'Access', render: (_, p) => (!p.access || p.access.status === 'revoked' ? <Status tone="none">{p.access ? 'Revoked' : 'Not set up'}</Status> : p.access.status === 'pending' ? <Status tone="warn">Pending approval</Status> : <Status tone="good">Active</Status>) },
@@ -44,7 +43,7 @@ export function PrescribersPage() {
       ]} />}
       {proofing && <Proofing person={proofing} onClose={() => setProofing(null)} />}
       {revoking && <ReasonDialog title={`Revoke access for ${revoking.name}`} ok="Revoke access" danger onClose={() => setRevoking(null)} run={async (v) => { await act('revoke_controlled_access', { access_id: revoking.access!.id, reason: v.reason }); await q.refetch(); }} />}
-    </Page>
+    </RxFrame>
   );
 }
 

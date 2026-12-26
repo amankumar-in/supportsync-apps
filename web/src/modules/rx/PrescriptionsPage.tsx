@@ -1,7 +1,11 @@
 // The prescribing work queue: what waits for approval, what is still to be sent, what failed, and what pharmacies ask.
 // Precedents: the DoseSpot notification queues and the athenaOne clinical inbox.
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Segmented, Skeleton, Space, Tabs } from 'antd';
+import { App, Button, Input, Segmented, Skeleton, Space } from 'antd';
+import { States } from '../../platform/Views';
+import { AccessView } from './PrescribersPage';
+import { ReportsView } from './ReportsPage';
+import { RxFrame, useRxView } from './Frame';
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { formatDate } from '../../lib/format';
@@ -15,8 +19,14 @@ import '../../styles/rx.css';
 
 const TABS: Array<[string, string, string]> = [['approval', 'To approve', 'No prescriptions to approve'], ['drafts', 'Drafts', 'No drafts'], ['send', 'To send', 'No prescriptions to send'], ['failed', 'Failed', 'No failed prescriptions'], ['sent', 'Sent', 'No prescriptions'], ['canceled', 'Canceled', 'No canceled prescriptions'], ['requests', 'Pharmacy requests', 'No pharmacy requests']];
 
+/** The page shows the view that is asked for (`?view=`). */
 export function PrescriptionsPage() {
-  const { can, option } = useMeta(); const navigate = useNavigate(); const { message } = App.useApp(); const [params, setParams] = useSearchParams();
+  const { view, closed } = useRxView();
+  return view === 'access' ? <AccessView /> : view === 'reports' ? <ReportsView /> : view ? <Queue /> : <Page><Head title="Prescriptions" /><Nothing title={`Your role cannot open ${closed ?? 'prescriptions'}`} /></Page>;
+}
+
+function Queue() {
+  const { can, option } = useMeta(); const navigate = useNavigate(); const { message } = App.useApp(); const [params] = useSearchParams();
   const tab = TABS.some(([k]) => k === params.get('tab')) ? params.get('tab')! : 'approval';
   const [mine, setMine] = useState(false); const [find, setFind] = useState(''); const [adding, setAdding] = useState(false); const [recording, setRecording] = useState(false); const [denying, setDenying] = useState<RequestRow | null>(null);
   const q = useQuery({ queryKey: ['rx', 'list', tab, mine, find], queryFn: () => act<RxList>('list_prescriptions', { tab: tab === 'requests' ? 'approval' : tab, mine, search: find || null }), placeholderData: (old) => old });
@@ -24,19 +34,17 @@ export function PrescriptionsPage() {
   const d = q.data;
   const choices = useQuery({ queryKey: ['rx', 'form', undefined], queryFn: () => act<FormData>('get_prescription_form'), enabled: recording });
   const answer = async (r: RequestRow, replacing: boolean) => { try { const out = await act<{ record: { id: string } }>('answer_pharmacy_request', { request_id: r.id, replacing }); navigate(`/prescriptions/${out.record.id}`); } catch (e) { void message.error(problem(e)); } };
-  if (q.error && !d) return <Page><Head title="Prescriptions" /><Nothing title="Prescriptions could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></Page>;
+  if (q.error && !d) return <RxFrame><Nothing title="Prescriptions could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{problem(q.error)}</Nothing></RxFrame>;
   const links = [
     { key: 'pharmacies', label: <Link to="/prescriptions/pharmacies">Pharmacies</Link> },
-    ...(can('rx.manage') || can('rx.prescribe') ? [{ key: 'prescribers', label: <Link to="/prescriptions/prescribers">Controlled substance access</Link> }, { key: 'reports', label: <Link to="/prescriptions/reports">Controlled substance reports</Link> }] : []),
     ...(can('setup.agency') ? [{ key: 'settings', label: <Link to="/admin/prescribing">Prescribing settings</Link> }] : []),
   ];
   const starts = Boolean(d?.on && d.can_prepare);
   return (
-    <Page>
-      <Head title="Prescriptions" tab="Prescriptions" actions={<><MoreActions items={links} />{starts && <Button type="primary" onClick={() => (tab === 'requests' ? setRecording(true) : setAdding(true))}>{tab === 'requests' ? 'Record request' : 'New prescription'}</Button>}</>} />
+    <RxFrame actions={<><MoreActions items={links} />{starts && <Button type="primary" onClick={() => (tab === 'requests' ? setRecording(true) : setAdding(true))}>{tab === 'requests' ? 'Record request' : 'New prescription'}</Button>}</>}>
       {d && <Notice of={[!d.on && { tone: 'info', title: d.problem ?? 'Prescribing is off for this agency.', action: can('setup.agency') ? <Button onClick={() => navigate('/admin/prescribing')}>Prescribing settings</Button> : undefined }]} />}
       {!d ? <Skeleton active /> : <>
-        <Tabs activeKey={tab} onChange={(k) => setParams(k === 'approval' ? {} : { tab: k }, { replace: true })} items={TABS.map(([key, label]) => ({ key, label: d.counts[key] ? `${label} (${d.counts[key]})` : label }))} />
+        <div className="ss-list-toolbar"><States value={tab} options={TABS.map(([key, label]) => ({ value: key, label, count: d.counts[key] }))} /></div>
         {tab !== 'requests' && <div className="rx-bar"><Space wrap><Segmented aria-label="Whose" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'My prescriptions' }]} /><Input.Search allowClear className="rx-find" placeholder="Medication or number" aria-label="Search prescriptions" onSearch={setFind} /></Space></div>}
         {tab !== 'requests' ? <RxTable rows={d.rows} loading={q.isLoading} empty={TABS.find(([k]) => k === tab)![2]} /> : <DataTable<RequestRow> rowKey="id" loading={requests.isLoading} dataSource={requests.data?.rows ?? []} opens={{ to: (r) => (r.result_id ? `/prescriptions/${String(r.result_id)}` : `/o/member/${String(r.member_id)}?tab=chart-health`) }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Member', 'Request']} locale={{ emptyText: 'No pharmacy requests' }} columns={[
           { title: 'Medication', render: (_, r) => <strong>{r.medication || String(r.number)}</strong> },
@@ -52,6 +60,6 @@ export function PrescriptionsPage() {
       {adding && <RxDrawer onClose={() => setAdding(false)} onSaved={(id) => navigate(`/prescriptions/${id}`)} />}
       {recording && choices.data && <RequestDialog prescribers={choices.data.prescribers} onClose={() => setRecording(false)} />}
       {denying && <ReasonDialog title={`Deny request ${String(denying.number)}`} ok="Deny request" danger onClose={() => setDenying(null)} run={(v) => act('deny_pharmacy_request', { request_id: denying.id, reason: v.reason })} />}
-    </Page>
+    </RxFrame>
   );
 }
