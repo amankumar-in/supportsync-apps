@@ -141,7 +141,7 @@ export const usePhone = () => useSize() === 'phone';
 
 /** The filters that do not stand in the row, behind one button that says how many are set. */
 export function MoreFilters({ active, children }: { active: number; children: ReactNode }) {
-  return <Popover trigger="click" placement="bottomLeft" content={<div className="bl-more-filters">{children}</div>}><Button icon={<Icon name="filter" />} className={active ? 'ls-on' : undefined}>Filter{active > 0 && <b>{active}</b>}</Button></Popover>;
+  return <Popover trigger="click" placement="bottomLeft" content={<div className="bl-more-filters">{children}</div>}><Button type="text" icon={<Icon name="filter" />} className={active ? 'ls-on' : undefined}>Filter{active > 0 && <b>{active}</b>}</Button></Popover>;
 }
 /** On a phone the filters fold behind one button so the list is visible; on larger screens they show in a row. */
 export function FilterFold({ active, children }: { active: number; children: ReactNode }) {
