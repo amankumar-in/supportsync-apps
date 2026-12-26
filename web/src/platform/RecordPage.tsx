@@ -203,7 +203,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const inHead = [def.nameField, ...(own ? own.shown ?? [] : [typeField?.key, statusField?.key])].filter((k): k is string => Boolean(k));
   const detailsOpen = layout ? [tabKey, sub].includes('details') || (!sub && layout.find((g) => g.key === (tabKey ?? layout[0]?.key))?.tabs[0] === 'details') : !tabKey || tabKey === 'details';
   const confirmDelete = () => modal.confirm({
-    title: `Delete ${String(record._name || `this ${def.label.toLowerCase()}`)}?`, content: `The ${def.label.toLowerCase()} leaves every list. You can undo this for ten minutes; after that an administrator can restore it.`, okText: 'Delete', okButtonProps: { danger: true },
+    title: `Delete ${String(record._name || `this ${def.label.toLowerCase()}`)}?`, content: `The ${def.label.toLowerCase()} leaves every list. You can undo this for ten minutes; after that an administrator can restore it.`, okText: 'Delete',
     onOk: async () => {
       try { await remove.mutateAsync(id); undo(`${def.label} deleted`, () => restore(object, id), 'Restored'); navigate(listPath(def)); }
       catch (e) { message.error(e instanceof Error ? e.message : 'Could not delete.'); }
