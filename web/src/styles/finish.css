@@ -107,6 +107,11 @@
 :root[data-finish='soft'] .ant-radio-button-wrapper:not(.ant-radio-button-wrapper-disabled):hover { color: var(--ss-ink); }
 :root[data-finish='soft'] .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) { border-color: var(--ss-ink) !important; background: var(--ss-selected); color: var(--ss-ink); }
 :root[data-finish='soft'] .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled)::before { background-color: var(--ss-ink); }
+/* The states of a view are the same quiet pills as every other choice of what to show: one look for one thing. */
+:root[data-finish='soft'] .ss-states { gap: var(--ss-pill-gap); }
+:root[data-finish='soft'] .ss-states .ant-radio-button-wrapper { height: auto; min-height: var(--ss-tab); padding: 0 var(--ss-pill-pad); border: 0 !important; border-radius: var(--ss-radius-pill); background: none; color: var(--ant-color-text-secondary); line-height: var(--ss-tab); box-shadow: none; }
+:root[data-finish='soft'] .ss-states .ant-radio-button-wrapper::before { content: none; }
+:root[data-finish='soft'] .ss-states .ant-radio-button-wrapper-checked:not(.ant-radio-button-wrapper-disabled) { background: var(--ss-selected); color: var(--ss-ink); }
 /* A switch that is off is a light track with a line around it and a gray knob; on, it is filled. */
 :root[data-finish='soft'] .ant-switch:not(.ant-switch-checked) { background: var(--ss-surface-sunken); box-shadow: inset 0 0 0 1px var(--ss-none); }
 :root[data-finish='soft'] .ant-switch:not(.ant-switch-checked) .ant-switch-handle::before { background: var(--ss-none); box-shadow: none; }
@@ -166,7 +171,7 @@
   :root[data-finish='soft'] .fr-top:not(.is-looking) .fr-name-slot > .ant-btn { margin-inline-start: calc(var(--ss-8) * -1); }
   :root[data-finish='soft'] .fr-top:not(.is-looking) :is(.fr-look, .fr-tools, .fr-name-slot > .ant-btn) .ss-icon { width: var(--ss-24); height: var(--ss-24); }
   :root[data-finish='soft'] .fr-tabs a[aria-current='page'] { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
-  :root[data-finish='soft'] :is(.rc-tabs > .ant-tabs-nav .ant-tabs-tab-active, .ant-segmented .ant-segmented-item-selected, .ant-segmented .ant-segmented-thumb) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
+  :root[data-finish='soft'] :is(.rc-tabs > .ant-tabs-nav .ant-tabs-tab-active, .ant-segmented .ant-segmented-item-selected, .ant-segmented .ant-segmented-thumb, .ss-states .ant-radio-button-wrapper-checked) { background: var(--ss-surface-raised); box-shadow: var(--ss-float-small); }
   /* The name of the place in the top bar is a title. */
   :root[data-finish='soft'] .fr-top .fr-name-slot .ls-view { font-size: var(--ss-text-place); font-weight: 650; }
   /* A long name is written one size smaller before it is cut. */
