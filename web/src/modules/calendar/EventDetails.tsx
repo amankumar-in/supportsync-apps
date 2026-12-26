@@ -1,6 +1,7 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
 import { Fold } from '../../ui/Page';
+import { State, Step, Ways, type Way } from '../../ui/Actions';
 import { dialOf } from '../../lib/phone-note';
 import { showRecordPanel } from '../../platform/record-panels';
 import { formatDate, formatDateTime, zoned } from '../../lib/format';
@@ -12,7 +13,7 @@ import { OpenHere } from '../security/RestrictedRecords';
 import { SendConsentButton } from '../consents/SendConsentButton';
 import {
   CarOutlined, CloudDownloadOutlined,
-  BellOutlined, ExclamationCircleOutlined, CalendarOutlined, CheckCircleOutlined, ClockCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
+  BellOutlined, ExclamationCircleOutlined, CalendarOutlined, CheckCircleOutlined, CloseOutlined, CopyOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, EnvironmentOutlined,
   FileTextOutlined, HistoryOutlined, LinkOutlined, LockOutlined, MailOutlined, MessageOutlined, MoreOutlined, PhoneOutlined, PrinterOutlined, RetweetOutlined, TeamOutlined, UserOutlined, VideoCameraOutlined, SafetyCertificateOutlined, DollarOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Alert, App, Button, Collapse, Divider, Dropdown, Form, Input, Modal, Segmented, Select, Space, Tag, Timeline, Tooltip, Typography } from 'antd';
@@ -150,7 +151,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const visitPage = atHome && isAppointment && Boolean(event.member_id) && !event.is_group && (event.staff_id === me || event.organizer_id === me) && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(event.status);
   const statusActions = !atHome ? everyStep : everyStep.filter((a) => a.action !== 'check_in' && !(visitPage && a.action === 'start')).map((a) => (a.action === 'start' ? { ...a, label: 'Start visit', primary: true } : visitPage ? { ...a, primary: false } : a));
   const primary = visitPage ? undefined : statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
-  const beside = statusActions.filter((a) => a !== primary && !a.primary && ['confirm', 'complete', 'no_show', 'reopen'].includes(a.action)).slice(0, 2);
   const movable = isAppointment && event.can_edit && !isLocked(event) && !CLOSED_STATUSES.includes(event.status);
   // The agency's own statuses that can be reached from here.
   const REACH: Record<string, string> = { scheduled: 'reopen', confirmed: 'confirm', checked_in: 'check_in', in_session: 'start', completed: 'complete', no_show: 'no_show' };
@@ -162,7 +162,6 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const more = [
     ...(boot?.permissions.calendar_event.create ? [{ key: 'duplicate', icon: <CopyOutlined />, label: 'Duplicate' }] : []),
     ...(writable.length && boot?.permissions.calendar_event.create ? [{ key: 'copyto', icon: <CalendarOutlined />, label: 'Copy to calendar', children: writable.map((c) => ({ key: `copy-${c.id}`, label: c.name })) }] : []),
-    ...(statusActions.length + ownStatuses.length > 1 ? [{ key: 'status', icon: <CheckCircleOutlined />, label: 'Change status', children: [...statusActions.map((a) => ({ key: `status-${a.action}`, label: a.label })), ...ownStatuses.map((x) => ({ key: `own-${x.key}`, label: x.label }))] }] : []),
     ...(isAppointment && event.member_id && event.can_edit && !closed && !locked && new Date(event.start_at).getTime() > nowMs ? [{ key: 'confirm-request', icon: <MessageOutlined />, label: 'Request confirmation' }] : []),
     ...(here && care?.can_check ? [{ key: 'check-coverage', icon: <SafetyCertificateOutlined />, label: 'Verify eligibility' }] : []),
     ...(here && can('coverage.create') ? [{ key: 'add-coverage', icon: <SafetyCertificateOutlined />, label: 'Add coverage' }] : []),
@@ -238,6 +237,24 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     return bits;
   })();
 
+  const bookNext = () => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(7, 'day').toISOString(), end_at: zoned(event.end_at).add(7, 'day').toISOString() });
+  const noteStep = (event.status === 'completed' || event.status === 'in_session') && isAppointment
+    ? (event.note_id
+      ? <Button type="primary" onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
+      : can('note.create') && !visitPage ? <Button type="primary" onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button> : null)
+    : null;
+  const step = visitPage
+    ? <Button type="primary" loading={openingVisit} onClick={() => void openVisit()}>Open visit</Button>
+    : primary ? <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button> : noteStep;
+  // Every state this appointment can be set to by hand, the agency's own ones too. The step of the day is not repeated here.
+  const states = [...statusActions.filter((a) => a !== primary).map((a) => ({ key: `status-${a.action}`, label: a.label, danger: a.action === 'no_show' || a.action.startsWith('cancel') })), ...ownStatuses.map((x) => ({ key: `own-${x.key}`, label: x.label }))];
+  const ways: Way[] = [
+    ...(primary && noteStep && event.note_id ? [{ key: 'note', icon: 'note' as const, label: 'Open note', run: () => { onClose(); navigate(`/notes/${event.note_id}`); } }] : []),
+    ...(movable ? [{ key: 'move', icon: 'clock' as const, label: 'Reschedule', run: () => reschedule.open(event) }] : []),
+    // The next visit is proposed for the same time a week later; the person changes it in the form.
+    ...(event.status === 'completed' && isAppointment && event.member_id && can('calendar_event.create') ? [{ key: 'next', icon: 'calendar' as const, label: 'Book next visit', run: bookNext }] : []),
+  ];
+
   // One payer said once: the coverage line names it already.
   const payerSaid = Boolean(care?.coverage?.payer) && care?.coverage?.payer === event._labels?.payer_id && !event._labels?.payer_2_id && !event._labels?.payer_3_id && !(Number(event.copay ?? 0) > 0) && !event._labels?.referring_provider_id;
   const coverageOff = Boolean(care?.coverage) && care?.coverage?.active !== true;
@@ -289,7 +306,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             ) }]} />
           )}
           <Space size={4} wrap className="cal-details-tags">
-            {isAppointment && <StatusTag status={event.status} own={event.agency_status} />}
+            {isAppointment && <State to={event.can_edit ? states : []} onPick={(key) => void onMore(key)}><StatusTag status={event.status} own={event.agency_status} /></State>}
             {event.kind !== 'appointment' && event.kind !== 'event' && <Tag>{option('event_kind', event.kind)?.label ?? event.kind}</Tag>}
             {event.approval_status === 'pending' && <Tag color="gold">Pending approval</Tag>}
             {event.approval_status === 'declined' && <Tag color="red">Time off declined</Tag>}
@@ -411,20 +428,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           </>
         )}
       </div>
-      {/* The steps of this appointment stand at the foot of the panel, within reach while the facts above scroll. The row stands whenever it has a button: a visit of a later day has no step of the day yet, and can still be confirmed or moved. */}
-      {event.can_edit && (visitPage || primary || beside.length > 0 || movable || (['completed', 'in_session'].includes(event.status) && isAppointment)) && (
-        <div className="cal-details-flow">
-          {visitPage && <Button type="primary" loading={openingVisit} onClick={() => void openVisit()}>Open visit</Button>}
-          {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
-          {beside.map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
-          {/* The next visit is proposed for the same time a week later; the person changes it in the form. */}
-          {event.status === 'completed' && isAppointment && event.member_id && can('calendar_event.create') && <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(7, 'day').toISOString(), end_at: zoned(event.end_at).add(7, 'day').toISOString() })}>Book next visit</Button>}
-          {movable && <Button icon={<ClockCircleOutlined />} onClick={() => reschedule.open(event)}>Reschedule</Button>}
-          {(event.status === 'completed' || event.status === 'in_session') && isAppointment && (event.note_id
-            ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-            : can('note.create') && !visitPage && <Button type={primary ? 'default' : 'primary'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
-        </div>
-      )}
+      {/* One step at the foot: what moves this appointment forward. Its state is set at the status, its changes are rows (ui/Actions.tsx). */}
+      {event.can_edit && <Ways items={ways} />}
+      {event.can_edit && step && <div className="cal-details-flow"><Step>{step}</Step></div>}
 
       {reschedule.dialog}
       {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.instance_id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}

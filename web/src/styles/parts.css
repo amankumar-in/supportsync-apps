@@ -660,3 +660,17 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > span { flex: none; }
   .pg-notice:not(.rc-notices *) > .pg-notice-more, .pg-notice:not(.rc-notices *) > .pg-notice-details { order: 3; }
 }
+
+/* The language of actions (ui/Actions.tsx): the step, the state that opens, and changes as rows. */
+.ac-step { display: flex; gap: var(--ss-8); position: sticky; bottom: 0; z-index: 1; padding: var(--ss-12) 0; border-top: 1px solid var(--ss-line); background: inherit; }
+.ac-step > .ant-btn { flex: 1; }
+.ac-state { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-32, 32px); padding: 0 var(--ss-8) 0 0; border: 0; border-radius: var(--ant-border-radius); background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
+.ac-state:hover, .ac-state[aria-expanded='true'] { background: var(--ss-selected); }
+.ac-state .ant-tag { margin: 0; cursor: pointer; }
+.ac-ways { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ss-line); }
+.ac-ways li { border-bottom: 1px solid var(--ss-line); }
+.ac-ways :is(a, button) { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.ac-ways :is(a, button) > span { flex: 1; min-width: 0; }
+.ac-ways :is(a, button) > .ss-icon { color: var(--ant-color-text-tertiary); }
+.ac-ways :is(a, button):hover > span { text-decoration: underline; }
+.ac-ways .is-danger, .ac-ways .is-danger > .ss-icon:first-child { color: var(--ant-color-error); }
