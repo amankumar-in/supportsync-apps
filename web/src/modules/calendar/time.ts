@@ -226,7 +226,8 @@ export function rangeTitle(view: ViewKey, range: ViewRange, date: Day, narrow = 
   if (view === 'schedule') return `${monthName(a, narrow)} ${yearOf(a)}`;
   if (a.slice(0, 7) === b.slice(0, 7)) return narrow ? `${monthName(a, true)} ${dayNumber(a)} – ${dayNumber(b)}` : `${monthName(a)} ${dayNumber(a)} – ${dayNumber(b)}, ${yearOf(a)}`;
   if (yearOf(a) === yearOf(b)) return `${monthName(a, true)} ${dayNumber(a)} – ${monthName(b, true)} ${dayNumber(b)}${narrow ? '' : `, ${yearOf(a)}`}`;
-  return `${monthName(a, true)} ${dayNumber(a)}, ${yearOf(a)} – ${monthName(b, true)} ${dayNumber(b)}, ${yearOf(b)}`;
+  // Over New Year the short form names the year once, with the last day.
+  return narrow ? `${monthName(a, true)} ${dayNumber(a)} – ${monthName(b, true)} ${dayNumber(b)}, ${yearOf(b)}` : `${monthName(a, true)} ${dayNumber(a)}, ${yearOf(a)} – ${monthName(b, true)} ${dayNumber(b)}, ${yearOf(b)}`;
 }
 
 /** Occurrence key of a series date: its original local start as YYYYMMDDTHHMMSS. */

@@ -58,14 +58,32 @@
 .cal-title { background: none; border: 0; padding: 4px 8px; border-radius: var(--ant-border-radius); font: inherit; font-size: 20px; font-weight: 500; color: var(--ant-color-text); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .cal-step { flex: none; }
 .cal-step .ant-btn { flex: none; }
-/* Where the bar has no room for everything, the date stands first on a line of its own: it is what the page is about. */
+/* Where the bar has no room for everything it goes on to a second line, the date first: it is what the page is about. */
 @media (max-width: 900px) {
   .cal-toolbar { flex-wrap: wrap; }
-  .cal-toolbar > * { order: 1; }
-  .cal-toolbar > .cal-title { order: -3; flex: 1 1 0; font-size: var(--ss-text-lead); font-weight: 600; text-align: start; }
+  .cal-toolbar > .cal-title { order: -3; flex: 0 1 auto; font-size: var(--ss-text-lead); font-weight: 600; text-align: start; }
   .cal-toolbar > .cal-step { order: -2; }
-  .cal-toolbar::before { content: ''; order: 0; flex: 0 0 100%; height: 0; margin-top: calc(-1 * var(--ss-8)); }
-  .cal-brand.ant-typography { display: none; }
+}
+/* The week on a phone: seven days to tap under the bar. */
+.cal-week { display: flex; align-items: center; gap: var(--ss-4); padding: 0 var(--ss-4) var(--ss-8); border-bottom: 1px solid var(--ant-color-border-secondary); flex: none; }
+.cal-week ol { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); flex: 1; margin: 0; padding: 0; list-style: none; }
+.cal-week li { display: flex; justify-content: center; }
+.cal-week li button { display: grid; justify-items: center; gap: var(--ss-4); min-width: var(--ss-touch); padding: var(--ss-4) 0; border: 0; border-radius: var(--ant-border-radius); background: none; color: var(--ant-color-text); font: inherit; cursor: pointer; }
+/* The strip already says which day it is: the one column of the day below does not say it again. */
+.cal-page.has-week .cal-tg-colheads:has(> .cal-tg-colhead:only-child) .cal-tg-colhead:not(.cal-tg-colhead-entity) > :is(.cal-tg-dayname, .cal-tg-daynum) { display: none; }
+.cal-week li small { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
+.cal-week li b { display: grid; place-items: center; width: var(--ss-32); height: var(--ss-32); border-radius: 50%; font-weight: 500; }
+.cal-week li .is-today b { color: var(--ant-color-primary); font-weight: 700; }
+.cal-week li .is-chosen b { background: var(--ss-ink); color: var(--ant-color-bg-container); font-weight: 600; }
+/* The date is never cut: in a window, the bar goes on to a second line before that. On a phone the bar has its own order above. */
+@media (min-width: 901px) {
+  .cal-toolbar { flex-wrap: wrap; }
+  .cal-toolbar > .cal-title { flex: none; }
+}
+@media (min-width: 901px) and (max-width: 1220px) {
+  .cal-toolbar { gap: var(--ss-4); }
+  .cal-title { padding-inline: var(--ss-4); }
+  .cal-today.ant-btn, .cal-view-button.ant-btn { padding-inline: var(--ss-8); }
 }
 .cal-title:hover, .cal-title:focus-visible { background: var(--ant-color-fill-tertiary); }
 .cal-title.cal-title-fixed { cursor: default; }
@@ -88,9 +106,7 @@
 /* ----- Side panel ----- */
 .cal-rail { width: 256px; flex: none; overflow-y: auto; padding: 12px 12px 24px; border-inline-end: 1px solid var(--ant-color-border-secondary); display: flex; flex-direction: column; gap: 12px; }
 .cal-rail-drawer .cal-rail { width: auto; border: 0; padding: 0; }
-.cal-create { align-self: flex-start; }
-.cal-create .ant-btn:first-child { border-radius: 24px 0 0 24px; padding-inline: 20px; font-weight: 500; }
-.cal-create .ant-btn:last-child { border-radius: 0 24px 24px 0; }
+.cal-create { flex: none; }
 .cal-mini { user-select: none; }
 .cal-mini-head { display: flex; align-items: center; justify-content: space-between; padding: 0 2px 4px 6px; }
 .cal-mini-title.ant-typography { font-size: 13px; }

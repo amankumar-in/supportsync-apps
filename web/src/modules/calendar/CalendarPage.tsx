@@ -4,7 +4,7 @@
 import { zoned } from '../../lib/format';
 import { useOffline } from '../../lib/offline';
 import { Stopped } from '../../platform/Stopped';
-import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
@@ -31,7 +31,9 @@ import { TimeGrid, type ColumnMode, type CreateRequest, type GridColumn, type Qu
 import { YearView } from './grid/YearView';
 import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
-import { Rail, useListedCalendars } from './Rail';
+import { useSize } from '../../ui/size';
+import { CreateButton, Rail, useListedCalendars } from './Rail';
+import { WeekStrip } from './WeekStrip';
 import { ColorDot, isSideView, SIDE_VIEWS, StaffAvatar, type SideView } from './shared';
 import { later } from '../../lib/ahead';
 import { zoneName } from './time';
@@ -118,7 +120,9 @@ function Calendar() {
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
   const range = useMemo(() => viewRange(shown, date, viewSettings), [shown, date, viewSettings]);
   // A day in columns has more buttons beside its date: the short form of the date fits there.
-  const title = phone ? phoneTitle(shown, range, date) : shown === 'staff' || shown === 'rooms' ? `${phoneTitle(shown, range, date)}, ${date.slice(0, 4)}` : rangeTitle(shown, range, date, false);
+  // Between a phone and a full window the bar holds the same buttons in less room: the range is written short, never cut.
+  const tight = useSize() !== 'web';
+  const title = phone ? phoneTitle(shown, range, date) : shown === 'staff' || shown === 'rooms' ? `${phoneTitle(shown, range, date)}, ${date.slice(0, 4)}` : rangeTitle(shown, range, date, tight);
   /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
   const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };
   const step = (dir: 1 | -1) => go(at, stepDate(shown, date, dir, viewSettings));
@@ -380,6 +384,7 @@ function Calendar() {
   useEffect(() => { const up = () => { setOnline(true); refresh(); }; const down = () => setOnline(false); window.addEventListener('online', up); window.addEventListener('offline', down); return () => { window.removeEventListener('online', up); window.removeEventListener('offline', down); }; }, [refresh]);
 
   const changeZoom = (delta: number) => void saveFilters({ zoom: Math.min(ZOOMS.length - 1, Math.max(0, zoom + delta)) });
+  const [legendOpen, setLegendOpen] = useState(false);
   const toggleRail = () => { if (railOver) { setRailDrawer(true); return; } setRailOpen(!railOpen); void saveFilters({ rail_open: !railOpen }); };
 
   const viewMenu = VIEW_KEYS.filter((v) => !phone || ['day', 'custom', 'week', 'month', 'schedule'].includes(v.view)).filter((v) => (v.view === 'rooms' ? (boot!.resources ?? []).length > 0 : true)).map((v) => ({
@@ -445,20 +450,23 @@ function Calendar() {
     ];
   })();
 
-  const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : at, d); setRailDrawer(false); }} onCreate={(k) => { setRailDrawer(false); createAt(k); }} onFindTime={() => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); }} />;
+  const findTime = () => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); };
+  // On a phone the days of the week stand under the bar wherever single days are shown.
+  const strip = phone && !side && !fixed && (shown === 'day' || shown === 'custom' || shown === 'staff' || shown === 'rooms' || shown === 'schedule');
+  const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : at, d); setRailDrawer(false); }} />;
 
   return (
-    <div ref={pageRef} className={cx('cal-page', railOpen && !railOver && !side && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone && !side ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
+    <div ref={pageRef} className={cx('cal-page', railOpen && !railOver && !side && 'rail-open', phone && 'is-phone', strip && 'has-week', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone && !side ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <header className="cal-toolbar">
-        {!side && <Tooltip title={railOver ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !railOver ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !railOver ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>}
-        {phone ? <h1 className="ss-sr-only">Calendar</h1> : <Typography.Title level={1} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
+        {!side && !phone && <Tooltip title={railOver ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !railOver ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !railOver ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>}
+        <h1 className="ss-sr-only">Calendar</h1>
         {mark?.('Calendar')}
         {fixed ? <span className="cal-title cal-title-fixed">{title}</span> : <>
         <Tooltip title={longDate(today)}><Button onClick={() => go(at, today)} className="cal-today">Today</Button></Tooltip>
-        <Space.Compact className="cal-step">
+        {!strip && <Space.Compact className="cal-step">
           <Tooltip title={`Previous ${view === 'month' ? 'month' : view === 'year' ? 'year' : view === 'day' || view === 'staff' || view === 'rooms' ? 'day' : 'period'} (K)`}><Button type="text" icon={<LeftOutlined />} aria-label="Previous" onClick={() => step(-1)} /></Tooltip>
           <Tooltip title="Next (J)"><Button type="text" icon={<RightOutlined />} aria-label="Next" onClick={() => step(1)} /></Tooltip>
-        </Space.Compact>
+        </Space.Compact>}
         <Popover
           open={goOpen} onOpenChange={(o) => { setGoOpen(o); setGoError(null); }} trigger="click" placement="bottomLeft"
           content={(
@@ -481,28 +489,16 @@ function Calendar() {
           />
         ) : <Tooltip title="Search (/)"><Button type="text" icon={<SearchOutlined />} aria-label="Search" onClick={() => setSearchOpen(true)} /></Tooltip>}
         {searchOpen && <Button onClick={closeSearch}>{phone ? 'Close' : 'Close search'}</Button>}
-        {canCreate && !searchOpen && !side && <Tooltip title="Find open time"><Button type="text" icon={<FieldTimeOutlined />} aria-label="Find open time" onClick={() => setFinding(true)} /></Tooltip>}
-        {!phone && !side && (
-          <Popover trigger="click" placement="bottomRight" content={<Legend />} title="Legend">
-            <Tooltip title="Legend"><Button type="text" icon={<BgColorsOutlined />} aria-label="Legend" /></Tooltip>
-          </Popover>
-        )}
+        {canCreate && !searchOpen && !side && !tight && <Tooltip title="Find open time"><Button type="text" icon={<FieldTimeOutlined />} aria-label="Find open time" onClick={() => setFinding(true)} /></Tooltip>}
         {!phone && (mode === 'staff' || mode === 'rooms') && <SetSwitcher date={date} staff={mode === 'staff' ? staffColumns : []} rooms={mode === 'rooms' ? roomColumns : []} />}
         {(mode === 'staff' || mode === 'rooms') && <Button icon={<TeamOutlined />} onClick={() => setColumnsOpen(true)}>{phone ? '' : mode === 'staff' ? 'Staff' : 'Rooms'}</Button>}
-        {!side && (range.kind === 'grid' || range.kind === 'columns') ? (
-          !phone && (
-            <Space.Compact>
-              <Tooltip title="Zoom out"><Button type="text" icon={<ZoomOutOutlined />} aria-label="Zoom out" disabled={zoom <= 0} onClick={() => changeZoom(-1)} /></Tooltip>
-              <Tooltip title="Zoom in"><Button type="text" icon={<ZoomInOutlined />} aria-label="Zoom in" disabled={zoom >= ZOOMS.length - 1} onClick={() => changeZoom(1)} /></Tooltip>
-            </Space.Compact>
-          )
-        ) : null}
         <Dropdown trigger={['click']} menu={{ items: allViews, selectable: true, selectedKeys: [at], onClick: ({ key }) => (isSideView(key) ? go(key, date) : pickView(key as ViewKey)) }}>
           <Button className="cal-view-button">{side ? SIDE_VIEWS.find((v) => v.key === side)!.label : shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[view]} ▾</Button>
         </Dropdown>
         <Dropdown
           trigger={['click']}
           menu={{ items: [
+            ...(tight && !side ? [...(phone ? [{ key: 'rail', icon: <MenuUnfoldOutlined />, label: 'Calendars and filters' }] : []), ...(canCreate ? [{ key: 'find', icon: <FieldTimeOutlined />, label: 'Find open time' }] : []), { type: 'divider' as const }] : []),
             { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
             ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
@@ -510,13 +506,20 @@ function Calendar() {
             { key: 'trash', icon: <DeleteOutlined />, label: 'Trash' },
             { type: 'divider' as const },
             { key: 'density', icon: <AppstoreOutlined />, label: 'Rows per hour', children: [15, 30, 60].map((d) => ({ key: `density-${d}`, label: `${60 / d} (${d} minutes)` })) },
+            ...(!side && !phone && (range.kind === 'grid' || range.kind === 'columns') ? [{ key: 'zoom-in', icon: <ZoomInOutlined />, label: 'Zoom in', disabled: zoom >= ZOOMS.length - 1 }, { key: 'zoom-out', icon: <ZoomOutOutlined />, label: 'Zoom out', disabled: zoom <= 0 }] : []),
             { key: 'weekends', label: settings.show_weekends ? 'Hide weekends' : 'Show weekends' },
             { key: 'weeknums', label: settings.show_week_numbers ? 'Hide week numbers' : 'Show week numbers' },
             { key: 'sidebyside', label: settings.side_by_side_day === false ? 'Show calendars side by side' : 'Show calendars in one column' },
             { type: 'divider' as const },
+            ...(!side ? [{ key: 'legend', icon: <BgColorsOutlined />, label: 'Legend' }] : []),
             { key: 'shortcuts', icon: <QuestionCircleOutlined />, label: 'Keyboard shortcuts' },
           ], onClick: ({ key }) => {
             if (key === 'import') setImporting(true);
+            if (key === 'rail') toggleRail();
+            if (key === 'find') setFinding(true);
+            if (key === 'legend') setLegendOpen(true);
+            if (key === 'zoom-in') changeZoom(1);
+            if (key === 'zoom-out') changeZoom(-1);
             if (key === 'settings') navigate('/settings/calendar');
             else if (key === 'refresh') { refresh(); void client.invalidateQueries({ queryKey: BOOT_KEY }); }
             else if (key === 'print') window.print();
@@ -530,7 +533,10 @@ function Calendar() {
         >
           <Tooltip title="Settings and more"><Button type="text" icon={<SettingOutlined />} aria-label="Settings and more" /></Tooltip>
         </Dropdown>
+        {!phone && !side && <CreateButton onCreate={createAt} onFindTime={findTime} short={tight} />}
       </header>
+      {strip && <WeekStrip date={date} today={today} weekStart={settings.week_start} onPick={(d) => go(at, d)} />}
+      <Modal open={legendOpen} title="Legend" footer={null} onCancel={() => setLegendOpen(false)} destroyOnHidden><Legend /></Modal>
 
       {!online && <Alert type="warning" showIcon icon={<DisconnectOutlined />} className="cal-banner-alert" title={kept.visits.length ? 'You are offline. Visits kept on this device can still be written.' : 'You are offline. Changes can’t be saved until you reconnect.'} action={kept.store !== 'off' && <Link to="/offline"><Button size="small">Offline work</Button></Link>} />}
       {events.isError && <Alert type="error" showIcon className="cal-banner-alert" title="Could not update the calendar" description={errorText(events.error)} action={<Button size="small" onClick={() => void events.refetch()}>Retry</Button>} />}
