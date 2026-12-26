@@ -9,8 +9,10 @@
 // 6. A message about an error stays until it is closed.
 // 14. A text longer than its field takes is kept whole and not saved (ui/text.tsx).
 // 13. A number, date or time that a field does not take stays as typed and is not saved (ui/number.tsx, platform/pickers.tsx).
+// 15. A button inside a link is one step for the Tab key: the link takes the focus, the button only shows it.
 // 7. An address that names a tab which is not there (an old link, or one this role does not have) opens the first tab instead of an empty page.
 import { Refused, refuseInDialog } from './refused';
+import { Button as Press, type ButtonProps } from 'antd';
 import { Alert as Words, App as Whole, Checkbox as Ticks, Drawer as Side, Form as Library, Input as Text, type InputNumber as Numbers, Modal as Box, Result as Told, Tabs as Strip, type AlertProps, type DrawerProps, type ModalProps, type ResultProps, type TabsProps, type FormInstance, type InputNumberProps, type FormItemProps, type FormProps } from 'antd';
 import { waitsForSave } from './required-rule';
 import { CheckedNumber } from './number';
@@ -244,3 +246,12 @@ const OneAlert = ({ closable, onClose, ...rest }: AlertProps & { ref?: Ref<never
   return <Words {...rest} closable={named} />;
 };
 export const Alert = Object.assign(OneAlert, { ErrorBoundary: Words.ErrorBoundary }) as unknown as typeof Words;
+
+/** 15. `<Link><Button>…</Button></Link>` was two stops of the Tab key for one step. The link keeps the focus and its ring (frame.css); the button leaves the row. */
+const OneButton = ({ ref, ...rest }: ButtonProps & { ref?: Ref<HTMLButtonElement | HTMLAnchorElement> }): ReactElement => {
+  const own = useRef<HTMLButtonElement | HTMLAnchorElement | null>(null);
+  useEffect(() => { const at = own.current; if (at?.parentElement?.closest('a[href]')) at.tabIndex = -1; });
+  const both = useCallback((at: HTMLButtonElement | HTMLAnchorElement | null) => { own.current = at; if (typeof ref === 'function') ref(at); else if (ref) (ref as { current: unknown }).current = at; }, [ref]);
+  return <Press {...rest} ref={both} />;
+};
+export const Button = Object.assign(OneButton, { Group: (Press as unknown as { Group?: unknown }).Group }) as unknown as typeof Press;

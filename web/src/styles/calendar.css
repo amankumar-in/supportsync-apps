@@ -428,7 +428,6 @@
 .cal-ft-block.is-chosen { background: color-mix(in srgb, var(--ant-color-primary) 35%, transparent); box-shadow: inset 0 0 0 2px var(--ant-color-primary); z-index: 2; }
 .cal-ft-suggestions { display: flex; flex-wrap: wrap; gap: 8px; }
 .cal-ft-suggestion.ant-btn { height: auto; padding: 6px 12px; }
-.cal-next-banner.ant-alert { margin-bottom: 12px; }
 .cal-member-tab { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
 .cal-member-tab-head { width: 100%; }
 

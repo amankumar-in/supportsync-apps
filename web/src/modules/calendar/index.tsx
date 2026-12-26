@@ -6,7 +6,6 @@ import { ToView, withQuery } from '../../platform/Views';
 import { later, lazy } from '../../lib/ahead';
 import { registerListAction, registerModule, registerRecordExtras } from '../registry';
 import '../../styles/calendar.css';
-import { NextAppointmentBanner } from './MemberAppointments';
 import { HolidayListButton } from './HolidayLists';
 
 const MemberAppointmentsTab = later(() => import('./MemberAppointments'), 'MemberAppointmentsTab');
@@ -17,10 +16,9 @@ function ToReminders() { const { search } = useLocation(); return <Navigate repl
 function ToRecalls() { return <ToView base="/calendar/waitlist" first="waitlist" view="recalls" />; }
 const CalendarPage = page(() => import('./CalendarPage'), 'CalendarPage');
 
-// Members and episodes: upcoming and past appointments, the next one at a glance, and booking from the record.
+// Members and episodes: upcoming and past appointments and booking (the next one stands on the member's Overview) from the record.
 registerListAction('agency_holiday', () => <HolidayListButton />);
 registerRecordExtras('member', (record) => ({
-  banner: <NextAppointmentBanner member={record} />,
   tabs: [{ key: 'appointments', label: 'Appointments', children: <MemberAppointmentsTab member={record} /> }],
 }));
 registerRecordExtras('episode', (record) => ({
