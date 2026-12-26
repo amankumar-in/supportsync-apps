@@ -38,7 +38,7 @@ export async function groupView(ctx: Ctx, visit: VisitRow, slot: Slot, seats: Se
   if (!slot.row.is_group) return null;
   const ids = membersOn(slot.row as never); const roster = (slot.row.roster ?? []) as RosterEntry[]; const checks = new Map((await checksOf(visit.id)).map((c) => [c.member_id, c]));
   const allowed = await visibleIds(ctx, 'member', ids); const times = timesOf(log, visit.ended_at);
-  const rows = ids.length ? await query<Record<string, unknown>>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name, ${CALL_FIELDS}, confidential_address, city, state from o_member where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null order by last_name, first_name`, [ctx.agency.id, ids]) : [];
+  const rows = ids.length ? await query<Record<string, unknown>>(`select id, coalesce(preferred_name, first_name) || ' ' || last_name as name, ${CALL_FIELDS}, safe_phone, confidential_address, city, state from o_member where agency_id = $1 and id = any($2::uuid[]) and deleted_at is null order by last_name, first_name`, [ctx.agency.id, ids]) : [];
   const members = [];
   for (const m of rows) {
     // A member this person may not open is counted, never named.
@@ -46,7 +46,7 @@ export async function groupView(ctx: Ctx, visit: VisitRow, slot: Slot, seats: Se
     const consent = missing.find((x) => x.id === id); const time = times.find((t) => t.role === 'member' && mine.some((s) => s.name === t.name));
     members.push({
       id, name: String(m.name), as: mine[0]?.name ?? c?.seat_name ?? null, inside: visit.status !== 'ended' && mine.some((s) => s.state === 'admitted'), came: Boolean(c) || mine.some((s) => s.admitted_at), minutes: time ? Math.round(time.seconds / 60) : 0,
-      consent: !consent ? 'on_file' as const : consent.waiting ? 'waiting' as const : 'missing' as const, identity: c?.identity ?? null, location: c?.location ?? null, safetyHold: m.safety_hold === true, call: await numberToCall(ctx, m),
+      consent: !consent ? 'on_file' as const : consent.waiting ? 'waiting' as const : 'missing' as const, identity: c?.identity ?? null, location: c?.location ?? null, safetyHold: m.safety_hold === true, call: await numberToCall(ctx, m, { byStaff: true }),
       lastKnownPlace: m.confidential_address === true ? null : [m.city, m.state].filter(Boolean).join(', ') || null, homeOnFile: homeOnFile(await getRecord(ctx, 'member', id).catch(() => null)), attendance: roster.find((r) => r.member_id === id)?.attendance ?? null,
     });
   }

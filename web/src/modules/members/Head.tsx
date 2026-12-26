@@ -85,7 +85,7 @@ function About({ member }: { member: RecordRow }) {
   const harm = [
     // While the red line of a person in danger stands, the safety hold is said inside it: one warning above the tabs, not two.
     // What the hold does, in the words of the sending rule (api messaging/rules.ts): a number that can be pressed stands under it.
-    member.safety_hold && !danger ? 'Safety hold: only “Please call us” by text or email, nothing to helpers' : null,
+    member.safety_hold && !danger ? `Safety hold: ${holdWays(member)}, nothing to helpers` : null,
     ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? flagWords(f)),
     ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
     // How it is safe to reach this person stands in the same line, readable without a press: a member can set each of these alone on the member website,
@@ -143,6 +143,12 @@ function About({ member }: { member: RecordRow }) {
 const TALK = ['interpreter_needed', 'hearing_or_vision_support', 'do_not_leave_voicemail', 'do_not_send_mail', 'no_fixed_address'];
 /** A time of day as people read it: "9:00 PM" from "21:00:00". */
 const formatClockTime = (t: string) => { const [h, m] = t.split(':').map(Number); return `${((h! + 11) % 12) + 1}:${String(m ?? 0).padStart(2, '0')} ${h! < 12 ? 'AM' : 'PM'}`; };
+/** What a safety hold leaves of texts and emails: only the channels the member's own answers still allow, so the sentence never says "by text" beside "Unsafe to text". */
+function holdWays(member: RecordRow): string {
+  const ways = [member.ok_text === true && member.unsafe_to_text !== true && 'text', member.ok_email === true && 'email'].filter((x): x is string => Boolean(x));
+  return ways.length ? `only “Please call us” by ${ways.join(' or ')}` : 'no texts or emails';
+}
+
 /** How it is safe to reach this member, said before anybody does (COMP-160). */
 export function reachRules(member: RecordRow) {
   return [

@@ -211,7 +211,7 @@ export async function visitView(ctx: Ctx, id: string) {
   const { visit, slot } = await staffVisit(ctx, id);
   const settings = visitSettings(ctx.agency);
   const at = now(); const today = at.toLocaleDateString('en-CA', { timeZone: ctx.agency.timezone });
-  const [member] = visit.member_id ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, preferred_name, ${CALL_FIELDS}, confidential_address, spoken_language, interpreter_needed, city, state from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [visit.member_id, ctx.agency.id]) : [];
+  const [member] = visit.member_id ? await query<Record<string, unknown>>(`select id, number, first_name, last_name, preferred_name, ${CALL_FIELDS}, safe_phone, confidential_address, spoken_language, interpreter_needed, city, state from o_member where id = $1 and agency_id = $2 and deleted_at is null`, [visit.member_id, ctx.agency.id]) : [];
   // The member's own record is opened through the engine, so a person who may not see this member gets nothing of theirs.
   const chart = member ? await getRecord(ctx, 'member', String(member.id)).catch(() => null) : null; const mayMember = Boolean(chart);
   const contacts = member && mayMember ? await query<Record<string, unknown>>(`select first_name, last_name, relationship, phone from o_member_contact where agency_id = $1 and member_id = $2 and deleted_at is null and is_emergency = true order by created_at limit 3`, [ctx.agency.id, member.id]) : [];
@@ -228,7 +228,7 @@ export async function visitView(ctx: Ctx, id: string) {
     appointment: { id: visit.event_id, occurrence: visit.occurrence || null, title: slot.row.title, start: slot.start, end: slot.end, timeZone: slot.row.time_zone || ctx.agency.timezone, status: slot.row.status, staffId: slot.row.staff_id, staffName: names.get(String(slot.row.staff_id)) ?? null, noteId: slot.row.note_id ?? null },
     member: member && mayMember ? {
       id: member.id, number: member.number, name: `${String(member.preferred_name || member.first_name)} ${String(member.last_name)}`, language: member.spoken_language ?? null, interpreterNeeded: member.interpreter_needed === true, safetyHold: member.safety_hold === true,
-      call: await numberToCall(ctx, member),
+      call: await numberToCall(ctx, member, { byStaff: true }),
       // A confidential address stays hidden here exactly as on the chart. Without a street on file the city and state are the starting point.
       lastKnownPlace: member.confidential_address === true ? null : [member.city, member.state].filter(Boolean).join(', ') || null, homeOnFile: homeOnFile(chart),
       emergencyContacts: contacts.map((c) => ({ name: `${String(c.first_name ?? '')} ${String(c.last_name ?? '')}`.trim(), relationship: c.relationship ?? null, phone: c.phone ?? null })),
