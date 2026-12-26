@@ -22,7 +22,7 @@ const text = (v: unknown): v is string => typeof v === 'string' && v.trim() !== 
 const isWords = (f: FormField) => f.type === 'long_text' && !f.sensitive && !f.readOnly && !f.wordingPending;
 export const templateHas = (def: FormDefinition | null, key: string) => Boolean(def?.pages.some((p) => p.sections.some((s) => s.fields.some((f) => f.key === key))));
 
-export interface NoteLook { edit: boolean; template: FormDefinition | null; evaluation: FormEvaluation | null; /** The plan is a section only when it is used or asked for. */ plan: boolean; comments: Set<string>; /** A file was taken off this note. */ removed?: boolean }
+export interface NoteLook { edit: boolean; /** A draft on screen, also one this person only reads: the text first, then the facts of the contact. */ draft?: boolean; template: FormDefinition | null; evaluation: FormEvaluation | null; /** The plan is a section only when it is used or asked for. */ plan: boolean; comments: Set<string>; /** A file was taken off this note. */ removed?: boolean }
 const tidy = (blocks: JSONContent[], open: Set<string>): JSONContent[] => blocks.map((b) => ({ ...b, ...(b.marks ? { marks: b.marks.filter((m) => m.type !== 'comment' || open.has(String(m.attrs?.id))) } : {}), ...(b.content ? { content: tidy(b.content, open) } : {}) }));
 
 export function noteDoc(note: NoteRow, words: NoteWords, look: NoteLook, /** What this window typed since the page came. */ typed: (field: string) => JSONContent[] | undefined): JSONContent {
@@ -36,8 +36,8 @@ export function noteDoc(note: NoteRow, words: NoteWords, look: NoteLook, /** Wha
   const goals = () => { if (note.member_id && (edit || (note.goal_links ?? []).length)) { slot('h', 'Care plan goals addressed'); slot('goals'); } };
   // While the note is written its text leads: the facts of the contact and what was done follow the first text, then the goals. A note that is
   // read keeps the facts in its head (NotePaper.tsx) and the goals on top.
-  let placed = !edit; const afterText = () => { if (placed) return; placed = true; slot('details'); slot('done'); goals(); };
-  if (!edit) goals();
+  const first = edit || Boolean(look.draft); let placed = !first; const afterText = () => { if (placed) return; placed = true; slot('details'); slot('done'); goals(); };
+  if (!first) goals();
   if (note.shared_section) { slot('h', 'Shared group section'); slot('shared'); }
   if (template) {
     for (const page of template.pages) {
