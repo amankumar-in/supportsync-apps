@@ -686,3 +686,6 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 :root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; padding-inline: var(--ss-4); }
 :root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { color: var(--ant-color-link); }
 :root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
+/* The foot of a dialog or panel: the step is filled, Cancel and every other way out is a word. */
+:root :is(.ant-modal-footer, .ant-drawer-footer) .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
+:root :is(.ant-modal-footer, .ant-drawer-footer) .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
