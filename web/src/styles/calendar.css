@@ -355,7 +355,15 @@
 .cal-details-when { font-size: 14px; }
 .cal-details-repeat { font-size: 13px; display: flex; gap: 6px; align-items: center; }
 .cal-details-tags { margin-top: 4px; }
-.cal-details-flow { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 0 4px 28px; }
+.cal-details-flow { display: flex; flex-wrap: wrap; gap: var(--ss-8); position: sticky; bottom: 0; z-index: 1; margin: var(--ss-8) calc(var(--ss-8) * -2) calc(var(--ss-8) * -2.5); padding: calc(var(--ss-8) * 1.5) calc(var(--ss-8) * 2); background: var(--ant-color-bg-elevated); border-top: 1px solid var(--ant-color-border-secondary); }
+.cal-details-what { font-weight: 500; }
+.cal-details:has(.cal-details-what) .cal-details-title.ant-typography { font-weight: 600; }
+/* In the side panel the steps stand at the very foot, also when the facts are few; the panel itself scrolls. */
+.cal-details-side .ant-drawer-body { display: flex; flex-direction: column; }
+.cal-details-side .cal-details { flex: 1; display: flex; flex-direction: column; gap: var(--ss-8); max-height: none; overflow: visible; }
+.cal-details-side .cal-details-flow { margin-top: auto; }
+.cal-details-title a { color: inherit; }
+.cal-details-side .ant-drawer-body { padding: var(--ss-8) calc(var(--ss-8) * 2) calc(var(--ss-8) * 2.5); }
 .cal-details-safety { padding: 4px 0 8px 28px; }
 .cal-details-body { display: grid; gap: 8px; }
 .cal-details-row { display: grid; grid-template-columns: 16px 1fr; gap: 12px; align-items: start; }
