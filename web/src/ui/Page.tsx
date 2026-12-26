@@ -134,6 +134,19 @@ export const Folds = ({ children }: { children: ReactNode }) => <div className="
 /** Facts as name and value. */
 export const Facts = ({ items }: { items: Array<[ReactNode, ReactNode] | null | false | undefined | ''> }) => <dl className="pg-facts">{items.filter((x): x is [ReactNode, ReactNode] => Boolean(x)).map(([k, v], i) => <div key={i}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>;
 
+/** A few figures in one row, each with its name over it and what it opens: a link (`to`) or a part of the page (`onPick`, `on` while open). On a phone two to a row. */
+export interface Figure { key: string; label: ReactNode; value: ReactNode; note?: ReactNode; late?: boolean; to?: string; onPick?: () => void; on?: boolean }
+export function Figures({ items, label }: { items: Figure[]; label?: string }) {
+  return (
+    <dl className="pg-figures" aria-label={label}>
+      {items.map((f) => {
+        const value = f.to ? <Link to={f.to}>{f.value}</Link> : f.onPick ? <button type="button" aria-expanded={Boolean(f.on)} onClick={f.onPick}>{f.value}<Icon name={f.on ? 'up' : 'down'} size={12} /></button> : f.value;
+        return <div key={f.key} className={f.on ? 'is-on' : undefined}><dt>{f.label}</dt><dd className={f.late ? 'is-late' : undefined}>{value}</dd>{f.note && <dd className="pg-figure-note">{f.note}</dd>}</div>;
+      })}
+    </dl>
+  );
+}
+
 export interface Stage { skipped?: boolean; key: string; label: ReactNode; note?: ReactNode; onPick?: () => void }
 /** Where something stands. A step still to do never looks ticked. On a phone the line shows the step you are on by name. */
 export function Stages({ items, at, label }: { items: Stage[]; at: number; label: string }) {

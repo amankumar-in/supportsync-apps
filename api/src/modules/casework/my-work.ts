@@ -26,11 +26,11 @@ import { goesBySql, memberNamesSql } from '../../platform/member-name.js';
 /** Lead times (TASK-230): consents and authorizations are the agency's own (Task settings), 30 days until it says otherwise; clocks 3 days. */
 const CLOCK_DAYS = 3;
 
-/** The week's visits, read the way the day's schedule reads them (`myDay`): each date of a repeating appointment, and the ones this person only attends.
+/** The visits of today and the nine days after it, read the way the day's schedule reads them (`myDay`): each date of a repeating appointment, and the ones this person only attends.
  *  Reading the table by itself showed the first date of a series only, so a day with two visits could be missing. */
 async function weekOf(ctx: Ctx, weekStart: string): Promise<Array<Record<string, unknown>>> {
   if (!ctx.can('calendar_event.view')) return [];
-  const tz = ctx.agency.timezone || 'America/Los_Angeles'; const me = ctx.user.id; const end = addDays(weekStart, 7);
+  const tz = ctx.agency.timezone || 'America/Los_Angeles'; const me = ctx.user.id; const end = addDays(weekStart, 10);
   const from = new Date(Date.parse(`${weekStart}T00:00:00Z`) - 14 * 3600_000); const to = new Date(Date.parse(`${end}T00:00:00Z`) + 14 * 3600_000);
   const rows = (await loadRows(ctx.agency.id, from, to, { staffIds: [me], tagged: true })).filter((r) => !/^cancel|^rescheduled$/.test(String(r.status ?? '')) && (r.staff_id === me || r.organizer_id === me || (r.attendees ?? []).some((a) => (a as { user_id?: string }).user_id === me)));
   const { instances } = await expandRows(ctx.agency.id, rows, from, to, tz);
@@ -104,7 +104,7 @@ export async function myWork(ctx: Ctx) {
          from o_authorization a join o_member m on m.id = a.member_id
         where a.agency_id = $1 and ${authEndingSql('a', '$3::date', '$4::date')} and exists (select 1 from o_episode e where ${caseOfAuthSql('a', 'e')} and e.id in (${caseload}))
         order by a.end_date`, [A, me, today, addDays(today, authDays)]),
-    weekOf(ctx, weekStart),
+    weekOf(ctx, today), // today and the days ahead: far enough for five working days after today
     caseCounts(A, [me]),
     // Missed appointments of the last 30 days, the same window the head of the member page uses (MEMB-220).
     query<Record<string, unknown>>(

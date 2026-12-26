@@ -44,6 +44,9 @@ export function SupervisorHome() {
     </ul>
   );
   const rejected = d.rejected.map((r): Line => ({ key: `rejected:${r.cause}`, label: r.cause ? option('denial_root_cause', r.cause)?.label ?? r.cause : 'No cause recorded', n: r.n, ...(can('work_item.view') ? { to: '/billing/follow-up' } : {}) }));
+  const REFERRALS: Line[] = [{ key: 'referrals30', label: '0–30 days', to: '/o/referral' }, { key: 'referrals60', label: '31–60 days', to: '/o/referral' }, { key: 'referrals90', label: '61–90 days', to: '/o/referral' }, { key: 'referralsOlder', label: 'Over 90 days', to: '/o/referral' }];
+  const FORMS: Line[] = [{ key: 'holds', label: 'Open holds', to: '/o/plan_form' }, { key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }];
+  const some = (items: Line[]) => items.reduce((n, t) => n + (d.counts[t.key] ?? 0), 0);
   const file = d.returnFile; const contacts = (w: Data['workload'][number]) => (w.enrolled ? (w.contacts / w.enrolled).toFixed(1) : '');
   return (
     <>
@@ -53,6 +56,7 @@ export function SupervisorHome() {
           {d.programs.length > 1 && <Select value={choice.program ?? ''} onChange={(v) => choose({ program: v || null })} aria-label="Program" popupMatchSelectWidth={false} options={[{ value: '', label: 'All programs' }, ...d.programs.map((p) => ({ value: p.id, label: p.name }))]} />}
           {d.sites.length > 1 && <Select value={choice.site ?? ''} onChange={(v) => choose({ site: v || null })} aria-label="Site" popupMatchSelectWidth={false} options={[{ value: '', label: 'All sites' }, ...d.sites.map((s) => ({ value: s.id, label: s.name }))]} />}
           {d.hasTeam && <Segmented value={choice.scope} onChange={(v) => choose({ scope: v as 'team' | 'all' })} options={[{ value: 'team', label: 'My team' }, { value: 'all', label: 'Whole agency' }]} aria-label="Scope" />}
+          {can('reports.view') && can('member.view') && <Link to="/reports?view=quality">Care gaps by measure</Link>}
         </span>}
       >
         {lines([
@@ -63,26 +67,23 @@ export function SupervisorHome() {
           { key: 'carePlansDue', label: 'Care plans due in 7 days', to: '/o/episode' },
           { key: 'authWindows', label: 'Authorizations ending in 30 days', to: '/o/authorization' },
           { key: 'transitions', label: 'Open hospital follow-ups', to: '/clinical/hospital-follow-ups' },
+          // Every referral of a plan, also an accepted one, until the plan was told how it ended: not only the open ones beside it.
+          { key: 'noStatus', label: 'Referrals whose plan heard no status for over 31 days', to: '/o/referral', late: true },
         ])}
       </Section>
-      {/* Quality gaps beside deadlines and stalled cases (TELE-210). The quality pages show what this person's role may see. */}
-      {can('reports.view') && can('member.view') && <Section title="Quality"><Link to="/reports?view=quality">Care gaps by measure</Link></Section>}
-      <div className="hm-two hm-below">
-        <Section title="Open referrals">
-          {lines([
-            { key: 'referrals30', label: '0–30 days', to: '/o/referral' }, { key: 'referrals60', label: '31–60 days', to: '/o/referral' }, { key: 'referrals90', label: '61–90 days', to: '/o/referral' },
-            { key: 'referralsOlder', label: 'Over 90 days', to: '/o/referral' }, { key: 'noStatus', label: 'No status update for more than 31 days', to: '/o/referral', late: true },
-          ])}
-        </Section>
-        <Section title="Plan forms on hold">
-          {waiting([{ key: 'holds', label: 'Open holds', to: '/o/plan_form' }, { key: 'formsReview', label: 'Pending review', to: '/o/plan_form' }, { key: 'formsReturned', label: 'Returned for changes', to: '/o/plan_form' }, { key: 'formsUnsent', label: 'Final, not submitted', to: '/o/plan_form' }, { key: 'formsRejected', label: 'Rejected by the plan', to: '/o/plan_form', late: true }])}
-        </Section>
-        <Section title="Charges and claims on hold">
-          {(d.counts.held ?? 0) + rejected.length === 0 && <p className="dy-none">None</p>}
-          {(d.counts.held ?? 0) > 0 && lines([{ key: 'held', label: 'Held charges', ...(can('service_line.view') ? { to: '/billing/charges?show=held' } : {}) }])}
-          {rejected.length > 0 && <><h3 className="hm-sub">Rejected claims</h3>{lines(rejected)}</>}
-        </Section>
-      </div>
+      {/* What stands in the way of cases, each list only while it has something: referrals by age, plan forms and money on hold. */}
+      {some(REFERRALS) + some(FORMS) + (d.counts.held ?? 0) + rejected.length > 0 && (
+        <div className="hm-two hm-below">
+          {some(REFERRALS) > 0 && <Section title="Open referrals">{lines(REFERRALS)}</Section>}
+          {some(FORMS) > 0 && <Section title="Plan forms on hold">{lines(FORMS)}</Section>}
+          {(d.counts.held ?? 0) + rejected.length > 0 && (
+            <Section title="Charges and claims on hold">
+              {(d.counts.held ?? 0) > 0 && lines([{ key: 'held', label: 'Held charges', ...(can('service_line.view') ? { to: '/billing/charges?show=held' } : {}) }])}
+              {rejected.length > 0 && <><h3 className="hm-sub">Rejected claims</h3>{lines(rejected)}</>}
+            </Section>
+          )}
+        </div>
+      )}
       <Section title="Workload" extra={<Link to="/tasks?view=workload">Workload by day</Link>}>
         <DataTable
           opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }} cards={['Cases led', 'Overdue tasks', 'No contact this month']}
@@ -98,7 +99,9 @@ export function SupervisorHome() {
           ]}
         />
       </Section>
-      <Section title="Deadlines">
+      <Section title="Deadlines" extra={file
+        ? <span className="hm-scope"><Link to={`/exchange/files/${file.id}`}>Return file {file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{file.rows_to_fix > 0 && <span className="dy-late">{count(file.rows_to_fix, 'row')} to fix</span>}</span>
+        : <Link to="/exchange?tab=send">Start return file</Link>}>
         <DataTable
           opens={null} rowKey={(c) => `${c.label}:${c.confirmed}`} dataSource={d.clocks} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No deadlines this month' }} cards={['Overdue', 'Due in 7 days', 'Missed this month']}
           columns={[
@@ -107,10 +110,6 @@ export function SupervisorHome() {
             { title: 'Met this month', dataIndex: 'met', align: 'right' }, { title: 'Missed this month', dataIndex: 'missed', align: 'right' },
           ]}
         />
-      </Section>
-      <Section title="Monthly return file">
-        {file ? <ul className="hm-lines"><li><Link to={`/exchange/files/${file.id}`}>{file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{file.rows_to_fix > 0 && <span className="dy-late">{count(file.rows_to_fix, 'row')} to fix</span>}</li></ul>
-          : <p className="dy-none">No return file. <Link to="/exchange?tab=send">Start return file</Link></p>}
       </Section>
     </>
   );
