@@ -996,7 +996,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); padding-bottom: var(--ss-12); }
 .fr-name-slot { display: contents; }
 @media (max-width: 600px) {
-  .fr-name-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-name-slot:not(:empty)) .fr-where { display: none !important; }
+  /* The name of a list takes the place of the page's name; a plus alone leaves it standing. */
+  .fr-top:has(.fr-name-slot > .ls-view) .fr-where { display: none !important; }
   .fr-name-slot > .ls-view { flex: 0 1 auto; min-width: 0; height: var(--ss-touch); align-items: center; font-size: var(--ss-text-section); }
   /* The name of the list comes before the logo: the logo gives way, and the count stays. */
   .fr-top:has(.fr-name-slot > .ls-view) .fr-top-mark { display: none; }

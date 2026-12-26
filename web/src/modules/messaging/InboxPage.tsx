@@ -1,5 +1,7 @@
 // The shared inbox: views on the left, conversations in the middle, the open conversation on the
 // right. On a phone one pane shows at a time, with a back button.
+import { Face } from '../../ui/Face';
+import { NewButton } from '../../ui/ListBar';
 import { Stopped } from '../../platform/Stopped';
 import { DateInput } from '../../platform/FieldInput';
 import {
@@ -48,6 +50,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
   return (
     <li className={`msg-row ${active ? 'msg-row-active' : ''} ${cursor ? 'msg-row-cursor' : ''} ${t.unread ? 'msg-row-unread' : ''} ${t.crisis ? 'msg-row-crisis' : ''}`} data-thread={t.id}>
       {selectable && <Checkbox className="msg-row-check" checked={selected} onClick={(e) => e.stopPropagation()} onChange={(e) => onSelect(e.target.checked, (e.nativeEvent as MouseEvent).shiftKey)} aria-label={`Select ${t.subject}`} />}
+      <span className="msg-row-face" aria-hidden><Face name={who} /></span>
       <button type="button" className="msg-row-button" onClick={onOpen} aria-current={active ? 'true' : undefined}>
         <span className="msg-row-top">
           <span className="msg-row-who">{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{who}{t.member_name ? <span className="msg-quiet"> {t.person_name ? 'for' : 'about'} {t.member_name}</span> : null}</span>
@@ -246,9 +249,12 @@ export function InboxPage() {
     </div>
   );
   const activeFilters = Number(unreadOnly) + Number(Boolean(queueId)) + Number(Boolean(tag)) + Number(sort !== 'newest');
+  // A phone keeps one line above the list: the view, then search, filter and the dots. Boxes to select stand on the rows only while the person selects.
+  const [finding, setFinding] = useState(false); const [picking, setPicking] = useState(false);
+  const filterButton = <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button type={phone ? 'text' : undefined} icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>;
 
   return (
-    <div className={`msg-inbox ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? `msg-inbox-stacked${openId ? ' is-open' : ''}` : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
+    <div className={`msg-inbox ${picking || selected.length ? 'is-picking' : ''} ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? `msg-inbox-stacked${openId ? ' is-open' : ''}` : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
       {wide && !solo && <Head title="Messages" about={counts?.unread ? `${counts.unread} of your ${counts.mine} unread` : undefined} actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
       {!(wide && !solo) && <h1 className="ss-sr-only">Messages</h1>}
       {rail && views}
@@ -258,16 +264,19 @@ export function InboxPage() {
             {dropped.map((d) => <div key={d.channel} className="msg-hint msg-hint-warn" role="alert"><Icon name="warning" /> <span>{d.name} lost its connection {fromNow(d.since)}. {can('setup.customize') ? <Link to="/setup/messaging?tab=connections">Reconnect</Link> : 'Ask an administrator to reconnect it.'}</span></div>)}
             {!rail && (
               <div className="msg-list-top">
-                <Select<Shown> value={view} onChange={setView} className="msg-view-select" aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
-                {!wide && can('conversation.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>{phone ? 'New' : 'New message'}</Button>}
-                <Dropdown trigger={['click']} menu={{ items: [{ key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }, ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : [])] }}><Button aria-label="More">More</Button></Dropdown>
+                <Select<Shown> value={view} onChange={setView} className="msg-view-select" variant={phone ? 'borderless' : undefined} popupMatchSelectWidth={false} aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
+                {phone && <span className="ss-toolbar-spacer" />}
+                {phone && !finding && !q && <Button type="text" icon={<Icon name="search" />} aria-label="Search conversations" onClick={() => setFinding(true)} />}
+                {phone && filterButton}
+                {!wide && can('conversation.create') && (phone ? <NewButton words="New message" onClick={() => setDialog('new')} /> : <Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button>)}
+                <Dropdown trigger={['click']} menu={{ items: [...(phone && canEdit ? [{ key: 'pick', label: picking ? 'Stop selecting' : 'Select conversations', onClick: () => { if (picking) setSelected([]); setPicking(!picking); } }, { key: 'refresh', label: 'Refresh', onClick: () => void refresh() }, { type: 'divider' as const }] : []), { key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }, ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : [])] }}>{phone ? <Button type="text" icon={<Icon name="more" />} aria-label="More" /> : <Button aria-label="More">More</Button>}</Dropdown>
               </div>
             )}
-            <div className="msg-list-search">
-              <Input ref={searchRef} allowClear prefix={<SearchOutlined />} placeholder="Search conversations" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search conversations" />
-              <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>
-              <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>
-            </div>
+            {(!phone || rail || finding || q) && <div className="msg-list-search">
+              <Input ref={searchRef} autoFocus={phone && finding} onBlur={() => { if (!q) setFinding(false); }} allowClear prefix={<SearchOutlined />} placeholder="Search conversations" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search conversations" />
+              {!(phone && !rail) && filterButton}
+              {!phone && <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>}
+            </div>}
             {chips.length > 0 && <div className="msg-chips">{chips.map((c) => <Tag key={c} closable onClose={() => { setQ(q.split(/\s+/).filter((w) => w !== c).join(' ')); setPage(1); }}>{c.replace(':', ': ')}</Tag>)}</div>}
             {selected.length > 0 && canEdit && (
               <div className="msg-bulk" role="toolbar" aria-label="Actions for selected conversations">

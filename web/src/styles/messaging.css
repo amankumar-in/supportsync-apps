@@ -494,3 +494,18 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-conversation > .pg-notice li { flex-wrap: wrap; }
 .msg-conversation > .pg-notice li > div:first-of-type { flex: 1 1 calc(100% - 28px); }
 @media (min-width: 601px) { .msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; } }
+
+/* A phone's list of conversations (after Rover's inbox): initials, who and when, then what it is about and how it begins on one line, then where it stands. Five and more fit above the menu. */
+.msg-row-face { display: none; }
+@media (max-width: 600px) {
+  .msg-inbox-phone .msg-list-top { gap: var(--ss-4); align-items: center; }
+  .msg-inbox-phone .msg-view-select { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+  .msg-inbox-phone .msg-row-face { display: flex; align-self: flex-start; padding: var(--ss-12) 0 0 var(--ss-4); }
+  .msg-inbox-phone .msg-row-check { display: none; }
+  .msg-inbox-phone.is-picking .msg-row-check { display: inline-flex; }
+  .msg-inbox-phone.is-picking .msg-row-face { display: none; }
+  .msg-inbox-phone .msg-row-button { grid-template-columns: auto minmax(0, 1fr); column-gap: var(--ss-8); }
+  .msg-inbox-phone .msg-row-button > :is(.msg-row-top, .msg-row-tags) { grid-column: 1 / -1; }
+  .msg-inbox-phone .msg-row-subject { max-width: 60vw; color: var(--ss-ink); }
+  .msg-inbox-phone .msg-row-tags { min-height: 0; }
+}
