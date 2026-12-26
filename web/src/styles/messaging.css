@@ -35,7 +35,7 @@
 .msg-mini-stat span { color: var(--ant-color-text-tertiary); font-size: 12px; }
 .msg-merge-fields { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; }
 .msg-settings-form { max-width: 920px; }
-.msg-settings-save { position: sticky; bottom: var(--ss-bottom); padding: 12px 0; background: var(--ant-color-bg-layout); z-index: 2; }
+.msg-settings-save { position: sticky; bottom: var(--ss-bottom); padding: 12px 0; background: var(--ss-surface); z-index: 2; }
 .msg-menu-scroll { max-height: 320px; overflow-y: auto; }
 
 /* ----- Inbox layout ----- */

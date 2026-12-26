@@ -70,7 +70,9 @@ function CarePage({ kind }: { kind: Kind }) {
     const answer = (v: unknown) => (v ? <PickTag list="yes_no_unknown" value={v} /> : null);
     const by = (on: string, who: string) => (on ? `${formatDate(on)}${who ? `, ${who}` : ''}` : null);
     return {
-      title: stay ? [pickLabel('transition_type', r.type), s('facility')].filter(Boolean).join(', ') : 'Pregnancy support',
+      // Whose it is and what kind, as on a visit and a note: “Walter Greene’s hospital stay”. The place and its days stand in the line under it.
+      title: ((kindOf: string) => (labels.member_id ? `${labels.member_id}’s ${kindOf.charAt(0).toLowerCase()}${kindOf.slice(1)}` : kindOf))(stay ? pickLabel('transition_type', r.type) || 'Transition' : 'Pregnancy support'),
+      sub: stay ? [s('facility') || s('facility_name'), r.admit_date ? `${formatDate(String(r.admit_date))}${r.discharge_date ? ` to ${formatDate(String(r.discharge_date))}` : ''}` : ''].filter(Boolean).join(', ') || undefined : undefined,
       actions: [
         ...(stay && g?.canTakeOver && !closed ? [{ key: 'take', icon: <UserSwitchOutlined />, label: 'Take over', onClick: () => void run(() => cPost(`/transitions/${r.id}/take-over`), 'You’re assigned to this transition') }] : []),
         ...(stay && d.can_edit && can('medication_reconciliation.create') && r.discharge_date ? [{ key: 'recon', icon: <SwapOutlined />, label: 'Reconcile medications', onClick: () => void cPost<{ reconciliation: RecordRow }>('/medication-reconciliations', { memberId: r.member_id, transitionEventId: r.id }).then((x) => setRecon(x.reconciliation)).catch((e: unknown) => message.error(errorText(e))) }] : []),

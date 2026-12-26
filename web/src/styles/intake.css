@@ -21,7 +21,7 @@
 .ri-grid .ant-form-item:has(textarea) { grid-column: 1 / -1; }
 .ri-missing .ant-input, .ri-missing .ant-select-selector, .ri-missing .ant-picker { border-color: var(--ant-color-warning-border); }
 .ri-chip { margin-left: 6px; font-size: 11px; line-height: 16px; }
-.ri-save { position: sticky; bottom: var(--ss-bottom); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 0; background: var(--ant-color-bg-layout); }
+.ri-save { position: sticky; bottom: var(--ss-bottom); display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 10px 0; background: var(--ss-surface); }
 .ri-card { padding-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
 .ri-card:last-child { border-bottom: 0; }
 .ri-card h5.ant-typography { margin: 0 0 8px; }
