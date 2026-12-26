@@ -87,3 +87,7 @@
 @media (min-width: 601px) { .hr-worst { display: none; } }
 /* "Record none" and "Ask again" are actions, so they carry the color of a link, not the gray of the statement beside them. */
 .hr-said .ant-btn-link:not(:disabled) { padding-inline: 0; color: var(--ant-color-link); }
+/* A problem's marks (Primary, Restricted) go to the next line on a narrow row and are never cut. */
+.hr-title.is-row { display: flex; max-width: 100%; gap: var(--ss-4) var(--ss-8); white-space: normal; }
+.hr-title.is-row > b { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 600px) { .hr-jump { margin-top: 0; } .hr-jump + .hr-part > .pg-section { margin-top: var(--ss-8); } .hr-part:first-child > .pg-section { margin-top: 0; } }
