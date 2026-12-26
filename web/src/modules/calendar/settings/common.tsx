@@ -9,6 +9,8 @@ import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
 import { BOOT_KEY, errorText } from '../api';
 import { cx } from '../dyncss';
+import { Section as PageSection } from '../../../ui/Page';
+import { GroupsEdit, Shown, useReading } from '../../../ui/reading';
 import { clock, type TimeFormat } from '../time';
 import type { Bootstrap, CalendarInfo, HoursBlock, Level, WeekHours } from '../types';
 
@@ -43,7 +45,8 @@ export function SavedProvider({ children }: { children: ReactNode }) {
     }
   }, [message, client]);
   const value = useMemo(() => ({ state, track }), [state, track]);
-  return <SavedContext.Provider value={value}>{children}</SavedContext.Provider>;
+  // A page of settings: its groups read as text first, each with its own Edit.
+  return <SavedContext.Provider value={value}><GroupsEdit value>{children}</GroupsEdit></SavedContext.Provider>;
 }
 
 /** Sends a change and reports the outcome. Works on the settings page (quiet badge) and anywhere else (short toast). */
@@ -83,41 +86,37 @@ export function usePatchCalendarLocally() {
 }
 
 // ----- Layout pieces -----
-export function Section({ title, description, extra, children, flush }: { title: string; description?: ReactNode; extra?: ReactNode; children?: ReactNode; flush?: boolean }) {
-  const id = useId();
+/** A group of settings: the shared section with a line of explanation. Inside a page of settings it reads as text first and has its "Edit" (ui/reading.tsx); `flush` holds a list with buttons of its own and is never read-only. */
+export function Section({ title, description, extra, children, flush, edits }: { title: string; description?: ReactNode; extra?: ReactNode; children?: ReactNode; flush?: boolean; edits?: boolean }) {
   return (
-    <section className="cals-section" aria-labelledby={id}>
-      <div className="cals-section-head">
-        <div className="cals-section-heading">
-          <h2 id={id} className="cals-section-title">{title}</h2>
-          {description && <p className="cals-section-desc">{description}</p>}
-        </div>
-        {extra && <div className="cals-section-extra">{extra}</div>}
-      </div>
+    <PageSection title={title} extra={extra} edits={flush ? false : edits} className="cals-section">
+      {description && <p className="cals-section-desc">{description}</p>}
       {children !== undefined && <div className={flush ? 'cals-section-flush' : 'cals-section-body'}>{children}</div>}
-    </section>
+    </PageSection>
   );
 }
 
 /** One setting: its name and explanation on the left, the control on the right (below it on a phone). */
-export function Row({ label, help, htmlFor, children, top, stack, kind }: { label: ReactNode; help?: ReactNode; htmlFor?: string; children: ReactNode; top?: boolean; stack?: boolean; kind?: 'switch' }) {
+export function Row({ label, help, htmlFor, children, top, stack, kind, shown, open }: { label: ReactNode; help?: ReactNode; htmlFor?: string; children: ReactNode; top?: boolean; stack?: boolean; kind?: 'switch'; /** The value as words, while the group is read. */ shown?: ReactNode; /** Holds a link or a button, no setting: stays usable while the group is read. */ open?: boolean }) {
+  const reading = useReading() && !open;
   return (
     <div className={cx('cals-row', top && 'cals-row-top', stack && 'cals-row-stack', kind === 'switch' && 'cals-row-switch')}>
       <div className="cals-row-text">
         <label className="cals-row-label" htmlFor={htmlFor}>{label}</label>
         {help && <div className="cals-row-help">{help}</div>}
       </div>
-      <div className="cals-row-control">{children}</div>
+      {reading && shown !== undefined ? <div className="cals-row-control"><Shown>{shown}</Shown></div> : <div className="cals-row-control">{children}</div>}
     </div>
   );
 }
 export function SwitchRow({ label, help, checked, onChange, disabled }: { label: string; help?: ReactNode; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   const id = useId();
-  return <Row label={label} help={help} htmlFor={id} kind="switch"><Switch id={id} checked={checked} onChange={onChange} disabled={disabled} /></Row>;
+  return <Row label={label} help={help} htmlFor={id} kind="switch" shown={checked ? 'On' : 'Off'}><Switch id={id} checked={checked} onChange={onChange} disabled={disabled} /></Row>;
 }
 
 /** A text box that saves when the person leaves it or presses Enter. */
 export function SaveOnBlurInput({ value, onSave, id, maxLength, placeholder, disabled, required, area, rows = 2, className, label }: { value: string | null | undefined; onSave: (text: string) => void; id?: string; maxLength?: number; placeholder?: string; disabled?: boolean; required?: boolean; area?: boolean; rows?: number; className?: string; label?: string }) {
+  const reading = useReading();
   const [text, setText] = useState(value ?? '');
   const [seen, setSeen] = useState(value ?? '');
   if ((value ?? '') !== seen) { setSeen(value ?? ''); setText(value ?? ''); }
@@ -126,11 +125,13 @@ export function SaveOnBlurInput({ value, onSave, id, maxLength, placeholder, dis
     if (required && !next) { setText(value ?? ''); return; }
     if (next !== (value ?? '')) onSave(next);
   };
+  if (reading) return <Shown>{value ? value : 'Not set'}</Shown>;
   if (area) return <Input.TextArea id={id} aria-label={label} className={className} value={text} disabled={disabled} maxLength={maxLength} placeholder={placeholder} autoSize={{ minRows: rows, maxRows: 10 }} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
   return <Input id={id} aria-label={label} className={className} value={text} disabled={disabled} maxLength={maxLength} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={commit} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />;
 }
 /** A number box that saves when the person leaves it, presses Enter or uses the arrows. */
 export function SaveOnBlurNumber({ value, onSave, id, min, max, suffix, disabled, label, allowEmpty }: { value: number | null | undefined; onSave: (value: number | null) => void; id?: string; min?: number; max?: number; suffix?: string; disabled?: boolean; label?: string; allowEmpty?: boolean }) {
+  const reading = useReading();
   const [draft, setDraft] = useState<number | null>(value ?? null);
   const [seen, setSeen] = useState(value ?? null);
   if ((value ?? null) !== seen) { setSeen(value ?? null); setDraft(value ?? null); }
@@ -138,6 +139,7 @@ export function SaveOnBlurNumber({ value, onSave, id, min, max, suffix, disabled
     if (next === null && !allowEmpty) { setDraft(value ?? null); return; }
     if (next !== (value ?? null)) onSave(next);
   };
+  if (reading) return <Shown>{value === null || value === undefined ? 'Not set' : `${value}${suffix ? ` ${suffix}` : ''}`}</Shown>;
   return <InputNumber id={id} aria-label={label} className="cals-number" value={draft} min={min} max={max} suffix={suffix} disabled={disabled} precision={0} onChange={(v) => setDraft(v === null || v === undefined ? null : Number(v))} onBlur={() => commit(draft)} onPressEnter={() => commit(draft)} onStep={(v) => { setDraft(Number(v)); commit(Number(v)); }} />;
 }
 

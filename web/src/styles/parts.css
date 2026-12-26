@@ -620,3 +620,30 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (max-width: 600px) { .ss-record.pg-open > .pg-head > .pg-actions > .mh-find { display: none; } }
 /* On the member's task button: how many of the open tasks are late. */
 .mt-late { margin-inline-start: var(--ss-8); color: var(--ss-bad); font-weight: 600; }
+
+/* Settings read as text first (ui/reading.tsx). While a group is read, a value is words; a control that cannot say itself
+   in words stands there as plain as words and cannot be pressed. */
+.pg-shown { color: var(--ss-ink); overflow-wrap: anywhere; }
+.pg-reads :is(.ant-select-selector, .ant-input, .ant-input-number, .ant-picker, .ant-input-affix-wrapper, .ant-select) { padding-inline: 0 !important; border-color: transparent !important; background: none !important; box-shadow: none !important; color: var(--ss-ink); }
+.pg-reads :is(.ant-select-arrow, .ant-select-suffix, .ant-select-clear, .ant-input-number-handler-wrap, .ant-input-number-actions, .ant-picker-suffix) { display: none !important; }
+.pg-reads .ant-select { width: auto !important; }
+.pg-reads .ant-select-placeholder, .pg-reads ::placeholder { color: var(--ant-color-text-secondary); }
+.pg-reads .ant-radio-group > :not(.ant-radio-wrapper-checked, .ant-radio-button-wrapper-checked) { display: none; }
+.pg-reads .ant-radio-group .ant-radio, .pg-reads .ant-checkbox-wrapper:not(.ant-checkbox-wrapper-checked) { display: none; }
+.pg-reads .ant-radio-button-wrapper-checked { padding-inline: 0; border: 0 !important; background: none !important; color: var(--ss-ink) !important; }
+.pg-reads .ant-radio-button-wrapper-checked::before { content: none; }
+.pg-reads .ant-checkbox-wrapper-checked .ant-checkbox { display: none; }
+.pg-reads .ant-segmented { padding: 0; background: none; }
+.pg-reads .ant-segmented-item:not(.ant-segmented-item-selected), .pg-reads .ant-segmented-thumb { display: none; }
+.pg-reads .ant-segmented-item-selected { background: none; box-shadow: none; }
+.pg-reads .ant-segmented-item-selected .ant-segmented-item-label { padding-inline: 0; }
+.pg-reads .ant-btn:not(a, a *, [data-open], [data-open] *) { display: none; }
+.pg-reads .ant-select-selection-item-remove { display: none !important; }
+.pg-reads .ant-select-multiple .ant-select-selection-item { padding-inline: 0 !important; border: 0 !important; background: none !important; }
+.pg-reads .ant-select-multiple .ant-select-content-item:not(:nth-last-child(-n + 2)) .ant-select-selection-item::after { content: ','; }
+.pg-reads .ant-select-multiple .ant-select-selection-item { margin-inline-end: 0 !important; }
+.pg-reads .ant-select-multiple .ant-select-content-item { margin-inline-end: var(--ss-4); }
+.pg-reads .ant-switch { min-width: 0; height: auto; background: none !important; color: var(--ss-ink); line-height: inherit; opacity: 1; }
+.pg-reads .ant-switch > * { display: none; }
+.pg-reads .ant-switch::after { content: 'Off'; }
+.pg-reads .ant-switch.ant-switch-checked::after { content: 'On'; }
