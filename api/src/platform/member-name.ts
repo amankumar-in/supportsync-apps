@@ -13,4 +13,4 @@ export const listedNameSql = (m: string): string => `nullif(concat_ws(', ', null
 export const memberNamesSql = (m: string): string => `${calledNameSql(m)} as member_name, ${listedNameSql(m)} as member_listed`;
 
 /** Record types whose rows stand beside a member on the daily screens: their link to the member reads "Marcus Bell", and `_listed` holds "Bell, Marcus".. */
-export const NAMES_MEMBER = new Set(['task', 'calendar_event', 'conversation', 'referral', 'waitlist_entry', 'appointment_request', 'recall']);
+export const NAMES_MEMBER = new Set(['task', 'calendar_event', 'conversation', 'referral', 'waitlist_entry', 'appointment_request', 'recall', 'form_response']);
