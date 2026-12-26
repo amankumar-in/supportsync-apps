@@ -301,7 +301,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
             >
               {!own && extra.actions}
             </MoreActions>
-            {own ? own.buttons : canEdit && !toMenu && <Button type="primary" onClick={() => setEditOpen(true)}>Edit</Button>}
+            {own ? own.buttons : canEdit && !toMenu && /* A tool of the record, not its step: quiet, with its sign (ui/Actions.tsx). */ <Button icon={<Icon name="edit" />} onClick={() => setEditOpen(true)}>Edit</Button>}
             {mayAsk && searchParams.get('edit') === '1' && <Button onClick={() => setCorrecting(true)}>Ask for a correction</Button>}
           </>
         )}
