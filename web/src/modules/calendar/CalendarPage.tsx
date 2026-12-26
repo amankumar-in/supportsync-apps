@@ -122,7 +122,7 @@ function Calendar() {
   // Between a phone and a full window the bar holds the same buttons in less room: the range is written short, never cut.
   const tight = useSize() !== 'web';
   // Where the week has too little room the calendars and filters stay closed and open over the page, from their button.
-  const railOver = !screens.lg || tight;
+  const railOver = !screens.lg || tight || host.detailsBeside;
   const title = phone ? phoneTitle(shown, range, date) : shown === 'staff' || shown === 'rooms' ? `${phoneTitle(shown, range, date)}, ${date.slice(0, 4)}` : rangeTitle(shown, range, date, tight);
   /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
   const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };

@@ -20,6 +20,8 @@ export interface CalHostApi {
   showEvent: (event: CalEvent) => void;
   closeDetails: () => void;
   editorOpen: boolean;
+  /** An entry stands open beside the page and takes its width: what lies beside the days steps aside. */
+  detailsBeside: boolean;
 }
 const Context = createContext<CalHostApi | null>(null);
 export function useCalHost(): CalHostApi {
@@ -36,11 +38,11 @@ function Inner({ children }: { children: ReactNode }) {
   const editEvent = useCallback((instanceId: string) => { setDetails(null); setEditor({ eventId: instanceId }); }, []);
   const duplicateInEditor = useCallback((instanceId: string) => { setDetails(null); setEditor({ eventId: instanceId, duplicate: true }); }, []);
   const closeDetails = useCallback(() => setDetails(null), []);
-  const value = useMemo<CalHostApi>(() => ({ newEntry, editEvent, duplicateInEditor, showEvent: setDetails, closeDetails, editorOpen: Boolean(editor) }), [newEntry, editEvent, duplicateInEditor, closeDetails, editor]);
   // On a desk the entry opens beside the calendar, which stays in sight and in use (precedent: Calendly's meeting panel); on a phone it is a sheet.
   const phone = !screens.md;
   // The calendar gives the panel its width, so the entry that was opened stays in sight beside it.
   const beside = Boolean(details) && !phone;
+  const value = useMemo<CalHostApi>(() => ({ newEntry, editEvent, duplicateInEditor, showEvent: setDetails, closeDetails, editorOpen: Boolean(editor), detailsBeside: beside }), [newEntry, editEvent, duplicateInEditor, closeDetails, editor, beside]);
   useEffect(() => { if (!beside) return; document.documentElement.dataset.calSide = 'open'; return () => { delete document.documentElement.dataset.calSide; }; }, [beside]);
   const body = details ? <Suspense fallback={<div className="ss-center-block"><Spin /></div>}><EventDetails event={details} onClose={closeDetails} /></Suspense> : null;
   return (
