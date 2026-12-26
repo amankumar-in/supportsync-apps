@@ -26,3 +26,6 @@
 .fr-recent { display: flex; justify-content: space-between; gap: var(--ss-12); }
 .fr-recent > span { overflow: hidden; text-overflow: ellipsis; }
 .fr-recent small { color: var(--ant-color-text-secondary); }
+/* The parts of a tab of a record, under each other: the name of each is a line, the open one shows its content under it. */
+.rd-parts > .ant-collapse-item > .ant-collapse-header { padding: var(--ss-8) 0; font-weight: 600; border-bottom: 1px solid var(--ss-edge); }
+.rd-parts > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body, .rd-parts > .ant-collapse-item > .ant-collapse-content > .ant-collapse-content-box { padding: var(--ss-16) 0; }

@@ -117,7 +117,7 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
   const saveNote = async (note: object, hold?: boolean) => { setProblem(null); try { notTold((await api<{ not_told?: string[] }>(`/api/o/${object}/${id}/activity`, { json: { type: 'note', ...note, ...(hold ? { hold: true } : {}) } })).not_told); } catch (e) { const rich = (note as { rich?: string; body?: string }); if (!(await keptHere(e, { type: 'note', body: rich.rich ? htmlToText(rich.rich) : rich.body }))) { failed(e); throw null; } } setWriting(false); void refresh(); };
   const amend = async (entry: Entry, note: object) => { notTold((await api<{ not_told?: string[] }>(`/api/activity/${entry.id}`, { method: 'PATCH', json: note })).not_told); setEditing(null); message.success('Entry saved'); void refresh(); };
   const cancel = () => { form.resetFields(); setWriting(false); setProblem(null); void refresh(); };
-  const begun = htmlToText(data?.draft); const start = begun ? <span className="at-draft">Draft: {begun}</span> : crm ? 'Write a note' : 'Log a note, call or text';
+  const begun = htmlToText(data?.draft); const start = begun ? <span className="at-draft">Draft: {begun}</span> : crm ? 'Write a note' : contactLog ? 'Write a note for the team' : 'Log a note, call or text';
   const save = (hold?: boolean) => void form.validateFields().then((values) => add.mutate({ ...values, hold })).catch(() => undefined);
   const types = TYPES.slice(0, 5);
 
@@ -129,7 +129,8 @@ export function ActivityTimeline({ object, id, canAdd, allTo }: { object: string
       {canAdd && !writing && (crm
         ? <div className="at-start"><button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button><Button icon={<Icon name="phone" />} onClick={() => setLogging('typed')}>Log contact</Button><Meet object={object} recordId={id} onDone={() => void refresh()} /></div>
         : <button type="button" className="at-open" onClick={() => setWriting(true)}>{start}<Icon name="edit" /></button>)}
-      {canAdd && writing && !crm && <Segmented size="small" block value={type} onChange={(value) => { setType(String(value)); setProblem(null); }} options={types.map((t) => ({ value: t.value, label: t.label }))} />}
+      {/* On a member a call, text or meeting is logged with Log contact in the head, the one way to do it: this box only writes the short note for the team. */}
+      {canAdd && writing && !crm && !contactLog && <Segmented size="small" block value={type} onChange={(value) => { setType(String(value)); setProblem(null); }} options={types.map((t) => ({ value: t.value, label: t.label }))} />}
       {canAdd && writing && type === 'note' && <NoteEditor object={object} id={id} draft start={data?.draft} okText="Save note" hint={!crm ? undefined : object === 'lead' ? 'Leave out health details' : 'Leave out member details'} problem={problem} onSave={saveNote} onCancel={cancel} />}
       {canAdd && writing && type !== 'note' && (
         <Form form={form} layout="vertical" className="ss-activity-composer" onFinish={() => save()}>

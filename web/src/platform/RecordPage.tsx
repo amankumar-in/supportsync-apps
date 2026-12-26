@@ -2,7 +2,7 @@ import { Stopped } from './Stopped';
 import { useMarkInError } from './EnteredInError';
 import { AfterOutage } from './AfterOutage';
 import { useQuery } from '@tanstack/react-query';
-import { App, Badge, Button, Select, Skeleton, Tabs } from 'antd';
+import { App, Badge, Button, Collapse, Select, Skeleton, Tabs } from 'antd';
 import { AppliedSetup } from './AppliedSetup';
 import { DataTable } from './DataTable';
 import { Fragment, useState, type ReactNode, useEffect } from 'react';
@@ -208,7 +208,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   const relatedTabs = (def.related ?? []).filter((rel) => can(`${rel.object}.view`) && getObject(rel.object)).map((rel) => {
     const other = getObject(rel.object)!;
     const count = narrowedNow && other.fields.some((f) => f.key === 'episode_id') ? undefined : counts.data?.counts[`${rel.object}.${rel.field}`];
-    const list = (more?: { within: FilterSet[]; defaults: Record<string, unknown> }) => <ObjectListPage key={JSON.stringify(more?.within ?? [])} object={rel.object} embedded meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} fixedWithin={more?.within} defaults={{ [rel.field]: id, ...inherited(other), ...more?.defaults }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />;
+    const list = (more?: { within: FilterSet[]; defaults: Record<string, unknown> }) => <ObjectListPage key={JSON.stringify(more?.within ?? [])} object={rel.object} embedded noCreate={STARTED_IN_HEAD[object]?.includes(rel.object)} meetings={rel.label === 'Meetings'} fixedFilters={[{ field: rel.field, op: 'eq', value: id }]} fixedWithin={more?.within} defaults={{ [rel.field]: id, ...inherited(other), ...more?.defaults }} defaultLabels={{ [rel.field]: String(record._name ?? ''), ...inheritedLabels(other) }} />;
     return {
       key: `rel-${rel.object}-${rel.field}`,
       label: <span>{rel.label ?? other.plural} {count ? <Badge count={count} color="var(--ant-color-text-quaternary)" size="small" /> : null}</span>,
@@ -284,14 +284,17 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   );
 }
 
+/** Lists on a record whose records are started with the button in the record's head, the one way to do it (a member's outreach attempt is Log contact). */
+const STARTED_IN_HEAD: Record<string, string[]> = { member: ['outreach_attempt'] };
 type TabItem = { key: string; label: ReactNode; children: ReactNode };
 
 /** Plain tabs, or (when the record type has a layout) a few top-level groups with their own sub-tabs. Old links that
  *  name a single tab (?tab=chart-notes) open the group that holds it. */
-/** A second row of tabs: all of them in sight, on as many lines as they need. A phone has them in one list. */
+/** The parts of one tab: all of them in sight by name, one open. A phone has them in one list. */
 function SubTabs({ items, at, onChange }: { items: TabItem[]; at: string; onChange: (key: string) => void }) {
   if (useSize() === 'phone') return <><Select className="ss-full rd-sub" value={at} onChange={onChange} options={items.map((i) => ({ value: i.key, label: i.label }))} aria-label="Section" />{items.find((i) => i.key === at)?.children}</>;
-  return <Tabs size="small" type="card" className="ss-subtabs" activeKey={at} onChange={onChange} items={items} destroyOnHidden />;
+  // One row of tabs on the page: the parts of a tab stand under each other by name, and the one that is open shows its content.
+  return <Collapse accordion ghost className="rd-parts" activeKey={at} onChange={(key) => { const k = [key].flat()[0]; if (k) onChange(String(k)); }} items={items.map((i) => ({ key: i.key, label: i.label, children: i.children }))} destroyOnHidden />;
 }
 
 function GroupedTabs({ object, tabKey, subKey, onChange, items }: { object: string; tabKey: string | null; subKey: string | null; onChange: (tab: string | null, sub: string | null) => void; items: TabItem[] }) {
