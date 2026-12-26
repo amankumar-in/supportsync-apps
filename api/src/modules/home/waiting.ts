@@ -18,10 +18,11 @@ import { missingNotes, pendingRequests } from '../scheduling/queries.js';
 import { listRequests } from '../scheduling/requests.js';
 
 type Filter = { field: string; op: 'eq' | 'ne' | 'in' | 'lt' | 'gte' | 'is_empty'; value?: unknown };
-export interface WaitingLine { key: string; label: string; count: number; late: number; to: string }
+/** `about`: the one member a line of one piece is about, as the person may read it. */
+export interface WaitingLine { key: string; label: string; count: number; late: number; to: string; about?: string }
 /** `ctx.can` knows permissions only; whether the agency uses an area is asked here. */
 const medicationsOn = async (ctx: Ctx) => (await availability(ctx, 'medications')).on;
-interface Kind { key: string; label: string; to: string | ((ctx: Ctx) => string); when: (ctx: Ctx) => boolean; count: (ctx: Ctx) => Promise<{ count: number; late?: number }> }
+interface Kind { key: string; label: string; to: string | ((ctx: Ctx) => string); when: (ctx: Ctx) => boolean; count: (ctx: Ctx) => Promise<{ count: number; late?: number; about?: string }> }
 /** Counted through the engine, so that a person's own access decides here as it does in the list. */
 const total = async (ctx: Ctx, object: string, filters: Filter[]) => (await listRecords(ctx, object, { filters: filters as never, pageSize: 1 })).total;
 const REGISTER: Array<[string, string, string]> = [['privacy_incident', 'Privacy incidents', '/compliance/privacy'], ['records_request', 'Records requests', '/compliance/records'], ['grievance', 'Grievances and appeals', '/compliance/grievances'], ['incident_report', 'Incident reports', '/compliance/incidents'], ['corrective_action', 'Corrective actions', '/o/corrective_action'], ['compliance_duty', 'Compliance duties due', '/o/compliance_duty']];
@@ -35,7 +36,7 @@ const KINDS: Kind[] = [
   { key: 'med_witness', label: 'Doses and counts to confirm', to: '/medications?tab=confirm', when: (ctx) => ctx.can('meds.give'), count: async (ctx) => !(await medicationsOn(ctx)) ? { count: 0 } : ({ count: (await waitingForMe(ctx)).length }) },
   { key: 'stays', label: 'Hospital follow-ups', to: '/clinical/hospital-follow-ups', when: (ctx) => ctx.can('transition_event.edit'), count: async (ctx) => { const open: Filter[] = [{ field: 'discharge_date', op: 'lt', value: '9999-01-01' }, { field: 'follow_up_done_on', op: 'is_empty' }, { field: 'closed_on', op: 'is_empty' }]; const [count, late] = await Promise.all([total(ctx, 'transition_event', open), total(ctx, 'transition_event', [...open, { field: 'follow_up_due', op: 'lt', value: agencyToday(ctx) }])]); return { count, late }; } },
   { key: 'notes', label: 'Notes to finish and sign', to: '/notes', when: (ctx) => ctx.can('note.create'), count: async (ctx) => { const mine: Filter[] = [{ field: 'status', op: 'eq', value: 'draft' }, { field: 'author_id', op: 'eq', value: ctx.user.id }]; return { count: await total(ctx, 'note', mine) }; } },
-  { key: 'visits', label: 'Visits without a note', to: '/supervision?tab=documentation&show=visits', when: (ctx) => ctx.can('note.create') && ctx.can('note.view') && ctx.can('calendar_event.view'), count: async (ctx) => { const { events } = await missingNotes(ctx, ctx.user.id); return { count: events.length, late: events.length }; } },
+  { key: 'visits', label: 'Visits without a note', to: '/supervision?tab=documentation&show=visits', when: (ctx) => ctx.can('note.create') && ctx.can('note.view') && ctx.can('calendar_event.view'), count: async (ctx) => { const { events } = await missingNotes(ctx, ctx.user.id); const one = events.length === 1 ? (events[0] as { _labels?: { member_id?: string | null } })._labels?.member_id : null; return { count: events.length, late: events.length, ...(one ? { about: one } : {}) }; } },
   // A claim that passed its check waits for the approval, which the person who prepared it cannot give where the agency asks for two people: without this line nobody hears of it.
   { key: 'claims_approve', label: 'Claims to approve', to: '/billing/claims?tab=draft&checks=yours', when: (ctx) => ctx.can('billing.submit') && ctx.can('claim.view'), count: async (ctx) => ({ count: await total(ctx, 'claim', [{ field: 'status', op: 'eq', value: 'draft' }, { field: 'scrub_passed', op: 'eq', value: true }, ...(billingSettings(ctx).separationOfDuty ? [{ field: 'prepared_by', op: 'ne' as const, value: ctx.user.id }] : [])]) }) },
   { key: 'cosign', label: 'Notes to co-sign', to: '/notes?tab=cosign', when: (ctx) => ctx.can('notes.cosign') && ctx.can('note.view'), count: async (ctx) => { // As on the page: what this person did not write, and nobody else was named for.
@@ -59,7 +60,7 @@ const KINDS: Kind[] = [
 ];
 
 export async function waitingWork(ctx: Ctx): Promise<WaitingLine[]> {
-  const lines = await Promise.all(KINDS.filter((k) => k.when(ctx)).map(async (k) => { const n = await k.count(ctx); return { key: k.key, label: k.label, to: typeof k.to === 'function' ? k.to(ctx) : k.to, count: n.count, late: n.late ?? 0 }; }));
+  const lines = await Promise.all(KINDS.filter((k) => k.when(ctx)).map(async (k) => { const n = await k.count(ctx); return { key: k.key, label: k.label, to: typeof k.to === 'function' ? k.to(ctx) : k.to, count: n.count, late: n.late ?? 0, ...(n.about ? { about: n.about } : {}) }; }));
   if (!ctx.can('compliance.manage')) return lines;
   const items = await openItems(ctx, false);
   // Nobody reviews their own use.

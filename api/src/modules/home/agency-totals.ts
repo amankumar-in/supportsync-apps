@@ -12,7 +12,7 @@ import { getSettings } from '../reports/store.js';
 import type { ReportFilter } from '../reports/types.js';
 import { OPEN_TASK } from '../tasks/standing.js';
 
-export interface Total { key: string; label: string; value: number | null; by: string; parts: Array<{ label: string; value: number | null }>; /** Set when the figure itself is a small number: the limit it is under. */ under?: number }
+export interface Total { key: string; label: string; value: number | null; by: string; parts: Array<{ label: string; value: number | null }>; /** Set when the figure itself is a small number: the limit it is under. */ under?: number; /** Counts under this are not said exactly (the agency's report setting). */ limit: number }
 
 interface Figure { key: string; label: string; object: string; filters: (today: string) => ReportFilter[]; by: string; byLabel: string; claims?: boolean }
 const FIGURES: Figure[] = [
@@ -20,7 +20,7 @@ const FIGURES: Figure[] = [
   { key: 'new', label: 'New this month', object: 'episode', filters: () => [f('enrolled_on', 'relative', 'this_month')], by: 'program_id', byLabel: 'By program' },
   { key: 'closed', label: 'Closed this month', object: 'episode', filters: () => [f('closed_on', 'relative', 'this_month')], by: 'program_id', byLabel: 'By program' },
   { key: 'referrals', label: 'Open referrals', object: 'referral', filters: () => [f('direction', 'ne', 'out'), f('status', 'in', ['new', 'in_review', 'waiting'])], by: 'status', byLabel: 'By status' },
-  { key: 'late', label: 'Late tasks', object: 'task', filters: (today) => [f('status', 'in', [...OPEN_TASK]), f('due_date', 'lt', today)], by: 'type', byLabel: 'By type' },
+  { key: 'late', label: 'Late tasks', object: 'task', filters: (today) => [f('status', 'in', [...OPEN_TASK]), f('due_date', 'lt', today)], by: 'assignee_id', byLabel: 'By staff member' },
   { key: 'unpaid', label: 'Claims not paid', object: 'service_line', filters: () => OPEN_WITH_PAYER, by: 'claim_id.payer_id', byLabel: 'By payer', claims: true },
 ];
 
@@ -42,6 +42,6 @@ export async function agencyTotals(ctx: Ctx): Promise<Total[]> {
       const whole = await runReport(who, normalizeDefinition({ ...definition, rows: [], sort: undefined }), { details: false, fiscalStart: settings.fiscalStart, suppress: settings.suppressThreshold });
       if (whole.rows.some((r) => r.cells.total?.s)) under = settings.suppressThreshold;
     }
-    return { key: x.key, label: x.label, value: shown, by: x.byLabel, parts, under };
+    return { key: x.key, label: x.label, value: shown, by: x.byLabel, parts, under, limit: settings.suppressThreshold };
   }));
 }

@@ -62,7 +62,9 @@ function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; gr
   const most: Partial<Record<When, { own: number; ready: number }>> = {}; const sections: Array<P & { few: B[] }> = []; let left = room ?? 0;
   for (const p of parts) {
     if (room === null) { if (p.own.length || p.ready.length || p.grouped.length) sections.push({ ...p, few: shownOf(p) }); continue; }
-    const own = Math.min(left, p.own.length); left -= own; const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length;
+    // What is due today is never pushed out by what is late: Today keeps up to three lines of its own.
+    const lent = p.g.key === 'today' && left < 3 ? 3 - left : 0; left += lent;
+    const own = Math.min(left, p.own.length); left -= own; const ready = Math.min(left, p.ready.length); left -= ready; const few = p.grouped.slice(0, left); left -= few.length; left = Math.max(0, left - lent);
     most[p.g.key] = { own, ready }; if (own || ready || few.length) sections.push({ ...p, few });
   }
   return { sections, most };
@@ -95,13 +97,13 @@ const WHEN: Array<{ key: When; label: string }> = [{ key: 'late', label: 'Late' 
 /** What a line says about its kind, after the person. A task says nothing: it is the usual. */
 const WORD: Record<Key, string | null> = { tasks: null, clocks: 'Deadline', acknowledge: 'New assignment', responses: 'Member response', noContact: null, consents: null, authorizations: null, proxies: 'Representative access', missed: 'Missed visit', gaps: 'Care gap' };
 /** A line without a person carries the sign of its kind of work, so that a note, a message and a claim are told apart before they are read. */
-const SIGN: Record<Key, IconName> = { tasks: 'todo', clocks: 'clock', acknowledge: 'referrals', responses: 'reply', noContact: 'phone', consents: 'signature', authorizations: 'shield', proxies: 'person', missed: 'calendar', gaps: 'vitals' };
+const SIGN: Record<Key, IconName> = { tasks: 'list', clocks: 'clock', acknowledge: 'referrals', responses: 'reply', noContact: 'phone', consents: 'signature', authorizations: 'shield', proxies: 'person', missed: 'calendar', gaps: 'vitals' };
 const LINE_SIGN: Array<[RegExp, IconName]> = [[/^q:/, 'billing'], [/^claims/, 'billing'], [/^(rx|med)_/, 'pill'], [/^(notes|cosign|visits)$/, 'note'], [/^(orders_sign|sign)$/, 'signature'], [/^results$/, 'vitals'], [/^stays$/, 'visit'], [/^messages$/, 'chat'], [/^(booking|time_off)$/, 'calendar'], [/^(approvals|reviews)$/, 'check'], [/^filing$/, 'file'], [/^(funders|grants_ending|contracts|agreements)$/, 'bank'], [/^reports/, 'reports'], [/^(opportunities|new_leads)$/, 'partners'], [/^emergency/, 'shield']];
-const lineSign = (key: string): IconName => LINE_SIGN.find(([test]) => test.test(key))?.[1] ?? 'todo';
+const lineSign = (key: string): IconName => LINE_SIGN.find(([test]) => test.test(key))?.[1] ?? 'list';
 type Kind = 'all' | 'tasks' | 'deadlines' | 'contact' | 'ending' | 'other';
 const KIND: Record<Key, Kind> = { tasks: 'tasks', clocks: 'deadlines', acknowledge: 'other', responses: 'other', noContact: 'contact', missed: 'contact', consents: 'ending', authorizations: 'ending', proxies: 'ending', gaps: 'other' };
 const KINDS: Array<{ key: Kind; label: string }> = [{ key: 'all', label: 'All' }, { key: 'tasks', label: 'Tasks' }, { key: 'deadlines', label: 'Deadlines' }, { key: 'contact', label: 'Contact' }, { key: 'ending', label: 'Ending soon' }, { key: 'other', label: 'Other' }];
-interface Line { key: string; label: string; count: number; late: number; to: string }
+interface Line { key: string; label: string; count: number; late: number; to: string; about?: string }
 
 /** Kinds of work that have a list of their own, one line each. A biller's are the billing work queues; a queue's late items are the ones past their day. */
 /** A list that could not be asked for is said to be missing, never read as empty. */
@@ -160,15 +162,15 @@ function waitingOf(w: Work, gapRows: Row[], privacy: boolean) {
   const all = SECTIONS.flatMap((s) => (s.key === 'noContact' ? items(s.key).sort((a, b) => worst(b) - worst(a)) : items(s.key)));
   const whenOf = (i: Item): When => (i.when ? (i.when < today ? 'late' : i.when === today ? 'today' : i.when <= weekEnd ? 'week' : 'later') : i.tone === 'bad' ? 'late' : i.section === 'gaps' ? 'later' : 'today');
   /** How many lines these pieces are on the page: the same work of several members, or several pieces of one member, are one line. */
-  const linesIn = (list: Item[]) => WHEN.reduce((n, g) => n + bundle(list.filter((i) => whenOf(i) === g.key)).length, 0);
-  return { all, whenOf, today, linesIn };
+  return { all, whenOf, today };
 }
 
 /** How many lines of the list are late: Home says it once, in its first sentence. */
 export function useLate(): number | null {
   const work = useMyWork(); const { lines } = useLines(); const unread = useUnread(); const gaps = useGaps(); const w = work.data; if (!w || unread.failed || unread.loading) return null;
-  const { all, whenOf, linesIn } = waitingOf(w, gaps.data?.gaps ?? [], false);
-  return linesIn(all.filter((i) => whenOf(i) === 'late')) + lines.filter((l) => l.late > 0).length;
+  const { all, whenOf } = waitingOf(w, gaps.data?.gaps ?? [], false);
+  // One unit everywhere: a piece of work. A line that stands for nine members counts nine, in the greeting, in the group and in a supervisor's table.
+  return all.filter((i) => whenOf(i) === 'late').length + lines.reduce((n, l) => n + l.late, 0);
 }
 
 /** Whether the list has nothing at all to say, so that Home says it in its first sentence and shows no empty part. */
@@ -196,7 +198,7 @@ export function MyWork() {
   if (work.isPending || loading) return <Panel title="Waiting for you"><Skeleton active paragraph={{ rows: 8 }} title={false} /></Panel>;
   if (work.error || !work.data) return <Panel title="Waiting for you"><Alert type="error" showIcon title="Your work could not be loaded." action={<Button size="small" onClick={() => void work.refetch()}>Retry</Button>} /></Panel>;
   const w = work.data;
-  const { all, whenOf, today, linesIn } = waitingOf(w, gaps.data?.gaps ?? [], privacy);
+  const { all, whenOf, today } = waitingOf(w, gaps.data?.gaps ?? [], privacy); const piecesOf = (ls: Line[]) => ls.reduce((n, l) => n + l.count, 0);
   const refresh = () => void work.refetch();
 
   const complete = async (i: Item) => {
@@ -242,7 +244,7 @@ export function MyWork() {
   const names = (list: Item[]) => { const all = [...new Set(list.map((i) => i.who))]; return all.slice(0, 3).join(', ') + (all.length > 3 ? ` and ${all.length - 3} more` : ''); };
   const date = (i: Item, g: When) => (i.tag ? i.tag : !i.when ? null : g === 'today' ? 'Today' : dayjs(i.when).format(g === 'week' ? 'ddd, MMM D' : 'MMM D'));
   // Every count on the page counts lines as they stand: a line that holds several pieces is one.
-  const total = linesIn(all) + lines.length + drafts.length;
+  const total = all.length + piecesOf(lines) + drafts.length;
   // Home names the few most pressing lines; the whole list is one press away, at an address of its own.
   const parts = WHEN.map((g) => {
     const rows = shown.filter((i) => whenOf(i) === g.key); const own = !everything || kind === 'all' || kind === 'other' ? lines.filter((l) => (l.late > 0 ? 'late' : 'today') === g.key) : [];
@@ -255,7 +257,7 @@ export function MyWork() {
   if (total === 0 && !failed && !unread.loading) return null;
   return (
     <Panel
-      title="Waiting for you" count={failed ? undefined : (!everything || kind === 'all' ? total : linesIn(shown) + (kind === 'other' ? lines.length + drafts.length : 0)) || undefined} flush
+      title="Waiting for you" count={failed ? undefined : (!everything || kind === 'all' ? total : shown.length + (kind === 'other' ? piecesOf(lines) + drafts.length : 0)) || undefined} flush
       extra={everything && kinds.length > 2 ? <Segmented size="small" value={kind} onChange={(v) => setKind(v as Kind)} options={kinds.map((k) => ({ value: k.key, label: k.label }))} aria-label="Kind of work" /> : undefined}
     >
       {/* first, so that nobody reads the list as the whole of it */}
@@ -264,11 +266,13 @@ export function MyWork() {
         return (
           <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
             {(() => {
-              // The figure counts the lines of the group; where Home shows only the first of them, it says how many of how many.
-              const n = grouped.length + own.length + ready.length; const seen = everything ? n : (most[g.key]?.own ?? 0) + (most[g.key]?.ready ?? 0) + few.length;
+              // The figure counts pieces of work, as the greeting does: a line for nine members counts nine. Where Home shows only the first lines, it says how many of how many.
+              const inLine = (l: Line) => (g.key === 'late' ? l.late : l.count); const inRow = (l: (typeof grouped)[number]) => (isBundle(l) ? l.items.length : 1);
+              const n = grouped.reduce((k, l) => k + inRow(l), 0) + own.reduce((k, l) => k + inLine(l), 0) + ready.length;
+              const seen = everything ? n : own.slice(0, most[g.key]?.own ?? 0).reduce((k, l) => k + inLine(l), 0) + (most[g.key]?.ready ?? 0) + few.reduce((k, l) => k + inRow(l), 0);
               return <h3>{g.label}{seen < n ? <span className={g.key === 'late' ? 'mw-of is-late' : 'mw-of'}>{seen} of {n}</span> : <Count n={n} tone={g.key === 'late' ? 'late' : undefined} />}</h3>;
             })()}
-            {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name={lineSign(l.key)} size={16} /></span><span className="dy-what"><span>{l.label}</span>{(l.key.startsWith('q:') || (l.late > 0 && l.late < l.count)) && <small>{[l.key.startsWith('q:') ? 'Whole agency' : null, l.late > 0 && l.late < l.count ? `${l.late} late` : null].filter(Boolean).join(' · ')}</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
+            {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name={lineSign(l.key)} size={16} /></span><span className="dy-what"><span>{l.label}</span>{(l.key.startsWith('q:') || (l.late > 0 && l.late < l.count) || Boolean(l.about)) && <small>{[l.about && !privacy ? l.about : null, l.key.startsWith('q:') ? 'Whole agency' : null, l.late > 0 && l.late < l.count ? `${l.late} late` : null].filter(Boolean).join(' · ')}</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
             {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
             {few.map((l) => {
               if (!isBundle(l)) return item(l, g.key);
