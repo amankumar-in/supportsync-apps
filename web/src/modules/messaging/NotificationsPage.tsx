@@ -1,5 +1,7 @@
 // The notification centre: everything that needs the person's attention, with read, unread, snooze
 // and archive, and their choices of how to hear about each kind of event.
+// The list follows the inboxes of work apps (four states as tabs, the kinds behind one word, the days as
+// headings, clearing as quiet words at the end of the line): what is new is seen first.
 import { Stopped } from '../../platform/Stopped';
 import { BellOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -12,7 +14,7 @@ import { usePreference } from '../../lib/preference';
 import { pushOff, pushOn, pushSupported, setPushSound } from '../../lib/push';
 import { playTone } from '../../lib/tone';
 import { api, ApiError } from '../../lib/api';
-import { fromNow, zoned } from '../../lib/format';
+import { agencyToday, fromNow, formatDate, zoned } from '../../lib/format';
 import { SnoozeDialog } from './Dialogs';
 import { NoticePhone } from './NoticePhone';
 import { errorText, fullWhen } from './data';
@@ -32,7 +34,10 @@ const EMAIL_CHOICES = [{ value: 'off', label: 'No email' }, { value: 'instant', 
 
 const TEXT_CHOICES = [{ value: 'off', label: 'No text' }, { value: 'instant', label: 'Immediately' }, { value: 'hourly', label: 'Hourly summary' }, { value: 'daily', label: 'Daily summary' }];
 
-const FILTERS: Array<[Filter, string]> = [['all', 'All'], ['unread', 'Unread'], ['priority', 'By priority'], ['assigned', 'Assigned to me'], ['mentions', 'Mentions'], ['approvals', 'Approvals'], ['system', 'System'], ['bookmarked', 'Bookmarked'], ['snoozed', 'Snoozed'], ['archived', 'Archived']];
+/** Where a notification stands: the tabs. */
+const STATES: Array<[Filter, string]> = [['all', 'All'], ['unread', 'Unread'], ['snoozed', 'Snoozed'], ['archived', 'Archived']];
+/** What kind it is: one word beside the tabs, so that ten tabs are four. */
+const KINDS: Array<[Filter, string]> = [['priority', 'By priority'], ['assigned', 'Assigned to me'], ['mentions', 'Mentions'], ['approvals', 'Approvals'], ['system', 'System'], ['bookmarked', 'Bookmarked']];
 function Centre() {
   const { message, modal } = App.useApp();
   const navigate = useNavigate();
@@ -79,24 +84,37 @@ function Centre() {
     ...(n.archived_at ? [] : [{ key: 'useless', label: 'Not useful', onClick: () => void update({ ids: [n.id], notUseful: true }, 'Removed. The task or deadline behind it stays.') }]),
   ];
   const pick = (v: string) => { setFilter(v as Filter); setPage(1); setSelected([]); }; const people = data?.people ?? [];
+  const kind = KINDS.find(([key]) => key === filter);
+  // The days as headings, except where the list is sorted by priority.
+  const today = agencyToday(); const yesterday = dayjs(today).subtract(1, 'day').format('YYYY-MM-DD');
+  const dayOf = (n: Notice) => { const day = zoned(n.created_at).format('YYYY-MM-DD'); return day >= today ? 'Today' : day === yesterday ? 'Yesterday' : formatDate(day); };
+  const days: Array<{ day: string | null; rows: Notice[] }> = [];
+  for (const n of items) { const day = filter === 'priority' ? null : dayOf(n); const last = days[days.length - 1]; if (last && last.day === day) last.rows.push(n); else days.push({ day, rows: [n] }); }
+  const archiveAll = () => modal.confirm({ title: 'Archive all notifications?', content: 'They move to Archived, where you can bring any of them back.', okText: 'Archive all', onOk: () => update({ all: true, archived: true }, 'Archived') });
+  const tools = [{ key: 'settings', label: 'Notification settings', onClick: () => navigate('/settings/notifications') }, ...(filter === 'all' && !from && (data?.total ?? 0) > 0 ? [{ key: 'archive', label: 'Archive all', onClick: archiveAll }] : [])];
   return (<>
-    <Tabs activeKey={filter} onChange={pick} items={FILTERS.map(([key, label]) => ({ key, label: key === 'unread' && data?.unread && filter !== 'archived' ? `${label} (${data.unread})` : label }))} />
+    <Head title="Notifications" tab="Notifications" actions={<Dropdown trigger={['click']} menu={{ items: tools }}><Button type="text" icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>} />
+    <Tabs activeKey={kind ? 'all' : filter} onChange={pick} items={STATES.map(([key, label]) => ({ key, label: key === 'unread' && data?.unread && filter !== 'archived' ? `${label} (${data.unread})` : label }))} />
     <div className="ss-list-toolbar notice-bar">
+      <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [kind ? filter : 'all'], onClick: ({ key }) => pick(key), items: [{ key: 'all', label: 'All kinds' }, { type: 'divider' as const }, ...KINDS.map(([key, label]) => ({ key, label }))] }}>
+        <Button type="text" icon={<Icon name="filter" />} className={kind ? 'ls-on' : undefined}>{kind ? kind[1] : 'All kinds'}</Button>
+      </Dropdown>
       {(people.length > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />}
       {selected.length > 0 ? <>
         <span className="msg-quiet">{selected.length} selected</span>
-        <Button size="small" onClick={() => void update({ ids: allOf(selected), read: true })}>Mark as read</Button>
-        <Button size="small" onClick={() => void update({ ids: allOf(selected), read: false })}>Mark as unread</Button>
-        <Button size="small" onClick={() => setSnoozing(selected)}>Snooze</Button>
-        <Button size="small" onClick={() => void update({ ids: allOf(selected), archived: filter !== 'archived' }, filter === 'archived' ? 'Unarchived' : 'Archived')}>{filter === 'archived' ? 'Unarchive' : 'Archive'}</Button>
-      </> : filter === 'all' && !from && (data?.total ?? 0) > 0 ? <>
-        {(data?.unread ?? 0) > 0 && <Button size="small" onClick={() => void update({ all: true, read: true }, 'All marked as read')}>Mark all as read</Button>}
-        <Button size="small" onClick={() => modal.confirm({ title: 'Archive all notifications?', content: 'They move to Archived, where you can bring any of them back.', okText: 'Archive all', onOk: () => update({ all: true, archived: true }, 'Archived') })}>Archive all</Button>
-      </> : null}
+        <Button type="text" onClick={() => void update({ ids: allOf(selected), read: true })}>Mark as read</Button>
+        <Button type="text" onClick={() => void update({ ids: allOf(selected), read: false })}>Mark as unread</Button>
+        <Button type="text" onClick={() => setSnoozing(selected)}>Snooze</Button>
+        <Button type="text" onClick={() => void update({ ids: allOf(selected), archived: filter !== 'archived' }, filter === 'archived' ? 'Unarchived' : 'Archived')}>{filter === 'archived' ? 'Unarchive' : 'Archive'}</Button>
+      </> : filter === 'all' && !from && (data?.total ?? 0) > 0 ? <span className="notice-clear">
+        {(data?.unread ?? 0) > 0 && <Button type="text" icon={<Icon name="check" />} aria-label="Mark all as read" onClick={() => void update({ all: true, read: true }, 'All marked as read')}><span className="ls-word">Mark all as read</span></Button>}
+      </span> : null}
     </div>
     {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <Nothing title="No notifications" /> : (
-      <ul className="notice-list" aria-label="Notifications">
-        {items.map((n) => (
+      days.map(({ day, rows }) => (<section key={day ?? 'all'} className="notice-day" aria-label={day ?? 'Notifications'}>
+      {day && <h2>{day}</h2>}
+      <ul className="notice-list">
+        {rows.map((n) => (
           <li key={n.id} className={`notice-row ${n.read_at ? '' : 'is-new'}`}>
             <Checkbox checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
             <div className="notice-words">
@@ -115,6 +133,7 @@ function Centre() {
           </li>
         ))}
       </ul>
+      </section>))
     )}
     {filter !== 'priority' && (data?.total ?? 0) > 50 && <Pagination className="ss-gap-top" size="small" current={page} pageSize={50} total={data?.total ?? 0} onChange={setPage} showSizeChanger={false} />}
     <SnoozeDialog open={Boolean(snoozing)} onClose={() => setSnoozing(null)} title="Snooze" onPick={(iso) => update({ ids: allOf(snoozing ?? []), snoozedUntil: iso }, 'Snoozed')} />
@@ -195,13 +214,12 @@ function OpenLatest() {
 }
 
 export function NotificationsPage() {
-  const [params] = useSearchParams(); const navigate = useNavigate();
+  const [params] = useSearchParams();
   if (params.get('open') === 'latest') return <OpenLatest />;
   if (params.get('tab') === 'preferences') return <Navigate to="/settings/notifications" replace />;
   if (params.get('tab') === 'messaging') return <Navigate to="/settings/signature" replace />;
   return (
     <Page className="notice-page">
-      <Head title="Notifications" tab="Notifications" actions={<Button onClick={() => navigate('/settings/notifications')}>Settings</Button>} />
       <Centre />
     </Page>
   );
