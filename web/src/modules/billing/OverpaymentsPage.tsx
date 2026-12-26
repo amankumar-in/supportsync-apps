@@ -1,5 +1,6 @@
 // Payer money that has to go back: the list by return-by date, and one case worked in order. The notice is written, a second person approves the
 // notice and the return, and the return is recorded with its proof. The agency sends the notice and the money itself.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { useOpened } from '../../lib/opened';
 import { AiText } from '../ai/AiText';
 import { App, Button, Checkbox, Form, Input, InputNumber, Skeleton, Tabs } from 'antd';
@@ -33,7 +34,7 @@ export function OverpaymentsPage() {
   if (!allowed) return <Page><NoAccess what="see overpayments" /></Page>;
   return (
     <Page className="ss-list">
-      <Head title="Overpayments" actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>} />
+      <Head title="Overpayments" about={<PageSwitch />} actions={<><MoreActions items={files('overpayment_case', ask(tab), ['number', 'payer_id', 'claim_id', 'cause', 'status', 'amount', 'identified_on', 'return_by', 'assignee_id'])} />{can('overpayment_case.create') && <Button type="primary" onClick={() => setAdding(true)}>New overpayment</Button>}</>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} items={[{ key: 'open', label: <>To return{open.data?.total ? <Count n={open.data.total} /> : null}</> }, { key: 'closed', label: 'Closed' }]} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load overpayments" /> : (
         <DataTable<RecordRow> opens={{ to: (r) => paths.overpayment(r.id) }} rowKey="id" loading={list.isLoading} dataSource={list.data?.records ?? []} scroll={{ x: 'max-content' }} cards={['Payer', 'Amount', tab === 'open' ? 'Return by' : 'Returned', tab === 'open' ? 'Next step' : 'Status']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'No overpayments to return' : 'No closed overpayments'} /> }}

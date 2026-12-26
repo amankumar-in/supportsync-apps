@@ -1,4 +1,5 @@
 // Money left on charges, and what waits for a second person: open balances chosen together for one write-off request, and the write-offs and refunds to approve.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, InputNumber, Select, Tabs } from 'antd';
 import { useState } from 'react';
@@ -26,7 +27,7 @@ export function BalancesPage() {
   const waiting = pending.data?.requests.length ?? 0;
   return (
     <Page className="ss-list">
-      <Head title="Open balances" />
+      <Head title="Open balances" about={<PageSwitch />} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[...(lists ? [{ key: 'open', label: 'Not paid' }] : []), ...(canAsk || canDecide ? [{ key: 'approve', label: <>To approve{waiting ? <Count n={waiting} /> : null}</> }] : [])]} />
       {tab === 'open' ? <Open canAsk={canAsk} /> : <ToApprove query={pending} />}
     </Page>

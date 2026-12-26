@@ -1,5 +1,6 @@
 // Bank deposits: credits from the bank statement, matched to the remittances they pay. Import the bank's file (CSV): matches by trace number are made at
 // once, then a unique amount within five days. The rest wait here for a person to choose the remittance, or to say that no payer sent it.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { App, Button, Form, Input, InputNumber, Select, Tabs, Upload } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -23,7 +24,7 @@ export function DepositsPage() {
   if (!allowed) return <Page><NoAccess what="see bank deposits" /></Page>;
   return (
     <Page className="ss-list">
-      <Head title="Bank deposits" actions={canPost && <><MoreActions items={[{ key: 'a', label: 'Add one deposit', onClick: () => setAsk('add') }]} /><Button type="primary" onClick={() => setAsk('import')}>Import bank file</Button></>} />
+      <Head title="Bank deposits" about={<PageSwitch />} actions={canPost && <><MoreActions items={[{ key: 'a', label: 'Add one deposit', onClick: () => setAsk('add') }]} /><Button type="primary" onClick={() => setAsk('import')}>Import bank file</Button></>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => { setParams(t === 'open' ? {} : { tab: t }); setPage(1); }} items={[{ key: 'open', label: <>To match{open.data?.total ? <Count n={open.data.total} /> : null}</> }, { key: 'matched', label: 'Matched' }, { key: 'all', label: 'All' }]} />
       {list.error ? <LoadError error={list.error} onRetry={() => void list.refetch()} title="Could not load deposits" /> : (
         <DataTable<RecordRow> opens={{ to: (r) => (r.remittance_id ? paths.remittance(String(r.remittance_id)) : paths.record('bank_deposit', r.id)) }} rowKey="id" loading={list.isLoading} dataSource={(list.data?.records ?? []) as RecordRow[]} scroll={{ x: 'max-content' }} cards={['Amount', 'Description', 'Remittance']} locale={{ emptyText: <Nothing title={tab === 'open' ? 'Every deposit is matched' : 'No bank deposits'} /> }}

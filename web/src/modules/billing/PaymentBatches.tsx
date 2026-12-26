@@ -1,5 +1,6 @@
 // Payment batches: add up the checks, enter each one, and post when the entries equal the total. Precedent: payment batches in
 // athenaCollector and Kareo, with a deposit slip to print.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { historyItem } from '../../platform/FieldValue';
 import { App, Button, Form, Input, InputNumber, Progress, Select, Skeleton, Tabs, Upload } from 'antd';
 import { useQuery } from '@tanstack/react-query';
@@ -37,7 +38,7 @@ export function PaymentBatchesPage() {
   if (!allowed) return <Page><NoAccess what="see payment batches" /></Page>;
   return (
     <Page className="ss-list">
-      <Head title="Payment batches" actions={can('billing.post') && <Button type="primary" onClick={() => setAdding(true)}>New batch</Button>} />
+      <Head title="Payment batches" about={<PageSwitch />} actions={can('billing.post') && <Button type="primary" onClick={() => setAdding(true)}>New batch</Button>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && !on && !q && rows.length ? <Count n={rows.length} /> : null}</> }, { key: 'posted', label: 'Posted' }]} />
       <div className="ss-list-toolbar">
         <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Name, number or check" aria-label="Search batches" value={text} onChange={(e) => setText(e.target.value)} />

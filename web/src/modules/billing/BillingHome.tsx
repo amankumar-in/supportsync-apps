@@ -1,6 +1,7 @@
 // Billing home: what waits for a person, in the order money moves, and where the charges of a period stand.
 // Precedent: the work queue lists of the leading hospital and practice billing products: one row per queue with its items, the money in it, the age of the
 // oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { Tabs } from 'antd';
 import { formatNumber } from '../../lib/format';
 import { useState } from 'react';
@@ -34,7 +35,7 @@ export function BillingHome() {
   const items = [...(tab === 'work' ? [{ key: 'empty', label: empty ? 'Hide empty queues' : 'Show empty queues', onClick: () => setEmpty(!empty) }] : []), ...(figures ? [{ key: 'reports', label: 'Billing reports', onClick: () => navigate(paths.reports) }, { key: 'close', label: 'Month close', onClick: () => navigate('/billing/month-close') }] : [])];
   return (
     <Page className="ss-list">
-      <Head title="Billing home" about={tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? `${money(stake)} in the queues below, each charge counted once` : undefined} actions={items.length > 0 && <MoreActions items={items} />} />
+      <Head title="Billing home" about={<><PageSwitch />{tab === 'work' && open.length > 0 && stake !== null && stake !== undefined ? ` ${money(stake)} in the queues below, each charge counted once` : null}</>} actions={items.length > 0 && <MoreActions items={items} />} />
       {work && (figures || ecm) && <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'work' ? {} : { tab: t })} items={[{ key: 'work', label: 'Work queues' }, ...(figures ? [{ key: 'revenue', label: 'Revenue' }] : []), ...(ecm || tab === 'encounters' ? [{ key: 'encounters', label: 'ECM encounters' }] : [])]} />}
       {tab === 'revenue' ? <RevenueTab /> : tab === 'encounters' ? <EncountersTab /> : queues.error ? <LoadError error={queues.error} onRetry={() => void queues.refetch()} title="Could not load the work queues" /> : <Queues all={empty ? all : open} loading={queues.isLoading} />}
     </Page>

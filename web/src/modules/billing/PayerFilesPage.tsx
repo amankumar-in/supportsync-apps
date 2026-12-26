@@ -1,5 +1,6 @@
 // Payer files: every electronic file sent or received, newest first, whatever part of the product it came through. Follows the file
 // history of the leading clearinghouses: one list, both directions, filters for kind and payer, and the file itself one click away.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Dropdown, Input, Select } from 'antd';
 import dayjs from 'dayjs';
@@ -40,7 +41,7 @@ function Files() {
     <DatePicker.RangePicker key="dates" aria-label="Dates" format={DATE_FORMATS} placeholder={['From', 'to']} value={p.from && p.to ? [dayjs(p.from), dayjs(p.to)] : null} onChange={(d) => narrow({ from: d?.[0]?.format('YYYY-MM-DD'), to: d?.[1]?.format('YYYY-MM-DD') })} />];
   return (
     <Page className="ss-list">
-      <Head title="Payer files" actions={can('billing.post') && <Button onClick={() => setImporting(true)}>Import acknowledgment</Button>} />
+      <Head title="Payer files" about={<PageSwitch />} actions={can('billing.post') && <Button onClick={() => setImporting(true)}>Import acknowledgment</Button>} />
       <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="File name or number" aria-label="Search payer files" value={text} onChange={(e) => setText(e.target.value)} />
         {phone ? <MoreFilters active={KEYS.filter((k) => p[k] && k !== 'to').length}>{[...main, ...rest]}</MoreFilters> : <>{main}<MoreFilters active={[p.payer, p.from].filter(Boolean).length}>{rest}</MoreFilters></>}

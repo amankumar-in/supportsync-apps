@@ -1,5 +1,6 @@
 // Remittances: what payers say they paid, split by what is left to do: lines to post, lines without a charge, payments the bank has not shown yet.
 // Follows the remittance lists of the leading claim products: claims posted and claims to post stand in each row. Older links with ?show= still work.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { Button, Input, InputNumber, Select, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useEffect, useState } from 'react';
@@ -57,7 +58,7 @@ function List() {
   const tabs = [{ key: 'post', label: <>To post{toPost.data?.total ? <Count n={toPost.data.total} /> : null}</> }, ...(lines ? [{ key: 'unmatched', label: <>Lines without a charge{open.data?.total ? <Count n={open.data.total} /> : null}</> }] : []), { key: 'deposit', label: <>Not reconciled{toBank.data?.total ? <Count n={toBank.data.total} /> : null}</> }, { key: 'all', label: 'All' }];
   return (
     <Page className="ss-list">
-      <Head title="Remittances" actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : files('remittance', ask, ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'source', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'claims_done', 'claims_waiting', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount', 'deposit_reference'],
+      <Head title="Remittances" about={<PageSwitch />} actions={<><MoreActions items={[...(tab === 'unmatched' ? [] : files('remittance', ask, ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'source', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'claims_done', 'claims_waiting', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount', 'deposit_reference'],
         ['number', 'payer_id', 'payment_reference', 'payment_date', 'payment_method', 'total_paid', 'claims_paid', 'provider_adjustment_total', 'posted', 'unposted', 'status', 'deposit_date', 'deposit_amount'])), ...(can('billing_transaction.view') ? [{ key: 'p', label: 'Posted payments', onClick: () => navigate(paths.posted) }] : []), { key: 'u', label: 'Unapplied money', onClick: () => navigate(paths.unapplied) }, ...(can('payment_batch.view') ? [{ key: 'b', label: 'Payment batches', onClick: () => navigate(paths.paymentBatches) }] : []), ...(can('bank_deposit.view') ? [{ key: 'd', label: 'Bank deposits', onClick: () => navigate(paths.deposits) }] : []), { key: 'r', label: 'Posting rules', onClick: () => navigate(paths.postingRules) }]} />{can('billing.post') && <Button type="primary" onClick={() => navigate(paths.addRemittance)}>Add remittance</Button>}</>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => update({ tab: t === 'post' ? null : t })} items={tabs} />
       {tab === 'unmatched' ? <Unmatched /> : <>

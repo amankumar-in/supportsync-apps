@@ -1,5 +1,6 @@
 // Payer money that is not on a charge yet: the list, and one amount with where it went. Precedent: unapplied insurance payments and refund requests in
 // Tebra. Also the dialogs that hold money, move a takeback, post a negative payment and move a balance.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { App, Button, Form, Input, InputNumber, Select, Skeleton, Tabs } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -51,7 +52,7 @@ export function UnappliedPage() {
   const all = q.data?.credits ?? []; const held = [...new Set(all.map((c) => c.payer_id))]; const wanted = payers.ids(payer); const rows = wanted ? all.filter((c) => wanted.includes(c.payer_id)) : all; const left = rows.reduce((s, c) => s + c.left_amount, 0);
   return (
     <Page className="ss-list">
-      <Head title="Unapplied money" about={left > 0.004 ? `${money(left)} isn’t applied to a charge yet` : undefined} actions={q.data?.can_edit && <Button type="primary" onClick={() => setAdding(true)}>Hold money</Button>} />
+      <Head title="Unapplied money" about={<><PageSwitch />{left > 0.004 ? ` ${money(left)} isn’t applied to a charge yet` : null}</>} actions={q.data?.can_edit && <Button type="primary" onClick={() => setAdding(true)}>Hold money</Button>} />
       <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'open' ? {} : { tab: t })} items={[{ key: 'open', label: <>Open{tab === 'open' && all.length ? <Count n={all.length} /> : null}</> }, { key: 'all', label: 'All' }]} />
       {(held.length > 1 || payer) && <div className="ss-list-toolbar"><PayerFilter value={payer} only={held} onChange={(v) => setParams({ ...(tab === 'all' ? { tab } : {}), ...(v ? { payer: v } : {}) })} /></div>}
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load unapplied money" /> : (

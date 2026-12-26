@@ -1,5 +1,6 @@
 // Posted payments: finds claims by what was posted on them, with totals over the whole search, and shows every ledger entry of a claim with who entered it.
 // Precedent: payment posting search and the payment history print of the benchmark EHR and Tebra. The filters stand in the address, so the print page asks the same question.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { Button, Drawer, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import dayjs from 'dayjs';
@@ -48,7 +49,7 @@ export function PostingsPage() {
   const restOn = [p.payer, p.member, p.staff, p.site, p.serviceFrom, p.sentFrom, p.owes, p.reason, p.tag, p.least, p.most, p.all].filter((x) => x !== null).length; const mainOn = [p.postedFrom, p.type].filter(Boolean).length;
   return (
     <Page className="ss-list">
-      <Head title="Posted payments" actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />} />
+      <Head title="Posted payments" about={<PageSwitch />} actions={<MoreActions items={[{ key: 'p', label: 'Print payment history', disabled: !found, onClick: () => navigate(`${paths.posted}/print?${asked}`) }, ...(can('reports.view') ? [{ key: 'r', label: 'Payment detail report', onClick: () => navigate(`${paths.reports}?report=payment_detail`) }] : [])]} />} />
       <div className="ss-list-toolbar">
         <Input allowClear className="bl-search" prefix={<Icon name="search" />} placeholder="Claim or check number" aria-label="Search posted payments" value={text} onChange={(e) => setText(e.target.value)} />
         {phone ? <MoreFilters active={mainOn + restOn}>{main}{rest}</MoreFilters> : <>{main}<MoreFilters active={restOn}>{rest}</MoreFilters></>}{asked && <Button type="text" onClick={() => { setText(''); setParams({}, { replace: true }); setPage(1); }}>Clear</Button>}

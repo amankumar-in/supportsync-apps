@@ -1,5 +1,6 @@
 // Month close: what is still open for a month, worked in its list or accepted with a note, then Close. The figures, the unbilled services and every packet of the
 // month stand beside it. Precedent: the close checklist of the leading practice systems and the "close the books" step of accounting packages.
+import { PageSwitch } from '../../shell/PageSwitch';
 import { AiText } from '../ai/AiText';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { App, Button, Form, Input, Select, Skeleton, Tabs } from 'antd';
@@ -59,7 +60,7 @@ export function MonthClosePage() {
   ];
   return (
     <Page className="ss-list">
-      <Head title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} about={picked?.year ? `Period ${picked.number} of fiscal year ${picked.year}` : undefined} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
+      <Head title="Month close" status={over ? <Status tone="good">Closed</Status> : undefined} about={<><PageSwitch />{picked?.year ? ` Period ${picked.number} of fiscal year ${picked.year}` : null}</>} actions={<><MoreActions items={more}>{closed && mayExport && <Button onClick={() => setAsking({ kind: 'export' })}>Export for accounting</Button>}</MoreActions>
         {period && <Select aria-label="Month" value={period} onChange={(v: string) => set({ month: v })} showSearch={searchBox(list.length)} options={list.map((m) => ({ value: m.period, label: `${monthName(m.period)}${m.status === 'closed' ? ', closed' : ''}` }))} />}
         {canClose && <Button type="primary" disabled={!c?.ready} onClick={() => setAsking({ kind: 'close' })}>Close month</Button>}</>} />
       {months.error || check.error ? <LoadError error={months.error ?? check.error} onRetry={() => { void months.refetch(); void check.refetch(); }} title="Could not load the month" /> : months.isPending || (period && !c) ? <Skeleton active /> : !c ? <Nothing title="No months yet" /> : <>
