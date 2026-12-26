@@ -387,3 +387,8 @@ a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
   .tk-row-wait .tk-check-gap { display: none; }
   .tk-row-wait .tk-wait-act { grid-column: 1 / -1; justify-content: flex-start; }
 }
+
+/* The lists of tasks are the views of the page's head, so the work takes the whole width. */
+.tk-page.ls-led .tk-layout { display: block; }
+.tk-page.ls-led .tk-kinds { margin-bottom: var(--ss-12); }
+.tk-page.ls-led .tk-layouts { margin-inline-start: var(--ss-8); }

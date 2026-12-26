@@ -6,8 +6,9 @@ import { useEffect } from 'react';
 import { ApiError } from './api';
 
 const KEY = 'load-failures';
-/** Closed to this person (403) or gone (404) is an answer, not a failure; 401 leads to sign-in by itself. */
-const failed = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500 || e.status === 400;
+/** Closed to this person (403) or gone (404) is an answer, not a failure; 401 leads to sign-in by itself. The AI service being away is said, in calm words,
+ *  by every part that asks the AI (`ai_away`): the rest of the page is whole, so no red line stands above it. */
+const failed = (e: unknown) => !(e instanceof ApiError) || (e.code !== 'ai_away' && (e.status === 0 || e.status === 408 || e.status === 429 || e.status >= 500 || e.status === 400));
 export function LoadFailures() {
   const client = useQueryClient(); const { notification } = App.useApp();
   useEffect(() => {
