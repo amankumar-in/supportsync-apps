@@ -134,7 +134,9 @@ function Visit({ id }: { id: string }) {
 
   // Before any call or visit: the member's safety instructions are named first, on every kind of visit.
   const hold = v.member?.safetyHold ? <Notice of={[{ tone: 'warn', title: 'Safety hold', why: 'Read the safety instructions before you contact this member.', action: <Link to={`/o/member/${v.member.id}?group=record`}>Safety instructions</Link> }]} /> : null;
-  if (ended) return <Page>{head}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
+  const eventKey = v.appointment.occurrence ? `${v.appointment.id}_${v.appointment.occurrence}` : v.appointment.id;
+  // A check-in that still runs after the visit ended stays in sight with its check out: at the expected time somebody is alerted.
+  if (ended) return <Page>{head}{here && <SafetyCheckIn eventId={eventKey} offer={false} />}{next}{status === 'ready' ? <>{draftPart}{summary}{rest}</> : <Columns side={side}>{draftPart}{summary}{rest}</Columns>}{dialogs}</Page>;
   const waiting = v.seats.filter((s) => s.state === 'waiting'); const live = v.status === 'open';
   return (
     <Page>{head}{hold}
@@ -145,7 +147,7 @@ function Visit({ id }: { id: string }) {
           : live ? <RunningSession {...tools} recs={recs.data} onEnded={() => setAsk('outcome')} first={here ? <>{v.can.host && <Section title="Notes"><Notes {...tools} /></Section>}{v.member && <VisitToday visitId={v.id} memberId={v.member.id} />}</> : undefined} checks={<Section title="Visit checks" extra={open > 0 ? <Status tone="warn">{open} open</Status> : undefined}><Checks {...tools} onSpoken={setSpoken} /></Section>} />
           : here ? <Where v={v} open={open} />
           : <Lead icon={v.place === 'phone' ? 'phone' : 'visit'} tone="here" title={v.place === 'phone' ? 'Ready to call' : 'Ready to start'} actions={v.can.host && <>{v.place === 'phone' && <Button type={v.line && v.line.mode !== 'off' ? 'default' : 'primary'} onClick={() => setAsk('start')}>Start phone visit</Button>}{v.place === 'phone' && <LineCall primary v={v} set={set} onConsent={(again) => setFirst({ again })} />}</>}>{v.member && <>Language: <MemberLanguage v={v} />. </>}{open ? `${open} ${open === 1 ? 'check is' : 'checks are'} open. You can also confirm them during the ${v.place === 'phone' ? 'call' : 'session'}.` : 'Visit checks complete.'}</Lead>}
-        {here && v.can.host && <SafetyCheckIn eventId={v.appointment.occurrence ? `${v.appointment.id}_${v.appointment.occurrence}` : v.appointment.id} />}
+        {here && <SafetyCheckIn eventId={eventKey} offer={v.can.host} />}
         {v.member && !(here && live) && <VisitToday visitId={v.id} memberId={v.member.id} />}
         {v.member && <Section title="Pre-visit brief" extra={<Link to={`/o/member/${v.member.id}`}>{v.member.name}’s record</Link>}><Brief memberId={v.member.id} /></Section>}
         {v.can.host && !(here && live) && <Section title="Notes"><Notes {...tools} /></Section>}

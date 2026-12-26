@@ -328,7 +328,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
-      {isAppointment && !off && event.can_edit && event.id && !visitPage && !closed && event.status !== 'completed' && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
+      {/* Whoever is alerted about a check-in opens this panel: a running one shows to everybody who sees the appointment. */}
+      {isAppointment && !off && event.id && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} offer={event.can_edit && !visitPage && !closed && event.status !== 'completed'} />}
 
       <div className="cal-details-body">
         {where}
