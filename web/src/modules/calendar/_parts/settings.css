@@ -16,16 +16,18 @@
 .cals-saved.is-idle { opacity: 0; }
 
 /* ----- A section: heading, a line of explanation, then rows ----- */
-.cals-section { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); min-width: 0; }
+/* A group of settings is a heading over a line (the shared section): no box around every group. */
+.cals-section { min-width: 0; }
+.cals-section + .cals-section, .cals-section + * > .cals-section { margin-top: var(--ss-24); }
 .cals-section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; padding: 16px 20px 12px; }
 .cals-section-heading { min-width: 0; flex: 1 1 260px; }
 .cals-section-title { margin: 0; font-size: 16px; font-weight: 600; line-height: 1.4; color: var(--ant-color-text); }
 .cals-section-desc { margin: 2px 0 0; color: var(--ant-color-text-secondary); font-size: 13px; line-height: 1.5; }
 .cals-section-extra { display: flex; gap: 8px; flex-wrap: wrap; }
-.cals-section-body { padding: 0 20px 8px; }
+.cals-section-body { padding: 0 0 8px; }
 .cals-section-body > .ant-alert { margin-bottom: 12px; }
 .cals-section-flush { padding: 0 0 4px; }
-.cals-section-pad { padding: 0 20px 20px; }
+.cals-section-pad { padding: 0 0 20px; }
 
 .cals-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(200px, 320px); gap: 8px 24px; align-items: center; padding: 12px 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .cals-row:first-child { border-top: 0; }
@@ -136,8 +138,8 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 }
 @media (max-width: 639px) {
   .cals-section-head { padding: 14px 14px 10px; }
-  .cals-section-body { padding: 0 14px 6px; }
-  .cals-section-pad { padding: 0 14px 16px; }
+  .cals-section-body { padding: 0 0 6px; }
+  .cals-section-pad { padding: 0 0 16px; }
   .cals-group-title { padding-inline: 14px; }
   .cals-row { grid-template-columns: minmax(0, 1fr); gap: 8px; }
   .cals-row-switch { grid-template-columns: minmax(0, 1fr) auto; }
@@ -175,3 +177,9 @@ button.cals-item-name:focus-visible { outline: 2px solid var(--ant-color-primary
 }
 .cals-schedule-fields .ant-select { min-width: 0; max-width: 100%; }
 .cals-schedule-fields .cals-field { overflow: hidden; padding: 2px; margin: -2px; }
+/* While a group is read, the value stands beside its name, as in a list of facts. */
+.pg-group.is-read .cals-row:not(.cals-row-stack) { grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); }
+.pg-group.is-read .cals-row-control { justify-content: flex-start; }
+@media (max-width: 640px) {
+  .pg-group.is-read .cals-row:not(.cals-row-stack) { grid-template-columns: minmax(0, 1fr); gap: var(--ss-4); }
+}

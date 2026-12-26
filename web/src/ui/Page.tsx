@@ -11,6 +11,7 @@ import { ActsSlot, Back, Kept } from './Frame';
 import { useHeadingLevel } from './heading';
 import { Icon, type IconName } from './Icon';
 import { useSize } from './size';
+import { GroupsEdit, Reading } from './reading';
 
 export { Back };
 
@@ -95,9 +96,28 @@ export function Side({ title, extra, children }: { title: ReactNode; extra?: Rea
   return <section className="pg-block"><header><h2>{title}</h2>{extra}</header>{children}</section>;
 }
 
+const CONTROLS = 'input, textarea, button, [role="switch"], .ant-select, .ant-radio-wrapper, .ant-radio-button-wrapper, .ant-checkbox-wrapper, .ant-segmented, .ant-input-number, .ant-picker, .ant-slider, .ant-upload';
 /** A section of the page: a heading over a line. */
-export function Section({ title, count, extra, children, className }: { title: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string }) {
-  return <section className={['pg-section', className].filter(Boolean).join(' ')}><header><h2>{title}{count !== undefined && <Count n={count} />}</h2>{extra}</header>{children}</section>;
+export function Section({ title, count, extra, children, className, edits }: { title: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string; /** A group of settings: see `ui/reading.tsx`. Inside `GroupsEdit` every section is one unless it says `false`. */ edits?: boolean }) {
+  const all = useContext(GroupsEdit); const [editing, setEditing] = useState(false); const group = edits ?? all; const reading = group && !editing;
+  // While the group is read, its controls cannot be pressed or reached with Tab; links in it stay links. A control that
+  // arrives later (a row that loads) is caught at the next drawing.
+  const body = useRef<HTMLDivElement>(null); const [any, setAny] = useState(true);
+  useEffect(() => {
+    const el = body.current; if (!el) return undefined;
+    const see = () => {
+      // A group with nothing to set (an empty list, a line of links) offers no Edit.
+      setAny(el.querySelector(`${CONTROLS}, [data-shown]`) !== null);
+      for (const c of el.querySelectorAll<HTMLElement>(CONTROLS)) { if (reading && !c.closest('a, [data-open]')) { if (!c.inert) { c.inert = true; c.dataset.read = '1'; } } else if (c.dataset.read) { c.inert = false; delete c.dataset.read; } }
+    };
+    see(); const watch = new MutationObserver(see); watch.observe(el, { childList: true, subtree: true }); return () => watch.disconnect();
+  }, [reading]);
+  return (
+    <section className={['pg-section', group && 'pg-group', reading && 'is-read', className].filter(Boolean).join(' ')}>
+      <header><h2>{title}{count !== undefined && <Count n={count} />}</h2>{extra}{group && (any || editing) && <Button type="link" size="small" aria-label={typeof title === 'string' ? `${editing ? 'Done editing' : 'Edit'}: ${title}` : undefined} aria-pressed={editing} onClick={() => setEditing(!editing)}>{editing ? 'Done' : 'Edit'}</Button>}</header>
+      {group ? <div ref={body} className={reading ? 'pg-reads' : undefined}><Reading value={reading}>{children}</Reading></div> : children}
+    </section>
+  );
 }
 
 /** A total, in gray. `fresh` is for new things only, `late` for errors and late work only. */
