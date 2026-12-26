@@ -12,7 +12,7 @@ export const rulesInput = z.object({
   opensOn: z.iso.date().nullable().optional(), closesOn: z.iso.date().nullable().optional(), carryForward: z.boolean().optional(), receipt: z.boolean().optional(),
   notify: z.array(who.extend({ when: z.record(z.string(), z.unknown()).optional() })).max(20).optional(),
   approver: who.nullable().optional(), linkCheck: z.enum(['none', 'dob', 'code']).optional(),
-  theme: z.object({ accent: z.enum(['blue', 'teal', 'green', 'plum', 'slate']).optional(), background: z.enum(['plain', 'tint']).optional() }).nullable().optional(),
+  theme: z.object({ accent: z.enum(['coral', 'blue', 'teal', 'green', 'plum', 'slate']).optional(), background: z.enum(['plain', 'tint']).optional() }).nullable().optional(),
   /** The header and footer of this form's printed page. Left out, the agency's name and the form's title stand above and the page number below. */
   print: z.object({ heading: z.string().trim().max(90).optional(), subheading: z.string().trim().max(120).optional(), footer: z.string().trim().max(160).optional(), logo: z.boolean().optional(), logoAt: z.enum(['left', 'center', 'right']).optional(), pages: z.boolean().optional(), details: z.boolean().optional() }).nullable().optional(),
   schedule: z.object({ points: z.array(z.object({ label: z.string().min(1).max(60), months: z.number().int().min(0).max(120) })).max(24) }).nullable().optional(),

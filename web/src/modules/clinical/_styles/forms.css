@@ -31,6 +31,7 @@
 .cl-grid-wrap.is-stacked td::before { content: attr(data-col); }
 
 /* Filling a form: the link page, the member website and a handed-over device. */
+.ff-accent-coral { --ff-accent: var(--ss-coral-text); }
 .ff-accent-blue { --ff-accent: var(--ant-blue-7); }
 .ff-accent-teal { --ff-accent: var(--ant-cyan-8); }
 .ff-accent-green { --ff-accent: var(--ant-green-8); }

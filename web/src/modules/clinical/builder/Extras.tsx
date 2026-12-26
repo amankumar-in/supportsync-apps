@@ -24,7 +24,7 @@ const whoOf = (v: string): Who => (v.startsWith('role:') ? { role: v.slice(5) } 
 
 export interface FormRulesValue { editAfterSubmit?: boolean; onePerMember?: boolean; cap?: number | null; opensOn?: string | null; closesOn?: string | null; carryForward?: boolean; /** Tell the member their form arrived, by text or email, without any of it. */ receipt?: boolean; notify?: Who[]; approver?: Who | null; linkCheck?: 'none' | 'dob' | 'code'; theme?: { accent?: string; background?: string } | null; schedule?: { points: Array<{ label: string; months: number }> } | null }
 
-export const ACCENT_OPTIONS = [{ value: 'blue', label: 'Blue' }, { value: 'teal', label: 'Teal' }, { value: 'green', label: 'Green' }, { value: 'plum', label: 'Plum' }, { value: 'slate', label: 'Slate' }];
+export const ACCENT_OPTIONS = [{ value: 'coral', label: 'Coral' }, { value: 'blue', label: 'Blue' }, { value: 'teal', label: 'Teal' }, { value: 'green', label: 'Green' }, { value: 'plum', label: 'Plum' }, { value: 'slate', label: 'Slate' }];
 
 /** Settings of the form itself: they apply as soon as they are saved, to every version. */
 export function FormRulesPanel({ form, def, disabled, onSaved }: { form: FormRow; def: FormDefinition; disabled?: boolean; onSaved: (next: FormDetail) => void }) {

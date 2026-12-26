@@ -16,7 +16,7 @@ import '../../../styles/clinical.css';
 export interface FillView { title: string; language: Lang; definition: FormDefinition; answers: Answers; expiresAt?: string | null; /** Answers carried from their last form or their record, still unconfirmed. */ carried?: Answers; /** Those they already said are still right. */ confirmed?: string[]; ctx?: Record<string, unknown>; theme?: FormTheme; agency?: string }
 export interface FormTheme { accent: string; background: string; logo?: string | null }
 export interface Sent { saved: boolean; submitted: boolean; closing?: string | null; sign?: string | null }
-export const themeClass = (theme?: FormTheme) => (theme ? `ff-theme ff-accent-${theme.accent} ff-bg-${theme.background}` : 'ff-theme ff-accent-blue ff-bg-plain');
+export const themeClass = (theme?: FormTheme) => (theme ? `ff-theme ff-accent-${theme.accent} ff-bg-${theme.background}` : 'ff-theme ff-accent-coral ff-bg-plain');
 
 /** Answers waiting for a connection, encrypted on the device. Nothing else is kept there, and this goes once they are sent. */
 const PREFIX = 'form:';

@@ -15,7 +15,7 @@ import { settingsNow, themeOf, type FormTheme } from './governance.js';
 import { filledPdf } from './own-pdf.js';
 import { rulesOf, type FormRules } from './rules.js';
 
-const ACCENT: Record<FormTheme['accent'], [number, number, number]> = { blue: [0.1, 0.3, 0.6], teal: [0.05, 0.4, 0.42], green: [0.13, 0.4, 0.2], plum: [0.42, 0.16, 0.4], slate: [0.22, 0.27, 0.34] };
+const ACCENT: Record<FormTheme['accent'], [number, number, number]> = { coral: [0.66, 0.2, 0.13], blue: [0.1, 0.3, 0.6], teal: [0.05, 0.4, 0.42], green: [0.13, 0.4, 0.2], plum: [0.42, 0.16, 0.4], slate: [0.22, 0.27, 0.34] };
 const WIDTH = 612; const HEIGHT = 792; const EDGE = 54;
 
 export const wrap = (text: string, font: PDFFont, size: number, width: number): string[] => linesFor(text, font, size, width);
