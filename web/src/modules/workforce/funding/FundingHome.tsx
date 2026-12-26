@@ -1,3 +1,4 @@
+// Grants the agency has won, with the services a plan and a grant may both pay for as its last tab.
 // Grants the agency has won, split by where they stand, and what is due to the funders. Each row says how much is used beside how much of the period has passed.
 // Follows the award lists of the leading grants products.
 import { Button, Input, Select, Tabs } from 'antd';
@@ -11,6 +12,7 @@ import { searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page, Status, type Tone } from '../../../ui/Page';
 import { fundingPaths, useFunding, type Overview, type OverviewGrant } from './data';
+import { Flags } from './Flags';
 import { count, DeadlineTag, elapsedPercent, Loaded, Money, NoAccess, pct, PickTag } from './shared';
 
 /** Used as a share of the award (the budget when no award amount is typed), against the share of the period that has passed. */
@@ -23,15 +25,16 @@ export function pace(g: Pick<OverviewGrant, 'award_amount' | 'actual' | 'percent
 const IN: Record<string, string[]> = { active: ['active', 'closing'], draft: ['draft'], ended: ['closed', 'declined', 'withdrawn'] };
 
 export function FundingHome() {
-  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const allowed = can('grant.view'); const query = useFunding<Overview>(['overview'], '/overview', allowed);
-  const [q, setQ] = useState(''); const [funder, setFunder] = useState<string | undefined>(); const [adding, setAdding] = useState(false); const asked = params.get('tab') ?? 'active'; const tab = asked === 'due' || IN[asked] ? asked : 'active';
-  if (!allowed) return <Page><NoAccess what="see grants" /></Page>;
+  const { can } = useMeta(); const navigate = useNavigate(); const [params, setParams] = useSearchParams(); const allowed = can('grant.view'); const flagsToo = can('funding_flag.view'); const query = useFunding<Overview>(['overview'], '/overview', allowed);
+  const [q, setQ] = useState(''); const [funder, setFunder] = useState<string | undefined>(); const [adding, setAdding] = useState(false); const asked = params.get('tab') ?? 'active'; const tab = flagsToo && (asked === 'flags' || !allowed) ? 'flags' : asked === 'due' || IN[asked] ? asked : 'active';
+  if (!allowed && !flagsToo) return <Page><NoAccess what="see grants" /></Page>;
   const data = query.data; const flags = data ? data.totals.review_flags + data.totals.watch_flags : 0; const add = data?.can.create && <Button type="primary" onClick={() => setAdding(true)}>New grant</Button>; const n = (k: string) => (data?.grants ?? []).filter((g) => IN[k]!.includes(g.status)).length;
   const label = (words: string, k: number) => <>{words}{k > 0 && <Count n={k} />}</>;
   return (
     <Page className="ss-list">
-      <Head title="Grants" actions={<><MoreActions items={[{ key: 's', label: 'Funding settings', onClick: () => navigate(fundingPaths.settings) }, { key: 'c', label: 'Funding sources and cost codes', onClick: () => navigate('/funding/sources') }]}>{can('funding_flag.view') && <Button onClick={() => navigate(fundingPaths.flags)}>Duplicate funding{flags > 0 && <Count n={flags} />}</Button>}</MoreActions>{add}</>} />
-      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'active' ? {} : { tab: t })} items={[{ key: 'active', label: label('Active', n('active')) }, { key: 'due', label: label('Due to funders', data?.upcoming.length ?? 0) }, { key: 'draft', label: label('Drafts', n('draft')) }, { key: 'ended', label: 'Ended' }]} />
+      <Head title="Grants" actions={<>{allowed && <MoreActions items={[{ key: 'c', label: 'Funding sources and cost codes', onClick: () => navigate(fundingPaths.sources) }]} />}{add}</>} />
+      <Tabs className="ss-view-tabs" activeKey={tab} onChange={(t) => setParams(t === 'active' ? {} : { tab: t })} items={[...(allowed ? [{ key: 'active', label: label('Active', n('active')) }, { key: 'due', label: label('Due to funders', data?.upcoming.length ?? 0) }, { key: 'draft', label: label('Drafts', n('draft')) }, { key: 'ended', label: 'Ended' }] : []), ...(flagsToo ? [{ key: 'flags', label: label('Duplicate funding', flags) }] : [])]} />
+      {tab === 'flags' ? <Flags /> :
       <Loaded query={query} rows={8} title="Could not load the grants">{(d) => {
         if (tab === 'due') return (
           <DataTable opens={{ to: (r) => fundingPaths.grantTab(r.grant_id, 'deliverables') }} rowKey="id" dataSource={d.upcoming} pagination={false} cards={['Due', 'Grant']} scroll={{ x: 'max-content' }} locale={{ emptyText: <Nothing title="Nothing is due" /> }} columns={[
@@ -56,7 +59,7 @@ export function FundingHome() {
               { title: 'Award', key: 'a', align: 'right', render: (_, g) => (g.award_amount === null ? 'Not entered' : <Money value={g.award_amount} strong />) },
             ]} />
         </>;
-      }}</Loaded>
+      }}</Loaded>}
       <RecordForm object="grant" open={adding} onClose={() => setAdding(false)} onSaved={(r) => navigate(fundingPaths.grant(r.id))} />
     </Page>
   );

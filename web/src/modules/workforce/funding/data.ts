@@ -56,4 +56,4 @@ export function useFundingRefresh() {
   };
 }
 
-export const fundingPaths = { home: '/funding', flags: '/funding/flags', settings: '/funding/settings', grant: (id: string) => `/funding/grants/${id}`, grantTab: (id: string, tab: string) => `/funding/grants/${id}?tab=${tab}` };
+export const fundingPaths = { home: '/funding', flags: '/funding?tab=flags', sources: '/funding/sources', grant: (id: string) => `/funding/grants/${id}`, grantTab: (id: string, tab: string) => `/funding/grants/${id}?tab=${tab}` };

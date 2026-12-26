@@ -1,6 +1,6 @@
-// Services that a health plan and a grant may both pay for. One person proposes what happens and a second person decides, like the exception queues of the leading grants products.
+// The view Duplicate funding of the Grants page: services that a health plan and a grant may both pay for. One person proposes what happens and a second person decides, like the exception queues of the leading grants products.
 // The last tab compares staff time charged to a grant with billed service time. It is for review only and changes nothing.
-import { App, Button, Drawer, Form, Input, Select, Skeleton, Tabs } from 'antd';
+import { App, Button, Drawer, Form, Input, Select, Skeleton } from 'antd';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
@@ -10,30 +10,29 @@ import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { Choose, searchBox } from '../../../ui/Choose';
 import { Icon } from '../../../ui/Icon';
-import { Count, Facts, Head, Nothing, Notice, Page, Section, Status } from '../../../ui/Page';
+import { Facts, Nothing, Notice, Section, Status } from '../../../ui/Page';
+import { States } from '../../../platform/Views';
 import { PeriodSelect, usePeriod } from '../../billing/Period';
 import { fundingPaths, fundingPost, useFunding, useFundingRefresh, type FlagList, type FlagRow, type Overview, type OverlapRow } from './data';
 import { useSecondPerson } from '../../billing/SecondPerson';
 import { count, errorText, FormDialog, LoadError, Money, NoAccess, PickTag, ReasonField, required, text, usePickLabel } from './shared';
 
-const BACK = { to: fundingPaths.home, label: 'Grants' };
 const TABS = ['open', 'proposed', 'approved', 'closed'] as const; type Tab = (typeof TABS)[number]; const EMPTY: Record<Tab, string> = { open: 'Nothing to review', proposed: 'Nothing is pending second approval', approved: 'No claims to void', closed: 'Nothing decided yet' };
 export const hours = (minutes: number) => { const [h, m] = [Math.floor(minutes / 60), minutes % 60]; return [h && `${h} h`, (m || !h) && `${m} min`].filter(Boolean).join(' '); };
 
-export function FlagsPage() {
+export function Flags() {
   const { can } = useMeta(); const [params, setParams] = useSearchParams(); const allowed = can('funding_flag.view'); const timeAllowed = can('staff_time.view') && can('grant.view'); const [q, setQ] = useState('');
-  const asked = params.get('tab'); const time = asked === 'time' && timeAllowed; const tab = (TABS as readonly string[]).includes(asked ?? '') ? asked as Tab : 'open'; const grant = params.get('grant') ?? undefined; const openId = params.get('flag');
+  const asked = params.get('state'); const time = asked === 'time' && timeAllowed; const tab = (TABS as readonly string[]).includes(asked ?? '') ? asked as Tab : 'open'; const grant = params.get('grant') ?? undefined; const openId = params.get('flag');
   const list = useFunding<FlagList>(['flags', tab, grant ?? ''], `/flags?status=${tab}${grant ? `&grant=${grant}` : ''}`, allowed); const one = useFunding<FlagList>(['flag', openId], `/flags?status=all&flag=${openId}`, allowed && Boolean(openId)); const grants = useFunding<Overview>(['overview'], '/overview', can('grant.view')).data?.grants ?? [];
   const nobody = useSecondPerson('funding_flag', Boolean(list.data?.can_review));
-  if (!allowed) return <Page><NoAccess what="see duplicate funding" /></Page>;
+  if (!allowed) return <NoAccess what="see duplicate funding" />;
   const set = (changes: Record<string, string | null | undefined>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, v] of Object.entries(changes)) if (v) next.set(k, v); else next.delete(k); return next; }, { replace: true });
-  const d = list.data; const words = q.trim().toLowerCase(); const rows = (d?.flags ?? []).filter((f) => !words || `${f.number} ${f.grant_name} ${f.service_number ?? ''} ${f.payer_name ?? ''} ${f.claim_number ?? ''}`.toLowerCase().includes(words)); const label = (w: string, n?: number) => <>{w}{n ? <Count n={n} /> : null}</>;
+  const d = list.data; const words = q.trim().toLowerCase(); const rows = (d?.flags ?? []).filter((f) => !words || `${f.number} ${f.grant_name} ${f.service_number ?? ''} ${f.payer_name ?? ''} ${f.claim_number ?? ''}`.toLowerCase().includes(words)); 
   return (
-    <Page className="ss-list">
-      <Head title="Duplicate funding" back={BACK} />
+    <>
       <Notice of={[nobody]} />
-      <Tabs className="ss-view-tabs" activeKey={time ? 'time' : tab} onChange={(t) => set({ tab: t === 'open' ? null : t, flag: null })} items={[
-        { key: 'open', label: label('To review', d?.counts.open) }, { key: 'proposed', label: label('Second person', d?.counts.proposed) }, { key: 'approved', label: label('Claim to void', d?.counts.approved) }, { key: 'closed', label: 'Decided' }, ...(timeAllowed ? [{ key: 'time', label: 'Staff time' }] : []),
+      <States value={time ? 'time' : tab} go={(t) => set({ state: t === 'open' ? null : t, flag: null })} options={[
+        { value: 'open', label: 'To review', count: d?.counts.open }, { value: 'proposed', label: 'Second person', count: d?.counts.proposed }, { value: 'approved', label: 'Claim to void', count: d?.counts.approved }, { value: 'closed', label: 'Decided' }, timeAllowed && { value: 'time', label: 'Staff time' },
       ]} />
       {time ? <StaffTime grant={grant} grants={grants} onGrant={(g) => set({ grant: g })} /> : <>
         <div className="ss-list-toolbar">
@@ -51,7 +50,7 @@ export function FlagsPage() {
         )}
       </>}
       {openId && <Panel query={one} onClose={() => set({ flag: null })} />}
-    </Page>
+    </>
   );
 }
 const GrantSelect = ({ grants, value, onChange }: { grants: Overview['grants']; value?: string; onChange: (v?: string) => void }) => (grants.length > 1 || value ? <Select allowClear className="bl-filter" placeholder="Grant" aria-label="Grant" value={value} onChange={onChange} showSearch={searchBox(grants.length)} options={grants.map((g) => ({ value: g.id, label: g.name }))} /> : null);

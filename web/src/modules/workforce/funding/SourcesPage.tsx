@@ -8,6 +8,7 @@ import type { RecordRow } from '../../../lib/types';
 import { DataTable } from '../../../platform/DataTable';
 import { Head, MoreActions, Page, Section, Status } from '../../../ui/Page';
 import { act } from '../../cards/data';
+import { Reminders } from './Reminders';
 import { errorText, FormDialog, Loaded, NoAccess, PickTag, RecordDialog, required, useDelete } from './shared';
 
 interface Source { id: string; name: string; type: string; cost_code: string | null; payer_id: string | null; grant_id: string | null; active: boolean }
@@ -22,7 +23,7 @@ export function SourcesPage() {
   return (
     <Page>
       <Head title="Funding sources and cost codes" />
-      <Loaded query={query} rows={8} title="Could not load the funding sources">{(d) => <><Sources d={d} /><CostCodes d={d} onDone={done} />{d.cost_codes.some((c) => c.active) && d.payers.length > 0 && <Defaults d={d} onDone={done} />}<ProgramCodes d={d} /></>}</Loaded>
+      <Loaded query={query} rows={8} title="Could not load the funding sources">{(d) => <><Sources d={d} /><CostCodes d={d} onDone={done} />{d.cost_codes.some((c) => c.active) && d.payers.length > 0 && <Defaults d={d} onDone={done} />}<ProgramCodes d={d} /><Reminders /></>}</Loaded>
     </Page>
   );
 }

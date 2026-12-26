@@ -48,7 +48,7 @@ function Body({ summary }: { summary: GrantSummary }) {
       <Notice of={[
         ...summary.close_out_problems.map((p) => ({ tone: 'warn' as const, title: p.replace(/\.$/, ''), why: 'Needed before the grant can be closed.' })),
         !summary.close_out_problems.length && summary.deliverables.to_correct > 0 && { tone: 'bad', title: `${count(summary.deliverables.to_correct, 'report')} to correct`, why: 'A service changed after the report went to the funder.', action: tab.key !== 'deliverables' && <Button size="small" onClick={() => setParams({ tab: 'deliverables' })}>Show deliverables</Button> },
-        flags > 0 && can('funding_flag.view') && { tone: summary.flags.review ? 'bad' : 'warn', title: `${count(flags, 'service')} may be paid twice`, why: 'A health plan is billed for a service that this grant also counts or pays.', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={`${fundingPaths.flags}?grant=${g.id}`}>Review</Link> },
+        flags > 0 && can('funding_flag.view') && { tone: summary.flags.review ? 'bad' : 'warn', title: `${count(flags, 'service')} may be paid twice`, why: 'A health plan is billed for a service that this grant also counts or pays.', action: <Link className="ant-btn ant-btn-default ant-btn-sm" to={`${fundingPaths.flags}&grant=${g.id}`}>Review</Link> },
       ]} />
       <Tabs className="ss-view-tabs" activeKey={tab.key} onChange={(k) => setParams(k === 'overview' ? {} : { tab: k }, { replace: true })} items={tabs.map(({ key, label }) => ({ key, label }))} />
       {tab.body()}

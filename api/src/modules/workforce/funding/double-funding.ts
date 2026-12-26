@@ -122,7 +122,7 @@ export async function proposeOutcome(ctx: Ctx, flagId: string, input: { resoluti
   await needSecond(ctx, 'funding_flag');
   const saved = await sysUpdate(ctx, 'funding_flag', flagId, { status: 'proposed', proposed_resolution: input.resolution, proposed_note: input.note.trim(), proposed_by: ctx.user.id, proposed_at: now().toISOString(), counsel_reference: input.counsel?.trim() || null, clause: input.clause?.trim() || null, history: stamp(ctx, flag.history, { action: 'proposed', resolution: input.resolution, note: input.note.trim() }) }, input.note);
   await closeTask(ctx, reviewKey(flagId)); await log(ctx, saved, 'propose', `Outcome proposed: ${RESOLUTION_WORDS[input.resolution]}`, input.note);
-  for (const p of await reviewers(ctx)) await notify(ctx, p.user_id, 'Duplicate funding needs a second decision', 'An outcome was proposed. Another person must approve it.', `/funding/flags?flag=${flagId}`);
+  for (const p of await reviewers(ctx)) await notify(ctx, p.user_id, 'Duplicate funding needs a second decision', 'An outcome was proposed. Another person must approve it.', `/funding?tab=flags&flag=${flagId}`);
   return saved;
 }
 export async function decideOutcome(ctx: Ctx, flagId: string, input: { approve: boolean; note?: string | null }): Promise<RecordRow> {
