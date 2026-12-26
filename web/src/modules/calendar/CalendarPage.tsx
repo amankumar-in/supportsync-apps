@@ -77,7 +77,6 @@ function Calendar() {
   const screens = Grid.useBreakpoint();
   const phone = !screens.md;
   // On a tablet the week needs the whole width: calendars and filters open over it, as on a phone.
-  const railOver = !screens.lg;
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
   const settings = boot!.settings;
   const filters = settings.saved_filters ?? {};
@@ -122,6 +121,8 @@ function Calendar() {
   // A day in columns has more buttons beside its date: the short form of the date fits there.
   // Between a phone and a full window the bar holds the same buttons in less room: the range is written short, never cut.
   const tight = useSize() !== 'web';
+  // Where the week has too little room the calendars and filters stay closed and open over the page, from their button.
+  const railOver = !screens.lg || tight;
   const title = phone ? phoneTitle(shown, range, date) : shown === 'staff' || shown === 'rooms' ? `${phoneTitle(shown, range, date)}, ${date.slice(0, 4)}` : rangeTitle(shown, range, date, tight);
   /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
   const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };
