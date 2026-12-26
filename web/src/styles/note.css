@@ -146,3 +146,12 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 }
 /* A narrative that signing still asks for is marked like a missing fact. */
 .nt-no-words .dc-part[data-part$=':narrative'] > .is-empty::before { color: var(--ss-warn); font-weight: 500; }
+
+/* Beside a draft: the goals of the plan in force and the last signed note, to look up while writing. */
+.nt-goals { display: grid; gap: var(--ss-8); margin: 0; padding: 0; list-style: none; }
+.nt-goals li { display: grid; }
+.nt-goals small, .nt-last small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.nt-last { display: grid; gap: var(--ss-4); }
+.nt-last b { color: var(--ss-ink); font-weight: 500; }
+.nt-last p { display: -webkit-box; margin: 0; overflow: hidden; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; }
+.nt-none { margin: 0; color: var(--ant-color-text-secondary); }

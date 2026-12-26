@@ -21,7 +21,7 @@ import { act } from '../../cards/data';
 import { useRecords } from '../../../lib/records';
 import { Status } from '../../../ui/Page';
 import { Blank, Loadable, PickTag, usePickLabel } from '../shared';
-import { HEADER_LABELS, useMemberGoals, type NoteRow, type NoteRules, type NoteVersion, type NoteView } from './data';
+import { HEADER_LABELS, useEarlierNotes, useMemberGoals, type NoteRow, type NoteRules, type NoteVersion, type NoteView } from './data';
 import { NoteDocument, timeRange } from './NoteParts';
 
 /** One labelled input. `mark` is shown under it (for carried-forward values). */
@@ -177,10 +177,7 @@ export function VersionsDrawer({ noteId, open, onClose, canRestore, template, on
 
 // ----- Reference side panel: earlier notes, the care plan, latest scores -----
 function EarlierNotes({ memberId, exceptId }: { memberId: string; exceptId: string }) {
-  const notes = useQuery({
-    queryKey: ['records', 'note', 'earlier', memberId], retry: false,
-    queryFn: () => api<{ records: NoteRow[] }>('/api/o/note/query', { json: { filters: [{ field: 'member_id', op: 'eq', value: memberId }, { field: 'status', op: 'in', value: ['signed', 'amended', 'pending_cosign'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 8 } }),
-  });
+  const notes = useEarlierNotes(memberId);
   if (notes.isLoading) return <Skeleton active />;
   const list = (notes.data?.records ?? []).filter((n) => n.id !== exceptId);
   if (!list.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No earlier notes" />;
