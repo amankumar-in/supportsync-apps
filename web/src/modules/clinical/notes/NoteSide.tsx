@@ -37,13 +37,21 @@ export function NoteNext({ view, note, problems, cosigner, warnings, asked, bill
   );
 }
 
+/** Where the side column stands under the paper (a narrow window, a phone): one line under the head says what is missing to sign and since when, and leads to the list. */
+export function NoteNextLine({ view, note, problems }: { view: NoteView; note: NoteRow; problems: Problem[] }) {
+  const late = Boolean(view.aging && view.aging.hoursLeft < 0); const due = note.sign_due_at ? formatDate(note.sign_due_at) : null;
+  if (note.status !== 'draft' || !view.can.sign || (!problems.length && !late)) return null;
+  const words = [problems.length ? `${problems.length} ${problems.length === 1 ? 'thing' : 'things'} to finish` : null, late && due ? `${problems.length ? 'was' : 'Was'} due ${due}` : null].filter(Boolean).join(', ');
+  return <button type="button" className={late ? 'nt-nextline is-late' : 'nt-nextline'} onClick={() => { const el = document.querySelector<HTMLElement>('.pl-next'); el?.scrollIntoView({ block: 'center' }); el?.focus({ preventScroll: true }); }}>{words}<Icon name="down" /></button>;
+}
+
 export function NoteBilling({ note, billing, unconfirmed, onEdit }: { /** The plan has not confirmed how units are counted. */ unconfirmed?: boolean; note: NoteRow; billing: BillingOutlook | null; onEdit?: () => void }) {
   const { can } = useMeta(); const label = usePickLabel(); const charges = useRecords('service_line', { filters: [note.appointment_id ? { field: 'id', op: 'eq', value: note.appointment_id } : { field: 'note_id', op: 'eq', value: note.id }], sort: [{ field: 'created_at', dir: 'desc' }], pageSize: 1 }, can('service_line.view') && note.status !== 'draft' && note.billable === true); const charge = charges.data?.records[0];
   const own = [note.service_code, note.modifiers].filter(Boolean).join(' '); const code = own || (billing?.code ? [billing.code, ...billing.modifiers].join(' ') : ''); const count = note.units ?? billing?.units; const units = count ? `${count} ${count === 1 ? 'unit' : 'units'}` : null;
   return (
     <Side title="Billing" extra={onEdit && <Button type="link" size="small" onClick={onEdit}>Edit</Button>}>
       {['superseded', 'entered_in_error', 'closed_unsigned'].includes(String(note.status)) && !charge?.claim_id ? step('Not billed', note.status === 'superseded' ? 'The corrected note is billed instead' : undefined) : note.billable ? step(['Billable', code || null, units].filter(Boolean).join(', '), [!own && code && 'Code from the contract', unconfirmed && 'Units not confirmed with the plan', note.diagnosis_code && `Diagnosis ${note.diagnosis_code}`, note._labels?.authorization_id].filter(Boolean).join(', ') || undefined) : step('Not billable')}
-      {charge ? step(<Link to={`/o/service_line/${charge.id}`}>Charge {String(charge.number ?? '')}</Link>, label('service_line_status', charge.status) || undefined) : note.billable && note.status !== 'draft' && note.service_line_id && !can('service_line.view') ? step('Sent to billing', 'You get a task if a fix is needed') : null}
+      {charges.error ? step('The charge could not be loaded', <button type="button" className="pl-fix" onClick={() => void charges.refetch()}>Try again</button>, 'warn') : charge ? step(<Link to={`/o/service_line/${charge.id}`}>Charge {String(charge.number ?? '')}</Link>, label('service_line_status', charge.status) || undefined) : note.billable && note.status !== 'draft' && note.service_line_id && !can('service_line.view') ? step('Sent to billing', 'You get a task if a fix is needed') : null}
     </Side>
   );
 }
@@ -65,7 +73,7 @@ export function NoteRest({ view, note, edit, assistant, formatName, onFormat, on
 }
 
 /** Beside a draft, what the writer looks up while writing: the goals of the care plan in force and the last signed note. Precedent: the right column of Profound's document editor. */
-export function NoteHelp({ note, goals, onReference }: { note: NoteRow; goals: GoalOption[] | undefined; onReference: () => void }) {
+export function NoteHelp({ note, goals, goalsFailed, onGoalsAgain, onReference }: { note: NoteRow; goals: GoalOption[] | undefined; /** The goals could not be loaded: said so, never shown as none. */ goalsFailed?: boolean; onGoalsAgain?: () => void; onReference: () => void }) {
   const label = usePickLabel(); const earlier = useEarlierNotes(note.member_id ? String(note.member_id) : undefined);
   const inForce = (goals ?? []).filter((g) => g.current);
   const last = (earlier.data?.records ?? []).find((n) => n.id !== note.id);
@@ -73,10 +81,10 @@ export function NoteHelp({ note, goals, onReference }: { note: NoteRow; goals: G
   return (
     <>
       <Side title="Care plan goals" extra={<Link to={`/o/member/${note.member_id}?tab=chart-care-plan`} target="_blank">Open</Link>}>
-        {goals === undefined ? null : inForce.length ? <ul className="nt-goals">{inForce.map((g) => <li key={g.id}><span>{g.goal}</span><small>{[g.domain && label('care_domain', g.domain), label('goal_status', g.status)].filter(Boolean).join(', ')}</small></li>)}</ul> : <p className="nt-none">No open goals</p>}
+        {goalsFailed ? <p className="nt-none">The goals could not be loaded. <Button type="link" size="small" onClick={onGoalsAgain}>Try again</Button></p> : goals === undefined ? null : inForce.length ? <ul className="nt-goals">{inForce.map((g) => <li key={g.id}><span>{g.goal}</span><small>{[g.domain && label('care_domain', g.domain), label('goal_status', g.status)].filter(Boolean).join(', ')}</small></li>)}</ul> : <p className="nt-none">No open goals</p>}
       </Side>
       <Side title="Last note" extra={last ? <Button type="link" size="small" onClick={onReference}>Earlier notes</Button> : undefined}>
-        {earlier.isLoading ? null : last ? <div className="nt-last"><b>{formatDate(last.service_date)}, {label('note_type', last.type)}</b><small>{last._labels?.author_id}</small><p>{last.narrative || 'No text'}</p>{last.plan && <p><b>Plan:</b> {last.plan}</p>}<Link to={`/notes/${last.id}`} target="_blank">Open note</Link></div> : <p className="nt-none">No earlier notes</p>}
+        {earlier.error ? <p className="nt-none">Earlier notes could not be loaded. <Button type="link" size="small" onClick={() => void earlier.refetch()}>Try again</Button></p> : earlier.isLoading ? null : last ? <div className="nt-last"><b>{formatDate(last.service_date)}, {label('note_type', last.type)}</b><small>{last._labels?.author_id}</small><p>{last.narrative || 'No text'}</p>{last.plan && <p><b>Plan:</b> {last.plan}</p>}<Link to={`/notes/${last.id}`} target="_blank">Open note</Link></div> : <p className="nt-none">No earlier notes</p>}
       </Side>
     </>
   );
