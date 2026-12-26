@@ -23,7 +23,7 @@ export function RefundsTab({ filters }: { filters: Filters }) {
   const all = filters.get('show') === 'all'; const q = useRefunds({ all }); const [open, setOpen] = useState<string | null>(null); const rows = q.data?.refunds ?? [];
   return (
     <>
-      <div className="ss-list-toolbar"><Choose label="Refunds shown" value={all ? 'all' : 'open'} onChange={(v) => filters.set({ show: v === 'all' ? 'all' : null })} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} /></div>
+      <div className="ss-list-toolbar"><Choose view label="Refunds shown" value={all ? 'all' : 'open'} onChange={(v) => filters.set({ show: v === 'all' ? 'all' : null })} options={[{ value: 'open', label: 'Open' }, { value: 'all', label: 'All' }]} /></div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load refunds" /> : <RefundTable rows={rows} loading={q.isLoading} onOpen={setOpen} empty={all ? 'No refunds yet' : 'No open refunds'} />}
       {q.data && <RefundPanel refund={rows.find((r) => r.id === open) ?? null} rights={q.data} onClose={() => setOpen(null)} />}
     </>

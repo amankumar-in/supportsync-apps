@@ -165,7 +165,7 @@ function TeamCalendar({ overview }: { overview: Overview }) {
   }, [overview, weeks]);
   return (
     <div className="wf-stack l-flex l-col l-g16">
-      <div><Choose label="Weeks" value={String(weeks)} onChange={(v) => setWeeks(Number(v))} options={[{ value: '2', label: '2 weeks' }, { value: '6', label: '6 weeks' }, { value: '12', label: '12 weeks' }]} /></div>
+      <div><Choose view label="Weeks" value={String(weeks)} onChange={(v) => setWeeks(Number(v))} options={[{ value: '2', label: '2 weeks' }, { value: '6', label: '6 weeks' }, { value: '12', label: '12 weeks' }]} /></div>
       {days.length === 0 ? <Typography.Text type="secondary">No time off in the next {count(weeks, 'week')}</Typography.Text> : (
         <ul className="l-list l-flex l-col l-g6">
           {days.map((d) => (

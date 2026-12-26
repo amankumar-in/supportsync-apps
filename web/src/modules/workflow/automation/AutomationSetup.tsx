@@ -54,7 +54,7 @@ function Messages() {
   const { object: typeOf, can } = useMeta(); const [status, setStatus] = useState('all'); const { data, isLoading, error, refetch } = useMessages(status === 'all' ? undefined : status); if (error) return failedToLoad('messages', error, refetch);
   return (
     <>
-      <div className="ss-list-toolbar"><Choose label="State" value={status} onChange={setStatus} options={[{ value: 'all', label: 'All' }, { value: 'queued', label: 'Waiting' }, { value: 'sent', label: 'Sent' }, { value: 'not_sent', label: 'Not sent' }]} /><span className="ss-toolbar-spacer" />{can('message_template.view') && <Link to="/messages/templates">Message templates</Link>}</div>
+      <div className="ss-list-toolbar"><Choose view label="State" value={status} onChange={setStatus} options={[{ value: 'all', label: 'All' }, { value: 'queued', label: 'Waiting' }, { value: 'sent', label: 'Sent' }, { value: 'not_sent', label: 'Not sent' }]} /><span className="ss-toolbar-spacer" />{can('message_template.view') && <Link to="/messages/templates">Message templates</Link>}</div>
       <DataTable<RuleMessage> opens={{ to: (m) => (m.object && m.record_id && typeOf(m.object) ? recordPath(m.object, m.record_id) : '/setup/automation?tab=messages') }} cards={['status', 'reason', 'about']} rowKey="id" loading={isLoading} dataSource={data?.messages} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: <Nothing title="No messages" /> }} columns={[
         { title: 'Template', key: 'template', width: '24%', render: (_, m) => <b>{m.template ?? 'A template that no longer exists'}</b> },
         { title: 'Sent as', key: 'channel', render: (_, m) => (m.channel === 'sms' ? 'Text' : 'Email') },

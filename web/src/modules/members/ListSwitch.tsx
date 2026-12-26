@@ -6,5 +6,5 @@ import { Choose } from '../../ui/Choose';
 export function MemberListSwitch() {
   const { object, can } = useMeta(); const navigate = useNavigate(); const { search } = useLocation(); const member = object('member'); const episode = object('episode');
   if (!member || !episode || !can('member.view') || !can('episode.view')) return null;
-  return <Choose label="Show" value={new URLSearchParams(search).get('by') === 'case' ? 'episode' : 'member'} onChange={(v) => navigate(v === 'episode' ? '/o/member?by=case' : '/o/member')} options={[{ value: 'member', label: 'By person' }, { value: 'episode', label: 'By case' }]} />;
+  return <Choose view label="Show" value={new URLSearchParams(search).get('by') === 'case' ? 'episode' : 'member'} onChange={(v) => navigate(v === 'episode' ? '/o/member?by=case' : '/o/member')} options={[{ value: 'member', label: 'By person' }, { value: 'episode', label: 'By case' }]} />;
 }

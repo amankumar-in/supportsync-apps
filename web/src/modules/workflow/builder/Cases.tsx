@@ -45,7 +45,7 @@ export function Cases({ definitionId, latest }: { definitionId: string; latest: 
   if (cases.error) return <Nothing title="The cases could not be loaded" action={<Button onClick={() => void cases.refetch()}>Try again</Button>}>{errorText(cases.error)}</Nothing>;
   return (
     <>
-      <div className="ss-list-toolbar"><Choose label="State" value={status} onChange={(v) => setParams((p) => { const n = new URLSearchParams(p); n.set('state', v); return n; }, { replace: true })} options={STATES.map((s) => ({ value: s.key, label: `${s.label} (${all.filter((r) => r.status === s.key).length})` }))} /></div>
+      <div className="ss-list-toolbar"><Choose view label="State" value={status} onChange={(v) => setParams((p) => { const n = new URLSearchParams(p); n.set('state', v); return n; }, { replace: true })} options={STATES.map((s) => ({ value: s.key, label: `${s.label} (${all.filter((r) => r.status === s.key).length})` }))} /></div>
       <DataTable<InstanceRow> opens={{ to: (r) => recordPath(r.subject_object ?? 'episode', r.subject_id) }} rowKey="id" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['version', 'open']} locale={{ emptyText: <Nothing title="No cases" /> }} columns={[
         { title: 'Case', key: 'case', render: (_, r) => <b>{r.subject_label ?? 'Case'}</b> },
         { title: 'Version', key: 'version', render: (_, r) => <>Version {r.version}{status === 'active' && latest !== null && r.version < latest && <> <Status tone="warn">Older</Status></>}</> },

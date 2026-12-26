@@ -23,7 +23,7 @@ export function Keys({ api, loading, open, onOpen, onSecret }: { api: Api | unde
   return (
     <>
       <Notice of={mine.length ? [{ tone: 'warn', title: mine.length === 1 ? `“${mine[0]!.name}” waits for your approval` : `${mine.length} keys wait for your approval`, action: <Button onClick={() => onOpen(mine[0]!.id)}>Review</Button> }] : []} />
-      {gone.length > 0 && <div className="ss-gap-bottom"><Choose label="Which keys" value={old ? 'old' : 'now'} onChange={(v) => setOld(v === 'old')} options={[{ value: 'now', label: 'In use' }, { value: 'old', label: 'Ended' }]} /></div>}
+      {gone.length > 0 && <div className="ss-gap-bottom"><Choose view label="Which keys" value={old ? 'old' : 'now'} onChange={(v) => setOld(v === 'old')} options={[{ value: 'now', label: 'In use' }, { value: 'old', label: 'Ended' }]} /></div>}
       <DataTable<ApiKey> rowKey="id" loading={loading} dataSource={rows} pagination={false} opens={{ run: (x) => onOpen(x.id) }} cards={['Status', 'Access', 'Last used']} locale={{ emptyText: old ? 'No ended keys' : 'No API keys' }}
         columns={[
           { title: 'Name', key: 'name', render: (_, x) => <><b>{x.name}</b><div className="dv-small l-quiet l-small l-any">{x.purpose}</div></> }, { title: 'Run by', key: 'by', width: 190, render: (_, x) => x.organization ?? 'Your agency' }, { title: 'Access', key: 'access', width: 230, render: (_, x) => reachWords(x.scopes) },

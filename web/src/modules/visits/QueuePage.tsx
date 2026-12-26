@@ -87,7 +87,7 @@ function Today({ visits, now, pending, error, retry }: { visits: QueueVisit[]; n
   if (!rows.length && !others) return <NoVisits />;
   return (
     <>
-      {others && <div className="vv-tools"><Choose label="Staff" options={[{ value: 'mine', label: 'My visits' }, { value: 'all', label: 'All' }]} value={scope} onChange={setScope} /></div>}
+      {others && <div className="vv-tools"><Choose view label="Staff" options={[{ value: 'mine', label: 'My visits' }, { value: 'all', label: 'All' }]} value={scope} onChange={setScope} /></div>}
       <DataTable<QueueVisit> opens={{ run: (v) => void open(v), to: (v) => (v.visitId ? `/visits/${v.visitId}` : null) }} rowKey="eventRef" dataSource={rows} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Time', 'Type', 'Wait time']} locale={{ emptyText: 'No video or phone visits today' }} columns={[
         { title: 'Member', key: 'member', render: (_, v) => <strong>{v.memberName ?? v.title}</strong> },
         { title: 'Time', key: 'time', render: (_, v) => `${formatClock(v.start)} to ${formatClock(v.end)}` },

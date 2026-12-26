@@ -29,7 +29,7 @@ export function ClaimForms({ claim, way }: { claim: Claim; way: string }) {
   const [view, setView] = useState<View>(invoice ? 'invoice' : way === 'portal' ? (correction ? 'correction' : 'worksheet') : way === 'paper' ? 'paper' : '837');
   return (
     <>
-      {options.length > 1 && (phone ? <Select aria-label="Form" className="ss-full" options={options} value={view} onChange={setView} /> : <Choose label="Form" options={options} value={view} onChange={setView} />)}
+      {options.length > 1 && (phone ? <Select aria-label="Form" className="ss-full" options={options} value={view} onChange={setView} /> : <Choose view label="Form" options={options} value={view} onChange={setView} />)}
       {view === 'paper' && <PaperView claim={claim} facility={facility} />}{view === '837' && <EdiView claim={claim} facility={facility} />}{view === 'worksheet' && <WorksheetView claim={claim} />}{view === 'invoice' && <InvoiceView claim={claim} />}{view === 'correction' && <CorrectionView claim={claim} />}
     </>
   );

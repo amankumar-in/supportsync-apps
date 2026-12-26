@@ -146,7 +146,7 @@ function RosterDialog({ template, onClose }: { template: Template; onClose: () =
     <FormDialog wide title={template.name} ok="Download" disabled={!d?.rows.length} onClose={onClose} onSave={async () => { await download('/api/workforce/rosters/file', input); return 'stay'; }}>
       <div className="bl-two">
         <div className="l-flex l-col l-g6"><label htmlFor="roster-day">Roster date</label><DateInput id="roster-day" value={asOf} onChange={(v) => setAsOf(String(v ?? ''))} /></div>
-        <div className="l-flex l-col l-g6"><span>Providers</span><Choose label="Providers" value={scope} onChange={(v) => setScope(String(v))} options={[{ value: 'active', label: 'Active' }, { value: 'active_and_pending', label: 'Active and pending' }]} /></div>
+        <div className="l-flex l-col l-g6"><span>Providers</span><Choose view label="Providers" value={scope} onChange={(v) => setScope(String(v))} options={[{ value: 'active', label: 'Active' }, { value: 'active_and_pending', label: 'Active and pending' }]} /></div>
       </div>
       <Loading query={preview} rows={3}>
         {(p) => (

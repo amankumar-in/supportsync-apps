@@ -24,7 +24,7 @@ export function ListCase({ memberId }: { memberId: string }) {
   const [params, setParams] = useSearchParams(); const { option } = useMeta(); const cases = useCase(memberId).data?.cases ?? []; const chosen = params.get('case');
   if (cases.length < 2) return null;
   const stage = (v: string) => option('episode_stage', v)?.label ?? v;
-  return <div className="ss-gap-bottom"><Choose label="Case" value={chosen && cases.some((c) => c.id === chosen) ? chosen : ''} onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('case', id); else n.delete('case'); return n; }, { replace: true })} options={[{ value: '', label: 'All cases' }, ...cases.map((c) => ({ value: c.id, label: `${c.program ?? c.number}, ${stage(c.stage)}` }))]} /></div>;
+  return <div className="ss-gap-bottom"><Choose view label="Case" value={chosen && cases.some((c) => c.id === chosen) ? chosen : ''} onChange={(id) => setParams((p) => { const n = new URLSearchParams(p); if (id) n.set('case', id); else n.delete('case'); return n; }, { replace: true })} options={[{ value: '', label: 'All cases' }, ...cases.map((c) => ({ value: c.id, label: `${c.program ?? c.number}, ${stage(c.stage)}` }))]} /></div>;
 }
 
 /** Around a general list of the member's records: the choice above it, and the list narrowed when its records name a case. */

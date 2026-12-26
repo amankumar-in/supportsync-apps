@@ -28,7 +28,7 @@ export function Bell() {
   const openItem = (n: BellItem) => { const ids = [n, ...(n.more ?? [])].filter((x) => !x.read_at).map((x) => x.id); if (ids.length) void read(ids); if (n.link) { setOpen(false); void navigate(n.link); } };
   const content = (
     <div className="ss-notifications">
-      <div className="bl-head"><Choose label="Show" value={filter} onChange={setFilter} options={FILTERS} />{unread > 0 && <Button type="link" size="small" onClick={() => void read()}>Mark all read</Button>}</div>
+      <div className="bl-head"><Choose view label="Show" value={filter} onChange={setFilter} options={FILTERS} />{unread > 0 && <Button type="link" size="small" onClick={() => void read()}>Mark all read</Button>}</div>
       {isLoading ? <Skeleton active /> : !data?.items.length ? <p className="ss-quiet">No notifications</p> : (
         <ul className="bl-list">{data.items.map((n) => {
           const fresh = !n.read_at || n.more?.some((m) => !m.read_at);

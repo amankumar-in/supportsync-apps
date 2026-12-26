@@ -100,7 +100,7 @@ function ForMembers({ a, save }: PartProps) {
   const nameOf = (w: Waiting) => (w.for === 'agency' ? 'Everyone' : w.for === 'program' ? programs.find((p) => p.id === w.id)?.name ?? 'Program' : meta.people.find((p) => p.id === w.id)?.name ?? 'Former staff');
   return (
     <>
-      <Section title="Messages" extra={<Choose label="Language" options={LANGS} value={lang} onChange={setLang} />}>
+      <Section title="Messages" extra={<Choose view label="Language" options={LANGS} value={lang} onChange={setLang} />}>
         <Row label="Visit name" htmlFor="vs-name"><SaveOnBlurInput id="vs-name" key={`n-${lang}`} required maxLength={60} value={s.visitName[lang]} onSave={(t) => void save({ visitName: { ...s.visitName, [lang]: t } })} /></Row>
         <Row label="Waiting room message" htmlFor="vs-wait" top><SaveOnBlurInput id="vs-wait" key={`w-${lang}`} area maxLength={500} value={s.waitingMessage[lang]} onSave={(t) => void save({ waitingMessage: { ...s.waitingMessage, [lang]: t } })} /></Row>
         <Row label="After the visit" htmlFor="vs-closing" top><SaveOnBlurInput id="vs-closing" key={`c-${lang}`} area maxLength={500} value={s.closingMessage[lang]} onSave={(t) => void save({ closingMessage: { ...s.closingMessage, [lang]: t } })} /></Row>
@@ -152,7 +152,7 @@ function Checks({ a, save }: PartProps) {
           { title: '', align: 'right', render: (_, [id]) => <MoreActions items={[{ key: 'remove', label: 'Remove', icon: <Icon name="trash" />, onClick: () => void save({ identifiersByProgram: Object.fromEntries(by.filter(([x]) => x !== id)) }) }]} /> },
         ]} />
       </Section>
-      <Section title="Telehealth consent" extra={<Choose label="Language" options={LANGS} value={lang} onChange={setLang} />}>
+      <Section title="Telehealth consent" extra={<Choose view label="Language" options={LANGS} value={lang} onChange={setLang} />}>
         <Notice of={[!approved && { tone: 'info', title: 'Online consent is off', why: 'To let members consent when they join, enter the consent text and its approval. Until then, staff record consent.' }]} />
         <Row label="Consent text" help="Changes clear the approval." htmlFor="vs-consent" top stack><SaveOnBlurInput id="vs-consent" key={`k-${lang}`} area rows={6} maxLength={4000} value={s.consentText[lang]} onSave={(t) => void save({ consentText: { ...s.consentText, [lang]: t } })} /></Row>
         <Row label="Approved by" htmlFor="vs-by"><SaveOnBlurInput id="vs-by" maxLength={200} value={s.consentApprovedBy} onSave={(t) => void save({ consentApprovedBy: t.trim() || null })} /></Row>

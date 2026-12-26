@@ -33,10 +33,10 @@ export function LanguagesPage() {
       data?.unnamed ? { tone: 'warn', title: `${count(data.unnamed, 'appointment type')} without a Spanish name: members who read Spanish see English`, action: <Link to="/o/appointment_type">Open appointment types</Link> } : null]} />
     {!data ? !q.error && <Skeleton active /> : <>
       <div className="ss-list-toolbar">
-        {data.languages.length > 0 && <Choose label="Language" value={data.language ?? ''} onChange={go} options={data.languages.map((l) => ({ value: l.value, label: l.missing ? `${l.label} (${l.missing} to translate)` : l.label }))} />}
+        {data.languages.length > 0 && <Choose view label="Language" value={data.language ?? ''} onChange={go} options={data.languages.map((l) => ({ value: l.value, label: l.missing ? `${l.label} (${l.missing} to translate)` : l.label }))} />}
         {data.choices.length > 0 && <Select aria-label="Add a language" placeholder="Add a language" value={null} popupMatchSelectWidth={false} showSearch={{ optionFilterProp: 'label' }} options={data.choices} onChange={(v: string | null) => { if (v) void run(() => act('choose_translation_language', { language: v, on: true }), 'Language added', () => { setTyped({}); setParams({ language: v }, { replace: true }); }); }} />}
         <span className="ss-toolbar-spacer" />
-        {now && <><Choose label="Show" value={show} onChange={(v) => setShow(v)} options={[{ value: 'open', label: 'Needs translation' }, { value: 'all', label: 'All' }]} /><Input.Search allowClear placeholder="Search" aria-label="Search" className="fs-show" value={find} onChange={(e) => setFind(e.target.value)} /></>}
+        {now && <><Choose view label="Show" value={show} onChange={(v) => setShow(v)} options={[{ value: 'open', label: 'Needs translation' }, { value: 'all', label: 'All' }]} /><Input.Search allowClear placeholder="Search" aria-label="Search" className="fs-show" value={find} onChange={(e) => setFind(e.target.value)} /></>}
       </div>
       {!now ? <Nothing title="No languages" /> : <DataTable<Line> opens={null} rowKey="item" dataSource={lines} pagination={lines.length > 50 ? { pageSize: 50 } : false} cards={['Translation', 'Type']}
         locale={{ emptyText: words ? 'No matches' : show === 'open' ? 'Everything is translated' : 'No labels or values of your own' }} columns={[

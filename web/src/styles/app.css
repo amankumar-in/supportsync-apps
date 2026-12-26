@@ -788,6 +788,10 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
+/* A box to type in stands after its name on the same line and takes what is left of it. */
+.ss-stack tbody > tr > td[data-place='value']:has(> :is(.ant-input, .ant-input-affix-wrapper):first-child) { display: flex; align-items: center; gap: var(--ss-8); padding-block: var(--ss-4) !important; }
+.ss-stack tbody > tr > td[data-place='value']:has(> :is(.ant-input, .ant-input-affix-wrapper):first-child)::before { flex: none; margin: 0; }
+.ss-stack tbody > tr > td[data-place='value'] > :is(.ant-input, .ant-input-affix-wrapper):first-child { flex: 1 1 0; min-width: 0; }
 .ss-stack tbody > tr > td[data-place='under'][data-number]::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
 /* Who and what changed need no column names on a phone: they say it themselves. */
 .ss-history.ss-stack tbody > tr > td[data-place='value']::before, .ss-history .ss-stack tbody > tr > td[data-place='value']::before { content: none; }
@@ -906,6 +910,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-view > small, .ls-view-line > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 500; font-variant-numeric: tabular-nums; }
 .ls-view-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-24); }
 .ss-page > .ss-table .ant-table-tbody > tr > td, .ss-page .ant-table-wrapper .ant-table-tbody > tr > td { white-space: nowrap; }
+/* A table of two columns stays a table on a phone: its words wrap, so that nothing is cut at the edge. */
+@media (max-width: 600px) { .ss-page .ant-table-wrapper:not(.ss-stack) .ant-table-tbody > tr > td { white-space: normal; overflow-wrap: anywhere; } .ss-page .ant-table-wrapper:not(.ss-stack) .ant-table-thead > tr > th { white-space: normal; } }
 /* The sentence under a name in a row is read, so it wraps, at a width that reads well: the list never grows wider than its page for it. */
 .ss-page .ant-table-wrapper .ant-table-tbody > tr > td > strong + div { max-width: 72ch; white-space: normal; }
 /* One line a row from tablet width on: the number stands beside the name, the day beside the next step. On a phone a row is a card and keeps two lines. */

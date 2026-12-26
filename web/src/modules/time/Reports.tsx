@@ -30,7 +30,7 @@ export function Reports({ clock }: { clock: boolean }) {
     <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar">
         <div className="tm-actions">
-          {clock && <Choose label="Report" value={kind} onChange={(v) => setParams({ tab: 'reports', ...(v === 'staff-time' ? { report: 'staff-time' } : {}) }, { replace: true })} options={[{ value: 'attendance', label: 'Attendance' }, { value: 'staff-time', label: 'Staff time' }]} />}
+          {clock && <Choose view label="Report" value={kind} onChange={(v) => setParams({ tab: 'reports', ...(v === 'staff-time' ? { report: 'staff-time' } : {}) }, { replace: true })} options={[{ value: 'attendance', label: 'Attendance' }, { value: 'staff-time', label: 'Staff time' }]} />}
           <DatePicker.RangePicker allowClear={false} format={DATE_FORMATS} value={[dayjs(range[0]), dayjs(range[1])]} onChange={(v) => { const [a, b] = v as [Dayjs, Dayjs]; setRange([a.format('YYYY-MM-DD'), b.format('YYYY-MM-DD')]); }} />
           <Select allowClear showSearch optionFilterProp="label" placeholder="Staff member" aria-label="Staff member" className="tm-filter" value={user} onChange={setUser} options={meta.people.map((p) => ({ value: p.id, label: p.name }))} />
           {(sites.data?.records.length ?? 0) > 1 && <Select allowClear placeholder="Site" aria-label="Site" className="tm-filter" value={site} onChange={setSite} options={sites.data!.records.map((s) => ({ value: s.id, label: String(s.name) }))} />}
