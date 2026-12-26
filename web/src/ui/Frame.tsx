@@ -276,7 +276,7 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
               {menu.areas.filter((a) => menu.front!.includes(a.key) && !bottom.some((b) => b.key === a.key)).sort((a, b) => menu.front!.indexOf(a.key) - menu.front!.indexOf(b.key)).concat(menu.areas.filter((a) => a.key === here && !menu.front!.includes(a.key) && !bottom.some((b) => b.key === a.key))).map((a) => <AreaItem key={a.key} area={a} here={a.key === here} page={menu.page} onGo={() => setMore(false)} />)}
             </ul>
             {menu.kept?.(() => setMore(false))}
-            <ul className="fr-areas"><li><button type="button" className="fr-area" onClick={() => { setMore(false); setAll(true); }}><Icon name="menu" size={20} /><span>All pages</span></button></li></ul>
+            <ul className="fr-areas fr-card-all"><li><button type="button" className="fr-area" onClick={() => { setMore(false); setAll(true); }}><Icon name="menu" size={20} /><span>All pages</span></button></li></ul>
             {foot && <div className="fr-foot">{foot(() => setMore(false))}</div>}
           </div>
         </>
