@@ -35,8 +35,6 @@
 .cal-blocks { display: grid; gap: 6px; }
 .cal-block-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .cal-block-problem { flex-basis: 100%; font-size: 12px; }
-.cal-subpage-head { align-items: flex-end; }
-.cal-subpage-title { display: grid; gap: 2px; min-width: 0; }
 .cal-back { font-size: 13px; color: var(--ant-color-text-secondary); }
 .cal-sheet .ant-drawer-body { padding: 8px 16px 20px; }
 .cal-sheet .ant-drawer-content { border-radius: 16px 16px 0 0; }
@@ -45,8 +43,6 @@
   .cal-hours-day { grid-template-columns: 1fr auto; }
   .cal-hours-name { grid-column: 1 / -1; padding-top: 0; }
   .cal-subpage.ss-page { padding: 12px 12px 40px; }
-  .cal-subpage-head { align-items: flex-start; }
-  .cal-subpage-head.ss-page-head > .ant-space:last-child:not(:first-child) { justify-content: flex-start; width: 100%; }
 }
 @media print { .cal-no-print { display: none !important; } }
 

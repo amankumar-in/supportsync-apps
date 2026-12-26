@@ -1,4 +1,5 @@
 // Small building blocks used across the calendar screens.
+import { Head } from '../../ui/Page';
 import { CheckOutlined, CopyOutlined, DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { AutoComplete, Avatar, Button, Dropdown, InputNumber, Select, Space, Tag, Tooltip, Typography } from 'antd';
@@ -269,13 +270,7 @@ export function CalPage({ title, subtitle, extra, children, wide, view, views }:
   );
   return (
     <div className={cx('ss-page cal-subpage', wide && 'cal-subpage-wide')}>
-      <div className="ss-page-head cal-subpage-head">
-        <div className="cal-subpage-title">
-          <Typography.Title level={1} className="ss-page-title">{title}</Typography.Title>
-          {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
-        </div>
-        {extra && <Space wrap className="cal-no-print">{extra}</Space>}
-      </div>
+      <Head title={title} about={subtitle} actions={extra} />
       {views && <ViewTabs views={views} />}
       {children}
     </div>

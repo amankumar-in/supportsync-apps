@@ -1,6 +1,7 @@
 // The waitlist: members who want an earlier or currently unavailable time. Each entry can be matched
 // to open times (next available that fits their preferences), booked directly, or offered a time by
 // text or email; the first to accept gets it.
+import { FilterFold } from '../../platform/Views';
 import { Dial } from '../../platform/Dial';
 import { CalendarOutlined, DownloadOutlined, MoreOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
@@ -65,9 +66,11 @@ function Waitlist() {
     >
       <Space wrap className="calf-toolbar">
         <Input.Search allowClear placeholder="Search members" onSearch={setQ} className="calf-search" aria-label="Search members" />
+        <FilterFold active={(status.length ? 1 : 0) + (type ? 1 : 0) + (urgency ? 1 : 0)}>
         <Select mode="multiple" allowClear placeholder="Any status" value={status} onChange={setStatus} options={statusOptions} className="calf-status-select" aria-label="Status" maxTagCount="responsive" />
         <Select allowClear placeholder="Any appointment type" aria-label="Appointment type" className="calf-staff-select" value={type ?? undefined} onChange={(v) => setType(v ?? null)} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />
         <Select allowClear placeholder="Any urgency" aria-label="Urgency" className="calf-staff-select" value={urgency ?? undefined} onChange={(v) => setUrgency(v ?? null)} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
+        </FilterFold>
         {can('data.export&waitlist_entry.export') && rows.length > 0 && <Button icon={<DownloadOutlined />} onClick={() => downloadCsv()}>Export</Button>}
       </Space>
       {list.error ? <Alert type="error" showIcon title={errorText(list.error)} /> : list.isPending ? <Skeleton active /> : rows.length === 0 ? <Empty description="No waitlist entries" /> : (

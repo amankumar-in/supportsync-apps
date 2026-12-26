@@ -19,7 +19,7 @@ export function LeadFormsPage() {
     <CrmFrame actions={create}>
       {error ? <Nothing title="Forms could not load" action={<Button onClick={() => void refetch()}>Try again</Button>} /> : (
         <DataTable<LeadForm> opens={{ run: (row) => void go(`/crm/lead-forms/${row.id}`) }} rowKey="id" loading={isLoading} dataSource={data?.forms ?? []} pagination={false} scroll={{ x: 'max-content' }} cards={['Status', 'Leads']}
-          locale={{ emptyText: <Nothing title="No forms" action={create} /> }}
+          locale={{ emptyText: <Nothing title="No forms" /> }}
           columns={[
             { title: 'Name', dataIndex: 'name', render: (name: string) => <b>{name}</b> },
             { title: 'For', key: 'kind', render: (_, r) => (r.config.kind === 'partner' ? 'Partners' : r.config.kind === 'referral' ? 'Referrals' : 'People') },

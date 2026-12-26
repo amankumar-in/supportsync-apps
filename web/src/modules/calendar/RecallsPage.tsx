@@ -17,7 +17,7 @@ import { FindOpenTime } from './FindOpenTime';
 import { usePhone } from './frontdesk/common';
 import { LogContact } from './LogContact';
 import { CalPage, StaffSelect, TO_SCHEDULE } from './shared';
-import { States } from '../../platform/Views';
+import { States, FilterFold } from '../../platform/Views';
 
 interface Recall { id: string; member_id: string; member_name: string; phone: string | null; safe_number?: boolean; due_date: string; reason: string; appointment_type_id: string | null; type_name: string | null; staff_id: string | null; staff_name: string | null; status: string; attempts: number; last_contact_at: string | null; close_reason: string | null; closed_at: string | null; booked_event_id: string | null; booked_at: string | null }
 
@@ -58,8 +58,10 @@ export function Recalls() {
     <CalPage title="To schedule" views={TO_SCHEDULE} wide extra={can('recall.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>New recall</Button> : null}>
       <States options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} value={tab} onChange={(k) => setParams(k === 'closed' ? { view: 'recalls', tab: 'closed' } : { view: 'recalls' }, { replace: true })} />
       <Space wrap className="calf-toolbar">
+        <FilterFold active={(staff ? 1 : 0) + (type ? 1 : 0)}>
         <StaffSelect className="calf-staff-select" placeholder="Any staff" value={staff} onChange={(v: string | null) => setStaff(v)} />
         <Select allowClear placeholder="Any appointment type" aria-label="Appointment type" className="calf-staff-select" value={type ?? undefined} onChange={(v) => setType(v ?? null)} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />
+        </FilterFold>
       </Space>
       {list.error ? <Alert type="error" showIcon title={errorText(list.error)} /> : list.isPending ? <Skeleton active /> : !list.data.recalls.length ? <Empty description="No recalls" /> : (
         <div className="ss-list ss-list-embedded"><DataTable opens={{ to: (r) => `/o/recall/${r.id}` }} rowKey="id" dataSource={list.data.recalls} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 900 }}
