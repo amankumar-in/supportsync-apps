@@ -353,3 +353,4 @@ p.vv-late { margin: 0; }
 .vv-call b { color: var(--ss-warn); font-weight: 600; }
 @media (max-width: 760px) { .vv-call a { min-height: var(--ss-touch); display: inline-flex; align-items: center; } }
 .vv-room .vv-call a, .vv-room .vv-call b { color: inherit; }
+.vv-title { margin: var(--ss-12) 0 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }

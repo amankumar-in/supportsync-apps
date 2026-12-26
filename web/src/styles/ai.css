@@ -45,3 +45,14 @@ h3.ai-title { font-size: 16px; font-weight: 600; }
 .ai-facts ul { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
 .ai-facts li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .dc-count .ai-facts { flex-basis: 100%; margin-top: 4px; }
+
+/* One look for what the AI prepared inside a page: the coral mark, a plain title, the words, and its sources one click away. No box and no fill. */
+.ai-prepared { display: grid; gap: var(--ss-8); padding: var(--ss-16) 0; border-bottom: 1px solid var(--ss-line); }
+.ai-prepared > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--ss-4) var(--ss-12); }
+.ai-prepared > header > .ai-note { flex: 1; font-size: var(--ss-text-small); }
+.ai-prepared .ai-title { font-size: var(--ss-text-section); font-weight: 600; }
+.ai-prepared .ai-spark { align-self: center; }
+.ai-prepared .ai-sub { margin: var(--ss-4) 0 0; font-size: inherit; }
+.ai-prepared .ai-go { margin: 0; }
+.ai-prepared.is-short .ai-points { color: var(--ant-color-text-secondary); }
+@media (max-width: 600px) { .ai-prepared > header > .ai-note { order: 3; flex: 1 0 100%; } .ai-prepared > header > .ai-title { flex: 1; } }

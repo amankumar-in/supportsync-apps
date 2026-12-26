@@ -100,3 +100,49 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 .nt-aside.pg-side { grid-template-columns: minmax(0, 1fr); align-content: start; }
 @media (max-width: 900px) { .dc.has-margin.nt-group .dc-cols { grid-template-columns: minmax(0, 1fr); } .nt-aside { order: -1; } }
 @media (max-width: 600px) { .nt-three { grid-template-columns: minmax(0, 1fr); } }
+
+/* The note as a part of another page (the visit): its state and its actions in one row, where its own page has the head. */
+.nt-in { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); margin-bottom: var(--ss-12); }
+.nt-in-do { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-left: auto; }
+
+/* The note after Profound (desktop) and Attio (phone): the words stand on the page itself at a width that reads well, nothing stands over them, and the
+   sections are listed beside them. On a phone the note comes first and what follows from it (next step, billing) after it. */
+.nt .dc-paper { max-width: calc(var(--ss-read) + var(--ss-48)); padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.nt-saved { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; white-space: nowrap; }
+.nt-stops { display: flex; align-items: center; gap: var(--ss-8); margin: 0 0 var(--ss-16); color: var(--ss-warn); }
+.nt-parts ul { margin: 0; padding: 0; list-style: none; display: grid; gap: var(--ss-4); }
+.nt .dc.is-narrow, .nt .dc:not(.has-margin) { display: flex; flex-direction: column; }
+.nt .dc:not(.has-margin) > .dc-first { order: 2; margin: var(--ss-32) 0 0; }
+.nt .dc:not(.has-margin) > .dc-under { order: 3; }
+.nt .dc:not(.has-margin) > .dc-first .nt-parts { display: none; }
+.nt .ProseMirror:focus-visible { outline: none !important; }
+/* The member's own words are written at the size of the rest of the note. The plus stands in the page's own margin, so the text keeps the left edge of its head. */
+.nt .dc-part.is-own { font-size: inherit; line-height: inherit; }
+.nt .pl-letter dl { margin-top: 0; }
+.nt-all { display: none; }
+/* On a phone (after Attio): the head is the title with its state and one line for the person; the number and the rest stand under the dots. The facts show what is
+   still missing until "All details". Sign note stays at the foot, and the tools stand over the keyboard only while somebody writes. */
+@media (max-width: 600px) {
+  .nt:not(.is-inside) > .pg-head { flex-wrap: nowrap; padding-inline-end: 0; }
+  .nt:not(.is-inside) > .pg-head > .pg-head-main { flex: 1 1 0; min-width: 0; }
+  .nt:not(.is-inside) > .pg-head > .pg-actions { flex: none; width: auto; align-self: flex-start; }
+  .nt:not(.is-inside) > .pg-head .pg-who :is(.nt-number, .mb-card-open) { display: none; }
+  .nt:not(.is-inside) > .pg-head .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-8); }
+  .nt:not(.is-inside) > .pg-head .pg-who .pg-who { display: contents; }
+  .nt:not(.is-inside) > .pg-head .pg-actions > .nt-foot { position: fixed; z-index: 30; inset-inline: var(--ss-pad); bottom: calc(var(--ss-bottom) + var(--ss-16)); width: auto; flex: none; box-shadow: var(--ss-shadow); }
+  .nt:not(.is-inside) { padding-bottom: calc(var(--ss-touch) + var(--ss-32)); }
+  .nt-fold > div:not(:has(.pl-open)) { display: none; }
+  .nt-fold:not(:has(.pl-open)) { display: none; }
+  .nt-all { display: inline; margin-bottom: var(--ss-24); }
+  .nt .dc-bar { display: none; position: fixed; z-index: 31; top: auto; inset-inline: 0; bottom: max(var(--dc-lift, 0px), calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-16))); margin: 0; padding-inline: var(--ss-8); }
+  .nt .dc:focus-within .dc-bar { display: flex; }
+}
+@media (max-width: 600px) { .nt .pl-letter dl.nt-lines { grid-template-columns: minmax(0, 1fr); gap: var(--ss-8); margin-bottom: var(--ss-8); } .nt .pl-letter dl.nt-lines > div { display: flex; align-items: baseline; gap: var(--ss-12); } .nt .pl-letter dl.nt-lines > div > dt { flex: none; } .nt .pl-letter dl.nt-lines > div > dd { flex: 1; min-width: 0; }
+  .nt .pl-letter dl.nt-fold > div:not(:has(.pl-open)) { display: none; } .nt .pl-letter dl.nt-fold:not(:has(.pl-open)) { display: none; }
+  /* The button at the foot stands on quiet ground of its own, so that no text shines through beside it. */
+  .nt:not(.is-inside) > .pg-head .pg-actions:has(> .nt-foot)::before { content: ''; position: fixed; z-index: 29; inset-inline: 0; bottom: 0; height: calc(var(--ss-bottom) + var(--ss-touch) + var(--ss-32)); background: var(--ss-surface); }
+  /* A hint of two lines keeps its room, so that it never touches the next section. */
+  .nt .dc-part[data-part$=':narrative'] > .is-empty:first-child:last-child { min-height: calc(var(--ss-24) * 2 + var(--ss-8)); }
+}
+/* A narrative that signing still asks for is marked like a missing fact. */
+.nt-no-words .dc-part[data-part$=':narrative'] > .is-empty::before { color: var(--ss-warn); font-weight: 500; }

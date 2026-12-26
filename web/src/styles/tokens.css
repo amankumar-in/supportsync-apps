@@ -3,44 +3,87 @@
 :root {
   color-scheme: light;
   /* Ink and surfaces */
-  --ss-ink: #0b1f3a; --ss-surface: #ffffff; --ss-surface-sunken: #f1f4f8; --ss-surface-raised: #ffffff; --ss-hover: #f6f8fb; --ss-selected: #e8edf5; --ss-line: #e3e8ef; --ss-rule: #d3dbe6; --ss-edge: #d0d7e1;
-  --ss-nav: #f7f9fc; --ss-nav-text: #33425a; --ss-avatar: #dfe6f0; --ss-avatar-text: #2b3b54;
+  --ss-ink: #18212f; --ss-canvas: #f4f5f7; --ss-surface: #ffffff; --ss-surface-sunken: #f5f6f8; --ss-surface-raised: #ffffff; --ss-hover: #f6f7f9; --ss-selected: #e8eaee; --ss-line: #e6e8ec; --ss-rule: #d9dce2; --ss-edge: #cdd2da;
+  --ss-nav: #f4f5f7; --ss-nav-text: #414a59; --ss-avatar: #e1e4e9; --ss-avatar-text: #3a4352;
+  /* A person's initials: six quiet colors, chosen by the name (ui/Face.tsx). Never a status. */
+  --ss-face-1: #fbe3d6; --ss-face-1-text: #8a3a1c; --ss-face-2: #f3e7c4; --ss-face-2-text: #6b5300; --ss-face-3: #dcebdc; --ss-face-3-text: #27553a; --ss-face-4: #dbe8f6; --ss-face-4-text: #234b7a; --ss-face-5: #e7e0f3; --ss-face-5-text: #4d3a7a; --ss-face-6: #f6dde4; --ss-face-6-text: #7d2a45;
   /* Coral: where you are now, what is new, what AI or the system prepared. Never an error, never a total. */
   --ss-coral: #d4472f; --ss-coral-fill: #cc4029; --ss-coral-text: #a83420; --ss-coral-soft: #fadcd3; --ss-coral-tint: #fdf1ed;
   /* Status: words on a tint */
-  --ss-good: #187a4b; --ss-good-bg: #e6f4ec; --ss-warn: #8a5200; --ss-warn-bg: #fcefd6; --ss-bad: #b0163f; --ss-bad-bg: #fce8ed; --ss-bad-fill: #b0163f; --ss-info: #2258c9; --ss-info-bg: #eef3fd; --ss-none: #4f5d73; --ss-none-bg: #eef1f5;
+  --ss-good: #187a4b; --ss-good-bg: #e6f4ec; --ss-warn: #8a5200; --ss-warn-bg: #fcefd6; --ss-bad: #b0163f; --ss-bad-bg: #fce8ed; --ss-bad-fill: #b0163f; --ss-info: #2258c9; --ss-info-bg: #eef3fd; --ss-none: #566070; --ss-none-bg: #eef0f3;
   /* Charts, in this order. Checked for color blindness and contrast on both surfaces. */
   --ss-chart-1: #2a62d6; --ss-chart-2: #e2583c; --ss-chart-3: #0f9c8c; --ss-chart-4: #c48a10; --ss-chart-5: #8a4fb0; --ss-chart-6: #5f8f22; --ss-chart-7: #d0488a; --ss-chart-rest: #8391a6; --ss-chart-grid: #d6dde7; --ss-chart-base: #7f8ca1;
   /* Steps of one thing, such as days waiting: stronger as it gets older */
   --ss-chart-step-1: #9dbbf1; --ss-chart-step-2: #6b96e8; --ss-chart-step-3: #2a62d6; --ss-chart-step-4: #1a3f8f; --ss-chart-step-5: #0b1f3a;
   --ss-focus: #2258c9; --ss-mask: rgba(16, 28, 48, 0.5);
-  --ss-shadow: 0 0 0 1px rgba(16, 32, 56, 0.07), 0 4px 10px rgba(16, 32, 56, 0.07), 0 14px 32px rgba(16, 32, 56, 0.12);
+  --ss-shadow: 0 0 0 1px rgba(24, 33, 47, 0.06), 0 4px 10px rgba(24, 33, 47, 0.06), 0 14px 32px rgba(24, 33, 47, 0.1);
+  /* A panel lies on the page: a hairline and almost no shadow. */
+  --ss-shadow-card: 0 1px 2px rgba(24, 33, 47, 0.04);
   /* Text: six sizes on screens, one more in a document */
   --ss-font: 'Hanken Grotesk Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-title: 28px; --ss-line-title: 36px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
+  --ss-text-auth-title: 34px; --ss-text-auth-title-small: 30px; --ss-text-auth-small: 15px; --ss-text-greeting: 30px; --ss-line-greeting: 38px; --ss-text-title: 26px; --ss-line-title: 34px; --ss-text-lead: 20px; --ss-line-lead: 27px; --ss-text-section: 16px; --ss-text-body: 14px; --ss-text-small: 13px; --ss-text-tag: 12px; --ss-text-document: 18px;
   /* Spaces */
   --ss-4: 4px; --ss-8: 8px; --ss-12: 12px; --ss-16: 16px; --ss-24: 24px; --ss-32: 32px; --ss-48: 48px;
+  /* A dialog stands this far under the top of the window and never reaches further down than the same distance from its foot. */
+  --ss-record-side: 384px; --ss-fact-label: 96px; --ss-fact-label-wide: 220px; --ss-read: 720px; --ss-record-wide: 1180px;
+  --ss-dialog-top: min(100px, 8dvh);
   /* The page frame, the same on every screen: the title never moves */
-  --ss-menu: 232px; --ss-bar: 56px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 40px; --ss-pad-top: 20px; --ss-side: 320px; --ss-col: 48px; --ss-page: 1520px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
+  --ss-menu: 244px; --ss-bar: 60px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 32px; --ss-pad-top: 24px; --ss-side: 336px; --ss-col: 24px; --ss-page: 1520px; --ss-page-read: 1200px; --ss-sheet: 28px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
   --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
-  --ss-touch: 32px; --ss-radius: 6px;
+  --ss-touch: 32px; --ss-radius: 8px; --ss-radius-card: 14px; --ss-radius-pill: 999px; --ss-row: 52px; --ss-face: 36px; --ss-face-large: 56px;
   /* Older names, kept until the last screen that uses them has moved */
   --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: var(--ss-coral); --ss-accent-on-dark: #f08a74; --ss-frame: #0b1f3a; --ss-focus-on-dark: #8fb8f0; --ss-font-display: var(--ss-font);
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --ss-ink: #f2f5fa; --ss-surface: #111820; --ss-surface-sunken: #1a2430; --ss-surface-raised: #1a2430; --ss-hover: #18212d; --ss-selected: #212d3c; --ss-line: #26313f; --ss-rule: #33404f; --ss-edge: #3a475a;
-  --ss-nav: #0c1219; --ss-nav-text: #c3ccda; --ss-avatar: #2a3646; --ss-avatar-text: #d3dbe8;
+  --ss-ink: #f1f2f4; --ss-canvas: #121417; --ss-surface: #1b1e23; --ss-surface-sunken: #16181c; --ss-surface-raised: #23272d; --ss-hover: #21252b; --ss-selected: #2b3038; --ss-line: #2b2f36; --ss-rule: #383d46; --ss-edge: #434a55;
+  --ss-nav: #121417; --ss-nav-text: #c2c7cf; --ss-avatar: #2f343c; --ss-avatar-text: #d6dae0;
+  --ss-face-1: #4a2d22; --ss-face-1-text: #f6c1a8; --ss-face-2: #40371a; --ss-face-2-text: #ecd58c; --ss-face-3: #1f3a2a; --ss-face-3-text: #a9d9b9; --ss-face-4: #1f3350; --ss-face-4-text: #a9c8f0; --ss-face-5: #33294d; --ss-face-5-text: #cdbdf0; --ss-face-6: #4a2231; --ss-face-6-text: #f2b3c6;
   --ss-coral: #f0785f; --ss-coral-fill: #c9452e; --ss-coral-text: #ff9d87; --ss-coral-soft: #4a2a23; --ss-coral-tint: #2d1c19;
-  --ss-good: #5cc48d; --ss-good-bg: #12301f; --ss-warn: #e3ab4d; --ss-warn-bg: #332610; --ss-bad: #ff8fa6; --ss-bad-bg: #3b1622; --ss-bad-fill: #c22a53; --ss-info: #9dbdf8; --ss-info-bg: #17284a; --ss-none: #aab5c6; --ss-none-bg: #222d3a;
+  --ss-good: #5cc48d; --ss-good-bg: #12301f; --ss-warn: #e3ab4d; --ss-warn-bg: #332610; --ss-bad: #ff8fa6; --ss-bad-bg: #3b1622; --ss-bad-fill: #c22a53; --ss-info: #9dbdf8; --ss-info-bg: #17284a; --ss-none: #b0b6c0; --ss-none-bg: #2a2e35;
   --ss-chart-1: #4f86ee; --ss-chart-2: #e8694e; --ss-chart-3: #22a897; --ss-chart-4: #c79320; --ss-chart-5: #a87bd0; --ss-chart-6: #7ba83a; --ss-chart-7: #e067a0; --ss-chart-rest: #7c8aa0; --ss-chart-grid: #2c3848; --ss-chart-base: #6b7890;
   --ss-chart-step-1: #2f5296; --ss-chart-step-2: #4676d3; --ss-chart-step-3: #6f9cf3; --ss-chart-step-4: #a9c5f8; --ss-chart-step-5: #e3edff;
-  --ss-focus: #86adf5; --ss-mask: rgba(4, 8, 14, 0.66); --ss-frame: #0c1219;
-  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5);
+  --ss-focus: #86adf5; --ss-mask: rgba(4, 6, 10, 0.66); --ss-frame: #121417;
+  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.07), 0 14px 32px rgba(0, 0, 0, 0.5); --ss-shadow-card: none;
 }
 /* Tablet sideways */
-@media (max-width: 1220px) { :root { --ss-menu: 200px; --ss-pad: 28px; --ss-pad-top: 16px; --ss-side: 264px; --ss-col: 32px; --ss-touch: 40px; } }
+@media (max-width: 1220px) { :root { --ss-menu: 208px; --ss-pad: 20px; --ss-side: 288px; --ss-col: 20px; --ss-sheet: 20px; --ss-touch: 40px; } }
 /* Tablet upright: the menu is a rail and the right column goes under the main one */
 @media (max-width: 900px) { :root { --ss-menu: 88px; } }
 /* Phone: the menu is a bar at the bottom */
-@media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-text-title: 24px; --ss-line-title: 30px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }
+@media (max-width: 600px) { :root { --ss-menu: 0px; --ss-bar: 52px; --ss-bottom: calc(64px + env(safe-area-inset-bottom, 0px)); --ss-pad: 16px; --ss-pad-top: 12px; --ss-sheet: 16px; --ss-text-greeting: 24px; --ss-line-greeting: 30px; --ss-text-title: 22px; --ss-line-title: 28px; --ss-text-lead: 18px; --ss-line-lead: 25px; --ss-touch: 44px; } }
+
+/* The soft finish (FINISH in theme.ts; after Linear). Only values: no part moves. It applies while the page says data-finish="soft", and its rules for the
+   shared parts are styles/finish.css. One gray scale without a blue cast; every gray for words meets 4.5:1 on the ground it stands on. */
+:root[data-finish='soft'] {
+  --ss-ink: #232325; --ss-canvas: #f4f4f5; --ss-surface: #ffffff; --ss-surface-sunken: #f3f3f4; --ss-surface-raised: #ffffff; --ss-hover: #f5f5f6; --ss-selected: #ebebed; --ss-line: #ededef; --ss-rule: #e2e2e5; --ss-edge: #d6d6da;
+  --ss-nav: #f4f4f5; --ss-nav-text: #48484c; --ss-avatar: #e4e4e7; --ss-avatar-text: #3c3c40;
+  /* A person's initials: white letters on six calm colors (teal, blue, violet, moss, slate, sea), chosen by the name. Red, coral and amber are never a person's color: here they mean an error, where you are, and late work. */
+  --ss-face-1: #3b7b78; --ss-face-1-text: #ffffff; --ss-face-2: #4c69ad; --ss-face-2-text: #ffffff; --ss-face-3: #7a5ca3; --ss-face-3-text: #ffffff; --ss-face-4: #587a41; --ss-face-4-text: #ffffff; --ss-face-5: #676c7c; --ss-face-5-text: #ffffff; --ss-face-6: #377b9e; --ss-face-6-text: #ffffff;
+  --ss-coral-text: #bf3a24; --ss-coral-soft: #fbddd4; --ss-coral-tint: #fdefea;
+  --ss-info: #3c66c4; --ss-none: #5f5f64; --ss-none-bg: #f0f0f1; --ss-focus: #3c66c4; --ss-mask: rgba(20, 20, 22, 0.42);
+  --ss-shadow: 0 0 0 0.5px rgba(0, 0, 0, 0.06), 0 6px 22px rgba(0, 0, 0, 0.09); --ss-shadow-card: none;
+  /* What floats over the page (the bar of a phone, the pill of the tools, the tab you are on) and the fade under it. */
+  --ss-float: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 6px 22px rgba(0, 0, 0, 0.08); --ss-float-small: 0 0 0 0.5px rgba(0, 0, 0, 0.05), 0 2px 8px rgba(0, 0, 0, 0.07);
+  --ss-font: 'Inter Variable', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --ss-text-nav: 10px; --ss-tight: -0.011em; --ss-tight-title: -0.022em;
+  --ss-face-list: 28px; --ss-mark: 14px; --ss-sign: 34px; --ss-mark-tick: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 14 14'%3E%3Cpath d='M4 7.3l2.1 2.1L10.1 5' fill='none' stroke='black' stroke-width='1.7' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); --ss-radius: 10px; --ss-radius-card: 18px; --ss-radius-tray: 20px; --ss-bar-float: 56px; --ss-tab: 34px;
+  /* Room around a row of pills (tabs, a switch between kinds): the words of the pill you are on line up with what stands under the row, so the pill itself stands
+     12px nearer the edge, and it has as much room above and below as it has to that edge (Linear sets its row of views the same on all three sides). What stands under it brings 8px of its own, so the row gives that much less below.
+     Measured by e2e/pills.mjs on every page. */
+  --ss-pill-pad: 12px; --ss-pill-room: max(var(--ss-8), calc(var(--ss-pad) - var(--ss-pill-pad))); --ss-pill-under: max(var(--ss-8), calc(var(--ss-pill-room) - var(--ss-8))); --ss-pill-gap: 2px; --ss-button-row: 38px; --ss-text-place: 20px; --ss-title-quiet: 15px; --ss-panel-form: 600px;
+}
+:root[data-finish='soft'][data-theme='dark'] {
+  --ss-ink: #f2f2f4; --ss-canvas: #0e0e10; --ss-surface: #17171a; --ss-surface-sunken: #202024; --ss-surface-raised: #202024; --ss-hover: #1f1f23; --ss-selected: #2a2a2f; --ss-line: #26262a; --ss-rule: #34343a; --ss-edge: #3a3a40;
+  --ss-nav: #0e0e10; --ss-nav-text: #c4c4ca; --ss-avatar: #2a2a2f; --ss-avatar-text: #d8d8dd;
+  --ss-face-1: #2f6966; --ss-face-2: #40599a; --ss-face-3: #694e90; --ss-face-4: #4a6836; --ss-face-5: #575c6b; --ss-face-6: #2d6887;
+  --ss-coral: #f0745a; --ss-coral-text: #f59078; --ss-coral-soft: #4a2a23; --ss-coral-tint: #3b1f19;
+  --ss-info: #8fb3f5; --ss-none: #b4b4bb; --ss-none-bg: #26262b; --ss-focus: #8fb3f5; --ss-mask: rgba(4, 4, 6, 0.66);
+  --ss-shadow: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 12px 32px rgba(0, 0, 0, 0.55); --ss-shadow-card: none;
+  --ss-float: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 6px 22px rgba(0, 0, 0, 0.5); --ss-float-small: 0 0 0 0.5px rgba(255, 255, 255, 0.1), 0 2px 8px rgba(0, 0, 0, 0.5);
+}
+/* Phone: the page itself is the ground, a shade off white so that what floats on it reads as white; the bar floats 16px above the edge. */
+@media (max-width: 600px) {
+  :root[data-finish='soft'] { --ss-text-lead: 16px; --ss-line-lead: 23px; --ss-surface: #fcfcfc; --ss-pad: 20px; --ss-bar: 56px; --ss-bottom: calc(var(--ss-bar-float) + 28px + env(safe-area-inset-bottom, 0px)); }
+  :root[data-finish='soft'][data-theme='dark'] { --ss-surface: #17171a; }
+}

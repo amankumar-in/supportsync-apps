@@ -2,51 +2,82 @@
    a record (work on the left, about it on the right), a document, a canvas that fills the window, or a form in a panel. */
 import { w } from '../lib/own-words';
 import { Button, Dropdown, Menu, Popover, type MenuProps } from 'antd';
-import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, Children, cloneElement, Fragment, isValidElement, type ReactElement } from 'react';
+import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router';
 import { setPageTitle } from '../lib/title';
 import { named } from '../lib/trail';
-import { Back } from './Frame';
+import { ActsSlot, Back, Kept } from './Frame';
 import { useHeadingLevel } from './heading';
 import { Icon, type IconName } from './Icon';
 import { useSize } from './size';
 
 export { Back };
 
-/** The page itself. `fill` is the canvas layout: it runs to the edge of the window. */
-export function Page({ children, className, fill }: { children: ReactNode; className?: string; fill?: boolean }) {
-  return <div className={[fill ? 'pg-fill' : 'ss-page', className].filter(Boolean).join(' ')}>{children}</div>;
+/** The page itself: one white sheet. `fill` is the canvas layout: it runs to the edge of the window. `open` is a page made of panels (Home, a person, a visit):
+ *  the panels are the sheets and stand on the paper, so each kind of thing has its own ground (Shopify: content in cards, nothing but the title on the background). */
+export function Page({ children, className, fill, open }: { children: ReactNode; className?: string; fill?: boolean; open?: boolean }) {
+  return <div className={[fill ? 'pg-fill' : open ? 'ss-page pg-open' : 'ss-page', className].filter(Boolean).join(' ')}>{children}</div>;
+}
+
+/** One panel of an open page: a title, perhaps one quiet control at its right, and its content. `flush`: rows run from edge to edge. On a phone a panel runs from edge to edge of the screen. */
+export function Panel({ title, count, extra, children, className, flush, tone }: { title?: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string; flush?: boolean; /** `next`: the one panel of a page that says what to do now. */ tone?: 'next' }) {
+  return <section className={['pg-panel', flush && 'is-flush', tone && `is-${tone}`, className].filter(Boolean).join(' ')}>{(title || extra) && <header>{title && <h2>{title}{count !== undefined && <Count n={count} />}</h2>}{extra}</header>}<div className="pg-panel-body">{children}</div></section>;
 }
 
 /** What the agency app puts beside the title of a page: the star that makes it a favorite. */
 export const TitleMark = createContext<((title: string) => ReactNode) | null>(null);
 
-/** The head: title and status, one line about it, and the actions at the right edge. More actions stands first, the one solid button last.
+/** The head: title and status, one line about it, and the actions. More actions stands first, the one solid button last.
+ *  While the top bar has room (a desktop), the actions stand there, before the app's own tools, and stay while the page scrolls; without room they stand at the right edge of the head.
+ *  Once the head has scrolled away, the bar names the page. A head inside a drawer or dialog keeps its actions.
  *  `back` goes to the top bar, so the title never moves. `tab` names the browser tab (never a person). */
 export function Head({ title: given, status, about, actions, back, photo, tab }: { title: ReactNode; status?: ReactNode; about?: ReactNode; actions?: ReactNode; back?: { to?: string; label: string; onBack?: () => void }; photo?: ReactNode; tab?: string }) {
   const title = typeof given === 'string' ? w(given) : given; if (tab) setPageTitle(w(tab));
   const mark = useContext(TitleMark);
+  const bar = useContext(ActsSlot); const self = useRef<HTMLElement>(null); const [own, setOwn] = useState(true); const [tight, setTight] = useState(0);
+  useLayoutEffect(() => { setOwn(Boolean(self.current?.closest('.ant-drawer, .ant-modal'))); }, []);
+  useEffect(() => { setTight(0); }, [bar.width]);
+  const up = Boolean(actions && bar.el && !own && tight < 2);
+  // What does not fit beside the search: first the buttons that are not the main one go into the dots, and only if that is not enough
+  // do the actions go back to the page, until the bar changes its width.
+  useLayoutEffect(() => {
+    const el = bar.el; if (!up || !el) return undefined;
+    const see = () => { if (el.scrollWidth > el.clientWidth + 1) setTight(tight + 1); }; see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect();
+  }, [up, bar.el, tight]);
   const { pathname } = useLocation(); useEffect(() => { if (typeof title === 'string' && title) named(pathname, title); }, [pathname, title]);
   return (
-    <header className="ss-page-head pg-head">
+    <header ref={self} className="ss-page-head pg-head">
       {back && <Back {...back} />}
       <div className="pg-head-main">
         {photo}
         <div className="pg-head-words">
-          <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}</div>
+          <div className="pg-title"><h1 className="ss-page-title">{title}{status && <span className="pg-status">{status}</span>}</h1>{mark && typeof title === 'string' && mark(title)}{typeof title === 'string' && title && !own && <Kept auto><strong>{title}</strong></Kept>}</div>
           {about && <div className="pg-about">{about}</div>}
         </div>
       </div>
-      {actions && <div className="pg-actions">{actions}</div>}
+      {actions && (up ? createPortal(<div className="pg-actions is-bar">{tight ? fold(actions) : actions}</div>, bar.el!) : <div className="pg-actions">{actions}</div>)}
     </header>
   );
+}
+
+const flat = (node: ReactNode): ReactNode[] => Children.toArray(node).flatMap((c) => (isValidElement(c) && c.type === Fragment ? flat((c.props as { children?: ReactNode }).children) : [c]));
+/** A button that is not the main one, or a part that says it may be folded away (`folds`). */
+const lesser = (c: ReactNode) => isValidElement(c) && ((c.type === Button && (c.props as { type?: string }).type !== 'primary') || (c.type as { folds?: boolean }).folds === true);
+/** The actions with the lesser ones in the dots. */
+function fold(actions: ReactNode): ReactNode {
+  const all = flat(actions); const away = all.filter(lesser); if (!away.length) return actions;
+  const rest = all.filter((c) => !lesser(c)); const at = rest.findIndex((c) => isValidElement(c) && c.type === MoreActions);
+  if (at < 0) return [<MoreActions key="fold" items={[]} folded={away} />, ...rest];
+  const dots = rest[at] as ReactElement<{ folded?: ReactNode }>;
+  return rest.map((c, i) => (i === at ? cloneElement(dots, { folded: <>{dots.props.folded}{away}</> }) : c));
 }
 
 /** What a page can do besides its main button. The menu holds `items`; `children` are buttons that stand beside it, except on a phone,
  *  where they go into the menu too, so that a phone shows one main action. `folded` keeps them in the menu at every size. */
 export function MoreActions({ items, children, label = 'More actions', folded }: { items: NonNullable<MenuProps['items']>; children?: ReactNode; label?: string; folded?: ReactNode }) {
   const phone = useSize() === 'phone'; const [open, setOpen] = useState(false);
-  const button = <Button icon={<Icon name="more" />} aria-label={label} />;
+  const button = <Button type="text" icon={<Icon name="more" />} aria-label={label} />;
   if (!folded && (!phone || !children)) return <>{items.length > 0 && <Dropdown trigger={['click']} menu={{ items }}>{button}</Dropdown>}{children}</>;
   return <><Popover trigger="click" placement="bottomLeft" open={open} onOpenChange={setOpen} rootClassName="pg-more" content={<div onClick={() => setOpen(false)}>{phone && children}{folded}{items.length > 0 && <Menu items={items} selectable={false} />}</div>}>{button}</Popover>{!phone && children}</>;
 }
@@ -82,10 +113,11 @@ export interface Situation { tone: 'bad' | 'warn' | 'info'; title: ReactNode; /*
 const WEIGHT = { bad: 0, warn: 1, info: 2 };
 /** What is in the way on this page, said once. A page has one of these, under its head. Give it every situation that applies: the heaviest stands on top,
  *  the others are lines in the same box, and nothing is shown when there is none. Never a second box, banner or card about the same thing. */
-export function Notice({ of }: { of: Array<Situation | null | false | undefined | ''> }) {
-  const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => WEIGHT[a.tone] - WEIGHT[b.tone]); const [open, setOpen] = useState(false); if (!all.length) return null; const details = all.filter((x) => x.details);
+export function Notice({ of, others }: { of: Array<Situation | null | false | undefined | ''>; /** A heavier line already stands above this one (a person in danger): these are folded to "2 other notices", which opens them. */ others?: boolean }) {
+  const all = of.filter((x): x is Situation => Boolean(x)).sort((a, b) => WEIGHT[a.tone] - WEIGHT[b.tone]); const [open, setOpen] = useState(false); const [shown, setShown] = useState(false); if (!all.length) return null; const details = all.filter((x) => x.details);
   return (
-    <section className={`pg-notice is-${all[0]!.tone}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
+    <section className={`pg-notice is-${all[0]!.tone}${shown ? ' is-shown' : ''}`} role={all[0]!.tone === 'bad' ? 'alert' : 'status'}>
+      {(others || all.length > 1) && <button type="button" className={others ? 'pg-notice-fold is-others' : 'pg-notice-fold'} aria-expanded={shown} onClick={() => setShown(!shown)}><Icon name="warning" />{others ? <span>{all.length === 1 ? '1 other notice' : `${all.length} other notices`}</span> : <><b>{all[0]!.title}</b><span>and {all.length - 1} more</span></>}<Icon name={shown ? 'up' : 'down'} size={12} /></button>}
       <ul>{all.map((x, i) => <li key={i} className={`is-${x.tone}`}><Icon name={x.tone === 'info' ? 'info' : 'warning'} /><div><b>{x.title}</b>{x.why && <span>{x.why}</span>}</div>{x.action && <div className="pg-notice-do">{x.action}</div>}</li>)}</ul>
       {details.length > 0 && <><button type="button" className="pg-notice-more" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? 'Hide details' : 'Show details'}<Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="pg-notice-details">{details.map((x, i) => <div key={i}>{x.details}</div>)}</div>}</>}
     </section>

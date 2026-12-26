@@ -226,7 +226,8 @@ th:hover > .ls-edge::after { opacity: 1; }
 .ant-modal .ss-column-chooser { width: auto; max-width: none; }
 .ls-by { display: grid; gap: var(--ss-4); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); }
 .ls-which { margin: 0 0 var(--ss-12); color: var(--ant-color-text-secondary); overflow-wrap: anywhere; }
-.ss-list td .rd-edit { min-width: 14rem; }
+.ls-unfit { margin-inline-start: var(--ss-8); color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
+.ls-cell-edit { width: 17rem; max-width: 80vw; }
 /* A column is never narrower than its longest word. */
 .ss-list :not(.ss-stack) td .rd-value > :first-child { overflow-wrap: break-word; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
@@ -290,11 +291,11 @@ main:has(.ss-bulk-bar, .dx-bulk, .tk-bulk) { padding-block-end: calc(var(--ss-48
 .at-list > li:hover .ss-activity-actions, .at-list > li:focus-within .ss-activity-actions, .at-list > li.is-pinned .ss-activity-actions { opacity: 1; }
 @media (hover: none) { .ss-activity-actions { opacity: 1; } }
 .at-open { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: var(--ss-touch); margin-bottom: var(--ss-16); padding: 0 var(--ss-12); border: 1px solid var(--ss-edge); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: text; }
-.at-start { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
-.at-start .at-open { flex: 1; min-width: 0; margin: 0; white-space: nowrap; }
+.at-start { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
+.ss-activity > .at-start { margin-bottom: var(--ss-12); }
 .at-find { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .at-note { display: grid; gap: var(--ss-8); margin: var(--ss-8) 0 var(--ss-24); }
-.at-draft { min-width: 0; overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.at-draft { min-width: 0; margin: 0 0 var(--ss-12); overflow: hidden; color: var(--ant-color-text-secondary); text-overflow: ellipsis; white-space: nowrap; }
 .at-files { display: grid; gap: var(--ss-4); margin: var(--ss-4) 0; padding: 0; list-style: none; }
 .at-files li { display: flex; align-items: center; gap: var(--ss-8); min-width: 0; }
 .at-files li > :nth-child(2) { min-width: 0; overflow-wrap: anywhere; }
@@ -430,7 +431,7 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .dt-empty > .ant-empty { margin-block: 0; margin-inline: 0; text-align: start; }
 .dt-empty:has(> .pg-nothing) { padding-block: 0; }
 /* A list that never had a row has nothing to search or filter. Its search and unused filters stand aside until something is typed or chosen. */
-:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), input:focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter'])) { display: none; }
+:not(:has(> .ant-table-wrapper)) > :has(~ .dt-empty):not(:has(.ls-on, .ant-select-content-has-value, .ant-picker input[value]:not([value='']), .ant-input:not(:placeholder-shown), input:focus)) :is(.ant-input-affix-wrapper, .ant-input-search, .ant-select, .ant-picker, .ant-btn:has([data-icon='filter']), .ant-btn[aria-label^='Search']) { display: none; }
 
 /* Labels */
 .ant-form-vertical .ant-form-item-label > label { font-weight: 600; color: var(--ant-color-text); }
@@ -501,9 +502,21 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
   .ant-modal:has(.ant-modal-body :is(input, textarea)):not(.ant-modal-confirm) .ant-modal-body { flex: 1; min-height: 0; overflow-y: auto; }
   .ant-modal .ant-modal-footer { display: flex; gap: var(--ss-8); }
   .ant-modal .ant-modal-footer .ant-btn { flex: 1; margin: 0 !important; }
+  .ant-modal-confirm .ant-modal-confirm-btns { display: flex; gap: var(--ss-8); }
+  .ant-modal-confirm .ant-modal-confirm-btns .ant-btn { flex: 1; margin: 0 !important; }
 }
 
 /* One dialog at a time: a question that comes up over a dialog (discard changes, confirm it is you) stands alone, and the dialog is back when it is answered. */
+/* A dialog is never taller than the window: its title and its buttons stay in sight and what lies between them scrolls (R-396). */
+@media (min-width: 601px) {
+  .ant-modal-wrap:not(.ant-modal-centered) > .ant-modal:not(.ant-modal-confirm) { top: var(--ss-dialog-top); padding-bottom: 0; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container { display: flex; flex-direction: column; max-height: calc(100dvh - var(--ss-dialog-top) * 2); }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container > :is(.ant-modal-header, .ant-modal-footer) { flex: none; }
+  /* A question that must be answered stands in the middle of the window (after Asana's), not at the top over the dialog it asks about. */
+  .ant-modal-wrap:has(> .ant-modal-confirm) { display: flex; align-items: center; justify-content: center; }
+  .ant-modal-wrap > .ant-modal-confirm { top: 0; margin: 0; padding-bottom: 0; }
+  .ant-modal:not(.ant-modal-confirm) .ant-modal-container > .ant-modal-body { flex: 1 1 auto; min-height: 0; margin-inline: calc(var(--ss-24) * -1); padding-inline: var(--ss-24); overflow-y: auto; overscroll-behavior: contain; }
+}
 .ant-modal-root:has(~ .ant-modal-root > .ant-modal-wrap:not([style*='display: none'])) { visibility: hidden; }
 
 /* Result pages (not found, no access, could not load): original contour drawings instead of the library's stock art. */
@@ -774,6 +787,8 @@ h3.ant-typography:not(.ss-page-title) { font-size: var(--ss-text-lead); line-hei
 .ss-stack tbody > tr > td[data-place='first'] { flex: 1 0 100%; }
 .ss-stack tbody > tr > td[data-place='value'] { font-size: var(--ss-text-small); line-height: 24px; }
 .ss-stack tbody > tr > td[data-place='value']::before { content: attr(data-label); margin-inline-end: var(--ss-4); color: var(--ant-color-text-tertiary); }
+/* Who and what changed need no column names on a phone: they say it themselves. */
+.ss-history.ss-stack tbody > tr > td[data-place='value']::before, .ss-history .ss-stack tbody > tr > td[data-place='value']::before { content: none; }
 .ss-stack tbody > tr > td[data-place='value'] > :is(div, ul, span):first-child:not(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) { display: inline; }
 .ss-stack tbody > tr > td[data-place='value'] > div:first-child, .ss-stack tbody > tr > td[data-place='value'] :is(div, span) + :is(div, span, small):not(:is(.ant-select, .ant-picker, .ant-input-affix-wrapper, .ss-number, .ant-segmented) *) { margin-inline-start: var(--ss-4); }
 .ss-stack tbody > tr > td[data-place='value'] small, .ss-stack tbody > tr > td[data-place='value'] .cp-due > * { margin-inline-start: var(--ss-4); }
@@ -877,3 +892,156 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-states .ant-radio-button-wrapper { flex: none; white-space: nowrap; }
 .ss-states .pg-count { margin-left: var(--ss-8); }
 .ss-list-toolbar > .ss-states { margin-bottom: 0; }
+/* A list (platform/ObjectListPage.tsx): its view is one control, and a row is one line high where its words fit. */
+.ls-view { display: inline-flex; align-items: baseline; gap: var(--ss-8); min-width: 0; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
+.ls-view > b { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.ls-view:hover > b { text-decoration: underline; text-underline-offset: 4px; }
+.ls-view:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 4px; border-radius: var(--ant-border-radius-sm); }
+.ls-view > small, .ls-view-line > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ls-view-line { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-24); }
+.ss-page > .ss-table .ant-table-tbody > tr > td, .ss-page .ant-table-wrapper .ant-table-tbody > tr > td { white-space: nowrap; }
+/* One line a row from tablet width on: the number stands beside the name, the day beside the next step. On a phone a row is a card and keeps two lines. */
+@media (min-width: 768px) {
+  .ss-page .ant-table-tbody .ls-name, .ss-page .ant-table-tbody .ls-next { display: flex; align-items: baseline; gap: var(--ss-12); }
+  .ss-page .ant-table-tbody .ls-next > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .ss-page .ant-table-tbody .ls-next > small { flex: none; }
+  td.ls-wide { width: 100%; max-width: 0; }
+  th.ls-wide { min-width: 16rem; }
+}
+@media (min-width: 1280px) { th.ls-wide { min-width: 26rem; } }
+/* On a queue beside several figures the wide column gives way before a figure is cut off. */
+@media (min-width: 768px) and (max-width: 1279px) { .ss-list th.ls-wide { min-width: 10rem; } }
+/* The work queues follow the same row: 49 px high, a second fact beside the first in gray, a long text cut with dots. */
+@media (min-width: 768px) {
+  .ss-list .ant-table-wrapper:not(.ss-stack) .ant-table-tbody > tr > td { height: 49px; }
+  .ss-list .ant-table-wrapper:not(.ss-stack) td .bl-under { display: inline; margin-inline-start: var(--ss-8); }
+  .ss-list .ant-table-wrapper:not(.ss-stack) td .bl-needs { display: inline-block; max-width: 20rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  .ss-list .ant-table-wrapper:not(.ss-stack) td .bl-under.bl-two { display: inline-block; max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+  td.ls-wide { overflow: hidden; text-overflow: ellipsis; }
+  td.ls-wide .ls-cut { display: block; overflow: hidden; text-overflow: ellipsis; }
+  td .ls-cut { display: inline-block; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+  td.ls-wide .ls-cut { max-width: none; }
+}
+.ls-view > small.is-late, .ls-view-line > small.is-late, .ss-due.is-late { color: var(--ss-bad); font-weight: 600; }
+.ss-due.is-today { color: var(--ss-warn); font-weight: 600; }
+@media (max-width: 600px) { .ss-list-toolbar { flex-wrap: nowrap; } }
+@media (max-width: 600px) { .ls-view.ant-btn { flex: 0 1 auto; min-width: 0; } .ls-view > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ls-view > small { display: none; } }
+
+/* A phone row of a table whose rows open something (platform/DataTable.tsx, `short`): the name with how it stands at the right, under it the one thing to know. About 72 px. */
+.ls-sort-slot { display: contents; }
+.ss-short tbody > tr.ant-table-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--ss-12); min-height: 72px; padding: var(--ss-12) 0; }
+.ss-short tbody > tr > td[data-place='first'] { grid-area: 1 / 1; min-height: 0 !important; padding-inline-end: 0 !important; }
+.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2; justify-self: end; font-size: var(--ss-text-small); }
+.ss-short tbody > tr > td[data-place='under'] { grid-area: 2 / 1 / 3 / 3; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 20px; }
+.ss-short tbody > tr > td:is([data-place='more'], [data-place='act']) { display: none; }
+.ss-short tbody > tr > td[data-place='act']:not(.ss-cell-actions):has(.ant-btn:not(.ant-btn-icon-only)) { position: static; display: block; grid-area: 3 / 1 / 4 / 3; margin: var(--ss-4) 0 0; }
+.ss-short tbody > tr > td:is([data-place='first'], [data-place='under']) :is(.ls-name, .ls-next) { display: flex; align-items: baseline; gap: var(--ss-8); min-width: 0; }
+.ss-short tbody > tr > td[data-place='first'] .ls-name > small { display: none; }
+.ss-short tbody > tr > td[data-place='under'] :is(span, a, div):not(.ant-tag, .pg-tag) { overflow: hidden; white-space: nowrap !important; text-overflow: ellipsis !important; }
+.ss-short tbody > tr > td[data-place='under'] .ls-next > small { flex: none; }
+/* What stands at the right of a row ends on the row's edge, also when the words before it are short. */
+.ss-short tbody > tr > td[data-place='under'] .ls-next { width: 100%; }
+.ss-short tbody > tr > td[data-place='under'] .ls-next > span { flex: 1 1 auto; }
+/* The next step is read whole: two lines when one is not enough, broken between words. */
+.ss-short tbody > tr > td[data-place='under'] .ls-next > span { white-space: normal !important; text-wrap: pretty; }
+.ls-harm { flex: none; align-self: center; margin-inline-start: var(--ss-4); color: var(--ss-bad); vertical-align: -3px; }
+.ss-short tbody > tr > td[data-place='first'] .ls-name { align-items: center; }
+/* A list with rows folded under rows: the line under the name starts where the name does, and only a row that folds keeps its button. */
+.ss-short tbody > tr > td[data-place='first'] > .ant-table-row-expand-icon-spaced { display: none; }
+.ss-short tbody > tr > td[data-place='first']:has(> .ant-table-row-expand-icon:not(.ant-table-row-expand-icon-spaced)) { display: flex; flex-direction: row-reverse; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
+.ss-short tbody > tr.ant-table-row-level-1 > td:is([data-place='first'], [data-place='under']) { padding-inline-start: var(--ss-16) !important; }
+.ss-short tbody > tr > td[data-place='first'] .ss-row-link { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.ss-short:not(.ss-choosing) tbody > tr:has(> .ant-table-selection-column) { padding-inline-start: 0; }
+.ss-short:not(.ss-choosing) tbody > tr > .ant-table-selection-column { display: none; }
+.ss-short.ss-choosing tbody > tr > .ant-table-selection-column { inset: 50% auto auto 0; translate: 0 -50%; }
+.ss-short tbody > tr.ant-table-row { user-select: none; -webkit-touch-callout: none; }
+.ss-short tbody > tr > td[data-place='first'] :is(.ss-row-link, strong, b) { font-size: var(--ss-text-body); font-weight: 600; }
+/* A list's head on a phone: the title, the dots and a plus. The solid button keeps its name for a screen reader. */
+@media (max-width: 600px) { .pg-head:has(.ls-plus, .ls-compact) { flex-wrap: nowrap; } .pg-head:has(.ls-plus, .ls-compact) > .pg-head-main { flex: 1 1 0; } .pg-head:has(.ls-plus, .ls-compact) > .pg-actions { flex: none; width: auto; } .pg-head:has(.ls-plus, .ls-compact) .pg-grow { flex: none; } }
+@media (max-width: 600px) { .ls-word { display: none; } }
+.ss-short tbody > tr > td[data-place='under'] a:not(.ant-btn) { color: inherit; text-decoration: none; }
+.ss-short.ss-choosing tbody > tr.ant-table-row:has(> .ant-table-selection-column) { padding-inline-start: 36px; }
+.ss-short.ss-choosing tbody > tr > .ant-table-selection-column { position: absolute; display: block; }
+
+/* The head of a list (platform/ObjectListPage.tsx). One row leads: the view is the title, and beside it stand plain tools without borders (Linear, Attio). The page's own title is kept for a screen reader and the top bar.
+   A filter shows as a second line only once one is set. `ls-plain` is the other version under trial: the title stays and the view is a small word. */
+.ls-led > .pg-head > .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ss-page.ss-list.ls-led > .pg-head > .pg-head-main { min-width: 0; }
+.ls-led > .pg-head { min-height: 0; margin: 0; padding: 0; }
+.ls-led > .ss-list-toolbar { flex-wrap: nowrap; gap: var(--ss-4); min-height: var(--ss-48); margin-bottom: var(--ss-4); }
+.ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-title); line-height: var(--ss-line-title); letter-spacing: -0.01em; }
+.ls-led .ls-view > small { font-size: var(--ss-text-body); font-weight: 400; }
+.ss-list > .ss-list-toolbar > .ant-btn-variant-text { color: var(--ant-color-text-secondary); }
+.ss-list > .ss-list-toolbar > .ls-plus.ant-btn { margin-inline-start: var(--ss-4); }
+.ls-set { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }
+.ls-set:empty { display: none; }
+.ls-star { display: flex; align-items: center; gap: var(--ss-8); padding: var(--ss-4) var(--ss-12); }
+.pg-more .ls-star { padding-inline: var(--ss-16); }
+.pg-more .ls-star .ant-btn { width: auto; padding: 0; }
+/* What is done with chosen rows stands as words in one line. */
+.ss-bulk-bar .ant-btn-default:not(.ant-btn-primary) { border-color: transparent; background: none; box-shadow: none; }
+@media (max-width: 600px) {
+  .ss-list > .ss-list-toolbar { gap: 0; margin-inline-end: calc(var(--ss-8) * -1); }
+  .ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
+  .ss-list > .ss-list-toolbar > .ls-find { display: none; }
+  .ss-list > .ss-list-toolbar .ant-btn-icon-only, .ss-list > .ss-list-toolbar > .ant-btn { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
+  /* The signs beside a list's search have the size and ink of the drawing; the room to touch stays. */
+  .ss-list > .ss-list-toolbar :is(.ant-btn-icon-only, .ant-btn) > .ant-btn-icon .ss-icon, .ss-list > .ss-list-toolbar .ls-sort-slot .ss-icon { width: calc(var(--ss-16) + var(--ss-4)); height: calc(var(--ss-16) + var(--ss-4)); }
+  .ss-list > .ss-list-toolbar .ls-plus.ant-btn { margin: 0; color: var(--ss-ink); }
+}
+
+/* The list's one quiet row (Bonsai's contact list, Jira Cloud's work list on a phone): the view, search and Filter at the left, what changes the look under one icon at the right. */
+.ls-led > .ss-list-toolbar > .ant-dropdown-trigger.ls-view, .ls-led > .ss-list-toolbar > .ls-view { margin-inline-end: var(--ss-12); font-size: var(--ss-text-section); line-height: var(--ss-24); letter-spacing: 0; }
+.ls-switch { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-16); padding-bottom: var(--ss-12); }
+.fr-name-slot { display: contents; }
+@media (max-width: 600px) {
+  .fr-name-slot:not(:empty) ~ .fr-where, .fr-top:has(.fr-name-slot:not(:empty)) .fr-where { display: none !important; }
+  .fr-name-slot > .ls-view { flex: 0 1 auto; min-width: 0; height: var(--ss-touch); align-items: center; font-size: var(--ss-text-section); }
+  .fr-name-slot > .ls-view > small { display: none; }
+  .fr-name-slot > .ls-plus { order: 5; flex: none; }
+  .fr-name-slot > .ant-btn:not(.ls-plus) { order: 4; flex: none; margin-inline-start: auto; border: 0; box-shadow: none; background: none; color: var(--ss-ink); }
+  .ls-led > .ss-list-toolbar.is-bare { min-height: 0; margin: 0; }
+  .fr-top.is-looking .fr-name-slot > * { display: none; }
+  .ls-led > .ss-list-toolbar { min-height: var(--ss-touch); margin-bottom: var(--ss-8); }
+  .ls-led > .ss-list-toolbar > .ls-quiet { flex: 1 1 0; min-width: 0; padding-inline: 0; }
+  .ls-led > .ss-list-toolbar > .ss-toolbar-spacer { display: none; }
+}
+
+/* A set filter or sort carries its count on the icon (Attio). */
+.ss-list-toolbar .ant-btn-icon-only.ls-on, .ss-list-toolbar .ls-on:has(> .ls-word) { position: relative; }
+@media (max-width: 600px) {
+  .ss-list-toolbar .ls-on.ant-btn { background: none; }
+  .ss-list-toolbar .ls-on > b, .ss-list-toolbar .ls-on > span > b { position: absolute; inset: var(--ss-4) 0 auto auto; min-width: var(--ss-16); height: var(--ss-16); margin: 0; border-radius: var(--ss-8); background: var(--ss-ink); color: var(--ss-surface); font-size: var(--ss-text-tag); line-height: var(--ss-16); text-align: center; }
+  .ls-all.ant-btn { padding-inline: 0; }
+}
+.ls-set > .ant-btn:not(.ant-btn-primary) { height: auto; padding: var(--ss-4) 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text-secondary); }
+.ls-set > .ant-btn:not(.ant-btn-primary):hover { color: var(--ss-ink); }
+
+/* On a phone the line under the name has room for the service in words, not its code too. */
+.ss-short tbody > tr > td[data-place="under"] .bl-code:not(:only-child) { display: none; }
+/* What the view holds, said above its rows. */
+.ls-about { margin: var(--ss-4) 0 var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* A money list (Stripe): the status choices in a row, under them the search and the filters as words. */
+.ls-choices { flex: 1 1 0; min-width: 0; }
+.ls-choices > .ant-tabs-nav { margin: 0; }
+.ls-choices small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-variant-numeric: tabular-nums; }
+.ls-choices small + small { margin-inline-start: var(--ss-4); }
+.ls-choices small.is-late { color: var(--ss-bad); font-weight: 600; }
+.bl-stated { display: grid; justify-items: end; gap: var(--ss-4); }
+.bl-stated > small { font-size: var(--ss-text-small); }
+.bl-claims.ss-short tbody > tr > td[data-place='right'] { grid-area: 1 / 2 / 3 / 3; }
+.bl-claims.ss-short tbody > tr > td[data-place='under'] { grid-area: 2 / 1 / 3 / 2; }
+.ls-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-bottom: var(--ss-8); }
+.ls-pick { display: inline-flex; align-items: center; gap: var(--ss-4); padding: 0 var(--ss-12); border-radius: var(--ss-16); background: var(--ant-color-fill-quaternary); font-size: var(--ss-text-small); line-height: var(--ss-32); }
+.ls-pick.is-set { background: var(--ant-color-fill-secondary); }
+.ls-pick > button { display: inline-flex; align-items: center; gap: var(--ss-4); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.ls-pick-body { display: grid; gap: var(--ss-12); width: 18rem; max-width: 80vw; }
+.ls-pick-body > * { width: 100%; }
+/* The status tabs take the whole row, and what to do leaves room for the due day and the payer. */
+.ls-led > .ss-list-toolbar:has(> .ls-choices) > .ss-toolbar-spacer { display: none; }
+.bl-claims th.ls-wide { min-width: 12rem; }
+/* A short text with more behind it (ui/ListBar.tsx, Said): underlined with dots. */
+.ls-more { max-width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; text-decoration: underline dotted; text-underline-offset: 3px; cursor: pointer; }
+.ls-said { max-width: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ls-view > small.ls-sum-by { margin-inline-start: calc(var(--ss-4) * -1); }
+.ss-short tbody > tr > td[data-place='first'] .ls-name.is-twin > small { display: inline; font-weight: 400; }

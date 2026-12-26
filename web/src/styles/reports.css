@@ -131,6 +131,8 @@ td.ss-hl, .ss-metric-value.ss-hl, span.ss-hl { padding-inline: 6px; }
 .rp-board-head h2 { display: flex; align-items: center; gap: var(--ss-8); margin: 0; font-size: var(--ss-text-section); font-weight: 600; color: var(--ss-ink); }
 .ss-dash-embedded > .ss-dash-bar .ss-dash-name { flex: 1; }
 .ss-dash-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.rp-more { display: grid; gap: var(--ss-8); }
+.rp-more > * { width: 100%; }
 .ss-dash-filter { width: 10rem; }
 .ss-dash-filter-wide { width: 260px; }
 .ss-dash-grid { margin: 0 -0px; min-height: 120px; }
@@ -232,6 +234,7 @@ button.rb-entry-name:hover b { color: var(--ant-color-link); }
   .rp-view { width: 100%; }
   .rp-bar > .ant-btn-text { padding-inline: 0; }
   .ss-dash-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
+  .ss-dash-filters.rp-more { grid-template-columns: minmax(0, 1fr); width: 16rem; }
   .ss-rt th, .ss-rt td { padding: 6px 8px; }
   .ss-rt .ss-rt-label { max-width: 160px; }
 }

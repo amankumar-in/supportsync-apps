@@ -26,6 +26,11 @@
 .pg-more .ant-popover-container { padding: var(--ss-4); }
 .pg-more .ant-btn { display: flex; justify-content: flex-start; width: 100%; border: 0; box-shadow: none; background: none; font-weight: 400; }
 .pg-more .ant-menu { border: 0 !important; background: none; }
+/* Every line of that menu is one kind of line, whether it is an action of the head or a choice of the menu: same edge, sign, gap and color. */
+.pg-more .ant-btn { height: var(--ss-touch); padding-inline: var(--ss-16); gap: var(--ss-12); color: var(--ss-ink); }
+.pg-more .ant-btn .ant-btn-icon :is(svg, .ss-icon) { width: var(--ss-16); height: var(--ss-16); }
+.pg-more .ant-menu-item { width: 100%; height: var(--ss-touch); margin: 0; padding-inline: var(--ss-16) !important; color: var(--ss-ink); line-height: var(--ss-touch); }
+.ant-popover.pg-more .ant-menu .ant-menu-item > :is(svg, .ss-icon, .anticon) + .ant-menu-title-content { margin-inline-start: var(--ss-12); }
 .pg-actions .pg-actions { display: contents; }
 .pg-actions .ant-btn[aria-label='More actions'] { order: -1; }
 
@@ -38,10 +43,10 @@
 .pg-block h2 { font-size: var(--ss-text-body); }
 .pg-section { margin-top: var(--ss-32); }
 .pg-main > .pg-section:first-child, .ss-page-head + .pg-section, .ant-tabs + .pg-section, .ant-tabs + * > .pg-section:first-child { margin-top: 0; }
-.pg-count { display: inline-block; margin-inline-start: var(--ss-8); padding: 0 6px; border-radius: 4px; background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
+.pg-count { display: inline-block; margin-inline-start: var(--ss-8); padding: 0 7px; border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-tag); font-weight: 600; line-height: 19px; font-variant-numeric: tabular-nums; letter-spacing: 0; }
 .pg-count.is-fresh { background: var(--ss-coral-soft); color: var(--ss-coral-text); }
 .pg-count.is-late { background: var(--ss-bad-bg); color: var(--ss-bad); }
-.pg-tag { display: inline-block; padding: 0 7px; border-radius: 4px; font-size: var(--ss-text-tag); font-weight: 600; line-height: 20px; white-space: nowrap; }
+.pg-tag { display: inline-block; padding: 1px 9px; border-radius: var(--ant-border-radius-sm); font-size: var(--ss-text-tag); font-weight: 600; line-height: 20px; white-space: nowrap; }
 .pg-tag.is-good { background: var(--ss-good-bg); color: var(--ss-good); }
 .pg-tag.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); }
 .pg-tag.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); }
@@ -134,20 +139,21 @@
 .pg-stages button.pg-stage-more { display: inline-flex; width: auto; white-space: nowrap; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
 
 /* What is in the way, said once per page */
-.pg-notice { margin: 0 0 var(--ss-24); padding: var(--ss-12) var(--ss-16); border-radius: var(--ss-radius); background: var(--ss-info-bg); }
-.pg-notice.is-warn { background: var(--ss-warn-bg); }
-.pg-notice.is-bad { background: var(--ss-bad-bg); }
-.pg-notice ul { display: grid; gap: var(--ss-12); margin: 0; padding: 0; list-style: none; }
-.pg-notice li { display: flex; align-items: flex-start; gap: var(--ss-12); }
-.pg-notice li > .ss-icon { flex: none; margin-top: 3px; color: var(--ss-info); }
+/* Quiet lines (Stripe's inline notices): one line for each situation, color only in its icon, no box. Only something that stops the work is tinted. */
+.pg-notice { margin: 0 0 var(--ss-16); }
+.pg-notice.is-bad { padding: 0 var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-bad-bg); }
+.pg-notice ul { display: grid; margin: 0; padding: 0; list-style: none; }
+.pg-notice li { display: flex; align-items: center; gap: var(--ss-8); min-height: 32px; padding-block: 2px; box-sizing: border-box; }
+.pg-notice li > .ss-icon { flex: none; color: var(--ss-info); }
 .pg-notice li.is-warn > .ss-icon { color: var(--ss-warn); }
 .pg-notice li.is-bad > .ss-icon { color: var(--ss-bad); }
-.pg-notice li > div:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.pg-notice b { display: block; font-weight: 600; color: var(--ss-ink); }
+.pg-notice li > div:first-of-type { min-width: 0; overflow-wrap: anywhere; color: var(--ant-color-text-secondary); }
+.pg-notice b { margin-inline-end: var(--ss-8); font-weight: 600; color: var(--ss-ink); }
 .pg-notice-do { display: flex; flex: none; flex-wrap: wrap; gap: var(--ss-8); }
 .pg-notice-more { display: inline-flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-touch); margin-inline-start: 28px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; cursor: pointer; }
 .pg-notice-details { margin: 0 0 var(--ss-4) 28px; overflow-wrap: anywhere; font-size: var(--ss-text-small); }
-@media (max-width: 600px) { .pg-notice li { flex-wrap: wrap; } .pg-notice-do { width: 100%; padding-inline-start: 28px; } }
+/* On a phone what a line offers stands under its words, on their left edge. */
+@media (max-width: 600px) { .pg-notice li { display: grid; grid-template-columns: auto minmax(0, 1fr); } .pg-notice-do { grid-column: 2; justify-content: flex-start; } }
 /* One of a few */
 .pg-choose.is-noted { display: grid; gap: var(--ss-8); }
 .pg-choose.is-noted .ant-radio-wrapper { align-items: flex-start; }
@@ -218,10 +224,6 @@
 .ss-both legend { margin: 0 0 var(--ss-4); padding: 0; border: 0; color: var(--ant-color-text-secondary); font-size: inherit; }
 .ss-drawer-footer.is-leaving { flex-wrap: wrap; align-items: center; }
 .ss-drawer-footer.is-leaving > b { margin-inline-end: auto; }
-.ss-steps { display: grid; grid-template-columns: 1fr auto; gap: var(--ss-4) var(--ss-8); margin-bottom: var(--ss-16); }
-.ss-steps > span { grid-column: 2; grid-row: 1; color: var(--ant-color-text-secondary); }
-.ss-steps > b { grid-row: 1; }
-.ss-steps > .ant-progress { grid-column: 1 / -1; }
 
 /* Two panes with a line between them that is dragged (ui/Split.tsx). */
 .ss-split { display: grid; grid-template-columns: minmax(0, 1fr) 13px var(--ss-pane, 420px); align-items: start; }
@@ -286,3 +288,302 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .tk-covers button { display: grid; gap: var(--ss-4); width: 100%; padding: var(--ss-4); border: var(--ant-line-width) solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: none; color: var(--ss-ink); cursor: pointer; overflow-wrap: anywhere; }
 .tk-covers button[aria-pressed='true'] { border-color: var(--ant-color-primary); }
 .tk-covers img { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+
+/* A page of sections (ui/Page.tsx, Page open and Panel), after Stripe's customer page and Attio's record page: one white sheet, each section a heading with its
+   quiet link and its lines, a hairline between sections. No box in the sheet, except the one tinted block that says what to do now. */
+.ss-page.pg-open { --ss-sheet: 0px; max-width: var(--ss-page-read); }
+.pg-open .pg-columns { gap: var(--ss-32); }
+.pg-open .pg-main, .pg-open .pg-side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; align-content: start; }
+.pg-panel { min-width: 0; padding-block: var(--ss-16) var(--ss-8); border-top: 1px solid var(--ss-line); }
+.pg-panel:first-child, .pg-panel.is-next, .pg-panel.is-next + .pg-panel { border-top: 0; }
+.pg-panel > header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-8) var(--ss-12); min-height: 32px; box-sizing: border-box; }
+.pg-panel > header h2 { margin: 0; margin-inline-end: auto; color: var(--ss-ink); font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
+.pg-panel > header > a { font-weight: 500; }
+.pg-panel-body { padding: var(--ss-8) 0 var(--ss-16); }
+.pg-panel.is-flush > .pg-panel-body { padding: var(--ss-4) 0 var(--ss-8); }
+.pg-panel.is-flush .pg-nothing { padding: var(--ss-16) 0 var(--ss-24); }
+.pg-panel .pg-nothing { padding: var(--ss-8) 0; }
+/* What to do now: the only tinted block of a page. */
+.pg-panel.is-next { --ss-sheet: var(--ss-16); margin-bottom: var(--ss-8); padding: var(--ss-4) var(--ss-16); border-radius: var(--ss-radius-card); background: var(--ss-coral-tint); }
+.pg-side .pg-panel > header h2 { font-size: var(--ss-text-body); }
+
+/* A record (platform/RecordPage.tsx): who it is across the top, its facts in a column on the left, the tabs and their sections on the right. */
+.ss-record.pg-open > .pg-head { padding: 0 0 var(--ss-12); }
+.ss-record.pg-open > .rc-notices { margin-bottom: var(--ss-8); }
+.ss-record.pg-open > .rc-notices .pg-notice { margin: 0; }
+.ss-record.pg-open > .pg-columns { grid-template-columns: 280px minmax(0, 1fr); border-top: 1px solid var(--ss-line); }
+.ss-record.pg-open > .pg-columns > .pg-side { order: -1; padding: var(--ss-16) var(--ss-24) 0 0; border-inline-end: 1px solid var(--ss-line); min-height: 100%; box-sizing: border-box; }
+.ss-record.pg-open > .pg-columns > .pg-main { padding-top: var(--ss-8); }
+.ss-record.pg-open .pg-side > .pg-block { min-width: 0; padding: 0 0 var(--ss-16); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); }
+.ss-record.pg-open .pg-side > .pg-block:last-child { border-bottom: 0; }
+.ss-record.pg-open .pg-side > .pg-block > header { min-height: 32px; margin-bottom: var(--ss-4); border-bottom: 0; }
+.ss-record.pg-open .pg-main > .pg-stages { padding: var(--ss-16) 0; }
+@media (max-width: 1000px) {
+  .ss-record.pg-open > .pg-columns { grid-template-columns: minmax(0, 1fr); }
+  .ss-record.pg-open > .pg-columns > .pg-side { order: 0; padding: var(--ss-16) 0 0; border-inline-end: 0; border-top: 1px solid var(--ss-line); }
+}
+.rc-tabs > .ant-tabs-nav { margin: 0 0 var(--ss-16); }
+.rc-tabs > .ant-tabs-nav::before { border-color: var(--ss-rule); }
+.rc-pane { border-top: 0; padding-top: 0; }
+.rc-parts { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; border-top: 1px solid var(--ss-line); }
+.rc-part { padding-block: 0; }
+.rc-part:first-child { border-top: 0; }
+.rc-part > h2 { margin: 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
+.rc-part > h2 > button { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); width: 100%; min-height: 52px; box-sizing: border-box; padding: 0; border: 0; background: none; color: var(--ss-ink); font: inherit; text-align: start; cursor: pointer; }
+.rc-part > h2 > button:hover { color: var(--ant-color-link); }
+.rc-part > h2 .ss-icon { color: var(--ant-color-text-tertiary); }
+.rc-part > h2 .pg-count { font-weight: 600; }
+.rc-part > .pg-panel-body { padding-top: var(--ss-4); }
+/* The head of a member (modules/members/Head.tsx): who, what must not be missed, the case. */
+.mh { display: grid; gap: 2px; margin-top: 2px; color: var(--ant-color-text-secondary); }
+.mh p { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-4) 0; margin: 0; }
+.mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: '·'; margin-inline: var(--ss-8); color: var(--ant-color-text-quaternary); }
+.mh-id a { font-weight: 500; }
+.mh-note { margin-inline-start: 6px; color: var(--ss-warn); font-weight: 600; }
+.mh p.mh-marks { gap: 6px; }
+.mh-mark { display: inline-flex; align-items: center; gap: 5px; padding: 1px 10px; border-radius: var(--ss-radius-pill); background: var(--ss-none-bg); color: var(--ss-none); font-size: var(--ss-text-small); font-weight: 500; line-height: 22px; }
+.mh-mark.is-bad { background: var(--ss-bad-bg); color: var(--ss-bad); font-weight: 600; }
+.mh-mark.is-warn { background: var(--ss-warn-bg); color: var(--ss-warn); font-weight: 600; }
+.mh-case b { color: var(--ss-ink); font-weight: 600; }
+/* On a phone the head is short: the date of birth leaves the line with the age and stands among the facts that slide (finish.css). */
+.mh-born-apart { display: none; }
+.mh p.mh-marks:empty { display: none; }
+.cs-case-do { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
+/* Even steps down a record: nothing empty takes room, and the parts of the facts column stand one line apart. */
+.ss-record.pg-open > .pg-head { margin-bottom: 0; }
+.ss-record.pg-open > .rc-notices > :empty { display: none; }
+.ss-record.pg-open .pg-side > .pg-section { margin-top: 0; }
+
+/* Separators never hang at the end of a line: each stands before its words, and the one that would begin a line is cut off. */
+.mh-id > span { position: relative; padding-inline-start: var(--ss-16); }
+.mh-id > span::before { content: '·'; position: absolute; inset-inline-start: 0; width: var(--ss-16); text-align: center; color: var(--ant-color-text-quaternary); }
+.mh-id > span:not(:last-child)::after, .mh-case > span:not(:last-child)::after { content: none; }
+.mh { overflow-x: clip; }
+.mh p.mh-id { margin-inline-start: calc(var(--ss-16) * -1); }
+/* The head keeps its words on their lines: when the actions do not fit beside them, they go under. */
+.ss-record.pg-open > .pg-head > .pg-head-main { flex-basis: 360px; }
+@media (max-width: 1100px) { .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; } .ss-record.pg-open > .pg-head .pg-word { display: none; } }
+/* A tablet: the actions stand on a line of their own above the name, so that the person's lines keep the whole width. */
+@media (min-width: 601px) and (max-width: 1039px) {
+  .ss-record.pg-open > .pg-head { flex-wrap: wrap; }
+  .ss-record.pg-open > .pg-head > .pg-actions { order: -1; flex: 1 1 100%; max-width: none; justify-content: flex-end; }
+  .ss-record.pg-open > .pg-head > .pg-head-main { flex: 1 1 100%; }
+}
+/* Several notices are one line on a phone until it is opened; wider screens show each. */
+.pg-notice-fold { display: none; }
+@media (max-width: 600px) {
+  .pg-notice-fold { display: flex; align-items: center; gap: var(--ss-8); width: 100%; min-height: 44px; padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: pointer; }
+  /* A warning's words are never cut: the line wraps. */
+  .pg-notice-fold > b { flex: 1 1 auto; min-width: 0; font-weight: 600; color: var(--ss-ink); }
+  .pg-notice-fold > span { flex: none; white-space: nowrap; }
+  .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
+  .pg-notice.is-bad .pg-notice-fold > .ss-icon:first-child { color: var(--ss-bad); }
+  .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+  .pg-notice li { flex-wrap: wrap; }
+  /* The sign stays beside its words; what to do about it stands under the words, where they begin. */
+  .pg-notice li { align-items: flex-start; }
+  .pg-notice li > .ss-icon { margin-top: var(--ss-4); }
+  .pg-notice li > div:first-of-type { flex: 1 1 0; }
+  .pg-notice li > .pg-notice-do { margin: var(--ss-4) 0 var(--ss-8); }
+  /* A person's actions on one row: the note, the contact, the rest under the dots. Open tasks stand in Late or next. */
+  .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; }
+  .ss-record.pg-open > .pg-head .pg-actions > .ant-btn[aria-label^='Tasks for'] { display: none; }
+  .ss-record.pg-open > .pg-head .pg-actions .pg-grow { order: -2; }
+}
+/* One weight for what stands beside a title: the menu is three plain dots at every size, never a box of its own. */
+.pg-actions > .ant-btn[aria-label='More actions']:not(:hover, :focus-visible, .ant-dropdown-open) { border-color: transparent; background: none; box-shadow: none; }
+@media (max-width: 600px) {
+  /* A page that is no record keeps the title's line on a phone: adding is a plain plus, another main button keeps its own width. Only a record's one step spans the screen. */
+  .ss-page:not(.pg-open) > .pg-head { flex-wrap: wrap; align-items: center; }
+  .ss-page:not(.pg-open) > .pg-head > .pg-head-main { flex: 1 1 0; min-width: min(100%, 9rem); }
+  .ss-page:not(.pg-open) > .pg-head > .pg-actions { flex: none; width: auto; margin-inline-start: auto; }
+  .ss-page:not(.pg-open) > .pg-head > .pg-actions > .ant-btn-primary { flex: none; }
+  .ss-page:not(.pg-open) > .pg-head > .pg-actions .pg-grow { flex: none; }
+  .ss-page:not(.pg-open) > .pg-head > .pg-actions .pg-grow > .ant-btn { width: auto; }
+  .ss-page:not(.pg-open) > .pg-head > .pg-actions .ant-btn-primary:has(.anticon-plus, [data-icon='plus']) { width: var(--ant-control-height); padding-inline: 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
+  .ss-page:not(.pg-open) > .pg-head > .pg-actions .ant-btn-primary:has(.anticon-plus, [data-icon='plus']) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .ss-page:not(.pg-open) > .pg-head > .pg-actions .ant-btn-primary:has(.anticon-plus, [data-icon='plus']) .anticon { font-size: var(--ss-text-lead); }
+}
+
+/* The member's head on a phone (Attio's record, Quo's contact): the name with three plain icons beside it, who and how to reach in two lines, what must not be missed in red, then the tabs.
+   What the Key facts hold too (number, sex, written language, diagnosis) steps back; a warning or an allergy never does. The one solid button of the screen is the next step's. */
+@media (max-width: 600px) {
+  .ss-record.pg-open > .pg-head { position: relative; }
+  .ss-record.pg-open > .pg-head > .pg-head-main > :first-child:not(.pg-head-words) { display: none; }
+  .ss-record.pg-open > .pg-head .pg-title { padding-inline-end: calc(var(--ss-touch) * 3); }
+  .ss-record.pg-open > .pg-head > .pg-actions { position: absolute; inset: 0 calc(var(--ss-8) * -1) auto auto; width: auto; gap: 0; }
+  .ss-record.pg-open > .pg-head > .pg-actions .pg-grow { flex: none; order: 0; }
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn { flex: none; width: var(--ss-touch); height: var(--ss-touch); padding: 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn:has(> .ant-btn-icon) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  /* An action without a sign keeps its word: without it nothing would show. */
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn:not(:has(> .ant-btn-icon)) { width: auto; padding-inline: var(--ss-12); font-weight: 600; }
+  .ss-record.pg-open > .pg-head > .pg-actions .ant-btn .ss-icon, .ss-record.pg-open > .pg-head > .pg-actions .ant-btn svg { width: 20px; height: 20px; }
+  .mh .mh-more { display: none; }
+}
+@media (max-width: 600px) {
+  .ss-record.pg-open > .rc-notices { gap: var(--ss-4); margin-block: 0 var(--ss-4); }
+  .ss-record.pg-open > .rc-notices > * { margin-block: 0; padding-block: var(--ss-4); }
+}
+@media (max-width: 600px) { .ss-record.pg-open > .pg-head .pg-title { align-items: flex-start; } }
+
+/* What can harm somebody: one quiet red line in words under the facts, said once, wrapping and never cut. A press opens the details. */
+.mh-danger { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-8); width: fit-content; max-width: 100%; margin-top: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ss-bad); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
+.mh-danger > .ss-icon { align-self: center; flex: none; }
+.mh-danger > span:not(:last-child)::after { content: '·'; margin-inline-start: var(--ss-8); font-weight: 400; }
+.mh-danger:hover > span { text-decoration: underline; text-underline-offset: 3px; }
+.mh-danger:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: var(--ant-border-radius-sm); }
+.mh-harm { display: grid; gap: var(--ss-8); max-width: 22rem; }
+.mh-harm ul { display: grid; gap: var(--ss-8); margin: 0; padding: 0; list-style: none; }
+.mh-harm li { display: grid; color: var(--ant-color-text-secondary); }
+.mh-harm li > b { color: var(--ss-ink); font-weight: 600; }
+.mh-harm p { margin: 0; }
+/* The notice of a record is one line at every size: the heaviest thing by name and how many more, opening in place. */
+.ss-record.pg-open > .rc-notices .pg-notice-fold { display: flex; align-items: center; gap: var(--ss-8); width: 100%; min-height: var(--ss-32); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); font: inherit; text-align: start; cursor: pointer; }
+.ss-record.pg-open > .rc-notices .pg-notice-fold > b { flex: 0 1 auto; min-width: 0; font-weight: 600; color: var(--ss-ink); }
+.ss-record.pg-open > .rc-notices .pg-notice-fold > span { flex: none; white-space: nowrap; }
+.ss-record.pg-open > .rc-notices .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
+.ss-record.pg-open > .rc-notices .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+
+/* A tab that does not fit is not shown cut: it stands under "…" (ui/whole-tabs.ts). */
+.rc-tabs .ant-tabs-tab.is-cut { visibility: hidden; }
+
+/* A next step that is late says so in the late color, like the rows under it. */
+.pg-lead-words .is-late { color: var(--ss-bad); font-weight: 600; }
+
+/* A general record (Folk, Attio): the facts in a narrow column that stays, with the label beside the value; the work around the record in the wide part. */
+@media (min-width: 1001px) { .ss-record.pg-open.rc-whole > .pg-columns { grid-template-columns: var(--ss-record-side) minmax(0, 1fr); } }
+.rd-beside .ant-descriptions-item-container { display: flex; align-items: baseline; gap: var(--ss-12); }
+.rd-beside .ant-descriptions-item-label { flex: none; width: var(--ss-fact-label); color: var(--ant-color-text-secondary); }
+.rd-beside .ant-descriptions-item-content { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.rd-beside .ant-descriptions-item { padding-bottom: var(--ss-8); }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { padding-inline: 0; }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-inline: 0; }
+.rc-around { display: grid; }
+.rc-short { display: grid; margin: 0; padding: 0; list-style: none; }
+.rc-short li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-16); min-height: var(--ss-24); padding-block: var(--ss-4); }
+.rc-short li > span:empty { display: none; }
+@media (min-width: 601px) {
+  .rc-short li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rc-short.is-3 li { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rc-short.is-4 li { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 0.9fr) minmax(0, 1.7fr); }
+  .rc-short li > span:empty { display: block; }
+}
+.rc-short li > a:first-child { min-width: 0; font-weight: 500; color: var(--ss-ink); overflow-wrap: anywhere; }
+.rc-short li a { overflow-wrap: anywhere; }
+.rc-short li span { min-width: 0; color: var(--ant-color-text-secondary); }
+.ss-record.pg-open.rc-whole.is-bare > .pg-columns { grid-template-columns: minmax(0, var(--ss-read)); }
+.rc-whole.is-bare > .pg-columns > .pg-side { border-inline-end: 0; }
+@media (min-width: 1001px) { .rc-whole:not(.is-bare) > .pg-columns > .pg-side { position: sticky; top: calc(var(--ss-top) + var(--ss-8)); max-height: calc(100dvh - var(--ss-top) - var(--ss-16)); min-height: 0; overflow-y: auto; } }
+@media (max-width: 1000px) { .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { order: -1; border-top: 0; } }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header { min-height: var(--ss-32); padding-block: var(--ss-4); color: var(--ant-color-text-secondary); }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-header .ant-typography { font-size: var(--ss-text-small); font-weight: 600; color: inherit; }
+.rd-beside.ant-collapse > .ant-collapse-item:first-child > .ant-collapse-header { display: none; }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-block: var(--ss-4) var(--ss-8); }
+.rd-beside .ant-descriptions-item { padding-bottom: var(--ss-4); }
+.ss-record.pg-open.rc-whole.is-bare > .pg-columns > .pg-side { position: static; }
+.ss-record.pg-open.rc-whole > .pg-columns { max-width: var(--ss-record-wide); }
+.rd-beside.ant-collapse > .ant-collapse-item.rd-untitled > .ant-collapse-header { display: none; }
+.rc-whole .pg-side > .rd-empty { padding-inline: 0; }
+.rd-beside .ant-descriptions-row > * { padding-bottom: var(--ss-4); }
+.rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
+.rc-whole .pg-side > .rd-empty { width: auto; justify-content: flex-start; }
+.at-by > .ss-icon { margin-inline-end: var(--ss-4); }
+@media (min-width: 601px) { .rc-whole.is-bare .rd-beside .ant-descriptions-item-label { width: var(--ss-fact-label-wide); } }
+
+/* The line between the facts and the work runs from top to bottom, as in Folk; rows stand 28 apart and one larger gap leads a group. */
+@media (min-width: 1001px) {
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { position: relative; column-gap: var(--ss-48); border-top: 0; align-items: stretch; }
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns::before { content: ''; position: absolute; inset-block: 0; inset-inline-start: calc(var(--ss-record-side) + var(--ss-24)); width: 1px; background: var(--ant-color-border-secondary); }
+  .ss-record.pg-open.rc-whole > .pg-columns > .pg-side { align-self: start; padding-inline-end: 0; border-inline-end: 0; }
+  .rd-beside .rd-value { position: relative; }
+  .rd-beside .rd-pencil { position: absolute; inset-inline-end: 0; top: 0; background: var(--ss-surface); }
+}
+.rd-beside .ant-descriptions-row > * { padding-block: var(--ss-4) 0; }
+.rd-beside .ant-descriptions-item-container { min-height: var(--ss-24); }
+.rd-beside.ant-collapse > .ant-collapse-item + .ant-collapse-item { margin-top: var(--ss-12); }
+.rd-beside.ant-collapse .ant-collapse-content-box { padding-block: 0; }
+.rc-whole .pg-main .pg-panel { padding-block: var(--ss-8) 0; border-top: 0; }
+.rc-whole .pg-main .pg-panel > .pg-panel-body { padding-block: var(--ss-4) var(--ss-12); }
+.rc-none { margin: 0; color: var(--ant-color-text-secondary); }
+.rc-reach { display: flex; gap: var(--ss-8); flex-basis: 100%; margin-top: var(--ss-8); }
+.rc-whole > .pg-head .pg-status { vertical-align: middle; }
+/* On a phone a fact has no pencil of its own: the page's Edit opens them all. */
+@media (max-width: 600px) { .rd-beside .rd-pencil { display: none; } }
+.rd-beside.ant-collapse .ant-descriptions .ant-descriptions-row > .ant-descriptions-item { padding-block: var(--ss-4) 0; }
+/* A line with an email address takes two rows, the same for every line; without one it is one row. */
+@media (min-width: 601px) { .rc-short.is-4 li { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr); } .rc-short.has-long li { grid-template-columns: calc(var(--ss-48) * 3) minmax(0, 1fr); gap: 0 var(--ss-12); } }
+.rc-short li > * { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.ss-details.rd-beside td.ant-descriptions-item { padding-block: var(--ss-4) 0 !important; }
+.rc-whole .at-next .at-planned { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+.rc-whole .pg-main > .rc-tabs .pg-panel + .pg-panel, .rc-whole .rc-around { margin-top: var(--ss-8); }
+/* On a phone the lines of a short list keep their places too: name and what it is, then each way to reach it on a line of its own; other lists two by two. */
+@media (max-width: 600px) {
+  .rc-short li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .rc-short.has-long li { grid-template-columns: calc(var(--ss-48) * 3) minmax(0, 1fr); }
+  .rc-short.has-long li > :nth-child(n + 3) { grid-column: 1 / -1; }
+}
+/* The line reaches the foot of the page also when little stands on it; the first heading stands as close under the tabs as the first fact on the left. */
+@media (min-width: 1001px) {
+  .ss-record.pg-open.rc-whole:not(.is-bare) { display: flex; flex-direction: column; min-height: calc(100dvh - var(--ss-top)); }
+  .ss-record.pg-open.rc-whole:not(.is-bare) > .pg-columns { flex: 1 1 auto; align-content: start; }
+  .rc-short li { align-items: center; }
+}
+.rc-whole .rc-tabs > .ant-tabs-nav { margin-bottom: 0; }
+.rc-whole .rc-tabs .ant-tabs-nav-wrap::before, .rc-whole .rc-tabs .ant-tabs-nav-wrap::after { content: none; }
+.rd-beside.ant-collapse > .ant-collapse-item + .ant-collapse-item { margin-top: 0; }
+.rd-beside.ant-collapse > .ant-collapse-item > .ant-collapse-panel > .ant-collapse-body { padding-block: var(--ss-4) var(--ss-8); }
+.rc-whole .pg-main .rc-pane, .rc-whole .pg-main .rc-pane > .pg-panel-body { padding-top: 0; }
+.ss-record.pg-open.rc-whole > .pg-columns > .pg-side:empty { display: none; }
+.rc-asked { align-self: center; color: var(--ss-bad); font-weight: 500; }
+/* A long value (a note, a description) stands under its label, never squeezed beside it. */
+.rd-beside .rd-under > .ant-descriptions-item-container { display: block; }
+.rd-beside .rd-under .ant-descriptions-item-label { width: auto; }
+.rd-pair { display: flex; align-items: baseline; gap: var(--ss-4); }
+.rd-pair > .rd-value { width: auto; }
+/* On a phone the Messages tab stands under the dots, so the head of a person gets the way to it; wider screens show the tab itself. */
+.mh-talk { display: none; }
+@media (max-width: 600px) {
+  .ss-record.pg-open > .pg-head > .pg-actions > .mh-talk { display: flex; }
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title .pg-star { display: none; }
+  /* A notice of a record with one thing to do keeps it beside its words, so that the tabs begin within the first quarter of the screen. A notice of danger, and one
+     with several buttons, keeps its whole sentence over the full width and its buttons under it. */
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) { display: flex; flex-wrap: nowrap; align-items: center; min-height: 0; padding-block: 0; }
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) > .ss-icon { align-self: flex-start; }
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) > .pg-notice-do { margin: 0; }
+}
+/* A long text whose group has the same name says it once. */
+.ss-details.rd-beside .rd-same .ant-descriptions-item-label { display: none; }
+@media (max-width: 600px) { /* The notice of a record on a phone: its words and what to do, two lines at most; who and what kind stand on wider screens. */
+  .ss-record.pg-open > .rc-notices .pg-notice li:not(.is-bad):has(> .pg-notice-do):not(:has(> .pg-notice-do :is(.ant-btn, a, button) ~ *)) > div:first-of-type > span { display: none; } }
+/* The circle of an open task is a button; who changed something stands under when. */
+.at-tick { display: inline-grid; place-items: center; flex: none; padding: 0; border: 0; background: none; color: inherit; cursor: pointer; }
+.hs-when { display: grid; }
+.hs-when > small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* On a phone the stage line of a record is the bar alone: the line under it says the stage and how long. */
+@media (max-width: 600px) {
+  .rc-whole .sp { margin-block: var(--ss-12) var(--ss-8); }
+  .rc-whole .sp > .pg-stages { margin-bottom: var(--ss-4); padding-bottom: 0; }
+  .rc-whole .sp > .pg-stages li.is-here > :is(button, div) > :is(span, small) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  .rc-whole .sp > .pg-stages li > button { min-height: 0; }
+}
+/* What a page adds to the line under the stages; the sign of health information beside a lead's number. */
+.sp-note .is-late { color: var(--ss-bad); font-weight: 600; }
+.lh-health { display: inline-grid; place-items: center; width: var(--ss-24); height: var(--ss-24); margin-inline-start: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ant-color-text-secondary); vertical-align: middle; cursor: pointer; }
+@media (max-width: 600px) { .rc-whole .sp-line { flex-wrap: nowrap; } .rc-whole .sp-line > .sp-note { flex: 1 1 0; min-width: 0; } .rc-whole .sp-line > button:not(.ant-btn) { flex: none; } }
+/* A member's head on a phone holds four buttons at the right: the name keeps clear of all four and goes on in a second line. */
+@media (max-width: 600px) {
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title { padding-inline-end: calc(var(--ss-touch) * 4 + var(--ss-16)); }
+  .ss-record.pg-open > .pg-head:has(.mh-talk) .pg-title > :is(h1, .pg-name) { min-width: 0; overflow-wrap: anywhere; }
+}
+/* On a phone the sentence of a folded notice has the full width, and "and 1 more" stands under it. A red notice has the same room above its words as under its buttons. */
+@media (max-width: 600px) {
+  .pg-notice-fold, .ss-record.pg-open > .rc-notices .pg-notice-fold { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: start; gap: 0 var(--ss-8); padding-block: var(--ss-8); }
+  .pg-notice-fold > span, .ss-record.pg-open > .rc-notices .pg-notice-fold > span { grid-column: 2; grid-row: 2; }
+  .pg-notice-fold > .ss-icon { margin-top: var(--ss-4); }
+  .pg-notice.is-bad li:has(> .pg-notice-do) { row-gap: var(--ss-8); padding-block: var(--ss-12); }
+  .pg-notice.is-bad li > .ss-icon { align-self: start; margin-top: var(--ss-4); }
+}
+/* Behind a line of danger the other notices are one quiet line, "2 other notices". What can harm somebody is said in red inside the red block. */
+.pg-notice-fold.is-others > span { color: var(--ss-ink); font-weight: 500; }
+.pg-notice .pg-notice-harm { color: var(--ss-bad); }
+@media (max-width: 600px) { .pg-notice-fold.is-others > span, .ss-record.pg-open > .rc-notices .pg-notice-fold.is-others > span { grid-row: 1; } }
