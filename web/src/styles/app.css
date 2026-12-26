@@ -234,7 +234,7 @@ th:hover > .ls-edge::after { opacity: 1; }
 .ls-next.is-late small { color: var(--ss-bad); font-weight: 600; }
 .ls-next.is-today small { color: var(--ss-warn); font-weight: 600; }
 .ss-quiet { color: var(--ant-color-text-tertiary); }
-.ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(:hover, :focus-within, .ant-select-open) { border-color: var(--ss-edge); }
+.ss-list-toolbar .ant-btn-default:not(:hover), .ss-list-toolbar .ant-select:not(:hover, :focus-within, .ant-select-open, .ant-select-borderless) { border-color: var(--ss-edge); }
 .ss-list-search { width: 280px; max-width: 100%; }
 .ss-row-link { font-weight: 550; }
 .ss-cell-text.ant-typography { max-width: 320px; }
@@ -935,7 +935,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* On a phone the list inside a page keeps its search readable: New is the plus alone there (the button carries its name). */
 @media (max-width: 600px) { .ss-list-embedded > .ss-list-toolbar > .ls-new > span:not(.ant-btn-icon) { display: none; } }
 /* On a phone the states of a view keep a line of their own: a button beside them never cuts a state or its count away. */
-@media (max-width: 600px) { .ss-list-toolbar:has(> .ss-states) { flex-wrap: wrap; } .ss-list-toolbar > .ss-states { flex: 1 0 100%; } }
+@media (max-width: 600px) { .ss-list-toolbar:has(> .ss-states), .ss-list > .ss-list-toolbar:has(> .ss-states) { flex-wrap: wrap; gap: var(--ss-8); margin-inline-end: 0; } .ss-list-toolbar > .ss-states { flex: 1 0 100%; } .ss-list-toolbar:has(> .ss-states) > .ss-toolbar-spacer { display: none; } }
 @media (max-width: 600px) { .ls-view.ant-btn { flex: 0 1 auto; min-width: 0; } .ls-view > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ls-view > small { display: none; } }
 
 /* A phone row of a table whose rows open something (platform/DataTable.tsx, `short`): the name with how it stands at the right, under it the one thing to know. About 72 px. */
