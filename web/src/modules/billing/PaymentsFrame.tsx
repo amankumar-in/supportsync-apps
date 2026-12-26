@@ -15,7 +15,7 @@ export const usePaymentsView = () => useViews(PAYMENT_VIEWS);
 export function PaymentsFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <ViewsFrame title="Payments" views={PAYMENT_VIEWS} {...props} />; }
 
 export type ClaimsView = 'claims' | 'batches' | 'files';
-export const CLAIM_VIEWS: Array<ViewDef<ClaimsView>> = [{ key: 'claims', label: 'Claims', may: 'claim.view' }, { key: 'batches', label: 'Batches', may: 'claim.view' }, { key: 'files', label: 'Payer files', may: 'claim.view' }];
+export const CLAIM_VIEWS: Array<ViewDef<ClaimsView>> = [{ key: 'claims', label: 'Claims', may: 'claim.view' }, { key: 'batches', label: 'Batches', may: 'claim.view' }, { key: 'files', label: 'Payer files', may: 'claim.view&feature.agency_pages' }];
 export const claimsView = (view: ClaimsView, query = '') => viewPath('/billing/claims', 'claims', view, query);
 export function ClaimsFrame(props: { about?: ReactNode; actions?: ReactNode; children: ReactNode }) { return <ViewsFrame title="Claims" views={CLAIM_VIEWS} {...props} />; }
 
