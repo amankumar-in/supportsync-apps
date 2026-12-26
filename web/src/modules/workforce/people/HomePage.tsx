@@ -81,7 +81,7 @@ export function StaffFigures() {
       <Box label="Staff" counts={shown.staff} />
       <Box label="Credentials" counts={shown.credentials} />
       <Box label="Training and time off" counts={shown.work} />
-      {unconfirmed.length > 0 && <Notice of={[{ tone: 'warn', title: 'Settings not confirmed', why: <>{unconfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></> }]} />}
+      {unconfirmed.length > 0 && <Notice of={[{ tone: 'warn', title: 'Settings not confirmed', why: <>{unconfirmed.join(', ')}. <Link to="/workforce/settings">Staff settings</Link></> }]} />}
     </div>
   );
 }
