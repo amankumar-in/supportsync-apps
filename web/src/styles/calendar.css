@@ -774,3 +774,7 @@
 @media (min-width: 768px) { .cal-editor-kinds .cal-editor-kind .ant-segmented-group { flex-wrap: nowrap; } }
 .cal-sheet .cal-quick-date.ant-picker { width: 100%; }
 @media (max-width: 767px) { .cal-editor-one .cal-editor-when .cal-editor-date.ant-picker { width: 100%; } }
+.cal-details-flow > .ac-step { flex: 1; position: static; padding: 0; border: 0; }
+.cal-details > .ac-ways { margin-top: var(--ss-8); }
+.cal-details-side .cal-details > .ac-ways { margin-top: auto; }
+.cal-details-side .cal-details > .ac-ways + .cal-details-flow { margin-top: 0; border-top: 0; }
