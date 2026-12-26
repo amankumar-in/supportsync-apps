@@ -1,5 +1,6 @@
 // The review queue: co-signatures, care plan approvals and assessments to review, with keyboard-friendly approve and return. A review opens with what
 // changed since the last one and the agency's checklist. Precedent: a pull request on GitHub, where the reviewer sees the changes since their last look.
+import { Icon } from '../../../ui/Icon';
 import { recordPath as pageOfRecord } from '../../../platform/FieldValue';
 import { quoted } from '../../../lib/quote';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -160,8 +161,8 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
         <div><h2>{item.summary || item.number} {!pending && <PickTag list="review_item_status" value={item.status} />}</h2>
           <p>{label('review_item_type', item.type)}{item.member_id && <>, <MemberLink id={item.member_id} name={memberName(item)} /></>}. Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}. Reviewer: {item.reviewer_name ?? 'nobody yet'}{item.due_date ? `. Due ${formatDate(item.due_date)}` : ''}.</p></div>
         <div className="sv-do">
-          <MoreActions items={[{ key: 'open', label: 'Open record', onClick: () => void navigate(open) }, ...(pending && canDecide ? [{ key: 'swap', label: 'Reassign', disabled: busy, onClick: onReassign }] : [])]} />
           {pending && canDecide && !own && <><Button disabled={busy} onClick={onReturn}>Return</Button><Button type="primary" loading={busy} disabled={left > 0 || !review.data} onClick={onApprove}>{item.type === 'cosign' ? 'Co-sign' : 'Approve'}</Button></>}
+          <MoreActions items={[{ key: 'open', label: 'Open record', onClick: () => void navigate(open) }, ...(pending && canDecide ? [{ key: 'swap', label: 'Reassign', disabled: busy, onClick: onReassign }] : [])]} />
         </div>
       </header>
       <Notice of={[
@@ -268,9 +269,9 @@ export function ReviewQueue() {
     <div className="sv-list" role="listbox" aria-label="Review items" tabIndex={0}>
       {items.map((item) => (
         <button key={item.id} id={`cls-item-${item.id}`} type="button" role="option" aria-selected={selected?.id === item.id} onClick={() => setSelectedId(item.id)}>
-          <span><b>{item.summary || item.number}</b>{item.days_waiting !== null ? <Status tone={waitingTone(item.days_waiting)}>{item.days_waiting === 0 ? 'Today' : `${item.days_waiting} day${item.days_waiting === 1 ? '' : 's'}`}</Status> : <PickTag list="review_item_status" value={item.status} />}</span>
-          <small>{[pickLabel('review_item_type', item.type), memberName(item)].filter(Boolean).join(', ')}</small>
-          <small>{item.requested_by_name ?? 'Unknown'}, {formatDate(item.requested_at)}{(item.round ?? 1) > 1 ? ', sent again' : ''}{scope !== 'mine' && item.reviewer_name ? `. Reviewer: ${item.reviewer_name}` : ''}</small>
+          <span><b>{memberName(item) || item.summary || item.number}</b>{item.days_waiting !== null ? <Status tone={waitingTone(item.days_waiting)}>{item.days_waiting === 0 ? 'Today' : `${item.days_waiting} day${item.days_waiting === 1 ? '' : 's'}`}</Status> : <PickTag list="review_item_status" value={item.status} />}</span>
+          {memberName(item) && <small className="sv-what">{item.summary || item.number}</small>}
+          <small>{pickLabel('review_item_type', item.type)} · {item.requested_by_name ?? 'Unknown'}, {formatDate(item.requested_at)}{(item.round ?? 1) > 1 ? ', sent again' : ''}{scope !== 'mine' && item.reviewer_name ? `. Reviewer: ${item.reviewer_name}` : ''}</small>
         </button>
       ))}
     </div>
@@ -278,7 +279,7 @@ export function ReviewQueue() {
 
   return (
     <div>
-      <div className="sv-bar">
+      <div className={`sv-bar${selected && !wide ? ' is-away' : ''}`}>
         <Segmented<Scope>
           value={scope} onChange={(v) => { setScope(v); setSelectedId(null); }} aria-label="Scope"
           options={[...(supervisor ? [{ value: 'mine' as const, label: 'Assigned to me' }, { value: 'all' as const, label: 'All' }] : []), { value: 'sent' as const, label: 'Submitted by me' }]}
@@ -300,7 +301,7 @@ export function ReviewQueue() {
             ) : (
               <div className="cl-stack">
                 {selected
-                  ? <><Button onClick={() => setSelectedId(null)}>Back to list ({items.length})</Button><Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} /></>
+                  ? <><Button type="text" className="sv-back" icon={<Icon name="back" />} onClick={() => setSelectedId(null)}>Review queue ({items.length})</Button><Detail key={selected.id} item={selected} canDecide={supervisor} busy={busy} onApprove={() => void decide(selected, 'approved')} onReturn={() => void decide(selected, 'returned')} onReassign={() => setReassign({ item: selected, reviewerId: null })} /></>
                   : list}
               </div>
             )}
