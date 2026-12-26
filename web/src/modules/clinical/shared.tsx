@@ -66,7 +66,7 @@ export function PageHead({ title, kind, sub, back, extra, tags }: { title: React
 export const memberPath = (id: string) => `/o/member/${id}`;
 export function MemberLink({ id, name }: { id: string | null | undefined; name?: string | null }) {
   if (!id) return <span className="ss-empty">—</span>;
-  return <Link to={memberPath(id)}>{name || 'Open member'}</Link>;
+  return <Link to={memberPath(id)}>{name || 'Member’s record'}</Link>;
 }
 
 /**

@@ -45,7 +45,7 @@ function EmergencyDialog({ onClose }: { onClose: () => void }) {
     const v = await form.validateFields().catch(() => null); if (!v || !member) return;
     await run(async () => { await act('start_emergency_access', { member_id: member.id, reason: v.reason, details: v.details }); open(member.id); });
   };
-  const footer = member?.already_open ? { okText: 'Open member', onOk: () => open(member.id) } : member ? { okText: 'Open record', onOk: () => void start() } : { okText: 'Find member', onOk: () => void find() };
+  const footer = member?.already_open ? { okText: 'Member’s record', onOk: () => open(member.id) } : member ? { okText: 'Open record', onOk: () => void start() } : { okText: 'Find member', onOk: () => void find() };
   return (
     <Modal open title="Emergency access" {...footer} okButtonProps={{ loading: busy }} onCancel={onClose} width={520} destroyOnHidden>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}

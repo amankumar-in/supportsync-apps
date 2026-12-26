@@ -179,7 +179,7 @@ export function TasksPage() {
         {tasksShown && !small && <Segmented className="tk-layouts" value={layout} onChange={(v) => set({ layout: v === 'list' ? null : String(v) })} aria-label="Show as" options={layouts.map(([value, label]) => ({ value, label }))} />}
       </ListHead>
       <h2 className="tk-print-title">{title}</h2>
-      {view === 'my' && (kind === 'approve' || kind === 'all') && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review in Supervision: ${waiting('reviews')}`, action: <Link to="/supervision"><Button size="small">Open Supervision</Button></Link> }]} />}
+      {view === 'my' && (kind === 'approve' || kind === 'all') && waiting('reviews') > 0 && <Notice of={[{ tone: 'info', title: `For your review: ${waiting('reviews')}`, action: <Link to="/supervision">Supervision</Link> }]} />}
       {view === 'my' && (
         <div className="tk-kinds">
           <States value={kind} go={(v) => set({ kind: v === 'all' ? null : v, ...(v === 'approve' || v === 'fix' ? { type: null, priority: null, due: null, show: null } : {}) })} options={[mayTasks && { value: 'all', label: 'All', count: counts.all }, mayTasks && { value: 'task', label: 'Tasks', count: counts.task }, { value: 'approve', label: 'To approve', count: counts.approve }, (waitingRows.fixes.length > 0 || kind === 'fix') && { value: 'fix', label: 'To fix', count: counts.fix }]} />

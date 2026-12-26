@@ -688,5 +688,11 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 :root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { color: var(--ant-color-link); }
 :root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
 /* The foot of a dialog or panel: the step is filled, Cancel and every other way out is a word. */
-:root :is(.ant-modal-footer, .ant-drawer-footer) .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
-:root :is(.ant-modal-footer, .ant-drawer-footer) .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
+:root :is(.ant-modal-footer, .ant-drawer-footer, .ant-modal-confirm-btns) .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
+:root :is(.ant-modal-footer, .ant-drawer-footer, .ant-modal-confirm-btns) .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
+/* On a phone the rare tools stand at the top corner beside the title and leave the main button alone on its line. */
+@media (max-width: 600px) {
+  :not(.ss-record.pg-open) > .pg-head:has(> .pg-actions .ant-btn-primary):has(> .pg-actions .ant-btn[aria-label='More actions']) { position: relative; }
+  :not(.ss-record.pg-open) > .pg-head:has(> .pg-actions .ant-btn-primary):has(> .pg-actions .ant-btn[aria-label='More actions']) > .pg-head-main { padding-inline-end: var(--ss-touch); }
+  :not(.ss-record.pg-open) > .pg-head:has(> .pg-actions .ant-btn-primary) > .pg-actions .ant-btn[aria-label='More actions'] { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
+}
