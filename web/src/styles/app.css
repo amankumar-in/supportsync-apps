@@ -931,6 +931,8 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-view > small.is-late, .ls-view-line > small.is-late, .ss-due.is-late { color: var(--ss-bad); font-weight: 600; }
 .ss-due.is-today { color: var(--ss-warn); font-weight: 600; }
 @media (max-width: 600px) { .ss-list-toolbar { flex-wrap: nowrap; } }
+/* On a phone the states of a view keep a line of their own: a button beside them never cuts a state or its count away. */
+@media (max-width: 600px) { .ss-list-toolbar:has(> .ss-states) { flex-wrap: wrap; } .ss-list-toolbar > .ss-states { flex: 1 0 100%; } }
 @media (max-width: 600px) { .ls-view.ant-btn { flex: 0 1 auto; min-width: 0; } .ls-view > b { min-width: 0; overflow: hidden; text-overflow: ellipsis; } .ls-view > small { display: none; } }
 
 /* A phone row of a table whose rows open something (platform/DataTable.tsx, `short`): the name with how it stands at the right, under it the one thing to know. About 72 px. */

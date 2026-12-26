@@ -1,11 +1,11 @@
 // Compliance: what is due first, then each register. Precedent: the work queue and registers of RLDatix and Symplr.
 import { Stopped } from '../../platform/Stopped';
-import { States, useViews, ViewTabs } from '../../platform/Views';
+import { Narrow, States, useViews, ViewTabs } from '../../platform/Views';
 import { COMPLIANCE_VIEWS } from './views';
 import { DisclosuresPage } from './Disclosures';
 import { ProgramPage } from './ProgramPage';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Segmented } from 'antd';
+import { Button } from 'antd';
 import { useState } from 'react';
 import { Link, Navigate, useParams, useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
@@ -31,7 +31,7 @@ function OpenItems({ items, loading, show, setShow, manages }: { items: Item[]; 
   const { object } = useMeta(); const late = items.filter((i) => i.days_left !== null && i.days_left < 0);
   return (
     <>
-      <div className="cp-bar"><Segmented value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, ...(manages ? [{ value: 'mine' as const, label: 'Assigned to me' }] : []), { value: 'late', label: late.length ? `Overdue (${late.length})` : 'Overdue' }]} /></div>
+      <div className="cp-bar"><Narrow label="Show" value={show} onChange={setShow} options={[{ value: 'all', label: 'All' }, ...(manages ? [{ value: 'mine' as const, label: 'Assigned to me' }] : []), { value: 'late', label: late.length ? `Overdue (${late.length})` : 'Overdue' }]} /></div>
       <DataTable<Item> rowKey={(i) => `${i.object}${i.id}`} loading={loading} dataSource={show === 'late' ? late : items} opens={{ to: (i) => i.path }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Due date', 'Type', 'Status']} locale={{ emptyText: show === 'late' ? 'No overdue items' : 'No open items' }} columns={[
         { title: 'Item', render: (_, i) => <strong>{i.object === 'corrective_action' || i.object === 'corrective_plan' || i.object === 'chart_audit' ? i.title : i.number ?? i.title}</strong> }, { title: 'Type', render: (_, i) => (i.object === 'grievance' ? i.title : object(i.object)?.label ?? i.title) },
         { title: 'Status', render: (_, i) => <StatusOf list={i.status_list} value={i.status} /> }, { title: 'Due date', render: (_, i) => (i.due_on ? <Due on={i.due_on} /> : i.object === 'grievance' ? <Status tone="warn">No time limit</Status> : null) }, { title: 'Assigned to', render: (_, i) => i.assigned_name ?? <Status tone="warn">Nobody</Status> },
