@@ -35,7 +35,7 @@ function Editor({ targets }: { targets: Target[] }) {
   return (
     <CrmFrame actions={changed && <Button type="primary" loading={busy} disabled={Object.values(all).some((list) => list.some((p) => !p.from || !p.to))} onClick={() => void save()}>Save mapping</Button>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <div className="ss-list-toolbar"><States value={key} go={setKey} options={targets.map((t) => ({ value: t.key, label: t.label }))} /></div>
+      <div className="ss-list-toolbar"><States value={key} go={setKey} keeps options={targets.map((t) => ({ value: t.key, label: t.label }))} /></div>
       <Section title="Your fields" count={rows.length} extra={<Button onClick={() => set([...rows, {}])}>Add field</Button>}>
         {rows.length === 0 ? <Nothing title="No fields added" /> : (
           <div className="crm-rules">

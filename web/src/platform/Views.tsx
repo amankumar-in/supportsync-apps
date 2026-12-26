@@ -43,8 +43,8 @@ export function ViewsFrame<K extends string>({ title, views, status, about, acti
 }
 
 /** The states of one view: a choice in the line above its list, kept in the address as `?tab=`. Without `go`, the first one is the address without it. */
-export function States<V extends string>({ options, value, onChange, go }: { options: Array<{ value: V; label: string; count?: number; late?: boolean } | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void }) {
-  const [, setParams] = useSearchParams(); const leave = useLeave(); const shown = options.filter((o): o is Exclude<typeof o, false> => Boolean(o));
+export function States<V extends string>({ options, value, onChange, go, keeps }: { options: Array<{ value: V; label: string; count?: number; late?: boolean } | false>; value: V; onChange?: (value: V) => void; /** The view's own way to change the state. */ go?: (value: V) => void; /** What was typed stays when the state changes, so nothing is asked. */ keeps?: boolean }) {
+  const [, setParams] = useSearchParams(); const ask = useLeave(); const leave = keeps ? (run: () => void) => run() : ask; const shown = options.filter((o): o is Exclude<typeof o, false> => Boolean(o));
   return <Radio.Group className="ss-states" aria-label="Show" optionType="button" value={value} options={shown.map((o) => ({ value: o.value, label: <>{o.label}{o.count ? <Count n={o.count} tone={o.late ? 'late' : undefined} /> : null}</> }))}
     onChange={(e) => leave(() => { const v = e.target.value as V; if (go) go(v); else setParams((now) => { const next = new URLSearchParams(now); if (v === shown[0]!.value) next.delete('tab'); else next.set('tab', v); return next; }); onChange?.(v); })} />;
 }
