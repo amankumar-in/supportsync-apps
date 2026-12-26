@@ -133,3 +133,18 @@ export function TextDraft({ kind, record, useLabel, onUse }: { kind: string; rec
     </Card>
   );
 }
+
+/** What the AI prepared for a visit, on the visit's own page and, in short, on the member's page: what happened last and what to ask, with its sources. It is reading matter; nothing is saved from it. */
+export function VisitPrepared({ visitId, memberId, short }: { visitId?: string; memberId?: string; short?: boolean }) {
+  const { message } = App.useApp(); const q = useDrafts(visitId ? { type: 'calendar_event', id: visitId } : undefined); const [busy, setBusy] = useState(false);
+  const d = q.data?.drafts.find((x) => x.kind === 'visit' && (visitId || x.member_id === memberId)) as Draft<Visit> | undefined; if (!d) return null; const c = d.content;
+  const remove = async () => { setBusy(true); try { await act('use_ai_draft', { id: d.id }); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not remove it.'); } finally { setBusy(false); } };
+  return (
+    <section className={short ? 'ai-prepared is-short' : 'ai-prepared'} aria-label={d.title}>
+      <header><h3 className="ai-title"><span className="ai-spark"><Spark /></span>{short ? d.title : 'Prepared for this visit'}</h3><span className="ai-note">{PROPOSED} · {d.made_from.charAt(0).toLowerCase() + d.made_from.slice(1)}</span>{!short && <Button type="text" size="small" loading={busy} onClick={() => void remove()}>Remove</Button>}</header>
+      <ul className="ai-points">{(short ? c.summary.slice(0, 2) : c.summary).map((s) => <li key={s}>{s}</li>)}</ul>
+      {!short && c.ask.length > 0 && <><h4 className="ai-sub">Ask today</h4><ul className="ai-points">{c.ask.map((s) => <li key={s}>{s}</li>)}</ul></>}
+      {short ? <p className="ai-go"><Link to={draftPlace(d as unknown as Draft)}>Open the visit</Link></p> : <Sources facts={c.facts} />}
+    </section>
+  );
+}

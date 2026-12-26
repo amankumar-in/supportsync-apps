@@ -75,7 +75,7 @@ function ReleaseDialog({ item, onClose }: { item: ReviewItem; onClose: () => voi
     ]}>
       <p><Link to={`/o/member/${item.member_id}`} onClick={onClose}>{item.member_name}</Link>{item.responded_at && <Typography.Text type="secondary"> · {formatDate(item.responded_at)}</Typography.Text>}</p>
       <Descriptions column={1} size="small" bordered className="ss-gap-bottom" items={(item.fields ?? []).map((f) => ({ key: f.label, label: f.label, children: f.sent ?? 'Not specified' }))} />
-      <p>{item.on_file}. <Link to={`/o/member/${item.member_id}?tab=consents`} onClick={onClose}>Open consents</Link></p>
+      <p>{item.on_file}. <Link to={`/o/member/${item.member_id}?tab=chart-consents`} onClick={onClose}>Open consents</Link></p>
     </Modal>
   );
 }

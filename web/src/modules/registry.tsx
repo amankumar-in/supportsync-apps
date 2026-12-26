@@ -9,7 +9,7 @@ export interface ModuleRoute { path: string; element: LazyExoticComponent<Compon
 export interface RecordExtras { tabs?: Array<{ key: string; label: ReactNode; children: ReactNode; /** The tab has its own buttons: Edit moves to the menu. */ ownWork?: boolean }>; actions?: ReactNode; banner?: ReactNode; head?: RecordHead; /** Stands in the right column, above the activity. */ side?: ReactNode }
 /** What a record type puts in its own head: a picture, the line under the name, and its actions. `buttons` stand on the page (the last one is the
  *  main one); with a head of its own, every other action of the record goes into the menu, Edit included. */
-export interface RecordHead { photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** Fields the head already states, so Key facts leaves them out. */ shown?: string[]; /** Details too shows filled fields only and leaves out the ones in `shown`; the empty ones are behind a button. */ filledOnly?: boolean; /** What the record's rules never allow, or its own banner says better. */ without?: Array<'stages' | 'clone' | 'delete'>; /** Facts worked out from other records, at the end of Key facts. */ facts?: ReactNode; /** The tab of this page that holds the whole story: the Activity column shows the newest entries and leads there, so the story is not kept twice. */ story?: string }
+export interface RecordHead { /** The name in the head, when it reads differently there than in a list. */ title?: string; photo?: ReactNode; status?: ReactNode; about?: ReactNode; buttons?: ReactNode; folded?: ReactNode; /** What stands in the line under the stages, said once on the page. */ stageNote?: ReactNode; /** Fields the head already states, so Key facts leaves them out. */ shown?: string[]; /** Details too shows filled fields only and leaves out the ones in `shown`; the empty ones are behind a button. */ filledOnly?: boolean; /** What the record's rules never allow, or its own banner says better. */ without?: Array<'stages' | 'clone' | 'delete'>; /** Facts worked out from other records, at the end of Key facts. */ facts?: ReactNode; /** The tab of this page that holds the whole story: the Activity column shows the newest entries and leads there, so the story is not kept twice. */ story?: string }
 type ExtrasFn = (record: import('../lib/types').RecordRow, def: import('../lib/types').ObjectDef, can: (permission: string) => boolean) => RecordExtras;
 const recordExtras = new Map<string, ExtrasFn[]>();
 /** Adds buttons, banners or tabs to the record page of one record type ("*" for every type). */
@@ -46,7 +46,7 @@ export const listColumnFor = (object: string): ListColumn | undefined => listCol
 /** Groups a record page's tabs into a few top-level sections (like Epic or Salesforce): each group lists tab keys
  *  ("details", "history", "rel-<object>-<field>" for related lists, or a module's tab key). Tabs left out of every
  *  group are hidden, so a module's duplicate list can be retired here. */
-export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string> }
+export interface RecordGroup { key: string; label: string; tabs: string[]; labels?: Record<string, string>; /** Looked at seldom: its parts open from the menu of the head, and it has no tab until one is open. */ menu?: boolean; /** Its first part is the page itself, without a box; the others follow it closed. */ lead?: boolean; /** Parts that stand in full on their tab (platform/TabParts.tsx): `titled` gets the part's name over it, `bare` has a title of its own. The others show in short form, or as a line that opens them. */ open?: Record<string, 'titled' | 'bare'> }
 const recordLayouts = new Map<string, RecordGroup[]>();
 /** Around each general list of related records on a record page: a choice above it and more filters (the member's lists follow the chosen case). */
 export type RelatedScope = (props: { recordId: string; other: ObjectDef; children: (more: { within: FilterSet[]; defaults: Record<string, unknown> }) => ReactNode }) => ReactNode;
@@ -63,6 +63,11 @@ export function registerTabsLeftOut(object: string, keys: string[], useWhen: (re
 const never = () => false;
 export function useTabsLeftOut(object: string, record: import('../lib/types').RecordRow | undefined): string[] { const rule = tabsLeftOut.get(object); const yes = (rule?.useWhen ?? never)(record); return rule && yes ? rule.keys : []; }
 export function registerRecordLayout(object: string, groups: RecordGroup[]) { recordLayouts.set(object, groups); }
+/** A part of a record's tab in short form: its newest rows, one action and the way to all of it (`all`). */
+export type PartGlance = ComponentType<{ record: import('../lib/types').RecordRow; all: string }>;
+const glances = new Map<string, PartGlance>();
+export const registerPartGlance = (object: string, part: string, glance: PartGlance) => { glances.set(`${object}:${part}`, glance); };
+export const partGlance = (object: string, part: string) => glances.get(`${object}:${part}`);
 /** A button inside one section of a record's form, such as “Copy from member” (ELIG-002). It reads and fills the form's fields. */
 export type SectionAction = (form: FormInstance) => ReactNode;
 const sectionActions = new Map<string, SectionAction>();
@@ -70,6 +75,15 @@ export const registerSectionAction = (object: string, section: string, action: S
 export const sectionActionFor = (object: string, section: string) => sectionActions.get(`${object}:${section}`);
 
 export const layoutFor = (object: string): RecordGroup[] | undefined => recordLayouts.get(object);
+/** Tabs and places of a record page that moved or got another name: the old one, as it stands in an address (`tab`, or `tab#place` for a place inside a tab), and the
+ *  tab that holds it now. Links in emails, tasks and notices that were written before keep arriving. A page that moves or renames a tab adds its line here. */
+const movedTabs = new Map<string, Record<string, string>>();
+export function registerMovedTabs(object: string, moved: Record<string, string>) { movedTabs.set(object, { ...movedTabs.get(object), ...moved }); }
+/** The tab an address asks for, in today's names. An address that names only a group (`?group=`, the way before `?tab=`) asks for that group. */
+export function tabAsked(object: string, tab: string | null, place: string, group: string | null): string | null {
+  const moved = movedTabs.get(object) ?? {}; const asked = tab ?? group; if (!asked) return null;
+  return moved[`${asked}${place}`] ?? moved[asked] ?? asked;
+}
 export const extrasFor = (object: string): ExtrasFn[] => [...(recordExtras.get('*') ?? []), ...(recordExtras.get(object) ?? [])];
 
 export interface NavItem { key: string; label: string; path: string; group: string; icon?: ReactNode; permission?: string; order?: number }

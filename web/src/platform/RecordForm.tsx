@@ -1,7 +1,7 @@
 import { recordPath } from './FieldValue';
 import { useQuery } from '@tanstack/react-query';
 import { numberProblem } from '../ui/number';
-import { Alert, App, Button, Col, Collapse, Drawer, Form, Progress, Radio, Row, Space, Typography } from 'antd';
+import { Alert, App, Button, Col, Collapse, Drawer, Form, Radio, Row, Space, Typography } from 'antd';
 import { Link } from 'react-router';
 import { useEffect, useMemo, useRef, useState, type FocusEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
@@ -18,9 +18,10 @@ import { AddressNote } from './AddressNote';
 import { FieldInput } from './FieldInput';
 import { FieldValue } from './FieldValue';
 import { InPlace } from './in-place';
-import { useSize } from '../ui/size';
 import { Notice } from '../ui/Page';
 import { isRequired } from '../lib/required';
+import { Icon } from '../ui/Icon';
+import { useSize } from '../ui/size';
 
 interface Props {
   object: string;
@@ -152,7 +153,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
   useEffect(() => { if (refused) refusedRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }); }, [refused]);
   useEffect(() => setRefused(null), [open]);
   const [base, setBase] = useState(record ?? null); const [clash, setClash] = useState<{ fields: FieldDef[]; mine: Record<string, unknown>; by: string | null } | null>(null); const [picked, setPicked] = useState<Record<string, 'theirs' | 'mine'>>({});
-  const [leaving, setLeaving] = useState(false); const [step, setStep] = useState(0);
+  const [leaving, setLeaving] = useState(false); const [added, setAdded] = useState<string[]>([]); const phone = useSize() === 'phone';
   const fields = useMemo(() => editableFields(def, creating), [def, creating]);
   const values = Form.useWatch([], form) as Record<string, unknown> | undefined;
   const draft = useFormDraft(def.addOnly ? null : placeOf(object, record, defaults, def), open, CLOSED.some((k) => isSet(record?.[k]) || isSet(defaults?.[k])) ? null : `${meta.agency.id}:${meta.user.id}`);
@@ -174,7 +175,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       }
       Object.assign(initial, defaults);
     }
-    form.setFieldsValue(initial); setBase(record ?? null); setClash(null); setPicked({}); setLeaving(false); setStep(0);
+    form.setFieldsValue(initial); setBase(record ?? null); setClash(null); setPicked({}); setLeaving(false); setAdded([]);
     setDirty(false);
     setAllFields(false); setOpened(null); setMarked([]);
   };
@@ -233,7 +234,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       // What the opener set and the form does not show goes along as well.
       input = { ...(record ? {} : defaults), ...(await form.validateFields()) };
     } catch (error) {
-      const wrong = (error as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields ?? []; reveal(wrong.map((w) => String(w.name[0])));
+      const wrong = (error as { errorFields?: Array<{ name: Array<string | number> }> }).errorFields ?? []; unfold(wrong.map((w) => String(w.name[0])));
       // Two or more are listed above the form (ui/antd.tsx), and the cursor goes there.
       if (wrong.length === 1) form.scrollToField(wrong[0]!.name, { behavior: 'smooth', block: 'center' });
       return;
@@ -259,7 +260,7 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
         const marks = known.map((f) => ({ name: f.path, errors: [f.message.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase())] }));
         // A field that is not in front of the person (short form, closed part, other step, hidden by an answer) is brought up, and its reason is said with its name.
         const unseen = error.fields.filter((f) => !onScreen(f.path));
-        form.setFields(marks); reveal(known.map((f) => f.path)); setMarked(marks);
+        form.setFields(marks); unfold(known.map((f) => f.path)); setMarked(marks);
         if (unseen.length) setRefused(unseen.map((f) => named(f.path, f.message)).join(' '));
       } else setRefused(error instanceof Error ? error.message : 'Could not save.');
     }
@@ -298,17 +299,19 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     .map((section) => ({ ...section, fields: section.fields.map((key) => fields.get(key)).filter((f): f is FieldDef => Boolean(f) && (!short || Boolean(f!.quickAdd || (f!.required && !(object !== 'member' && f!.default !== undefined))))) }))
     .filter((section) => section.fields.length);
   const sections = partsOf(quick);
-  const startOpen = sections.filter((s) => !s.collapsed || !creating).map((s) => s.key); const openNow = opened ?? startOpen;
+  // A new record opens with the parts that must be filled in, and the first one; a part that is seldom used is one line until it is needed (Midday's panel, and
+  // Jobber's "Add email" on a phone). A record that exists shows all its parts. A part with a field that was refused opens by itself.
+  const startOpen = sections.filter((s, i) => !creating || (!s.collapsed && (i === 0 || s.fields.some((f) => visible(f) && needed(f))))).map((s) => s.key); const openNow = opened ?? startOpen;
 
   /** Whether the person has this field in front of them. */
-  const onScreen = (key: string) => sections.some((s, i) => (!steps || i === now) && (sections.length === 1 || steps || openNow.includes(s.key)) && s.fields.some((f) => f.key === key && visible(f)));
-  /** Opens whatever part of the form a field stands in: all fields, a closed part, another step. */
+  const onScreen = (key: string) => sections.some((s) => (sections.length === 1 || openNow.includes(s.key)) && s.fields.some((f) => f.key === key && visible(f)));
+  /** Opens whatever part of the form a field stands in: all fields or a closed part. */
   const reveal = (keys: string[]) => {
     const short = keys.some((k) => !sections.some((s) => s.fields.some((f) => f.key === k)));
     const all = partsOf(quick && !short); const holds = all.filter((s) => s.fields.some((f) => keys.includes(f.key)));
     if (!holds.length) return;
     if (quick && short) setAllFields(true);
-    setOpened([...new Set([...openNow, ...holds.map((s) => s.key)])]); setStep(all.indexOf(holds[0]!));
+    setOpened([...new Set([...openNow, ...holds.map((s) => s.key)])]);
   };
   const named = (path: string, said: string) => {
     const label = def.fields.find((f) => f.key === path)?.label ?? fields.get(path)?.label; const words = said.replace(/^[^:]+:\s*/, '').replace(/^./, (c) => c.toUpperCase());
@@ -328,12 +331,21 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     }, 0);
   };
 
+  // On a phone a new record asks for what is needed and what already has an answer; every other field is one line that opens it
+  // (after Jobber's "Add email"). A form of up to eight fields is one column.
+  const few = sections.reduce((n, x) => n + x.fields.filter(visible).length, 0) <= 8;
+  const filled = (field: FieldDef) => { const v = form.getFieldValue(field.key) as unknown; return field.type === 'boolean' || (v !== undefined && v !== null && v !== '' && !(Array.isArray(v) && !v.length)); };
+  const waits = (field: FieldDef) => phone && creating && !needed(field) && !added.includes(field.key) && !filled(field);
+  const add = (field: FieldDef) => { setAdded((had) => [...had, field.key]); window.setTimeout(() => document.querySelector<HTMLElement>(`.ss-form-drawer [data-field="${field.key}"] :is(input, textarea, [contenteditable])`)?.focus(), 0); };
+  // The smaller group carries the mark: a form of mostly free fields says "(required)" at the few, one of mostly required fields "(optional)" at the rest.
+  const all = sections.flatMap((x) => x.fields.filter(visible)); const mostFree = all.filter((f) => !needed(f)).length > all.length / 2;
+  const requiredWords = mostFree ? (label: ReactNode, { required }: { required: boolean }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label) : undefined;
   const renderSection = (section: (typeof sections)[number]) => (
     <Row gutter={16}>
       {sectionActionFor(object, section.key) && <Col span={24}>{sectionActionFor(object, section.key)!(form)}</Col>}
-      {section.fields.filter(visible).map((field) => (
+      {section.fields.filter((f) => visible(f) && !waits(f)).map((field) => (
         // eslint-disable-next-line react-hooks/refs -- `left` runs when the field is left, never while the form is drawn
-        <Col key={field.key} onBlur={(e) => left(field, e)} {...span(field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
+        <Col key={field.key} data-field={field.key} onBlur={(e) => left(field, e)} {...span(few || field.type === 'textarea' || field.type === 'richtext' ? 1 : section.columns)}>
           <Form.Item
             name={field.key}
             label={field.label}
@@ -347,12 +359,14 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
           </Form.Item>
         </Col>
       ))}
+      {section.fields.filter((f) => visible(f) && waits(f)).map((field) => (
+        <Col key={field.key} span={24}><Button type="link" className="ss-form-add" icon={<Icon name="plus" size={16} />} aria-label={`Add ${field.label}`} onClick={() => add(field)}>{field.label}</Button></Col>
+      ))}
     </Row>
   );
 
-  // On a phone a long new form is filled in part by part.
-  const phone = useSize() === 'phone'; const steps = phone && creating && sections.length > 2; const now = Math.min(step, sections.length - 1); const last = !steps || now === sections.length - 1;
-  const onward = async () => { try { await form.validateFields(sections[now]!.fields.filter(visible).map((f) => f.key)); setStep(now + 1); document.querySelector('.ss-form-drawer .ant-drawer-body')?.scrollTo({ top: 0 }); } catch { /* the fields say it */ } };
+  /** Opens the part a field stands in, and on a phone the field itself when it waits behind its "+ Label". */
+  const unfold = (keys: string[]) => { reveal(keys); setAdded((had) => [...new Set([...had, ...keys])]); };
   const offered = draft.found && !dirty ? draft.found : null;
   const footer = leaving ? (
     <div className="ss-drawer-footer is-leaving" role="alertdialog" aria-label="Unsaved changes">
@@ -364,8 +378,8 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
     </div>
   ) : (
     <div className="ss-drawer-footer">
-      {steps && now > 0 ? <Button onClick={() => setStep(now - 1)}>Back</Button> : <Button onClick={close}>{back ? `Back to ${back}` : 'Cancel'}</Button>}
-      {last ? <Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button> : <Button type="primary" onClick={() => void onward()}>Next</Button>}
+      <Button onClick={close}>{back ? `Back to ${back}` : 'Cancel'}</Button>
+      <Button type="primary" loading={save.isPending} onClick={() => void submit()}>Save</Button>
     </div>
   );
 
@@ -388,18 +402,13 @@ function Fields({ object, open, onClose, record, defaults, defaultLabels, onSave
       ) : null}
       {dupEnabled && duplicates.data?.askSupervisor ? <Alert type="warning" showIcon className="ss-gap-bottom" title="Ask a supervisor to check for an existing record" /> : null}
       <div ref={refusedRef}><Notice of={[refused && { tone: 'bad', title: refused }]} /></div>
-      <Form form={form} layout="vertical" onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); if (mayHold) { const all = { ...(form.getFieldsValue(true) as Record<string, unknown>) }; draft.keep(record ? changes(all) : all); } }} scrollToFirstError onFinish={() => void submit()}
+      <Form form={form} layout="vertical" requiredMark={requiredWords} onValuesChange={(changed: Record<string, unknown>) => { setDirty(true); tidy(changed); if (mayHold) { const all = { ...(form.getFieldsValue(true) as Record<string, unknown>) }; draft.keep(record ? changes(all) : all); } }} scrollToFirstError onFinish={() => void submit()}
         // Enter in a date, time or dropdown field picks the value; it never saves the whole form half-filled.
         onKeyDown={(e) => { if (e.key === 'Enter' && (e.target as HTMLElement).closest('.ant-picker, .ant-select')) e.preventDefault(); }}>
-        {steps ? (
-          <>
-            <div className="ss-steps"><span>Step {now + 1} of {sections.length}</span><b>{sections[now]!.label}</b><Progress percent={((now + 1) / sections.length) * 100} showInfo={false} size="small" aria-label="Progress" /></div>
-            {sections.map((section, i) => <div key={section.key} hidden={i !== now}>{renderSection(section)}</div>)}
-          </>
-        ) : sections.length > 1 ? (
+        {sections.length > 1 ? (
           <Collapse
             ghost
-            activeKey={openNow} onChange={(keys) => setOpened(keys as string[])}
+            className="ss-form-parts" activeKey={[sections[0]?.key ?? '', ...openNow]} onChange={(keys) => setOpened([keys].flat().map(String))}
             items={sections.map((section) => ({ key: section.key, label: <Typography.Text strong>{section.label}</Typography.Text>, children: renderSection(section), forceRender: true }))}
           />
         ) : sections[0] ? renderSection(sections[0]) : null}
