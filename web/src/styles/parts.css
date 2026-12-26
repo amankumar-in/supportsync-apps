@@ -679,14 +679,17 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
    frame, so the step is the one shape the eye finds (ui/Actions.tsx). */
 :root .pg-actions .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
 :root .pg-actions .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); color: var(--ss-ink); }
-/* The action of a part (add, new, edit) is a word beside its title, never a framed button: the same on every part. */
-:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-link); }
-:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(.ant-btn-icon-only) { padding-inline: var(--ss-8); }
-:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
-/* A side block holds facts: what can be done with a fact there is a word beside it. */
-:root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; padding-inline: var(--ss-4); }
-:root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { color: var(--ant-color-link); }
-:root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
+/* Inside a page only its step is filled. Every other button with words (add, new, edit, filter, export, remove, try again) is a word in the
+   color of a link, wherever it stands: beside a part's title, in a side block, in a notice, under a list. One rule for all of them. What keeps
+   a frame: buttons joined to a field or to each other. The same inside a panel or a dialog. */
+:root :is(.ss-page, .pg-fill, .ant-drawer-header, .ant-drawer-body, .ant-modal-body) .ant-btn.ant-btn-default:not(.ant-btn-dangerous, .ant-btn-compact-item, .ant-btn-compact-first-item, .ant-btn-compact-last-item, .ant-btn-icon-only, .ant-btn-circle) { border-color: transparent; background: none; box-shadow: none; padding-inline: var(--ss-8); }
+:root :is(.ss-page, .pg-fill, .ant-drawer-header, .ant-drawer-body, .ant-modal-body) .ant-btn.ant-btn-default:not(.ant-btn-dangerous, .ant-btn-compact-item, .ant-btn-compact-first-item, .ant-btn-compact-last-item, .ant-btn-icon-only, .ant-btn-circle):not(:disabled) { color: var(--ant-color-link); }
+:root :is(.ss-page, .pg-fill, .ant-drawer-header, .ant-drawer-body, .ant-modal-body) .ant-btn.ant-btn-default:not(.ant-btn-dangerous, .ant-btn-compact-item, .ant-btn-compact-first-item, .ant-btn-compact-last-item, .ant-btn-icon-only, .ant-btn-circle):not(:disabled):hover { background: var(--ss-selected); color: var(--ant-color-link); }
+:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
+:root :is(.pg-section, .pg-panel, .pg-block) > header .ant-btn.ant-btn-default:not(.ant-btn-dangerous, :disabled) { color: var(--ant-color-link); }
+:root .pg-block .ant-btn.ant-btn-default:not(.ant-btn-dangerous, .ant-btn-icon-only) { padding-inline: var(--ss-4); }
+/* The actions of a page's head and the bar of a list keep the color of ink: they are tools, and the step beside them is the color. */
+:root .pg-actions .ant-btn.ant-btn-default:not(.ant-btn-dangerous, :disabled), :root .ss-list-toolbar .ant-btn.ant-btn-default:not(.ant-btn-dangerous, :disabled) { color: var(--ss-ink); }
 /* The foot of a dialog or panel: the step is filled, Cancel and every other way out is a word. */
 :root :is(.ant-modal-footer, .ant-drawer-footer, .ant-modal-confirm-btns) .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; }
 :root :is(.ant-modal-footer, .ant-drawer-footer, .ant-modal-confirm-btns) .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
@@ -696,10 +699,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   :not(.ss-record.pg-open) > .pg-head:has(> .pg-actions .ant-btn-primary):has(> .pg-actions .ant-btn[aria-label='More actions']) > .pg-head-main { padding-inline-end: var(--ss-touch); }
   :not(.ss-record.pg-open) > .pg-head:has(> .pg-actions .ant-btn-primary) > .pg-actions .ant-btn[aria-label='More actions'] { position: absolute; inset-block-start: 0; inset-inline-end: 0; }
 }
-/* What a notice offers is a word at its end, in the color of a link. */
-:root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; padding-inline: var(--ss-4); }
-:root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { color: var(--ant-color-link); }
-:root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
+:root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { padding-inline: var(--ss-4); }
 
 /* A list of work: the button that is the point of a row (Book, Accept, Approve) is soft, never the solid of the page's one step, so a list of
    ten rows does not hold ten solid buttons; any other button in a row is a word. A dangerous one keeps its red. */
