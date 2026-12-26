@@ -52,7 +52,7 @@ export async function followCalendar(ctx: Ctx, eventIds: string[], quiet = false
     if (status === 'pending' && r?.status !== 'pending' && !quiet) {
       const [m] = await query<{ supervisor_user_id: string | null }>(`select supervisor_user_id from staff_account where agency_id = $1 and user_id = $2`, [ctx.agency.id, e.staff_id]);
       const { tell } = await import('./service.js'); const { readableDay } = await import('./logic.js');
-      await tell(ctx.agency.id, m?.supervisor_user_id ?? null, 'Time off request pending your decision', `${ctx.user.name}: ${readableDay(values.start_date)}${values.end_date === values.start_date ? '' : ` to ${readableDay(values.end_date)}`}`, '/workforce/time-off?tab=decide');
+      await tell(ctx.agency.id, m?.supervisor_user_id ?? null, 'Time off request pending your decision', `${ctx.user.name}: ${readableDay(values.start_date)}${values.end_date === values.start_date ? '' : ` to ${readableDay(values.end_date)}`}`, '/workforce/time?tab=time-off&state=decide');
     }
   }
 }

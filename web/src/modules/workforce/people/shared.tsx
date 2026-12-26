@@ -1,5 +1,4 @@
 // Shared by the Staff screens: the page frame, the data calls and the labels for states.
-import { PageSwitch } from '../../../shell/PageSwitch';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Avatar, Typography } from 'antd';
 import type { ReactNode } from 'react';
@@ -12,7 +11,7 @@ import { Status, Head, Page } from '../../../ui/Page';
 
 /** A page of the Staff area. One that shares its menu entry with others (`under` in shell/nav.tsx) shows the switch by itself. */
 export function StaffPageFrame({ title, about, actions, children, tag }: { title: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode }) {
-  return <Page className="wf-page"><Head title={title} status={tag} about={about ?? <PageSwitch />} actions={actions} />{children}</Page>;
+  return <Page className="wf-page"><Head title={title} status={tag} about={about} actions={actions} />{children}</Page>;
 }
 
 export const useWorkforce = <T,>(path: string, enabled = true) => useQuery({ queryKey: ['workforce', path], queryFn: () => api<T>(`/api/workforce/${path}`), enabled });

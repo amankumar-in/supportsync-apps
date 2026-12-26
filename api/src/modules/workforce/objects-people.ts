@@ -689,7 +689,7 @@ defineObject({
 
 // ----- Light HR -----
 defineObject({
-  key: 'time_off_request', label: 'Time off request', plural: 'Time off requests', group: 'workforce', icon: 'coffee', hidden: true, numberPrefix: 'TO', dateField: 'start_date', stageField: 'status', route: '/workforce/time-off',
+  key: 'time_off_request', label: 'Time off request', plural: 'Time off requests', group: 'workforce', icon: 'coffee', hidden: true, numberPrefix: 'TO', dateField: 'start_date', stageField: 'status', route: '/workforce/time?tab=time-off',
   description: 'Time off request',
   nameTemplate: '{number}',
   fields: [

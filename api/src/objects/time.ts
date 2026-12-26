@@ -59,7 +59,7 @@ defineObject({
   listColumns: ['user_id', 'date', 'activity', 'minutes', 'funding_source_id', 'program_id', 'cost_code'], defaultSort: { field: 'date', dir: 'desc' }, rowFilter: ownOrTeam, hooks: through('Staff time'),
 });
 defineObject({
-  key: 'staff_expense', label: 'Expense', plural: 'Expenses', group: 'workforce', icon: 'car', hidden: true, noClone: true, numberPrefix: 'EXP', dateField: 'date', stageField: 'status', route: '/workforce/expenses', ownAccessRule: true,
+  key: 'staff_expense', label: 'Expense', plural: 'Expenses', group: 'workforce', icon: 'car', hidden: true, noClone: true, numberPrefix: 'EXP', dateField: 'date', stageField: 'status', route: '/workforce/time?tab=expenses', ownAccessRule: true,
   description: 'Mileage and expenses', nameTemplate: '{number}',
   fields: [
     user('user_id', 'Staff member', { required: true }), pick('type', 'Type', 'staff_expense_type', { required: true }), date('date', 'Date', { required: true }), text('description', 'Purpose', { required: true, maxLength: 300 }), text('from_place', 'From', { maxLength: 200 }), text('to_place', 'To', { maxLength: 200 }),

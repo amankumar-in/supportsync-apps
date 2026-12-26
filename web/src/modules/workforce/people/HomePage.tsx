@@ -39,7 +39,7 @@ function boxes(h: Home, me: string) {
       { value: h.mine.training_overdue, label: 'My training overdue', to: '/workforce/training', alert: true },
       { value: h.mine.training - h.mine.training_overdue, label: 'My training to do', to: '/workforce/training' },
       { value: h.mine.certificates, label: 'My credentials to fix', to: `/workforce/staff/${me}`, alert: true },
-      { value: h.mine.time_off, label: 'My time off ahead', to: '/workforce/time-off' },
+      { value: h.mine.time_off, label: 'My time off ahead', to: '/workforce/time?tab=time-off' },
     ]),
     staff: h.canManage ? shownCounts([
       { value: h.staff.invited, label: 'Invited', to: '/workforce/staff?status=invited' },
@@ -61,7 +61,7 @@ function boxes(h: Home, me: string) {
       h.canManage && { value: h.training.overdue ?? 0, label: 'Training overdue', to: '/workforce/training', alert: true },
       h.canManage && { value: h.training.due ?? 0, label: 'Training due', to: '/workforce/training' },
       { value: h.training.pending_verification ?? 0, label: 'Certificates to verify', to: '/workforce/training?tab=verify' },
-      { value: h.timeOff.toDecide, label: 'Pending time off requests', to: '/workforce/time-off', alert: true },
+      { value: h.timeOff.toDecide, label: 'Pending time off requests', to: '/workforce/time?tab=time-off&state=decide', alert: true },
     ]),
   };
 }

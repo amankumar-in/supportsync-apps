@@ -110,5 +110,5 @@ export async function decideExpense(ctx: Ctx, id: string, input: { approve: bool
     posted = (await createRecord(ctx, 'grant_expense', { grant_id: line.grant_id, budget_line_id: input.budget_line_id, spent_on: e.date, amount: e.amount, description: `${String(e.number)} ${String(e.description)}`.slice(0, 250), reference: e.number })).id;
   }
   await sysUpdate(ctx, 'staff_expense', id, { status: input.approve ? 'approved' : 'returned', decided_by: ctx.user.id, decided_at: now().toISOString(), decision_note: input.note?.trim() || null, grant_expense_id: posted });
-  await closeTask(ctx, key(id)); await notify(ctx, e.user_id, input.approve ? 'Your expense was approved' : 'Your expense was returned', String(e.number), '/workforce/expenses');
+  await closeTask(ctx, key(id)); await notify(ctx, e.user_id, input.approve ? 'Your expense was approved' : 'Your expense was returned', String(e.number), '/workforce/time?tab=expenses');
 }

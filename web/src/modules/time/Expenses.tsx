@@ -1,8 +1,8 @@
-// Staff › Expenses. Follows BambooHR and Expensify: a person's own mileage and expenses with receipts, sent for approval one or many at
+// Staff › Time › Expenses. Follows BambooHR and Expensify: a person's own mileage and expenses with receipts, sent for approval one or many at
 // a time; the approver's list; and the file of approved ones. Mileage starts from the person's own appointments.
 import { CostCodeField, usualCode } from './CostCode';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Drawer, Form, Input, InputNumber, Modal, Select, Tabs, Upload } from 'antd';
+import { App, Button, Drawer, Form, Input, InputNumber, Modal, Select, Upload } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
 import { useState, type ReactNode } from 'react';
@@ -13,29 +13,34 @@ import { agencyToday, formatDate, formatDateTime, formatMoney } from '../../lib/
 import { DataTable } from '../../platform/DataTable';
 import { DateInput, PicklistInput } from '../../platform/FieldInput';
 import { errorText, Loading, useActions, usePick } from '../workforce/people/helpers';
-import { StaffPageFrame } from '../workforce/people/shared';
+import { States } from '../../platform/Views';
 import { Files } from './Reports';
 import { StateTag } from './shared';
 import { Reason } from './TimeCard';
 import type { Expense, ExpensesView, FileRow, Trip } from './types';
 import { Icon } from '../../ui/Icon';
-import { Notice, Count, Facts } from '../../ui/Page';
+import { Notice, Facts } from '../../ui/Page';
 
 const open = (e: Expense) => ['draft', 'returned'].includes(e.status);
-export function ExpensesPage() {
+/** Expenses, a view of Time: its lists are states in the line above, kept in the address as `?state=`. */
+export function Expenses() {
   const [params, setParams] = useSearchParams(); const q = useQuery({ queryKey: ['time', 'expenses'], queryFn: () => api<ExpensesView>('/api/time/expenses') }); const v = q.data; const trip = params.get('trip'); const [edit, setEdit] = useState<Expense | 'new' | null>(trip ? 'new' : null); const [show, setShow] = useState<string | null>(null);
-  const waiting = v?.team.filter((e) => e.status === 'submitted') ?? []; const all = [...(v?.mine ?? []), ...(v?.team ?? [])]; const shown = all.find((e) => e.id === show); const tab = params.get('tab') ?? 'mine'; const close = () => { setEdit(null); if (trip) setParams({}, { replace: true }); };
-  const items = [
-    { key: 'mine', label: 'My expenses', children: <Loading query={q}>{(d) => <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />}</Loading> },
-    ...(v?.is_approver ? [{ key: 'approve', label: <>To approve{waiting.length > 0 && <Count n={waiting.length} tone="fresh" />}</>, children: <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> }, { key: 'team', label: 'Team', children: <List rows={v.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> }] : []),
-    ...(v?.can_export ? [{ key: 'export', label: 'Exports', children: <Exports /> }] : []),
-  ];
+  const waiting = v?.team.filter((e) => e.status === 'submitted') ?? []; const all = [...(v?.mine ?? []), ...(v?.team ?? [])]; const shown = all.find((e) => e.id === show); const asked = params.get('state') ?? 'mine';
+  const keep = (patch: Record<string, string | null>) => setParams((now) => { const next = new URLSearchParams(now); for (const [k, x] of Object.entries(patch)) { if (x) next.set(k, x); else next.delete(k); } return next; }, { replace: true });
+  const close = () => { setEdit(null); if (trip) keep({ trip: null }); };
+  const states = [{ value: 'mine', label: 'My expenses' }, ...(v?.is_approver ? [{ value: 'approve', label: 'To approve', count: waiting.length }, { value: 'team', label: 'Team' }] : []), ...(v?.can_export ? [{ value: 'export', label: 'Exports' }] : [])];
+  const state = states.some((x) => x.value === asked) ? asked : 'mine';
   return (
-    <StaffPageFrame title="Expenses" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>New expense</Button>}>
-      <Tabs activeKey={items.some((i) => i.key === tab) ? tab : 'mine'} onChange={(key) => setParams(key === 'mine' ? {} : { tab: key }, { replace: true })} items={items} />
+    <>
+      <div className="ss-list-toolbar">
+        <States value={state} options={states} go={(x) => keep({ state: x === 'mine' ? null : x })} />
+        <span className="ss-toolbar-spacer" />
+        <Button type="primary" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>New expense</Button>
+      </div>
+      {state === 'export' ? <Exports /> : <Loading query={q}>{(d) => (state === 'approve' ? <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> : state === 'team' ? <List rows={d.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> : <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />)}</Loading>}
       {edit && v && <ExpenseForm view={v} expense={edit === 'new' ? null : edit} trip={trip} onClose={close} />}
       {shown && v && !edit && <Detail view={v} expense={shown} onClose={() => setShow(null)} onEdit={() => { setShow(null); setEdit(shown); }} />}
-    </StaffPageFrame>
+    </>
   );
 }
 function List({ rows, who, onOpen, empty, chosen, onChoose }: { rows: Expense[]; who?: boolean; onOpen: (e: Expense) => void; empty: string; chosen?: string[]; onChoose?: (ids: string[]) => void }) {

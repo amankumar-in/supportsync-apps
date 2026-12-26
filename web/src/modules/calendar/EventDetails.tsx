@@ -185,7 +185,7 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     else if (key === 'new-charge') setCharging(true);
     else if (key === 'missed-fee') modal.confirm({ title: event.status === 'no_show' ? 'Charge no-show fee' : 'Charge late cancellation fee', content: `Bill ${memberName(event)} $${care!.missed_fee!.amount.toFixed(2)}.`, okText: 'Charge fee', onOk: async () => { try { await act('charge_missed_visit_fee', { event_id: event.id }); void message.success('Fee charged'); await queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); } catch (e) { void message.error(errorText(e)); } } });
     else if (key === 'take-payment') setPaying(true);
-    else if (key === 'mileage') { onClose(); navigate(`/workforce/expenses?trip=${encodeURIComponent(event.instance_id)}`); }
+    else if (key === 'mileage') { onClose(); navigate(`/workforce/time?tab=expenses&trip=${encodeURIComponent(event.instance_id)}`); }
     else if (key === 'confirm-request') {
       try {
         const r = await calendarApi.requestConfirmation(event.instance_id);

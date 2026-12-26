@@ -1,6 +1,6 @@
-// Staff › Time off. Follows BambooHR time off: a person's requests and what they have taken this year, the requests
+// Staff › Time › Time off. Follows BambooHR time off: a person's requests and what they have taken this year, the requests
 // waiting for a manager to decide, a calendar of who is out in the coming weeks, and every request for managers.
-import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Tabs, Typography } from 'antd';
+import { Button, Form, Input, InputNumber, Modal, Popconfirm, Select, Space, Typography } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -10,14 +10,15 @@ import { api } from '../../../lib/api';
 import { agencyToday, formatDate, formatDateTime } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { Loading, addDays, useActions, usePick } from './helpers';
-import { count, StaffPageFrame, useWorkforce, useWorkforceRefresh } from './shared';
+import { count, useWorkforce, useWorkforceRefresh } from './shared';
+import { States } from '../../../platform/Views';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 import { MyBalances, TeamBalances } from '../../time/Balances';
 import { Icon } from '../../../ui/Icon';
 import { toneOf } from '../../../ui/tone';
 import { Choose } from '../../../ui/Choose';
-import { Count, Notice, Status } from '../../../ui/Page';
+import { Notice, Status } from '../../../ui/Page';
 
 interface Request { id: string; number: string | null; user_id: string; person: string; /** Empty for someone who may only know that the person is off. */ type: string | null; start_date: string; end_date: string; hours: number | null; reason: string | null; status: string; decided_by: string | null; decision_note: string | null; days: number; can_decide: boolean; /** Members’ appointments that stand on these days. */ appointments?: Array<{ id: string; at: string; title: string }>; /** Colleagues who are off or asked to be on these days. */ also_off?: Array<{ id: string; person: string; start_date: string; end_date: string; pending: boolean }> }
 interface Overview { today: string; needsApproval: boolean; mine: Request[]; toDecide: Request[]; upcoming: Request[]; all: Request[]; takenThisYear: Record<string, number> }
@@ -25,27 +26,33 @@ interface Overview { today: string; needsApproval: boolean; mine: Request[]; toD
 const STATUS_COLOR: Record<string, string | undefined> = { pending: 'gold', approved: 'green', declined: 'red', cancelled: undefined };
 const range = (r: Request) => (r.start_date === r.end_date ? formatDate(r.start_date) : `${formatDate(r.start_date)} to ${formatDate(r.end_date)}`);
 
-export function TimeOffPage() {
+/** Time off, a view of Time: its lists are states in the line above, kept in the address as `?state=`. */
+export function TimeOff() {
   const [params, setParams] = useSearchParams();
   const { can } = useMeta();
   const refresh = useWorkforceRefresh();
   const data = useWorkforce<Overview>('time-off');
-  const tab = params.get('tab') ?? 'mine';
   const manage = can('workforce.manage') || can('scheduling.manage_others');
   const [asking, setAsking] = useState(false);
   const d = data.data;
-  const items = [
-    { key: 'mine', label: 'My time off', children: <Loading query={data}>{(o) => <Mine overview={o} />}</Loading> },
-    ...(d && (d.toDecide.length > 0 || manage) ? [{ key: 'decide', label: <>Pending requests{d.toDecide.length > 0 && <Count n={d.toDecide.length} tone="fresh" />}</>, children: <Decide rows={d.toDecide} /> }] : []),
-    { key: 'calendar', label: 'Team calendar', children: <Loading query={data}>{(o) => <TeamCalendar overview={o} />}</Loading> },
-    ...(manage || can('time.manage') || (d?.toDecide.length ?? 0) > 0 ? [{ key: 'balances', label: 'Balances', children: <TeamBalances /> }] : []),
-    ...(manage ? [{ key: 'all', label: 'All requests', children: <Loading query={data}>{(o) => <AllRequests rows={o.all} />}</Loading> }] : []),
+  const states = [
+    { value: 'mine', label: 'My time off' },
+    ...(d && (d.toDecide.length > 0 || manage) ? [{ value: 'decide', label: 'Pending requests', count: d.toDecide.length }] : []),
+    { value: 'calendar', label: 'Team calendar' },
+    ...(manage || can('time.manage') || (d?.toDecide.length ?? 0) > 0 ? [{ value: 'balances', label: 'Balances' }] : []),
+    ...(manage ? [{ value: 'all', label: 'All requests' }] : []),
   ];
+  const asked = params.get('state') ?? 'mine'; const state = states.some((x) => x.value === asked) ? asked : 'mine';
   return (
-    <StaffPageFrame title="Time off" actions={<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsking(true)}>Request time off</Button>}>
-      <Tabs activeKey={items.some((i) => i.key === tab) ? tab : 'mine'} onChange={(key) => { refresh(); setParams(key === 'mine' ? {} : { tab: key }, { replace: true }); }} items={items} />
+    <>
+      <div className="ss-list-toolbar">
+        <States value={state} options={states} go={(x) => { refresh(); setParams((now) => { const next = new URLSearchParams(now); if (x === 'mine') next.delete('state'); else next.set('state', x); return next; }, { replace: true }); }} />
+        <span className="ss-toolbar-spacer" />
+        <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAsking(true)}>Request time off</Button>
+      </div>
+      {state === 'balances' ? <TeamBalances /> : state === 'decide' && d ? <Decide rows={d.toDecide} /> : <Loading query={data}>{(o) => (state === 'calendar' ? <TeamCalendar overview={o} /> : state === 'all' ? <AllRequests rows={o.all} /> : <Mine overview={o} />)}</Loading>}
       {asking && <RequestDialog manage={can('workforce.manage')} needsApproval={d?.needsApproval ?? true} onClose={() => setAsking(false)} onDone={refresh} />}
-    </StaffPageFrame>
+    </>
   );
 }
 

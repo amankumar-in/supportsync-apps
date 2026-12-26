@@ -23,13 +23,14 @@ export const GROUPS: Array<{ key: string; label: string; icon: ReactNode }> = [
 ];
 
 /** One screen inside an area. `object` makes it the record type's list (its own screen when it has one) and checks view permission. */
-interface PageDef { label: string; /** Set up once: who configures the agency finds it under Admin, in the group of the same name, and not in the area. Everybody else keeps it here. */ setup?: true; /** The same records as the list of this record type, which shows a switch to it: no entry of its own for who opens that list. */ within?: string; /** The path of another page of the area whose head shows a switch to this one (`PageSwitch`): no entry of its own for who opens that page. */ under?: string; /** The page the area's own name opens, so it is not repeated under it. */ own?: true; /** Used less than daily: under More in the menu. */ more?: true; path?: string; object?: string; permission?: string | readonly string[]; also?: string[]; keywords?: string }
+interface PageDef { label: string; /** Set up once: who configures the agency finds it under Admin, in the group of the same name, and not in the area. Everybody else keeps it here. */ setup?: true; /** The same records as the list of this record type, which shows a switch to it: no entry of its own for who opens that list. */ within?: string; /** The page the area's own name opens, so it is not repeated under it. */ own?: true; /** Used less than daily: under More in the menu. */ more?: true; path?: string; object?: string; permission?: string | readonly string[]; also?: string[]; keywords?: string }
 interface AreaDef { key: string; label: string; icon: IconName; pages: PageDef[] }
 interface AdminGroupDef { key: string; label: string; icon: IconName; description: string; pages: PageDef[] }
 
 /** A list that is a view of a page (it was a page of its own once): the search finds it by its own name and opens it, and it can be a favorite. `was` is its old address, `may` the rights of which one is enough, `off` the address the server names when its feature is off. */
 export interface NavView { label: string; to: string; was?: string; may?: string | string[]; off?: string; keywords?: string }
 const VIEWS_OF: Record<string, NavView[]> = {
+  '/workforce/time': [{ label: 'Time off', to: '/workforce/time?tab=time-off', was: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office balances' }, { label: 'Expenses', to: '/workforce/time?tab=expenses', was: '/workforce/expenses', may: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking' }],
   '/tasks': [{ label: 'To approve', to: '/tasks?kind=approve', was: '/approvals', keywords: 'approvals approve reject requests waiting for me' }, { label: 'To fix', to: '/tasks?kind=fix', was: '/billing/fixes', keywords: 'my billing fixes held charge note not signed' },
     { label: 'Asked by me', to: '/tasks?view=asked', keywords: 'approvals my requests waiting take back recall' }, { label: 'Finished approvals', to: '/tasks?view=finished', keywords: 'approved rejected history' },
     { label: 'Scheduling requests', to: '/tasks?view=scheduling', may: 'calendar_event.view', keywords: 'appointment requests time off outside calendar changes approve' }, { label: 'Report releases', to: '/tasks?view=releases', may: 'reports.view', keywords: 'approve report release names' },
@@ -90,9 +91,7 @@ const AREAS: AreaDef[] = [
     { label: 'Directory', path: '/workforce/staff', also: ['/workforce'], own: true, keywords: 'overview workforce HR employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
     { label: 'Credentials', path: '/workforce/credentials', permission: ['credentialing.manage', 'credentialing.read', 'workforce.manage'], keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
-    { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
-    { label: 'Expenses', path: '/workforce/expenses', permission: 'feature.expenses', keywords: 'mileage expense receipt reimbursement miles parking', more: true, under: '/workforce/time' },
-    { label: 'Time off', path: '/workforce/time-off', keywords: 'vacation sick leave PTO requests calendar out of office', more: true },
+    { label: 'Time', path: '/workforce/time', also: ['/workforce/expenses', '/workforce/time-off'], keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours time off vacation sick leave PTO mileage expenses reimbursement' },
     { label: 'Contracts', path: '/o/agency_contract', permission: 'contracts.manage', keywords: 'agency contracts renewal notice deliverables duties reports', more: true },
     { label: 'Onboarding', path: '/workforce/onboarding', permission: 'workforce.manage', keywords: 'offboarding checklist new hire departure templates', more: true },
     { label: 'Productivity', path: '/workforce/productivity', keywords: 'targets notes signed outreach appointments caseload manager', more: true },
@@ -206,15 +205,6 @@ const SALES_AREAS: AreaDef[] = [
 /** The permission a page of the menu names, for the words of a closed page. */
 export const permissionOfPage = (pathname: string): PageDef['permission'] => [...AREAS, ...SALES_AREAS, ...ADMIN].flatMap((a) => a.pages).find((p) => p.path?.split('?')[0] === pathname)?.permission;
 
-/** The pages that share one entry of the menu with this one: the entry's own page first, then those `under` it, each only when the person may open it. */
-export function switchOf(pathname: string, objects: ObjectDef[], can: (permission: string) => boolean): NavPage[] {
-  for (const area of AREAS) {
-    const here = area.pages.find((p) => p.path === pathname); if (!here) continue;
-    const top = here.under ?? here.path!;
-    return [...area.pages.filter((p) => p.path === top), ...area.pages.filter((p) => p.under === top)].map((p) => resolve(p, objects, can)).filter((p): p is NavPage => p !== null);
-  }
-  return [];
-}
 
 /** What the menu lists: a page that stands inside another one is left to the search. */
 export const listed = <A extends { pages: NavPage[] }>(areas: A[]): A[] => areas.map((a) => ({ ...a, pages: a.pages.filter((p) => !p.inside) }));
@@ -222,8 +212,7 @@ export const listed = <A extends { pages: NavPage[] }>(areas: A[]): A[] => areas
 export function buildAreas(objects: ObjectDef[], can: (permission: string) => boolean, company = false, off: string[] = []): NavArea[] {
   // Without messaging in the package there is no Inbox: notifications stay under the bell.
   return (company ? SALES_AREAS : AREAS).filter((area) => area.key !== 'inbox' || can('module.messaging')).map((area) => {
-    const lead = (path: string) => { const l = area.pages.find((x) => x.path === path); return Boolean(l && resolve(l, objects, can, off)); };
-    const pages = area.pages.map((p) => { const page = resolve(p, objects, can, off); return page && ((p.within && can(`${p.within}.view`)) || (p.under && lead(p.under)) || (p.setup && !company && configures(can))) ? { ...page, inside: true as const } : page; }).filter((p): p is NavPage => p !== null);
+    const pages = area.pages.map((p) => { const page = resolve(p, objects, can, off); return page && ((p.within && can(`${p.within}.view`)) || (p.setup && !company && configures(can))) ? { ...page, inside: true as const } : page; }).filter((p): p is NavPage => p !== null);
     // Whoever opens no members (the administrator of a real agency) is offered no “Members”: what stays of the area is named after what it opens (R-057).
     const label = area.key === 'members' && !can('member.view') ? (pages.find((p) => p.path === '/compliance')?.label ?? pages[0]?.label ?? area.label) : area.label;
     return { key: area.key, label: w(label), icon: area.icon, path: pages[0]?.path ?? '/', pages, prefixes: prefixesOf(pages, area.pages, objects) };

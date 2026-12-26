@@ -100,7 +100,7 @@ export function complianceTarget(sourceKey: string | null | undefined, memberId?
   if (kind === 'time_request') return '/workforce/time?tab=team';
   if (kind === 'time_cards') return `/workforce/time?tab=team&period=${id}`;
   if (kind === 'time_card') return `/workforce/time?period=${id}`;
-  if (kind === 'staff_expense') return '/workforce/expenses?tab=approve';
+  if (kind === 'staff_expense') return '/workforce/time?tab=expenses&state=approve';
   if (kind === 'foster_log') return '/foster-care?tab=reports';
   if (kind === 'billing_change') return `/billing/setup/changes/${id}`;
   if (kind === 'payer_contract') return id && id !== 'none' ? `/billing/setup/contracts/${id}` : '/billing/setup/contracts';
