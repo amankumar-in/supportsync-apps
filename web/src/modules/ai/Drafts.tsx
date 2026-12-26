@@ -53,7 +53,7 @@ export function DraftsCard() {
 function VisitSummary({ draft, onClose }: { draft: Draft<Visit>; onClose: () => void }) {
   const { message } = App.useApp(); const [busy, setBusy] = useState(false); const c = draft.content; const done = async () => { setBusy(true); try { await act('use_ai_draft', { id: draft.id }); onClose(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setBusy(false); } };
   return (
-    <Modal open title={<>{draft.title} <Tag variant="filled" color="gold">{PROPOSED}</Tag></>} onCancel={onClose} width={600} footer={[<Button key="d" loading={busy} onClick={() => void done()}>Remove from list</Button>, <Link key="m" to={`/o/member/${draft.member_id}`}><Button type="primary">Open member</Button></Link>]}>
+    <Modal open title={<>{draft.title} <Tag variant="filled" color="gold">{PROPOSED}</Tag></>} onCancel={onClose} width={600} footer={[<Button key="d" loading={busy} onClick={() => void done()}>Remove from list</Button>, <Link key="m" to={`/o/member/${draft.member_id}`}><Button type="primary">Member’s record</Button></Link>]}>
       <p><Link to={`/o/member/${draft.member_id}`}>{draft.member}</Link></p>
       <ul className="ai-points">{c.summary.map((s) => <li key={s}>{s}</li>)}</ul>
       {c.ask.length > 0 && <><h4 className="ai-sub">Ask today</h4><ul className="ai-points">{c.ask.map((s) => <li key={s}>{s}</li>)}</ul></>}

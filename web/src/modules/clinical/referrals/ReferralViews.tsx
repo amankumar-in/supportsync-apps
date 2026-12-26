@@ -24,7 +24,7 @@ export function ReferralTable({ rows, loading, showMember = true, empty, view = 
     <DataTable<RefRow> rowKey="id" opens={{ to: (r) => pathOf(r.id) }} loading={loading} dataSource={rows} scroll={{ x: 'max-content' }} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['Status', 'Organization', 'Follow-up']} locale={{ emptyText: <Nothing title={empty} /> }}
       columns={[
         { title: 'Service', key: 's', render: (_, r) => <><b>{label('referral_out_service', r.service)}</b><span className="bl-under">{[r.number, r.service_detail].filter(Boolean).join(', ')}</span></> },
-        ...(showMember ? [{ title: 'Member', key: 'm', render: (_: unknown, r: RefRow) => <Link to={memberPath(r.member_id)}>{r.member_name || 'Open member'}</Link> }] : []),
+        ...(showMember ? [{ title: 'Member', key: 'm', render: (_: unknown, r: RefRow) => <Link to={memberPath(r.member_id)}>{r.member_name || 'Member’s record'}</Link> }] : []),
         { title: 'Organization', dataIndex: 'organization_name' }, { title: 'Status', key: 'st', render: (_, r) => <StateTag r={r} /> },
         ...(view !== 'draft' ? [{ title: 'Sent', dataIndex: 'sent_on', render: (v: string | null) => <span className="ss-keep">{v ? formatDate(v) : 'Not sent'}</span>, sorter: (a: RefRow, b: RefRow) => String(a.sent_on).localeCompare(String(b.sent_on)) }] : []),
         ...(view === 'open' ? [{ title: 'Last update', key: 'u', render: (_: unknown, r: RefRow) => (r.aging ? r.aging.stale ? <Status tone="warn">{`${days(r.aging.daysSinceUpdate)} ago`}</Status> : r.aging.daysSinceUpdate === 0 ? 'Today' : `${days(r.aging.daysSinceUpdate)} ago` : null), sorter: (a: RefRow, b: RefRow) => (a.aging?.daysSinceUpdate ?? 0) - (b.aging?.daysSinceUpdate ?? 0) },
