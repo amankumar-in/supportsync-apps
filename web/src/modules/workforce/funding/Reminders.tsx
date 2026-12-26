@@ -4,13 +4,16 @@ import { useState } from 'react';
 import { useMeta } from '../../../lib/meta';
 import { Facts, Notice, Section } from '../../../ui/Page';
 import { fundingPut, useFunding, useFundingRefresh, type FundingSettings } from './data';
-import { FormDialog } from './shared';
+import { FormDialog, Loaded } from './shared';
 
 
 /** The reminder days stand as a section on Funding sources and cost codes, for whoever sees grants. */
 export function Reminders() {
   const { can } = useMeta(); const query = useFunding<{ settings: FundingSettings; can_edit: boolean }>(['settings'], '/settings', can('grant.view'));
-  return query.data ? <Days s={query.data.settings} canEdit={query.data.can_edit} /> : null;
+  if (!can('grant.view')) return null;
+  // A fault is told in the section, with a way to try again: a section that vanished would read as "no reminders".
+  if (!query.data) return <Section title="Deliverable reminders"><Loaded query={query} rows={2} title="Could not load the reminder days">{() => null}</Loaded></Section>;
+  return <Days s={query.data.settings} canEdit={query.data.can_edit} />;
 }
 
 function Days({ s, canEdit }: { s: FundingSettings; canEdit: boolean }) {
