@@ -27,6 +27,28 @@ interface PageDef { label: string; /** Set up once: who configures the agency fi
 interface AreaDef { key: string; label: string; icon: IconName; pages: PageDef[] }
 interface AdminGroupDef { key: string; label: string; icon: IconName; description: string; pages: PageDef[] }
 
+/** A list that is a view of a page (it was a page of its own once): the search finds it by its own name and opens it, and it can be a favorite. `was` is its old address, `may` the rights of which one is enough, `off` the address the server names when its feature is off. */
+export interface NavView { label: string; to: string; was?: string; may?: string | string[]; off?: string; keywords?: string }
+const VIEWS_OF: Record<string, NavView[]> = {
+  '/billing': [{ label: 'Open balances', to: '/billing?view=balances', was: '/billing/balances', may: ['service_line.view', 'billing.request_write_off', 'billing.write_off'], keywords: 'write-off refund approve small balance' }, { label: 'Month close', to: '/billing?view=close', was: '/billing/month-close', may: 'reports.view', keywords: 'period lock month end accounting export' }],
+  '/billing/charges': [{ label: 'Program overlaps', to: '/billing/charges?view=overlaps', was: '/billing/program-overlaps', may: 'service_line.view', keywords: 'same time two programs double billing concurrent services' }],
+  '/billing/claims': [{ label: 'Claim batches', to: '/billing/claims?view=batches', was: '/billing/batches', may: 'claim.view', keywords: '837 submit batch' }, { label: 'Payer files', to: '/billing/claims?view=files', was: '/billing/files', may: 'claim.view&feature.agency_pages', off: '/billing/files', keywords: 'EDI 999 277 835 files received sent' }],
+  '/billing/remittances': [
+    { label: 'Payment batches', to: '/billing/remittances?view=batches', was: '/billing/payment-batches', may: 'payment_batch.view', keywords: 'checks deposit slip' }, { label: 'Bank deposits', to: '/billing/remittances?view=deposits', was: '/billing/deposits', may: 'bank_deposit.view', keywords: 'bank statement reconcile' },
+    { label: 'Unapplied money', to: '/billing/remittances?view=unapplied', was: '/billing/unapplied', may: 'remittance.view', keywords: 'credit refund payer advance' }, { label: 'Posted payments', to: '/billing/remittances?view=posted', was: '/billing/posted', may: 'billing_transaction.view', keywords: 'ledger payment history' }, { label: 'Overpayments', to: '/billing/remittances?view=overpayments', was: '/billing/overpayments', may: 'overpayment_case.view', keywords: 'return payer recoup' },
+  ],
+  '/compliance': [{ label: 'Disclosure log', to: '/compliance?view=disclosures', was: '/compliance/disclosures', may: 'disclosure.view', keywords: 'releases ROI 42 CFR part 2 accounting of disclosures refused sharing' }, { label: 'Compliance program', to: '/compliance?view=program', was: '/compliance/program', may: ['compliance.manage', 'compliance.legal_hold', 'privacy.access_review', 'privacy.grant_sensitive'], keywords: 'calendar policies duties corrective action plans chart audits checklists access reviews legal holds retention schedule' }],
+  '/calendar': [
+    { label: 'Day sheet', to: '/calendar/day-sheet', keywords: 'today appointments arrivals check in' }, { label: 'Reminders', to: '/calendar/day-sheet?tab=reminders', was: '/calendar/reminders', may: 'calendar_event.edit', keywords: 'appointment reminders text email confirm' },
+    { label: 'Day route', to: '/calendar/route', keywords: 'drive time directions home visits map' }, { label: 'Room board', to: '/calendar/room-board', keywords: 'where members are locator rooms waiting area' }, { label: 'Video and phone visits', to: '/calendar/visits', was: '/visits', keywords: 'telehealth session history waiting room' },
+  ],
+  '/calendar/waitlist': [{ label: 'Recall list', to: '/calendar/waitlist?view=recalls', was: '/calendar/recalls', may: 'recall.view', keywords: 'follow-up call back due members' }],
+  '/notes': [{ label: 'Group sessions', to: '/notes?tab=groups', was: '/notes/groups', may: 'group_session.view', keywords: 'class attendance roll call' }, { label: 'Dictations', to: '/notes?tab=dictations', was: '/dictations', may: 'note.create', off: '/dictations', keywords: 'dictate voice note sound file' }],
+  '/forms': [{ label: 'Form responses', to: '/forms?tab=responses', was: '/forms/responses', may: 'form_response.view', keywords: 'completed forms answers' }],
+};
+/** Whether the address on screen is this view: its path, and every word of its own address. */
+export const atView = (view: NavView, pathname: string, search: string): boolean => { const [path, query = ''] = view.to.split('?'); if (path !== pathname) return false; const here = new URLSearchParams(search); return [...new URLSearchParams(query)].every(([k, v]) => here.get(k) === v); };
+
 /** Who works with compliance. Everybody else reports a concern from their own menu and reads the policies under Documents. */
 const COMPLIANCE = ['compliance.manage', 'grievance.view', 'incident_report.view', 'privacy_incident.view', 'records_request.view', 'safety.lift_hold', 'phi.break_glass', 'privacy.grant_sensitive'];
 
@@ -131,7 +153,7 @@ export const SETTINGS_SECTIONS: Array<{ key: string; label: string; icon: IconNa
 /** An outside auditor reads and does nothing else, so the settings for calendars, messages and writing are not theirs: the server refuses them. */
 export const settingsFor = (meta: { auditor?: boolean }) => SETTINGS_SECTIONS.filter((s) => !meta.auditor || ['profile', 'security', 'spelling', 'region', 'appearance'].includes(s.key));
 
-export interface NavPage { key: string; label: string; path: string; /** Addresses that belong to this page: the pages of one of its records, and its old addresses. */ also?: string[]; keywords?: string; own?: true; more?: true; /** Stands inside another page of the menu (a switch leads there): search, favorites and the open area know it, the menu does not list it. */ inside?: true }
+export interface NavPage { key: string; label: string; path: string; /** Addresses that belong to this page: the pages of one of its records, and its old addresses. */ also?: string[]; keywords?: string; /** The lists inside this page that this person may open. */ views?: NavView[]; own?: true; more?: true; /** Stands inside another page of the menu (a switch leads there): search, favorites and the open area know it, the menu does not list it. */ inside?: true }
 export interface NavArea { key: string; label: string; icon: IconName; path: string; pages: NavPage[]; prefixes: string[] }
 export interface AdminGroup { key: string; label: string; icon: IconName; description: string; pages: NavPage[]; prefixes: string[] }
 
@@ -155,7 +177,8 @@ function resolve(page: PageDef, objects: ObjectDef[], can: (permission: string) 
   if (AGENCY_PAGES.test(path) && !can('feature.agency_pages')) return null;
   const registered = moduleNav().find((n) => n.path === path);
   if (registered?.permission && !can(registered.permission)) return null;
-  return { key: path, label: w(page.label), path, also: page.also, keywords: page.keywords, own: page.own, more: page.more };
+  const views = (VIEWS_OF[path] ?? []).filter((v) => (!v.may || [v.may].flat().some((m) => can(m))) && !(v.off && off.includes(v.off)));
+  return { key: path, label: w(page.label), path, also: page.also, keywords: page.keywords, ...(views.length ? { views } : {}), own: page.own, more: page.more };
 }
 
 const prefixesOf = (pages: NavPage[], defs: PageDef[], objects: ObjectDef[]) => [

@@ -111,7 +111,7 @@ export function NotesPage() {
     ...(can('billing.submit') ? [{ key: 'code', label: 'To code', children: <CodingTab /> }] : []),
     // Group sessions and dictations are notes in the making: views here, where they were pages of their own.
     ...(can('group_session.view') ? [{ key: 'groups', label: 'Group sessions', children: <GroupSessions /> }] : []),
-    ...(can('note.create') ? [{ key: 'dictations', label: 'Dictations', children: <Dictations /> }] : []),
+    ...(can('note.create') && !(meta.off ?? []).includes('/dictations') ? [{ key: 'dictations', label: 'Dictations', children: <Dictations /> }] : []),
     ...(can('notes.psychotherapy') ? [{ key: 'psychotherapy', label: 'Psychotherapy', children: <PsychotherapyTab writing={writing} onClose={() => setWriting(false)} /> }] : []),
   ];
   const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? tabs[0]?.key;

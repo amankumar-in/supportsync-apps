@@ -9,7 +9,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import dayjs from 'dayjs';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams, Link } from 'react-router';
 import { useMeta } from '../../lib/meta';
 import { Icon } from '../../ui/Icon';
@@ -31,7 +31,8 @@ import { YearView } from './grid/YearView';
 import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
 import { Rail, useListedCalendars } from './Rail';
-import { ColorDot, isSideView, sideViewPath, SIDE_VIEWS, StaffAvatar } from './shared';
+import { ColorDot, isSideView, SIDE_VIEWS, StaffAvatar, type SideView } from './shared';
+import { later } from '../../lib/ahead';
 import { zoneName } from './time';
 import { addDays, dayOf, diffDays, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import { usePrintRecord } from './print';
@@ -40,6 +41,7 @@ import type { CalEvent, Holiday, ViewKey } from './types';
 import { DataTable } from '../../platform/DataTable';
 
 const ZOOMS = [28, 36, 48, 64, 88, 120];
+const DaySheet = later(() => import('./DaySheetPage'), 'DaySheet'); const DayRoute = later(() => import('./DayRoutePage'), 'DayRoute'); const RoomBoard = later(() => import('./RoomBoardPage'), 'RoomBoard'); const VisitQueue = later(() => import('../visits/QueuePage'), 'VisitQueue');
 const VIEW_KEYS: Array<{ view: ViewKey; key: string }> = [
   { view: 'day', key: 'D' }, { view: 'week', key: 'W' }, { view: 'work_week', key: '' }, { view: 'month', key: 'M' }, { view: 'year', key: 'Y' },
   { view: 'schedule', key: 'A' }, { view: 'custom', key: 'X' }, { view: 'staff', key: '' }, { view: 'rooms', key: '' },
@@ -88,22 +90,25 @@ function Calendar() {
 
   // ----- View and date from the address -----
   const today = todayIn(tz);
-  const view: ViewKey = isView(params.view) ? params.view : phone && settings.default_view === 'week' ? 'day' : settings.default_view;
+  // A list of the day (day sheet, route, room board, visits) stands under the same bar in place of the grid; the bar then moves by days.
+  const side: SideView | null = params.view && isSideView(params.view) ? params.view : null;
+  const view: ViewKey = side ? 'day' : isView(params.view) ? params.view : phone && settings.default_view === 'week' ? 'day' : settings.default_view;
+  const at: ViewKey | SideView = side ?? view;
   const date = isDay(params.date) ? params.date : today;
   usePrintRecord('calendar', date);
-  const go = useCallback((nextView: ViewKey, nextDate: string, replace = false) => navigate(`/calendar/${nextView}/${nextDate}${search.toString() ? `?${search}` : ''}`, { replace }), [navigate, search]);
+  const go = useCallback((nextView: ViewKey | SideView, nextDate: string, replace = false) => navigate(`/calendar/${nextView}/${nextDate}${search.toString() ? `?${search}` : ''}`, { replace }), [navigate, search]);
   // Links in notifications and tasks name a day and an entry (?date=…&event=…): go to the day, open the entry, and leave a clean address.
   const linkedDay = search.get('date'); const linkedEvent = search.get('event');
   const { showEvent } = host;
   useEffect(() => {
     if (linkedDay || linkedEvent) {
       const rest = new URLSearchParams(search); rest.delete('date'); rest.delete('event');
-      navigate(`/calendar/${view}/${isDay(linkedDay ?? undefined) ? linkedDay : date}${rest.toString() ? `?${rest}` : ''}`, { replace: true });
-      if (linkedEvent) fetchEvent(linkedEvent).then((r) => { showEvent(r.event); if (!isDay(linkedDay ?? undefined)) navigate(`/calendar/${view}/${zoned(r.event.start_at).format('YYYY-MM-DD')}${rest.toString() ? `?${rest}` : ''}`, { replace: true }); }).catch(() => void message.warning('This appointment was deleted or is not shared with you.'));
+      navigate(`/calendar/${at}/${isDay(linkedDay ?? undefined) ? linkedDay : date}${rest.toString() ? `?${rest}` : ''}`, { replace: true });
+      if (linkedEvent) fetchEvent(linkedEvent).then((r) => { showEvent(r.event); if (!isDay(linkedDay ?? undefined)) navigate(`/calendar/${at}/${zoned(r.event.start_at).format('YYYY-MM-DD')}${rest.toString() ? `?${rest}` : ''}`, { replace: true }); }).catch(() => void message.warning('This appointment was deleted or is not shared with you.'));
       return;
     }
-    if (!isView(params.view) || !isDay(params.date)) go(view, date, true);
-  }, [params.view, params.date, view, date, go, linkedDay, linkedEvent, search, navigate, showEvent, message]);
+    if ((!isView(params.view) && !side) || !isDay(params.date)) go(at, date, true);
+  }, [params.view, params.date, view, side, at, date, go, linkedDay, linkedEvent, search, navigate, showEvent, message]);
   // On a phone, Week and Custom show three days (as Google Calendar does); seven columns do not fit.
   const shown: ViewKey = phone && ['week', 'work_week', 'custom'].includes(view) ? 'custom' : view;
   const viewSettings = useMemo(() => (phone && shown === 'custom' ? { ...settings, custom_view: { unit: 'days' as const, count: 3 } } : settings), [phone, shown, settings]);
@@ -112,7 +117,7 @@ function Calendar() {
   const title = phone ? phoneTitle(shown, range, date) : shown === 'staff' || shown === 'rooms' ? `${phoneTitle(shown, range, date)}, ${date.slice(0, 4)}` : rangeTitle(shown, range, date, false);
   /** A view the person picks is the one the calendar opens with next time, on any device. A phone changes nothing: its week is three days. */
   const pickView = (next: ViewKey) => { go(next, date); if (!phone && next !== settings.default_view) void saveSettings({ default_view: next }); };
-  const step = (dir: 1 | -1) => go(view, stepDate(shown, date, dir, viewSettings));
+  const step = (dir: 1 | -1) => go(at, stepDate(shown, date, dir, viewSettings));
 
   const [railOpen, setRailOpen] = useState<boolean>(filters.rail_open !== false);
   const [railDrawer, setRailDrawer] = useState(false);
@@ -280,7 +285,7 @@ function Calendar() {
   const goToTyped = () => {
     const day = parseTypedDate(goText, tz);
     if (!day) { setGoError('Enter a valid date, for example 3/14/2027.'); return; }
-    setGoOpen(false); setGoText(''); setGoError(null); go(view, day);
+    setGoOpen(false); setGoText(''); setGoError(null); go(at, day);
   };
 
   // ----- Dialogs -----
@@ -303,7 +308,7 @@ function Calendar() {
       if (views[k]) { e.preventDefault(); pickView(views[k]!); return; }
       switch (k) {
         case 'c': e.preventDefault(); createAt('appointment'); break;
-        case 't': e.preventDefault(); go(view, today); break;
+        case 't': e.preventDefault(); go(at, today); break;
         case 'j': case 'n': e.preventDefault(); step(1); break;
         case 'k': case 'p': e.preventDefault(); step(-1); break;
         case 'g': e.preventDefault(); setGoOpen(true); break;
@@ -424,14 +429,14 @@ function Calendar() {
     ];
   })();
 
-  const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : view, d); setRailDrawer(false); }} onCreate={(k) => { setRailDrawer(false); createAt(k); }} onFindTime={() => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); }} />;
+  const rail = <Rail date={date} rangeFirst={range.days[0] ?? range.first} rangeLast={range.days[range.days.length - 1] ?? range.last} listed={listed} visibleIds={visible} onPick={(d) => { go(view === 'year' ? 'day' : at, d); setRailDrawer(false); }} onCreate={(k) => { setRailDrawer(false); createAt(k); }} onFindTime={() => { setRailDrawer(false); host.newEntry({ kind: 'event', start_at: instantAt(date, 9 * 60, tz).toISOString(), end_at: instantAt(date, 10 * 60, tz).toISOString(), _tab: 'find' } as never); }} />;
 
   return (
-    <div ref={pageRef} className={cx('cal-page', railOpen && !railOver && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
+    <div ref={pageRef} className={cx('cal-page', railOpen && !railOver && !side && 'rail-open', phone && 'is-phone', boot!.agency_settings.type_color_style === 'outline' && 'cal-outline')} onTouchStart={phone ? onTouchStart : undefined} onTouchEnd={phone ? onTouchEnd : undefined}>
       <header className="cal-toolbar">
-        <Tooltip title={railOver ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !railOver ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !railOver ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>
+        {!side && <Tooltip title={railOver ? 'Calendars and filters' : railOpen ? 'Hide calendars and filters' : 'Show calendars and filters'}><Button type="text" icon={railOpen && !railOver ? <MenuFoldOutlined /> : <MenuUnfoldOutlined />} aria-label={railOpen && !railOver ? 'Hide calendars and filters' : 'Show calendars and filters'} aria-expanded={phone ? railDrawer : railOpen} onClick={toggleRail} /></Tooltip>}
         {phone ? <h1 className="ss-sr-only">Calendar</h1> : <Typography.Title level={1} className="cal-brand"><CalendarOutlined /> Calendar</Typography.Title>}
-        <Tooltip title={longDate(today)}><Button onClick={() => go(view, today)} className="cal-today">Today</Button></Tooltip>
+        <Tooltip title={longDate(today)}><Button onClick={() => go(at, today)} className="cal-today">Today</Button></Tooltip>
         <Space.Compact className="cal-step">
           <Tooltip title={`Previous ${view === 'month' ? 'month' : view === 'year' ? 'year' : view === 'day' || view === 'staff' || view === 'rooms' ? 'day' : 'period'} (K)`}><Button type="text" icon={<LeftOutlined />} aria-label="Previous" onClick={() => step(-1)} /></Tooltip>
           <Tooltip title="Next (J)"><Button type="text" icon={<RightOutlined />} aria-label="Next" onClick={() => step(1)} /></Tooltip>
@@ -442,7 +447,7 @@ function Calendar() {
             <div className="cal-goto">
               <Input autoFocus aria-label="Go to date" placeholder="Date (3/14/2027 or Mar 14)" value={goText} onChange={(e) => { setGoText(e.target.value); setGoError(null); }} onPressEnter={goToTyped} status={goError ? 'error' : undefined} />
               {goError && <Typography.Text type="danger" className="cal-note">{goError}</Typography.Text>}
-              <AntCalendar fullscreen={false} value={dayjs(date)} onSelect={(d, info) => { if (info.source !== 'date') return; setGoOpen(false); go(view, d.format('YYYY-MM-DD')); }} className="cal-goto-cal" />
+              <AntCalendar fullscreen={false} value={dayjs(date)} onSelect={(d, info) => { if (info.source !== 'date') return; setGoOpen(false); go(at, d.format('YYYY-MM-DD')); }} className="cal-goto-cal" />
             </div>
           )}
         >
@@ -450,22 +455,22 @@ function Calendar() {
         </Popover>
         <span className="ss-toolbar-spacer" />
         {(events.isFetching || hours.isFetching) && events.data && <span className="cal-syncing" aria-live="polite">Updating…</span>}
-        {searchOpen ? !phone && (
+        {side ? null : searchOpen ? !phone && (
           <Input.Search
             autoFocus allowClear className="cal-search" placeholder="Search calendar" aria-label="Search calendar" value={searchText}
             onChange={(e) => setSearchText(e.target.value)} onSearch={runSearch} onKeyDown={(e) => { if (e.key === 'Escape') closeSearch(); }}
           />
         ) : <Tooltip title="Search (/)"><Button type="text" icon={<SearchOutlined />} aria-label="Search" onClick={() => setSearchOpen(true)} /></Tooltip>}
         {searchOpen && <Button onClick={closeSearch}>{phone ? 'Close' : 'Close search'}</Button>}
-        {canCreate && !searchOpen && <Tooltip title="Find open time"><Button type="text" icon={<FieldTimeOutlined />} aria-label="Find open time" onClick={() => setFinding(true)} /></Tooltip>}
-        {!phone && (
+        {canCreate && !searchOpen && !side && <Tooltip title="Find open time"><Button type="text" icon={<FieldTimeOutlined />} aria-label="Find open time" onClick={() => setFinding(true)} /></Tooltip>}
+        {!phone && !side && (
           <Popover trigger="click" placement="bottomRight" content={<Legend />} title="Legend">
             <Tooltip title="Legend"><Button type="text" icon={<BgColorsOutlined />} aria-label="Legend" /></Tooltip>
           </Popover>
         )}
         {!phone && (mode === 'staff' || mode === 'rooms') && <SetSwitcher date={date} staff={mode === 'staff' ? staffColumns : []} rooms={mode === 'rooms' ? roomColumns : []} />}
         {(mode === 'staff' || mode === 'rooms') && <Button icon={<TeamOutlined />} onClick={() => setColumnsOpen(true)}>{phone ? '' : mode === 'staff' ? 'Staff' : 'Rooms'}</Button>}
-        {range.kind === 'grid' || range.kind === 'columns' ? (
+        {!side && (range.kind === 'grid' || range.kind === 'columns') ? (
           !phone && (
             <Space.Compact>
               <Tooltip title="Zoom out"><Button type="text" icon={<ZoomOutOutlined />} aria-label="Zoom out" disabled={zoom <= 0} onClick={() => changeZoom(-1)} /></Tooltip>
@@ -473,8 +478,8 @@ function Calendar() {
             </Space.Compact>
           )
         ) : null}
-        <Dropdown trigger={['click']} menu={{ items: allViews, selectable: true, selectedKeys: [view], onClick: ({ key }) => (isSideView(key) ? navigate(sideViewPath(key, date)) : pickView(key as ViewKey)) }}>
-          <Button className="cal-view-button">{shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[view]} ▾</Button>
+        <Dropdown trigger={['click']} menu={{ items: allViews, selectable: true, selectedKeys: [at], onClick: ({ key }) => (isSideView(key) ? go(key, date) : pickView(key as ViewKey)) }}>
+          <Button className="cal-view-button">{side ? SIDE_VIEWS.find((v) => v.key === side)!.label : shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[view]} ▾</Button>
         </Dropdown>
         <Dropdown
           trigger={['click']}
@@ -524,6 +529,16 @@ function Calendar() {
         />
       )}
 
+      {side ? (
+        <div className="cal-main">
+          {/* A list needs the width: the rail with calendars and filters folds away and stays behind its button. */}
+          <main className="cal-view cal-view-list" aria-label={`${SIDE_VIEWS.find((v) => v.key === side)!.label}, ${title}`}>
+            <Suspense fallback={<div className="cal-view-loading"><Skeleton active paragraph={{ rows: 10 }} /></div>}>
+              {side === 'day-sheet' ? <DaySheet day={date} /> : side === 'route' ? <DayRoute day={date} /> : side === 'room-board' ? <RoomBoard /> : <VisitQueue />}
+            </Suspense>
+          </main>
+        </div>
+      ) : (
       <div className="cal-main">
         {!railOver && railOpen && rail}
         <main className={cx('cal-view', `cal-view-${view}`, loading && 'is-loading')} aria-busy={loading} aria-label={`${VIEW_LABELS[view]} view, ${title}`}>
@@ -534,6 +549,7 @@ function Calendar() {
           </Dropdown>
         </main>
       </div>
+      )}
 
       {railOver && !phone && <Drawer open={railDrawer} placement="left" onClose={() => setRailDrawer(false)} size={300} title="Calendars" className="cal-rail-drawer">{rail}</Drawer>}
       {phone && (

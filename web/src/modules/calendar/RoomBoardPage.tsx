@@ -21,7 +21,8 @@ const initials = (name: string) => name.split(/[\s,]+/).filter(Boolean).map((p) 
 const sinceText = (minutes: number, waiting: boolean) => (minutes < 1 ? 'Just now' : `${waiting ? 'Waiting ' : ''}${minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}`);
 const KIND: Record<string, string> = { waiting_area: 'Waiting area', location: 'Place' };
 
-export function RoomBoardPage() {
+/** The room board, a view of the calendar. It shows where members are now, whatever day the calendar stands on. */
+export function RoomBoard() {
   const { boot } = useCalContext();
   const { message, modal } = App.useApp();
   const client = useQueryClient();

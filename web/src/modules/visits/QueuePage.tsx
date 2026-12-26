@@ -1,9 +1,10 @@
 // Visits: who is waiting and what comes next today, the person's own sessions that still need an outcome or a signed note, and every past session.
 // One list, split by state. Precedent: Doxy.me's waiting room queue for today, Epic's telehealth encounter list for the rest. Requirements: TELE-002, 022, 063.
-import { ViewButton } from '../calendar/shared';
+import { States } from '../../platform/Views';
+import { setPageTitle } from '../../lib/title';
 import { StatusTag } from '../calendar/shared';
 import { useQuery } from '@tanstack/react-query';
-import { App, Button, Input, Skeleton, Tabs } from 'antd';
+import { App, Button, Input, Skeleton } from 'antd';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { formatClock } from '../../lib/format';
@@ -11,8 +12,8 @@ import { useMeta } from '../../lib/meta';
 import { DataTable } from '../../platform/DataTable';
 import { Choose } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
-import { Count, Head, MoreActions, Nothing, Page, Status } from '../../ui/Page';
-import { CalHost, useCalHost } from '../calendar/host';
+import { MoreActions, Nothing, Status } from '../../ui/Page';
+import { useCalHost } from '../calendar/host';
 import { act } from '../cards/data';
 import '../../styles/visits.css';
 import { getQueue, getSessions, openVisitFor, placeWord, type QueueVisit } from './api';
@@ -24,9 +25,9 @@ const NAME = 'Video and phone visits';
 type Tab = 'today' | 'finish' | 'past';
 const since = (iso: string, now: number) => { const m = Math.max(0, Math.round((now - new Date(iso).getTime()) / 60_000)); return m < 1 ? 'less than 1 min' : `${m} min`; };
 
-export function VisitQueuePage() { return <CalHost><Queue /></CalHost>; }
-function Queue() {
-  const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const { can } = useMeta(); const [link, setLink] = useState(false);
+/** Today's video and phone visits and the sessions held, a view of the calendar (a page of its own until 2026-12-26). */
+export function VisitQueue() {
+  const [params, setParams] = useSearchParams(); const navigate = useNavigate(); const { can, meta } = useMeta(); const [link, setLink] = useState(false);
   const tab = (['finish', 'past'].includes(params.get('tab') ?? '') ? params.get('tab') : 'today') as Tab;
   const q = useQuery({ queryKey: ['visit-queue'], queryFn: getQueue, refetchInterval: 5000 }); const finish = useQuery({ queryKey: ['visit-history', 'finish=1'], queryFn: () => getSessions('finish=1') });
   const room = useQuery({ queryKey: ['my-video-room'], queryFn: () => act<{ on: boolean; url: string | null }>('get_my_video_room', {}) });
@@ -40,19 +41,24 @@ function Queue() {
     }
     before.current = waiting;
   }, [waiting]);
+  // Who waits is counted in the title of the browser tab, as it was on the page of its own.
+  useEffect(() => { setPageTitle(waiting ? `(${waiting}) ${NAME}` : NAME); }, [waiting]);
   const menu = [
     ...(room.data?.on ? [{ key: 'link', label: 'My video link', icon: <Icon name="link" />, onClick: () => setLink(true) }] : []),
     ...(can('setup.customize') ? [{ key: 'settings', label: 'Video visit settings', icon: <Icon name="settings" />, onClick: () => navigate('/admin/video-visits') }] : []),
   ];
   return (
-    <Page>
-      <Head title={NAME} tab={waiting ? `(${waiting}) ${NAME}` : NAME} actions={<>{menu.length > 0 && <MoreActions items={menu} />}{can('note.create') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/notes?tab=dictations')}>Dictations</Button>}<ViewButton at="visits" /></>} />
-      <Tabs activeKey={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} items={[
-        { key: 'today', label: <>Today <Count n={mine.length} /></> }, { key: 'finish', label: <>Incomplete{finish.data ? <> <Count n={finish.data.sessions.length} /></> : null}</> }, { key: 'past', label: 'All sessions' },
-      ]} />
+    <div className="cal-side">
+      <h2 className="cal-side-title">{NAME}</h2>
+      <div className="ss-list-toolbar cal-side-tools">
+        <States options={[{ value: 'today', label: 'Today', count: mine.length }, { value: 'finish', label: 'Incomplete', count: finish.data?.sessions.length }, { value: 'past', label: 'All sessions' }]} value={tab} onChange={(k) => setParams(k === 'today' ? {} : { tab: k }, { replace: true })} />
+        <span className="ss-toolbar-spacer" />
+        {menu.length > 0 && <MoreActions items={menu} />}
+        {can('note.create') && !(meta.off ?? []).includes('/dictations') && <Button icon={<Icon name="mic" />} onClick={() => navigate('/notes?tab=dictations')}>Dictations</Button>}
+      </div>
       {tab === 'today' ? <Today pending={q.isPending} error={q.error} retry={() => void q.refetch()} visits={q.data?.visits ?? []} now={q.data ? new Date(q.data.now).getTime() : 0} /> : <SessionList key={tab} finish={tab === 'finish'} />}
       {link && <MyLink url={room.data?.url ?? ''} onClose={() => setLink(false)} onNew={() => void room.refetch()} />}
-    </Page>
+    </div>
   );
 }
 

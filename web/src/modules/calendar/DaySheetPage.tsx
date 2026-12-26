@@ -1,40 +1,40 @@
 // The day sheet: everyone's appointments for a day, for the front desk and supervisors. Who has
 // arrived and how long they have waited, who is in session, who has not been seen yet, and one-click
 // check-in, start, complete, no-show, reschedule and cancel. Prints and downloads as a file.
-import { DownloadOutlined, LeftOutlined, PrinterOutlined, ReloadOutlined, RightOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
+import { DownloadOutlined, PrinterOutlined, ReloadOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
-import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { useMemo, useState, useEffect } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router';
 import { States } from '../../platform/Views';
 import { ReminderRun } from './ReminderRunPage';
 import { API_URL } from '../../config';
 import { useMeta } from '../../lib/meta';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { EventCard, EventTime, EventType, EventWho, isAppointment, isCancelled, minutesSince, RowActions, useEventActions, useNow, usePhone, useReschedule, useWhere, waitText } from './frontdesk/common';
-import { CalHost, useCalHost } from './host';
-import { CalPage, DayPicker, StaffAvatar, StatusTag } from './shared';
+import { useCalHost } from './host';
+import { CalPage, StaffAvatar, StatusTag } from './shared';
 import { usePrintRecord } from './print';
 import { StatLine } from '../clinical/shared';
-import { addDays, isDay, longDate, today as todayIn, type Day } from './time';
+import { addDays, longDate, today as todayIn, type Day } from './time';
 import type { CalEvent, Holiday } from './types';
 import { DataTable, type RowOpens } from '../../platform/DataTable';
 
 interface Agenda { time_zone: string; days: Array<{ date: Day; events: CalEvent[]; tasks: CalEvent[]; holidays: Holiday[] }> }
 
-export function DaySheetPage() {
-  return <CalHost><DaySheet /></CalHost>;
-}
-
-function DaySheet() {
+/** The day sheet, a view of the calendar: the day is the calendar's. */
+export function DaySheet({ day: shownDay }: { day: Day }) {
   const { tz, format, boot, staffById } = useCalContext();
   const { can } = useMeta();
   const { message } = App.useApp();
   const [params, setParams] = useSearchParams();
   const today = todayIn(tz);
-  // The reminders of a day are a state of its sheet (`?tab=reminders`); they start at tomorrow, the day people are reminded of.
+  // The reminders of a day are a state of its sheet (`?tab=reminders`). A chosen day stays; from today's sheet they open on tomorrow, the day people are reminded of.
   const reminding = params.get('tab') === 'reminders' && can('calendar_event.edit');
-  const date: Day = isDay(params.get('date')) ? params.get('date')! : reminding ? addDays(today, 1) : today;
+  const date = shownDay; const navigate = useNavigate();
+  // From today's sheet the reminders open on tomorrow, the day people are reminded of (`?day=next`, also from the old address without a day); a chosen day stays.
+  const next = params.get('day') === 'next';
+  useEffect(() => { if (!next) return; const rest = new URLSearchParams(params); rest.delete('day'); void navigate(`/calendar/day-sheet/${date === today ? addDays(today, 1) : date}?${rest}`, { replace: true }); }, [next, params, date, today, navigate]);
   usePrintRecord('day_sheet', date);
   const who = params.get('staff') ?? (boot?.me.is_scheduler ? 'all' : 'me');
   const [group, setGroup] = useState<'time' | 'staff'>('time');
@@ -133,14 +133,9 @@ function DaySheet() {
 
   return (
     <CalPage
-      title="Day sheet" subtitle={longDate(date)} wide view="day-sheet" date={date}
+      title="Day sheet" subtitle={longDate(date)} wide view="day-sheet"
       extra={<>
-        <Space.Compact>
-          <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => set({ date: addDays(date, -1) })} />
-          <Button onClick={() => set({ date: reminding ? today : null })} disabled={date === today}>Today</Button>
-          <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
-        </Space.Compact>
-        <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
+        {can('calendar_event.edit') && <States options={[{ value: 'appointments', label: 'Appointments' }, { value: 'reminders', label: 'Reminders' }]} value={reminding ? 'reminders' : 'appointments'} onChange={(v) => set({ tab: v === 'reminders' ? 'reminders' : null, day: v === 'reminders' && date === today ? 'next' : null })} />}
         {!reminding && <>
         {(boot?.sites.length ?? 0) > 1 && <Select className="calf-staff-select" value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
         <Select
@@ -155,7 +150,6 @@ function DaySheet() {
         </>}
       </>}
     >
-      {can('calendar_event.edit') && <States options={[{ value: 'appointments', label: 'Appointments' }, { value: 'reminders', label: 'Reminders' }]} value={reminding ? 'reminders' : 'appointments'} onChange={(v) => set({ tab: v === 'reminders' ? 'reminders' : null, date: null })} />}
       {reminding ? <ReminderRun date={date} /> : <>
       {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}
       <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled'], ['rescheduled', 'rescheduled', 'rescheduled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({

@@ -1,8 +1,8 @@
 // Day route: one person's in-person visits for a day, in order, with the drive between them. Precedent: the stop list in
 // field service apps such as Salesforce Field Service. Maps outside the product open only when the agency allows it.
-import { CarOutlined, EnvironmentOutlined, LeftOutlined, PrinterOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
+import { CarOutlined, EnvironmentOutlined, PrinterOutlined, WarningOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Empty, Select, Skeleton, Space, Tag, Timeline, Typography } from 'antd';
+import { Alert, App, Button, Empty, Select, Skeleton, Tag, Timeline, Typography } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { count } from '../../lib/format';
@@ -10,10 +10,10 @@ import { useMeta } from '../../lib/meta';
 import { act } from '../cards/data';
 import { ShowAddress } from '../members/ConfidentialAddress';
 import { errorText, fetchEvent, useCalContext } from './api';
-import { CalHost, useCalHost } from './host';
+import { useCalHost } from './host';
 import { usePrintRecord } from './print';
-import { CalPage, DayPicker, StatusTag } from './shared';
-import { addDays, durationText, isDay, longDate, timeOf, timeRange, today as todayIn } from './time';
+import { CalPage, StatusTag } from './shared';
+import { durationText, longDate, timeOf, timeRange } from './time';
 
 interface Stop {
   member_id: string | null;
@@ -22,19 +22,16 @@ interface Stop {
 }
 interface Route { map_connected: boolean; map_links: boolean; problem: string | null; stops: Stop[]; unplaced: Array<{ instance_id: string; start_at: string; title: string; member_name: string | null }> }
 
-export function DayRoutePage() { return <CalHost><DayRoute /></CalHost>; }
-
-function DayRoute() {
+/** The day route, a view of the calendar: the day is the calendar's. */
+export function DayRoute({ day }: { day: string }) {
   const { tz, format, boot } = useCalContext();
   const { option, can } = useMeta(); const [show, setShow] = useState<string | null>(null);
   const { message } = App.useApp();
   const host = useCalHost();
   const [params, setParams] = useSearchParams();
-  const today = todayIn(tz);
-  const asked = params.get('date'); const date = isDay(asked) ? asked! : today;
+  const date = day;
   const me = boot?.me.id ?? ''; const staff = params.get('staff') ?? me;
   usePrintRecord('day_sheet', date);
-  const set = (patch: Record<string, string>) => setParams({ date, ...(staff !== me ? { staff } : {}), ...patch }, { replace: true });
   const { data, isPending, error, refetch } = useQuery({ queryKey: ['cal', 'day-route', date, staff], queryFn: () => act<Route>('show_day_route', { date, staff_id: staff }), enabled: Boolean(staff) });
   const open = async (s: { instance_id: string }) => { try { host.showEvent((await fetchEvent(s.instance_id)).event); } catch (e) { void message.error(errorText(e)); } };
   const stops = data?.stops ?? []; const places = stops.map((s) => s.address).filter((a): a is string => Boolean(a));
@@ -43,14 +40,8 @@ function DayRoute() {
   const directions = (to: string) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}&travelmode=driving`;
   const whole = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(places.at(-1) ?? '')}&waypoints=${encodeURIComponent(places.slice(0, -1).join('|'))}&travelmode=driving`;
   return (
-    <CalPage title="Day route" subtitle={longDate(date)} view="route" date={date} extra={<>
-      <Space.Compact>
-        <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => set({ date: addDays(date, -1) })} />
-        <Button onClick={() => set({ date: today })} disabled={date === today}>Today</Button>
-        <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
-      </Space.Compact>
-      <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
-      {can('calendar_event.view') && <Select aria-label="Staff" className="calf-staff-select" showSearch={{ optionFilterProp: 'label' }} value={staff} onChange={(v) => setParams({ date, ...(v !== me ? { staff: v } : {}) }, { replace: true })} options={(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.id === me ? `${s.name} (me)` : s.name }))} />}
+    <CalPage title="Day route" subtitle={longDate(date)} view="route" extra={<>
+      {can('calendar_event.view') && <Select aria-label="Staff" className="calf-staff-select" showSearch={{ optionFilterProp: 'label' }} value={staff} onChange={(v) => setParams(v !== me ? { staff: v } : {}, { replace: true })} options={(boot?.staff ?? []).map((s) => ({ value: s.id, label: s.id === me ? `${s.name} (me)` : s.name }))} />}
       {can('feature.print') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
       {data?.map_links && places.length > 1 && places.length <= 10 && <Button icon={<EnvironmentOutlined />} href={whole} target="_blank" rel="noopener noreferrer">Directions</Button>}
     </>}>

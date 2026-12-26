@@ -6,14 +6,14 @@ import { Navigate, useLocation, useSearchParams } from 'react-router';
 import { useMeta } from '../lib/meta';
 import { Count, Head, Page } from '../ui/Page';
 
-export interface ViewDef<K extends string = string> { key: K; label: string; /** One right, or several of which one is enough. None: everybody. */ may?: string | string[] }
+export interface ViewDef<K extends string = string> { key: K; label: string; /** One right, or several of which one is enough. None: everybody. */ may?: string | string[]; /** The address the server names when this view's feature is off for the person (`meta.off`): the view is not there then. */ off?: string }
 /** The address of a view, with what it is asked for. The first view is the page's own address. */
 export const viewPath = (base: string, first: string, view: string, query = '') => { const q = [view === first ? '' : `view=${view}`, query].filter(Boolean).join('&'); return `${base}${q ? `?${q}` : ''}`; };
 /** An address with something asked of it: `path` may hold a `?` already, as the address of a view does. */
 export const withQuery = (path: string, query: string) => (query ? `${path}${path.includes('?') ? '&' : '?'}${query}` : path);
 /** The views this person may open, and the one that is shown. A view asked for by name that this person may not open is `refused`: the page says so and shows no other view in its place. */
 export function useViews<K extends string>(views: Array<ViewDef<K>>) {
-  const { can } = useMeta(); const [params] = useSearchParams(); const mine = views.filter((v) => !v.may || [v.may].flat().some((m) => can(m)));
+  const { can, meta } = useMeta(); const [params] = useSearchParams(); const mine = views.filter((v) => (!v.may || [v.may].flat().some((m) => can(m))) && !(v.off && (meta.off ?? []).includes(v.off)));
   const asked = params.get('view'); const refused = Boolean(asked && views.some((v) => v.key === asked) && !mine.some((v) => v.key === asked));
   return { mine, refused, /** The name of the view that was asked for and is closed to this person. */ closed: refused ? views.find((v) => v.key === asked)!.label.toLowerCase() : null, view: refused ? null : mine.find((v) => v.key === asked)?.key ?? mine[0]?.key ?? null };
 }

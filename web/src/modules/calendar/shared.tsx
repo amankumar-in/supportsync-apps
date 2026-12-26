@@ -6,7 +6,6 @@ import { AutoComplete, Avatar, Button, Dropdown, InputNumber, Select, Space, Tag
 import { DatePicker } from '../../platform/pickers';
 import dayjs from 'dayjs';
 import { ViewTabs, type ViewDef } from '../../platform/Views';
-import { useNavigate } from 'react-router';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { initials } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -251,37 +250,33 @@ export function HoursEditor({ value, onChange, format, weekStart = 0, extra }: {
   );
 }
 
-/** The day sheet, the day route, the room board and the list of video and phone visits are views of the calendar, chosen where Day, Week and Month are chosen (they were pages of their own until 2026-12-26). */
+/** The day sheet, the day route, the room board and the list of video and phone visits are views of the calendar: they stand under its bar and follow its day, chosen where Day, Week and Month are chosen (they were pages of their own until 2026-12-26). */
 export const SIDE_VIEWS = [{ key: 'day-sheet', label: 'Day sheet' }, { key: 'route', label: 'Day route' }, { key: 'room-board', label: 'Room board' }, { key: 'visits', label: 'Video and phone visits' }] as const;
 export type SideView = (typeof SIDE_VIEWS)[number]['key'];
 export const isSideView = (key: string): key is SideView => SIDE_VIEWS.some((v) => v.key === key);
-export const sideViewPath = (view: SideView, date?: string | null) => (view === 'visits' ? '/visits' : `/calendar/${view}${date && view !== 'room-board' ? `?date=${date}` : ''}`);
-const GRIDS = [['day', 'Day'], ['week', 'Week'], ['month', 'Month'], ['schedule', 'Schedule'], ['staff', 'By staff']] as const;
-/** The calendar's choice of views, as it stands on one of its three list views. */
-export function ViewButton({ at, date }: { at: SideView; date?: string }) {
-  const navigate = useNavigate();
-  return (
-    <Dropdown trigger={['click']} menu={{ selectable: true, selectedKeys: [at], items: [...GRIDS.map(([key, label]) => ({ key, label })), { type: 'divider' as const }, ...SIDE_VIEWS.map((v) => ({ key: v.key, label: v.label }))], onClick: ({ key }) => navigate(isSideView(key) ? sideViewPath(key, date) : `/calendar/${key}${date ? `/${date}` : ''}`) }}>
-      <Button className="cal-view-button" aria-label="View">{SIDE_VIEWS.find((v) => v.key === at)!.label} ▾</Button>
-    </Dropdown>
-  );
-}
-
+export const sideViewPath = (view: SideView, date?: string | null) => `/calendar/${view}${date ? `/${date}` : ''}`;
 /** Who waits for a time is one page: the waitlist and the recall list are its views (two pages until 2026-12-26). */
 export const TO_SCHEDULE: ViewDef[] = [{ key: 'waitlist', label: 'Waitlist', may: 'waitlist_entry.view' }, { key: 'recalls', label: 'Recall list', may: 'recall.view' }];
 
 /** The frame of the calendar's side screens (day sheet, settings, waitlist…). */
 /** A calendar side page. The area's tabs (Calendar, Day sheet, Waitlist…) sit above it, so it has no back link of its own. */
-export function CalPage({ title, subtitle, extra, children, wide, view, date, views }: { title: string; subtitle?: ReactNode; extra?: ReactNode; children: ReactNode; wide?: boolean; /** This page is a view of the calendar: its head ends with the calendar's own choice of views. */ view?: SideView; date?: string; /** The views of this page, when it holds more than one list. */ views?: ViewDef[] }) {
+export function CalPage({ title, subtitle, extra, children, wide, view, views }: { title: string; subtitle?: ReactNode; extra?: ReactNode; children: ReactNode; wide?: boolean; /** This list is a view of the calendar and stands under the calendar's own bar: no head of its own, its filters and buttons in one line above it. */ view?: SideView; /** The views of this page, when it holds more than one list. */ views?: ViewDef[] }) {
+  if (view) return (
+    <div className="cal-side">
+      <h2 className="cal-side-title">{title}{subtitle ? <>, {subtitle}</> : null}</h2>
+      {extra && <div className="ss-list-toolbar cal-side-tools cal-no-print">{extra}</div>}
+      {children}
+    </div>
+  );
   return (
     <div className={cx('ss-page cal-subpage', wide && 'cal-subpage-wide')}>
       <div className="ss-page-head cal-subpage-head">
         <div className="cal-subpage-title">
           <Typography.Title level={1} className="ss-page-title">{title}</Typography.Title>
           {subtitle && <Typography.Text type="secondary">{subtitle}</Typography.Text>}
-          {!view && <PageSwitch />}
+          <PageSwitch />
         </div>
-        {(extra || view) && <Space wrap className="cal-no-print">{extra}{view && <ViewButton at={view} date={date} />}</Space>}
+        {extra && <Space wrap className="cal-no-print">{extra}</Space>}
       </div>
       {views && <ViewTabs views={views} />}
       {children}

@@ -13,7 +13,7 @@ const MemberAppointmentsTab = later(() => import('./MemberAppointments'), 'Membe
 
 const page = <T extends Record<string, ComponentType>>(load: () => Promise<T>, name: keyof T) => lazy(() => load().then((m) => ({ default: m[name] as ComponentType })));
 /** Reminders are a state of the day sheet: the old address leads there with its day. */
-function ToReminders() { const { search } = useLocation(); return <Navigate replace to={withQuery('/calendar/day-sheet?tab=reminders', search.slice(1))} />; }
+function ToReminders() { const { search } = useLocation(); return <Navigate replace to={withQuery(`/calendar/day-sheet?tab=reminders${new URLSearchParams(search).get('date') ? '' : '&day=next'}`, search.slice(1))} />; }
 function ToRecalls() { return <ToView base="/calendar/waitlist" first="waitlist" view="recalls" />; }
 const CalendarPage = page(() => import('./CalendarPage'), 'CalendarPage');
 
@@ -30,13 +30,10 @@ registerRecordExtras('episode', (record) => ({
 registerModule({
   routes: [
     { path: '/calendar', element: CalendarPage },
-    { path: '/calendar/day-sheet', element: page(() => import('./DaySheetPage'), 'DaySheetPage') },
-    { path: '/calendar/room-board', element: page(() => import('./RoomBoardPage'), 'RoomBoardPage') },
     { path: '/calendar/availability', element: page(() => import('./AvailabilityPage'), 'AvailabilityPage') },
     { path: '/calendar/waitlist', element: page(() => import('./WaitlistPage'), 'WaitlistPage') },
     { path: '/calendar/recalls', element: ToRecalls },
     { path: '/calendar/reminders', element: ToReminders },
-    { path: '/calendar/route', element: page(() => import('./DayRoutePage'), 'DayRoutePage') },
     { path: '/calendar/requests', element: page(() => import('./RequestsPage'), 'RequestsPage') },
     { path: '/calendar/booking-pages', element: page(() => import('./BookingPagesPage'), 'BookingPagesPage') },
     { path: '/calendar/settings', element: page(() => import('./SettingsPage'), 'SettingsPage') },

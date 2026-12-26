@@ -7,17 +7,20 @@ import { act } from '../lib/act';
 import { useMeta } from '../lib/meta';
 import type { Meta } from '../lib/types';
 import { recordPath } from '../platform/FieldValue';
+import { atView, type NavView } from './nav';
 import { Icon } from '../ui/Icon';
 
 interface Favorite { id: string; object?: string; record_id?: string; path?: string; name: string; kind: string }
-type Target = { object: string; id: string } | { path: string };
+type Target = { object: string; id: string } | { path: string; /** The address this list had while it was a page of its own: a star set then still counts. */ was?: string; label?: string };
 export const useFavorites = () => { const support = Boolean(useMeta().meta.support); return useQuery({ queryKey: ['favorites'], queryFn: async () => (await act<{ favorites: Favorite[] }>('list_favorites', {})).favorites, staleTime: 60_000, enabled: !support }); };
 export const pathOf = (f: Favorite) => (f.object && f.record_id ? recordPath(f.object, f.record_id) : f.path!);
-const same = (f: Favorite, t: Target) => ('path' in t ? f.path === t.path : f.object === t.object && f.record_id === t.id);
+const same = (f: Favorite, t: Target) => ('path' in t ? f.path === t.path || (Boolean(t.was) && f.path === t.was) : f.object === t.object && f.record_id === t.id);
 
 const ID = '[0-9a-f]{8}-[0-9a-f-]{27}';
 /** What the page at this address is, as a favorite. A page that is neither a record nor a place of its own has none. */
-function targetOf(pathname: string, search: string, meta: Meta, pages: Set<string>): Target | null {
+function targetOf(pathname: string, search: string, meta: Meta, pages: Set<string>, views: NavView[]): Target | null {
+  // A list inside a page is a favorite of its own, under its own name.
+  const inside = views.filter((v) => atView(v, pathname, search)).sort((a, b) => b.to.length - a.to.length)[0]; if (inside) return { path: inside.to, was: inside.was, label: inside.label };
   const one = new RegExp(`^(.*)/(${ID})$`).exec(pathname);
   if (one) {
     const [, before, id] = one; const own = /^\/o\/([a-z_]+)$/.exec(before!)?.[1] ?? meta.objects.find((o) => o.route === before && recordPath(o.key, id!) === pathname)?.key;
@@ -29,13 +32,13 @@ function targetOf(pathname: string, search: string, meta: Meta, pages: Set<strin
 }
 
 /** The star of the page on screen. `pages` are the addresses of the menu. */
-export function Star({ title, pages }: { title: string; pages: Set<string> }) {
+export function Star({ title, pages, views = [] }: { title: string; pages: Set<string>; views?: NavView[] }) {
   const { pathname, search } = useLocation(); const { meta } = useMeta(); const client = useQueryClient(); const { message } = App.useApp(); const { data } = useFavorites(); const [busy, setBusy] = useState(false);
-  const target = useMemo(() => targetOf(pathname, search, meta, pages), [pathname, search, meta, pages]); if (!target || !data || pathname === '/') return null;
+  const target = useMemo(() => targetOf(pathname, search, meta, pages, views), [pathname, search, meta, pages, views]); if (!target || !data || pathname === '/') return null;
   const was = data.some((f) => same(f, target)); const on = busy !== was; // The star turns as it is pressed, and back when that fails.
   const flip = async () => {
     setBusy(true);
-    try { await act(was ? 'remove_favorite' : 'add_favorite', 'path' in target ? { ...target, ...(was ? {} : { label: title }) } : target); await client.invalidateQueries({ queryKey: ['favorites'] }); }
+    try { if ('path' in target) { const kept = data.find((f) => same(f, target)); await act(was ? 'remove_favorite' : 'add_favorite', was ? { path: kept?.path ?? target.path } : { path: target.path, label: target.label ?? title }); } else await act(was ? 'remove_favorite' : 'add_favorite', target); await client.invalidateQueries({ queryKey: ['favorites'] }); }
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not change your favorites.'); } finally { setBusy(false); }
   };
   const label = on ? 'Remove from favorites' : 'Add to favorites';

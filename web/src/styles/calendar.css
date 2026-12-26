@@ -684,3 +684,10 @@
 /* A long name wraps where it is instead of taking the other columns' room or pushing them off a phone. */
 .calf-linklike { overflow-wrap: anywhere; min-width: 0; }
 .calf-card-top > * { min-width: 0; overflow-wrap: anywhere; }
+
+/* A list of the day under the calendar's bar (day sheet, day route, room board, visits): it scrolls by itself and has the page's own margins. */
+.cal-view.cal-view-list { overflow: auto; display: block; }
+.cal-side { padding: var(--ss-16) var(--ss-24) var(--ss-48); }
+.cal-side-title { display: none; }
+@media (max-width: 767px) { .cal-side { padding: var(--ss-12) var(--ss-12) var(--ss-48); } }
+@media print { .cal-side-title { display: block; font-size: var(--ss-text-lead); margin: 0 0 var(--ss-8); } .cal-side { padding: 0; } }
