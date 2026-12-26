@@ -14,7 +14,7 @@ import { blocking, findingSituation, warningsOf } from './chargeShared';
 import { billingPost, useAll, useBilling, useBillingRefresh } from './data';
 import { RecordsCard } from './RecordsCard';
 import { Service } from './Service';
-import { count, errorText, label, LoadError, Money, money, NotConfirmedTag, paths, PickTag, usePickLabel, type Coded } from './shared';
+import { count, errorText, label, LoadError, Money, money, NotConfirmedTag, paths, ClaimStatus, PickTag, usePickLabel, type Coded } from './shared';
 import type { Charge, Claim } from './types';
 import { AskAdmin } from '../../platform/denied';
 import { MemberAccount } from './MemberAccountPage';
@@ -47,7 +47,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
       </Section>}
       {seeClaims && <Section title="Claims" count={claims.data?.total} extra={<Link to={`${paths.claims}?member=${member.id}`}>All claims</Link>}>
         {claims.error ? <LoadError error={claims.error} onRetry={() => void claims.refetch()} title="Could not load claims" /> : <DataTable<Claim> opens={{ to: (r) => paths.claim(r.id) }} rowKey="id" loading={claims.isLoading} dataSource={(claims.data?.records ?? []) as Claim[]} pagination={{ pageSize: 10, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} cards={['Services', 'Status', 'Balance']} locale={{ emptyText: <Nothing title="No claims yet" /> }} columns={[
-          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</span> }, { title: 'Status', key: 't', render: (_, r) => <PickTag list="claim_status" value={r.status} /> }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
+          { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Payer', key: 'p', render: (_, r) => <span className="bl-payer">{label(r, 'payer_id', 'None')}</span> }, { title: 'Services', key: 's', render: (_, r) => <span className="ss-keep">{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</span> }, { title: 'Status', key: 't', render: (_, r) => <ClaimStatus claim={r} /> }, { title: 'Sent', key: 'd', render: (_, r) => (r.submitted_at ? formatDate(r.submitted_at) : 'Not sent') },
           ...(showMoney ? [{ title: 'Billed', key: 'b', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_charge} /> }, { title: 'Paid', key: 'a', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.total_paid} /> }, { title: 'Balance', key: 'l', align: 'right' as const, render: (_: unknown, r: Claim) => <Money value={r.balance} strong /> }] : []),
         ]} />}
       </Section>}

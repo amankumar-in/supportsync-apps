@@ -24,7 +24,7 @@ import { electronic, useMakeBatches } from './makeBatches';
 import { ApproveModal, ClaimTagList, kindOf, ScrubTag } from './claimShared';
 import { billingPost, useAll, useBillingRefresh, useQueue, useSettings } from './data';
 import { RebillModal, rebillable } from './Rebill';
-import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel, useListExport } from './shared';
+import { AgeTag, count, DeadlineTag, errorText, FormDialog, label, LoadError, Money, MoreFilters, NoAccess, paths, ClaimStatus, usePhone, usePickLabel, useListExport } from './shared';
 import type { Claim } from './types';
 import { PayerFilter, usePayers } from './payerFilter';
 
@@ -108,7 +108,7 @@ function ClaimList() {
     { title: 'Member', key: 'member', render: (_, r) => label(r, 'member_id') },
     { title: 'Payer', key: 'payer', render: (_, r) => label(r, 'payer_id') },
     { title: 'Service dates', key: 'dates', render: (_, r) => <>{formatDate(r.service_from)}{r.service_to && r.service_to !== r.service_from ? ` to ${formatDate(r.service_to)}` : ''}</> },
-    ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <PickTag list="claim_status" value={r.status} /> }] : []),
+    ...(tab === 'all' ? [{ title: 'Status', key: 'status', render: (_: unknown, r: Claim) => <ClaimStatus claim={r} /> }] : []),
     ...(before && tab !== 'rejected' ? [{ title: 'Checks', key: 'checks', render: (_: unknown, r: Claim) => <ScrubTag claim={r} /> }] : []),
     ...(sent ? [{ title: 'Last answer', key: 'answer', render: (_: unknown, r: Claim) => <span className="bl-needs">{r.last_status ?? (r.status === 'accepted' ? pick('claim_status', r.status) : 'None')}</span> }, { title: 'Sent', key: 'sent', render: (_: unknown, r: Claim) => r.submitted_at && formatDate(r.submitted_at) }] : []),
     ...(tab === 'submitted' || tab === 'no_response' ? [{ title: 'Waiting', key: 'age', render: (_: unknown, r: Claim) => <AgeTag since={r.submitted_at} /> }] : []),

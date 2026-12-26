@@ -5,6 +5,7 @@ export const PUBLISHED = '2026-12-24';
 export interface Change { date: string; version: string; kind: 'added' | 'changed' | 'deprecated' | 'removed'; what: string }
 export const CHANGES: Change[] = [
   { date: '2026-12-24', version: 'v1', kind: 'added', what: 'First version: records, search, changes since a time, deleted records, load and extract jobs, events and webhooks.' },
+  { date: '2026-12-26', version: 'v1', kind: 'added', what: 'A claim has payer_decision: denied or partly_paid, worked out from the posted remittance lines. Empty for every other claim.' },
 ];
 export const VERSIONS: Array<{ version: string; from: string; ends: string | null }> = [{ version: 'v1', from: PUBLISHED, ends: null }];
 export const NOTICE_MONTHS = 12;

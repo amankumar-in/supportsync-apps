@@ -16,10 +16,10 @@ import { searchBox } from '../../ui/Choose';
 import { Icon } from '../../ui/Icon';
 import { Facts, Head, MoreActions, Nothing, Notice, Page, Section } from '../../ui/Page';
 import { act } from '../cards/data';
-import { count, LoadError, money, Money, MoreFilters, NoAccess, paths, PickTag, usePhone, usePickLabel } from './shared';
+import { count, LoadError, money, Money, MoreFilters, NoAccess, paths, ClaimStatus, usePhone, usePickLabel } from './shared';
 import { askedPayer, PayerFilter } from './payerFilter';
 
-interface Found { id: string; number: string; status: string; member_id: string; member: string; payer: string | null; service_from: string; service_to: string | null; sent_on: string | null; charged: number; paid: number; adjusted: number; written_off: number; member_owes: number; balance: number; entries: number }
+interface Found { id: string; number: string; status: string; payer_decision?: string | null; member_id: string; member: string; payer: string | null; service_from: string; service_to: string | null; sent_on: string | null; charged: number; paid: number; adjusted: number; written_off: number; member_owes: number; balance: number; entries: number }
 interface Totals { claims: number; charges: number; charged: number; paid: number; adjusted: number; written_off: number; balance: number }
 interface Entry { id: string; number: string; claim_id: string; type: string; amount: number; posted_on: string; group_code: string | null; reason_code: string | null; reason_text: string | null; write_off_reason: string | null; reference: string | null; notes: string | null; remittance_id: string | null; remittance: string | null; charge: string | null; service_date: string | null; service_code: string | null; entered_by: string; approved_by: string | null }
 const KEYS = ['q', 'member', 'payer', 'staff', 'site', 'claim', 'serviceFrom', 'serviceTo', 'sentFrom', 'sentTo', 'postedFrom', 'postedTo', 'owes', 'type', 'reason', 'tag', 'least', 'most', 'all'] as const; type Key = (typeof KEYS)[number]; const PAGE = 50;
@@ -56,7 +56,7 @@ export function PostingsPage() {
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load posted payments" /> : <>
         {t && found > 0 && <div className="bl-totals"><Facts items={totalFacts(t)} /></div>}
         <DataTable<Found> opens={{ run: setOpen }} rowKey="id" loading={q.isLoading} dataSource={rows} scroll={{ x: 'max-content' }} cards={['Claim', 'Service', 'Paid', 'Balance']} locale={{ emptyText: <Nothing title={asked ? 'Nothing found' : 'Nothing posted yet'} /> }} pagination={{ current: page, pageSize: PAGE, total: found, onChange: setPage, hideOnSinglePage: true, showTotal: (n) => count(n, 'claim') }} columns={[
-          { title: 'Member', key: 'm', render: (_, c) => <b className="ss-keep">{c.member}</b> }, { title: 'Claim', key: 'n', render: (_, c) => <><span className="ss-keep">{c.number}</span><span className="bl-under">{c.payer}</span></> }, { title: 'Service', key: 's', render: (_, c) => <span className="ss-keep">{span(c)}</span> }, { title: 'Status', key: 't', render: (_, c) => <PickTag list="claim_status" value={c.status} /> },
+          { title: 'Member', key: 'm', render: (_, c) => <b className="ss-keep">{c.member}</b> }, { title: 'Claim', key: 'n', render: (_, c) => <><span className="ss-keep">{c.number}</span><span className="bl-under">{c.payer}</span></> }, { title: 'Service', key: 's', render: (_, c) => <span className="ss-keep">{span(c)}</span> }, { title: 'Status', key: 't', render: (_, c) => <ClaimStatus claim={c} /> },
           { title: 'Charged', key: 'c', align: 'right', render: (_, c) => <Money value={c.charged} /> }, { title: 'Paid', key: 'p', align: 'right', render: (_, c) => <Money value={c.paid} strong /> }, { title: 'Adjusted', key: 'a', align: 'right', render: (_, c) => <Money value={c.adjusted} /> }, { title: 'Balance', key: 'b', align: 'right', render: (_, c) => <Money value={c.balance} /> },
         ]} />
       </>}

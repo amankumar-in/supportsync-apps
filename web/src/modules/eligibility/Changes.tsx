@@ -9,6 +9,7 @@ import { formatDate, formatDateTime } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import type { RecordRow } from '../../lib/types';
 import { DataTable } from '../../platform/DataTable';
+import { ClaimStatus } from '../billing/shared';
 import { MemberLink, PickTag } from '../clinical/shared';
 import type { OpenStep, StepLine } from '../compliance/types';
 import { StepDialog, type Dialog } from '../compliance/StepDialog';
@@ -39,7 +40,7 @@ export function ChangesTab() {
 
 interface Proposal { key: string; label: string; from: string | null; to: string; state: 'open' | 'accepted' | 'declined'; by?: string }
 interface Detail {
-  record: RecordRow; steps: OpenStep[]; can_edit: boolean; coverage: RecordRow | null; claims: Array<{ id: string; number: string; from: string; status: string; total: number | null }>; charges: Array<{ id: string; number: string; on: string; status: string }>;
+  record: RecordRow; steps: OpenStep[]; can_edit: boolean; coverage: RecordRow | null; claims: Array<{ id: string; number: string; from: string; status: string; payer_decision?: string | null; total: number | null }>; charges: Array<{ id: string; number: string; on: string; status: string }>;
   visits: number; authorizations: Array<{ id: string; number: string; status: string; end: string | null }>; check: { id: string; number: string; headline: string } | null; from: string; needs_supervisor: boolean;
 }
 const AREA = { path: (id: string) => `/api/eligibility/changes/${id}`, home: '/eligibility?tab=changes', homeName: 'coverage changes' };
@@ -76,7 +77,7 @@ export function CoverageChangePage() {
         ]} /></Section>}
         <Section title={`Affected from ${formatDate(d.from)}`} count={d.claims.length + d.charges.length + d.authorizations.length || undefined}>
           {!d.claims.length && !d.charges.length && !d.authorizations.length && <Typography.Text type="secondary">No claims, charges or authorizations</Typography.Text>}
-          {d.claims.length > 0 && <DataTable rowKey="id" size="small" className="ss-gap-bottom" pagination={false} dataSource={d.claims} opens={{ to: (x) => `/billing/claims/${x.id}` }} columns={[{ title: 'Claim', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Date of service', render: (_, x) => formatDate(x.from) }, { title: 'Status', render: (_, x) => <PickTag list="claim_status" value={x.status} /> }]} />}
+          {d.claims.length > 0 && <DataTable rowKey="id" size="small" className="ss-gap-bottom" pagination={false} dataSource={d.claims} opens={{ to: (x) => `/billing/claims/${x.id}` }} columns={[{ title: 'Claim', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Date of service', render: (_, x) => formatDate(x.from) }, { title: 'Status', render: (_, x) => <ClaimStatus claim={x} /> }]} />}
           {d.charges.length > 0 && <DataTable rowKey="id" size="small" className="ss-gap-bottom" pagination={false} dataSource={d.charges} opens={{ to: (x) => `/billing/charges?charge=${x.id}` }} columns={[{ title: 'Unbilled charge', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Date of service', render: (_, x) => formatDate(x.on) }, { title: 'Status', render: (_, x) => <PickTag list="service_line_status" value={x.status} /> }]} />}
           {d.authorizations.length > 0 && <DataTable rowKey="id" size="small" pagination={false} dataSource={d.authorizations} opens={{ to: (x) => `/o/authorization/${x.id}` }} columns={[{ title: 'Authorization', render: (_, x) => <strong>{x.number}</strong> }, { title: 'Status', render: (_, x) => <PickTag list="auth_status" value={x.status} /> }, { title: 'End date', render: (_, x) => formatDate(x.end) || 'No end date' }]} />}
         </Section>

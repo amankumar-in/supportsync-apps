@@ -255,3 +255,6 @@ export function useListExport() {
   const menu = useExportMenu();
   return (object: string, list: { q?: string; filters?: Filter[]; sort?: Sort[] }, columns: string[], onPaper: string[] = columns.slice(0, 12)) => menu(`/api/o/${object}/export`, (format) => ({ ...list, columns: format === 'pdf' ? onPaper : columns }));
 }
+
+/** A claim's state in one word. Once the payer answered, its decision (denied, partly paid) says more than "Processed by payer" and takes its place; the stored status stays. */
+export const ClaimStatus = ({ claim }: { claim: { status?: string | null; payer_decision?: string | null } }) => (claim.payer_decision && ['adjudicated', 'closed'].includes(String(claim.status)) ? <PickTag list="claim_decision" value={claim.payer_decision} /> : <PickTag list="claim_status" value={claim.status} />);
