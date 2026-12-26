@@ -4,10 +4,10 @@
 import { DownOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Tag } from 'antd';
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Link } from 'react-router';
 import { api } from '../../lib/api';
-import { agencyToday, formatDate } from '../../lib/format';
+import { agencyToday, count, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { place, type Fix } from '../billing/MyServices';
 import { AgeTag } from '../billing/shared';
@@ -36,10 +36,18 @@ export function matching(rows: { approvals: Request[]; fixes: Fix[] }, q: string
   return { approvals: rows.approvals.filter((r) => has(term, r.record_label, r.process_name, r.submitted_by_name, r.comment)), fixes: rows.fixes.filter((f) => has(term, f.member_name, f.message, f.note_number, f.line_number)) };
 }
 
+/** What the sentences of one cause share, and the words that are each one's own (the number of an authorization, a date). Sentences of equal length only. */
+function shared(messages: string[]): { head: string; own: string[] } {
+  const words = messages.map((m) => m.split(' ')); const first = words[0]!; const same = first.map((w, i) => words.every((other) => other[i] === w));
+  return { head: first.filter((_, i) => same[i]).join(' '), own: words.map((w) => w.filter((_, i) => !same[i]).join(' ')) };
+}
+
 /** The rows, as a section of the list, above the tasks in every layout. `kind` leaves one sort. */
 export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: { rows: { approvals: Request[]; fixes: Fix[] }; kind: Kind; openId: string | null; onTask: (id: string) => void; onRequest: (id: string) => void; actions: ApprovalActions }) {
   const { object } = useMeta(); const [closed, setClosed] = useState(false); const today = agencyToday();
-  const approvals = kind === 'fix' ? [] : rows.approvals; const fixes = kind === 'approve' ? [] : rows.fixes;
+  const approvals = kind === 'fix' ? [] : rows.approvals; const fixes = useMemo(() => (kind === 'approve' ? [] : rows.fixes), [kind, rows.fixes]);
+  const [opened, setOpened] = useState<string[]>([]);
+  const causes = useMemo(() => { const by = new Map<string, Fix[]>(); for (const f of fixes) { const key = `${f.code}:${f.message.split(' ').length}`; by.set(key, [...(by.get(key) ?? []), f]); } return [...by].map(([key, group]) => [key, group, shared(group.map((f) => f.message))] as const); }, [fixes]);
   const n = approvals.length + fixes.length; if (!n) return null;
   const name = !fixes.length ? 'To approve' : !approvals.length ? 'To fix' : 'To approve and to fix';
   return (
@@ -63,16 +71,35 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
           </div>
         );
       })}
-      {!closed && fixes.map((f) => {
-        const at = place(f); const label = at ? `${at.label}${at.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; const title = f.member_name ?? `Charge ${f.line_number}`;
-        const words = <><span className="tk-subject" title={title}>{title}</span><span className="tk-meta"><Tag className="tk-tag" color="gold">Billing fix</Tag><span className="tk-wait-words">{f.message}</span><span>Service {formatDate(f.service_date)}</span></span></>;
+      {!closed && causes.map(([code, group, said]) => {
+        // One cause is one line: the sentence once, and the charges it holds under it.
+        const many = group.length > 1; const shown = !many || opened.includes(code) || group.some((f) => f.task_id && f.task_id === openId); const oldest = group.map((f) => String(f.since)).sort()[0]!;
         return (
-          <div key={`${f.line_id}:${f.code}`} className={`tk-row tk-row-wait${f.task_id && openId === f.task_id ? ' is-open' : ''}`}>
-            <span className="tk-check-gap" aria-hidden />
-            {f.task_id ? <button type="button" className="tk-main" onClick={() => onTask(f.task_id!)}>{words}</button> : at?.to ? <Link className="tk-main" to={at.to}>{words}</Link> : <span className="tk-main tk-main-still">{words}</span>}
-            <span className="tk-wait-day">{String(f.since).slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={f.since} /></>}</span>
-            <span className="tk-wait-act">{at?.to ? <Link to={at.to}><Button>Fix in {label}</Button></Link> : <span className="tk-wait-day">{label}</span>}</span>
-          </div>
+          <Fragment key={code}>
+            {many && (
+              <div className="tk-row tk-row-wait tk-cause">
+                <span className="tk-check-gap" aria-hidden />
+                <button type="button" className="tk-main" aria-expanded={shown} onClick={() => setOpened(shown ? opened.filter((c) => c !== code) : [...opened, code])}>
+                  <span className="tk-subject" title={said.head}>{said.head}</span>
+                  <span className="tk-meta"><Tag className="tk-tag" color="gold">Billing fix</Tag><span>{count(group.length, 'charge')}</span></span>
+                </button>
+                <span className="tk-wait-day">{oldest.slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={oldest} /></>}</span>
+                <span className="tk-wait-act"><DownOutlined className={shown ? undefined : 'is-closed'} aria-hidden /></span>
+              </div>
+            )}
+            {shown && group.map((f, at_) => {
+              const at = place(f); const label = at ? `${at.label}${at.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; const title = f.member_name ?? `Charge ${f.line_number}`;
+              const words = <><span className="tk-subject" title={title}>{title}</span><span className="tk-meta">{!many ? <><Tag className="tk-tag" color="gold">Billing fix</Tag><span className="tk-wait-words">{f.message}</span></> : said.own[at_] ? <span>{said.own[at_]}</span> : null}<span>Service {formatDate(f.service_date)}</span></span></>;
+              return (
+                <div key={`${f.line_id}:${f.code}`} className={`tk-row tk-row-wait${many ? ' tk-cause-line' : ''}${f.task_id && openId === f.task_id ? ' is-open' : ''}`}>
+                  <span className="tk-check-gap" aria-hidden />
+                  {f.task_id ? <button type="button" className="tk-main" onClick={() => onTask(f.task_id!)}>{words}</button> : at?.to ? <Link className="tk-main" to={at.to}>{words}</Link> : <span className="tk-main tk-main-still">{words}</span>}
+                  <span className="tk-wait-day">{String(f.since).slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={f.since} /></>}</span>
+                  <span className="tk-wait-act">{at?.to ? <Link to={at.to}><Button>Fix in {label}</Button></Link> : <span className="tk-wait-day">{label}</span>}</span>
+                </div>
+              );
+            })}
+          </Fragment>
         );
       })}
     </section></div>

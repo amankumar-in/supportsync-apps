@@ -378,6 +378,14 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-row.tk-row-wait { grid-template-columns: var(--ant-control-height) minmax(220px, 1fr) 110px 230px; align-items: start; padding-block: 8px; }
 .tk-wait-day { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); white-space: nowrap; }
 .tk-wait-act { display: flex; justify-content: flex-end; }
+/* A cause that holds several charges: its sentence once, the charges under it, set in. */
+.tk-cause .tk-wait-act .anticon { padding: var(--ss-8); color: var(--ant-color-text-tertiary); }
+.tk-cause .tk-wait-act .anticon.is-closed { transform: rotate(-90deg); }
+.tk-cause-line .tk-main { padding-inline-start: var(--ss-24); }
+/* The section lays its rows out as a wrapping line: a short row still takes the whole width. */
+.tk-wait > .tk-row.tk-row-wait { flex: 1 1 100%; }
+.tk-cause .tk-subject { white-space: normal; }
+@media (max-width: 600px) { .tk-row-wait.tk-cause .tk-wait-act { grid-column: 2; grid-row: 1; align-self: center; } .tk-cause .tk-wait-day { display: none; } }
 .tk-row-wait .tk-wait-day { padding-top: 6px; }
 .tk-wait-words { flex-basis: 100%; order: 3; }
 a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
