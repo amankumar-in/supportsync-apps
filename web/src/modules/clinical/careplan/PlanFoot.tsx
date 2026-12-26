@@ -1,10 +1,11 @@
 // The closing sections of the care plan's page: the care domains, the care team, how the member took part, and the signatures. They are facts from records,
 // so they are filled in and not typed. A signature is shown as what the record proves: who, how and when. No drawn handwriting stands in for one.
 import { Alert, App, Button, Dropdown, Form, Input, Modal, Radio, Select } from 'antd';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
+import { useRecords } from '../../../lib/records';
 import { DateInput } from '../../../platform/FieldInput';
 import { Icon } from '../../../ui/Icon';
 import { CallCareTeam } from '../CareTeamContact';
@@ -78,6 +79,10 @@ function Team({ view, run, onEdit, onAdd }: { view: PlanView; run: Run; onEdit: 
 
 function Participation({ view, run }: { view: PlanView; run: Run }) {
   const { plan } = view; const label = usePickLabel(); const [open, setOpen] = useState(false); const [form] = Form.useForm(); const took = Form.useWatch('member_participated', form); const known = plan.member_participated !== null && plan.member_participated !== undefined;
+  // Not recorded yet: the method and the day of the last signed visit or call on the case are filled in, since that is where the plan was discussed. The person changes them when it was another day.
+  const { can } = useMeta(); const visits = useRecords('note', { filters: [{ field: 'episode_id', op: 'eq', value: plan.episode_id }, { field: 'status', op: 'eq', value: 'signed' }, { field: 'contact_method', op: 'in', value: ['in_person', 'phone', 'video'] }], sort: [{ field: 'service_date', dir: 'desc' }], pageSize: 1 }, open && !known && Boolean(plan.episode_id) && can('note.view'));
+  const visit = known ? undefined : visits.data?.records[0]; const visitId = visit ? String(visit.id) : null;
+  useEffect(() => { if (visit && open && !form.isFieldTouched('participation_method') && !form.isFieldTouched('participation_date')) form.setFieldsValue({ participation_method: String(visit.contact_method), participation_date: String(visit.service_date).slice(0, 10) }); }, [visitId, open]); // eslint-disable-line react-hooks/exhaustive-deps
   const edit = () => { form.resetFields(); form.setFieldsValue({ member_participated: plan.member_participated, participation_method: plan.participation_method, participation_date: plan.participation_date, participants: plan.participants }); setOpen(true); };
   const save = async () => { const v = await form.validateFields(); if (await run(() => saveRow('care_plan', plan.id, { ...v, ...(v.member_participated === false ? { participation_method: 'not_present' } : {}) }), 'Saved')) setOpen(false); };
   const words = !known ? null : plan.member_participated ? `The member took part${plan.participation_method && plan.participation_method !== 'not_present' ? ` (${label('participation_method', plan.participation_method).toLowerCase()})` : ''}${plan.participation_date ? ` on ${formatDate(plan.participation_date)}` : ''}` : 'The member did not take part';
@@ -89,7 +94,7 @@ function Participation({ view, run }: { view: PlanView; run: Run }) {
         <Form form={form} layout="vertical" requiredMark="optional">
           <Form.Item name="member_participated" label="Member participated" rules={[{ required: true, message: 'Member participated is required.' }]}><Radio.Group options={[{ value: true, label: 'Yes' }, { value: false, label: 'No' }]} /></Form.Item>
           {took !== false && <Form.Item name="participation_method" label="Method"><Select allowClear options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'Phone' }, { value: 'video', label: 'Video' }]} /></Form.Item>}
-          <Form.Item name="participation_date" label="Date"><DateInput what="Date" max="today" /></Form.Item>
+          <Form.Item name="participation_date" label="Date" extra={visit ? `From note ${String(visit.number ?? '')} of ${formatDate(String(visit.service_date).slice(0, 10))}.` : undefined}><DateInput what="Date" max="today" /></Form.Item>
           <Form.Item name="participants" label="Others present"><Input autoComplete="off" /></Form.Item>
         </Form>
       </Modal>

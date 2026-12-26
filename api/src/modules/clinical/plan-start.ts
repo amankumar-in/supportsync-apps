@@ -15,7 +15,7 @@ import { assessmentSource, finalPlanAssessment, planAssessmentAnswers } from '..
 import { systemCtx } from '../workflow/store.js';
 import { evidenceIn, screeningFindings, type Finding } from './care-needs.js';
 import { asksAreas, createCarePlan, getCarePlan } from './careplans.js';
-import { readsAnswers } from './forms.js';
+import { countedAnswers, readsAnswers } from './forms.js';
 import { sysCreate, sysUpdate, todayOf } from './common.js';
 import { stepsMadeFor } from './goal-steps.js';
 import { LIBRARY_GOALS, LIBRARY_PLANS, type LibraryGoal } from './plan-library.js';
@@ -60,7 +60,7 @@ async function signedAssessment(ctx: Ctx, episode: Row, id?: string | null): Pro
     return { answers: a.answers, label: `Assessment form ${a.number}${a.day ? ` of ${longDay(a.day, ctx.agency.timezone)}` : ''}`, path: `/plan-forms/${f.id}`, mayRead: true, reads: readsAnswers(ctx), text: a.text.split('\n').filter((l) => !SENSITIVE.test(l.split(':')[0]!)).join('\n') };
   }
   const [a] = await query<{ id: string }>(`select id from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and status in ('signed', 'amended') and deleted_at is null and (episode_id = $3 or episode_id is null) ${id ? 'and id = $4' : ''} order by signed_at desc limit 1`, id ? [ctx.agency.id, episode.member_id, episode.id, id] : [ctx.agency.id, episode.member_id, episode.id]);
-  if (!a) return null; const r = await getRecord(ctx, 'form_response', a.id); const answers = (r.answers ?? {}) as Row;
+  if (!a) return null; const r = await getRecord(ctx, 'form_response', a.id); const answers = await countedAnswers(ctx, r) as Row;
   return { answers, label: `Assessment signed ${longDay(new Date(String(r.signed_at)), ctx.agency.timezone)}`, path: `/forms/responses/${r.id}`, mayRead: ctx.can('phi.sensitive') || r.sensitive !== true, closed: r.sensitive === true, reads: readsAnswers(ctx), text: Object.entries(answers).filter(([k, v]) => typeof v === 'string' && v.length > 3 && !SENSITIVE.test(k)).map(([k, v]) => `${k.replace(/_/g, ' ')}: ${v}`).join('\n') };
 }
 const longDay = (v: unknown, zone = 'America/Los_Angeles') => new Date(`${v instanceof Date || /T/.test(String(v)) ? dayIn(zone, new Date(v as string)) : toDay(v)}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
@@ -208,7 +208,7 @@ async function addGoals(ctx: Ctx, planId: string, memberId: string, goals: PlanG
 defineAction({
   name: 'check_need_answers', title: 'Check answers about needs', effect: 'read', permission: ['form_response.view'], description: 'Finds areas of an assessment where the answer about a need is No although another answer shows one. Asked before the assessment is completed.', input: z.object({ response_id: z.uuid().describe('The assessment.') }),
   run: async (ctx, i) => {
-    const response = await getRecord(ctx, 'form_response', i.response_id); const answers = (response.answers ?? {}) as Row;
+    const response = await getRecord(ctx, 'form_response', i.response_id); const answers = await countedAnswers(ctx, response) as Row;
     // While the form is open, a person is told what they typed themselves, as on the form (`hiddenFields` in forms.ts). Afterwards, and to everybody else, a restricted answer is not named.
     const by = response.status === 'draft' && !assistantScope() ? (response.restricted_by as Record<string, string> | null) : null;
     const own = (e: { fields?: string[] }) => { const given = (e.fields ?? []).filter((f) => answers[f] !== undefined && answers[f] !== null && answers[f] !== ''); return given.length > 0 && given.every((f) => by?.[f] === ctx.user.id); };

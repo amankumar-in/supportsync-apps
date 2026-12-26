@@ -37,7 +37,7 @@ const ICON: Record<string, IconName> = { closing: 'flag', enroll: 'ok', care_man
 function NextStep({ d, onEnroll, busy }: { d: Overview; onEnroll: () => void; busy: boolean }) {
   const { can } = useMeta(); const s = d.lead;
   if (!s) return null;
-  const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Button type="primary" onClick={() => document.querySelector(s.link!)?.scrollIntoView({ behavior: 'smooth' })}>{s.action}</Button> : s.link && s.action && <Link to={s.link}><Button type="primary">{s.action}</Button></Link>;
+  const button = s.key === 'enroll' ? can('episode.edit') && <Button type="primary" loading={busy} onClick={onEnroll}>Confirm enrollment</Button> : s.link?.startsWith('#') ? <Button type="primary" onClick={() => document.querySelector(s.link!)?.scrollIntoView({ behavior: 'smooth' })}>{s.action}</Button> : s.link && s.action && <>{s.also && <Link to={s.also.link}><Button>{s.also.action}</Button></Link>}<Link to={s.link}><Button type="primary">{s.action}</Button></Link></>;
   return <Lead icon={s.tone === 'bad' ? 'late' : ICON[s.key] ?? 'clock'} tone={s.tone} title={s.title} actions={button}>{s.detail?.replace(/\b\d{4}-\d{2}-\d{2}\b/g, day)}{s.rule && <Why rule={s.rule} />}</Lead>;
 }
 

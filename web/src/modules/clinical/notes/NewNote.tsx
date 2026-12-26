@@ -6,7 +6,7 @@ import { App, Button, Form, Input, InputNumber, Select, Skeleton } from 'antd';
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { ApiError } from '../../../lib/api';
-import { formatDate } from '../../../lib/format';
+import { formatClock, formatDate, zoned } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useRecord, useRecords } from '../../../lib/records';
 import { DateInput, LookupInput, PicklistInput, TimeInput } from '../../../platform/FieldInput';
@@ -48,6 +48,13 @@ export function NewNote() {
   const [mustBook, setMustBook] = useState<string | null>(null);
 
   useEffect(() => { if (task.data) form.setFieldsValue({ member_id: (task.data.member_id as string) ?? form.getFieldValue('member_id'), episode_id: (task.data.episode_id as string) ?? undefined }); }, [task.data, form]);
+  // A note about a call that this person logged today takes the method and time of that call: nobody types them twice. They stay two records.
+  const calls = useRecords('outreach_attempt', { filters: [{ field: 'episode_id', op: 'eq', value: episodeId }], sort: [{ field: 'attempted_at', dir: 'desc' }], pageSize: 1 }, Boolean(episodeId) && !quick && can('outreach_attempt.view'));
+  const call = calls.data?.records[0]; const callAt = call?.attempted_at && call.outcome === 'reached' && call.created_by === meta.user?.id && zoned(call.attempted_at).format('YYYY-MM-DD') === today ? zoned(call.attempted_at) : null; const callId = callAt ? String(call!.id) : null;
+  useEffect(() => {
+    if (!callAt || !call || params.get('method')) return; const untouched = (name: keyof Values) => !form.isFieldTouched(name);
+    form.setFieldsValue({ ...(untouched('contact_method') && call.method ? { contact_method: String(call.method) } : {}), ...(untouched('start_time') ? { start_time: callAt.format('HH:mm') } : {}) });
+  }, [callId]); // eslint-disable-line react-hooks/exhaustive-deps
   // The member's open episode is filled in when there is one.
   useEffect(() => {
     if (!episodes.data) return; const now = form.getFieldValue('episode_id') as string | undefined;
@@ -131,7 +138,7 @@ export function NewNote() {
           <Form.Item name="service_date" label="Date of service" rules={[{ required: true, message: 'Date of service is required.' }]}><DateInput /></Form.Item>
           <Form.Item name="contact_method" label="Contact method" rules={[{ required: Boolean(quick), message: 'Contact method is required.' }]}><PicklistInput picklist="outreach_method" /></Form.Item>
           {!quick && <Form.Item name="place_of_service" label="Place of service"><PicklistInput picklist="place_of_service" /></Form.Item>}
-          {!quick && <Form.Item name="start_time" label="Start time"><TimeInput /></Form.Item>}
+          {!quick && <Form.Item name="start_time" label="Start time" extra={callAt && !params.get('method') ? `From the contact you logged at ${formatClock(callAt.toISOString())}.` : undefined}><TimeInput /></Form.Item>}
           {!quick && sites.length > 0 && <Form.Item name="site_id" label="Site"><Select allowClear showSearch={searchBox(sites.length)} options={sites.map((x) => ({ value: x.id, label: String(x._name ?? '') }))} /></Form.Item>}
         </div>
         {quick ? (

@@ -13,7 +13,9 @@ import { registerDdl } from '../../platform/ddl.js';
 import { getRecord, listRecords, onRecordEvent } from '../../platform/engine.js';
 import { programNameSql } from '../../platform/program-name.js';
 import { closeTask, createTask, settingsOf, todayOf } from '../clinical/common.js';
-import { isAscmi } from '../clinical/rules.js';
+import { ageOn, isAscmi } from '../clinical/rules.js';
+import { rulesFor } from '../casework/program-rules.js';
+import { isMinorAge } from '../documents/minor-rules.js';
 import { coverageInUseSql } from '../eligibility/in-use.js';
 
 registerDdl(
@@ -95,25 +97,28 @@ defineAction({
 // ----- Tasks that ask for what is missing. None of them holds up a case. -----
 const signedOrDeclined = async (ctx: Ctx, memberId: string) => (await openTags('consent check', () => query(`select 1 from o_consent where agency_id = $1 and member_id = $2 and deleted_at is null and type in ('ascmi_ab133', 'ascmi_non_ab133') limit 1`, [ctx.agency.id, memberId]))).length > 0;
 /** One task to offer the state's sharing form, for an enrolled member without one. Somebody who declined is not asked again by the system (CLIN-167). */
-async function offerSharingForm(ctx: Ctx, memberId: string, careManager: string | null): Promise<boolean> {
+async function offerSharingForm(ctx: Ctx, memberId: string, careManager: string | null, programId: unknown): Promise<boolean> {
+  // Only a program whose rules ask for the form (casework/program-rules.ts): a foster care or housing case alone does not.
+  if (!(await rulesFor(query, ctx.agency.id, programId)).ascmi) return false;
   if (await signedOrDeclined(ctx, memberId)) return false; const key = `consent_offer:${memberId}`;
   if ((await query(`select 1 from o_task where agency_id = $1 and source_key = $2 limit 1`, [ctx.agency.id, key])).length || (await query(`select 1 from o_signature_request where agency_id = $1 and member_id = $2 and deleted_at is null and keys->>'kind' = 'consent_form' and keys->>'form_key' like 'ascmi%' limit 1`, [ctx.agency.id, memberId])).length) return false;
-  await createTask(ctx, { subject: 'Offer the member the state’s sharing form (ASCMI)', member_id: memberId, assignee_id: careManager, type: 'signature_needed', source: 'Consent', source_key: key, description: 'None is on file. Care goes on without it; the form decides what may be shared.' });
+  const [m] = await query<{ dob: string | null }>(`select date_of_birth::text as dob from o_member where agency_id = $1 and id = $2`, [ctx.agency.id, memberId]); const minor = Boolean(m?.dob) && isMinorAge(ageOn(m!.dob!, todayOf(ctx)));
+  await createTask(ctx, { subject: 'Offer the member the state’s sharing form (ASCMI)', member_id: memberId, assignee_id: careManager, type: 'signature_needed', source: 'Consent', source_key: key, description: `None is on file. Care goes on without it; the form decides what may be shared.${minor ? ' The member is under 18: whoever may sign for them decides and signs.' : ''}` });
   return true;
 }
 export async function offerSharingForms(ctx: Ctx): Promise<number> {
-  const rows = await query<{ member_id: string; care_manager_id: string | null }>(
-    `select distinct on (e.member_id) e.member_id, e.care_manager_id from o_episode e join o_member m on m.id = e.member_id and m.deleted_at is null and coalesce(m.status, '') <> 'deceased'
+  const rows = await query<{ member_id: string; care_manager_id: string | null; program_id: string | null }>(
+    `select distinct on (e.member_id, e.program_id) e.member_id, e.care_manager_id, e.program_id from o_episode e join o_member m on m.id = e.member_id and m.deleted_at is null and coalesce(m.status, '') <> 'deceased'
       where e.agency_id = $1 and e.deleted_at is null and e.stage = 'enrolled' and not exists (select 1 from o_task t where t.agency_id = e.agency_id and t.source_key = 'consent_offer:' || e.member_id::text)
         and not exists (select 1 from o_consent c where c.agency_id = e.agency_id and c.member_id = e.member_id and c.deleted_at is null and c.type in ('ascmi_ab133', 'ascmi_non_ab133'))
-      order by e.member_id, e.care_manager_id nulls last limit 500`, [ctx.agency.id]);
-  let made = 0; for (const r of rows) if (await offerSharingForm(ctx, r.member_id, r.care_manager_id)) made++;
+      order by e.member_id, e.program_id, e.care_manager_id nulls last limit 500`, [ctx.agency.id]);
+  let made = 0; for (const r of rows) if (await offerSharingForm(ctx, r.member_id, r.care_manager_id, r.program_id)) made++;
   return made;
 }
 onRecordEvent(async ({ ctx, object, record, changes, type }) => {
   if (object === 'consent' && isAscmi(record.type) && record.member_id) { await closeTask(ctx, `consent_offer:${record.member_id}`); return; }
   if (object !== 'episode' || !record.member_id || type === 'deleted' || record.stage === 'closed') return; const memberId = String(record.member_id);
-  if (record.stage === 'enrolled' && (type === 'created' || changes.stage)) await offerSharingForm(ctx, memberId, (record.care_manager_id as string | null) ?? null);
+  if (record.stage === 'enrolled' && (type === 'created' || changes.stage)) await offerSharingForm(ctx, memberId, (record.care_manager_id as string | null) ?? null, record.program_id);
   if ((type === 'created' || changes.program_id) && !(record.sensitive_tags as string[] | null)?.length && (await programPairs(ctx, memberId)).some((p) => !p.basis))
     await createTask(ctx, { subject: 'Record why the member’s programs may share information', member_id: memberId, assignee_id: (record.care_manager_id as string | null) ?? null, source: 'Consent', source_key: `program_sharing:${memberId}`, description: 'The member has open cases in more than one program. Record the basis on the member’s Consents page.' });
 });

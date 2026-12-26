@@ -1,5 +1,5 @@
 // One child's stay in one home, from its start to its end. Precedent: the placement record in Streamline SmartCare.
-import { Alert, Tag } from 'antd';
+import { Alert, Button, Space, Tag } from 'antd';
 import { Link } from 'react-router';
 import { agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
@@ -28,7 +28,10 @@ export function PlacementPage() {
       const days = start && start <= today && r.status !== 'cancelled' ? Math.round((Date.parse(end ?? today) - Date.parse(start)) / 86_400_000) : null;
       return {
         title: d.child?.name ? `${d.child.name}${d.child.age === null ? '' : `, age ${d.child.age}`}` : undefined, sub: d.home_name,
-        banner: d.next_request && r.status === 'placed' ? <Alert type="info" showIcon className="ss-gap-bottom" title={<>Moving: <Link to={`${PATHS.foster_request}/${d.next_request.id}`}>{d.next_request.number}</Link> is looking for the next home.</>} /> : null,
+        banner: d.next_request && r.status === 'placed' ? <Alert type="info" showIcon className="ss-gap-bottom" title={<>Moving: <Link to={`${PATHS.foster_request}/${d.next_request.id}`}>{d.next_request.number}</Link> is looking for the next home.</>} />
+          // An ended placement leads on: to the request for the next home when there is one, else to the case that is closed or gets a new request.
+          : r.status === 'ended' ? <Alert type="info" showIcon className="ss-gap-bottom" title={`The placement ended${end ? ` ${formatDate(end)}` : ''}`} description={d.next_request ? 'The request for the next home is open.' : 'Close the foster care case, or open a new placement request.'}
+            action={d.next_request ? <Link to={`${PATHS.foster_request}/${d.next_request.id}`}><Button size="small">Open request {d.next_request.number}</Button></Link> : <Space>{can('foster_request.create') && <Link to="/foster-care?tab=requests"><Button size="small">Placement requests</Button></Link>}{Boolean(r.episode_id) && <Link to={`/o/member/${String(r.member_id)}?case=${String(r.episode_id)}`}><Button size="small">Open case</Button></Link>}</Space>} /> : null,
         tabs: [
           { key: 'requirements', label: `Requirements${needed ? ` (${needed})` : ''}`, children: <Requirements rows={d.requirements ?? []} canEdit={can('foster_requirement.edit')} manages={d.manages} /> },
           { key: 'visits', label: 'Visits', children: list('foster_visit', 'placement_id', { type: 'child', home_id: r.home_id }) },

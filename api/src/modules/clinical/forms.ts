@@ -304,6 +304,15 @@ async function loadResponse(ctx: Ctx, id: string): Promise<{ response: RecordRow
   const { facts } = await formContext(ctx, String(response.member_id), response.episode_id as string | null);
   return { response, def: rows[0].definition, facts };
 }
+/** The answers of a response that count: one given to a question that a later answer hid again is left out, as the form itself leaves it out of scores and warnings. */
+export async function countedAnswers(ctx: Ctx, response: RecordRow): Promise<Answers> {
+  const answers = (response.answers ?? {}) as Answers;
+  const [version] = await query<{ definition: FormDefinition }>(`select definition from o_form_version where agency_id = $1 and id = $2`, [ctx.agency.id, response.form_version_id]);
+  if (!version) return answers;
+  const { facts } = await formContext(ctx, String(response.member_id), response.episode_id as string | null);
+  const { visible } = evaluateForm(version.definition, answers, { ctx: facts, today: String(response.administered_on ?? todayOf(ctx)).slice(0, 10), lang: asLang(response.language) });
+  return Object.fromEntries(Object.entries(answers).filter(([key]) => visible[key] !== false));
+}
 const evaluateResponse = (ctx: Ctx, def: FormDefinition, answers: Answers, facts: Record<string, unknown>, lang: unknown) =>
   evaluateForm(def, answers, { ctx: facts, today: todayOf(ctx), lang: asLang(lang) });
 

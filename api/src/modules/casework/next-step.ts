@@ -10,15 +10,16 @@ import { enrollmentNeeds, type GapKey } from './gates.js';
 import { REACHED } from './contact.js';
 import { capacityWarnings } from '../programs/capacity.js';
 import { rulesFor } from './program-rules.js';
+import { ableTo } from '../../platform/by-role.js';
 import { needsReviewSql } from './case-facts.js';
 
 export type Tone = 'bad' | 'warn' | 'good' | 'here';
-export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** The day it is due, when it has one. */ due?: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
+export interface NextStep { key: string; tone: Tone; title: string; detail: string | null; /** The day it is due, when it has one. */ due?: string | null; /** A page, or a part of the member's own page when it starts with #. */ link: string | null; action: string | null; /** A second way the step names, with its own button. */ also?: { link: string; action: string } | null; /** The rule that asks for it (platform/rules-why.ts). */ rule?: string }
 const day = (v: unknown) => (v ? String(v instanceof Date ? v.toISOString() : v).slice(0, 10) : null);
 
 /** The agency's own comprehensive assessment, where the plan has no form of its own. */
 const ECM_ASSESSMENT = 'ecm_comprehensive_assessment';
-export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null }
+export interface Work { state: 'done' | 'review' | 'returned' | 'signed' | 'draft' | 'none'; on: string | null; link: string | null; /** A draft with every answer given, which only waits for its signature. */ toSign?: boolean; /** Who was asked to review or approve it. */ reviewer?: string | null }
 /** Where the assessment stands, from the signed forms. The agency's own form counts as done once a reviewer approved it, or once it is signed where no review is needed (needsReviewSql); the plan's form once it is final. */
 export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work & { planName: string | null }> {
   const A = ctx.agency.id; const source = await assessmentSource(A, { episodeId: String(episode.id) }); const planName = source.source === 'plan' ? source.planName : null;
@@ -32,16 +33,16 @@ export async function assessmentWork(ctx: Ctx, episode: RecordRow): Promise<Work
     `select id, status, review_status, ${needsReviewSql('o_form_response')} as needs, to_char(administered_on, 'YYYY-MM-DD') as on from o_form_response where agency_id = $1 and member_id = $2 and category = 'assessment' and deleted_at is null and (episode_id = $3 or episode_id is null)
       and status in ('draft', 'completed', 'signed', 'amended') order by (status in ('signed', 'amended')) desc, created_at desc limit 1`, [A, episode.member_id, episode.id]);
   if (!r) return { state: 'none', on: null, link: null, planName };
-  const link = `/forms/responses/${r.id}`; if (!['signed', 'amended'].includes(r.status)) return { state: 'draft', on: null, link, planName };
+  const link = `/forms/responses/${r.id}`; if (!['signed', 'amended'].includes(r.status)) return { state: 'draft', on: null, link, planName, toSign: r.status === 'completed' };
   return { state: r.review_status === 'approved' || !r.needs ? 'done' : r.review_status === 'pending' ? 'review' : r.review_status === 'returned' ? 'returned' : 'signed', on: r.on, link, planName };
 }
 /** Where the care plan stands. An approved version in effect is a care plan, whatever the episode's copied date says. */
 export async function planWork(ctx: Ctx, episode: RecordRow): Promise<Work> {
-  const plans = await query<{ id: string; status: string; on: string | null }>(`select id, status, to_char(agency_day(agency_id, approved_at), 'YYYY-MM-DD') as on from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status <> 'superseded' order by version desc`, [ctx.agency.id, episode.id]);
+  const plans = await query<{ id: string; status: string; on: string | null; reviewer: string | null }>(`select id, status, to_char(agency_day(agency_id, approved_at), 'YYYY-MM-DD') as on, (select u.name from "user" u where u.id = o_care_plan.reviewer_id) as reviewer from o_care_plan where agency_id = $1 and episode_id = $2 and deleted_at is null and status <> 'superseded' order by version desc`, [ctx.agency.id, episode.id]);
   const active = plans.find((p) => p.status === 'active'); const stored = day(episode.care_plan_done);
   if (active || stored) return { state: 'done', on: stored ?? active?.on ?? null, link: active ? `/care-plans/${active.id}` : null };
   const open = plans[0]; if (!open) return { state: 'none', on: null, link: null };
-  return { state: open.status === 'in_review' ? 'review' : open.status === 'returned' ? 'returned' : 'draft', on: null, link: `/care-plans/${open.id}` };
+  return { state: open.status === 'in_review' ? 'review' : open.status === 'returned' ? 'returned' : 'draft', on: null, link: `/care-plans/${open.id}`, reviewer: open.status === 'in_review' ? open.reviewer : null };
 }
 /** The case page's “Last contact”, from the one place every list asks. */
 export async function lastContact(ctx: Ctx, episode: RecordRow): Promise<string | null> {
@@ -88,6 +89,13 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
     // A note of this person that waits unsigned on the case is the one to finish: the step opens it and does not start a second one.
     const [draft] = first.key === 'service' ? await query<{ id: string; number: string | null }>(`select id, number from o_note where agency_id = $1 and episode_id = $2 and deleted_at is null and status = 'draft' and author_id = $3 order by created_at desc limit 1`, [ctx.agency.id, id, ctx.user.id]) : [];
     if (draft) return { key: first.key, tone: 'warn', title: 'Sign the first ECM service', link: `/notes/${draft.id}`, action: 'Open note', detail: `Your note ${draft.number ?? ''} is not signed yet. The first signed ECM service sets the enrollment date.`.replace('  ', ' '), rule: `enrollment.${first.key}` };
+    // The two ways out of a service without a contract each get their button, for whoever may take that way; otherwise the step says who adds a contract.
+    if (first.key === 'contract') {
+      const refer = ctx.can('referral_out.create') ? { link: `/referrals-out?new=1&member=${member}&episode=${id}`, action: 'Refer out' } : null; const add = ctx.can('payer_contract.create') ? { link: '/billing/setup/contracts', action: 'Add contract' } : null;
+      const able = add ? [] : await ableTo(ctx.agency.id, 'payer_contract.create', { first: ['billing_specialist', 'agency_admin'] }); const names = able.length ? await query<{ name: string }>(`select name from "user" where id = any($1::text[]) order by array_position($1::text[], id) limit 2`, [able.slice(0, 2)]) : [];
+      const who = add ? '' : names.length ? ` ${names.map((n) => n.name).join(' or ')} can add the contract.` : ' Nobody at the agency may add a contract yet.'; const main = refer ?? add;
+      return { key: first.key, tone: 'warn', title: 'No contract for this service', link: main?.link ?? null, action: main?.action ?? null, also: refer && add ? add : null, detail: `${detail}${who}`, rule: `enrollment.${first.key}` };
+    }
     return { key: first.key, tone: 'warn', ...enrollStep(member, id, rules.name)[first.key], detail, rule: `enrollment.${first.key}` };
   }
   if (stage !== 'enrolled') return null;
@@ -110,11 +118,11 @@ export async function nextStep(ctx: Ctx, episode: RecordRow, today: string, work
       review: ['Assessment waiting for review', 'Open assessment'], returned: ['Correct the returned assessment', 'Open assessment'],
     };
     // A signed assessment lets the care plan start, so the plan is not held up by the review.
-    if (!(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: say[a.state]![0], detail: by(episode.assessment_due), due: day(episode.assessment_due), link: a.state === 'none' && a.planName ? '#plan-forms' : link, action: a.state === 'none' && a.planName ? 'Open plan forms' : say[a.state]![1] };
+    if (!(['signed', 'review'].includes(a.state) && p.state !== 'done')) return { key: `assessment_${a.state}`, tone, title: a.state === 'draft' && a.toSign ? 'Sign the assessment' : say[a.state]![0], detail: by(episode.assessment_due), due: day(episode.assessment_due), link: a.state === 'none' && a.planName ? '#plan-forms' : link, action: a.state === 'none' && a.planName ? 'Open plan forms' : say[a.state]![1] };
   }
   if (rules.planClocks && p.state !== 'done' && seesPlans) {
     const say: Record<string, [string, string]> = { none: ['Start the care plan', 'Start care plan'], draft: ['Finish the care plan draft', 'Open care plan'], review: ['Care plan waiting for approval', 'Open care plan'], returned: ['Correct the returned care plan', 'Open care plan'] };
-    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: words[0], detail: by(episode.care_plan_due), due: day(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
+    const words = say[p.state]!; return { key: `plan_${p.state}`, tone: late(episode.care_plan_due) ? 'bad' : 'warn', title: p.state === 'review' && p.reviewer ? `Care plan with ${p.reviewer} for approval` : words[0], detail: by(episode.care_plan_due), due: day(episode.care_plan_due), link: p.link ?? `/care-plans/start?member=${member}&episode=${id}`, action: words[1] };
   }
   if (late(episode.next_contact_due) && (!last || last < String(day(episode.next_contact_due)))) return { key: 'contact', tone: 'bad', title: 'Contact the member', due: day(episode.next_contact_due), detail: `Due ${usDays(day(episode.next_contact_due) ?? '')}, ${overdueWords(String(day(episode.next_contact_due)), today)}.${last ? ` Last contact ${usDays(String(last))}.` : ''}`, link: `/o/member/${member}?contact=1`, action: 'Log contact' };
   return null;
