@@ -1,5 +1,6 @@
 // Supervision: the review queue (co-signatures and approvals), caseload summaries per care
 // manager, supervision session notes, and the daily upkeep that raises reminders.
+import { calledNameSql } from '../../platform/member-name.js';
 import { lateTaskSql } from '../tasks/standing.js';
 import { hasRole } from '../../platform/by-role.js';
 import { reachOf } from '../../platform/staff-roles.js';
@@ -42,7 +43,7 @@ export async function reviewQueue(ctx: Ctx, options: { scope?: 'mine' | 'all' | 
   const open = reachOf(ctx, 'review_item') === 'all' ? '' : `and (r.reviewer_id = $${params.push(ctx.user.id)} or (r.reviewer_id is null and r.reviewer_role_id = $${params.push(ctx.role.id)}) or r.requested_by = $${params.length - 1} or r.requested_by in (select user_id from staff_account where agency_id = $1 and supervisor_user_id = $${params.length - 1}) or ${openSql(ctx, 'review_item', 'r.id', (v) => `$${params.push(v)}`)})`;
   const rows = await query<Row>(
     `select r.id, r.number, r.type, r.object, r.record_id, r.summary, r.status, r.round, r.requested_at, r.requested_by, ru.name as requested_by_name, r.reviewer_id, coalesce(vu.name, (select name from role where id::text = r.reviewer_role_id)) as reviewer_name, r.due_date,
-            r.decided_at, r.comment, r.member_id, m.first_name, m.last_name, r.episode_id, r.history
+            r.decided_at, r.comment, r.member_id, ${calledNameSql('m')} as member_name, r.episode_id, r.history
        from o_review_item r left join o_member m on m.id = r.member_id left join "user" ru on ru.id = r.requested_by left join "user" vu on vu.id = r.reviewer_id
       where r.agency_id = $1 and r.deleted_at is null and r.status = $2 ${who} ${type} ${open}
       order by r.requested_at asc limit 500`, params);

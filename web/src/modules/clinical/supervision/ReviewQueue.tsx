@@ -22,13 +22,12 @@ import { Blank, Facts as PaperFacts, Loadable, LoadError, MemberLink, PickTag, u
 export interface ReviewItem {
   id: string; number: string; type: string; object: string; record_id: string; summary: string | null; status: string; round: number | null; requested_at: string; requested_by: string;
   requested_by_name: string | null; reviewer_id: string | null; reviewer_name: string | null; due_date: string | null; decided_at: string | null; comment: string | null; member_id: string | null;
-  first_name: string | null; last_name: string | null; episode_id: string | null; days_waiting: number | null;
+  /** The name the member goes by, then the family name: ready from the server. */ member_name: string | null; episode_id: string | null; days_waiting: number | null;
   history: Array<{ at?: string; by_name?: string; action?: string; comment?: string | null; decision?: string }> | null;
 }
 interface QueueView { scope: string; items: ReviewItem[]; counts: Record<string, number>; total: number }
 type Scope = 'mine' | 'all' | 'sent';
 
-const memberName = (r: { first_name: string | null; last_name: string | null }) => [r.last_name, r.first_name].filter(Boolean).join(', ');
 export const recordPath = (object: string, id: string, item?: { episode_id?: string | null; member_id?: string | null }) => (object === 'case_closing' && item?.episode_id ? `/closing/${item.episode_id}` : object === 'authorization' && item?.member_id ? `/o/member/${item.member_id}?tab=case-authorization` : object === 'note' ? `/notes/${id}` : object === 'care_plan' ? `/care-plans/${id}` : object === 'form_response' ? `/forms/responses/${id}` : object === 'plan_form' ? `/plan-forms/${id}` : pageOfRecord(object, id));
 const waitingTone = (days: number) => (days >= 7 ? 'bad' as const : days >= 3 ? 'warn' as const : 'none' as const);
 const HISTORY_WORDS: Record<string, string> = { sent: 'Submitted', requested: 'Submitted', submitted: 'Submitted', resubmitted: 'Resubmitted', approved: 'Approved', returned: 'Returned', reassigned: 'Reassigned', cancelled: 'Canceled' };
@@ -158,8 +157,8 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
   return (
     <article className="sv-item">
       <header className="sv-head">
-        <div><h2>{item.summary || item.number} {!pending && <PickTag list="review_item_status" value={item.status} />}</h2>
-          <p>{label('review_item_type', item.type)}{item.member_id && <>, <MemberLink id={item.member_id} name={memberName(item)} /></>}. Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}. Reviewer: {item.reviewer_name ?? 'nobody yet'}{item.due_date ? `. Due ${formatDate(item.due_date)}` : ''}.</p></div>
+        <div><h2>{item.member_name && item.type !== 'other' ? `${item.member_name}’s ${label('review_item_type', item.type).toLowerCase()}` : item.summary || item.number} {!pending && <PickTag list="review_item_status" value={item.status} />}</h2>
+          <p>{item.member_name && item.type !== 'other' ? item.summary || item.number : label('review_item_type', item.type)}{item.member_id && <>, <MemberLink id={item.member_id} name={item.member_name ? `${item.member_name}’s record` : null} /></>}. Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}. Reviewer: {item.reviewer_name ?? 'nobody yet'}{item.due_date ? `. Due ${formatDate(item.due_date)}` : ''}.</p></div>
         <div className="sv-do">
           {pending && canDecide && !own && <><Button disabled={busy} onClick={onReturn}>Return</Button><Button type="primary" loading={busy} disabled={left > 0 || !review.data} onClick={onApprove}>{item.type === 'cosign' ? 'Co-sign' : 'Approve'}</Button></>}
           <MoreActions items={[{ key: 'open', label: 'Open record', onClick: () => void navigate(open) }, ...(pending && canDecide ? [{ key: 'swap', label: 'Reassign', disabled: busy, onClick: onReassign }] : [])]} />
@@ -269,8 +268,8 @@ export function ReviewQueue() {
     <div className="sv-list" role="listbox" aria-label="Review items" tabIndex={0}>
       {items.map((item) => (
         <button key={item.id} id={`cls-item-${item.id}`} type="button" role="option" aria-selected={selected?.id === item.id} onClick={() => setSelectedId(item.id)}>
-          <span><b>{memberName(item) || item.summary || item.number}</b>{item.days_waiting !== null ? <Status tone={waitingTone(item.days_waiting)}>{item.days_waiting === 0 ? 'Today' : `${item.days_waiting} day${item.days_waiting === 1 ? '' : 's'}`}</Status> : <PickTag list="review_item_status" value={item.status} />}</span>
-          {memberName(item) && <small className="sv-what">{item.summary || item.number}</small>}
+          <span><b>{item.member_name || item.summary || item.number}</b>{item.days_waiting !== null ? <Status tone={waitingTone(item.days_waiting)}>{item.days_waiting === 0 ? 'Today' : `${item.days_waiting} day${item.days_waiting === 1 ? '' : 's'}`}</Status> : <PickTag list="review_item_status" value={item.status} />}</span>
+          {item.member_name && <small className="sv-what">{item.summary || item.number}</small>}
           <small>{pickLabel('review_item_type', item.type)} · {item.requested_by_name ?? 'Unknown'}, {formatDate(item.requested_at)}{(item.round ?? 1) > 1 ? ', sent again' : ''}{scope !== 'mine' && item.reviewer_name ? `. Reviewer: ${item.reviewer_name}` : ''}</small>
         </button>
       ))}
