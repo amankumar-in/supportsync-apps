@@ -6,7 +6,7 @@ import { awayItem, useAiAway } from '../ai/AiButton';
 import { useAiButtons, WriteWithAi } from '../ai/WriteWithAi';
 import { ReadText } from './ReadText';
 import { RecordBack } from '../../platform/RecordBack';
-import { Columns, Head, MoreActions, Notice, Page } from '../../ui/Page';
+import { Columns, Fold, Head, MoreActions, Notice, Page } from '../../ui/Page';
 import { RecordsCard } from '../billing/RecordsCard';
 import { FileTextOutlined, HistoryOutlined, LinkOutlined, UserAddOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -231,11 +231,13 @@ export function ReferralPage() {
         <AddInPlace><Form form={form} layout="vertical" className={editable ? 'l-min0' : 'l-min0 ss-form-read'} disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
-            return (
-              <section key={s.key} className="ri-section" aria-label={s.label}>
-                <Typography.Title level={5}>{s.label}</Typography.Title>
+            // A decided referral is read: what was recorded, and the fields that can still be completed. The rest is not shown empty.
+            const empty = (key: string) => r[key] == null || r[key] === '' || r[key] === false || (Array.isArray(r[key]) && !(r[key] as unknown[]).length);
+            const kept = (key: string) => editable || step !== null || !empty(key) || (accepted && AFTER.includes(key));
+            if (!s.fields.some(kept)) return null;
+            const body = (
                 <div className="ri-grid">
-                  {s.fields.filter((key) => d.ecm !== false || !ECM_ONLY.includes(key) || Boolean(r[key]) && !(Array.isArray(r[key]) && !(r[key] as unknown[]).length)).filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).filter((key) => key !== 'service_key' || services.length > 1 || Boolean(r.service_key)).map((key) => {
+                  {s.fields.filter(kept).filter((key) => d.ecm !== false || !ECM_ONLY.includes(key) || Boolean(r[key]) && !(Array.isArray(r[key]) && !(r[key] as unknown[]).length)).filter((key) => key !== 'guardian_consent' || d.minor || Boolean(r.guardian_consent)).filter((key) => key !== 'service_key' || services.length > 1 || Boolean(r.service_key)).map((key) => {
                     const f = field('referral', key);
                     if (!f) return null;
                     const planned = d.planValues[key];
@@ -247,6 +249,12 @@ export function ReferralPage() {
                     );
                   })}
                 </div>
+            );
+            if (!editable && step === null && s.key !== 'member') return <Fold key={s.key} title={s.label} summary={((n: number) => (n === 1 ? '1 answer' : `${n} answers`))(s.fields.filter((key) => !empty(key)).length)}>{body}</Fold>;
+            return (
+              <section key={s.key} className="ri-section" aria-label={s.label}>
+                <Typography.Title level={5}>{s.label}</Typography.Title>
+                {body}
               </section>
             );
           })}
@@ -266,8 +274,13 @@ export function ReferralPage() {
             </div>
           )}
         </Form></AddInPlace>
-        {r.direction !== 'out' && d.ecm !== false && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
-        {r.direction !== 'out' && (step === null || step === 2) && Boolean(r.program_id) && <ProgramCriteria referralId={id} programId={String(r.program_id)} editable={editable} />}
+        {(() => {
+          const lists = <>
+            {r.direction !== 'out' && d.ecm !== false && (step === null || step === 2) && <Criteria referralId={id} editable={editable} />}
+            {r.direction !== 'out' && (step === null || step === 2) && Boolean(r.program_id) && <ProgramCriteria referralId={id} programId={String(r.program_id)} editable={editable} />}
+          </>;
+          return !editable && r.direction !== 'out' && (d.ecm !== false || Boolean(r.program_id)) ? <Fold title="Eligibility checklist" summary="As it stood when the referral was decided">{lists}</Fold> : lists;
+        })()}
         {step === null && can('document.view') && (
           <section className="ri-section ri-files" aria-label="Referral documents">
             <Typography.Title level={5}><FileTextOutlined /> Referral documents</Typography.Title>
@@ -276,7 +289,10 @@ export function ReferralPage() {
         )}
         {step === null && (<>
         <section className="ri-section" aria-label="Tasks and outreach">
-          <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }]} defaults={{ referral_id: id }} columns={['subject', 'status', 'priority', 'due_date', 'assignee_id']} />
+          {editable ? <RecordsCard object="task" title="Tasks" addText="New task" empty="No tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }]} defaults={{ referral_id: id }} columns={['subject', 'status', 'priority', 'due_date', 'assignee_id']} /> : <>
+            <RecordsCard object="task" title="Open tasks" addText="New task" empty="No open tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['open'] }]} defaults={{ referral_id: id }} columns={['subject', 'due_date', 'assignee_id']} />
+            <Fold title="Finished tasks" summary="Done and canceled"><RecordsCard object="task" title="Finished tasks" addText="" readOnly empty="No finished tasks" filters={[{ field: 'referral_id', op: 'eq', value: id }, { field: 'status', op: 'in', value: ['done', 'cancelled'] }]} columns={['subject', 'status', 'due_date', 'assignee_id']} /></Fold>
+          </>}
           <RecordsCard object="outreach_attempt" title="Outreach attempts" addText="" empty="No outreach attempts" readOnly filters={[{ field: 'referral_id', op: 'eq', value: id }]} columns={['attempted_at', 'method', 'outcome', 'staff_id']} />
         </section>
         <section className="ri-section" aria-label="Activity">
