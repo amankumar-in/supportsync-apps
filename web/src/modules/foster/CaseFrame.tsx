@@ -86,7 +86,7 @@ export function CaseFrame<D extends Base = Detail>({ object, back, area, childre
       <Row gutter={[16, 16]}>
         <Col xs={24} xl={16}><Card className="ss-record-card"><Tabs activeKey={tab} onChange={(k) => setParams({ tab: k }, { replace: true })} destroyOnHidden items={items} /></Card></Col>
         <Col xs={24} xl={8}>
-          <Card className="ss-record-card" title="Dates and people"><dl className="cp-side">{parts.side}</dl></Card>
+          <Card className="ss-record-card" title="Dates and people"><dl className="cp-side l-grid l-g12 l-m0">{parts.side}</dl></Card>
           <Card className="ss-record-card ss-gap-top" title="Steps">
             {lines.length === 0 ? <Typography.Text type="secondary">No steps recorded</Typography.Text> : <Timeline items={lines.map((l) => ({ key: l.at, content: <><strong>{l.label}</strong><div><Typography.Text type="secondary">{l.by_name}, {formatDateTime(l.at)}</Typography.Text></div>{l.note && <div className="ss-longtext">{l.note}</div>}</> }))} />}
           </Card>

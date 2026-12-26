@@ -76,12 +76,12 @@ function Letter({ item, detail, work, back }: { item: WorkItem; detail: ClaimDet
         </Form>
       </Section>
       <Section title="Documents to enclose" className="bl-no-print">
-        {files.isLoading ? <Skeleton active title={false} paragraph={{ rows: 2 }} /> : files.error ? <LoadError error={files.error} title="Could not load the documents" /> : docs.length ? <Checkbox.Group className="bl-stack-tight" value={included.map((d) => d.id)} onChange={(v) => setLeft(docs.map((d) => d.id).filter((x) => !(v as string[]).includes(x)))} options={docs.map((d) => ({ value: d.id, label: `${d.name}${d.pages ? `, ${count(d.pages, 'page')}` : ''}` }))} />
+        {files.isLoading ? <Skeleton active title={false} paragraph={{ rows: 2 }} /> : files.error ? <LoadError error={files.error} title="Could not load the documents" /> : docs.length ? <Checkbox.Group className="bl-stack-tight l-grid l-g8" value={included.map((d) => d.id)} onChange={(v) => setLeft(docs.map((d) => d.id).filter((x) => !(v as string[]).includes(x)))} options={docs.map((d) => ({ value: d.id, label: `${d.name}${d.pages ? `, ${count(d.pages, 'page')}` : ''}` }))} />
           : <p className="ss-quiet">None yet. Documents you add to <Button type="link" className="ss-inline-link" onClick={() => navigate(back.to)}>{back.label}</Button> are listed here.</p>}
       </Section>
       <Section title="Packet" className="bl-packet-section">
         <article className="bl-packet-sheet" aria-label="Packet as printed">
-          <section className="bl-packet-page">
+          <section className="bl-packet-page l-grid l-g12">
             <h1>{KIND[kind]}</h1>
             <dl className="bl-kv">
               <dt>From</dt><dd>{facts.agencyName}{facts.agencyNpi ? `, NPI ${facts.agencyNpi}` : ''}</dd><dt>To</dt><dd>{facts.payerName}</dd><dt>Member</dt><dd>{facts.memberName}{facts.memberId ? `, ID ${facts.memberId}` : ''}</dd><dt>Claim</dt><dd>{facts.claimNumber}{facts.payerClaimNumber ? `, payer claim number ${facts.payerClaimNumber}` : ''}</dd>
@@ -89,18 +89,18 @@ function Letter({ item, detail, work, back }: { item: WorkItem; detail: ClaimDet
             </dl>
             <h2>Contents</h2><ol>{parts.map((x) => <li key={x}>{x}{x === 'Supporting documents' ? ` (${included.length})` : ''}</li>)}</ol>
           </section>
-          <section className="bl-packet-page"><h2>1. Letter</h2><pre className="bl-packet-letter">{letter}</pre></section>
-          <section className="bl-packet-page">
+          <section className="bl-packet-page l-grid l-g12"><h2>1. Letter</h2><pre className="bl-packet-letter">{letter}</pre></section>
+          <section className="bl-packet-page l-grid l-g12">
             <h2>2. Claim as billed</h2>
             {claim && <dl className="bl-kv"><dt>Claim number</dt><dd>{claim.number}</dd><dt>Payer claim number</dt><dd>{claim.payer_claim_number ?? 'Not recorded'}</dd><dt>Billing provider</dt><dd>{detail?.document.billingProvider.name}{detail?.document.billingProvider.npi ? `, NPI ${detail.document.billingProvider.npi}` : ''}</dd><dt>Total billed</dt><dd>{money(claim.total_charge)}</dd></dl>}
-            <div className="bl-packet-wide"><table className="bl-packet-table"><thead><tr><th>Date of service</th><th>Code</th><th>Units</th><th>Place of service</th><th>Diagnosis</th><th>Billed</th></tr></thead><tbody>{lines.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td><Service row={l} /></td><td>{l.units}</td><td>{l.place_of_service ?? ''}</td><td>{[l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean).join(', ')}</td><td>{money(l.charge)}</td></tr>)}</tbody></table></div>
+            <div className="l-scroll"><table className="bl-packet-table"><thead><tr><th>Date of service</th><th>Code</th><th>Units</th><th>Place of service</th><th>Diagnosis</th><th>Billed</th></tr></thead><tbody>{lines.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td><Service row={l} /></td><td>{l.units}</td><td>{l.place_of_service ?? ''}</td><td>{[l.diagnosis_1, l.diagnosis_2, l.diagnosis_3, l.diagnosis_4].filter(Boolean).join(', ')}</td><td>{money(l.charge)}</td></tr>)}</tbody></table></div>
           </section>
-          {remit.length > 0 && <section className="bl-packet-page"><h2>{no('Remittance')}. Remittance</h2>
-            <div className="bl-packet-wide"><table className="bl-packet-table"><thead><tr><th>Date of service</th><th>Code</th><th>Billed</th><th>Allowed</th><th>Paid</th><th>Payer reasons</th></tr></thead><tbody>{remit.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td><Service row={l} /></td><td>{money(l.billed)}</td><td>{l.allowed == null ? '' : money(l.allowed)}</td><td>{money(l.paid)}</td><td>{[l.adjustment_summary, l.remark_codes].filter(Boolean).join(', ')}</td></tr>)}</tbody></table></div></section>}
-          {work.steps.length > 0 && <section className="bl-packet-page"><h2>{no('Earlier appeals and decisions')}. Earlier appeals and decisions</h2>
-            <div className="bl-packet-wide"><table className="bl-packet-table"><thead><tr><th>Sent</th><th>What</th><th>Reference</th><th>Decision</th><th>Date</th></tr></thead><tbody>{work.steps.map((s) => <tr key={s.id}><td>{formatDate(s.sent_on)}</td><td>{KIND[s.kind]}, level {s.level}</td><td>{s.reference ?? ''}</td><td>{s.decision ? DECISION[s.decision] : 'No decision yet'}</td><td>{formatDate(s.decision_on)}</td></tr>)}</tbody></table></div></section>}
-          {included.length > 0 && <section className="bl-packet-page"><h2>{no('Supporting documents')}. Supporting documents</h2>
-            <div className="bl-packet-wide"><table className="bl-packet-table"><thead><tr><th>No.</th><th>Document</th><th>Date</th><th>Pages</th></tr></thead><tbody>{included.map((d, i) => <tr key={d.id}><td>{i + 1}</td><td>{d.name}</td><td>{formatDate(d.document_date)}</td><td>{d.pages ?? ''}</td></tr>)}</tbody></table></div></section>}
+          {remit.length > 0 && <section className="bl-packet-page l-grid l-g12"><h2>{no('Remittance')}. Remittance</h2>
+            <div className="l-scroll"><table className="bl-packet-table"><thead><tr><th>Date of service</th><th>Code</th><th>Billed</th><th>Allowed</th><th>Paid</th><th>Payer reasons</th></tr></thead><tbody>{remit.map((l) => <tr key={l.id}><td>{formatDate(l.service_date)}</td><td><Service row={l} /></td><td>{money(l.billed)}</td><td>{l.allowed == null ? '' : money(l.allowed)}</td><td>{money(l.paid)}</td><td>{[l.adjustment_summary, l.remark_codes].filter(Boolean).join(', ')}</td></tr>)}</tbody></table></div></section>}
+          {work.steps.length > 0 && <section className="bl-packet-page l-grid l-g12"><h2>{no('Earlier appeals and decisions')}. Earlier appeals and decisions</h2>
+            <div className="l-scroll"><table className="bl-packet-table"><thead><tr><th>Sent</th><th>What</th><th>Reference</th><th>Decision</th><th>Date</th></tr></thead><tbody>{work.steps.map((s) => <tr key={s.id}><td>{formatDate(s.sent_on)}</td><td>{KIND[s.kind]}, level {s.level}</td><td>{s.reference ?? ''}</td><td>{s.decision ? DECISION[s.decision] : 'No decision yet'}</td><td>{formatDate(s.decision_on)}</td></tr>)}</tbody></table></div></section>}
+          {included.length > 0 && <section className="bl-packet-page l-grid l-g12"><h2>{no('Supporting documents')}. Supporting documents</h2>
+            <div className="l-scroll"><table className="bl-packet-table"><thead><tr><th>No.</th><th>Document</th><th>Date</th><th>Pages</th></tr></thead><tbody>{included.map((d, i) => <tr key={d.id}><td>{i + 1}</td><td>{d.name}</td><td>{formatDate(d.document_date)}</td><td>{d.pages ?? ''}</td></tr>)}</tbody></table></div></section>}
         </article>
       </Section>
       {sent && <SentDialog item={item} work={work} kind={kind} letter={letter} onClose={() => { setSent(false); }} />}

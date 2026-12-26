@@ -25,7 +25,7 @@ export function SigningReport() {
   const { data, error, isLoading, refetch } = useQuery({ queryKey: ['signing-report', query], queryFn: () => api<Report>(`/api/esign/report?${query}`) });
   return (
     <>
-      <div className="sg-filters">
+      <div className="sg-filters l-flex l-wrap l-g8 l-mb12">
         <DateInput aria-label="Sent from" placeholder="From" value={from ?? data?.from} onChange={setFrom} />
         <DateInput aria-label="Sent to" placeholder="To" value={to ?? data?.to} onChange={setTo} />
         <Button disabled={!data?.rows.length} onClick={() => void download(`/api/esign/report.csv?${query}`).catch((e: unknown) => message.error(errorText(e)))}>Export CSV</Button>

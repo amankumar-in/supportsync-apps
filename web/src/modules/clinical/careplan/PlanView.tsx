@@ -146,8 +146,8 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       {embedded ? <div className="pl-embedded"><h2>Care plan <Status tone={TONE[plan.status] ?? 'none'}>{standing}</Status></h2><div className="pg-actions">{actions}</div></div>
         : <Head title={view.head.member ? `${view.head.member}’s care plan` : 'Care plan'} tab="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{standing}</Status>} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={view.head.member ? `${view.head.member}’s record` : plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
 
-      {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title={plan.returned_by ? `Returned for changes by ${personName(plan.returned_by)}` : 'Returned for changes'} description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
-      {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Reviewer’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}
+      {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title={plan.returned_by ? `Returned for changes by ${personName(plan.returned_by)}` : 'Returned for changes'} description={<><div className="cl-pre l-any l-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
+      {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Reviewer’s comment" description={<span className="cl-pre l-any l-pre">{plan.approval_comment}</span>} />}
       <PenNotice pen={pen} me={meta.user.id} />
       {lock && <p className="pl-lock"><Icon name="lock" /><span>{lock}</span></p>}
       {failed && <Alert className="ss-gap-bottom" type="warning" showIcon title={s.error ?? (s.problems.length === 1 ? '1 change is not saved' : `${s.problems.length} changes are not saved`)} description={s.problems.length ? <ul className="pl-todo">{s.problems.map((p) => <li key={p.key}><b>{nameOfPart(p.key)}:</b> {p.message}</li>)}</ul> : 'Your words are still on this page.'} action={<span className="dc-do">{s.problems.some((p) => p.stale) ? <Button size="small" onClick={() => kept(words.unsaved(), words.forget)}>Show saved version</Button> : <Button size="small" onClick={() => void words.flush()}>Try again</Button>}</span>} />}
@@ -186,7 +186,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
       <TemplateDrawer open={libraryOpen} onClose={() => setLibraryOpen(false)} onApplied={done} planId={plan.id} goals={view.goals} />
       <DatesModal open={dates} onClose={() => setDates(false)} plan={plan} enrolled={view.head.enrolled} dated={view.goals.some((g) => g.target_date || g.objectives?.some((o) => o.target_date) || g.interventions.some((a) => a.due_date))} run={run} />
       <Modal open={submitOpen} onCancel={() => setSubmitOpen(false)} title="Submit for approval" okText="Submit" okButtonProps={{ loading: busy }} onOk={() => void submit()} destroyOnHidden>
-        <div className="cl-stack-sm">
+        <div className="l-flex l-col l-g8 l-min0">
           <label htmlFor="clp-reviewer" className="cl-ask-label">Reviewer (optional)</label>
           <UserInput reviewers={{ episode: plan.episode_id }} id="clp-reviewer" value={reviewer ?? undefined} onChange={(v) => setReviewer((v as string | null) ?? null)} />
           <span className="pl-none">{view.head.reviewer ? `If empty, ${view.head.reviewer} reviews it.` : 'This case has no supervisor. Without a reviewer, the plan waits in the review list until somebody takes it.'}</span>

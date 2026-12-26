@@ -47,7 +47,7 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
     <div className="cs-renew">
       <Notice of={[problem && !dialog && { tone: 'bad', title: problem }, r?.status === 'returned' && { tone: 'warn', title: 'Packet returned', why: r.comment ?? undefined }]} />
       {renewal.ends_on && !renewal.lapse && (
-        <p className="cs-renew-said">
+        <p className="l-m0">
           Ends <strong>{formatDate(renewal.ends_on)}</strong>. Reminders: {renewal.alert_days.join(', ')} days before.
           {can('setup.agency') && <> <Button type="link" size="small" onClick={() => { open('days'); }}>Change</Button></>}
         </p>
@@ -60,21 +60,21 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
           : (
             <>
               <Typography.Paragraph className="cs-auth-detail">{renewal.goals.met} of {renewal.goals.total} {renewal.goals.total === 1 ? 'goal' : 'goals'} met</Typography.Paragraph>
-              <ul className="cs-renew-goals">
+              <ul className="cs-renew-goals l-list l-grid l-g6">
                 {renewal.goals.list.map((g) => (
                   <li key={g.id}>
-                    <span className="cs-renew-goal">{g.goal}</span>
+                    <span className="cs-renew-goal l-cut l-min0">{g.goal}</span>
                     <Status tone={GOAL[g.status] ?? 'none'}>{option('goal_status', g.status)?.label ?? g.status}</Status>
-                    <Progress className="cs-renew-bar" percent={Math.round(g.progress_pct ?? 0)} size="small" status={g.status === 'met' ? 'success' : 'normal'} aria-label={`Progress ${Math.round(g.progress_pct ?? 0)} percent`} />
+                    <Progress className="l-m0" percent={Math.round(g.progress_pct ?? 0)} size="small" status={g.status === 'met' ? 'success' : 'normal'} aria-label={`Progress ${Math.round(g.progress_pct ?? 0)} percent`} />
                   </li>
                 ))}
               </ul>
             </>
           )}
         {renewal.continue
-          ? <p className="cs-renew-said"><Status tone={decided ? 'good' : 'none'}>{decided ? 'Continue ECM' : 'Step down'}</Status> Recorded {formatDate(renewal.continue.on)}. {renewal.continue.note}{canEdit && r?.status !== 'pending' && <> <Button type="link" size="small" onClick={() => open('continue')}>Change</Button></>}</p>
+          ? <p className="l-m0"><Status tone={decided ? 'good' : 'none'}>{decided ? 'Continue ECM' : 'Step down'}</Status> Recorded {formatDate(renewal.continue.on)}. {renewal.continue.note}{canEdit && r?.status !== 'pending' && <> <Button type="link" size="small" onClick={() => open('continue')}>Change</Button></>}</p>
           : canEdit && (
-            <div className="cs-auth-actions">
+            <div className="l-mid l-flex l-wrap l-g8">
               <Button onClick={() => open('continue')}>Continue ECM</Button>
               <Button onClick={() => open('step_down')}>Step down</Button>
             </div>
@@ -84,9 +84,9 @@ export function RenewalSteps({ memberId, episodeId, renewal, canEdit, checklistR
       {decided && (
         <section aria-label="Packet review">
           <Typography.Text strong>Packet review</Typography.Text>
-          {r?.status === 'pending' && <p className="cs-renew-said"><Status tone="info">Pending review</Status>{r.yours ? ' Sent by you.' : ''}</p>}
-          {r?.status === 'approved' && <p className="cs-renew-said"><Status tone="good">Approved</Status></p>}
-          <div className="cs-auth-actions">
+          {r?.status === 'pending' && <p className="l-m0"><Status tone="info">Pending review</Status>{r.yours ? ' Sent by you.' : ''}</p>}
+          {r?.status === 'approved' && <p className="l-m0"><Status tone="good">Approved</Status></p>}
+          <div className="l-mid l-flex l-wrap l-g8">
             {canEdit && (!r?.status || r.status === 'returned') && <><Button disabled={!checklistReady} onClick={() => open('review')}>{r?.status === 'returned' ? 'Resend for review' : 'Send for review'}</Button>{!checklistReady && <Typography.Text type="secondary">Complete the checklist first.</Typography.Text>}</>}
             {r?.status === 'pending' && renewal.canReview && !r.yours && renewal.draft_id && (
               <>

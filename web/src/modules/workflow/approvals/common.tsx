@@ -68,11 +68,11 @@ export function DecideButtons({ request, actions }: { request: ApprovalRequest; 
 export function RequestSteps({ request }: { request: ApprovalRequest }) {
   const { personName } = useMeta(); const waiting = waitingOn(request).map((id) => personName(id)).join(', ');
   return (
-    <ul className="wf-events">
+    <ul className="wf-events l-list l-grid l-g12">
       <li><b>Asked</b>{request.comment && <div>{request.comment}</div>}<small>{request.submitted_by_name}, {formatDateTime(request.submitted_at)}</small></li>
       {request.steps.map((step) => {
         const open = request.status === 'pending' && step.status === 'pending';
-        return <li key={step.index}><b>{step.label}</b>{' '}{open ? <Status tone="info">Waiting</Status> : step.status === 'approved' ? <Status tone="good">Approved</Status> : step.status === 'rejected' ? <Status tone="bad">Rejected</Status> : <span className="wfb-quiet">Not asked{request.status === 'pending' ? ' yet' : ''}</span>}
+        return <li key={step.index}><b>{step.label}</b>{' '}{open ? <Status tone="info">Waiting</Status> : step.status === 'approved' ? <Status tone="good">Approved</Status> : step.status === 'rejected' ? <Status tone="bad">Rejected</Status> : <span className="l-quiet l-plain">Not asked{request.status === 'pending' ? ' yet' : ''}</span>}
           {step.decisions.map((d, i) => <div key={i}>{d.comment && <div>{d.comment}</div>}<small>{step.approverIds.length > 1 || step.decisions.length > 1 ? `${d.decision.startsWith('approve') ? 'Approved' : 'Rejected'} by ` : ''}{d.byName}, {formatDateTime(d.at)}</small></div>)}
           {open && waiting && <small>{step.require === 'all' && step.approverIds.length > 1 ? 'Everybody has to approve: ' : ''}{waiting}</small>}
         </li>;

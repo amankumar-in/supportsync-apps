@@ -61,7 +61,7 @@ function GroupPanel({ group: g, onClose }: { group: RejectionGroup; onClose: () 
           { title: 'Claim', key: 'n', render: (_, r) => <b className="ss-keep">{r.number}</b> }, { title: 'Result', key: 'r', render: (_, r) => (r.ok ? 'Ready to approve' : <Status tone="bad">Needs work</Status>) }, { title: 'Remaining', key: 'm', render: (_, r) => (r.ok ? (r.warnings ? count(r.warnings, 'warning') : 'Nothing') : r.message) },
         ]} />
       ) : (
-        <div className="bl-stack">
+        <div className="bl-stack l-grid l-g16">
           <Notice of={g.reasons.map((r, i) => ({ tone: 'bad' as const, title: r.text, why: i === 0 ? `${g.payer}. ${g.record ? 'Correct the record first, then return the claims to draft.' : g.field ? 'The value you enter goes on the charges the payer named.' : each ? 'The value differs by member. Correct each record first, then return the claims to draft.' : 'The payer named no field. Return the claims to draft to correct them.'}` : undefined, details: r.detail || undefined, action: i === 0 && g.record ? <Link className={small} to={placeOf(g.record.object, g.record.id, g.record.field)}>{placeName(g.record.object)}</Link> : undefined }))} />
           {canCorrect && <Form form={form} layout="vertical" className="bl-two-fields">
             {g.field && <Form.Item name="value" label={g.field.label} rules={[required(g.field.label)]}>{g.field.key === 'place_of_service' ? <PicklistInput picklist="place_of_service" /> : <Input maxLength={10} />}</Form.Item>}

@@ -99,9 +99,9 @@ export function LicenseModal({ form, onClose, onDone }: { form: FormRow | null; 
   return (
     <Modal title={form ? `Confirm license: ${form.name}` : ''} open={Boolean(form)} onCancel={onClose} okText="Confirm license" confirmLoading={saving} okButtonProps={{ disabled: reference.trim().length < 3 }} onOk={() => void save()} destroyOnHidden>
       {form && (
-        <div className="cl-stack-sm">
+        <div className="l-flex l-col l-g8 l-min0">
           {form.source_name && <div><Typography.Text type="secondary">Source</Typography.Text><div>{form.source_name}{form.source_edition ? ` · ${form.source_edition}` : ''}</div></div>}
-          <div><Typography.Text type="secondary">License terms</Typography.Text><div className="cl-pre">{form.license_note || 'No terms recorded'}</div></div>
+          <div><Typography.Text type="secondary">License terms</Typography.Text><div className="cl-pre l-any l-pre">{form.license_note || 'No terms recorded'}</div></div>
           <label className="clb-row"><span className="clb-row-label">License reference</span>
             <Input autoFocus maxLength={250} value={reference} onChange={(e) => setReference(e.target.value)} />
           </label>
@@ -127,7 +127,7 @@ export function LoadWordingModal({ form, onClose, onDone }: { form: FormRow | nu
   };
   return (
     <Modal title={form ? `Load wording: ${form.name}` : ''} open={Boolean(form)} onCancel={onClose} okText="Load wording" confirmLoading={saving} okButtonProps={{ disabled: !read.definition }} onOk={() => void save()} destroyOnHidden width={640}>
-      <div className="cl-stack-sm">
+      <div className="l-flex l-col l-g8 l-min0">
         <Typography.Paragraph>Questions, order, answer values, and scoring must match the exported form. Only the wording may differ.</Typography.Paragraph>
         <Upload accept=".json,application/json" showUploadList={false} beforeUpload={(file) => { void file.text().then(setSource); return false; }}><Button icon={<Icon name="upload" />}>Select file</Button></Upload>
         {source && !read.definition && <Alert type="error" showIcon title={read.problems[0] ?? 'File cannot be read.'} />}

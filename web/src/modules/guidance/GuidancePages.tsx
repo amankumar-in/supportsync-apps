@@ -57,7 +57,7 @@ export function GuidanceReaderPage() {
   const facts = [s.issuer, s.number, s.edition, s.plan && s.plan !== s.issuer ? s.plan : null, s.language, 'For all staff', s.checked_on ? `Checked ${formatDate(s.checked_on)}` : null].filter(Boolean).join(' · '); const turn = <Pagination simple current={page} pageSize={1} total={s.pages} onChange={(n) => setParams({ page: String(n) }, { replace: true })} showSizeChanger={false} />;
   return (
     <div className="ss-page">
-      <header className="ss-page-head"><div className="gd-head"><Back to="/documents/guidance" label="Guidance" /><div><Typography.Title level={1} className="ss-page-title">{s.title}</Typography.Title><Typography.Text type="secondary">{facts}</Typography.Text>{s.caution && <Tag color="gold" className="gd-caution">{s.caution}</Tag>}</div></div>
+      <header className="ss-page-head"><div className="l-top l-flex l-g8 l-min0"><Back to="/documents/guidance" label="Guidance" /><div><Typography.Title level={1} className="ss-page-title">{s.title}</Typography.Title><Typography.Text type="secondary">{facts}</Typography.Text>{s.caution && <Tag color="gold" className="gd-caution">{s.caution}</Tag>}</div></div>
         {s.url && <a href={`${s.url}#page=${page}`} target="_blank" rel="noreferrer noopener"><Button icon={<ExportOutlined />}>Open original</Button></a>}</header>
       <div className="gd-turn">{turn}</div>
       <article className="gd-page" aria-label={`Page ${page}`}>{text ? text.split('\n').map((l, i) => <p key={i}>{l}</p>) : <Typography.Text type="secondary">This page has no text. Open the original to see it.</Typography.Text>}</article>

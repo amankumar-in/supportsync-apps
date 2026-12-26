@@ -37,7 +37,7 @@ export function FieldDrawer({ data, field, start, onClose, onSaved }: { data: Fi
     } finally { setBusy(false); }
   };
   return (
-    <Drawer open size={640} className="ss-form-drawer" title={field ? field.label : `New field on ${data.object.plural.toLowerCase()}`} onClose={close} footer={<Space className="cp-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{field ? 'Save' : 'Add field'}</Button></Space>}>
+    <Drawer open size={640} className="ss-form-drawer" title={field ? field.label : `New field on ${data.object.plural.toLowerCase()}`} onClose={close} footer={<Space className="l-end ss-full"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>{field ? 'Save' : 'Add field'}</Button></Space>}>
       <Notice of={[problem && { tone: 'bad', title: problem }, field?.problem && { tone: 'bad', title: 'This field has an error', why: field.problem }]} />
       <Form form={form} layout="vertical" initialValues={first} onValuesChange={(c: Partial<Answers>) => {
         setDirty(true); if (c.type) { form.setFieldsValue({ default: undefined, of: undefined, display: undefined, kind: undefined }); if (!FORMULA_TYPES.includes(c.type) || (form.getFieldValue('how') === 'total' && !TOTAL_TYPES.includes(c.type))) form.setFieldValue('how', 'typed'); } if (c.how === 'total' && !TOTAL_TYPES.includes(type)) form.setFieldValue('type', 'number'); if (c.parent !== undefined) form.setFieldValue('map', {}); if ('when' in c) form.setFieldValue('whenIn', []); if (c.link) form.setFieldValue('of', undefined);
@@ -103,7 +103,7 @@ function Dependent({ others, parent, options }: { others: SetupField[]; parent?:
   const { meta } = useMeta(); const parents = others.filter((f) => ['picklist', 'boolean'].includes(f.type) && !f.settings.formula); const p = parents.find((f) => f.key === parent); if (!parents.length) return null;
   const answers = !p ? [] : p.type === 'boolean' ? [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }] : (meta.picklists.find((x) => x.key === p.picklist)?.options ?? []).filter((o) => o.active !== false);
   return <><Form.Item name="parent" label="Depends on"><Select allowClear placeholder="No other field" showSearch={searchBox(parents.length)} options={parents.map((f) => ({ value: f.key, label: f.label }))} /></Form.Item>
-    {p && <div className="fs-map" role="group" aria-label={`Values for each answer of ${p.label}`}><div className="fs-map-head"><span>{p.label}</span><span>Values offered</span></div>{answers.map((o) => <Form.Item key={o.value} name={['map', o.value]} label={o.label}><Select mode="multiple" allowClear placeholder="None" options={options.map((x) => ({ value: x.value, label: x.label }))} optionFilterProp="label" /></Form.Item>)}</div>}</>;
+    {p && <div className="fs-map ss-gap-bottom" role="group" aria-label={`Values for each answer of ${p.label}`}><div className="fs-map-head"><span>{p.label}</span><span>Values offered</span></div>{answers.map((o) => <Form.Item key={o.value} name={['map', o.value]} label={o.label}><Select mode="multiple" allowClear placeholder="None" options={options.map((x) => ({ value: x.value, label: x.label }))} optionFilterProp="label" /></Form.Item>)}</div>}</>;
 }
 /** A field that only some records have: those of one program, or with one answer. */
 function ShownFor({ others, when }: { others: SetupField[]; when?: string }) {

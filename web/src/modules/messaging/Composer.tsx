@@ -173,18 +173,18 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
 
   return (
     <div className={`msg-composer ${channel === 'note' ? 'msg-composer-note' : ''}`} ref={box}>
-      <div className="msg-composer-top">
+      <div className="l-mid l-flex l-wrap l-g8">
         <Segmented<Channel> size="small" value={channel} onChange={pick} className="msg-channel-picker" aria-label="Channel"
           options={detail.channels.map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : o.reasons[0]}><span className="msg-channel-option">{channelIcon(o.channel)} <span className="msg-channel-word">{o.label}</span></span></Tooltip> }))} />
         {phone && <Button size="small" type="text" className="msg-shut" icon={<Icon name="down" />} aria-label="Close reply" onClick={() => { void draft.flush(); setOpen(false); }} />}
         {unavailable.length > 0 && !noWay && <Button type="link" size="small" icon={<InfoCircleOutlined />} onClick={() => setShowWhy((v) => !v)} aria-expanded={showWhy}>{showWhy ? 'Hide reasons' : 'Why unavailable?'}</Button>}
       </div>
       {noWay && (
-        <div className="msg-no-way" role="note">
+        <div className="l-grid l-small l-g6 l-mt8" role="note">
           <strong>{detail.person?.name ?? 'This person'} can’t be written to right now.</strong>
           {/* The reasons, one for each way, fold away: the box stood taller than the conversation it belongs to. */}
           <details className="msg-why"><summary>Why</summary><ClosedWays options={unavailable} /></details>
-          <div className="msg-no-way-act">
+          <div className="l-flex l-wrap l-g8">
             {onCall && <Button size="small" icon={<Icon name="phone" />} onClick={onCall}>Log a call</Button>}
             {detail.person?.kind === 'member' && detail.person.memberId && can('member.edit') && <Link to={`/o/member/${detail.person.memberId}?tab=member-app`}><Button size="small">Invite to the member website</Button></Link>}
           </div>
@@ -194,12 +194,12 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         <ClosedWays options={unavailable} />
       )}
       {outside && !noWay && !template && option?.ownWords && !(channel === 'email' && secure) && (
-        <div className="msg-composer-hints">
+        <div className="l-grid l-g4">
           <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{option.ownWords} {detail.person?.object === 'member' && <Link to={`/o/member/${detail.person.id}?tab=messages&msg=permissions`}>Open Permissions</Link>}</span></div>
         </div>
       )}
       {outside && (option?.simulated || (option?.note && option.holdUntil)) && (
-        <div className="msg-composer-hints">
+        <div className="l-grid l-g4">
           {option?.simulated && <div className="msg-hint msg-hint-warn"><WarningOutlined /> <span>{channel === 'sms' ? 'Texting' : 'Email'} is not connected. Messages are simulated and reach no one. {can('setup.integrations') && <Link to="/setup/messaging">Set up</Link>}</span></div>}
           {option?.note && option.holdUntil && (
             <div className="msg-hint msg-hint-info">
@@ -212,7 +212,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       )}
       {shared.map((d) => (d.id === draft.draft?.id ? null : <div key={d.id} className="msg-hint msg-hint-info"><Icon name="edit" /> <span>{d.user_name} shared a draft. {empty && <Button type="link" size="small" onClick={() => load(d)}>Open draft</Button>}</span></div>))}
       {answered && <div className="msg-hint msg-hint-warn" role="alert"><WarningOutlined /> <span>{answered.author_name} replied at {zoned(answered.created_at).format('h:mm A')}, after you began writing.</span></div>}
-      <div className="msg-composer-tools">
+      <div className="msg-composer-tools l-flex l-wrap l-g8">
         <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select" value={template?.templateId && templates.some((t) => t.id === template.templateId) ? template.templateId : undefined}
           onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
         {outside && !secure && (
@@ -229,7 +229,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         )}
       </div>
       {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
-        <div className="msg-template-notes">
+        <div className="msg-template-notes l-flex l-wrap l-g4">
           {template.usedFallback && <Tag color="warning">No version in the recipient’s language ({detail.person?.language?.replace(/_/g, ' ') ?? 'not set'}) · Using {template.language ?? 'English'}</Tag>}
           {!template.approved && outside && <Tag color="error">Not approved for {channel === 'sms' ? 'texts' : 'email'}</Tag>}
           {template.missing.length > 0 && <Tag color="error">Missing: {template.missing.join(', ')}</Tag>}
@@ -239,7 +239,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
       {channel === 'email' && !neutral && secure && <SecureFields value={secure} onChange={setSecure} />}
       {channel === 'email' && !neutral && froms.length > 0 && <Select className="msg-from" aria-label="From" value={fromQueue ?? ''} onChange={(v) => setFromQueue(v || null)} popupMatchSelectWidth={false} options={[{ value: '', label: 'From: this conversation’s inbox' }, ...froms.map((x) => ({ value: x.id, label: `From: ${x.from_name?.trim() || boot.settings.displayName} <${x.email_address}>` }))]} />}
       {channel === 'email' && !neutral && !secure && mySignatures.length > 0 && <Select className="msg-from" aria-label="Signature" value={signatureName ?? ''} onChange={(v) => setSignatureName(v || null)} popupMatchSelectWidth={false} options={[{ value: '', label: 'Signature: usual' }, ...mySignatures.map((x) => ({ value: x.name, label: `Signature: ${x.name}` }))]} />}
-      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Also to" value={cc.filter((c) => c.to)} onChange={(v) => setCc([...v.map((c) => ({ ...c, to: true })), ...cc.filter((c) => !c.to)])} /><CopyField label="Cc" value={cc.filter((c) => !c.to)} onChange={(v) => setCc([...cc.filter((c) => c.to), ...v])} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
+      {channel === 'email' && !neutral && copies && <div className="l-grid"><CopyField label="Also to" value={cc.filter((c) => c.to)} onChange={(v) => setCc([...v.map((c) => ({ ...c, to: true })), ...cc.filter((c) => !c.to)])} /><CopyField label="Cc" value={cc.filter((c) => !c.to)} onChange={(v) => setCc([...cc.filter((c) => c.to), ...v])} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
       {neutral
         ? <Alert type="info" className="msg-composer-alert" title={fixed} />
         : channel === 'note'
@@ -259,7 +259,7 @@ export const Composer = forwardRef<ComposerHandle, { detail: ThreadDetail; boot:
         <Space size={4} wrap>
           {channel !== 'sms' && <AttachButton files={files} word />}
           {outside && <Button size="small" type="text" icon={<EyeOutlined />} aria-label="Preview" onClick={() => void runPreview()} loading={busy && !preview}><span className="pg-word">Preview</span></Button>}
-          {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
+          {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="l-tiny">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
           {!empty && draft.draft && <Tooltip title="Discard draft"><Button size="small" type="text" icon={<Icon name="trash" />} aria-label="Discard draft" onClick={() => void discard()} /></Tooltip>}
           {!empty && <DraftState state={draft.state} shared={draft.draft?.shared} onNewest={() => void newest()} />}
         </Space>

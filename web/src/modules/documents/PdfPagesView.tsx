@@ -301,7 +301,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, onZoom, pag
     <div ref={root} className={`ss-pdf-reader${pages.length > 1 ? ' is-long' : ''}`} role="group" aria-label={t.doc} tabIndex={-1} onKeyDown={keys}>
       <div className="ss-pdf-bar">
         {pages.length > 1 && (
-          <span className="ss-pdf-nav">
+          <span className="ss-pdf-nav l-mid l-iflex l-g4 l-nowrap">
             <Button type="text" aria-label={t.prevPage} icon={<Icon name="up" />} disabled={current <= 1} onClick={() => goTo(current - 1)} />
             <label>{t.page} <InputNumber aria-label={t.page} min={1} max={pages.length} controls={false} value={current} onPressEnter={(e) => goTo(Number((e.target as HTMLInputElement).value) || current)} onBlur={(e) => { const n = Number(e.target.value); if (n && n !== current) goTo(n); }} /> {t.of(pages.length)}</label>
             <Button type="text" aria-label={t.nextPage} icon={<Icon name="down" />} disabled={current >= pages.length} onClick={() => goTo(current + 1)} />
@@ -309,7 +309,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, onZoom, pag
         )}
         <span className="ss-toolbar-spacer" />
         {zoom === undefined && (
-          <span className="ss-pdf-nav">
+          <span className="ss-pdf-nav l-mid l-iflex l-g4 l-nowrap">
             <Button type="text" aria-label={t.zoomOut} disabled={zoomAt <= 0} onClick={() => setOwn(ZOOMS[zoomAt - 1]!)}>−</Button>
             <Button type="text" aria-label={`${Math.round(own * 100)}%. ${t.fit}`} title={t.fit} onClick={() => setOwn(1)}>{Math.round(own * 100)}%</Button>
             <Button type="text" aria-label={t.zoomIn} icon={<Icon name="plus" />} disabled={zoomAt >= ZOOMS.length - 1} onClick={() => setOwn(ZOOMS[zoomAt + 1]!)} />
@@ -328,7 +328,7 @@ export function PdfPages({ data, overlay, onLoaded, className, zoom, onZoom, pag
           <span className="ss-pdf-count" role="status">{count}</span>
         </div>
       )}
-      {asList ? <Listed pdf={pdf} t={t} label={label} recognized={recognized} /> : <div className="ss-pdf-body" onTouchStart={(e) => { pinch.current = (zoom === undefined || onZoom) && e.touches.length === 2 ? { from: apart(e.touches), zoom: size } : null; }} onTouchEnd={() => { pinch.current = null; }}
+      {asList ? <Listed pdf={pdf} t={t} label={label} recognized={recognized} /> : <div className="ss-pdf-body l-top l-flex l-g8 l-min0" onTouchStart={(e) => { pinch.current = (zoom === undefined || onZoom) && e.touches.length === 2 ? { from: apart(e.touches), zoom: size } : null; }} onTouchEnd={() => { pinch.current = null; }}
         onTouchMove={(e) => { const p = pinch.current; if (!p || e.touches.length !== 2) return; const to = (p.zoom * apart(e.touches)) / p.from; const least = zoom === undefined ? 0.5 : 1; (onZoom ?? setOwn)(ZOOMS.filter((z) => z >= least && z <= (onZoom ? 2 : 3)).reduce((a, b) => (Math.abs(b - to) < Math.abs(a - to) ? b : a))); }}>
         {pages.length > 1 && <nav className="ss-pdf-thumbs" aria-label={t.thumbs}>{pages.map((page) => <Thumb key={page.number} pdf={pdf} page={page} label={label(page.number)} current={page.number === current} onPick={() => goTo(page.number)} />)}</nav>}
         {list}

@@ -10,6 +10,4 @@
 .wr-mic .ant-btn-primary { background-color: var(--ant-color-error); }
 .wr-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 @media (pointer: coarse) { .wr-mic .ant-btn { width: 36px; height: 36px; min-width: 36px; } }
-.ss-inline-add { display: flex; gap: 8px; }
-.wr-own { display: flex; flex-wrap: wrap; gap: 8px; }
 .wr-own .ant-tag { margin: 0; }

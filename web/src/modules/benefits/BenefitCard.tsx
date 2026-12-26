@@ -40,7 +40,7 @@ export function BenefitCard({ memberId }: { memberId: string }) {
               {m.limit !== null && <Progress percent={Math.min(100, Math.round((m.used / m.limit) * 100))} showInfo={false} size="small" status={m.used > m.limit ? 'exception' : 'normal'} aria-label={m.label} />}{m.note && <Typography.Text type="secondary">{m.note}</Typography.Text>}</li>
           ))}</ul>
           {b.prior > 0 && <Typography.Text type="secondary">Includes earlier use: {b.benefit === 'asthma' ? formatMoney(b.prior) : b.prior}</Typography.Text>}
-          {b.evidence.length > 0 && <ul className="bf-proof">{b.evidence.map((e) => (
+          {b.evidence.length > 0 && <ul className="bf-proof l-list">{b.evidence.map((e) => (
             <li key={e.id}><div><strong>{KIND[e.kind]}</strong>{e.ended && <> <Status tone="none">Ended</Status></>}<br /><Typography.Text type="secondary">{e.basis === 'standing' ? 'Statewide standing recommendation' : `${e.provider}${e.license ? `, ${e.license}` : ''}`} · {e.to ? `${formatDate(e.from)} to ${formatDate(e.to)}` : `from ${formatDate(e.from)}`}{e.ended_reason ? ` · ${e.ended_reason}` : ''}</Typography.Text></div>
               <Space>{e.kind === 'chw_plan' && <Button size="small" onClick={() => setShown(e)}>Read plan</Button>}{edit && !e.ended && <Button size="small" onClick={() => { endForm.resetFields(); setProblem(null); setEnding(e); }}>End</Button>}</Space></li>
           ))}</ul>}
@@ -69,7 +69,7 @@ export function BenefitCard({ memberId }: { memberId: string }) {
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={endForm} layout="vertical" onFinish={(v) => ending && void run('end_benefit_evidence', { id: ending.id, reason: v.reason }, 'Ended')}><Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 3, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>
-      <Modal open={Boolean(shown)} title="Plan of care" footer={null} onCancel={() => setShown(null)}>{shown && <dl className="bf-plan">{PLAN.map(([k, l]) => <div key={k}><dt>{l}</dt><dd>{shown.content[k]}</dd></div>)}</dl>}</Modal>
+      <Modal open={Boolean(shown)} title="Plan of care" footer={null} onCancel={() => setShown(null)}>{shown && <dl className="bf-plan l-grid l-g12 l-m0">{PLAN.map(([k, l]) => <div key={k}><dt>{l}</dt><dd>{shown.content[k]}</dd></div>)}</dl>}</Modal>
     </>
   );
 }

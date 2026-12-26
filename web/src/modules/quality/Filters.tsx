@@ -13,7 +13,7 @@ export function useScope(): [Scope, (change: Partial<Record<keyof Scope, string 
 export function ScopeBar({ scope, set }: { scope: Scope; set: (c: Partial<Record<keyof Scope, string | null>>) => void }) {
   const now = Number(agencyToday().slice(0, 4));
   return (
-    <div className="qm-bar">
+    <div className="l-flex l-wrap l-g8 ss-gap-bottom">
       <Select aria-label="Year" value={scope.year} onChange={(v) => set({ year: String(v) })} options={[0, 1, 2, 3].map((n) => ({ value: now - n, label: String(now - n) }))} />
       <span className="qm-wide"><LookupInput object="program" value={scope.program_id} onChange={(v) => set({ program_id: (v as string | null) ?? null })} placeholder="Program" /></span>
       <span className="qm-wide"><UserInput placeholder="Care manager" value={scope.care_manager_id} onChange={(v) => set({ care_manager_id: (v as string | null) ?? null })} /></span>

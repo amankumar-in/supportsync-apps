@@ -16,7 +16,7 @@ interface Person { user_id: string; name: string; title: string | null; active: 
 interface View { ecm: boolean; warn: { places: number | null; caseload: number | null }; can_edit: boolean; can_edit_site: boolean; places: Places; caseload_target: number | null; unassigned: string[]; people: Person[]; sites: SiteRow[] }
 type Ask = { what: 'program' } | { what: 'site'; site: SiteRow };
 
-const Open = ({ n }: { n: number | null }) => (n === null ? <span className="pr-quiet">No limit set</span> : n < 0 ? <Status tone="bad">{`${-n} over`}</Status> : n === 0 ? <Status tone="warn">Full</Status> : <>{n}</>);
+const Open = ({ n }: { n: number | null }) => (n === null ? <span className="l-quiet">No limit set</span> : n < 0 ? <Status tone="bad">{`${-n} over`}</Status> : n === 0 ? <Status tone="warn">Full</Status> : <>{n}</>);
 const cases = (n: number) => `${n} ${n === 1 ? 'case' : 'cases'}`;
 
 export function Capacity({ record }: { record: RecordRow }) {
@@ -43,7 +43,7 @@ export function Capacity({ record }: { record: RecordRow }) {
         ]} />
       </Section>
       <Section title="Staff" count={d.people.length}>
-        {d.ecm && <p className="pr-quiet">DHCS sets no staffing ratio for Enhanced Care Management. Limits here are the agency’s own.</p>}
+        {d.ecm && <p className="l-quiet">DHCS sets no staffing ratio for Enhanced Care Management. Limits here are the agency’s own.</p>}
         <DataTable<Person> rowKey="user_id" dataSource={d.people} pagination={d.people.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} opens={{ to: (r) => `/workforce/staff/${r.user_id}` }} cards={['all']} locale={{ emptyText: <Nothing title="No staff in this program" /> }} columns={[
           { title: 'Name', key: 'name', render: (_, r) => <><b>{r.name}</b><small className="pr-sub">{r.active ? r.title : 'No longer active'}</small></> },
           ...(phone ? [] : [{ title: 'Cases here', key: 'here', align: 'right' as const, render: (_: unknown, r: Person) => r.here }]),

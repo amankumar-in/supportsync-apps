@@ -30,7 +30,7 @@ export function DocumentView({ id }: { id: string }) {
   const pdf = q.data.type.includes('pdf');
   return (
     <div className="cy-doc">
-      {pdf && <div className="cy-doc-bar"><Button type="text" size="small" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)}>Smaller</Button><Button type="text" size="small" disabled={zoom >= 2.5} onClick={() => setZoom(zoom + 0.5)}>Larger</Button></div>}
+      {pdf && <div className="l-flex l-end l-mb8"><Button type="text" size="small" disabled={zoom <= 1} onClick={() => setZoom(zoom - 0.5)}>Smaller</Button><Button type="text" size="small" disabled={zoom >= 2.5} onClick={() => setZoom(zoom + 0.5)}>Larger</Button></div>}
       <div className="cy-doc-pages" tabIndex={0} aria-label="County’s document">{pdf ? <PdfPages data={q.data.data} zoom={zoom} onZoom={setZoom} /> : picture ? <img src={picture} alt="County’s document" /> : <pre>{new TextDecoder().decode(q.data.data)}</pre>}</div>
     </div>
   );

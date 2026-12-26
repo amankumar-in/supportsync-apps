@@ -70,7 +70,7 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
     <li key={`${e.who_type}-${e.who_id}-${e.folder ?? ''}`}>
       <Icon name={e.who_type === 'user' ? 'person' : 'group'} />
       <span><b>{e.name ?? 'Unknown'}</b>{e.folder && <small>From {e.folder}</small>}</span>
-      {inherited || !data?.may_share ? <span className="dx-level">{levelName(e.level)}</span> : (
+      {inherited || !data?.may_share ? <span className="l-quiet">{levelName(e.level)}</span> : (
         <>
           <Select value={e.level} options={levels} onChange={(next) => void share(e, next, 'Access changed')} aria-label={`Access for ${e.name}`} className="dx-level-pick" popupMatchSelectWidth={false} />
           <Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${e.name}`} onClick={() => void share(e, null, 'Access removed')} />
@@ -83,7 +83,7 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
   return (
     <Modal open title={link === 'invite' ? `Invite people to ${target.name}` : link === 'view' ? `Link to ${target.name}` : link === 'request' ? `Request files for ${target.name}` : `Share ${target.name}`} width={640} onCancel={onClose} footer={link ? null : <Button onClick={onClose}>Close</Button>} destroyOnHidden>
       {q.isLoading ? <Skeleton active /> : q.error || !data ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : (
-        <div className="dx-share">
+        <div className="l-grid l-g12">
           {problem && <p className="dx-problem" role="alert">{problem}</p>}
           {/* One thing at a time: while a link is made, the dialog holds only that. */}
           {!link && (<>
@@ -97,27 +97,27 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
           {data.may_share && (
             <div className="dx-share-add">
               <Select value={who} onChange={(v) => { setWho(v); setWhoId(undefined); }} aria-label="Share with" options={[{ value: 'user', label: 'Person' }, { value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'agency', label: 'Everyone' }]} />
-              {who === 'user' ? <UserInput value={whoId} onChange={(v) => setWhoId(v as string | undefined)} placeholder="Name" aria-label="Name" /> : who === 'agency' ? <span className="dx-level">Everyone in the agency</span>
+              {who === 'user' ? <UserInput value={whoId} onChange={(v) => setWhoId(v as string | undefined)} placeholder="Name" aria-label="Name" /> : who === 'agency' ? <span className="l-quiet">Everyone in the agency</span>
                 : <Select value={whoId} onChange={setWhoId} placeholder="Select" options={choices.map((c) => ({ value: c.id, label: c.name }))} showSearch={choices.length > 7 ? { optionFilterProp: 'label' } : false} aria-label={who === 'role' ? 'Role' : 'Team'} />}
               <Select value={level} onChange={setLevel} options={levels} aria-label="Access" popupMatchSelectWidth={false} />
               <Button type="primary" loading={busy} disabled={who !== 'agency' && !whoId} onClick={() => void share({ who_type: who, who_id: whoId ?? '' }, level, 'Shared').then((ok) => { if (ok) setWhoId(undefined); })}>Share</Button>
             </div>
           )}
           {data.also.map((words) => <p key={words} className="dx-also">{words}{onMove && <Button type="link" size="small" onClick={onMove}>Move</Button>}</p>)}
-          <ul className="dx-people">
-            {data.owner && <li><Icon name="person" /><span><b>{data.owner.name}</b></span><span className="dx-level">Owner</span></li>}
+          <ul className="dx-people l-list l-grid l-g4">
+            {data.owner && <li><Icon name="person" /><span><b>{data.owner.name}</b></span><span className="l-quiet">Owner</span></li>}
             {data.direct.map((e) => row(e, false))}
             {data.inherited.map((e) => row(e, true))}
           </ul>
           {target.type === 'folder' && data.may_share && (
-            <label className="dx-switch"><Switch checked={data.restricted} loading={busy} onChange={(restricted) => void run(() => act('limit_folder_access', { folder_id: target.id, restricted }), restricted ? 'Folder access restricted' : 'Access restriction removed')} /> Limit to the people listed</label>
+            <label className="l-mid l-flex l-g8"><Switch checked={data.restricted} loading={busy} onChange={(restricted) => void run(() => act('limit_folder_access', { folder_id: target.id, restricted }), restricted ? 'Folder access restricted' : 'Access restriction removed')} /> Limit to the people listed</label>
           )}
           {target.type === 'folder' && <Notices id={target.id} />}
           {data.may_share && (
             <Folds>
-              <Fold title="What each level allows"><dl className="dx-means">{levels.map((l) => <div key={l.value}><dt>{l.label}</dt><dd>{LEVEL_MEANS[l.value]}</dd></div>)}</dl></Fold>
+              <Fold title="What each level allows"><dl className="dx-means l-grid l-g6 l-m0">{levels.map((l) => <div key={l.value}><dt>{l.label}</dt><dd>{LEVEL_MEANS[l.value]}</dd></div>)}</dl></Fold>
               <Fold title="Links" summary={data.links.length ? count(data.links.length, 'active link') : 'None'} open={data.links.length > 0}>
-                <ul className="dx-people">
+                <ul className="dx-people l-list l-grid l-g4">
                   {data.links.map((l) => (
                     <li key={l.id}><Icon name="link" /><span><b>{l.kind === 'request' ? `Upload: ${l.title}` : l.audience === 'invited' ? l.guests.map((g) => g.email).join(', ') : 'Anyone with the link'}</b><small>Ends {formatDate(l.expires_at)} · {l.kind === 'view' ? count(l.opens, 'open') : count(l.uploads, 'upload')}{l.has_password ? ' · Password' : ''}{l.watermark ? ' · Watermark' : ''}{l.no_download ? ' · No download' : ''}</small>{l.audience === 'invited' && l.guests.length > 1 && l.guests.some((g) => g.opens) && <small>Opened by {l.guests.filter((g) => g.opens).map((g) => g.email).join(', ')}</small>}</span>
                       <Button onClick={() => modal.confirm({ title: 'Turn off this link?', content: 'The link stops working for everyone who has it.', okText: 'Turn off link', onOk: () => run(() => act('revoke_document_link', { link_id: l.id }), 'Link turned off') })}>Turn off</Button></li>
@@ -141,7 +141,7 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
                 <>
                   <p>Copy the link now. It is not shown again.</p>
                   <Input readOnly value={made} aria-label="Link" onFocus={(e) => e.target.select()} />
-                  <div className="dx-row-end"><Button onClick={() => { setLink(null); setMade(null); }}>Done</Button><Button type="primary" onClick={() => void navigator.clipboard.writeText(made).then(() => message.success('Link copied'))}>Copy link</Button></div>
+                  <div className="dx-row-end l-mt12"><Button onClick={() => { setLink(null); setMade(null); }}>Done</Button><Button type="primary" onClick={() => void navigator.clipboard.writeText(made).then(() => message.success('Link copied'))}>Copy link</Button></div>
                 </>
               ) : (
                 <Form form={form} layout="vertical" initialValues={{ days: 14 }}>
@@ -155,7 +155,7 @@ export function ShareDialog({ target, onClose, onMove }: { target: ShareTarget; 
                       <Form.Item name="watermark" valuePropName="checked" noStyle><Checkbox>Watermark</Checkbox></Form.Item>
                     </>
                   )}
-                  <div className="dx-row-end"><Button onClick={() => setLink(null)}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void makeLink()}>{link === 'invite' ? 'Send invitation' : 'Make link'}</Button></div>
+                  <div className="dx-row-end l-mt12"><Button onClick={() => setLink(null)}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void makeLink()}>{link === 'invite' ? 'Send invitation' : 'Make link'}</Button></div>
                 </Form>
               )}
             </div>

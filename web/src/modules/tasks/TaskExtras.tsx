@@ -40,8 +40,8 @@ export function Workload({ onPerson, onDay }: { onPerson: (id: string) => void; 
   const toDay = (userId: string, key: string) => (onDay ? onDay(userId, key) : onPerson(userId));
   const who = (id: string) => <><Presence userId={id}><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar></Presence><span>{personName(id)}</span></>;
   return (
-    <div className="tk-wl">
-      <div className="tk-wl-head">
+    <div className="l-grid l-g10">
+      <div className="l-mid l-flex l-wrap l-g8">
         <Button icon={<LeftOutlined />} aria-label="Previous week" onClick={() => setFrom(start.subtract(7, 'day').format('YYYY-MM-DD'))} />
         <Button onClick={() => setFrom(null)}>This week</Button>
         <Button icon={<RightOutlined />} aria-label="Next week" onClick={() => setFrom(start.add(7, 'day').format('YYYY-MM-DD'))} />
@@ -120,7 +120,7 @@ export function Deleted({ onRestore }: { onRestore: (id: string) => void }) {
   return (
     <div className="tk-list">
       {data.tasks.map((t) => (
-        <div key={t.id} className="tk-deleted-row"><span className="tk-subject">{t.subject}</span><Typography.Text type="secondary">Deleted {when(t.deleted_at)}{t.deleted_by ? ` by ${personName(t.deleted_by)}` : ''}</Typography.Text><Button size="small" icon={<UndoOutlined />} onClick={() => onRestore(t.id)}>Restore</Button></div>
+        <div key={t.id} className="tk-deleted-row"><span className="tk-subject l-cut">{t.subject}</span><Typography.Text type="secondary">Deleted {when(t.deleted_at)}{t.deleted_by ? ` by ${personName(t.deleted_by)}` : ''}</Typography.Text><Button size="small" icon={<UndoOutlined />} onClick={() => onRestore(t.id)}>Restore</Button></div>
       ))}
     </div>
   );

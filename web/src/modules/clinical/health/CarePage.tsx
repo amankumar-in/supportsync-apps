@@ -66,7 +66,7 @@ function CarePage({ kind }: { kind: Kind }) {
   return <CaseFrame<CareDetail> object={kind} area={area} back={stay ? '/clinical/hospital-follow-ups' : '/clinical/hospital-follow-ups?tab=pregnancies'}>{(d, step) => {
     const r = d.record; const s = (k: string) => (r[k] ? String(r[k]) : '');
     const labels = (r._labels ?? {}) as Record<string, string>; const closed = r.status === 'closed'; const later = d.related.filter((x) => stay || ['hospital_admission', 'psychiatric_admission', 'snf', 'residential_treatment', 'ed_visit'].includes(x.type));
-    const facts = (list: Array<[string, ReactNode]>) => <dl className="cp-side cls-facts">{list.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || <span className="ss-empty">Not recorded</span>}</dd></div>)}</dl>;
+    const facts = (list: Array<[string, ReactNode]>) => <dl className="cp-side l-grid l-g12 l-m0 cls-facts">{list.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value || <span className="ss-empty">Not recorded</span>}</dd></div>)}</dl>;
     const answer = (v: unknown) => (v ? <PickTag list="yes_no_unknown" value={v} /> : null);
     const by = (on: string, who: string) => (on ? `${formatDate(on)}${who ? `, ${who}` : ''}` : null);
     return {

@@ -31,12 +31,12 @@ export function ShareMany({ docs, onClose }: { docs: DocumentRow[]; onClose: (do
   };
   return (
     <Modal open title={`Share ${count(docs.length, 'document')}`} okText="Share" onOk={() => void share()} okButtonProps={{ disabled: failed.length > 0 || (who !== 'agency' && !whoId) }} confirmLoading={busy} onCancel={() => onClose(false)} destroyOnHidden>
-      <div className="dx-share">
+      <div className="l-grid l-g12">
         {problem && <p className="dx-problem" role="alert">{problem}</p>}
-        <label className="dx-field">Share with<Select value={who} onChange={(v) => { setWho(v); setWhoId(undefined); }} options={[{ value: 'user', label: 'Person' }, { value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'agency', label: 'Everyone' }]} /></label>
-        {who === 'user' && <label className="dx-field">Person<UserInput value={whoId} onChange={(v) => setWhoId(v as string | undefined)} placeholder="Name" /></label>}
-        {(who === 'role' || who === 'team') && <label className="dx-field">{who === 'role' ? 'Role' : 'Team'}<Select value={whoId} onChange={setWhoId} placeholder="Select" options={choices.map((c) => ({ value: c.id, label: c.name }))} showSearch={choices.length > 7 ? { optionFilterProp: 'label' } : false} /></label>}
-        <label className="dx-field">Access<Select value={level} onChange={setLevel} options={FILE_LEVELS} /></label>
+        <label className="l-grid l-g4 l-mb12">Share with<Select value={who} onChange={(v) => { setWho(v); setWhoId(undefined); }} options={[{ value: 'user', label: 'Person' }, { value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'agency', label: 'Everyone' }]} /></label>
+        {who === 'user' && <label className="l-grid l-g4 l-mb12">Person<UserInput value={whoId} onChange={(v) => setWhoId(v as string | undefined)} placeholder="Name" /></label>}
+        {(who === 'role' || who === 'team') && <label className="l-grid l-g4 l-mb12">{who === 'role' ? 'Role' : 'Team'}<Select value={whoId} onChange={setWhoId} placeholder="Select" options={choices.map((c) => ({ value: c.id, label: c.name }))} showSearch={choices.length > 7 ? { optionFilterProp: 'label' } : false} /></label>}
+        <label className="l-grid l-g4 l-mb12">Access<Select value={level} onChange={setLevel} options={FILE_LEVELS} /></label>
         {failed.length > 0 && <div role="alert"><b>{count(failed.length, 'document')} not shared</b><ul className="dx-failed">{failed.map((f) => <li key={f.id}>{docs.find((d) => d.id === f.id)?.name}: {f.message}</li>)}</ul></div>}
       </div>
     </Modal>

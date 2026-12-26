@@ -83,7 +83,7 @@ export function Custody({ d }: { d: CaseWorkView }) {
         Boolean(s.first_meeting_due || s.first_meeting_on) && ['First meeting', <When key="1" due={s.recovery_due ?? s.first_meeting_due} done={s.first_meeting_on} today={d.today} />], Boolean(s.second_meeting_due || s.second_meeting_on) && ['Second meeting', <When key="2" due={s.second_meeting_due} done={s.second_meeting_on} today={d.today} />],
         Boolean(s.release_county) && ['County after release', option('county_ca', s.release_county)?.label ?? String(s.release_county)], Boolean(s.plan_instruction) && ['Plan’s instruction', String(s.plan_instruction)], Boolean(s.owner_user_id) && ['Owner', personName(s.owner_user_id as string)],
       ]} />
-      {stays.length > 1 && <ul className="pr-past" aria-label="Earlier stays">{stays.filter((x) => x.id !== s.id).map((x) => <li key={x.id}><b>{String(x.facility_name ?? '')}</b><span>{[x.booked_on && formatDate(day(x.booked_on)), x.released_on && `released ${formatDate(day(x.released_on))}`].filter(Boolean).join(', ')}</span></li>)}</ul>}
+      {stays.length > 1 && <ul className="pr-past l-list" aria-label="Earlier stays">{stays.filter((x) => x.id !== s.id).map((x) => <li key={x.id}><b>{String(x.facility_name ?? '')}</b><span>{[x.booked_on && formatDate(day(x.booked_on)), x.released_on && `released ${formatDate(day(x.released_on))}`].filter(Boolean).join(', ')}</span></li>)}</ul>}
       {open === 'edit' && <StayPanel stay={s} d={d} onClose={() => setOpen(null)} />}
       {open === 'release' && <ReleaseDialog stay={s} today={d.today} onClose={() => setOpen(null)} />}
     </Section></div>

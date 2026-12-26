@@ -104,7 +104,7 @@ export function ScanCard({ onClose, onSaved, kind: firstKind, memberId, coverage
           <div className="cs-people">
             <h4>Member</h4>
             {scan.matches.length === 0 ? <p>No member on file matches this card.</p> : (
-              <div className="cs-people-list" role="radiogroup" aria-label="Member">{scan.matches.map((m) => <Button key={m.id} role="radio" aria-checked={person === m.id} type={person === m.id ? 'primary' : 'default'} onClick={() => setPerson(person === m.id ? null : m.id)}>{m.name} · {m.reasons.join(', ')}</Button>)}</div>
+              <div className="l-flex l-wrap l-g8" role="radiogroup" aria-label="Member">{scan.matches.map((m) => <Button key={m.id} role="radio" aria-checked={person === m.id} type={person === m.id ? 'primary' : 'default'} onClick={() => setPerson(person === m.id ? null : m.id)}>{m.name} · {m.reasons.join(', ')}</Button>)}</div>
             )}
           </div>
         )}

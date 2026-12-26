@@ -42,6 +42,6 @@ export function fixLink(fix: Fix | null | undefined): ReactNode {
 }
 /** What is wrong with a row, each with the place where it is fixed. */
 export function Problems({ of, act }: { of: Problem[]; act?: (p: Problem) => ReactNode }) {
-  return <ul className="exch-problems">{of.map((p, i) => <li key={`${p.column}-${p.code}-${i}`} className={`is-${p.level}`}><Icon name="warning" /><div>{p.label && <b>{p.label}</b>}<span>{p.message}</span></div>{act?.(p) ?? fixLink(p.fix)}</li>)}</ul>;
+  return <ul className="exch-problems l-list l-grid l-g12">{of.map((p, i) => <li key={`${p.column}-${p.code}-${i}`} className={`is-${p.level}`}><Icon name="warning" /><div>{p.label && <b>{p.label}</b>}<span>{p.message}</span></div>{act?.(p) ?? fixLink(p.fix)}</li>)}</ul>;
 }
 export const Fingerprint = ({ value }: { value: string | null | undefined }) => (value ? <Typography.Text copyable={{ text: value, tooltips: ['Copy', 'Copied'] }} className="bl-code">{value.slice(0, 12)}…</Typography.Text> : null);

@@ -45,13 +45,13 @@ function GoalLine({ goal }: { goal: GoalRow }) {
   return (
     <div className="pl-goal">
       <Chip label="Care domain" on={t.edit} menu={list('care_domain', (domain) => set({ domain }))}>{label('care_domain', goal.domain)}</Chip>
-      <span className="pl-pair"><span>Target</span><DateChip label="Target date" value={goal.target_date} empty="Not set" on={t.edit} late={late} save={(target_date) => set({ target_date })} /></span>
+      <span className="pl-pair l-mid l-iflex l-g4"><span>Target</span><DateChip label="Target date" value={goal.target_date} empty="Not set" on={t.edit} late={late} save={(target_date) => set({ target_date })} /></span>
       {ai ? <span data-note={ai.key}><del className="dc-deletion">{label('goal_status', goal.status)}</del> <ins className="dc-insertion">{ai.status_label}</ins></span>
         : t.edit ? <Chip label="Status" on menu={list('goal_status', (s) => set({ status: s }))}>{status}</Chip> : t.progress ? <button type="button" className="pl-chip" onClick={() => t.record(goal)}><span className="ss-sr-only">Record progress: </span>{status}<Down /></button> : status}
       {pct > 0 && <span>{pct}%</span>}
       {goal.priority && goal.priority !== 'normal' && <Chip label="Priority" on={t.edit} menu={list('priority', (priority) => set({ priority }))}><Status tone="warn">{`${label('priority', goal.priority)} priority`}</Status></Chip>}
       {t.view.ecm && (goal.core_services ?? []).length === 0 && t.edit && open && <CoreServices goal={goal} />}
-      {goal.withheld && <span className="pl-pair"><Icon name="lock" />Not in the member’s copy</span>}
+      {goal.withheld && <span className="pl-pair l-mid l-iflex l-g4"><Icon name="lock" />Not in the member’s copy</span>}
       {goal.met_on && <span>Met {formatDate(goal.met_on)}</span>}
       <More label={`More actions for goal ${index + 1}`} items={[
         ...(t.progress ? [{ key: 'p', label: 'Record progress', onClick: () => t.record(goal) }] : []), ...(can('referral_out.create') && open ? [{ key: 'r', label: 'Refer out', onClick: () => t.refer(goal) }] : []),
@@ -77,7 +77,7 @@ function ObjectiveLine({ id }: { id: string }) {
   const facts = [o.baseline && `Baseline ${o.baseline}`, o.target && `Target ${o.target}`, o.measure && `Measure ${o.measure}`].filter(Boolean);
   return (
     <div className="pl-goal is-objective">
-      <span className="pl-pair"><span>By</span><DateChip label="Date for this objective" value={o.target_date} empty="No date" on={t.edit} save={(target_date) => set({ target_date })} /></span>
+      <span className="pl-pair l-mid l-iflex l-g4"><span>By</span><DateChip label="Date for this objective" value={o.target_date} empty="No date" on={t.edit} save={(target_date) => set({ target_date })} /></span>
       {t.edit || t.progress ? <button type="button" className="pl-chip" onClick={() => t.rate(goal, i)}><span className="ss-sr-only">Rate this objective: </span>{rated}<Down /></button> : <span className="pl-value">{rated}</span>}
       {facts.map((f) => <span key={String(f)}>{f}</span>)}
       <More label={`More actions for objective ${i + 1}`} items={t.edit ? [{ key: 'e', label: 'Baseline, target and measure', onClick: () => t.goalForm(goal) }, { key: 'x', label: 'Remove objective', danger: true, onClick: () => t.remove({ goal, objective: i }) }] : []} />
@@ -99,7 +99,7 @@ function ActionCells({ action }: { action: ActionRow }) {
         ...(t.edit || live ? [{ key: 'e', label: t.edit ? 'Edit all details' : 'Update status and notes', onClick: () => t.actionForm(action) }] : []), ...(action.task_id ? [{ key: 't', label: <Link to={`/o/task/${action.task_id}`}>Open task</Link> }] : open && action.responsible_type === 'staff' && can('task.create') ? [{ key: 'c', label: 'Create task', onClick: () => t.task(action) }] : []),
         ...(t.edit ? [{ type: 'divider' as const }, { key: 'x', label: 'Remove action', danger: true, onClick: () => t.remove({ action }) }] : []),
       ]} />
-      {((action.frequency && action.due_date) || action.service_type || action.duration || action.completed_on || action.notes) && <span className="pl-row-more">{[action.service_type && label('action_service_type', action.service_type), action.due_date && action.frequency, action.duration && `For: ${action.duration}`, action.completed_on && `Done ${formatDate(action.completed_on)}`, action.notes].filter(Boolean).join('. ')}</span>}
+      {((action.frequency && action.due_date) || action.service_type || action.duration || action.completed_on || action.notes) && <span className="l-quiet l-small l-span">{[action.service_type && label('action_service_type', action.service_type), action.due_date && action.frequency, action.duration && `For: ${action.duration}`, action.completed_on && `Done ${formatDate(action.completed_on)}`, action.notes].filter(Boolean).join('. ')}</span>}
     </div>
   );
 }

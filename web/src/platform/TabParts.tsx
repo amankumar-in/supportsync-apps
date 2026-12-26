@@ -18,7 +18,7 @@ export interface GlanceRow { key: string; to?: string; what: ReactNode; who?: Re
 
 export function Glance({ title, count, action, all, rows, empty, loading, total, name }: { /** The part's name in words, for the link to all of it. */ name: string; title: ReactNode; count?: number; action?: ReactNode; /** Where the whole part opens. */ all: string; rows: GlanceRow[]; empty: string; loading?: boolean; total?: number }) {
   return (
-    <Panel title={title} count={count || undefined} flush className="rt-glance" extra={<span className="rt-do">{action}</span>}>
+    <Panel title={title} count={count || undefined} flush className="rt-glance" extra={<span className="l-iflex l-g8">{action}</span>}>
       {loading ? <p className="ov-none">Loading</p> : rows.length === 0 ? <p className="ov-none">{empty}</p> : (
         <ul className="ov-rows">{rows.map((r) => <li key={r.key}><span className="ov-what">{r.to ? <Link to={r.to}>{r.what}</Link> : <span>{r.what}</span>}{r.who && <small>{r.who}</small>}</span>{r.end && <span className={`ov-date ${r.look ?? ''}`}>{r.end}</span>}</li>)}</ul>
       )}
@@ -61,7 +61,7 @@ export function TabParts({ object, record, group, items, at, lead }: { object: s
     );
   }
   const out: ReactNode[] = []; let links: PartItem[] = [];
-  const flush = () => { if (!links.length) return; const these = links; links = []; out.push(<ul key={`links-${these[0]!.key}`} className="rt-links">{these.map((i) => <li key={i.key}><Link to={href(i.key)}><span>{i.label}</span><Icon name="right" size={12} /></Link></li>)}</ul>); };
+  const flush = () => { if (!links.length) return; const these = links; links = []; out.push(<ul key={`links-${these[0]!.key}`} className="rt-links l-list">{these.map((i) => <li key={i.key}><Link to={href(i.key)}><span>{i.label}</span><Icon name="right" size={12} /></Link></li>)}</ul>); };
   for (const item of items) {
     const Short = partGlance(object, item.key);
     if (open[item.key]) {

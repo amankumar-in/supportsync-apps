@@ -21,13 +21,13 @@ export function Questionnaire({ view, onAnswer, onPlans, readOnly, onHistory }: 
       <aside className="ob-q-side">
         <Typography.Text strong>{answered} of {total} required answers</Typography.Text>
         <Progress percent={total ? Math.round((answered / total) * 100) : 0} showInfo={false} aria-label="Required answers given" />
-        <Menu mode="inline" selectedKeys={[section]} onClick={({ key }) => setSection(key)} items={view.sections.map((name) => { const s = score(name); return { key: name, label: <span className="ob-q-section">{name}{s && s.required > 0 && s.answered >= s.required ? <Icon name="ok" on className="ob-auto-done" label="Complete" /> : <Typography.Text type="secondary">{s?.answered ?? 0}/{s?.required ?? 0}</Typography.Text>}</span> }; })} />
+        <Menu mode="inline" selectedKeys={[section]} onClick={({ key }) => setSection(key)} items={view.sections.map((name) => { const s = score(name); return { key: name, label: <span className="l-mid l-flex l-g8 l-between">{name}{s && s.required > 0 && s.answered >= s.required ? <Icon name="ok" on className="ob-auto-done" label="Complete" /> : <Typography.Text type="secondary">{s?.answered ?? 0}/{s?.required ?? 0}</Typography.Text>}</span> }; })} />
       </aside>
       <div className="ob-q-main">
         <Select className="ob-q-pick ss-gap-bottom" value={section} onChange={setSection} options={view.sections.map((s) => ({ value: s, label: s }))} aria-label="Section" />
         <Typography.Title level={4}>{section}</Typography.Title>
         {section === 'Contracts' && (
-          <Card size="small" className="ob-question">
+          <Card size="small" className="l-mb12">
             <PlansPicker value={view.selectedPlans} options={view.plans} disabled={readOnly} onSave={onPlans} />
           </Card>
         )}
@@ -66,8 +66,8 @@ function QuestionCard({ q, view, onAnswer, readOnly, onHistory }: Omit<Props, 'o
   };
   const now = (next: unknown) => { setValue(next); void commit(next); };
   return (
-    <Card size="small" className="ob-question">
-      <div className="ob-question-head">
+    <Card size="small" className="l-mb12">
+      <div className="l-base l-flex l-g12 l-between">
         <label htmlFor={`q-${q.id}`}><Typography.Text strong>{q.text}</Typography.Text> {q.why && <Tooltip title={q.why}><QuestionCircleOutlined aria-label={q.why} tabIndex={0} /></Tooltip>}</label>
         {!q.required && <Typography.Text type="secondary">Optional</Typography.Text>}
       </div>

@@ -42,7 +42,7 @@ export function RowsTable({ view, states, editable }: { view: View; states: RowS
         ...shown.map((h) => ({ title: h, key: h, render: (_: unknown, r: Row) => {
           const kept = saved(r, h); if (kept) return kept; const issue = r.issues.find((i) => i.column === h); const v = text(r, h); const on = cell?.n === r.n && cell.column === h;
           if (on) return <Input size="small" autoFocus className="im-cell-input" aria-label={h} value={cell.text} onChange={(e) => setCell({ ...cell, text: e.target.value })} onPressEnter={() => void save()} onBlur={() => void save()} onKeyDown={(e) => { if (e.key === 'Escape') setCell(null); }} />;
-          const body = <span className={issue ? 'im-cell im-cell-bad' : r.fixes[h] !== undefined ? 'im-cell im-cell-fixed' : 'im-cell'}>{v || (issue ? 'Empty' : '')}</span>;
+          const body = <span className={issue ? 'im-cell im-cell-bad' : r.fixes[h] !== undefined ? 'im-cell l-strong' : 'im-cell'}>{v || (issue ? 'Empty' : '')}</span>;
           return editable && (issue || r.state === 'error') ? <Tooltip title={issue?.message}><button type="button" className="im-cell-button" onClick={() => setCell({ n: r.n, column: h, text: v })}>{body}</button></Tooltip> : issue ? <Tooltip title={issue.message}>{body}</Tooltip> : body;
         } })),
       ]} />
@@ -57,7 +57,7 @@ function Compare({ view, row, onClose }: { view: View; row: Row; onClose: () => 
   const decide = async (decision: 'skip' | 'update' | 'create') => { if (await step('decide_import_rows', { rows: [row.n], decision, ...(decision === 'update' ? { record_id: id } : {}) })) onClose(); };
   const lines = b.mapping.filter((m) => m.field && type.fields.some((f) => f.key === m.field)).map((m) => ({ key: m.field!, field: type.fields.find((f) => f.key === m.field)!, text: row.fixes[m.column] ?? row.raw[b.headers.indexOf(m.column)] ?? '' }));
   return (
-    <Drawer open title={`Row ${row.n + 1}`} size={720} onClose={onClose} destroyOnHidden footer={<Space className="im-compare-foot"><Button loading={busy !== null} onClick={() => void decide('skip')}>Skip</Button><Tooltip title={taken ? row.issues[0]?.message : undefined}><Button disabled={taken} onClick={() => void decide('create')}>Add as new</Button></Tooltip>{type.canUpdate && <Button type={sure ? 'primary' : 'default'} disabled={!record.data} onClick={() => void decide('update')}>Update existing</Button>}</Space>}>
+    <Drawer open title={`Row ${row.n + 1}`} size={720} onClose={onClose} destroyOnHidden footer={<Space className="l-flex l-end"><Button loading={busy !== null} onClick={() => void decide('skip')}>Skip</Button><Tooltip title={taken ? row.issues[0]?.message : undefined}><Button disabled={taken} onClick={() => void decide('create')}>Add as new</Button></Tooltip>{type.canUpdate && <Button type={sure ? 'primary' : 'default'} disabled={!record.data} onClick={() => void decide('update')}>Update existing</Button>}</Space>}>
       {problem && <Alert type="error" showIcon className="ss-gap-bottom" title={problem} />}
       <Radio.Group className="im-candidates ss-gap-bottom" value={id} onChange={(e) => setId(e.target.value as string)}>{row.candidates.map((c) => <Radio key={c.id} value={c.id}><strong>{c.name}</strong> <Typography.Text type="secondary">{c.reasons.join(', ')}</Typography.Text></Radio>)}</Radio.Group>
       <DataTable rowKey="key" size="small" pagination={false} opens={null} loading={record.isLoading} dataSource={lines} rowClassName={(l) => (differs.data?.changed.includes(l.key) ? 'im-differs' : '')} columns={[

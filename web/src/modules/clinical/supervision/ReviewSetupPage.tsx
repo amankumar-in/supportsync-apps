@@ -52,7 +52,7 @@ function Review({ values }: { values: Values }) {
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Section title="Reviewers" extra={<Link to="/setup/lists?list=review_item_type">Review types</Link>}>
         <p>The author’s supervisor reviews, unless you name somebody here. A trainee’s work always goes to their supervisor.</p>
-        <Form.List name="reviewers">{(fields, { add, remove }) => (<div className="sv-rows">{fields.map((f) => (
+        <Form.List name="reviewers">{(fields, { add, remove }) => (<div className="sv-rows l-grid l-g8">{fields.map((f) => (
           <div key={f.key}>
             <Form.Item name={[f.name, 'type']} label="Review type" rules={[{ required: true, message: 'Review type is required.' }]}><Select showSearch={searchBox(options.length)} options={options} /></Form.Item>
             <Form.Item name={[f.name, 'program_id']} label="Program"><Select allowClear placeholder="Every program" showSearch={searchBox(programs.length)} options={programs.map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>

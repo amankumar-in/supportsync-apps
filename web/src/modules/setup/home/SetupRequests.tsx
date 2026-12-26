@@ -22,7 +22,7 @@ export function AskSupportSync({ area = 'setup', title, page, rule, onClose, onS
   return <Modal open title="Ask SupportSync" okText="Send request" confirmLoading={busy} onOk={() => form.submit()} onCancel={onClose} destroyOnHidden>
     <Notice of={[problem && { tone: 'bad', title: problem }]} />
     <Form form={form} layout="vertical" preserve={false} initialValues={{ area: REQUEST_AREAS[area] ? area : 'setup', title }} onFinish={(v) => void send(v)}>
-      {!rule && <Form.Item name="area" label="About"><Radio.Group className="ap-stack" options={Object.entries(REQUEST_AREAS).filter(([k]) => k !== 'rule').map(([value, label]) => ({ value, label }))} /></Form.Item>}{rule && <Form.Item name="area" hidden><Input /></Form.Item>}
+      {!rule && <Form.Item name="area" label="About"><Radio.Group className="l-grid l-g8" options={Object.entries(REQUEST_AREAS).filter(([k]) => k !== 'rule').map(([value, label]) => ({ value, label }))} /></Form.Item>}{rule && <Form.Item name="area" hidden><Input /></Form.Item>}
       <Form.Item name="title" label="Subject" rules={[{ required: true, whitespace: true, message: 'Subject is required.' }]}><Input maxLength={120} /></Form.Item>
       <Form.Item name="text" label="What you need" extra="Leave out member names." rules={[{ required: true, whitespace: true, message: 'What you need is required.' }]}><Input.TextArea maxLength={4000} autoSize={{ minRows: 4 }} /></Form.Item>
     </Form>
@@ -45,7 +45,7 @@ export function SetupRequests() {
 function Panel({ r, mayWrite, onClose, onSaved }: { r: SetupRequest; mayWrite: boolean; onClose: () => void; onSaved: () => Promise<unknown> }) {
   const [text, setText] = useState(''); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const send = async (withdraw: boolean) => { setBusy(true); setProblem(null); try { await act('answer_setup_request', { request_id: r.id, text: text.trim(), withdraw }); setText(''); await onSaved(); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not send.'); } finally { setBusy(false); } };
-  return <Drawer open size={560} className="ss-form-drawer" title={r.title} onClose={onClose} footer={mayWrite && <Space className="cp-foot">{!r.closed_at && <Button disabled={busy} onClick={() => void send(true)}>Withdraw</Button>}<Button type="primary" loading={busy} disabled={!text.trim()} onClick={() => void send(false)}>{r.closed_at ? 'Send and open again' : 'Send'}</Button></Space>}>
+  return <Drawer open size={560} className="ss-form-drawer" title={r.title} onClose={onClose} footer={mayWrite && <Space className="l-end ss-full">{!r.closed_at && <Button disabled={busy} onClick={() => void send(true)}>Withdraw</Button>}<Button type="primary" loading={busy} disabled={!text.trim()} onClick={() => void send(false)}>{r.closed_at ? 'Send and open again' : 'Send'}</Button></Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }]} /><p><RequestStatus r={r} /></p><Thread r={r} />
     {mayWrite && <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} placeholder="Message" aria-label="Message to SupportSync" autoSize={{ minRows: 3 }} maxLength={4000} />}
   </Drawer>;

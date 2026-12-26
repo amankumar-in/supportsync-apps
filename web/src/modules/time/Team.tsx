@@ -21,7 +21,7 @@ export function Team({ period, onPeriod, onOpen }: { period: string | null; onPe
   const ready = (c: CardSummary & { own: boolean }) => !c.own && c.status === 'submitted' && !c.undecided && !c.missing && !c.both && !c.requests;
   return (
     <Loading query={q}>{(v) => (
-      <div className="tm-stack">
+      <div className="tm-stack l-flex l-col l-g16 l-min0">
         <div className="cp-bar"><PeriodNav period={v.period} previous={v.previous} next={v.next} today={v.today} onChange={(d) => { setChosen([]); setFailed([]); onPeriod(d); }} /><Button type="primary" disabled={!chosen.length} loading={busy} onClick={() => void approve(v)}>{chosen.length ? `Approve ${chosen.length}` : 'Approve'}</Button></div>
         {failed.map((f) => <Notice key={f.user_id} of={[{ tone: 'bad', title: `${v.cards.find((c) => c.user_id === f.user_id)?.name ?? 'Time card'}: ${f.message}` }]} />)}
         {v.working.length > 0 && <div className="tm-working"><Typography.Text type="secondary">Clocked in now</Typography.Text>{v.working.map((w) => <Status key={w.id} tone={w.missing_out ? 'bad' : w.kind === 'meal' ? 'none' : 'info'}>{w.name} · {w.missing_out ? `missing clock-out since ${formatDate(w.start_at)}` : w.kind === 'meal' ? 'meal period' : `since ${formatClock(w.shift_start)}`}</Status>)}</div>}

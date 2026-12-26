@@ -64,7 +64,7 @@ export function StepDialog({ step, onClose, ai }: { step: Dialog; onClose: () =>
       {step.intro && <div className="cp-intro">{step.intro}</div>}
       {step.warning && <Alert type="warning" showIcon title={step.warning} className="ss-gap-bottom" />}
       {shown.map((a) => (ai && a.type === 'textarea' && !a.options && !a.choices && !noAi(a) ? (
-        <WriteWithAi key={a.key} {...ai} field={a.key} name={a.label} value={String(values[a.key] ?? '')} onChange={(v) => { form.setFieldValue(a.key, v); setDirty(true); }} label={<label htmlFor={a.key} className="cp-label">{a.label}{a.required ? '' : <span className="ant-form-item-optional"> (optional)</span>}</label>}
+        <WriteWithAi key={a.key} {...ai} field={a.key} name={a.label} value={String(values[a.key] ?? '')} onChange={(v) => { form.setFieldValue(a.key, v); setDirty(true); }} label={<label htmlFor={a.key} className="cp-label l-strong">{a.label}{a.required ? '' : <span className="ant-form-item-optional"> (optional)</span>}</label>}
           around={() => Object.fromEntries(shown.filter((x) => x.key !== a.key && x.type === 'textarea' && values[x.key]).map((x) => [x.label, String(values[x.key])]))}>
           <Form.Item name={a.key} extra={a.help} rules={[{ required: a.required, message: `${a.label} is required.` }]}><FieldInput field={a} /></Form.Item>
         </WriteWithAi>) : (

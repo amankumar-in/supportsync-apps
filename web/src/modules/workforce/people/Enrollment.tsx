@@ -55,10 +55,10 @@ export function ContactLog({ enrollment }: { enrollment: RecordRow }) {
         columns={[
           { title: 'Date', key: 'd', render: (_, e) => <b>{formatDate(e.date)}</b> },
           { title: 'Method', key: 'm', render: (_, e) => METHODS.find((m) => m.value === e.method)?.label ?? e.method },
-          { title: 'Spoke with', key: 'p', render: (_, e) => <>{e.person}{e.reference && <span className="wf-sub">Reference {e.reference}</span>}</> },
-          { title: 'Notes', key: 'n', render: (_, e) => <span className="wf-prewrap">{e.note}</span> },
+          { title: 'Spoke with', key: 'p', render: (_, e) => <>{e.person}{e.reference && <span className="wf-sub l-quiet l-block l-small">Reference {e.reference}</span>}</> },
+          { title: 'Notes', key: 'n', render: (_, e) => <span className="l-pre">{e.note}</span> },
           { title: 'Next follow-up', key: 'f', render: (_, e) => formatDate(e.follow_up) },
-          { title: 'Logged by', key: 'b', render: (_, e) => <>{e.by}<span className="wf-sub">{formatDateTime(e.at)}</span></> },
+          { title: 'Logged by', key: 'b', render: (_, e) => <>{e.by}<span className="wf-sub l-quiet l-block l-small">{formatDateTime(e.at)}</span></> },
         ]} />
     </Section>
   );
@@ -82,10 +82,10 @@ export function Rosters() {
         {(d) => (
           <DataTable<Template> opens={{ run: (t) => setMaking(t) }} rowKey="id" size="middle" dataSource={d.templates} pagination={false} locale={{ emptyText: 'No roster templates' }} cards={['p', 's', 'm']}
             columns={[
-              { title: 'Template', key: 'n', render: (_, t) => <><b>{t.name}</b><span className="wf-sub">{count(t.columns.length, 'column')} · {option('wf_roster_file', t.file_type)?.label}</span></> },
+              { title: 'Template', key: 'n', render: (_, t) => <><b>{t.name}</b><span className="wf-sub l-quiet l-block l-small">{count(t.columns.length, 'column')} · {option('wf_roster_file', t.file_type)?.label}</span></> },
               { title: 'Payer', key: 'p', render: (_, t) => t.payer },
-              { title: 'Payer document', key: 's', render: (_, t) => <>{t.source_url && /^https?:/.test(t.source_url) ? <a href={t.source_url} target="_blank" rel="noreferrer">{t.source_title}</a> : t.source_title}<span className="wf-sub">Read {formatDate(t.source_checked_on)}</span></> },
-              { title: 'Last downloaded', key: 'm', render: (_, t) => (t.last_made_at ? <>{formatDateTime(t.last_made_at)}<span className="wf-sub">{t.last_made_by}</span></> : '') },
+              { title: 'Payer document', key: 's', render: (_, t) => <>{t.source_url && /^https?:/.test(t.source_url) ? <a href={t.source_url} target="_blank" rel="noreferrer">{t.source_title}</a> : t.source_title}<span className="wf-sub l-quiet l-block l-small">Read {formatDate(t.source_checked_on)}</span></> },
+              { title: 'Last downloaded', key: 'm', render: (_, t) => (t.last_made_at ? <>{formatDateTime(t.last_made_at)}<span className="wf-sub l-quiet l-block l-small">{t.last_made_by}</span></> : '') },
               { title: '', key: 'a', align: 'right', render: (_, t) => <MoreActions label={`More for ${t.name}`} items={[{ key: 'edit', label: 'Edit template', onClick: () => setEditing(t) }, { key: 'delete', label: 'Delete template', danger: true, onClick: () => remove(t) }]} /> },
             ]} />
         )}
@@ -127,7 +127,7 @@ function TemplateDialog({ template, onClose, onSaved }: { template: Template | n
                     <Button type="text" icon={<Icon name="more" />} aria-label={`More for column ${i + 1}`} />
                   </Dropdown>
                 ); }}</Form.Item>
-                <Form.Item noStyle shouldUpdate>{({ getFieldValue }) => (getFieldValue(['columns', f.name, 'value']) === 'fixed' ? <Form.Item name={[f.name, 'text']} rules={[required('Text')]}><Input aria-label={`Text of column ${i + 1}`} placeholder="Always this text" maxLength={200} /></Form.Item> : getFieldValue(['columns', f.name, 'must']) ? <span className="wf-sub">Must not be empty</span> : null)}</Form.Item>
+                <Form.Item noStyle shouldUpdate>{({ getFieldValue }) => (getFieldValue(['columns', f.name, 'value']) === 'fixed' ? <Form.Item name={[f.name, 'text']} rules={[required('Text')]}><Input aria-label={`Text of column ${i + 1}`} placeholder="Always this text" maxLength={200} /></Form.Item> : getFieldValue(['columns', f.name, 'must']) ? <span className="wf-sub l-quiet l-block l-small">Must not be empty</span> : null)}</Form.Item>
               </li>
             ))}
           </ol>
@@ -145,14 +145,14 @@ function RosterDialog({ template, onClose }: { template: Template; onClose: () =
   return (
     <FormDialog wide title={template.name} ok="Download" disabled={!d?.rows.length} onClose={onClose} onSave={async () => { await download('/api/workforce/rosters/file', input); return 'stay'; }}>
       <div className="bl-two">
-        <div className="wf-field"><label htmlFor="roster-day">Roster date</label><DateInput id="roster-day" value={asOf} onChange={(v) => setAsOf(String(v ?? ''))} /></div>
-        <div className="wf-field"><span>Providers</span><Choose label="Providers" value={scope} onChange={(v) => setScope(String(v))} options={[{ value: 'active', label: 'Active' }, { value: 'active_and_pending', label: 'Active and pending' }]} /></div>
+        <div className="l-flex l-col l-g6"><label htmlFor="roster-day">Roster date</label><DateInput id="roster-day" value={asOf} onChange={(v) => setAsOf(String(v ?? ''))} /></div>
+        <div className="l-flex l-col l-g6"><span>Providers</span><Choose label="Providers" value={scope} onChange={(v) => setScope(String(v))} options={[{ value: 'active', label: 'Active' }, { value: 'active_and_pending', label: 'Active and pending' }]} /></div>
       </div>
       <Loading query={preview} rows={3}>
         {(p) => (
-          <div className="wf-stack">
-            {p.missing.length > 0 && <Notice of={[{ tone: 'warn', title: `${count(p.missing.length, 'provider')} with missing details`, why: <ul className="wf-plain-list">{p.missing.map((m) => <li key={m.user_id}><Link to={`/workforce/staff/${m.user_id}`}>{m.name}</Link>: {m.columns.join(', ')}</li>)}</ul> }]} />}
-            {p.rows.length ? <><p>{count(p.rows.length, 'provider')} in the file</p><ul className="wf-plain-list">{p.rows.slice(0, 8).map((r, i) => <li key={i}>{r.filter(Boolean).slice(0, 5).join(' · ')}</li>)}{p.rows.length > 8 && <li>and {p.rows.length - 8} more</li>}</ul></> : <Nothing title="No enrolled providers on this date" />}
+          <div className="wf-stack l-flex l-col l-g16">
+            {p.missing.length > 0 && <Notice of={[{ tone: 'warn', title: `${count(p.missing.length, 'provider')} with missing details`, why: <ul className="l-list l-grid l-g4">{p.missing.map((m) => <li key={m.user_id}><Link to={`/workforce/staff/${m.user_id}`}>{m.name}</Link>: {m.columns.join(', ')}</li>)}</ul> }]} />}
+            {p.rows.length ? <><p>{count(p.rows.length, 'provider')} in the file</p><ul className="l-list l-grid l-g4">{p.rows.slice(0, 8).map((r, i) => <li key={i}>{r.filter(Boolean).slice(0, 5).join(' · ')}</li>)}{p.rows.length > 8 && <li>and {p.rows.length - 8} more</li>}</ul></> : <Nothing title="No enrolled providers on this date" />}
           </div>
         )}
       </Loading>

@@ -56,7 +56,7 @@ export function PrivacySignals() {
           {picked.incident_id && <><dt>Incident</dt><dd><Link to={`/o/privacy_incident/${picked.incident_id}`}>{picked.incident_number}</Link></dd></>}
         </dl>
         {open && <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="outcome" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={[{ value: 'explained', label: 'Explained' }, { value: 'incident', label: 'Open a privacy incident' }]} /></Form.Item>
+          <Form.Item name="outcome" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="l-grid l-g8" options={[{ value: 'explained', label: 'Explained' }, { value: 'incident', label: 'Open a privacy incident' }]} /></Form.Item>
           {outcome === 'incident' && <>
             <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={choices('privacy_category')} /></Form.Item>
             <Form.Item name="severity" label="Severity" rules={[{ required: true, message: 'Severity is required.' }]}><Select options={choices('privacy_severity')} /></Form.Item>

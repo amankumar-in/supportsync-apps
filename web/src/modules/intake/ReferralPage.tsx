@@ -179,7 +179,7 @@ export function ReferralPage() {
         editable && !d.member && d.matches.length > 0 && { tone: 'info', title: d.matches.length === 1 ? 'Someone on file may be this person' : `${d.matches.length} people on file may be this person`, why: 'Compare before you accept.', action: <Button size="small" onClick={() => { setMemberId(undefined); setNotSame(false); setText(''); setDialog('member'); }}>Compare</Button> },
       ]} />
 
-      <Columns side={<div className="ri-side">
+      <Columns side={<div className="ri-side l-grid l-g12 l-one l-min0">
           <Original referralId={id} />
           <section className="ri-card" aria-label="Member">
             <Typography.Title level={5}>Member</Typography.Title>
@@ -191,8 +191,8 @@ export function ReferralPage() {
                 <Typography.Text strong>Conflicting values</Typography.Text>
                 {d.conflicts.map((c) => (
                   <div key={c.field} className="ri-conflict">
-                    <div className="ri-conflict-label">{c.label}</div>
-                    <div className="ri-conflict-pair">
+                    <div className="l-quiet l-tiny">{c.label}</div>
+                    <div className="ri-conflict-pair l-grid l-g8 l-two">
                       <div><Typography.Text type="secondary">Referral</Typography.Text><div>{String(c.referral)}</div>{editable && <Button size="small" onClick={() => void resolve(c, 'referral')}>Use this</Button>}</div>
                       <div><Typography.Text type="secondary">Member</Typography.Text><div>{String(c.member)}</div>{editable && <Button size="small" onClick={() => void resolve(c, 'member')}>Use this</Button>}</div>
                     </div>
@@ -224,11 +224,11 @@ export function ReferralPage() {
             {d.settings.notOpenedHours && <Typography.Text type="secondary" className="ri-small">Escalates to the backup owner and supervisors after {d.settings.notOpenedHours} hours unopened.</Typography.Text>}
           </section>
       </div>}>
-        <div className="ri-left">
+        <div className="ri-left l-min0">
         {r.direction !== 'out' && step === null && <StatusHistory referralId={id} memberId={d.member?.id ?? null} />}
         {step === null && Boolean(r.service_key) && <RequestServices referralId={id} />}
         {dialog === 'services' && <AddServices referralId={id} service={String(r.service_key)} services={services} onClose={() => setDialog(null)} />}
-        <AddInPlace><Form form={form} layout="vertical" className="ri-form" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
+        <AddInPlace><Form form={form} layout="vertical" className="l-min0" disabled={!editable && !accepted} onValuesChange={() => setDirty(true)} requiredMark={false}>
           {step !== null && <Segmented block className="ss-gap-bottom" aria-label="Intake step" value={step} onChange={(n) => void save().then(() => goStep(Number(n)))} options={STEPS.map((x, i) => ({ value: i, label: x.title }))} />}
           {SECTIONS.filter((s) => step === null || STEPS[step]!.sections.includes(s.key)).map((s) => {
             return (
@@ -296,7 +296,7 @@ export function ReferralPage() {
         okText={dialog === 'unlist' ? 'Take off' : 'Put on the waitlist'} okButtonProps={{ disabled: !text.trim() || (dialog === 'waitlist' && !priority) }} confirmLoading={busy}
         onOk={() => void act(dialog === 'unlist' ? 'Removed from the waitlist.' : 'On the waitlist.', () => actions('set_referral_waitlist', { referral_id: id, priority: dialog === 'unlist' ? null : priority, reason: text.trim() }))}>
         <Space orientation="vertical" className="ss-full">
-          {dialog === 'waitlist' && <label className="ri-field"><span>Priority, 1 to 100. Higher numbers go first.</span><InputNumber min={1} max={100} precision={0} value={priority} onChange={setPriority} aria-label="Priority" className="ss-full" /></label>}
+          {dialog === 'waitlist' && <label className="l-grid l-g4"><span>Priority, 1 to 100. Higher numbers go first.</span><InputNumber min={1} max={100} precision={0} value={priority} onChange={setPriority} aria-label="Priority" className="ss-full" /></label>}
           <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 2 }} maxLength={500} placeholder="Why" aria-label="Why" />
         </Space>
       </Modal>
@@ -306,12 +306,12 @@ export function ReferralPage() {
           <WriteWithAi place="form" memberId={(r.member_id as string | null) ?? null} field="info_requested" name="Information requested" value={text} onChange={setText} label={<span>What is needed</span>}>
             <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} autoSize={{ minRows: 3 }} maxLength={1000} aria-label="Information requested" />
           </WriteWithAi>
-          <label className="ri-field"><span>Follow-up date</span><DateInput value={due} onChange={(v) => setDue(v ?? undefined)} /></label>
+          <label className="l-grid l-g4"><span>Follow-up date</span><DateInput value={due} onChange={(v) => setDue(v ?? undefined)} /></label>
         </Space>
       </Modal>
       <Modal title="Mark duplicate" open={dialog === 'duplicate'} onCancel={() => setDialog(null)} okText="Mark duplicate" okButtonProps={{ disabled: !dupeOf }} confirmLoading={busy} onOk={() => void act('Marked duplicate', () => api(`/api/intake/referrals/${id}/duplicate`, { json: { ofReferralId: dupeOf ?? null, note: text || null } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
-          <label className="ri-field"><span>Duplicate of</span><LookupInput object="referral" value={dupeOf} onChange={(v) => setDupeOf((v as string) ?? undefined)} placeholder="Select referral" /></label>
+          <label className="l-grid l-g4"><span>Duplicate of</span><LookupInput object="referral" value={dupeOf} onChange={(v) => setDupeOf((v as string) ?? undefined)} placeholder="Select referral" /></label>
           <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} placeholder="Reason" autoSize={{ minRows: 2 }} maxLength={1000} aria-label="Reason" />
         </Space>
       </Modal>
@@ -322,7 +322,7 @@ export function ReferralPage() {
         <Typography.Text type="secondary">What to report to the plan if the member is not eligible: {d.settings.notEligibleReport ?? 'Not confirmed'}</Typography.Text>
       </Modal>
       <Modal title="Link member" open={dialog === 'member'} onCancel={() => setDialog(null)} width={860} footer={null} destroyOnHidden>
-        <div className="ri-match">
+        <div className="ri-match l-grid l-g12">
           <Descriptions size="small" column={{ xs: 1, sm: 2, md: 4 }} title="Referral details" items={[
             { key: 'name', label: 'Name', children: [r.person_first_name, r.person_last_name].filter(Boolean).join(' ') || 'Not provided' },
             { key: 'dob', label: 'Date of birth', children: r.person_dob ? formatDate(String(r.person_dob)) : 'Not provided' },
@@ -333,9 +333,9 @@ export function ReferralPage() {
           {d.matches.length === 0 ? <Typography.Text type="secondary">No members match this Medi-Cal ID, name, date of birth, or phone number.</Typography.Text> : (
             <DataTable<Match> opens={{ to: (m) => `/o/member/${m.id}` }} size="small" rowKey="id" pagination={false} dataSource={d.matches} scroll={{ x: 720 }} columns={[
               { title: 'Member', key: 'name', render: (_, m) => <><Link className="ss-row-link" to={`/o/member/${m.id}`}>{m.name}</Link><br /><Typography.Text type="secondary" className="ri-small">{m.number}{m.status ? ` · ${option('member_status', m.status)?.label ?? m.status}` : ''}{m.city ? ` · ${m.city}` : ''}</Typography.Text></> },
-              { title: 'Date of birth', key: 'dob', render: (_, m) => <span className={`ri-nowrap${m.same.dob ? ' ri-same' : ''}`}>{m.date_of_birth ? formatDate(m.date_of_birth) : ''}</span> },
-              { title: 'Medi-Cal ID', key: 'cin', render: (_, m) => <span className={`ri-nowrap${m.same.cin ? ' ri-same' : ''}`}>{m.cin ?? ''}</span> },
-              { title: 'Phone', key: 'phone', render: (_, m) => <span className={`ri-nowrap${m.same.phone ? ' ri-same' : ''}`}>{m.phone ? formatPhone(m.phone) : ''}</span> },
+              { title: 'Date of birth', key: 'dob', render: (_, m) => <span className={`l-nowrap${m.same.dob ? ' ri-same' : ''}`}>{m.date_of_birth ? formatDate(m.date_of_birth) : ''}</span> },
+              { title: 'Medi-Cal ID', key: 'cin', render: (_, m) => <span className={`l-nowrap${m.same.cin ? ' ri-same' : ''}`}>{m.cin ?? ''}</span> },
+              { title: 'Phone', key: 'phone', render: (_, m) => <span className={`l-nowrap${m.same.phone ? ' ri-same' : ''}`}>{m.phone ? formatPhone(m.phone) : ''}</span> },
               { title: 'Match reason', key: 'why', render: (_, m) => <Space size={4} wrap>{m.reasons.map((reason) => <Tag key={reason} color={m.strong ? 'red' : 'gold'} variant="filled">{reason}</Tag>)}</Space> },
               { title: <span className="ss-sr-only">Actions</span>, key: 'act', align: 'right', render: (_, m) => <Space size={4} wrap>
                 {m.mayLink !== false && <Button size="small" loading={busy} onClick={() => void act('Member linked', () => api(`/api/intake/referrals/${id}/member`, { json: { memberId: m.id } }))}>Link member</Button>}
@@ -368,8 +368,8 @@ export function ReferralPage() {
         onAccepted={(ep, who) => { setDialog(null); void refresh(); const m = who ?? (r.member_id ? String(r.member_id) : null); /* The member's page says what comes next for the new case; the case's own page did not. */ if (m) navigate(`/o/member/${m}`); else if (ep) navigate(`/o/episode/${ep}`); }} />
       <Modal title="Assign referral" open={dialog === 'assign'} onCancel={() => setDialog(null)} okText="Assign" confirmLoading={busy} onOk={() => void act('Assigned', () => api(`/api/intake/referrals/${id}/assign`, { json: { ownerId: owner, backupOwnerId: backup } }))} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
-          <label className="ri-field"><span>Owner</span><UserInput members value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
-          <label className="ri-field"><span>Backup owner</span><UserInput members value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
+          <label className="l-grid l-g4"><span>Owner</span><UserInput members value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
+          <label className="l-grid l-g4"><span>Backup owner</span><UserInput members value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
         </Space>
       </Modal>
     </Page>

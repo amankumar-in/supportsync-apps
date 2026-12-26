@@ -18,7 +18,7 @@ const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 function OnFile({ of, one, value, missing, onChange }: { of: Candidate[]; one: string; value: string; missing: boolean; onChange: (v: string) => void }) {
   return (
     <Form.Item label="Already on file?" required validateStatus={missing ? 'error' : undefined} help={missing ? 'Choose one.' : undefined}>
-      <Radio.Group className="crm-same" value={value} onChange={(e) => onChange(e.target.value as string)}>
+      <Radio.Group className="crm-same l-grid l-g4" value={value} onChange={(e) => onChange(e.target.value as string)}>
         {of.map((c) => <Radio key={c.id} value={c.id}><b>{c.name}</b><span>{c.reasons.map((x, i) => (i ? lower(x) : x)).join(', ')}</span></Radio>)}
         <Radio value="new">No, create a new {one}</Radio>
         <Radio value="unsure">Not sure<span>Creates a new {one}. A supervisor checks.</span></Radio>

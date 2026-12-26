@@ -55,7 +55,7 @@ export function LogContact({ object, id, dialed, onClose }: { object: string; id
     <Drawer open title="Log contact" size={640} onClose={close} destroyOnHidden footer={<div className="ss-drawer-footer"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Log contact</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem.text, action: problem.hold && <Button size="small" onClick={() => void save(true)}>Ask privacy officer</Button> }, Boolean(record?.do_not_contact) && { tone: 'bad', title: 'Do not contact' }]} />
       {facts.some(Boolean) && <Facts items={facts} />}
-      <Form form={form} layout="vertical" className="crm-log" initialValues={{ type: 'call', direction: 'out', ...(dialed ? { occurredAt: begun } : {}) }} onValuesChange={() => setDirty(true)}>
+      <Form form={form} layout="vertical" className="ss-gap-top" initialValues={{ type: 'call', direction: 'out', ...(dialed ? { occurredAt: begun } : {}) }} onValuesChange={() => setDirty(true)}>
         <Form.Item name="type" label="Type" required><Select showSearch={false} options={TYPES} /></Form.Item>
         {WAYS.includes(type) && <Form.Item name="direction" label="Direction" required><Choose label="Direction" options={[{ value: 'out', label: 'Outgoing' }, { value: 'in', label: 'Incoming' }]} /></Form.Item>}
         <Form.Item name="outcome" label="Outcome" rules={[{ required: true, message: 'Outcome is required.' }]}><Select placeholder="Select" showSearch={searchBox(outcomes.length)} options={outcomes.map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>

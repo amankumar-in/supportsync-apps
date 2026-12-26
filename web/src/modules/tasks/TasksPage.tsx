@@ -186,7 +186,7 @@ export function TasksPage() {
         </div>
       )}
       <div className="tk-layout">
-        <section className="tk-content">
+        <section className="l-grid l-g10 l-one l-min0">
           {view === 'my' ? <>
             {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : (kind === 'approve' || kind === 'fix' || (together && apart)) && <WaitingRows rows={found} kind={kind} openId={openId} onTask={(id) => open(id)} onRequest={(id) => set({ request: id })} actions={approving} />}
             {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && <Nothing title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />}
@@ -268,7 +268,7 @@ function QueueList({ filter, label, canRoute, queues, openId, onOpen }: { filter
     <div className="tk-list">
       <div className="tk-list-head">
         <Checkbox checked={selected.length === rows.length} indeterminate={selected.length > 0 && selected.length < rows.length} onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])} aria-label="Select all" />
-        <span className="tk-list-count">{selected.length ? `${selected.length} selected` : `${rows.length} waiting`}</span>
+        <span className="l-quiet l-tiny">{selected.length ? `${selected.length} selected` : `${rows.length} waiting`}</span>
         {selected.length > 0 && <Button size="small" icon={<UserAddOutlined />} onClick={() => void take(selected)}>Take selected</Button>}
         {selected.length > 0 && canRoute && <Button size="small" onClick={() => setAssigning(selected)}>Assign</Button>}
         <Select size="small" value={sortBy} onChange={setSortBy} className="tk-queue-sort" aria-label="Sort" options={[{ value: 'age', label: 'Oldest first' }, { value: 'due', label: 'Due date' }, { value: 'priority', label: 'Priority' }]} />

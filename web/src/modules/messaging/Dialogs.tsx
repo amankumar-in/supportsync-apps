@@ -57,7 +57,7 @@ export function MergeDialog({ open, onClose, target, onDone }: { open: boolean; 
       <List size="small" loading={isLoading} dataSource={rows} locale={{ emptyText: 'No conversations' }} className="msg-pick-list" renderItem={(t) => (
         <List.Item className="msg-pick-item" onClick={() => setPicked((p) => (p.includes(t.id) ? p.filter((x) => x !== t.id) : [...p, t.id]))}>
           <input type="checkbox" checked={picked.includes(t.id)} readOnly aria-label={`Merge ${t.subject}`} />
-          <span className="msg-pick-main"><Typography.Text strong ellipsis>{t.subject}</Typography.Text><Typography.Text type="secondary" ellipsis>{t.person_name ?? t.external_address ?? 'No contact'} · {shortWhen(t.last_message_at ?? t.created_at)}</Typography.Text></span>
+          <span className="l-grid l-min0"><Typography.Text strong ellipsis>{t.subject}</Typography.Text><Typography.Text type="secondary" ellipsis>{t.person_name ?? t.external_address ?? 'No contact'} · {shortWhen(t.last_message_at ?? t.created_at)}</Typography.Text></span>
         </List.Item>
       )} />
     </Modal>

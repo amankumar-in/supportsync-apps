@@ -29,7 +29,7 @@ export function ShareNamed({ report, open, onClose }: { report: SavedReport; ope
     } finally { setBusy(false); }
   };
   return (
-    <Drawer open={open} size={640} className="ss-form-drawer" title="Share with names" onClose={onClose} destroyOnHidden footer={<div className="rp-foot"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Send to privacy officer</Button></div>}>
+    <Drawer open={open} size={640} className="ss-form-drawer" title="Share with names" onClose={onClose} destroyOnHidden footer={<div className="rp-foot l-mid l-flex l-g8"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Send to privacy officer</Button></div>}>
       <Form<Values> form={form} layout="vertical" initialValues={{ date: dated ? 'last_month' : undefined, basis: 'treatment_payment_operations', disclosure: 'care_coordination', state: 'CA' }} onFinish={(v) => void ask(v)}>
         <Form.Item name="recipient" label="Recipient" rules={[{ required: true, min: 2, whitespace: true, message: 'Recipient is required.' }]}><Input maxLength={300} placeholder="Organization and person" /></Form.Item>
         <Form.Item name="organizationId" label="Recipient organization"><LookupInput object="organization" /></Form.Item>

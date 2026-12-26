@@ -96,7 +96,7 @@ export function useCoverageSituations(member: RecordRow): { of: Array<Situation 
 function details(c: CoverageRow, open: (id: string) => void, county: (value: string) => string): Array<[ReactNode, ReactNode]> {
   const line = (label: string, value: ReactNode, field?: string): Array<[ReactNode, ReactNode]> => {
     if (value === null || value === undefined || value === '') return []; const fact = field ? c.payer_facts?.[field] : undefined;
-    return [[label, <>{value}{fact && <small className="elig-source">{fact.check_id ? <button type="button" onClick={() => open(fact.check_id!)}>{fact.source}, {formatDate(fact.on)}</button> : `${fact.source}, ${formatDate(fact.on)}`}</small>}</>]];
+    return [[label, <>{value}{fact && <small className="elig-source l-quiet l-block">{fact.check_id ? <button type="button" onClick={() => open(fact.check_id!)}>{fact.source}, {formatDate(fact.on)}</button> : `${fact.source}, ${formatDate(fact.on)}`}</small>}</>]];
   };
   const money = (v: number | null | undefined) => (v === null || v === undefined ? null : formatMoney(v)); const range = (a?: string | null, b?: string | null) => (a ? `${formatDate(a)} to ${formatDate(b) || 'no end date'}` : null);
   return [

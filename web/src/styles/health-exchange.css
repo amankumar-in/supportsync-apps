@@ -1,6 +1,5 @@
 /* Health record exchange: outside records, sharing a summary, connected apps, the page an app sends a person to. */
 .hx-quiet { color: var(--ant-color-text-secondary); font-size: 13px; }
-.hx-block { display: block; }
 .hx-cell { min-width: 180px; max-width: 480px; white-space: normal; overflow-wrap: anywhere; }
 .hx-tag.ant-tag { margin-inline: 8px 0; }
 .hx-diff { color: var(--ant-color-warning-text); font-size: 13px; }
@@ -22,7 +21,6 @@
 .hx-gate-card h2 { margin: 24px 0 8px; font-size: 17px; }
 .hx-gate-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 20px; }
 .hx-gate-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
-.hx-list { list-style: none; margin: 0; padding: 0; }
 .hx-list > li { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); overflow-wrap: anywhere; }
 .hx-list > li:first-child { border-top: 0; }
 .hx-checks.ant-checkbox-group { display: grid; gap: 10px; margin: 8px 0 16px; }

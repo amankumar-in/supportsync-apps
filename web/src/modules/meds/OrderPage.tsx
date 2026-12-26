@@ -115,8 +115,8 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
       {todo.above}
       <Columns side={<>
         {todo.beside}
-        {paper && can('feature.print') && <Side title="Printed forms"><div className="md-stack"><Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>{Boolean(r.collected_at) && <Button onClick={() => file(`/api/orders/${r.id}/labels`)}>Print specimen labels</Button>}</div></Side>}
-        {(d.received.length > 0 || d.standing || d.next_orders.length > 0) && <Side title="Linked records"><ul className="md-links">
+        {paper && can('feature.print') && <Side title="Printed forms"><div className="l-grid l-g8 l-left"><Button onClick={() => file(`/api/orders/${r.id}/requisition`)}>Print requisition</Button>{Boolean(r.collected_at) && <Button onClick={() => file(`/api/orders/${r.id}/labels`)}>Print specimen labels</Button>}</div></Side>}
+        {(d.received.length > 0 || d.standing || d.next_orders.length > 0) && <Side title="Linked records"><ul className="md-links l-list l-grid l-g8">
           {d.received.map((x) => <li key={x.id}><Link to={`/clinical/outside-records/${x.id}`}>Received file {x.number}</Link><span>{[x.sender, formatDateTime(x.received_at)].filter(Boolean).join(' · ')}</span></li>)}
           {d.standing && <li><Link to={`/orders/${d.standing.id}`}>Standing order {d.standing.number}</Link></li>}
           {d.next_orders.map((x) => <li key={x.id}><Link to={`/orders/${x.id}`}>{x.number}</Link><span>{formatDate(x.ordered_on)} · {option('order_status', x.status)?.label}</span></li>)}
@@ -126,14 +126,14 @@ function OrderDocument({ d, back }: { d: OrderDetail; back: { to: string; label:
         {results.length > 0 && outcome}
         <Section title="Order">
           <Facts items={[
-            ['Tests or items', <ul key="i" className="md-plain">{items.map((i) => <li key={i.name}>{i.name}{i.code ? ` (${i.code})` : ''}</li>)}</ul>],
-            Boolean(r.reason) && ['Reason for the order', String(r.reason)], diagnoses.length > 0 && ['Diagnoses', <ul key="d" className="md-plain">{diagnoses.map((x) => <li key={x.id}>{[x.code, x.description].filter(Boolean).join(' ')}</li>)}</ul>],
+            ['Tests or items', <ul key="i" className="l-list">{items.map((i) => <li key={i.name}>{i.name}{i.code ? ` (${i.code})` : ''}</li>)}</ul>],
+            Boolean(r.reason) && ['Reason for the order', String(r.reason)], diagnoses.length > 0 && ['Diagnoses', <ul key="d" className="l-list">{diagnoses.map((x) => <li key={x.id}>{[x.code, x.description].filter(Boolean).join(' ')}</li>)}</ul>],
             ...answers.map((a) => [a.question, a.answer || 'Not answered'] as [string, string]),
             r.priority !== 'routine' && ['Priority', <MedStatus key="p" list="order_priority" value={r.priority} />], Boolean(r.fasting) && ['Fasting', 'Yes'], Boolean(r.instructions) && ['Instructions', String(r.instructions)],
             ['Ordering provider', String(r.ordering_name ?? '')], ['Order date', formatDate(r.ordered_on)], Boolean(r.signed_at) && ['Signed', `${personName(r.signed_by)} · ${formatDateTime(r.signed_at)}`],
             ['Responsible staff', personName(r.responsible_id)], Boolean(r.due_on) && [HAS_RESULT.includes(type) ? 'Result due' : 'Due', overdue ? <span key="d" className="md-tags">{formatDate(r.due_on)} <Late /></span> : formatDate(r.due_on)],
             Boolean(r.performer_name) && ['Lab or supplier', String(r.performer_name)],
-            d.lab && ['Electronic ordering', <span key="e">Not connected{d.lab.agreement && <small className="md-small">Interface agreement signed {formatDate(d.lab.agreement.signed_on)} by {d.lab.agreement.signed_by}</small>}</span>],
+            d.lab && ['Electronic ordering', <span key="e">Not connected{d.lab.agreement && <small className="l-quiet l-block l-small l-plain">Interface agreement signed {formatDate(d.lab.agreement.signed_on)} by {d.lab.agreement.signed_by}</small>}</span>],
             Boolean(labelOf(r, 'episode_id')) && ['Episode', labelOf(r, 'episode_id')], Boolean(labelOf(r, 'monitoring_id')) && ['Monitoring rule', labelOf(r, 'monitoring_id')],
             Boolean(labelOf(r, 'document_id')) && ['Order on file', <Button key="f" type="link" className="md-link" onClick={() => file(`/api/documents/${String(r.document_id)}/content`)}>{labelOf(r, 'document_id')}</Button>],
             Boolean(report) && [type === 'imaging' ? 'Report' : 'Lab report', <Button key="lr" type="link" className="md-link" onClick={() => file(`/api/documents/${report!}/content`)}>Open report</Button>],

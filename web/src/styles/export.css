@@ -1,10 +1,6 @@
-/* Data export. Tokens only. */
-.de-parts { display: grid; gap: 8px; }
 .de-facts { margin: 0 0 16px; }
 .de-list { margin: 0; padding-left: 18px; }
 .de-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .de-format { max-width: 60rem; margin: 0 auto; padding: 24px 16px 48px; }
-.de-format-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .de-format-bar > :first-child { flex: 1 1 260px; max-width: var(--ss-panel); }
-.de-holds { display: block; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) { .de-dates { grid-template-columns: 1fr; } }

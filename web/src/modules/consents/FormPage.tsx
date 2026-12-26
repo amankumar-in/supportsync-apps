@@ -101,11 +101,11 @@ function Translation({ view, edit }: { view: FormView; edit: boolean }) {
           <Form.Item name="translator_qualification" required label="Qualification"><Input maxLength={200} placeholder="ATA certified" /></Form.Item>
         </div>
       ) : <Form.Item name="publication" required label="Publication and edition"><Input maxLength={200} /></Form.Item>}
-      <div className="cn-pairs" role="group" aria-label="Translation">
+      <div className="ss-gap-bottom" role="group" aria-label="Translation">
         <div className="cn-pair cn-pair-head"><strong>English</strong><strong>Spanish</strong></div>
         {f.entries.filter((e) => !e.key.startsWith('check_')).map((e) => (
           <div key={e.key} className="cn-pair">
-            <div><Typography.Text type="secondary">{e.label}</Typography.Text>{e.key === 'body' ? <MergeEditor value={e.text} groups={CONSENT_FIELDS} label="Text" disabled /> : <div className="cn-source">{e.text}</div>}</div>
+            <div><Typography.Text type="secondary">{e.label}</Typography.Text>{e.key === 'body' ? <MergeEditor value={e.text} groups={CONSENT_FIELDS} label="Text" disabled /> : <div className="l-mt8 l-any l-pre">{e.text}</div>}</div>
             <Form.Item name={['texts', e.key]} required label={e.label}>{e.key === 'body' ? <MergeEditor groups={CONSENT_FIELDS} label={`${e.label} in Spanish`} disabled={!edit} /> : <Input.TextArea lang="es" autoSize={{ minRows: e.long ? 3 : 1, maxRows: 30 }} maxLength={60000} aria-label={`${e.label} in Spanish`} />}</Form.Item>
           </div>
         ))}
@@ -137,7 +137,7 @@ export function FormPage() {
   return (
     <div className="ss-page">
       <header className="ss-page-head">
-        <div className="cn-title">
+        <div className="l-top l-flex l-g8 l-min0">
           <Back to="/admin/consent-forms" label="Consent forms" />
           <div>
             <Typography.Title level={1} className="ss-page-title">{form.name} {!form.active && <Tag>Not in use</Tag>}</Typography.Title>

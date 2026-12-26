@@ -38,7 +38,7 @@ export function ClearanceCard({ userId }: { userId: string }) {
         {d.items.map((i) => (
           <li key={i.key}>
             <span>{i.label}</span>
-            <span className="wf-clear-state">
+            <span className="l-mid l-flex l-wrap l-g8">
               {i.ok && i.late && i.until ? <Status tone="warn">{`Recheck overdue since ${formatDate(i.until)}`}</Status> : i.ok ? <Status tone="good">{met(i.key, i.until)}</Status> : i.override ? <Status tone="warn">{`Override until ${formatDate(i.override.until)}`}</Status>
                 : <Status tone={i.mode === 'block' ? 'bad' : 'warn'}>{i.why}</Status>}
               {i.override && <Typography.Text type="secondary">{i.override.by}: {i.override.reason}</Typography.Text>}
@@ -101,7 +101,7 @@ export function ClearanceRules() {
   };
   return (
     <Card size="small" title="Clearance to work with members" extra={<Status tone="warn">Not confirmed</Status>}>
-      <label className="wf-clear-on"><Switch checked={v.on} onChange={(on) => setDraft({ ...draft, on })} aria-label="Enforce clearance" /><span>Enforce clearance</span></label>
+      <label className="l-top l-flex l-g8 l-mb8"><Switch checked={v.on} onChange={(on) => setDraft({ ...draft, on })} aria-label="Enforce clearance" /><span>Enforce clearance</span></label>
       <Typography.Paragraph type="secondary">Staff who are not cleared cannot be assigned members or open member records.</Typography.Paragraph>
       <Typography.Text strong>Roles that need clearance</Typography.Text>
       <Checkbox.Group className="wf-clear-roles" value={v.roles} onChange={(roles) => setDraft({ ...draft, roles: roles as string[] })} options={v.roleChoices.map((r) => ({ value: r.key, label: r.name }))} />

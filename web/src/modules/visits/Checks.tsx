@@ -35,20 +35,20 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
   const { can } = useMeta(); const c = v.checks; const may = v.can.host && !readOnly; const mayAsk = v.can.host; const away = v.place !== 'in_person'; const [picked, setPicked] = useState<string[]>([]); const [form] = Form.useForm();
   const save = (body: Record<string, unknown>) => run(() => saveChecks(v.id, body).then(set)); const spokenAllowed = mayAsk && can('consent.create') && can('signature_request.create');
   return (
-    <ul className="vv-checks">
+    <ul className="vv-checks l-list l-grid l-g16">
       {away && (
         <Check done={!c.consent.missing.length} title={`Consent to ${kindWord(v)} visits`}>
           {c.consent.onFile && <span>{c.consent.onFile.method === 'verbal' ? 'Verbal' : 'Signed'}{c.consent.onFile.signedOn ? ` ${formatDate(c.consent.onFile.signedOn)}` : ''}</span>}
           {!c.consent.onFile && !c.consent.missing.length && <span>{v.member ? 'Consented online' : 'No member on this appointment'}</span>}
           {c.consent.missing.map((m) => (
-            <div key={m.id} className="vv-check-more"><span>{c.consent.missing.length > 1 || m.name !== v.member?.name ? `${m.name}: ` : ''}{m.waiting ? 'Pending signature' : 'Not on file'}</span>
+            <div key={m.id} className="l-grid l-g8 l-left"><span>{c.consent.missing.length > 1 || m.name !== v.member?.name ? `${m.name}: ` : ''}{m.waiting ? 'Pending signature' : 'Not on file'}</span>
               {mayAsk && <div className="vv-row">{!m.waiting && <SendConsentButton memberId={m.id} preset={c.consent.type} size="small" label="Send consent" />}{spokenAllowed && <Button data-saves size="small" onClick={() => onSpoken(m)}>Record verbal consent</Button>}</div>}</div>
           ))}
         </Check>
       )}
       <Check done={Boolean(c.identity.done)} optional={c.identity.required === 0} title="Identity">
         {c.identity.done ? <><span>{c.identity.done.identifiers.join(', ')}</span>{by(c.identity.done)}</> : may ? (
-          <div className="vv-check-more"><Checkbox.Group className="vv-column" options={c.identity.options} value={picked} onChange={(x) => setPicked(x as string[])} aria-label="Identity confirmed by" />
+          <div className="l-grid l-g8 l-left"><Checkbox.Group className="vv-column" options={c.identity.options} value={picked} onChange={(x) => setPicked(x as string[])} aria-label="Identity confirmed by" />
             <Button data-saves size="small" disabled={busy || picked.length < Math.max(1, c.identity.required)} onClick={() => void save({ identity: { identifiers: picked } })}>Confirm identity</Button>{c.identity.required > 1 && picked.length < c.identity.required && <small>{c.identity.required} are needed</small>}</div>
         ) : <span>Not confirmed</span>}
       </Check>
@@ -68,7 +68,7 @@ function OneMember({ v, set, run, busy, readOnly, onSpoken }: Tools & { readOnly
           {c.callback ? <><span>{formatPhone(c.callback.phone)}</span>{by(c.callback)}</> : may ? (
             <Form layout="vertical" requiredMark={false} size="small" initialValues={{ phone: formatPhone(v.member?.call.phone ?? '') }} onFinish={(x: { phone: string }) => void save({ callback: { phone: x.phone, confirmed: true } })}>
               <div className="vv-row"><Form.Item name="phone" rules={neededText('Phone number')} noStyle><Input className="vv-phone" maxLength={40} inputMode="tel" aria-label="Phone number" placeholder="Phone number" /></Form.Item><Button size="small" htmlType="submit" disabled={busy}>Confirm number</Button></div>
-              {(v.member?.call.notes.length ?? 0) > 0 && <small className="vv-call"><b>{v.member!.call.notes.join(', ')}</b></small>}
+              {(v.member?.call.notes.length ?? 0) > 0 && <small className="vv-call l-strong l-nowrap"><b>{v.member!.call.notes.join(', ')}</b></small>}
             </Form>
           ) : <span>Not confirmed</span>}
         </Check>

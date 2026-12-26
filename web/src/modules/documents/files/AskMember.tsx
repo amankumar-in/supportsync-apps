@@ -45,7 +45,7 @@ export function AskMember({ member, wanted, onClose }: { member: string; wanted?
         <Form.Item name="title" label="Document" rules={[{ required: true, whitespace: true, message: 'Document is required.' }]} extra={!wanted && !title ? <span className="dx-usual">{USUAL.map((u) => <Button key={u} size="small" onClick={() => form.setFieldValue('title', u)}>{u.replace(/^Send (a )?/, '').replace(/^./, (c) => c.toUpperCase())}</Button>)}</span> : undefined}><Input maxLength={160} placeholder="Send a photo of your ID" /></Form.Item>
         <Form.Item name="detail" label="Note for the member"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={2000} /></Form.Item>
         <Form.Item name="due_on" label="Due date"><DateInput /></Form.Item>
-        <Form.Item name="send_link" label="How the member sends it"><Radio.Group className="dx-stack" options={[{ value: 'none', label: 'Member website' }, { value: 'sms', label: 'Upload link by text' }, { value: 'email', label: 'Upload link by email' }, { value: 'show', label: 'Upload link I give them' }]} /></Form.Item>
+        <Form.Item name="send_link" label="How the member sends it"><Radio.Group className="l-grid l-g8" options={[{ value: 'none', label: 'Member website' }, { value: 'sms', label: 'Upload link by text' }, { value: 'email', label: 'Upload link by email' }, { value: 'show', label: 'Upload link I give them' }]} /></Form.Item>
       </Form>
     </Modal>
   );

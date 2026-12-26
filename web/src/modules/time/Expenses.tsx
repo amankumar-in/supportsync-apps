@@ -55,7 +55,7 @@ function List({ rows, who, onOpen, empty, chosen, onChoose }: { rows: Expense[];
 function Mine({ rows, onOpen }: { rows: Expense[]; onOpen: (e: Expense) => void }) {
   const [chosen, setChosen] = useState<string[]>([]); const act = useActions(); const sum = rows.filter((r) => chosen.includes(r.id)).reduce((n, r) => n + r.amount, 0);
   return (
-    <div className="tm-stack">
+    <div className="tm-stack l-flex l-col l-g16 l-min0">
       {chosen.length > 0 && <div className="cp-bar"><span>{chosen.length} selected · {formatMoney(sum)}</span><Button type="primary" onClick={() => void act.save(() => api('/api/time/expenses/submit', { json: { ids: chosen } }), 'Submitted for approval').then((ok) => ok && setChosen([]))}>Submit for approval</Button></div>}
       <List rows={rows} onOpen={onOpen} empty="No expenses" chosen={chosen} onChoose={setChosen} />
     </div>
@@ -73,7 +73,7 @@ function Detail({ view, expense: e, onClose, onEdit }: { view: ExpensesView; exp
         {decide && <><Button onClick={() => setDeny(true)}>Return</Button><Button type="primary" onClick={() => run(`${e.id}/decide`, { approve: true }, 'Expense approved')}>Approve</Button></>}
       </div>
     ) : null}>
-      <div className="tm-stack">
+      <div className="tm-stack l-flex l-col l-g16 l-min0">
         {e.status === 'returned' && e.decision_note && <Notice of={[{ tone: 'warn', title: `Returned by ${e.decided_by}`, why: e.decision_note }]} />}
         {e.same_as && e.status !== 'approved' && <Notice of={[{ tone: 'warn', title: 'Possibly entered twice', why: `${e.same_as} has the same receipt, or the same date, type and amount.` }]} />}
         <Facts items={[
@@ -132,7 +132,7 @@ function Exports() {
   const act = useActions(); const q = useQuery({ queryKey: ['time', 'expense-files'], queryFn: () => api<{ files: FileRow[] }>('/api/time/expenses/files') }); const [ask, setAsk] = useState(false); const [form] = Form.useForm(); const [problem, setProblem] = useState<string | null>(null);
   const make = async (v: { dates: [Dayjs, Dayjs] }) => { setProblem(null); try { const r = await api<{ id: string }>('/api/time/expenses/files', { json: { from: v.dates[0].format('YYYY-MM-DD'), to: v.dates[1].format('YYYY-MM-DD') } }); setAsk(false); await act.download(`/api/time/files/${r.id}`); } catch (e) { setProblem(errorText(e)); } };
   return (
-    <div className="tm-stack">
+    <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar"><span /><Button icon={<Icon name="download" />} onClick={() => setAsk(true)}>Export approved expenses</Button></div><Loading query={q}>{(d) => <Files files={d.files} title="Expense files" />}</Loading>
       {ask && <Modal open title="Export approved expenses" okText="Export" onCancel={() => setAsk(false)} onOk={() => form.submit()} destroyOnHidden><Form form={form} layout="vertical" onFinish={(v) => void make(v as never)}><Notice of={[problem && { tone: 'bad', title: problem }]} /><Form.Item name="dates" label="Expense dates" rules={[{ required: true, message: 'Expense dates are required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} className="ss-full" /></Form.Item></Form></Modal>}
     </div>

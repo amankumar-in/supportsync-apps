@@ -74,7 +74,7 @@ export function BillingSection({ note, set, disabled, marks, codes: offered, uni
     queryFn: () => api<{ restricted: boolean; note: string | null; options: Array<{ code: string; modifiers: string[]; name: string; unit: string; amount_required: boolean }> }>(`/api/billing/code-options?date=${day}${where ? `&${where}` : ''}`),
   });
   return (
-    <div className="cl-stack-sm">
+    <div className="l-flex l-col l-g8 l-min0">
       <div className="cln-switch-row">
         <Switch id="cln-billable" disabled={disabled} checked={note.billable === true} onChange={(v) => set({ billable: v })} />
         <label htmlFor="cln-billable">Billable</label>
@@ -125,7 +125,7 @@ export function SignDialog({ open, onClose, view, template, cosign, flush, onSig
       <p className="nt-hint">After you sign, the note is locked. Changes are added as amendments.{steps > 0 && ` ${steps === 1 ? '1 next step becomes a task' : `${steps} next steps become tasks`}.`}</p>
       <div className="nt-preview" tabIndex={0} aria-label="Note to sign"><NoteDocument note={note} template={template} goals={view.goals} words={view.words.parts} signatures={false} idPrefix="sign" /></div>
       {cosign.required ? <div className="nt-why"><Icon name="info" /><div><b>Co-signature required</b><span>{cosign.reason}</span></div></div> : <Checkbox checked={askCosign} onChange={(e) => setAskCosign(e.target.checked)}>Request a co-signature</Checkbox>}
-      <Form layout="vertical" className="nt-sign-form">
+      <Form layout="vertical" className="l-mt12">
         {willCosign && <Form.Item label="Co-signer" htmlFor="cln-cosigner" required><UserInput reviewers={{ episode: note.episode_id }} id="cln-cosigner" value={chosen ?? undefined} onChange={(v) => setCosignerId((v as string) ?? null)} placeholder="Anyone who may co-sign" /></Form.Item>}
         {note.late_entry && <Form.Item label="Reason for late note" htmlFor="cln-late-reason" required><Input id="cln-late-reason" maxLength={250} value={lateReason} onChange={(e) => setLateReason(e.target.value)} /></Form.Item>}
       </Form>
@@ -160,9 +160,9 @@ export function VersionsDrawer({ noteId, open, onClose, canRestore, template, on
             accordion className="cln-versions"
             items={data.versions.map((v, index) => ({
               key: v.id,
-              label: <div className="cln-version-head"><strong>Version {v.version}</strong>{index === 0 && <Tag color="green" variant="outlined">Latest</Tag>}<span>{reasonLabel(v.reason)}</span><span className="cl-muted">{formatDateTime(v.saved_at)}{v.saved_by_name ? `, ${v.saved_by_name}` : ''}</span></div>,
+              label: <div className="cln-version-head"><strong>Version {v.version}</strong>{index === 0 && <Tag color="green" variant="outlined">Latest</Tag>}<span>{reasonLabel(v.reason)}</span><span className="l-faint">{formatDateTime(v.saved_at)}{v.saved_by_name ? `, ${v.saved_by_name}` : ''}</span></div>,
               children: (
-                <div className="cl-stack-sm">
+                <div className="l-flex l-col l-g8 l-min0">
                   <NoteDocument note={{ ...(v.snapshot as NoteRow), id: noteId, status: 'draft', _labels: {} } as NoteRow} template={template} words={(v.snapshot as { words?: Record<string, JSONContent[]> }).words} billing={false} signatures={false} idPrefix={`v${v.version}`} />
                   {canRestore && index !== 0 && <div><Button icon={<RollbackOutlined />} onClick={() => restore(v)}>Restore version</Button></div>}
                 </div>
@@ -187,8 +187,8 @@ function EarlierNotes({ memberId, exceptId }: { memberId: string; exceptId: stri
       defaultActiveKey={[list[0]!.id]} className="cln-versions"
       items={list.map((n) => ({
         key: n.id,
-        label: <div className="cln-version-head"><strong>{formatDate(n.service_date)}</strong><PickTag list="note_type" value={n.type} /><span className="cl-muted">{n._labels?.author_id}</span></div>,
-        children: <div className="cl-stack-sm"><div className="cl-muted cl-small">{[n.number, timeRange(n)].filter(Boolean).join(', ')}</div>{n.shared_section && <div className="cl-pre">{n.shared_section}</div>}<div className="cl-pre">{n.narrative || 'No text'}</div>{n.plan && <div className="cl-pre"><strong>Plan:</strong> {n.plan}</div>}<Link to={`/notes/${n.id}`} target="_blank">Open note</Link></div>,
+        label: <div className="cln-version-head"><strong>{formatDate(n.service_date)}</strong><PickTag list="note_type" value={n.type} /><span className="l-faint">{n._labels?.author_id}</span></div>,
+        children: <div className="l-flex l-col l-g8 l-min0"><div className="l-faint l-tiny">{[n.number, timeRange(n)].filter(Boolean).join(', ')}</div>{n.shared_section && <div className="cl-pre l-any l-pre">{n.shared_section}</div>}<div className="cl-pre l-any l-pre">{n.narrative || 'No text'}</div>{n.plan && <div className="cl-pre l-any l-pre"><strong>Plan:</strong> {n.plan}</div>}<Link to={`/notes/${n.id}`} target="_blank">Open note</Link></div>,
       }))}
     />
   );
@@ -202,9 +202,9 @@ function PlanSummary({ memberId }: { memberId: string }) {
           dataSource={list.filter((g) => g.current)}
           renderItem={(g) => (
             <List.Item>
-              <div className="cl-stack-sm cl-grow">
+              <div className="l-flex l-col l-g8 l-min0 l-grow l-min0">
                 <div>{g.goal}</div>
-                <div className="cl-row"><PickTag list="care_domain" value={g.domain} /><PickTag list="goal_status" value={g.status} /></div>
+                <div className="l-mid l-flex l-wrap l-g8"><PickTag list="care_domain" value={g.domain} /><PickTag list="goal_status" value={g.status} /></div>
                 <Progress percent={g.progress_pct ?? 0} size="small" />
                 {g.interventions.length > 0 && <ul className="cln-plain-list">{g.interventions.map((a) => <li key={a.id}>{a.description}</li>)}</ul>}
               </div>
@@ -221,7 +221,7 @@ function LatestScores({ memberId }: { memberId: string }) {
     <Loadable query={chart} isEmpty={(c) => !c.screenings.length && !c.problems.active.length && !c.medications.active.length} empty={<Blank>No screenings, problems, or medications</Blank>}>
       {(c) => (
         <div className="cl-stack">
-          {c.screenings.length > 0 && <div><Typography.Text strong>Latest screenings</Typography.Text><ul className="cln-plain-list">{c.screenings.map((s) => <li key={s.id}>{s.form_name}: {s.total_score ?? 'no score'}{s.score_band && s.total_score !== ('Restricted' as unknown) ? ` (${s.score_band})` : ''} <span className="cl-muted">{formatDate(s.administered_on)}</span></li>)}</ul></div>}
+          {c.screenings.length > 0 && <div><Typography.Text strong>Latest screenings</Typography.Text><ul className="cln-plain-list">{c.screenings.map((s) => <li key={s.id}>{s.form_name}: {s.total_score ?? 'no score'}{s.score_band && s.total_score !== ('Restricted' as unknown) ? ` (${s.score_band})` : ''} <span className="l-faint">{formatDate(s.administered_on)}</span></li>)}</ul></div>}
           {c.problems.active.length > 0 && <div><Typography.Text strong>Active problems</Typography.Text><ul className="cln-plain-list">{c.problems.active.map((p: RecordRow) => <li key={p.id}>{String(p.code ?? '')} {String(p.description ?? '')}</li>)}</ul></div>}
           {c.medications.active.length > 0 && <div><Typography.Text strong>Current medications</Typography.Text><ul className="cln-plain-list">{c.medications.active.map((m: RecordRow) => <li key={m.id}>{[m.name, m.dose, m.frequency].filter(Boolean).join(' ')}</li>)}</ul></div>}
         </div>
@@ -267,7 +267,7 @@ export function AmendModal({ open, onClose, note, onDone }: { open: boolean; onC
         </Radio.Group>
         <Field label="Reason" id="cln-amend-reason" required><Input id="cln-amend-reason" maxLength={500} value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Reason for the change" /></Field>
         <Field label={kind === 'addendum' ? 'Addendum text' : 'Amendment text'} id="cln-amend-text" required><Input.TextArea id="cln-amend-text" autoSize={{ minRows: 4, maxRows: 14 }} maxLength={5000} value={text} onChange={(e) => setText(e.target.value)} /></Field>
-        <div className="cl-muted">Signing as {meta.user.name}{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}</div>
+        <div className="l-faint">Signing as {meta.user.name}{meta.membership.credentials ? `, ${meta.membership.credentials}` : ''}</div>
         {error && <Alert type="error" showIcon title={error} />}
       </div>
     </Modal>

@@ -25,12 +25,12 @@ type Dated = Pick<StepView, 'dueDate' | 'target' | 'deadline' | 'daysLeft' | 'ov
 /** The date of a step. A deadline nobody has confirmed is never shown as a due date. */
 export function Due({ step }: { step: Dated }) {
   const { deadline } = step;
-  if (deadline && (deadline.display === 'not_confirmed' || !deadline.confirmed)) return <span className="wf-due">{deadline.date && <>Suggested {formatDate(deadline.date)} </>}<Status tone="warn">Not confirmed</Status></span>;
-  const date = step.dueDate ?? step.target?.date; if (!date) return <span className="wfb-quiet">None</span>;
+  if (deadline && (deadline.display === 'not_confirmed' || !deadline.confirmed)) return <span className="l-nowrap">{deadline.date && <>Suggested {formatDate(deadline.date)} </>}<Status tone="warn">Not confirmed</Status></span>;
+  const date = step.dueDate ?? step.target?.date; if (!date) return <span className="l-quiet l-plain">None</span>;
   const left = step.dueDate ? step.daysLeft : step.target!.daysLeft; const late = step.dueDate ? step.overdue : step.target!.overdue;
   // Another organization's deadline is named as theirs, and passing it is not this person running late.
   const theirs = step.dueDate && deadline?.party && deadline.party !== 'agency' ? (deadline.party === 'plan' ? 'Plan’s deadline' : 'State’s deadline') : null;
-  return <span className="wf-due">{step.dueDate && step.dueAt ? formatDateTime(step.dueAt) : formatDate(date)} {theirs ? <Status tone={left !== null && left !== undefined && left < 0 ? 'warn' : 'none'}>{left !== null && left !== undefined && left < 0 ? `${theirs} passed` : theirs}</Status> : late ? <Status tone="bad">{left && left < 0 ? `${count(-left, 'day')} overdue` : 'Overdue'}</Status> : left === 0 ? <Status tone="warn">Today</Status> : deadline?.state === 'at_risk' ? <Status tone="warn">At risk</Status> : left === 1 ? <Status tone="warn">Tomorrow</Status> : null}</span>;
+  return <span className="l-nowrap">{step.dueDate && step.dueAt ? formatDateTime(step.dueAt) : formatDate(date)} {theirs ? <Status tone={left !== null && left !== undefined && left < 0 ? 'warn' : 'none'}>{left !== null && left !== undefined && left < 0 ? `${theirs} passed` : theirs}</Status> : late ? <Status tone="bad">{left && left < 0 ? `${count(-left, 'day')} overdue` : 'Overdue'}</Status> : left === 0 ? <Status tone="warn">Today</Status> : deadline?.state === 'at_risk' ? <Status tone="warn">At risk</Status> : left === 1 ? <Status tone="warn">Tomorrow</Status> : null}</span>;
 }
 
 const EVENTS: Record<string, string> = {
@@ -55,7 +55,7 @@ function linesOf(event: WorkflowEvent, person: (id: unknown) => string): string[
 export function History({ events, titles }: { events: WorkflowEvent[]; /** The name of a step, where the list is about more than one. */ titles?: Map<string, string> }) {
   const { personName } = useMeta(); if (!events.length) return <p className="wfb-say">Nothing yet.</p>;
   return (
-    <ul className="wf-events">{events.map((e) => {
+    <ul className="wf-events l-list l-grid l-g12">{events.map((e) => {
       const step = titles && e.step_key ? titles.get(e.step_key) ?? (typeof e.detail?.title === 'string' ? e.detail.title : null) : null;
       return <li key={String(e.id)}><b>{EVENTS[e.type] ?? 'Changed'}{step && `: ${step}`}</b>{linesOf(e, personName).map((l, i) => <div key={i}>{l}</div>)}<small>{e.actor_name ?? 'SupportSync'}, {formatDateTime(e.at)}</small></li>;
     })}</ul>

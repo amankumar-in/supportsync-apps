@@ -539,8 +539,8 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
   return (
     <>
       <div className="ss-sign-doc-head">
-        <div className="ss-sign-doc-title">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1>{state.signing_for && <div><Typography.Text strong>{t.signingFor(state.signing_for)}</Typography.Text></div>}<Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
-        {!words && <div className="ss-sign-zoom">
+        <div className="ss-sign-doc-title l-min0">{state.packet && <Typography.Text strong>{t.packet(state.packet.position, state.packet.of)}</Typography.Text>}<h1>{state.title}</h1>{state.signing_for && <div><Typography.Text strong>{t.signingFor(state.signing_for)}</Typography.Text></div>}<Typography.Text type="secondary">{role === 'approver' ? t.approveHelp : role === 'viewer' ? t.seenHelp : t.readAndSign}</Typography.Text></div>
+        {!words && <div className="ss-sign-zoom l-flex l-fixed l-g6">
           <Button aria-label={t.zoomOut} disabled={zoom <= 1} onClick={() => setZoom((z) => (z === 2 ? 1.5 : 1))}>−</Button>
           <Button aria-label={t.zoomIn} disabled={zoom >= 2} onClick={() => setZoom((z) => (z === 1 ? 1.5 : 2))}>+</Button>
         </div>}
@@ -551,7 +551,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
         otherLanguage && { tone: 'info', title: t.otherLanguage, action: canCall ? <Button loading={asking === 'call'} onClick={() => void ask('call')}>{t.callInMine}</Button> : undefined },
         called && { tone: 'info', title: t.callAsked(state.agency.name) },
       ]} />
-      <div className="ss-sign-tools">
+      <div className="l-flex l-wrap l-g8 ss-gap-bottom">
         {state.reading && <ReadAloud language={written} start={t.readAloud} stop={t.stopReading} text={state.reading} />}
         {state.words && <Button size={wide ? 'middle' : 'large'} onClick={() => setView(words ? 'page' : 'text')}>{words ? t.viewPage : t.viewText}</Button>}
       </div>
@@ -575,7 +575,7 @@ function SignStep({ token, state, t, onFinished, onDeclined, onPaper, onChanged,
       </div>
       <div className="ss-sign-bar" role="region" aria-label={t.readAndSign}>
         <div className="ss-sign-bar-inner">
-          <Typography.Text className="ss-sign-progress" aria-live="polite">{marks && <>{doneCount === todo.length && <Icon name="ok" className="ss-sign-ok" />} {t.required(doneCount, todo.length)}</>}</Typography.Text>
+          <Typography.Text className="l-grow l-min0" aria-live="polite">{marks && <>{doneCount === todo.length && <Icon name="ok" className="ss-sign-ok" />} {t.required(doneCount, todo.length)}</>}</Typography.Text>
           {adopted && <Button size="large" icon={<Icon name="edit" />} onClick={() => setAdoptOpen(true)} aria-label={`${t.change}: ${t.adoptTitle}`} />}
           {barMain}
         </div>
@@ -650,7 +650,7 @@ function DocumentWords({ lang, title, words, fields, values, files, drawings, ad
         <div key={f.id} data-field={f.id} className={`ss-sign-words-field ${focus === f.id ? 'is-focus' : ''} ${missing.has(f.id) ? 'is-missing' : ''}`}>
           {f.type === 'note' ? <p>{f.note}</p> : f.type === 'checkbox' ? <Checkbox checked={values[f.id] === 'true'} disabled={f.read_only} onChange={() => onOpen(f)}>{f.label || t.tickHere}</Checkbox> : (
             <>
-              {f.label && f.type !== 'signature' && <span className="ss-sign-words-label">{f.label}{!f.required && ` ${t.optionalMark}`}</span>}
+              {f.label && f.type !== 'signature' && <span className="l-block l-strong">{f.label}{!f.required && ` ${t.optionalMark}`}</span>}
               <button type="button" aria-label={f.label && f.type !== 'signature' ? `${f.label}: ${f.type === 'attachment' ? files[f.id] ?? t.attach : f.type === 'drawing' ? (drawings[f.id] ? t.boxDone : t.drawHere) : f.type === 'payment' && !values[f.id] ? t.pay(dollars(f.amount)) : values[f.id] || DEFAULT_LABEL(t, f.type)}` : undefined} disabled={f.read_only} className={f.read_only || f.type === 'formula' || (f.type === 'signature' ? adopted : f.type === 'attachment' ? files[f.id] : f.type === 'drawing' ? drawings[f.id] : values[f.id]) ? 'is-done' : undefined} onClick={() => onOpen(f)}>
                 {f.type === 'signature' && adopted?.image ? <img src={adopted.image} alt={t.signHere} />
                   : f.type === 'drawing' && drawings[f.id] ? <img src={drawings[f.id]} alt={f.label || t.drawHere} />

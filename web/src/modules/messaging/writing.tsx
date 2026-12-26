@@ -78,7 +78,7 @@ export function FileChips({ files, ask, inWords = [] }: { files: Files; ask: boo
   if (!files.files.length) return null; const beside = files.files.filter((f) => !inWords.includes(f.id));
   return (
     <div className="msg-file-row">
-      <div className="msg-file-chips">{beside.map((f) => <Tag key={f.id} closable onClose={() => files.setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<Icon name="attach" size={12} />}>{f.name} {fileSize(f.size)}</Tag>)}</div>
+      <div className="l-flex l-wrap l-g4">{beside.map((f) => <Tag key={f.id} closable onClose={() => files.setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<Icon name="attach" size={12} />}>{f.name} {fileSize(f.size)}</Tag>)}</div>
       {ask && <Checkbox checked={files.checked} onChange={(e) => files.setChecked(e.target.checked)}>{inWords.length ? 'These files and pictures' : 'These files'} hold no health or identity details</Checkbox>}
     </div>
   );
@@ -121,8 +121,8 @@ export function useDraft({ threadId, content, empty, on, start }: { threadId: st
 }
 export function DraftState({ state, shared, onNewest }: { state: SaveState; shared?: boolean; onNewest?: () => void }) {
   if (state === 'none') return null;
-  if (state === 'changed') return <span className="msg-draft-state is-late">Changed by a teammate{onNewest && <Button type="link" size="small" onClick={onNewest}>Show newest</Button>}</span>;
-  return <span className={`msg-draft-state${state === 'failed' ? ' is-late' : ''}`} role="status">{state === 'failed' ? 'Draft not saved' : state === 'saving' ? 'Saving' : shared ? 'Shared draft saved' : 'Draft saved'}</span>;
+  if (state === 'changed') return <span className="msg-draft-state l-faint l-small is-late">Changed by a teammate{onNewest && <Button type="link" size="small" onClick={onNewest}>Show newest</Button>}</span>;
+  return <span className={`msg-draft-state l-faint l-small${state === 'failed' ? ' is-late' : ''}`} role="status">{state === 'failed' ? 'Draft not saved' : state === 'saving' ? 'Saving' : shared ? 'Shared draft saved' : 'Draft saved'}</span>;
 }
 
 // ---------- After sending ----------

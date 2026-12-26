@@ -64,7 +64,7 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
                 {paged && reachable.length > 1 && !evaluation?.stop && (
                   <div className="clb-device-nav">
                     <Button disabled={pageIndex === 0} onClick={() => setPageIndex((i) => Math.max(0, i - 1))}>Back</Button>
-                    <span className="cl-muted">Page {Math.min(pageIndex, reachable.length - 1) + 1} of {reachable.length}</span>
+                    <span className="l-faint">Page {Math.min(pageIndex, reachable.length - 1) + 1} of {reachable.length}</span>
                     <Button disabled={pageIndex >= reachable.length - 1} onClick={() => setPageIndex((i) => i + 1)}>Next</Button>
                   </div>
                 )}
@@ -75,33 +75,33 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
       </div>
       <aside className="clb-preview-side" aria-label="Test results">
         <Section title="Test results" extra={<Status tone={evaluation?.complete ? 'good' : 'none'}>{evaluation?.complete ? 'Complete' : 'Incomplete'}</Status>}>
-          <div className="cl-stack-sm">
+          <div className="l-flex l-col l-g8 l-min0">
             <div><Typography.Text type="secondary">Answered</Typography.Text><Progress percent={evaluation?.progress.percent ?? 0} size="small" format={() => `${evaluation?.progress.answered ?? 0} of ${evaluation?.progress.total ?? 0}`} /></div>
             {Object.keys(evaluation?.scores ?? {}).length > 0 && (
-              <div className="cl-stack-sm">
+              <div className="l-flex l-col l-g8 l-min0">
                 <Typography.Text strong>Scores</Typography.Text>
-                {Object.values(evaluation!.scores).map((score) => <div key={score.key}><Typography.Text type="secondary" className="cl-small">{score.label || score.key}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={score.key} words={formWords(def, lang)} /></div>)}
+                {Object.values(evaluation!.scores).map((score) => <div key={score.key}><Typography.Text type="secondary" className="l-tiny">{score.label || score.key}</Typography.Text><ScoreDisplay evaluation={evaluation} scoreKey={score.key} words={formWords(def, lang)} /></div>)}
               </div>
             )}
             {evaluation?.stop && <p>Stopped early ({evaluation.stop.outcome}). {evaluation.stop.task ? `Task: ${text(evaluation.stop.task.subject)}` : 'No score'}</p>}
-            <div className="cl-stack-sm">
+            <div className="l-flex l-col l-g8 l-min0">
               <Typography.Text strong>Alerts</Typography.Text>
               {(evaluation?.alerts ?? []).length === 0 && <Typography.Text type="secondary">No alerts</Typography.Text>}
               {(evaluation?.alerts ?? []).map((alert) => (
                 <div key={alert.key} className={`clb-test-alert cl-sev-${alert.severity}`}>
                   <SeverityTag severity={alert.severity} /> {alert.message || <em>No message</em>}
-                  {alert.task && <div className="cl-small cl-muted">Task: {text(alert.task.subject)} ({alert.task.priority ?? 'normal'} priority)</div>}
-                  {alert.notifySupervisor && <div className="cl-small cl-muted">Notifies supervisor</div>}
-                  {alert.flag && <div className="cl-small cl-muted">Chart flag: {alert.flag}</div>}
+                  {alert.task && <div className="l-tiny l-faint">Task: {text(alert.task.subject)} ({alert.task.priority ?? 'normal'} priority)</div>}
+                  {alert.notifySupervisor && <div className="l-tiny l-faint">Notifies supervisor</div>}
+                  {alert.flag && <div className="l-tiny l-faint">Chart flag: {alert.flag}</div>}
                 </div>
               ))}
             </div>
-            <div className="cl-stack-sm">
+            <div className="l-flex l-col l-g8 l-min0">
               <div className="cl-row-between"><Typography.Text strong>Missing ({errors.length})</Typography.Text><Button size="small" onClick={() => setShowErrors(true)}>Show errors</Button></div>
               {errors.length === 0 ? <Typography.Text type="secondary">Nothing missing</Typography.Text> : (
                 <ul className="clb-test-errors">
                   {errors.slice(0, 12).map((e, i) => <li key={`${e.field}-${i}`}><Button type="link" className="clb-link" onClick={() => { const p = reachable.findIndex((pg) => pg.sections.some((s) => s.fields.some((f) => f.key === e.field))); if (p >= 0) setPageIndex(p); setShowErrors(true); window.setTimeout(() => focusFormField('clbprev', e.field), 80); }}>{e.message}</Button></li>)}
-                  {errors.length > 12 && <li className="cl-muted">{errors.length - 12} more</li>}
+                  {errors.length > 12 && <li className="l-faint">{errors.length - 12} more</li>}
                 </ul>
               )}
               {(evaluation?.warnings ?? []).map((w, i) => <p key={i} className="cl-ff-warn">{w.message}</p>)}
@@ -109,7 +109,7 @@ export function PreviewPanel({ def, formId, canUseServer }: { def: FormDefinitio
           </div>
         </Section>
         <Section title="Test member facts">
-          <div className="cl-stack-sm">
+          <div className="l-flex l-col l-g8 l-min0">
             <div className="clb-grid2">
               <label className="clb-row"><span className="clb-row-label">Age</span><InputNumber className="clb-points" min={0} max={120} value={age} onChange={(v) => { setAge(v); setServer(null); }} /></label>
               <label className="clb-row"><span className="clb-row-label">Sex at birth</span><Select allowClear placeholder="Not recorded" value={sex} onChange={(v) => { setSex(v); setServer(null); }} options={[{ value: 'female', label: 'Female' }, { value: 'male', label: 'Male' }]} /></label>

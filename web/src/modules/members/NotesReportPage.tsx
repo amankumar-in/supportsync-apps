@@ -64,7 +64,7 @@ export function NotesReportPage() {
           <section key={n.id} className="ap-note">
             <h2>{[formatDate(n.service_date as string), label('note_type', n.type), String(n.number)].join(' · ')}</h2>
             <p className="ap-note-by">{[writer(n), label('note_status', n.status)].filter(Boolean).join(' · ')}</p>
-            {PARTS.filter(([k]) => n[k]).map(([k, l]) => <div key={k}><h3>{l}</h3><p className="ap-text">{String(n[k])}</p></div>)}
+            {PARTS.filter(([k]) => n[k]).map(([k, l]) => <div key={k}><h3>{l}</h3><p className="l-any l-preline">{String(n[k])}</p></div>)}
             {!PARTS.some(([k]) => n[k]) && <p>This note has no narrative. Open the note for its form answers.</p>}
           </section>
         )) : <p>No notes</p>}

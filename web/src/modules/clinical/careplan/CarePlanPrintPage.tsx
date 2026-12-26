@@ -28,7 +28,7 @@ export function CarePlanPrintPage() {
       <section key={goal.id} className="cl-print-section clp-print-goal">
         <h4>Goal {index + 1}: {goal.goal}</h4>
         {goal.member_words && <p className="clp-print-quote">In my words: {quoted(goal.member_words)}</p>}
-        <dl className="cl-print-rows">
+        <dl className="l-grid l-g6 l-m0">
           {goal.problem && <div className="cl-print-row"><dt>Why this matters</dt><dd>{goal.problem}</dd></div>}
           {goal.measurable && <div className="cl-print-row"><dt>How we will know it is working</dt><dd>{goal.measurable}</dd></div>}
           {goal.target_date && <div className="cl-print-row"><dt>We hope to get there by</dt><dd>{formatDate(goal.target_date)}</dd></div>}
@@ -47,13 +47,13 @@ export function CarePlanPrintPage() {
     >
       <p>This plan was made with you. It lists what you want to work on, what you will do and what your care team will do. You can ask to change it at any time.</p>
       {plan.member_words && <section className="cl-print-section"><h4>What I want</h4><p className="clp-print-quote">{quoted(plan.member_words)}</p></section>}
-      {plan.preferences && <section className="cl-print-section"><h4>How I like my care</h4><p className="cl-pre">{plan.preferences}</p></section>}
-      {plan.culture && <section className="cl-print-section"><h4>What my team should know and respect</h4><p className="cl-pre">{plan.culture}</p></section>}
-      {plan.strengths && <section className="cl-print-section"><h4>My strengths</h4><p className="cl-pre">{plan.strengths}</p></section>}
-      {plan.barriers && <section className="cl-print-section"><h4>What makes this hard</h4><p className="cl-pre">{plan.barriers}</p></section>}
+      {plan.preferences && <section className="cl-print-section"><h4>How I like my care</h4><p className="cl-pre l-any l-pre">{plan.preferences}</p></section>}
+      {plan.culture && <section className="cl-print-section"><h4>What my team should know and respect</h4><p className="cl-pre l-any l-pre">{plan.culture}</p></section>}
+      {plan.strengths && <section className="cl-print-section"><h4>My strengths</h4><p className="cl-pre l-any l-pre">{plan.strengths}</p></section>}
+      {plan.barriers && <section className="cl-print-section"><h4>What makes this hard</h4><p className="cl-pre l-any l-pre">{plan.barriers}</p></section>}
       <Typography.Title level={4} className="clp-print-h">My goals</Typography.Title>
       {shown.length ? shown.map(goalBlock) : <p>No goals are written yet.</p>}
-      {plan.graduation && <section className="cl-print-section"><h4>I will be ready to finish the program when</h4><p className="cl-pre">{plan.graduation}</p></section>}
+      {plan.graduation && <section className="cl-print-section"><h4>I will be ready to finish the program when</h4><p className="cl-pre l-any l-pre">{plan.graduation}</p></section>}
       <Typography.Title level={4} className="clp-print-h">Who is on my team and how to reach them</Typography.Title>
       {team.length ? (
         <table className="clp-print-table">

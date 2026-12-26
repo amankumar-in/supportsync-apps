@@ -78,7 +78,7 @@ export function TaskCreate({ open, onClose, onCreated, memberId, queueId, due }:
   };
   return (
     <Drawer open={open} title="New task" onClose={leave} destroyOnHidden size={640} rootClassName="ss-form-drawer"
-      footer={<Space className="tk-create-foot"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Add task</Button></Space>}>
+      footer={<Space className="l-end ss-full"><Button onClick={leave}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void submit()}>Add task</Button></Space>}>
       <Form form={form} layout="vertical" requiredMark={(label, { required }) => (required ? <>{label}<span className="ant-form-item-optional">(required)</span></> : label)} initialValues={{ priority: 'normal', member_id: memberId ?? undefined, queue_id: queueId ?? undefined, due: due ? dayjs(due) : undefined }}>
         {(templates.data?.records.length ?? 0) > 0 && (
           <Form.Item label="Template" name="_template"><Select allowClear placeholder="None" onChange={(v) => applyTemplate(v)} options={(templates.data?.records ?? []).filter((r) => !others.has(String(r.id))).map((r) => ({ value: String(r.id), label: String(r.name) }))} /></Form.Item>

@@ -56,7 +56,7 @@ export function TemplatesPage() {
       <Head title="Document templates" actions={create ? <Button type="primary" onClick={() => { form.resetFields(); if (folder && folder !== NO_FOLDER) form.setFieldValue('folder', folder); setAdding(true); }}>New template</Button> : undefined} />
       {q.isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : q.error ? <Nothing title={errorText(q.error)} action={<Button onClick={() => void q.refetch()}>Try again</Button>} />
         : !q.data!.length ? <Nothing title="No templates" action={can('setup.customize') ? <Button onClick={() => void starter()}>Add example templates</Button> : undefined} /> : (<>
-          <div className="sg-filters">
+          <div className="sg-filters l-flex l-wrap l-g8 l-mb12">
             <Input allowClear prefix={<Icon name="search" />} placeholder="Search templates" aria-label="Search templates" value={search} onChange={(e) => setSearch(e.target.value)} />
             {folders.length > 0 && <Select allowClear placeholder="All folders" aria-label="Folder" value={folder ?? undefined} onChange={(v) => put('folder', v)} options={[...folders.map((f) => ({ value: f, label: `${f} (${count(f)})` })), ...(count(NO_FOLDER) ? [{ value: NO_FOLDER, label: `No folder (${count(NO_FOLDER)})` }] : [])]} />}
             <Select allowClear placeholder="All types" aria-label="Type" value={kind ?? undefined} onChange={(v) => put('type', v)} options={KINDS} />

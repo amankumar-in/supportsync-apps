@@ -30,7 +30,7 @@ export function ScanBusinessCard({ object }: { object: 'contact' | 'lead' }) {
       <Modal title="Scan business card" open={open} width={480} onCancel={() => { setOpen(false); setCamera(false); }} footer={<Button onClick={() => { setOpen(false); setCamera(false); }}>Cancel</Button>} destroyOnHidden>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         {camera ? <CameraShot side="front" onShot={(f) => void read(f)} onFile={() => setCamera(false)} /> : (
-          <div className="crm-scan">
+          <div className="crm-scan l-grid l-g12">
             <Button type="primary" size="large" loading={busy} icon={<Icon name="camera" />} onClick={() => setCamera(true)}>{busy ? 'Reading the photo' : 'Use camera'}</Button>
             <label className={busy ? 'is-off' : ''}><input type="file" accept="image/jpeg,image/png" disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f); }} />Choose photo</label>
           </div>

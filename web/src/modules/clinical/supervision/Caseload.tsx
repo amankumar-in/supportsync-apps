@@ -130,7 +130,7 @@ export function Caseload() {
               ) : undefined}
             />
           </div>
-          <Typography.Text type="secondary" className="cl-small">As of {formatDate(today)}</Typography.Text>
+          <Typography.Text type="secondary" className="l-tiny">As of {formatDate(today)}</Typography.Text>
           <Drawer open={Boolean(drill)} onClose={() => setDrill(null)} size="large" title={drillManager ? `${drillManager.care_manager_name}: ${drillLabel}` : 'Cases'} destroyOnHidden>
             {drillManager && (
               <div className="cl-stack">

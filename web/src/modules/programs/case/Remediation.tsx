@@ -24,7 +24,7 @@ export function Remediation({ d }: { d: CaseWorkView }) {
     <Section title="Remediation items" count={rows.length} extra={rows.length > 0 && add}>
       <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={false} opens={{ run: setOpen }} cards={['cost', 'status']} locale={{ emptyText: <Nothing title="No remediation items" action={add} /> }} columns={[
         { title: 'Item', key: 'item', render: (_, r) => <><b>{String(r.item)}</b>{Boolean(r.approval_reference) && <small className="pr-sub">{String(r.approval_reference)}</small>}</> },
-        ...(phone ? [] : [{ title: 'Approved dates', key: 'dates', render: (_: unknown, r: RecordRow) => (r.approved_from ? `${formatDate(day(r.approved_from))} to ${formatDate(day(r.approved_to))}` : <span className="pr-quiet">Not approved yet</span>) }]),
+        ...(phone ? [] : [{ title: 'Approved dates', key: 'dates', render: (_: unknown, r: RecordRow) => (r.approved_from ? `${formatDate(day(r.approved_from))} to ${formatDate(day(r.approved_to))}` : <span className="l-quiet">Not approved yet</span>) }]),
         { title: 'Delivered', key: 'done', align: 'right', render: (_, r) => `${Number(r.delivered_quantity ?? 0)} of ${Number(r.quantity)}` },
         { title: 'Cost', key: 'cost', align: 'right', render: (_, r) => formatMoney(r.cost) },
         { title: 'Status', key: 'status', render: (_, r) => <><Status tone={TONE[String(r.status)] ?? 'none'}>{option('remediation_status', r.status)?.label ?? String(r.status)}</Status>{Boolean(r.charge_id) && <small className="pr-sub"><Link to={`/o/service_line/${String(r.charge_id)}`}>Charge {r._labels?.charge_id}</Link></small>}</> },

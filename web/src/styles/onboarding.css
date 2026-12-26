@@ -1,5 +1,3 @@
-/* Client onboarding: plan, questionnaire, health plan readiness. Shared by the public page, the app and the console. */
-.ob-summary { margin-bottom: 12px; }
 .ob-summary-row { display: flex; flex-wrap: wrap; gap: 12px 40px; align-items: center; }
 .ob-summary-row > .ant-descriptions { flex: 1 1 480px; }
 .ob-progress { flex: 0 1 260px; min-width: 200px; }
@@ -7,15 +5,11 @@
 .ob-stage { margin-bottom: 12px; }
 .ob-stage > .ant-card-body, .ob-flush > .ant-card-body { padding: 0; }
 .ob-stage .ant-table-tbody > tr:last-child > td { border-bottom: 0; }
-.ob-title { display: inline-flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .ob-title.is-closed { color: var(--ant-color-text-secondary); }
 .ob-auto-done { color: var(--ant-color-success); font-size: 16px; }
 .ob-open { color: var(--ant-color-text-quaternary); font-size: 16px; }
-.ob-desc { white-space: pre-wrap; }
 .ob-comments { display: grid; gap: 12px; max-width: 760px; }
-.ob-comment-actions { justify-content: flex-end; width: 100%; }
 .ob-comment { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
-.ob-comment-body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .ob-list { margin: 0; padding-inline-start: 18px; }
 .ob-approval { display: flex; justify-content: space-between; gap: 16px; align-items: center; padding: 8px 0; }
 .ob-approval + .ob-approval { border-top: 1px solid var(--ant-color-border-secondary); }
@@ -24,10 +18,7 @@
 .ob-q { display: grid; grid-template-columns: 240px minmax(0, 760px); gap: 32px; }
 .ob-q-side { position: sticky; top: 16px; align-self: start; }
 .ob-q-side .ant-menu { border-inline-end: 0 !important; background: transparent; }
-.ob-q-section { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .ob-q-pick { display: none; width: 100%; }
-.ob-question { margin-bottom: 12px; }
-.ob-question-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .ob-field { margin-top: 10px; }
 .ob-question-foot { margin-top: 8px; min-height: 22px; }
 .ob-plan { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
@@ -51,5 +42,4 @@
   .ob-public-main { padding: 16px 12px 48px; }
   .ob-progress { flex: 1 1 100%; }
 }
-.ob-sub { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ob-note { margin: var(--ss-8) 0 0; }

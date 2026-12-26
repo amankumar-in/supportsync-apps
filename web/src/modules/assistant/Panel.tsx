@@ -66,7 +66,7 @@ function Given({ items }: { items: Shown[] }) {
       {items.map((x, i) => (x.kind === 'text' ? <div key={i} className="as-fact"><span>{x.label}</span><span>{x.value}</span></div> : (
         <div key={i}>
           <span className="as-label">{x.label}</span>
-          <div className="as-secret"><Input readOnly value={x.value} aria-label={x.label} onFocus={(e) => e.target.select()} /><Button onClick={() => void copy(x.value)}>Copy</Button>{x.kind === 'link' && <Button href={x.value} target="_blank" rel="noopener noreferrer">Open</Button>}</div>
+          <div className="as-secret l-flex l-wrap l-g8"><Input readOnly value={x.value} aria-label={x.label} onFocus={(e) => e.target.select()} /><Button onClick={() => void copy(x.value)}>Copy</Button>{x.kind === 'link' && <Button href={x.value} target="_blank" rel="noopener noreferrer">Open</Button>}</div>
         </div>
       )))}
       {items.some((x) => x.kind !== 'text') && <p className="as-label">Copy this now. You won’t see it again.</p>}
@@ -132,7 +132,7 @@ function Ask({ questions, open, onAnswer }: { questions: Question[]; open: boole
       {questions.map((q, i) => (
         <div key={i}>
           {q.options.length || !open ? <p className="as-question">{q.question}</p> : <label className="as-question" htmlFor={`${key}-${i}`}>{q.question}</label>}
-          {q.options.length > 0 && <div className="as-chips">{q.options.map((o) => <Button key={o} shape="round" disabled={!open} type={given[i] === o ? 'primary' : 'default'} ghost={given[i] === o} aria-pressed={quick ? undefined : given[i] === o} onClick={() => (quick ? onAnswer(o) : set(i, o))}>{o}</Button>)}</div>}
+          {q.options.length > 0 && <div className="as-chips l-flex l-wrap l-g6">{q.options.map((o) => <Button key={o} shape="round" disabled={!open} type={given[i] === o ? 'primary' : 'default'} ghost={given[i] === o} aria-pressed={quick ? undefined : given[i] === o} onClick={() => (quick ? onAnswer(o) : set(i, o))}>{o}</Button>)}</div>}
           {!q.options.length && open && (kindOf(q) === 'date' ? <DateInput value={given[i] || undefined} id={`${key}-${i}`} onChange={(v) => set(i, v ? String(v) : '')} /> : <Input.TextArea id={`${key}-${i}`} value={given[i] ?? ''} onChange={(e) => set(i, e.target.value)} autoSize={{ minRows: 1, maxRows: 5 }} maxLength={2000} />)}
         </div>
       ))}
@@ -158,7 +158,7 @@ function History({ list, library, onOpen, onChanged }: { library: boolean; list:
   const remove = (c: { id: string; title: string }) => modal.confirm({ title: 'Delete this conversation?', content: 'Changes made in this conversation stay in the app. The activity log is kept.', okText: 'Delete', okButtonProps: { danger: true }, onOk: async () => { try { await api(`/api/assistant/conversations/${c.id}`, { method: 'DELETE' }); onChanged(c.id); } catch (e) { void message.error(said(e)); } } });
   if (!list.length) return <p className="as-none">No conversations</p>;
   return (
-    <ul className="as-history">{list.map((c) => (
+    <ul className="as-history l-list">{list.map((c) => (
       <li key={c.id}>
         <button type="button" onClick={() => onOpen(c.id)}><span>{c.title}</span><small>{fromNow(c.updated_at)}</small></button>
         {!library && <Dropdown trigger={['click']} menu={{ items: [{ key: 'name', label: 'Rename', onClick: () => rename(c) }, { key: 'delete', label: 'Delete', danger: true, onClick: () => remove(c) }] }}><Button type="text" size="small" icon={<EllipsisOutlined />} aria-label={`Actions for ${c.title}`} /></Dropdown>}
@@ -223,7 +223,7 @@ function Composer({ chat, away, dictation, library, asking, dropped }: { chat: C
         {files.length > 0 && <div className="as-files">{files.map((f) => <Tag key={f.key} closable onClose={() => setFiles((all) => all.filter((x) => x.key !== f.key))} icon={f.id ? <PaperClipOutlined /> : <LoadingOutlined />}>{f.name}</Tag>)}</div>}
         <Input.TextArea ref={box as never} variant="borderless" autoSize={{ minRows: 2, maxRows: 8 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} aria-label="Message to the assistant" placeholder={listening ? 'Listening' : asking ? 'Type an answer' : library ? 'Ask about a rule' : 'Ask a question or give an instruction'}
           onPressEnter={(e) => { if (!e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); send(); } }} />
-        <div className="as-tools">
+        <div className="l-mid l-flex l-g2">
           <input ref={chooser} type="file" multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ''; }} />
           {!library && <><Tooltip title="Attach a file"><Button type="text" shape="circle" icon={<PaperClipOutlined />} aria-label="Attach a file" onClick={() => chooser.current?.click()} /></Tooltip>
           <Tooltip title={dictation ? (listening ? 'Stop' : 'Speak') : 'Speech to text is not connected'}><Button type={listening ? 'primary' : 'text'} shape="circle" icon={<AudioOutlined />} aria-label={listening ? 'Stop listening' : 'Speak'} disabled={!dictation} onClick={() => void listen()} /></Tooltip></>}
@@ -263,15 +263,15 @@ export function AssistantPanel({ chat, onClose }: { chat: Chat; onClose: () => v
         <>
           <div className="as-scroll" ref={scroller} onScroll={() => { const s = scroller.current; if (s) follow.current = s.scrollHeight - s.scrollTop - s.clientHeight < 80; }}>
             {chat.loading ? <Skeleton active paragraph={{ rows: 4 }} title={false} /> : !chat.items.length && !chat.busy ? (
-              <div className="as-ideas">{(overview.data?.library_only ? RULE_IDEAS : ideasFor(pathname)).map((x) => <Button key={x} disabled={Boolean(overview.data?.away)} onClick={() => void chat.say(x)}>{x}</Button>)}</div>
+              <div className="as-ideas l-grid l-g8 l-left">{(overview.data?.library_only ? RULE_IDEAS : ideasFor(pathname)).map((x) => <Button key={x} disabled={Boolean(overview.data?.away)} onClick={() => void chat.say(x)}>{x}</Button>)}</div>
             ) : (
               <div className="as-talk" role="log" aria-live="polite">
                 {blocks.map((b, i) => {
                   if ('steps' in b) { const next = blocks[i + 1]; const after = blocks[i + 2]; const card = [next, after].some((x) => x && 'item' in x && x.item.kind === 'confirm'); return <Steps key={b.key} items={b.steps} working={i === blocks.length - 1 && !chat.live ? chat.working : null} card={card} />; }
                   const x = b.item;
-                  if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="as-file"><PaperClipOutlined /> {f}</div>)}</div>;
+                  if (x.kind === 'user') return <div key={b.key} className="as-mine">{x.text}{x.files?.map((f) => <div key={f} className="l-quiet l-tiny"><PaperClipOutlined /> {f}</div>)}</div>;
                   if (x.kind === 'text') return <div key={b.key}><Words text={x.text} />{chat.id && !overview.data?.library_only && !(chat.busy && i === blocks.length - 1) && <AnswerReport conversation={chat.id} text={x.text} />}</div>;
-                  if (x.kind === 'open') return <p key={b.key} className="as-opened"><CheckOutlined /> Opened <Link to={x.path}>{x.title}</Link></p>;
+                  if (x.kind === 'open') return <p key={b.key} className="as-opened l-quiet l-small l-m0"><CheckOutlined /> Opened <Link to={x.path}>{x.title}</Link></p>;
                   if (x.kind === 'report') return <Suspense key={b.key} fallback={<Skeleton active />}><ReportAnswer source={x} /></Suspense>;
                   if (x.kind === 'confirm') { const s = chat.steps[x.step_id]; return s ? <Card key={b.key} step={s} busy={chat.busy} here={chat.cards[s.id]} added={chat.added} onDecide={(yes) => void chat.decide(s.id, yes)} onTake={(given, ended) => void chat.take(s, given, ended)} /> : null; }
                   if (x.kind === 'ask') return <Ask key={b.key} questions={x.questions} open={x === last && !chat.busy} onAnswer={(t) => void chat.say(t)} />;

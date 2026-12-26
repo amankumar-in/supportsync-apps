@@ -19,7 +19,7 @@ export function MoveDialog({ folders, count, current, title, ok = 'Move', onMove
       onOk={() => { setBusy(true); void onMove(picked === TOP ? null : picked).finally(() => setBusy(false)); }}>
       {folders.length === 0 && <p>No folders</p>}
       <Tree className="dx-move-tree" blockNode defaultExpandAll selectedKeys={[picked]} onSelect={(keys) => { if (keys[0]) setPicked(String(keys[0])); }} treeData={tree}
-        titleRender={(node) => <span className="dx-tree-node"><FolderIcon color={node.color} /> {node.title}</span>} />
+        titleRender={(node) => <span className="l-mid l-iflex l-g6"><FolderIcon color={node.color} /> {node.title}</span>} />
     </Modal>
   );
 }

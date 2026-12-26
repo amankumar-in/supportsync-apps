@@ -245,7 +245,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
     <>
       {row.starred && <Icon name="star" size={12} on label="Starred" className="dx-star" />}
       {row.sensitive && <Icon name="shield" size={12} label="Sensitive" className="dx-sensitive" />}
-      {(row.locked || row.locked_by) && <Icon name="lock" size={12} label={row.locked ? 'Locked record' : 'Locked by a user'} className="dx-mark" />}
+      {(row.locked || row.locked_by) && <Icon name="lock" size={12} label={row.locked ? 'Locked record' : 'Locked by a user'} className="l-faint l-tiny" />}
       {row.mismatch && <Icon name="warning" size={12} label="Failed integrity check" className="dx-bad" />}
     </>
   );
@@ -258,14 +258,14 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   );
   const name = (row: BrowserRow) => (row.rowType === 'folder' ? (
     <button type="button" className="dx-name" onClick={() => openRow(row)}>
-      <FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span>
-      {row.restricted ? <Icon name="lock" size={12} label="Limited" className="dx-mark" /> : row.shared ? <Icon name="group" size={12} label="Shared" className="dx-mark" /> : null}
-      {!row.blind && <small className="dx-count">{count(row.count, 'document')}</small>}
+      <FolderIcon color={row.color} /><span className="dx-name-text l-cut">{row.name}</span>
+      {row.restricted ? <Icon name="lock" size={12} label="Limited" className="l-faint l-tiny" /> : row.shared ? <Icon name="group" size={12} label="Shared" className="l-faint l-tiny" /> : null}
+      {!row.blind && <small className="l-quiet l-plain l-nowrap">{count(row.count, 'document')}</small>}
     </button>
   ) : (
-    <div className="dx-name-cell">
+    <div className="l-grid l-g2 l-min0">
       <button type="button" className="dx-name" {...dragName(row)} onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
-        <FileIcon doc={row} /><span className="dx-name-text">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}{!compact && 'edition' in row && row.edition && <span className="dx-version">{row.edition}</span>}
+        <FileIcon doc={row} /><span className="dx-name-text l-cut">{row.name}</span>{marks(row)}{row.version > 1 && <span className="dx-version">v{row.version}</span>}{!compact && 'edition' in row && row.edition && <span className="dx-version">{row.edition}</span>}
       </button>
       {((!compact && signing(row)) || phone) && <span className="dx-line">{!compact && signing(row) && <Status tone={signing(row)!.tone}>{signing(row)!.label}</Status>}{phone && <small>{[row.member_name, row.category && (option('document_category', row.category)?.label ?? row.category), formatDate(trash ? row.deleted_at : row.updated_at)].filter(Boolean).join(' · ')}</small>}</span>}
       {snippet(row)}
@@ -335,7 +335,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
   ];
 
   return (
-    <div className={`dx-browser${over ? ' is-over' : ''}`} onDragOver={(e) => { if (canUpload && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
+    <div className={`dx-browser l-min0 l-rel${over ? ' is-over' : ''}`} onDragOver={(e) => { if (canUpload && e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }} onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
       onDrop={(e) => { setOver(false); if (!canUpload || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); if (e.dataTransfer.items?.length) void uploads.addEntries(e.dataTransfer.items, target); else uploads.add(e.dataTransfer.files, target); }}>
       <div className="dx-toolbar">
         <Input.Search className="dx-search" allowClear placeholder="Search documents" value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onSearch={(v) => set({ q: v.trim() || undefined })} aria-label="Search documents" />
@@ -398,7 +398,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
               <Dropdown key={row.id} trigger={['contextMenu']} menu={{ items: menuOf(row) }}>
                 <li className={`${row.rowType === 'folder' ? 'is-folder' : ''}${selected.includes(row.id) ? ' is-picked' : ''}`} data-row-key={row.id} {...drag(row)}>
                   <button type="button" className="dx-card" {...dragName(row)} onClick={(e) => { if (!pick(row, e)) openRow(row); }}>
-                    {row.rowType === 'folder' ? <><FolderIcon color={row.color} /><span className="dx-name-text">{row.name}</span></> : <><Thumb doc={row} /><span className="dx-name-text">{row.name}</span></>}
+                    {row.rowType === 'folder' ? <><FolderIcon color={row.color} /><span className="dx-name-text l-cut">{row.name}</span></> : <><Thumb doc={row} /><span className="dx-name-text l-cut">{row.name}</span></>}
                   </button>
                   <span className="dx-card-foot">
                     {row.rowType === 'file' ? <><Checkbox checked={selected.includes(row.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, row.id] : s.filter((x) => x !== row.id)))} aria-label={`Select ${row.name}`} />{marks(row)}<small>{formatDate(row.updated_at)}</small></> : <small>{count(row.count, 'document')}</small>}
@@ -408,7 +408,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
               </Dropdown>
             ))}
           </ul>
-          {total > pageSize && <div className="dx-row-end"><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= total} onClick={() => setPage(page + 1)}>Next</Button></div>}
+          {total > pageSize && <div className="dx-row-end l-mt12"><Button disabled={page === 1} onClick={() => setPage(page - 1)}>Previous</Button><Button disabled={page * pageSize >= total} onClick={() => setPage(page + 1)}>Next</Button></div>}
         </>
       )}
       </BoxSelect>

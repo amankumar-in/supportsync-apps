@@ -82,7 +82,7 @@ export function useAsk() {
       const dialog = modal.confirm({
         title: options.title, icon: null, okText: options.okText ?? 'Save', okButtonProps: { danger: options.danger }, width: 520,
         content: (
-          <div className="cl-ask">
+          <div className="l-grid l-g8">
             {options.intro}
             <label className="cl-ask-label" htmlFor="cl-ask-input">{options.label}{options.required ? '' : ' (optional)'}</label>
             <Input.TextArea id="cl-ask-input" autoFocus rows={options.rows ?? 4} defaultValue={value.current} maxLength={4000} onChange={(e) => { value.current = e.target.value; dialog.update({ okButtonProps: { danger: options.danger, disabled: Boolean(options.required) && !e.target.value.trim() } }); }} />
@@ -97,7 +97,7 @@ export function useAsk() {
 /** The agency's name and what it chose to print beside it (Admin > Agency profile). */
 export function Letterhead() {
   const { meta } = useMeta(); const a = meta.agency; const b = a.branding; const logo = b.printLogo !== false ? b.logoUrl : null;
-  return <div className="cl-letterhead">{logo && <img src={logo} alt={b.logoNamed ? a.name : ''} />}<div>{!(logo && b.logoNamed) && <Typography.Text strong>{a.name}</Typography.Text>}{b.printHeader && <div className="cl-letterhead-line">{b.printHeader}</div>}</div></div>;
+  return <div className="cl-letterhead l-mid l-flex l-g12">{logo && <img src={logo} alt={b.logoNamed ? a.name : ''} />}<div>{!(logo && b.logoNamed) && <Typography.Text strong>{a.name}</Typography.Text>}{b.printHeader && <div className="l-quiet l-tiny">{b.printHeader}</div>}</div></div>;
 }
 
 /** A page laid out for paper: the app's menu and header are hidden when printing (see clinical.css). */
@@ -157,7 +157,7 @@ export function Facts({ items, columns = 3 }: { items: Array<{ label: string; va
   return (
     <dl className={`cl-facts cl-facts-${columns}`}>
       {items.filter((i): i is { label: string; value: ReactNode } => Boolean(i)).map((item) => (
-        <div key={item.label} className="cl-fact"><dt>{item.label}</dt><dd>{item.value === null || item.value === undefined || item.value === '' ? <span className="ss-empty">—</span> : item.value}</dd></div>
+        <div key={item.label} className="cl-fact l-min0"><dt>{item.label}</dt><dd>{item.value === null || item.value === undefined || item.value === '' ? <span className="ss-empty">—</span> : item.value}</dd></div>
       ))}
     </dl>
   );

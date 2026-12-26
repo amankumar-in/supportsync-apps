@@ -93,7 +93,7 @@ export function AccessTab({ userId }: { userId: string }) {
   const recode = () => run('code', async () => setCode({ ...(await api<{ code: string }>(`/api/workforce/staff/${userId}/enrollment-code`, { json: {} })), label: 'Enrollment code' }), 'New code created');
 
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       {code && <CodeOnce code={code.code} label={code.label} />}
       {code?.link && <Alert type="info" showIcon title="No email was sent" description={<>Give {a.name} this link and the code. The link works once, for 30 minutes.<Typography.Paragraph copyable className="ss-gap-top">{code.link}</Typography.Paragraph></>} />}
       <Modal open={resetting} title={`Reset the password of ${a.name}?`} okText="Send link and create code" confirmLoading={busy === 'reset'} onCancel={() => setResetting(false)} onOk={() => form.submit()} destroyOnHidden>
@@ -151,7 +151,7 @@ export function AccessTab({ userId }: { userId: string }) {
             onChange={(roleId: string) => void changeRole(roleId)} />
         ) : <>{a.role_name} <Typography.Text type="secondary">Requires permission to manage roles</Typography.Text></> },
         ...(held.data ? [{ key: 'more', label: 'Additional roles', children: (
-          <div className="wf-stack">
+          <div className="wf-stack l-flex l-col l-g16">
             {held.data.more.map((r) => <Space key={r.id} wrap><span>{r.name}{datesOf(r) && <Typography.Text type="secondary"> {datesOf(r)}</Typography.Text>}</span>{a.can_change_role && <Button size="small" onClick={() => modal.confirm({ title: `Remove the role ${r.name}?`, okText: 'Remove', okButtonProps: { danger: true }, onOk: () => run('more', () => act('remove_staff_role', { user_id: userId, role_id: r.role_id }), 'Role removed').then(() => held.refetch()) })}>Remove</Button>}</Space>)}
             {held.data.one_only ? <Typography.Text type="secondary">A trainee or an auditor holds one role only.</Typography.Text> : a.can_change_role ? <div><Button size="small" onClick={() => setAdding(true)}>Add role</Button></div> : !held.data.more.length && 'None'}
           </div>
@@ -173,7 +173,7 @@ export function AccessTab({ userId }: { userId: string }) {
         <section aria-label="Invitation">
           <Typography.Title level={5}>Invitation</Typography.Title>
           {a.invitation && !a.invitation.expired ? (
-            <div className="wf-stack">
+            <div className="wf-stack l-flex l-col l-g16">
               <InvitationLink token={a.invitation.token} />
               <Typography.Text type="secondary">Created {formatDateTime(a.invitation.created_at)}{a.invitation.invited_by ? ` by ${a.invitation.invited_by}` : ''} · Expires {formatDate(a.invitation.expires_at)}</Typography.Text>
               <Space wrap><Button loading={busy === 'invite'} onClick={() => void renew()}>Create new link</Button><Button loading={busy === 'code'} onClick={() => void recode()}>Create new code</Button><Button danger onClick={cancel}>Cancel invitation</Button></Space>

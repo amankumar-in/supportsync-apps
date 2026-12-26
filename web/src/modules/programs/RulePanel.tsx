@@ -31,12 +31,12 @@ export function RulePanel({ rule, programId, plan, today, canEdit, onClose }: { 
       left={own && can('program_rule.delete') && <Button danger loading={removing} onClick={() => void drop()}>Remove value</Button>}
       below={others.length + q.data.changes.length > 0 && (
         <Folds>
-          {others.length > 0 && <Fold title="Other values" summary={`${others[0]!.value}, ${span(others[0]!)}`}><ul className="pr-past">{others.map((v) => <li key={v.id}><b>{v.value}</b><span>{span(v)}</span>{v.source_document && <small>{[v.source_document, v.source_edition, v.source_page].filter(Boolean).join(', ')}</small>}</li>)}</ul></Fold>}
-          {q.data.changes.length > 0 && <Fold title="Changes" summary={`${q.data.changes[0]!.what}, ${formatDate(q.data.changes[0]!.at)}`}><ul className="pr-past">{q.data.changes.map((c, i) => <li key={i}><b>{c.what}</b><span>{formatDateTime(c.at)}</span><small>{c.by ?? 'System'}</small></li>)}</ul></Fold>}
+          {others.length > 0 && <Fold title="Other values" summary={`${others[0]!.value}, ${span(others[0]!)}`}><ul className="pr-past l-list">{others.map((v) => <li key={v.id}><b>{v.value}</b><span>{span(v)}</span>{v.source_document && <small>{[v.source_document, v.source_edition, v.source_page].filter(Boolean).join(', ')}</small>}</li>)}</ul></Fold>}
+          {q.data.changes.length > 0 && <Fold title="Changes" summary={`${q.data.changes[0]!.what}, ${formatDate(q.data.changes[0]!.at)}`}><ul className="pr-past l-list">{q.data.changes.map((c, i) => <li key={i}><b>{c.what}</b><span>{formatDateTime(c.at)}</span><small>{c.by ?? 'System'}</small></li>)}</ul></Fold>}
         </Folds>
       )}>
       <p className="pr-lead">{plan ? `For ${plan.name}` : 'For every plan that has no value of its own'} {standing(rule)}</p>
-      {!own && rule.source && <p className="pr-lead pr-quiet">{rule.from === 'start' ? 'Default' : 'Value for all health plans'}. Source: {rule.source}</p>}
+      {!own && rule.source && <p className="pr-lead l-quiet">{rule.from === 'start' ? 'Default' : 'Value for all health plans'}. Source: {rule.source}</p>}
       <Fields rule={rule} today={today} started={own?.from ?? null} />
     </FormPanel>
   );

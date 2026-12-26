@@ -35,7 +35,7 @@ export function StatusRules({ settings, save }: { settings: AgencySchedulingSett
         ))}</div>
       </Row>
       <Row label="Agency statuses" help="Each custom status behaves like its base status in steps, reports, and billing." top stack>
-        <div className="cals-own-statuses">
+        <div className="l-grid l-g8">
           {own.map((s, i) => (
             <div key={s.key} className="cals-own-status">
               <SaveOnBlurInput label="Status name" required maxLength={60} value={s.label} onSave={(t) => change(i, { label: t })} />

@@ -40,7 +40,7 @@ function DraftPart({ s, member, draft, content, p, pathOf, put, locked, open, on
   return (
     <section className="vv-part" id={id} aria-label={s.label}>
       <header><h3>{s.label}</h3>{s.own && <small>The member’s own words</small>}{s.edited && <small>Edited</small>}
-        {!locked && text === null && <span className="vv-part-do"><Button size="small" type="text" icon={<Icon name="edit" />} onClick={() => { onOpen(null); setText(s.text); }}>Edit</Button>{!s.own && <Button size="small" type="text" icon={<Icon name="repeat" />} loading={busy} onClick={() => void go(() => act<Draft>('rewrite_note_draft', { draft_id: draft.id, section: s.key, member_id: member }))}>Rewrite</Button>}</span>}</header>
+        {!locked && text === null && <span className="l-push"><Button size="small" type="text" icon={<Icon name="edit" />} onClick={() => { onOpen(null); setText(s.text); }}>Edit</Button>{!s.own && <Button size="small" type="text" icon={<Icon name="repeat" />} loading={busy} onClick={() => void go(() => act<Draft>('rewrite_note_draft', { draft_id: draft.id, section: s.key, member_id: member }))}>Rewrite</Button>}</span>}</header>
       {text !== null ? (
         <div className="vv-stack"><Input.TextArea autoFocus aria-label={s.label} autoSize={{ minRows: 4, maxRows: 24 }} maxLength={20_000} value={text} onChange={(e) => setText(e.target.value)} /><div className="vv-row"><Button type="primary" size="small" loading={busy} onClick={save}>Save section</Button><Button size="small" onClick={() => setText(null)}>Cancel</Button></div></div>
       ) : s.text.trim() ? (
@@ -160,7 +160,7 @@ export function NoteDraft({ draft, stops, canMake, templates, wishes, reasons, m
   );
 }
 /** After approval: what was heard can still be decided. */
-function Heard(props: Shared & { goals: string[]; setGoals: (x: string[]) => void }) { const { content: c } = props; return c.steps.some((s) => !s.done) || c.fields.some((f) => !f.done) ? <div className="vv-heard-after"><Beside {...props} content={{ ...c, goals: [], hints: [], diagnoses: [] }} /></div> : null; }
+function Heard(props: Shared & { goals: string[]; setGoals: (x: string[]) => void }) { const { content: c } = props; return c.steps.some((s) => !s.done) || c.fields.some((f) => !f.done) ? <div className="ss-gap-top"><Beside {...props} content={{ ...c, goals: [], hints: [], diagnoses: [] }} /></div> : null; }
 
 const STAGES = [{ key: 'listening', label: 'Transcribing audio' }, { key: 'writing', label: 'Drafting' }, { key: 'checking', label: 'Verifying against the transcript' }];
 function Making({ draft, refresh }: { draft: Draft; refresh: () => void }) {

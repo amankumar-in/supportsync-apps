@@ -92,12 +92,12 @@ export function TaskRowView({ task, today, open, onOpen, actions, leading, trail
           <button type="button" className={`tk-check${done ? ' is-on' : ''}`} aria-label={done ? `Reopen ${task.subject}` : `Complete ${task.subject}`} aria-pressed={done} onClick={() => void actions.complete(task)}>{done && <CheckOutlined />}</button>
         </Tooltip>
       ) : <span className="tk-check-gap" aria-hidden />}
-      <span className="tk-name">
+      <span className="tk-name l-mid l-flex l-g4 l-min0">
       {naming !== null ? <Input size="small" className="tk-main" autoFocus value={naming} maxLength={300} onChange={(e) => setNaming(e.target.value)} onPressEnter={rename} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Escape') { e.stopPropagation(); setNaming(null); } }} aria-label={`Name of ${task.subject}`} /> : <button type="button" className="tk-main" aria-pressed={selected}
         onClick={(e) => { if (onSelect && (e.metaKey || e.ctrlKey || e.shiftKey)) onSelect(e.shiftKey ? 'range' : 'one'); else onOpen(task.id); }}
         onKeyDown={(e) => { if (e.key === 'F2') { e.preventDefault(); setNaming(task.subject); }
           if (e.key === 'Enter' && onAddBelow && !e.metaKey && !e.ctrlKey) { e.preventDefault(); onAddBelow(); } }}>
-        <span className="tk-subject" title={task.subject}>{task.subject}</span>
+        <span className="tk-subject l-cut" title={task.subject}>{task.subject}</span>
         <span className="tk-meta">
           {phone && due.words && <span className={done ? 'tk-when' : `tk-when ${due.look}`}>{due.words}</span>}
           {phone && (showAssignee ? <span className="tk-whose">{task.assignee_id ? personName(task.assignee_id) : 'Unassigned'}</span> : task.member_id && <span className="tk-whose">{labels.member_id ?? 'Member'}</span>)}

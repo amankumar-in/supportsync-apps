@@ -42,7 +42,7 @@ export function HistoryPage() {
       { title: 'Kind', dataIndex: 'kind_label' },
       { title: 'What changed', key: 'words', className: 'fs-words', render: (_, e) => e.words || WHAT[e.what][0] },
       { title: 'By', key: 'by', render: (_, e) => e.user_name ?? 'SupportSync' },
-      { title: 'When', key: 'at', className: 'fs-when', render: (_, e) => formatDateTime(e.at) },
+      { title: 'When', key: 'at', className: 'l-nowrap', render: (_, e) => formatDateTime(e.at) },
     ]} />
     {open && <ChangePanel key={open.id} entry={open} onClose={() => setOpen(null)} onRestored={async () => { setOpen(null); await query.refetch(); }} />}
   </Page>;
@@ -55,10 +55,10 @@ function ChangePanel({ entry: e, onClose, onRestored }: { entry: Entry; onClose:
     title: state === 'after' ? `Restore version ${e.number} of ${e.label}?` : `Undo this change to ${e.label}?`, content: `${state === 'before' && e.what === 'added' && e.kind === 'field' ? 'The field is deleted. It can be restored.' : 'Later changes to the same item are replaced.'} This creates a new version in history.`, okText: state === 'after' ? 'Restore' : 'Undo change',
     onOk: async () => { setProblem(null); try { await act('restore_setup_change', { change_id: e.id, state }); await Promise.all([refresh(), onRestored()]); message.success(state === 'after' ? 'Version restored' : 'Change undone'); } catch (x) { setProblem(x instanceof Error ? x.message : 'Could not restore.'); } },
   });
-  return <Drawer open size={640} className="ss-form-drawer" title={e.label} onClose={onClose} footer={<Space className="cp-foot"><Button onClick={onClose}>Close</Button>{e.can_restore.after && <Button onClick={() => restore('after')}>Restore this version</Button>}{e.can_restore.before && <Button type="primary" onClick={() => restore('before')}>Undo this change</Button>}</Space>}>
+  return <Drawer open size={640} className="ss-form-drawer" title={e.label} onClose={onClose} footer={<Space className="l-end ss-full"><Button onClick={onClose}>Close</Button>{e.can_restore.after && <Button onClick={() => restore('after')}>Restore this version</Button>}{e.can_restore.before && <Button type="primary" onClick={() => restore('before')}>Undo this change</Button>}</Space>}>
     <Notice of={[problem && { tone: 'bad', title: problem }, compared.error && { tone: 'bad', title: (compared.error as Error).message }]} />
     <Facts items={[['Kind', e.kind_label], ['Change', <Status key="s" tone={WHAT[e.what][1]}>{WHAT[e.what][0]}</Status>], ['By', e.user_name ?? 'SupportSync'], ['When', formatDateTime(e.at)], versioned && ['Version', String(e.number)], e.note && ['Note', e.note], e.to && ['Record', <Link key="r" to={e.to}>{e.label}</Link>]]} />
-    {versioned && e.number > 1 && <label className="fs-compare"><span>Compared with</span><Select value={older} onChange={setOlder} options={Array.from({ length: e.number }, (_, i) => e.number - 1 - i).map((n) => ({ value: n, label: n ? `Version ${n}` : 'Before the first change' }))} /></label>}
+    {versioned && e.number > 1 && <label className="fs-compare l-mid l-flex l-g8 ss-gap-top"><span>Compared with</span><Select value={older} onChange={setOlder} options={Array.from({ length: e.number }, (_, i) => e.number - 1 - i).map((n) => ({ value: n, label: n ? `Version ${n}` : 'Before the first change' }))} /></label>}
     {compared.isFetching ? <Skeleton active /> : lines.length ? <dl className="fs-lines">{lines.map((l) => <div key={l.field}><dt>{l.label}</dt><dd>{l.inside ? <ul>{l.inside.map((x, i) => <li key={i}>{x}</li>)}</ul> : <><span><small>Before</small>{l.from ?? 'Empty'}</span><span><small>After</small>{l.to ?? 'Empty'}</span></>}</dd></div>)}</dl> : <p className="fs-none ss-gap-top">{e.what === 'added' ? 'Added' : 'No details'}</p>}
   </Drawer>;
 }

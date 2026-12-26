@@ -187,7 +187,7 @@ function MessageDrawer({ message, toSales, onBook, onClose }: { message: Message
         <Button onClick={() => void toSales(`/o/lead/${message.lead_id}`)}>Open lead</Button>
         {message.opportunity_id && <Button onClick={() => void toSales(`/o/opportunity/${message.opportunity_id}`)}>Open opportunity</Button>}
       </Space>
-      {message.text && <Typography.Paragraph className="demo-message">{message.text}</Typography.Paragraph>}
+      {message.text && <Typography.Paragraph className="l-pre">{message.text}</Typography.Paragraph>}
       <Descriptions column={1} size="small" bordered items={[
         { key: 'name', label: 'Contact', children: message.name ?? 'Not recorded' },
         { key: 'title', label: 'Job title', children: message.job_title ?? 'Not recorded' },

@@ -4,11 +4,9 @@
 .ir-h { margin: 12px 0 6px; font-size: 13px; }
 .ir-hl7 { margin: 0; padding: 12px; max-height: 260px; overflow: auto; font-family: var(--ant-font-family-code); font-size: 12px; line-height: 1.6; background: var(--ant-color-fill-quaternary); border-radius: 6px; }
 .ir-orgs { display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 8px 12px; align-items: center; margin-bottom: 20px; }
-.ir-choice { display: grid; gap: 8px; }
 .ir-share { margin: 0 0 12px; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) { .ir-orgs { grid-template-columns: 1fr; } }
 .ir-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.ir-foot { display: flex; justify-content: space-between; }
 .ir-amount { display: grid; grid-template-columns: 1fr 90px; gap: 8px; }
 .ir-amount .ss-number { width: 100%; }
 @media (max-width: 767px) { .ir-two { grid-template-columns: 1fr; } }

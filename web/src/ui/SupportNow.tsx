@@ -17,11 +17,11 @@ export function SupportCard({ lang, support, inPage }: { lang: 'en' | 'es'; supp
     <section ref={card} hidden={wait} className="sn-card" lang={lang} role={inPage ? 'status' : undefined}>
       {inPage && <h2>{t.title}</h2>}
       <p>{t.lead}</p>
-      <div className="sn-do">
+      <div className="sn-do l-grid l-g8 l-one">
         <Button type="primary" size="large" block href="tel:988">{t.call988}</Button>
         <Button size="large" block href={lang === 'es' ? 'sms:988?&body=AYUDA' : 'sms:988'}>{t.text988}</Button>
         <Button size="large" block href="tel:911">{t.call911}</Button>
-        {support.line && <Button size="large" block href={`tel:${support.line.replace(/[^\d+]/g, '')}`}><span>{t.own} <span className="sn-number">{support.line}</span></span></Button>}
+        {support.line && <Button size="large" block href={`tel:${support.line.replace(/[^\d+]/g, '')}`}><span>{t.own} <span className="l-nowrap">{support.line}</span></span></Button>}
       </div>
       {support.told && <p className="sn-told">{t.told}</p>}
     </section>

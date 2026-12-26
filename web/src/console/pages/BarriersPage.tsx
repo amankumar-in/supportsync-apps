@@ -34,7 +34,7 @@ function Work({ b, d, may, onClose }: { b: Barrier; d: Data; may: boolean; onClo
   return (
     <Drawer open size={640} className="ss-form-drawer" title={`${b.number} ${b.doing}`} onClose={onClose} footer={may ? <div className="ss-drawer-footer"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save</Button></div> : null}>
       {b.stops && <Alert type="warning" showIcon className="ss-gap-bottom" title="The person could not finish because of this" />}
-      <Typography.Paragraph className="acc-words">{b.problem}</Typography.Paragraph>
+      <Typography.Paragraph className="l-preline">{b.problem}</Typography.Paragraph>
       <Facts items={[['Page', b.page ?? 'Not given'], ['Uses', b.uses.join(', ') || 'Not given'], ['Came from', b.agency ? `${b.from}, ${b.agency}` : b.from], ['Language', b.lang === 'es' ? 'Spanish' : 'English'], ['Sent', formatDateTime(b.created_at)]]} />
       {may && <Form form={form} layout="vertical" className="ss-gap-top" initialValues={{ state: b.state, owner_id: b.owner_id ?? undefined, due_on: b.due_on, answer: b.answer }} onFinish={(v: Record<string, unknown>) => void save(`/api/console/accessibility/${b.id}`, 'POST', v, 'Report saved')}>
         <Problem error={problem} />

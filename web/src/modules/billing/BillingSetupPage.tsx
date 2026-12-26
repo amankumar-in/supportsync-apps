@@ -65,7 +65,7 @@ export function BillingSetupPage() {
       <Head title="Billing setup" actions={settings(can) && <Button onClick={() => setLookup(true)}>Code lookup</Button>} />
       {groups.map((g) => (
         <Section key={g.title} title={g.title}>
-          <ul className="bl-index">{g.areas.map((a) => <li key={a.key}><Link to={paths.setupAt(a.key)}><b>{a.label}</b><span>{a.what}</span><em><Open area={a.key} /></em><Icon name="right" /></Link></li>)}</ul>
+          <ul className="bl-index l-list">{g.areas.map((a) => <li key={a.key}><Link to={paths.setupAt(a.key)}><b>{a.label}</b><span>{a.what}</span><em><Open area={a.key} /></em><Icon name="right" /></Link></li>)}</ul>
         </Section>
       ))}
       <SetupReferenceDrawer open={lookup} onClose={() => setLookup(false)} />

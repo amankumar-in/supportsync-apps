@@ -108,10 +108,10 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
     if (!file) return <div className="dx-preview-loading"><Spin size="large" /></div>;
     // A scan holds no words of its own: a search looks through what was read from it.
     if (kind === 'pdf') return <PdfPages data={file.data} zoom={zoom} onZoom={setZoom} recognized={() => api<{ text: string }>(`/api/documents/${doc.id}/text${reason ? `?reason=${encodeURIComponent(reason)}` : ''}`).then((r) => r.text)} className={`dx-preview-pdf dx-rotate-pages-${rotate}`} />;
-    if (kind === 'image') return <div className="dx-preview-image"><img src={file.url} alt={doc.name} className={`dx-zoom-${Math.round(zoom * 100)} dx-rotate-${rotate}`} /></div>;
+    if (kind === 'image') return <div className="dx-preview-image l-top l-flex l-center"><img src={file.url} alt={doc.name} className={`dx-zoom-${Math.round(zoom * 100)} dx-rotate-${rotate}`} /></div>;
     if (kind === 'text') return <pre className="dx-preview-text">{file.text}</pre>;
-    if (kind === 'audio') return <div className="dx-preview-media"><audio controls src={file.url} aria-label={doc.name} /></div>;
-    return <div className="dx-preview-media"><video controls src={file.url} aria-label={doc.name} className="dx-preview-video" /></div>;
+    if (kind === 'audio') return <div className="l-mid l-flex l-center ss-full"><audio controls src={file.url} aria-label={doc.name} /></div>;
+    return <div className="l-mid l-flex l-center ss-full"><video controls src={file.url} aria-label={doc.name} className="dx-preview-video" /></div>;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [problem, kind, file, zoom, rotate, doc, html]);
 
@@ -123,7 +123,7 @@ export function Preview({ docs, index, onIndex, onClose, onDetails }: { docs: Do
       <header className="dx-preview-bar">
         <span className="dx-preview-title">
           {tool('Close preview', 'close', onClose)}
-          <span className="dx-preview-name">
+          <span className="dx-preview-name l-grid l-min0">
             <b>{doc.name}</b>
             <small>{doc.number} · version {doc.version}{doc.member_name ? ` · ${doc.member_name}` : ''}</small>
           </span>

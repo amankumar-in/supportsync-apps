@@ -56,7 +56,7 @@ function Body({ data }: { data: Data }) {
     const c = s.confirmations[key];
     if (c) return <Tooltip title={`${confirmable[key]}: ${c.source}`}><Status tone="good">Confirmed by {c.byName} · {formatDate(c.at)}</Status></Tooltip>;
     if (!set) return <Typography.Text type="secondary">Not set</Typography.Text>;
-    return <span className="wf-setting-status"><Status tone="warn">Not confirmed</Status>{canEdit && <Button data-saves size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
+    return <span className="wf-setting-status l-mid l-iflex l-wrap l-g8"><Status tone="warn">Not confirmed</Status>{canEdit && <Button data-saves size="small" onClick={() => { form.resetFields(); setConfirming(key); }}>Confirm</Button>}</span>;
   };
   const row = (label: string, control: ReactNode, confirmKey?: string, set = true) => (
     <div className="wf-setting"><span className="wf-setting-label">{label}</span><span className="wf-setting-control">{control}</span><span className="wf-setting-confirm">{confirmKey ? status(confirmKey, set) : null}</span></div>
@@ -67,7 +67,7 @@ function Body({ data }: { data: Data }) {
   const types = (picklist('wf_credential_type')?.options ?? []).filter((o) => o.active !== false);
   const options = (list: string) => (picklist(list)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }));
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <ClearanceRules />
       <Card size="small" title="Staff profile">
         {options('wf_staff_classification').map((t) => <div key={t.value}>{row(`Required for ${t.label.toLowerCase()} staff`, <Select mode="multiple" aria-label={`Required for ${t.label.toLowerCase()} staff`} disabled={!canEdit} value={s.requiredByType[t.value] ?? []} options={data.requirable.map((key) => ({ value: key, label: object('staff_profile')?.fields.find((f) => f.key === key)?.label ?? key }))} showSearch={{ optionFilterProp: 'label' }} onChange={(v) => void patch({ requiredByType: { ...s.requiredByType, [t.value]: v } })} />)}</div>)}

@@ -25,7 +25,7 @@ export interface Fact { label: string; path: string | null; known: 'verified' | 
 const KNOWN: Record<Fact['known'], { text: string; color?: string }> = { verified: { text: 'Verified', color: 'green' }, member_reported: { text: 'Member reported', color: 'gold' }, staff_entered: { text: 'Entered by staff' } };
 /** What a draft rests on, folded under it: each source with its place and how it is known (TELE-213). A draft made before the list existed has none. */
 export function Sources({ facts }: { facts: Fact[] | undefined }) {
-  return facts?.length ? <details className="ai-facts"><summary>Sources ({facts.length})</summary><ul>{facts.map((f, i) => <li key={`${f.label}${i}`}>{f.path ? <Link to={f.path}>{f.label}</Link> : <span>{f.label}</span>}<Tag variant="filled" color={KNOWN[f.known].color}>{KNOWN[f.known].text}</Tag></li>)}</ul></details> : null;
+  return facts?.length ? <details className="ai-facts l-mt12"><summary>Sources ({facts.length})</summary><ul>{facts.map((f, i) => <li key={`${f.label}${i}`}>{f.path ? <Link to={f.path}>{f.label}</Link> : <span>{f.label}</span>}<Tag variant="filled" color={KNOWN[f.known].color}>{KNOWN[f.known].text}</Tag></li>)}</ul></details> : null;
 }
 /** The mark that every AI draft carries until a person decides about it. */
 export const PROPOSED = 'AI draft, not reviewed';
@@ -84,7 +84,7 @@ function Review({ draft, onVersion }: { draft: Draft<{ changes: Change[]; facts?
       <ul className="ai-changes">{list.map((c) => (
         <li key={c.key}>
           <span className="ai-tick">{c.type !== 'check' && <Checkbox aria-label={`Keep: ${c.title}`} checked={keep.includes(c.key)} onChange={(e) => setKeep(e.target.checked ? [...keep, c.key] : keep.filter((k) => k !== c.key))} />}</span>
-          <div className="ai-change"><div><Tag className="ai-tag" variant="filled" color={c.type === 'check' ? 'gold' : 'blue'}>{TYPE[c.type]}</Tag><strong>{c.title}</strong></div>
+          <div className="ai-change l-grow l-min0"><div><Tag className="ai-tag" variant="filled" color={c.type === 'check' ? 'gold' : 'blue'}>{TYPE[c.type]}</Tag><strong>{c.title}</strong></div>
             {c.type === 'new_goal' && c.action && <p className="ai-more">Action: {c.action}{/[.!?]$/.test(c.action) ? '' : '.'} Owner: {who}</p>}{c.type === 'progress' && <p className="ai-more">{c.was && c.status_label && c.was !== c.status_label ? `Was: ${c.was}. Now: ${c.status_label}` : `Status: ${c.status_label ?? c.was ?? ''}`}</p>}{c.type === 'new_action' && <p className="ai-more">Goal: {c.goal}{/[.!?]$/.test(c.goal ?? '') ? '' : '.'} Owner: {who}</p>}{c.type === 'check' && c.detail && <p className="ai-more">{c.detail}</p>}
             <p>{from(c)}</p></div>
           {c.type === 'check' ? can('task.create') && <Button size="small" disabled={tasks.includes(c.key)} onClick={() => void run(async () => { await act('task_from_draft_check', { id: draft.id, key: c.key }); setTasks([...tasks, c.key]); void message.success('Task added'); })}>{tasks.includes(c.key) ? 'Task added' : 'Add task'}</Button> : <Button size="small" onClick={() => { form.setFieldsValue(c); setEdit(c); }}>Edit</Button>}

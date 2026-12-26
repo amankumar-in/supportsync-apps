@@ -25,7 +25,7 @@ export function SharedDocuments({ memberId, canEdit }: { memberId: string; canEd
   };
   const stop = async (d: Doc) => { try { await api(`/api/members/${memberId}/portal/documents/${d.id}`, { method: 'DELETE' }); await q.refetch(); } catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } };
   return (
-    <section className="ps-card" aria-label="Shared documents">
+    <section className="l-grid l-g12" aria-label="Shared documents">
       <header className="ps-head"><Typography.Title level={5}>Shared documents</Typography.Title>{canEdit && <Button onClick={() => setAdding(true)}>Share a document</Button>}</header>
       {shared.length === 0 ? <Typography.Paragraph type="secondary">No shared documents</Typography.Paragraph> : (
         <ul className="ps-list">{shared.map((d) => (

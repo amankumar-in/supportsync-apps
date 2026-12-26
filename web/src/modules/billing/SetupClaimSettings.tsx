@@ -37,7 +37,7 @@ function CodeList({ id, value = [], onChange }: { id?: string; value?: string[];
 /** The agency's own denial cause for chosen reason codes, used before the standard grouping (BILL-200). */
 function CauseMap({ id, value = {}, onChange }: { id?: string; value?: Record<string, string>; onChange?: (next: Record<string, string>) => void }) {
   const { picklist } = useMeta(); const find = useCodeSearch(); const codes = Object.keys(value).sort((a, b) => a.localeCompare(b, 'en', { numeric: true })); const meaning = useMeanings(codes.length > 0); const causes = (picklist('denial_root_cause')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
-  return <div className="bl-cause">
+  return <div className="bl-cause l-grid l-g12">
     {codes.map((c) => <div key={c}><span><b className="bl-code">{c}</b> {meaning.get(c)}</span><Select value={value[c]} options={causes} aria-label={`Cause for ${c}`} onChange={(v) => onChange?.({ ...value, [c]: v })} /><Button type="text" icon={<Icon name="close" />} aria-label={`Remove ${c}`} onClick={() => { const { [c]: _gone, ...rest } = value; onChange?.(rest); }} /></div>)}
     <Select id={id} className="ss-full" value={null} placeholder="Add a reason code" onChange={(c: string | null) => { if (c) onChange?.({ ...value, [c]: 'other' }); }} showSearch={{ filterOption: false, onSearch: find.onSearch }} loading={find.busy} notFoundContent={find.busy ? 'Searching…' : 'No codes match'} options={find.codes.filter((c) => !(c.value in value))} />
   </div>;

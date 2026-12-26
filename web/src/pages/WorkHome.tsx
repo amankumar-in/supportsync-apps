@@ -36,7 +36,7 @@ function VisitRow({ a, next, past }: { a: Visit; next: boolean; past: boolean })
       <time dateTime={a.start}>{a.all_day ? 'All day' : formatClock(a.start)}</time>
       {a.member ? <Face name={a.member.name} /> : <span className="hm-visit-none" />}
       <span className="hm-visit-who"><Link to={to}>{a.member ? (privacy ? initialsOf(a.member.name) : a.member.name) : a.title ?? 'Appointment'}</Link><small>{[a.member ? (privacy && a.title ? hideName(a.title, a.member.name) : a.title) : null, a.all_day ? null : `${minutes(a)} min`].filter(Boolean).join(' · ')}</small></span>
-      <span className="hm-visit-end">
+      <span className="hm-visit-end l-mid l-flex l-g8 l-rel">
         {status === 'checked_in' && <Status tone="info">Checked in</Status>}{status === 'in_session' && <Status tone="info">In progress</Status>}{status === 'completed' && note && <Status tone="good">Done</Status>}
         {status === 'no_show' && <Status tone="warn">No-show</Status>}{status.startsWith('cancelled') && <Status tone="none">Canceled</Status>}
         {step && <Button type={next ? 'primary' : 'default'} onClick={() => navigate(to)}>{step}</Button>}
@@ -49,7 +49,7 @@ function VisitRow({ a, next, past }: { a: Visit; next: boolean; past: boolean })
 function FirstDays() {
   return (
     <Panel title="Getting started">
-      <ul className="hm-first">
+      <ul className="hm-first l-list l-grid l-g4">
         <li><Link to="/calendar/availability"><b>Set your working hours</b><span>So that visits are booked when you work.</span></Link></li>
         <li><Link to="/settings/signature"><b>Add your signature</b><span>You sign notes with it.</span></Link></li>
         <li><Link to="/settings/notifications"><b>Choose your notifications</b><span>What reaches you by email or text.</span></Link></li>
@@ -118,7 +118,7 @@ export function WorkHome({ below }: { below?: ReactNode }) {
         {schedule && (day.isPending || Boolean(day.error) || visits.length > 0) && (
           <Panel title={care ? 'Today’s visits' : isCompany(meta) ? 'Today’s meetings' : 'Today’s calendar'} count={visits.length || undefined} flush extra={care ? <Link to="/calendar/day-sheet">Day sheet</Link> : <Link to="/calendar">Open calendar</Link>}>
             {day.isPending ? <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 3 }} /></div> : day.error ? <Nothing title="The schedule could not be loaded" action={<Button onClick={() => void day.refetch()}>Try again</Button>} />
-              : visits.length ? <ol className="hm-visits">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === lead?.id} past={past(a)} />)}</ol>
+              : visits.length ? <ol className="l-list">{visits.map((a) => <VisitRow key={a.id} a={a} next={!setup && a.id === lead?.id} past={past(a)} />)}</ol>
                 : <p className="dy-none mw-pad">No {word}s today</p>}
           </Panel>
         )}

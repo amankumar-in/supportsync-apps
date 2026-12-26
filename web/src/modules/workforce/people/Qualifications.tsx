@@ -33,7 +33,7 @@ export function Qualifications({ userId, credentials, enrollments, screenings, c
           <Section title="Licenses and certifications" extra={canAdd && <Button size="small" onClick={() => setAdding('staff_credential')}>Add credential</Button>}>
             <DataTable opens={{ to: (r) => `/o/staff_credential/${r.id}` }} size="small" rowKey="id" dataSource={credentials} pagination={false} locale={{ emptyText: 'No credentials' }} cards={['s', 'e']}
               columns={[
-                { title: 'Credential', key: 'n', render: (_, r) => <><b>{r.name}</b>{r.identifier ? <span className="wf-sub">{r.identifier}</span> : null}</> },
+                { title: 'Credential', key: 'n', render: (_, r) => <><b>{r.name}</b>{r.identifier ? <span className="wf-sub l-quiet l-block l-small">{r.identifier}</span> : null}</> },
                 { title: 'Expires', key: 'e', render: (_, r) => formatDate(r.expiry_date) },
                 { title: 'Status', key: 's', render: (_, r) => <CredentialTag state={r.state} /> },
               ]} />
@@ -41,7 +41,7 @@ export function Qualifications({ userId, credentials, enrollments, screenings, c
           <Section title="Payer enrollment" extra={canEnroll && <Button size="small" onClick={() => setAdding('payer_enrollment')}>Add enrollment</Button>}>
             <DataTable opens={{ to: (r) => `/o/payer_enrollment/${r.id}` }} size="small" rowKey="id" dataSource={enrollments} pagination={false} locale={{ emptyText: 'No payer enrollments' }} cards={['s', 'e']}
               columns={[
-                { title: 'Payer', key: 'p', render: (_, r) => <><b>{r.payer ?? r.number}</b>{r.provider_number ? <span className="wf-sub">ID {r.provider_number}</span> : null}{r.counties?.length ? <span className="wf-sub">{r.counties.map((c) => pick('county_ca', c)).join(', ')}</span> : null}</> },
+                { title: 'Payer', key: 'p', render: (_, r) => <><b>{r.payer ?? r.number}</b>{r.provider_number ? <span className="wf-sub l-quiet l-block l-small">ID {r.provider_number}</span> : null}{r.counties?.length ? <span className="wf-sub l-quiet l-block l-small">{r.counties.map((c) => pick('county_ca', c)).join(', ')}</span> : null}</> },
                 { title: 'Effective', key: 'e', render: (_, r) => (r.effective_date ? `${formatDate(r.effective_date)}${r.end_date ? ` to ${formatDate(r.end_date)}` : ''}` : '') },
                 { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'approved' ? 'good' : ['denied', 'suspended'].includes(r.status) ? 'bad' : 'none'}>{pick('wf_enrollment_status', r.status)}</Status> },
               ]} />
@@ -71,7 +71,7 @@ function TrainingSide({ userId }: { userId: string }) {
       <Section title="Assigned training" extra={<Link to={`/workforce/training?person=${userId}`}>Open training</Link>}>
         <DataTable opens={null} size="small" rowKey="assignment_id" dataSource={t.items} pagination={false} locale={{ emptyText: 'No assigned training' }} cards={['d', 's']}
           columns={[
-            { title: 'Course', key: 'c', render: (_, r) => <><b>{r.course.title}</b>{r.blocking ? <span className="wf-sub">Needed before a case is assigned</span> : null}</> },
+            { title: 'Course', key: 'c', render: (_, r) => <><b>{r.course.title}</b>{r.blocking ? <span className="wf-sub l-quiet l-block l-small">Needed before a case is assigned</span> : null}</> },
             { title: 'Due', key: 'd', render: (_, r) => formatDate(r.due_date) },
             { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'overdue' ? 'bad' : r.status === 'complete' ? 'good' : 'none'}>{r.status_label}</Status> },
           ]} />
@@ -79,12 +79,12 @@ function TrainingSide({ userId }: { userId: string }) {
       <Section title="Completed training">
         <DataTable opens={null} size="small" rowKey="id" dataSource={t.transcript} pagination={t.transcript.length > 15 ? { pageSize: 15, showSizeChanger: false } : false} locale={{ emptyText: 'No completed training' }} cards={['d', 's']}
           columns={[
-            { title: 'Course', key: 'c', render: (_, r) => <><b>{r.title}</b>{r.hours ? <span className="wf-sub">{r.hours} {r.hours === 1 ? 'hour' : 'hours'}</span> : null}</> },
+            { title: 'Course', key: 'c', render: (_, r) => <><b>{r.title}</b>{r.hours ? <span className="wf-sub l-quiet l-block l-small">{r.hours} {r.hours === 1 ? 'hour' : 'hours'}</span> : null}</> },
             { title: 'Completed', key: 'd', render: (_, r) => formatDate(r.completed_on) },
             { title: 'Valid until', key: 'e', render: (_, r) => formatDate(r.expires_on) },
             { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'verified' ? 'good' : r.status === 'rejected' ? 'bad' : 'warn'}>{pick('wf_completion_status', r.status)}</Status> },
           ]} />
-        {t.hours_total > 0 && <p className="wf-total">Total hours: {t.hours_total}</p>}
+        {t.hours_total > 0 && <p className="l-quiet">Total hours: {t.hours_total}</p>}
       </Section>
     </div>
   );

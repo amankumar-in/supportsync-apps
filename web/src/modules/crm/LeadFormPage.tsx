@@ -20,7 +20,7 @@ function QuestionPanel({ q, before, fields, onSave, onClose }: { q: Question; be
   const [draft, setDraft] = useState(q); const field = fields.find((f) => f.key === q.key) ?? SOURCE; const set = (patch: Partial<Question>) => setDraft({ ...draft, ...patch });
   const askable = before.filter((b) => fields.find((f) => f.key === b.key)?.options); const on = fields.find((f) => f.key === draft.showIf?.key);
   return (
-    <Drawer open title="Question" size={640} onClose={onClose} footer={<div className="crm-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={Boolean(draft.showIf && !draft.showIf.value)} onClick={() => onSave({ ...draft, label: draft.label?.trim() || undefined })}>Save question</Button></div>}>
+    <Drawer open title="Question" size={640} onClose={onClose} footer={<div className="l-flex l-g8 l-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={Boolean(draft.showIf && !draft.showIf.value)} onClick={() => onSave({ ...draft, label: draft.label?.trim() || undefined })}>Save question</Button></div>}>
       <Form layout="vertical">
         <Form.Item label="Saved in"><b>Lead, {field.label}</b></Form.Item>
         {q.key !== 'source_detail' && <Form.Item label="Label" htmlFor="q-label"><Input id="q-label" value={draft.label ?? ''} placeholder={field.label} maxLength={120} onChange={(e) => set({ label: e.target.value })} /></Form.Item>}
@@ -54,7 +54,7 @@ function TryForm({ config, fields, onClose }: { config: FormConfig; fields: Form
   };
   const asked = config.questions.filter((q) => !q.hidden).map((q) => { const f = fields.find((x) => x.key === q.key); return { ...q, label: q.label || f?.label || q.key, type: f?.type ?? 'text', required: q.required === true, hidden: false, options: f?.options }; });
   return (
-    <Drawer open title="Try form" size={640} onClose={onClose} footer={<div className="crm-foot"><Button onClick={onClose}>Close</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Try form</Button></div>}>
+    <Drawer open title="Try form" size={640} onClose={onClose} footer={<div className="l-flex l-g8 l-end"><Button onClick={onClose}>Close</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Try form</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" requiredMark="optional" onFinish={(v) => void run(v)}><LeadFormFields questions={asked} /></Form>
       {writes && <Section title="Saved on the lead"><Facts items={writes.map((w) => [w.field, words(w.value, w.field)])} /></Section>}
@@ -69,7 +69,7 @@ function ShareDialog({ form, onClose }: { form: LeadForm; onClose: () => void })
     <Modal open title="Share form" width={640} onCancel={onClose} footer={<Button onClick={onClose}>Close</Button>}>
       <Form layout="vertical">
         {([['Link', formLink(form.token)], ['Embed code', embedCode(form)], ['Popup code', popupCode(form)]] as const).map(([what, text]) => (
-          <Form.Item key={what} label={what}><div className="crm-share"><Input.TextArea readOnly value={text} aria-label={what} autoSize={{ minRows: 1, maxRows: 4 }} /><Button onClick={() => void copy(text, what)}>Copy</Button></div></Form.Item>
+          <Form.Item key={what} label={what}><div className="l-top l-flex l-g8"><Input.TextArea readOnly value={text} aria-label={what} autoSize={{ minRows: 1, maxRows: 4 }} /><Button onClick={() => void copy(text, what)}>Copy</Button></div></Form.Item>
         ))}
       </Form>
     </Modal>

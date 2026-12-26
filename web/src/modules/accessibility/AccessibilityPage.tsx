@@ -48,7 +48,7 @@ function ReportForm({ w, lang, from, who }: { w: Words; lang: Lang; from: string
   };
   if (sent) {
     const link = `${window.location.origin}/accessibility/${sent.key}`;
-    return <Alert type="success" showIcon role="status" title={w.sent(sent.number)} description={<><p>{w.answerBy(day(sent.due_on, lang))}</p>{who !== 'staff' && <><p>{w.keep}</p><p className="acc-link"><a href={link}>{link}</a></p></>}<div className="acc-actions">{who !== 'staff' && <Button onClick={() => void navigator.clipboard.writeText(link).then(() => message.success(w.copied))}>{w.copy}</Button>}<Button onClick={() => setSent(null)}>{w.another}</Button></div></>} />;
+    return <Alert type="success" showIcon role="status" title={w.sent(sent.number)} description={<><p>{w.answerBy(day(sent.due_on, lang))}</p>{who !== 'staff' && <><p>{w.keep}</p><p className="l-any"><a href={link}>{link}</a></p></>}<div className="l-flex l-wrap l-g8">{who !== 'staff' && <Button onClick={() => void navigator.clipboard.writeText(link).then(() => message.success(w.copied))}>{w.copy}</Button>}<Button onClick={() => setSent(null)}>{w.another}</Button></div></>} />;
   }
   return (
     <Form form={form} layout="vertical" initialValues={{ page: from ?? undefined, uses: [], stops: false }} onFinish={(v) => void send(v as Record<string, unknown>)} className="acc-form">
@@ -65,7 +65,7 @@ function ReportForm({ w, lang, from, who }: { w: Words; lang: Lang; from: string
 
 const One = ({ r, w, lang }: { r: Report; w: Words; lang: Lang }) => (
   <article className="acc-report"><h3>{w.report(r.number)} <Status tone={TONE[r.state]}>{w.state[r.state]}</Status></h3><p>{r.doing}</p>
-    {r.answer ? <><h4>{w.answer}</h4><p className="acc-words">{r.answer}</p></> : <p>{w.answerBy(day(r.due_on, lang))}</p>}<small>{w.sentOn(day(r.sent_at, lang))}</small></article>
+    {r.answer ? <><h4>{w.answer}</h4><p className="l-preline">{r.answer}</p></> : <p>{w.answerBy(day(r.due_on, lang))}</p>}<small>{w.sentOn(day(r.sent_at, lang))}</small></article>
 );
 function Answer({ id, w, lang }: { id: string; w: Words; lang: Lang }) {
   const query = useQuery({ queryKey: ['accessibility', id], queryFn: () => api<Report>(`/api/public/accessibility/${encodeURIComponent(id)}`), retry: false });

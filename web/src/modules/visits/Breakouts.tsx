@@ -14,7 +14,7 @@ export function Breakouts({ room }: { room: Room }) {
   if (!breakout.active) {
     const rooms = Array.from({ length: count }, (_, i) => names[i]?.trim() || `Room ${i + 1}`); const at = (id: string) => { const n = place[id] ?? -1; return n < count ? n : -1; }; const placed = everyone.filter((p) => at(p.id) >= 0).length;
     return (
-      <div className="vv-breakout">
+      <div className="vv-breakout l-grid l-g16">
         <div className="vv-breakout-row is-stacked"><span>Number of rooms</span><Choose label="Number of rooms" options={COUNTS} value={count} onChange={setCount} /></div>
         {rooms.map((_, i) => <label key={i} className="vv-breakout-row"><span>Name of room {i + 1}</span><Input value={names[i] ?? `Room ${i + 1}`} maxLength={40} onChange={(e) => setNames({ ...names, [i]: e.target.value })} /></label>)}
         <h3>Assignments</h3>
@@ -27,7 +27,7 @@ export function Breakouts({ room }: { room: Room }) {
   }
   const rooms = breakout.rooms ?? []; const send = () => { if (say.trim()) { actions.breakoutSay(say.trim()); setSay(''); } };
   return (
-    <div className="vv-breakout">
+    <div className="vv-breakout l-grid l-g16">
       <p className="vv-quiet">Current room: {breakout.mine?.name ?? 'Main room'}</p>
       {rooms.map((r) => (
         <section key={r.id} className="vv-breakout-room" aria-label={r.name}>
@@ -36,7 +36,7 @@ export function Breakouts({ room }: { room: Room }) {
           {r.seats.map((p) => <label key={p.id} className="vv-breakout-row"><span>{p.name}{p.id === me.id ? ' (you)' : ''}</span><Select value={r.id} options={rooms.map((x) => ({ value: x.id, label: x.name }))} aria-label={`Move ${p.name}`} onChange={(to) => actions.breakoutMove(p.id, to)} /></label>)}
         </section>
       ))}
-      <div className="vv-breakout-say"><Input value={say} maxLength={300} placeholder="Message to all rooms" aria-label="Message to all rooms" onChange={(e) => setSay(e.target.value)} onPressEnter={send} /><Button data-saves disabled={!say.trim()} onClick={send}>Send</Button></div>
+      <div className="l-flex l-g8"><Input value={say} maxLength={300} placeholder="Message to all rooms" aria-label="Message to all rooms" onChange={(e) => setSay(e.target.value)} onPressEnter={send} /><Button data-saves disabled={!say.trim()} onClick={send}>Send</Button></div>
       <Button block onClick={() => setEnd(true)}>End breakout rooms</Button>
       {end && <Ask title="End breakout rooms" ok="End breakout rooms" onClose={() => setEnd(false)} onOk={async () => { actions.breakoutEnd(); }}><p>All rooms close now and everyone returns to the main room.</p></Ask>}
     </div>

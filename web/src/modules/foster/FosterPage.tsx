@@ -26,7 +26,7 @@ function Homes() {
   return (
     <>
       <div className="cp-bar">
-        <div className="fc-tools"><Segmented className="cp-scroll" value={show} onChange={(v) => setShow(String(v))} options={[{ value: 'current', label: 'Current' }, { value: 'beds', label: 'Open beds' }, { value: 'applicant', label: 'Applicants' }, { value: 'ended', label: 'Ended' }]} /><Input.Search allowClear placeholder="Search homes" aria-label="Search homes" className="cp-filter" onChange={(e) => setText(e.target.value)} /></div>
+        <div className="fc-tools l-mid l-flex l-wrap l-g8"><Segmented className="cp-scroll" value={show} onChange={(v) => setShow(String(v))} options={[{ value: 'current', label: 'Current' }, { value: 'beds', label: 'Open beds' }, { value: 'applicant', label: 'Applicants' }, { value: 'ended', label: 'Ended' }]} /><Input.Search allowClear placeholder="Search homes" aria-label="Search homes" className="cp-filter" onChange={(e) => setText(e.target.value)} /></div>
         {can('foster_home.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setOpen(true)}>New home</Button>}
       </div>
       <DataTable<Home> rowKey="id" loading={q.isLoading} dataSource={rows} opens={{ to: (h) => `${PATHS.foster_home}/${h.id}` }} pagination={{ pageSize: 25, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No homes' }} columns={[

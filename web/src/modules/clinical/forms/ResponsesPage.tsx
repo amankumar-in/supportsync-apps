@@ -70,7 +70,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
           <DataTable<ResponseRow> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={data.records as unknown as ResponseRow[]} cards={['Member', 'Status']}
             pagination={{ current: page, pageSize: 50, total: data.total ?? 0, onChange: setPage, hideOnSinglePage: true }} locale={{ emptyText: 'No form responses' }}
             columns={[
-              { title: 'Form', key: 'f', render: (_, r) => <><b>{r.form_name}</b><div className="cl-muted">{r.number}</div></> },
+              { title: 'Form', key: 'f', render: (_, r) => <><b>{r.form_name}</b><div className="l-faint">{r.number}</div></> },
               { title: 'Member', key: 'm', render: (_, r) => <MemberLink id={r.member_id} name={(r._labels as Record<string, string> | undefined)?.member_id} /> },
               { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on) },
               { title: 'Result', key: 's', render: (_, r) => scoreWords(r.total_score, r.score_band, String(r.outcome ?? '')) },
@@ -134,7 +134,7 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
             <DataTable<Result> opens={{ to: (r) => `/forms/responses/${r.id}` }} rowKey="id" dataSource={rows} pagination={{ pageSize: 50, hideOnSinglePage: true }} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No responses' }} cards={['Administered', 'Status']}
               expandable={{ expandedRowRender: (r) => <dl className="cl-inline">{columns.filter((c) => r.values[c.key]).map((c) => <div key={c.key}><dt>{c.label}</dt><dd>{r.values[c.key]}</dd></div>)}</dl> }}
               columns={[
-                { title: 'Member', key: 'm', render: (_, r) => <><b>{r.member}</b><div className="cl-muted">{r.number}</div></>, sorter: (a, b) => a.member.localeCompare(b.member) },
+                { title: 'Member', key: 'm', render: (_, r) => <><b>{r.member}</b><div className="l-faint">{r.number}</div></>, sorter: (a, b) => a.member.localeCompare(b.member) },
                 { title: 'Administered', key: 'd', render: (_, r) => formatDate(r.administered_on), sorter: (a, b) => (a.administered_on ?? '').localeCompare(b.administered_on ?? '') },
                 ...shown.map((c) => ({ title: c.label, key: c.key, ellipsis: true, render: (_: unknown, r: Result) => r.values[c.key], sorter: (a: Result, b: Result) => (a.values[c.key] ?? '').localeCompare(b.values[c.key] ?? '', undefined, { numeric: true }) })),
                 ...(rows.some((r) => r.total_score != null) ? [{ title: 'Score', key: 'score', render: (_: unknown, r: Result) => r.total_score, sorter: (a: Result, b: Result) => (a.total_score ?? 0) - (b.total_score ?? 0) }] : []),

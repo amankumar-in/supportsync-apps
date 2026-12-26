@@ -56,8 +56,8 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
           <span className="msg-row-who">{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{who}{t.member_name ? <span className="msg-quiet"> {t.person_name ? 'for' : 'about'} {t.member_name}</span> : null}</span>
           <time className="msg-row-time" dateTime={t.last_message_at ?? t.created_at}>{shortWhen(t.last_message_at ?? t.created_at)}</time>
         </span>
-        <span className="msg-row-subject">{t.subject}</span>
-        <span className="msg-row-preview">{t.sensitive ? <><LockOutlined /> Sensitive</> : t.last_preview ?? 'No messages yet'}</span>
+        <span className="msg-row-subject l-cut">{t.subject}</span>
+        <span className="l-cut l-faint l-small">{t.sensitive ? <><LockOutlined /> Sensitive</> : t.last_preview ?? 'No messages yet'}</span>
         <span className="msg-row-tags">
           {t.crisis ? <Tag color="red" variant="solid" icon={<Icon name="warning" size={12} />}>{t.crisis}</Tag> : null}
           {t.waiting_since && t.status !== 'closed' ? <span className="msg-row-needs"><Icon name="reply" size={12} />Needs reply · {waitWords(t.waiting_since)}</span> : null}
@@ -71,7 +71,7 @@ function ThreadRow({ t, active, cursor, selected, onOpen, onSelect, selectable }
           {t.priority === 'urgent' ? <Tag color="red" variant="filled">Urgent</Tag> : t.priority === 'high' ? <Tag color="orange" variant="filled">High</Tag> : null}
           {(t.tags ?? []).slice(0, 2).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
           {t.has_attachments ? <PaperClipOutlined aria-label="Has attachments" /> : null}
-          <span className="msg-row-owner">{t.assignee_name ? <Tooltip title={`Assigned to ${t.assignee_name}`}><Avatar size={20} className="msg-owner-avatar">{initials(t.assignee_name)}</Avatar></Tooltip> : <span className="msg-quiet">{t.queue_name ?? 'Unassigned'}</span>}</span>
+          <span className="l-mid l-iflex l-push">{t.assignee_name ? <Tooltip title={`Assigned to ${t.assignee_name}`}><Avatar size={20} className="msg-owner-avatar">{initials(t.assignee_name)}</Avatar></Tooltip> : <span className="msg-quiet">{t.queue_name ?? 'Unassigned'}</span>}</span>
         </span>
       </button>
     </li>
@@ -84,11 +84,11 @@ function DraftList({ rows, error, onOpen }: { rows?: DraftRow[]; error: unknown;
   if (!rows) return <Skeleton active paragraph={{ rows: 4 }} className="msg-pad" />;
   if (!rows.length) return <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No drafts" />;
   return (
-    <ul className="msg-rows">{rows.map((d) => (
+    <ul className="l-list">{rows.map((d) => (
       <li key={d.id} className="msg-row"><button type="button" className="msg-row-button" onClick={() => onOpen(d)}>
         <span className="msg-row-top"><span className="msg-row-who">{d.person_name ?? d.content.to?.name ?? (d.content.address || 'No recipient')}</span><time className="msg-row-time" dateTime={d.updated_at}>{shortWhen(d.updated_at)}</time></span>
-        <span className="msg-row-subject">{d.content.subject || d.subject || 'New message'}</span>
-        <span className="msg-row-preview">{d.sensitive ? <><LockOutlined /> Sensitive</> : d.preview || 'No text yet'}</span>
+        <span className="msg-row-subject l-cut">{d.content.subject || d.subject || 'New message'}</span>
+        <span className="l-cut l-faint l-small">{d.sensitive ? <><LockOutlined /> Sensitive</> : d.preview || 'No text yet'}</span>
         {d.shared && <span className="msg-row-tags"><Tag variant="filled">{d.mine ? 'Shared' : `Shared by ${d.user_name}`}</Tag></span>}
       </button></li>
     ))}</ul>
@@ -210,7 +210,7 @@ export function InboxPage() {
 
   const views = (
     <nav className="msg-views" aria-label="Inbox views">
-      <ul className="msg-view-list">
+      <ul className="l-list l-grid l-g2">
         {[...DAILY, ...(countOf(WHEN_ANY) || view === WHEN_ANY ? [WHEN_ANY] : []), ...(allViews || (REST.includes(view) && view !== WHEN_ANY) ? REST.filter((v) => v !== WHEN_ANY || !(countOf(WHEN_ANY) || view === WHEN_ANY)) : [])].map((v) => (
           <li key={v}><button type="button" className={`msg-view ${v === view ? 'msg-view-active' : ''}`} onClick={() => setView(v)} aria-current={v === view ? 'page' : undefined}>
             <span>{LABELS[v]}</span>{countOf(v) ? <Count n={countOf(v)} tone={v === 'mine' || v === 'unassigned' || v === 'mentions' || v === 'escalated' ? 'fresh' : undefined} /> : null}
@@ -221,7 +221,7 @@ export function InboxPage() {
       {(boot?.queues.length ?? 0) > 1 && (
         <>
           <Typography.Text type="secondary" className="msg-views-label">Team inboxes</Typography.Text>
-          <ul className="msg-view-list">{boot!.queues.filter((x) => x.active !== false).map((x) => (
+          <ul className="l-list l-grid l-g2">{boot!.queues.filter((x) => x.active !== false).map((x) => (
             <li key={x.id}><button type="button" className={`msg-view ${queueId === x.id ? 'msg-view-active' : ''}`} onClick={() => { setQueueId(queueId === x.id ? undefined : x.id); setPage(1); if (view !== 'all') setView('all'); }}><span><InboxOutlined /> {x.name}</span>{counts?.queues[x.id] ? <Count n={counts.queues[x.id]!} /> : null}</button></li>
           ))}</ul>
         </>
@@ -248,7 +248,7 @@ export function InboxPage() {
       <DateInput value={word('after') || undefined} onChange={(d) => setWord('after', d ?? '')} placeholder="On or after" aria-label="On or after" />
       <DateInput value={word('before') || undefined} onChange={(d) => setWord('before', d ?? '')} placeholder="Before" aria-label="Before" />
       <Checkbox checked={word('has') === 'attachment'} onChange={(e) => setWord('has', e.target.checked ? 'attachment' : '')}>Has a file</Checkbox>
-      <Typography.Text type="secondary" className="msg-filter-tip">Search operators: from:name, tag:housing, is:unread, assignee:me, channel:text, has:attachment, before:2026-12-01.</Typography.Text>
+      <Typography.Text type="secondary" className="l-tiny">Search operators: from:name, tag:housing, is:unread, assignee:me, channel:text, has:attachment, before:2026-12-01.</Typography.Text>
     </div>
   );
   const activeFilters = Number(unreadOnly) + Number(Boolean(queueId)) + Number(Boolean(tag)) + Number(sort !== 'newest');
@@ -265,7 +265,7 @@ export function InboxPage() {
           <header className="msg-list-head">
             {dropped.map((d) => <div key={d.channel} className="msg-hint msg-hint-warn" role="alert"><Icon name="warning" /> <span>{d.name} lost its connection {fromNow(d.since)}. {can('setup.customize') ? <Link to="/setup/messaging?tab=connections">Reconnect</Link> : 'Ask an administrator to reconnect it.'}</span></div>)}
             {!rail && (
-              <div className="msg-list-top">
+              <div className="msg-list-top l-mid l-flex l-g4">
                 <Select<Shown> value={view} onChange={setView} className="msg-view-select" variant="borderless" popupMatchSelectWidth={false} aria-label="View" options={[...DAILY, ...REST.filter((v) => !DAILY.includes(v))].map((v) => ({ value: v, label: `${LABELS[v]}${countOf(v) ? ` (${countOf(v)})` : ''}` }))} />
                 <span className="ss-toolbar-spacer" />
                 {!finding && !q && <Button type="text" icon={<Icon name="search" />} aria-label="Search conversations" onClick={() => setFinding(true)} />}
@@ -274,7 +274,7 @@ export function InboxPage() {
                 <Dropdown trigger={['click']} menu={{ items: [...(phone && canEdit ? [{ key: 'pick', label: picking ? 'Stop selecting' : 'Select conversations', onClick: () => { if (picking) setSelected([]); setPicking(!picking); } }] : []), { key: 'refresh', label: 'Refresh', onClick: () => void refresh() }, { type: 'divider' as const }, { key: '/messages/templates', label: <Link to="/messages/templates">Templates</Link> }, { key: '/messages/broadcasts', label: <Link to="/messages/broadcasts">Broadcasts</Link> }, { key: '/chat', label: <Link to="/chat">Staff chat</Link> }, ...(manages ? [{ key: 'manage', label: <Link to="/setup/messaging?tab=inboxes">Team inbox settings</Link> }] : [])] }}><Button type="text" icon={<Icon name="more" />} aria-label="More" /></Dropdown>
               </div>
             )}
-            {(rail || finding || q) && <div className="msg-list-search">
+            {(rail || finding || q) && <div className="msg-list-search l-flex l-g8">
               <Input ref={searchRef} autoFocus={!rail && finding} onBlur={() => { if (!q) setFinding(false); }} allowClear prefix={<SearchOutlined />} placeholder="Search conversations" value={q} onChange={(e) => { setQ(e.target.value); setPage(1); }} aria-label="Search conversations" />
               {rail && filterButton}
               {rail && <Tooltip title="Refresh"><Button icon={<ReloadOutlined />} onClick={() => void refresh()} aria-label="Refresh" loading={list.isFetching && !list.isLoading} /></Tooltip>}
@@ -301,7 +301,7 @@ export function InboxPage() {
               : list.isLoading ? <Skeleton active paragraph={{ rows: 8 }} className="msg-pad" />
               : list.error ? <Stopped error={list.error} onRetry={() => void list.refetch()} />
               : threads.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description={q || activeFilters ? 'No conversations' : EMPTY_TEXT[view as View]} />
-              : <ul className="msg-rows">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={canEdit} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
+              : <ul className="l-list">{threads.map((t, i) => <ThreadRow key={t.id} t={t} active={t.id === openId} cursor={i === cursor} selected={selected.includes(t.id)} selectable={canEdit} onOpen={() => { setCursor(i); open(t.id); }} onSelect={(checked, shift) => select(t.id, checked, shift)} />)}</ul>}
           </div>
           {view !== 'drafts' && (list.data?.total ?? 0) > 30 && <footer className="msg-list-foot"><Pagination simple size="small" current={page} pageSize={30} total={list.data?.total ?? 0} onChange={setPage} /></footer>}
         </section>

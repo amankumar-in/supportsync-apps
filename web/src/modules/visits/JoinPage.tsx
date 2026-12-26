@@ -64,7 +64,7 @@ export function VisitJoinPage() {
   const down = step !== 'room' && q.error && !(q.error instanceof ApiError && q.error.status < 500); if (down) return shell(<Card icon="warning" title={t.problem} actions={<Button onClick={() => void q.refetch()}>{t.tryAgain}</Button>} />);
   const dead: [string, string] | null = !info ? [t.invalid, t.invalidHelp] : info.state === 'expired' ? [t.expired, t.expiredHelp] : info.state === 'used' ? [t.used, t.usedHelp] : info.state === 'ended' && step !== 'room' ? [t.ended, ''] : null;
   if (dead || !info) return shell(<Card icon="info" title={dead![0]}><p>{dead![1]} <CallUs phone={info?.phone ?? null} t={t} /></p></Card>);
-  if (info.state === 'personal') return shell(<Card icon="video" title={info.withName ? t.with(info.withName) : t.title}>{info.open?.length ? <ul className="vv-open">{info.open.map((o) => <li key={o.room}><Link to={`/visit/${o.room}`}><span>{whenWords(o.start, lang, info.timeZone)}</span><b>{t.join}</b></Link></li>)}</ul> : <p>{t.noneOpen}</p>}<p><CallUs phone={info.phone} t={t} /></p></Card>);
+  if (info.state === 'personal') return shell(<Card icon="video" title={info.withName ? t.with(info.withName) : t.title}>{info.open?.length ? <ul className="vv-open l-list">{info.open.map((o) => <li key={o.room}><Link to={`/visit/${o.room}`}><span>{whenWords(o.start, lang, info.timeZone)}</span><b>{t.join}</b></Link></li>)}</ul> : <p>{t.noneOpen}</p>}<p><CallUs phone={info.phone} t={t} /></p></Card>);
   if (info.state === 'early') return shell(<Card icon="clock" title={t.early}><p>{t.earlyHelp(whenWords(info.opensAt!, lang, info.timeZone))}</p><p><CallUs phone={info.phone} t={t} /></p></Card>);
   const name = say(info.visitName, lang) || t.title;
   if (step === 'details') {
@@ -102,7 +102,7 @@ function JoinRoom({ seat, media, t, info, lang, onRejoin, onGone }: { seat: Seat
   return <Card icon={room.status === 'removed' || room.status === 'invalid' ? 'info' : 'ok'} title={title} actions={room.status === 'left' ? <Button type="primary" size="large" onClick={onRejoin}>{t.rejoin}</Button> : undefined}>{words && <p>{words}</p>}{room.closing && <After closing={room.closing} t={t} lang={lang} />}<p className="vv-quiet"><CallUs phone={info.phone} t={t} /></p></Card>;
 }
 /** Help by phone, with the number to tap. Without a number on the agency's profile it names the care team only. */
-function CallUs({ phone, t }: { phone: string | null; t: VisitStrings }) { return phone ? <>{t.callUs} <a className="vv-call" href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{formatPhone(phone)}</a>.</> : <>{t.callTeam}</>; }
+function CallUs({ phone, t }: { phone: string | null; t: VisitStrings }) { return phone ? <>{t.callUs} <a className="vv-call l-strong l-nowrap" href={`tel:${phone.replace(/[^+\d]/g, '')}`}>{formatPhone(phone)}</a>.</> : <>{t.callTeam}</>; }
 /** What comes after the visit: the next appointment, how it went, and what is left to do. */
 function After({ closing, t, lang }: { closing: Closing; t: VisitStrings; lang: Lang }) {
   return <>{closing.next && <p><b>{t.nextVisit}</b><br />{whenWords(closing.next.start, lang, closing.next.timeZone)}</p>}{(closing.feedback || closing.todos) && <div className="vv-row">{closing.feedback && <Button size="large" href={closing.feedback}>{t.tellUs}</Button>}{closing.todos && <Button size="large" href={closing.todos}>{t.toDos}</Button>}</div>}</>;

@@ -101,7 +101,7 @@ function OriginalFile({ r }: { r: Remittance }) {
   if (record.error) return <LoadError error={record.error} onRetry={() => void record.refetch()} title="Could not load the file" />;
   const raw = typeof record.data?.raw_835 === 'string' ? record.data.raw_835 : ''; if (!raw) return <Nothing title="Your role cannot see this file" />;
   return (
-    <div className="bl-stack-tight">
+    <div className="bl-stack-tight l-grid l-g8">
       <div className="bl-row bl-no-print"><Button onClick={() => void copyText(raw).then((ok) => (ok ? message.success('Copied') : message.error('Could not copy')))}>Copy</Button><Button onClick={() => saveText(`${r.number}.835`, raw)}>Download</Button></div>
       <pre className="bl-pre" tabIndex={0} aria-label="Text of the 835">{raw.replace(/~\s*/g, '~\n').trim()}</pre>
       <span className="bl-under">SHA-256 {String(record.data?.file_sha256 ?? 'not recorded')}</span>

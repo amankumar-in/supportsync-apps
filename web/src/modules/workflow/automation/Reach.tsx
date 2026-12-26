@@ -28,7 +28,7 @@ function Types({ value = [], onChange }: { value?: AccessType[]; onChange?: (v: 
   const objects = useBuilderOptions().data?.objects ?? []; const used = new Set(value.map((t) => t.object));
   return <Lines<AccessType> items={value} onChange={(v) => onChange?.(v)} name="record type" addLabel="Add record type" empty="No record types" add={() => ({ object: '', create: false, change: true, delete: false, fields: [] })} render={(t, update) => {
     const def = objects.find((o) => o.key === t.object); const tick = (key: 'create' | 'change' | 'delete', label: string) => (key !== 'delete' || !def?.noDelete) && <Checkbox checked={t[key]} onChange={(e) => update({ ...t, [key]: e.target.checked })}>{label}</Checkbox>;
-    return <div className="wf-ask">
+    return <div className="l-grid l-g8 l-min0">
       <Select aria-label="Record type" placeholder="Record type" value={t.object || undefined} options={objects.filter((o) => o.key === t.object || !used.has(o.key)).map((o) => ({ value: o.key, label: o.plural }))} showSearch={{ optionFilterProp: 'label' }} onChange={(object: string) => update({ ...t, object, fields: [], delete: false })} />
       <div className="au-ticks">{tick('create', 'Create')}{tick('change', 'Change')}{tick('delete', 'Delete')}</div>
       {def && (t.create || t.change) && <Select mode="multiple" aria-label="Fields" placeholder="Every field" value={t.fields} options={def.fields.filter((f) => !f.ruleRefuses).map((f) => ({ value: f.key, label: f.label }))} showSearch={{ optionFilterProp: 'label' }} onChange={(fields: string[]) => update({ ...t, fields })} />}
@@ -53,7 +53,7 @@ export function Reach() {
     <>
       <Section title="Destinations" extra={mayCall && <Button icon={<Icon name="plus" />} onClick={() => setTo('new')}>New destination</Button>}>
         <DataTable<Destination> opens={mayCall ? { run: setTo } : null} rowKey="id" dataSource={destinations.data} pagination={false} cards={['on', 'members', 'rules']} locale={{ emptyText: <Nothing title="No destinations">Rules can call another system only at an address that stands here.</Nothing> }} columns={[
-          { title: 'Destination', key: 'name', width: '34%', render: (_, d) => <><b>{d.name}</b><div className="au-quiet">{d.url}</div></> },
+          { title: 'Destination', key: 'name', width: '34%', render: (_, d) => <><b>{d.name}</b><div className="l-quiet l-any">{d.url}</div></> },
           { title: 'Organization', key: 'org', render: (_, d) => d.organization ?? 'None' },
           { title: 'Rules about members', key: 'members', render: (_, d) => (d.baa.current ? <Status tone="good">{d.baa.ends ? `Until ${formatDate(d.baa.ends)}` : 'Allowed'}</Status> : <Status tone="warn">No current BAA</Status>) },
           { title: 'Used by', key: 'rules', render: (_, d) => d.rules.join(', ') || 'No rule' },

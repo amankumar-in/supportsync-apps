@@ -24,7 +24,7 @@ export function FieldPanel({ refused, box, boxes, recipients, pages, onPatch, on
   /** The answers a box can give, when it can only give some: nobody types a stored value to set a condition. */
   const answersOf = (name?: string) => answersFor(others.find((o) => o.name === name));
   return (
-    <div className="sg-props" role="group" aria-label={`${FIELD_LABEL[box.type]} field`}>
+    <div className="sg-props l-flex l-col l-g12" role="group" aria-label={`${FIELD_LABEL[box.type]} field`}>
       <label>For<Select size="small" value={box.signer} onChange={(v) => onPatch({ signer: v })} options={recipients} /></label>
       {!fixed && <>
         <label>Label<Input size="small" value={box.label} maxLength={120} onChange={(e) => onPatch({ label: e.target.value })} /></label>
@@ -53,7 +53,7 @@ export function FieldPanel({ refused, box, boxes, recipients, pages, onPatch, on
           ? <Select size="small" value={box.props.showWhen.value || undefined} onChange={(v) => set({ showWhen: { field: box.props.showWhen!.field, value: v } })} options={answersOf(box.props.showWhen.field)!} />
           : <Input size="small" value={box.props.showWhen.value} onChange={(e) => set({ showWhen: { field: box.props.showWhen!.field, value: e.target.value } })} />}</label>}
       </>}
-      <div className="sg-props-acts">
+      <div className="l-flex l-wrap l-g8">
         <Button size="small" onClick={onCopy}>Copy</Button>
         {pages > 1 && <Button size="small" onClick={onEveryPage}>Repeat on all pages</Button>}
         <Button size="small" danger onClick={onRemove}>Remove</Button>

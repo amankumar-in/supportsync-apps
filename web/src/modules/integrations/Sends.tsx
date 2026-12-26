@@ -24,7 +24,7 @@ export function RoutesTab() {
   const go = useNavigate(); const q = useQuery({ queryKey: ['outside-routes'], queryFn: () => act<{ routes: OutRoute[] }>('list_outside_routes', {}) });
   if (q.error) return failedTo(q.error);
   return <DataTable<OutRoute> rowKey="id" loading={q.isLoading} dataSource={q.data?.routes ?? []} opens={{ run: (r) => { if (r.link) void go(r.link); } }} cards={['Sends', 'Status', 'By']} locale={{ emptyText: 'No routes' }}
-    columns={[{ title: 'Receiver', key: 'receiver', render: (_, r) => <><b>{r.receiver}</b>{r.programs.length > 0 && <div className="ig-does">{r.programs.join(', ')}</div>}</> }, { title: 'Sends', dataIndex: 'what' }, { title: 'By', key: 'way', render: (_, r) => <>{r.way}{r.destination && <div className="ig-does">{r.destination}</div>}</> },
+    columns={[{ title: 'Receiver', key: 'receiver', render: (_, r) => <><b>{r.receiver}</b>{r.programs.length > 0 && <div className="l-quiet l-small l-any">{r.programs.join(', ')}</div>}</> }, { title: 'Sends', dataIndex: 'what' }, { title: 'By', key: 'way', render: (_, r) => <>{r.way}{r.destination && <div className="l-quiet l-small l-any">{r.destination}</div>}</> },
       { title: 'Status', key: 'status', width: 180, render: (_, r) => <Status tone={TONE[r.status] ?? 'none'}>{r.status_label}</Status> }, { title: 'In effect', key: 'dates', width: 200, render: (_, r) => (r.from || r.to ? `${r.from ? formatDate(r.from) : 'Now'}${r.to ? ` to ${formatDate(r.to)}` : ''}` : '') }, { title: 'Approval', dataIndex: 'approval' }]} />;
 }
 
@@ -45,11 +45,11 @@ export function FailedTab() {
   return (
     <>
       <DataTable<Failed> rowKey={(r) => `${r.source}:${r.ref}`} loading={q.isLoading} dataSource={q.data?.items ?? []} opens={{ run: (r) => { if (r.link) void go(r.link); } }} cards={['Reason', 'Owner', 'Time']} locale={{ emptyText: 'No failed sends' }}
-        columns={[{ title: 'Send', key: 'what', render: (_, r) => <><b>{r.what}</b><div className="ig-does">{r.kind}</div></> }, { title: 'Reason', dataIndex: 'why' }, { title: 'Owner', dataIndex: 'owner', width: 170 }, { title: 'Time', dataIndex: 'at', width: 190, render: (v: string) => formatDateTime(v) },
+        columns={[{ title: 'Send', key: 'what', render: (_, r) => <><b>{r.what}</b><div className="l-quiet l-small l-any">{r.kind}</div></> }, { title: 'Reason', dataIndex: 'why' }, { title: 'Owner', dataIndex: 'owner', width: 170 }, { title: 'Time', dataIndex: 'at', width: 190, render: (v: string) => formatDateTime(v) },
           { title: '', key: 'more', width: 60, render: (_, r) => <Dropdown trigger={['click']} menu={{ items: [{ key: 'handled', label: 'Mark handled' }, { key: 'assign', label: 'Assign' }], onClick: ({ key }) => setAsked({ row: r, kind: key as 'assign' | 'handled' }) }}><Button type="text" aria-label={`More for ${r.what}`}>…</Button></Dropdown> }]} />
       {(waiting.data?.sends.length ?? 0) > 0 && <Section title="Waiting for a paused service">
         <DataTable<Waiting> rowKey="id" opens={null} dataSource={waiting.data!.sends} pagination={false} cards={['Result', 'Asked']}
-          columns={[{ title: 'Send', key: 'what', render: (_, w) => <><b>{w.what}</b><div className="ig-does">{w.error ?? w.user_name}</div></> }, { title: 'Result', key: 'state', width: 120, render: (_, w) => WAITING[w.state] ?? w.state }, { title: 'Asked', dataIndex: 'asked_at', width: 190, render: (v: string) => formatDateTime(v) },
+          columns={[{ title: 'Send', key: 'what', render: (_, w) => <><b>{w.what}</b><div className="l-quiet l-small l-any">{w.error ?? w.user_name}</div></> }, { title: 'Result', key: 'state', width: 120, render: (_, w) => WAITING[w.state] ?? w.state }, { title: 'Asked', dataIndex: 'asked_at', width: 190, render: (v: string) => formatDateTime(v) },
             { title: '', key: 'cancel', width: 100, render: (_, w) => (w.state === 'waiting' ? <Button onClick={() => void run('cancel_waiting_send', { id: w.id }, 'Canceled')}>Cancel</Button> : null) }]} />
       </Section>}
       <Modal open={asked !== null} title={asked?.kind === 'assign' ? 'Assign the failed send' : 'Mark handled'} okText={asked?.kind === 'assign' ? 'Assign' : 'Mark handled'} confirmLoading={busy} onCancel={() => setAsked(null)} destroyOnHidden

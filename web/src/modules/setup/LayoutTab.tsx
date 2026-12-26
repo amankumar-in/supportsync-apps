@@ -68,7 +68,7 @@ export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeD
     <div className="ss-list-toolbar">
       <Select aria-label="Page for" popupMatchSelectWidth={false} showSearch={{ optionFilterProp: 'label' }} value={role ?? ''} onChange={(v) => forRole(v || null)}
         options={[{ value: '', label: 'Everyone’s page' }, ...meta.roles.map((r) => ({ value: r.id, label: data.roles.some((x) => x.role_id === r.id) ? `${r.name} (own page)` : r.name }))]} />
-      {!role && data.draft ? <span className="fs-draft"><Status tone="info">Draft</Status> {data.draft.saved_by}, {formatDateTime(data.draft.saved_at)}</span> : dirty ? <span className="fs-draft">Not saved</span> : null}<span className="ss-toolbar-spacer" />
+      {!role && data.draft ? <span className="l-quiet l-small"><Status tone="info">Draft</Status> {data.draft.saved_by}, {formatDateTime(data.draft.saved_at)}</span> : dirty ? <span className="l-quiet l-small">Not saved</span> : null}<span className="ss-toolbar-spacer" />
       {role ? <>
         <MoreActions items={[{ key: 'undo', label: 'Undo changes', disabled: !dirty, onClick: () => setSections(start) }, ...(own ? [{ key: 'everyone', label: 'Use everyone’s page', onClick: () => modal.confirm({ title: `Give ${roleName} everyone’s page?`, content: 'The role’s own arrangement is removed. It stays in the setup history.', okText: 'Use everyone’s page', onOk: () => saveRole(null, 'The role has everyone’s page') }) }] : [])]} />
         <Button type="primary" loading={busy === 'publish'} disabled={!dirty} onClick={() => void saveRole(sections, `Page saved for ${roleName}`)}>Save for this role</Button>
@@ -81,7 +81,7 @@ export function LayoutTab({ data, fields, reload, onDirty }: { data: RecordTypeD
     </div>
     <DndContext sensors={sensors} collisionDetection={near} onDragStart={(e) => setDragged(String(e.active.id))} onDragOver={over} onDragEnd={drop} onDragCancel={() => setDragged(null)} accessibility={{ announcements: { onDragStart: ({ active }) => `${label(String(active.id))} picked up.`, onDragOver: ({ active, over: at }) => (at ? `${label(String(active.id))} is over ${label(String(at.id))}.` : ''), onDragEnd: ({ active }) => `${label(String(active.id))} dropped.`, onDragCancel: ({ active }) => `${label(String(active.id))} put back.` } }}>
       <div className="fs-layout">
-        <div className="fs-page">
+        <div className="fs-page l-grid l-g16 l-left">
           <SortableContext items={sections.map((s) => `section:${s.key}`)} strategy={verticalListSortingStrategy}>
             {sections.map((s, i) => <Box key={s.key} section={s} short={Boolean(dragged?.startsWith('section:'))} menu={[
               { key: 'edit', label: 'Section settings', onClick: () => setNamed(s) }, { key: 'up', label: 'Move up', disabled: !i, onClick: () => setSections(arrayMove(sections, i, i - 1)) }, { key: 'down', label: 'Move down', disabled: i === sections.length - 1, onClick: () => setSections(arrayMove(sections, i, i + 1)) },

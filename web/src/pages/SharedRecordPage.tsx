@@ -38,7 +38,7 @@ export function SharedRecordPage() {
         {token ? view.isLoading ? <Skeleton active /> : !d ? <Result status="info" title={said(view.error)} /> : <>
           <div className="hx-gate-top"><h1>{d.person.name}</h1><Dropdown trigger={['click']} menu={{ items: [{ key: 'pdf', label: 'PDF' }, { key: 'ccda', label: 'C-CDA' }, { key: 'fhir', label: 'FHIR' }], onClick: ({ key }) => void save(key) }}><Button>Download</Button></Dropdown></div>
           <p>Date of birth {formatDate(d.person.date_of_birth)}{d.person.number ? ` · ${d.person.number}` : ''}</p><p className="hx-quiet">{d.agency}{d.phone ? <>, <a href={`tel:${d.phone.replace(/[^+\d]/g, '')}`}>{formatPhone(d.phone)}</a></> : ''}. This page closes at {new Date(d.closes_at).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}. Some protected records may not be included.</p>
-          {d.groups.map((g) => <section key={g.kind}><h2>{g.label}</h2><ul className="hx-list">{g.entries.map((e, i) => <li key={`${e.name}-${i}`}><strong>{e.name}</strong><span className="hx-quiet hx-block">{[e.detail, formatDate(e.date)].filter(Boolean).join(' · ')}</span></li>)}</ul></section>)}
+          {d.groups.map((g) => <section key={g.kind}><h2>{g.label}</h2><ul className="hx-list l-list">{g.entries.map((e, i) => <li key={`${e.name}-${i}`}><strong>{e.name}</strong><span className="hx-quiet l-block">{[e.detail, formatDate(e.date)].filter(Boolean).join(' · ')}</span></li>)}</ul></section>)}
           {!d.groups.length && <p>No entries</p>}
         </> : <>
           <h1>Open a shared health summary</h1>

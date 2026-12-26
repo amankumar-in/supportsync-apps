@@ -188,7 +188,7 @@ function NewCharge({ onClose, memberId, visit, onCreated }: NewChargeProps) {
   const library = useQuery({ queryKey: ['records', 'service_code', 'pick', codeSearch], queryFn: () => listRecords('service_code', { q: codeSearch || undefined, pageSize: 30, sort: [{ field: 'code', dir: 'asc' }] }) });
   const codeOptions = useMemo(() => {
     const starred = (favorites.data?.codes ?? []).filter((f) => f.kind === 'service'); const q = codeSearch.trim().toLowerCase(); const seen = new Set<string>();
-    const row = (c: string, mods: string, words: string, on: boolean) => { const value = `${c}|${mods}`; if (!c || seen.has(value)) return null; seen.add(value); return { value, label: <span className="bl-code-option"><span><b className="bl-code">{[c, mods].filter(Boolean).join(' ')}</b> {words}</span><FavoriteStar kind="service" code={c} modifiers={mods} label={words} on={on} /></span> }; };
+    const row = (c: string, mods: string, words: string, on: boolean) => { const value = `${c}|${mods}`; if (!c || seen.has(value)) return null; seen.add(value); return { value, label: <span className="bl-code-option l-mid l-flex l-g8 l-between"><span><b className="bl-code">{[c, mods].filter(Boolean).join(' ')}</b> {words}</span><FavoriteStar kind="service" code={c} modifiers={mods} label={words} on={on} /></span> }; };
     return [...starred.filter((f) => !q || `${f.code} ${f.modifiers} ${f.label ?? ''}`.toLowerCase().includes(q)).map((f) => row(f.code, f.modifiers, f.label ?? '', true)), ...((library.data?.records ?? []) as CodeRow[]).map((c) => row(String(c.code ?? ''), String(c.modifiers ?? '').trim(), String(c.name ?? c.description ?? ''), false))].filter((x) => x !== null);
   }, [library.data, favorites.data, codeSearch]);
 

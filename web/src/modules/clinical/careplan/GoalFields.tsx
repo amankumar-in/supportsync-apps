@@ -28,7 +28,7 @@ export function GoalFields({ kind }: { kind: 'goal' | 'intervention' }) {
                 <div className="clp-list-edit">
                   {fields.map((field) => (
                     <div key={field.key} className="clp-inline-row">
-                      <Form.Item name={[field.name, 'text']} className="cl-grow" rules={[{ required: true, whitespace: true, message: 'Objective is required.' }]}><Input aria-label="Objective" placeholder="Objective" /></Form.Item>
+                      <Form.Item name={[field.name, 'text']} className="l-grow l-min0" rules={[{ required: true, whitespace: true, message: 'Objective is required.' }]}><Input aria-label="Objective" placeholder="Objective" /></Form.Item>
                       <Form.Item name={[field.name, 'days']}><InputNumber min={1} max={3650} aria-label="Days until due" placeholder="Days" /></Form.Item>
                       <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove objective" onClick={() => remove(field.name)} />
                     </div>

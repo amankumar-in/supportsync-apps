@@ -21,11 +21,11 @@ export function ReadText({ referralId, onUse, onClose }: { referralId: string; o
           {items.length === 0 && <p>The text states none of the empty fields.</p>}
           {items.map((x) => (
             <Checkbox key={x.field} checked={!off.includes(x.field)} onChange={(e) => setOff(e.target.checked ? off.filter((k) => k !== x.field) : [...off, x.field])}>
-              <strong>{x.label}:</strong> {x.value}<span className="ri-quote">“{x.quote}”</span>
+              <strong>{x.label}:</strong> {x.value}<span className="l-quiet l-block l-any">“{x.quote}”</span>
             </Checkbox>
           ))}
-          <Button type="link" className="ri-again" onClick={() => setItems(null)}>Change the text</Button>
-          <p className="ri-small ri-muted">Nothing is saved until you press Save on the referral.</p>
+          <Button type="link" className="l-p0" onClick={() => setItems(null)}>Change the text</Button>
+          <p className="ri-small l-quiet">Nothing is saved until you press Save on the referral.</p>
         </Space>}
     </Modal>
   );

@@ -24,12 +24,12 @@ export function QualityPage() {
       <ScopeBar scope={scope} set={set} />
       <LeftOut />
       <DataTable<Row> rowKey="key" loading={isLoading} dataSource={data?.measures ?? []} opens={{ to: (m) => `/reports/quality/${m.key}${search}` }} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No quality measures' }} columns={[
-        { title: 'Measure', render: (_, m) => <><strong>{m.name}</strong>{m.id && <small className="qm-id">{m.id}{m.version}</small>}</> },
+        { title: 'Measure', render: (_, m) => <><strong>{m.name}</strong>{m.id && <small className="l-quiet l-block l-tiny">{m.id}{m.version}</small>}</> },
         { title: 'Rate', align: 'right', render: (_, m) => { const ok = onTarget(m, m.rate, m.target); return <span className={ok === false ? 'qm-rate qm-low' : 'qm-rate'}>{pct(m.rate)}</span>; } },
         ...(data?.measures.some((m) => m.target !== null) ? [{ title: 'Target', align: 'right' as const, render: (_: unknown, m: Row) => (m.target === null ? '' : `${m.higher ? '' : 'up to '}${m.target}%`) }] : []), { title: 'Last year', align: 'right', render: (_, m) => pct(m.last_year) },
         { title: 'Eligible', align: 'right', render: (_, m) => `${m.eligible} ${m.eligible === 1 ? m.unit.slice(0, -1) : m.unit}` }, { title: 'Gaps', align: 'right', render: (_, m) => (m.gap ? <Tag color="gold">{m.gap}</Tag> : 'None') }, { title: 'Not counted', align: 'right', render: (_, m) => m.exception + m.excluded || '' },
       ]} />
-      <p className="qm-note">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p>
+      <p className="l-quiet l-small l-mt12">Calculated by SupportSync from the chart. Not certified for submission to CMS.</p>
       {exporting && <ExportResults scope={scope} onClose={() => setExporting(false)} />}
       {settings && data && <SettingsDialog all={data.all} onClose={() => setSettings(false)} />}
     </ReportsFrame>
@@ -47,11 +47,11 @@ function ExportResults({ scope, onClose }: { scope: Scope; onClose: () => void }
   };
   return (
     <Modal open title={`Export results for ${scope.year}`} okText="Download" okButtonProps={{ loading: busy }} onOk={() => void save()} onCancel={onClose} width={480} destroyOnHidden>
-      <Radio.Group className="qm-formats" value={format} onChange={(e) => setFormat(e.target.value as 'fhir' | 'csv')} aria-label="Format">
+      <Radio.Group className="qm-formats l-grid l-g12" value={format} onChange={(e) => setFormat(e.target.value as 'fhir' | 'csv')} aria-label="Format">
         <Radio value="fhir"><strong>FHIR (JSON)</strong><small>A summary MeasureReport for each federal measure</small></Radio>
         <Radio value="csv"><strong>CSV</strong><small>One row for each rate, also your agency’s own measures</small></Radio>
       </Radio.Group>
-      <p className="qm-note">Uses the filters of this page. Contains counts only, no members. Not certified for submission to CMS.</p>
+      <p className="l-quiet l-small l-mt12">Uses the filters of this page. Contains counts only, no members. Not certified for submission to CMS.</p>
     </Modal>
   );
 }

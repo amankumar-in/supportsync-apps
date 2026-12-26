@@ -198,13 +198,13 @@ export function CasePage() {
         actions={<><MoreActions items={menu} />{main && <Button type="primary" loading={busy === main.key} onClick={() => start(main)}>{main.label}</Button>}{outFirst && <Button type="primary" onClick={() => start(d.steps.find((s) => s.key === 'outside')!, 'Record outside notice', { line: outFirst.key })}>Record notice to {noticeName(outFirst, option('privacy_notice_to', outFirst.to)?.label)}</Button>}{unsent && !closed && tab !== 'affected' && <Button type="primary" onClick={() => setTab('affected')}>Record member notices</Button>}</>} />
       <Notice of={situations} />
       <Columns side={<>
-        {(dates.some((x) => !x.met) || reports.length > 0 || (d.clocks?.length ?? 0) > 0) && <Side title="Deadlines"><dl className="cp-clocks">
+        {(dates.some((x) => !x.met) || reports.length > 0 || (d.clocks?.length ?? 0) > 0) && <Side title="Deadlines"><dl className="cp-clocks l-grid l-g16 l-m0">
           {dates.filter((x) => !x.met).map(({ f, on, met }) => <div key={f.key}><dt>{f.label}</dt><dd><Due on={on} done={met} words={f.type === 'datetime' ? formatDateTime(on) : undefined} />{f.key.startsWith('due') && r.due_basis ? <small>{String(r.due_basis)}</small> : null}</dd></div>)}
           {reports.map((x) => <div key={x.key}><dt>Report to {x.to}</dt><dd><Due on={x.due} words={formatDateTime(x.due)} />{x.basis && <small>{x.basis}</small>}{!x.confirmed && <Status tone="warn">Not confirmed</Status>}</dd></div>)}
           {(d.clocks ?? []).map((c) => <div key={c.key}><dt>{c.label}</dt><dd><Due on={c.due} done={closed || Boolean(r.decision && r.decision !== 'breach')} /><small>{c.basis}</small>{!c.confirmed && <Status tone="warn">Not confirmed</Status>}</dd></div>)}
         </dl></Side>}
         {d.terms && r.handled_by === 'plan' && <Side title={d.terms.name}><Facts items={[
-          d.terms.phone && ['Member services', <a key="p" href={`tel:${d.terms.phone}`}>{formatPhone(d.terms.phone)}</a>], d.terms.web && ['Grievance page', <a key="w" href={d.terms.web} target="_blank" rel="noreferrer">Open</a>], d.terms.address && ['Mail', <span key="a" className="cp-pre">{d.terms.address}</span>],
+          d.terms.phone && ['Member services', <a key="p" href={`tel:${d.terms.phone}`}>{formatPhone(d.terms.phone)}</a>], d.terms.web && ['Grievance page', <a key="w" href={d.terms.web} target="_blank" rel="noreferrer">Open</a>], d.terms.address && ['Mail', <span key="a" className="l-preline">{d.terms.address}</span>],
           ['Source', <span key="s">{d.terms.source ?? 'None'}{!d.terms.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</span>],
         ]} /></Side>}
         {d.request && <Side title="Records for the appeal"><Link to={`${PATHS.records_request}/${d.request.id}`}>{d.request.number}</Link> <StatusOf list="records_status" value={d.request.status} /></Side>}
@@ -213,7 +213,7 @@ export function CasePage() {
           d.runbook && ['Runbook', <Link key="r" to={recordPath('policy', d.runbook.id)}>{d.runbook.name}</Link>],
         ]} /></Side>}
         {(d.contacts ?? []).length > 0 && !closed && <Side title="Incident contacts"><Facts items={d.contacts!.map((c) => [c.role, <span key={c.phone}>{c.name}, <a href={`tel:${c.phone}`}>{formatPhone(c.phone)}</a>{c.email && <>, <a href={`mailto:${c.email}`}>{c.email}</a></>}</span>])} /></Side>}
-        {lines.length > 0 && <Side title="Steps taken"><ol className="cp-steps">{(allSteps ? lines : lines.slice(0, 1)).map((l) => <li key={l.at}><b>{l.label}</b><small>{l.by_name}, {formatDateTime(l.at)}</small>{l.note && <p>{l.note}</p>}</li>)}</ol>{!allSteps && lines.length > 1 && <Button type="link" size="small" className="cp-more" onClick={() => setAllSteps(true)}>Show {lines.length - 1} earlier</Button>}</Side>}
+        {lines.length > 0 && <Side title="Steps taken"><ol className="cp-steps l-grid l-g12">{(allSteps ? lines : lines.slice(0, 1)).map((l) => <li key={l.at}><b>{l.label}</b><small>{l.by_name}, {formatDateTime(l.at)}</small>{l.note && <p>{l.note}</p>}</li>)}</ol>{!allSteps && lines.length > 1 && <Button type="link" size="small" className="cp-more" onClick={() => setAllSteps(true)}>Show {lines.length - 1} earlier</Button>}</Side>}
       </>}>
         {stages && <Stages label="Status" items={stages.items} at={stages.at} />}
         <Tabs activeKey={tab} onChange={setTab} destroyOnHidden items={tabs} />

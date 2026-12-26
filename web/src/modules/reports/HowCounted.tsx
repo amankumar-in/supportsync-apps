@@ -13,7 +13,7 @@ export interface Counted { id: string; label: string; what: string; only: string
 export interface HowCountedAnswer { records: string; only: string[]; logic: string | null; measures: Counted[]; period: string | null; left_out: string[]; readers: string }
 
 const list = (items: string[]) => (items.length === 1 ? items[0] : <ul className="rp-list">{items.map((x) => <li key={x}>{x}</li>)}</ul>);
-const part = (p: Part) => <>{p.label}{p.only.length > 0 && <small className="rp-only">Only {p.only.join('; ')}</small>}</>;
+const part = (p: Part) => <>{p.label}{p.only.length > 0 && <small className="l-quiet l-block l-small">Only {p.only.join('; ')}</small>}</>;
 
 /** The body, also on the page of a released copy. */
 export function HowCountedBody({ how }: { how: HowCountedAnswer }) {
@@ -49,5 +49,5 @@ export function HowCounted({ open, onClose, reportId, definition, title }: { ope
 /** A report without a single record says so once, with the filters that are on: a chart, a table and a list that are all empty say it three times. */
 export function NoRows({ reportId, things }: { reportId: string; things: string }) {
   const how = useQuery({ queryKey: ['reports', 'how-counted', reportId], queryFn: () => api<HowCountedAnswer>('/api/reports/how-counted', { json: { reportId } }), retry: false });
-  return <Nothing title={`No ${things} match`}>{how.data && how.data.only.length > 0 && <span className="rp-filters"><b>Filters in this report</b>{how.data.only.map((x) => <span key={x}>{x}</span>)}</span>}</Nothing>;
+  return <Nothing title={`No ${things} match`}>{how.data && how.data.only.length > 0 && <span className="l-grid l-g4"><b>Filters in this report</b>{how.data.only.map((x) => <span key={x}>{x}</span>)}</span>}</Nothing>;
 }

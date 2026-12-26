@@ -257,7 +257,7 @@ function Questions({ id, manage }: { id: string; manage: boolean }) {
           </Section>
           <Questionnaire view={view} readOnly={!manage} onAnswer={(q, value) => put(q, { value })} onPlans={(plans) => put('plans', { plans })} onHistory={setAsked} />
           <Modal open={Boolean(asked)} title={asked?.text} footer={null} onCancel={() => setAsked(null)}>
-            {history.data?.history.map((h, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{h.byName ?? h.by_name}, {formatDateTime(h.at)}</Typography.Text><div className="ob-comment-body">{typeof h.value === 'string' || typeof h.value === 'number' ? String(h.value) : h.value === null ? 'Cleared' : JSON.stringify(h.value, null, 1)}</div></div>)}
+            {history.data?.history.map((h, i) => <div key={i} className="ob-comment"><Typography.Text type="secondary">{h.byName ?? h.by_name}, {formatDateTime(h.at)}</Typography.Text><div className="l-any l-pre">{typeof h.value === 'string' || typeof h.value === 'number' ? String(h.value) : h.value === null ? 'Cleared' : JSON.stringify(h.value, null, 1)}</div></div>)}
           </Modal>
         </>
       )}

@@ -152,7 +152,7 @@ function BenefitsSheet({ b }: { b: Benefits }) {
       <table className="bl-doc-table"><thead><tr><th>Service</th><th>Code</th><th>Adjustments</th><th className="bl-num">Charged</th><th className="bl-num">Allowed</th><th className="bl-num">Paid</th><th className="bl-num">Member</th></tr></thead>
         <tbody>{b.lines.map((l, i) => <tr key={i}><td>{formatDate(l.service_date)}</td><td>{l.code}</td><td>{l.adjustments.map((a) => <div key={a.code}>{a.code} {money(a.amount)}</div>)}{l.remarks.length > 0 && <div>{l.remarks.join(', ')}</div>}</td><td className="bl-num">{money(l.charged)}</td><td className="bl-num">{l.allowed === null ? '' : money(l.allowed)}</td><td className="bl-num">{money(l.paid)}</td><td className="bl-num">{money(l.member)}</td></tr>)}
           <tr><td colSpan={3}><b>Total</b></td><td className="bl-num"><b>{money(b.totals.charged)}</b></td><td /><td className="bl-num"><b>{money(b.totals.paid)}</b></td><td className="bl-num"><b>{money(b.totals.member)}</b></td></tr></tbody></table>
-      {b.codes.length > 0 && <div>{b.codes.map((c) => <div key={c.code} className="bl-doc-reason"><b>{c.code}</b> {c.text}</div>)}</div>}
+      {b.codes.length > 0 && <div>{b.codes.map((c) => <div key={c.code} className="l-quiet l-tiny"><b>{c.code}</b> {c.text}</div>)}</div>}
     </article>
   );
 }

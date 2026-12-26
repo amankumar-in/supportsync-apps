@@ -53,7 +53,7 @@ export function RollCall({ event, roster, onSaved, onRemove }: { event: CalEvent
   return (
     <>
       {may && (
-        <Form layout="vertical" requiredMark={false} className="calf-form-row">
+        <Form layout="vertical" requiredMark={false} className="l-flex l-wrap l-g12">
           <Form.Item required label="Session topic" htmlFor="roll-topic" className="calf-grow" validateStatus={tried && !topic.trim() ? 'error' : undefined} help={tried && !topic.trim() ? 'Session topic is required.' : undefined}><Input id="roll-topic" value={topic} maxLength={200} onChange={(e) => setTopic(e.target.value)} /></Form.Item>
           <Form.Item required label="Actual start" htmlFor="roll-start"><TimeSelect id="roll-start" label="Actual start" step={5} format={format} value={start} onChange={setStart} /></Form.Item>
         </Form>

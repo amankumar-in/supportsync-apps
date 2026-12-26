@@ -3,11 +3,8 @@
 .acc ul { margin: 0 0 var(--ss-16); padding-inline-start: var(--ss-24); }
 .acc li + li { margin-top: var(--ss-8); }
 .acc-form .ant-checkbox-group { display: grid; gap: var(--ss-8); }
-.acc-link { overflow-wrap: anywhere; }
-.acc-actions { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .acc-report { padding-block: var(--ss-12); border-bottom: 1px solid var(--ss-line); }
 .acc-report h3 { margin: 0 0 var(--ss-8); font-size: var(--ss-text-lead); }
 .acc-report h4 { margin: var(--ss-8) 0 0; font-size: var(--ss-text-section); }
 .acc-report p { margin: 0 0 var(--ss-8); }
-.acc-words { white-space: pre-line; }
 

@@ -40,7 +40,7 @@ function Piece({ t, day, today, label, onOpen }: { t: TaskRow; day: string; toda
   const run = runOf(t)!; const range = run.from !== run.to;
   return (
     <button type="button" draggable onDragStart={startDrag(t, 'move', day)} onClick={() => onOpen(t.id)} title={t.subject} aria-label={t.subject}
-      className={`tk-cal-item${tone(t, today)}${range ? ' is-range' : ''}${day === run.from ? ' is-from' : ''}${day === run.to ? ' is-to' : ''}`}>
+      className={`tk-cal-item l-rel${tone(t, today)}${range ? ' is-range' : ''}${day === run.from ? ' is-from' : ''}${day === run.to ? ' is-to' : ''}`}>
       {day === run.from && <End t={t} mode="start" day={day} />}
       <span>{label ? <>{t.due_time && day === run.to ? <strong>{dayjs(`2000-01-01T${t.due_time}`).format('h:mm A')} </strong> : null}{t.subject}</> : ' '}</span>
       {day === run.to && <End t={t} mode="due" day={day} />}
@@ -52,14 +52,14 @@ function Undated({ tasks, onOpen }: { tasks: TaskRow[]; onOpen: (id: string) => 
   return (
     <aside className="tk-cal-tray" aria-label="No due date">
       <Typography.Text strong>No due date <span className="tk-group-count">{tasks.length}</span></Typography.Text>
-      {tasks.slice(0, 40).map((t) => <button key={t.id} type="button" draggable onDragStart={startDrag(t, 'move', '')} className="tk-cal-item" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>)}
+      {tasks.slice(0, 40).map((t) => <button key={t.id} type="button" draggable onDragStart={startDrag(t, 'move', '')} className="tk-cal-item l-rel" onClick={() => onOpen(t.id)} title={t.subject}>{t.subject}</button>)}
     </aside>
   );
 }
 
 function Move({ back, forward, reset, unit, title }: { back: () => void; forward: () => void; reset: () => void; unit: string; title: string }) {
   return (
-    <div className="tk-cal-head">
+    <div className="l-mid l-flex l-wrap l-g8">
       <Button icon={<LeftOutlined />} aria-label={`Previous ${unit}`} onClick={back} />
       <Button onClick={reset}>Today</Button>
       <Button icon={<RightOutlined />} aria-label={`Next ${unit}`} onClick={forward} />
@@ -79,7 +79,7 @@ export function MonthCalendar({ tasks, today, onOpen, actions, onAddOnDay }: Pro
   // A phone has no room for titles in a month: a day shows how many, and the chosen day's tasks stand below.
   const phone = useSize() === 'phone'; const [picked, setPicked] = useState(today); const chosen = on(tasks, picked);
   return (
-    <div className="tk-cal">
+    <div className="l-grid l-g10">
       <Move unit="month" title={month.format('MMMM YYYY')} back={() => setMonth(month.subtract(1, 'month'))} forward={() => setMonth(month.add(1, 'month'))} reset={() => setMonth(dayjs(today).startOf('month'))} />
       <div className="tk-cal-wrap">
         <div className="tk-cal-grid" role="group" aria-label={month.format('MMMM YYYY')}>
@@ -119,9 +119,9 @@ export function Timeline({ tasks, today, onOpen, actions }: Props) {
   const [first, last] = [iso(days[0]!), iso(days[DAYS - 1]!)];
   const rows = tasks.filter((t) => { const r = runOf(t); return r && r.to >= first && r.from <= last; })
     .sort((a, b) => runOf(a)!.from.localeCompare(runOf(b)!.from) || runOf(a)!.to.localeCompare(runOf(b)!.to));
-  const cell = (d: dayjs.Dayjs) => `tk-tl-day${d.day() === 0 || d.day() === 6 ? ' is-weekend' : ''}${iso(d) === today ? ' is-today' : ''}`;
+  const cell = (d: dayjs.Dayjs) => `tk-tl-day l-flex l-col l-center l-min0${d.day() === 0 || d.day() === 6 ? ' is-weekend' : ''}${iso(d) === today ? ' is-today' : ''}`;
   return (
-    <div className="tk-cal">
+    <div className="l-grid l-g10">
       <Move unit="week" title={`${days[0]!.format('MMM D')} to ${days[DAYS - 1]!.format('MMM D, YYYY')}`} back={() => setStart(start.subtract(1, 'week'))} forward={() => setStart(start.add(1, 'week'))} reset={() => setStart(from())} />
       <div className="tk-cal-wrap is-wide">
         <div className="tk-tl" role="group" aria-label="Timeline">

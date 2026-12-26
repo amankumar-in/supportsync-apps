@@ -46,7 +46,7 @@ function Transitions({ adding, onAdded }: { adding: boolean; onAdded: () => void
     { title: 'Lead', dataIndex: 'owner_name', render: (v: string | null) => v ?? <Tag color="gold" variant="outlined">Unassigned</Tag> },
   ];
   return <>
-    <p className="pr-quiet">No admission, discharge or transfer feed is connected. Staff add each transition.</p>
+    <p className="l-quiet">No admission, discharge or transfer feed is connected. Staff add each transition.</p>
     <div className="cl-toolbar">
       <Segmented aria-label="Scope" value={mine ? 'mine' : 'all'} onChange={(v) => setMine(v === 'mine')} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />
       {filter === 'closed' && <Select aria-label="Closed in" className="cls-filter-wide" value={days} onChange={setDays} options={[{ value: 30, label: 'Closed in the last 30 days' }, { value: 90, label: 'Closed in the last 90 days' }, { value: 365, label: 'Closed in the last year' }]} />}
@@ -83,7 +83,7 @@ export function TransitionsPage() {
   const pregnancies = params.get('tab') === 'pregnancies' && can('pregnancy.view'); const object = pregnancies ? 'pregnancy' : 'transition_event';
   return (
     <div className="ss-page">
-      <PageHead title="Transitions of care" extra={<span className="cl-row">{can('setup.customize') && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{can(`${object}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>{pregnancies ? 'Add pregnancy' : 'Add transition'}</Button>}</span>} />
+      <PageHead title="Transitions of care" extra={<span className="l-mid l-flex l-wrap l-g8">{can('setup.customize') && <Button icon={<SettingOutlined />} onClick={() => setSettings(true)}>Settings</Button>}{can(`${object}.create`) && <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>{pregnancies ? 'Add pregnancy' : 'Add transition'}</Button>}</span>} />
       <Tabs activeKey={pregnancies ? 'pregnancies' : 'transitions'} onChange={(k) => { setAdding(false); setParams(k === 'pregnancies' ? { tab: k } : {}, { replace: true }); }} destroyOnHidden items={[
         { key: 'transitions', label: 'Transitions', children: <Transitions adding={adding && !pregnancies} onAdded={() => setAdding(false)} /> },
         ...(can('pregnancy.view') ? [{ key: 'pregnancies', label: 'Pregnancies', children: <Pregnancies adding={adding && pregnancies} onAdded={() => setAdding(false)} /> }] : []),

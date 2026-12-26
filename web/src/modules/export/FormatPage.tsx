@@ -21,8 +21,8 @@ export function FormatPage() {
     <PublicFrame agency={{ name: 'SupportSync' }} own>
       <div className="de-format">
         <h1>Export file format</h1>
-        {data && <><p>Version {data.version}. {data.encoding}</p><div className="de-format-bar"><Input.Search allowClear aria-label="Search files and columns" placeholder="Search files and columns" value={q} onChange={(e) => setQ(e.target.value)} /><Button onClick={save}>Download as JSON</Button></div></>}
-        <Collapse items={files.map((f) => ({ key: f.file, label: <><strong>{f.file}</strong><span className="de-holds">{f.holds}</span></>, collapsible: f.columns.length ? undefined : 'icon' as const, showArrow: f.columns.length > 0, children: f.columns.length ? <DataTable<Column> opens={null} size="small" rowKey={(c) => `${c.title}${c.type}`} pagination={false} dataSource={f.columns} columns={[{ title: 'Column', render: (_, c) => <strong>{c.title}</strong> }, { title: 'Type', dataIndex: 'type' }, { title: 'About', dataIndex: 'about' }]} scroll={{ x: 'max-content' }} /> : null }))} />
+        {data && <><p>Version {data.version}. {data.encoding}</p><div className="de-format-bar l-flex l-wrap l-g8 ss-gap-bottom"><Input.Search allowClear aria-label="Search files and columns" placeholder="Search files and columns" value={q} onChange={(e) => setQ(e.target.value)} /><Button onClick={save}>Download as JSON</Button></div></>}
+        <Collapse items={files.map((f) => ({ key: f.file, label: <><strong>{f.file}</strong><span className="l-quiet l-block">{f.holds}</span></>, collapsible: f.columns.length ? undefined : 'icon' as const, showArrow: f.columns.length > 0, children: f.columns.length ? <DataTable<Column> opens={null} size="small" rowKey={(c) => `${c.title}${c.type}`} pagination={false} dataSource={f.columns} columns={[{ title: 'Column', render: (_, c) => <strong>{c.title}</strong> }, { title: 'Type', dataIndex: 'type' }, { title: 'About', dataIndex: 'about' }]} scroll={{ x: 'max-content' }} /> : null }))} />
         {data && !files.length && <p>No files or columns match “{q}”.</p>}
       </div>
     </PublicFrame>

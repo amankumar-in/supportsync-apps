@@ -64,8 +64,8 @@ export function TagApprovals({ me }: { me: string }) {
         {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
         <dl className="sec-facts"><dt>Record</dt><dd>{asked.kind}</dd><dt>Member</dt><dd>{asked.member_name}</dd><dt>Staff</dt><dd>{asked.asked_by_name}, {formatDateTime(asked.asked_at)}</dd><dt>Reason</dt><dd>{asked.reason}</dd></dl>
         <Form form={answer} layout="vertical" requiredMark={false}>
-          <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={[{ value: 'add', label: 'Add sensitive tags' }, { value: 'leave', label: 'No tag. The record stays restricted' }]} /></Form.Item>
-          {decision === 'add' && <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="sec-found" options={tags.map((t) => ({ value: t.key, label: t.label }))} /></Form.Item>}
+          <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="l-grid l-g8" options={[{ value: 'add', label: 'Add sensitive tags' }, { value: 'leave', label: 'No tag. The record stays restricted' }]} /></Form.Item>
+          {decision === 'add' && <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="l-grid l-g8" options={tags.map((t) => ({ value: t.key, label: t.label }))} /></Form.Item>}
           <Form.Item name="note" label="Comments" rules={decision === 'leave' ? [{ required: true, whitespace: true, message: 'Comments are required.' }] : []}><Input.TextArea rows={2} maxLength={500} /></Form.Item>
         </Form>
       </Modal>}

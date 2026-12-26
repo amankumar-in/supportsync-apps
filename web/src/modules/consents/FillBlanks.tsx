@@ -28,7 +28,7 @@ function Ask({ view, language, onClose }: { view: FormView; language: FormLangua
         </Form.Item>
       ))}
       {language === 'spanish' && <Typography.Paragraph type="secondary">Your translator checks these words together with the rest.</Typography.Paragraph>}
-      <div className="cn-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
+      <div className="l-flex l-g8 l-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
     </Form>
   );
 }

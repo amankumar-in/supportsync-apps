@@ -7,14 +7,11 @@
 .cp-report-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
 .cp-report-head .ant-typography { margin: 0; }
 .cp-inline { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.cp-side { margin: 0; display: grid; gap: 12px; }
 .cp-side dt { font-size: 12px; color: var(--ant-color-text-tertiary); }
 .cp-side dd { margin: 2px 0 0; }
 .cp-why { white-space: normal; display: inline-block; max-width: 260px; }
 .cp-addendum { padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
-.cp-foot { width: 100%; justify-content: flex-end; }
 .cp-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.cp-label { font-weight: 600; }
 .cp-label .ant-form-item-optional { font-weight: 400; }
 .cp-settings { max-width: 860px; }
 .cp-hidden { display: none; }
@@ -38,12 +35,9 @@
 p.cp-quiet { padding: var(--ss-12) 0; }
 .cp-due { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 2px var(--ss-8); }
 .cp-extra { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
-.cp-clocks { display: grid; gap: var(--ss-16); margin: 0; }
 .cp-clocks dd { display: grid; justify-items: start; gap: 2px; margin: 0; }
-.cp-steps { display: grid; gap: var(--ss-12); }
 .cp-steps li { display: grid; }
 .cp-steps p { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
-.cp-code { font-size: var(--ss-text-small); }
 .cp-attempt { display: grid; grid-template-columns: minmax(0, 1fr) 150px 150px 120px 32px; gap: 0 var(--ss-12); align-items: end; }
 .cp-attempt > .ant-btn { margin-bottom: 16px; }
 @media (max-width: 767px) {
@@ -75,10 +69,8 @@ tr:has(.cp-replaced) td.ant-table-cell :where(:not(.ant-tag, .ant-btn, .ant-btn 
 tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); }
 .cp-state { display: grid; justify-items: start; gap: 2px; min-width: 0; max-width: 44ch; white-space: normal; }
 .cp-steps + .cp-more.ant-btn { padding-inline: 0; margin-top: var(--ss-8); }
-.cp-day { white-space: nowrap; }
 .cp-state small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); line-height: 18px; overflow-wrap: anywhere; }
 .ss-stack .cp-state small { margin-inline-start: var(--ss-8); }
-.cp-pre { white-space: pre-line; }
 
 /* Incident types, chart audits, the calendar of the program */
 .cp-stack { display: grid; justify-items: start; gap: 2px; white-space: normal; }
@@ -93,14 +85,9 @@ tr:has(.cp-replaced) td.ant-table-cell { color: var(--ant-color-text-tertiary); 
 .cp-contact-row > .ant-btn { margin-bottom: 24px; }
 @media (max-width: 767px) { .cp-contact-row { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-bottom: var(--ss-16); border-bottom: 1px solid var(--ss-line); } }
 .cp-steps { margin: 0; white-space: pre-line; max-width: 80ch; }
-.cp-kit { display: flex; flex-direction: column; gap: var(--ss-8); }
 .cp-access { width: 38%; }
-
-/* The columns of a health plan's grievance log */
-.cp-map { display: grid; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .cp-map-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 160px; gap: var(--ss-12); align-items: center; }
 .cp-map-row strong { overflow-wrap: anywhere; }
 .cp-words { display: grid; gap: var(--ss-8); width: var(--ss-card); max-width: 80vw; max-height: 320px; overflow-y: auto; }
 .cp-words label { display: grid; grid-template-columns: 1fr 1fr; gap: var(--ss-8); align-items: center; }
 @media (max-width: 767px) { .cp-map-row { grid-template-columns: 1fr; padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ss-line); } .cp-map-row > span:empty { display: none; } }
-.cp-row { display: flex; gap: var(--ss-8); }

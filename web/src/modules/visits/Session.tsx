@@ -31,7 +31,7 @@ const NOTICE = { en: 'We would like to record the sound of this session, to writ
 export function PeopleFields({ name = 'people' }: { name?: string }) {
   return (
     <Form.List name={name} rules={[{ validator: (_, x: unknown[] | undefined) => (x?.length ? Promise.resolve() : Promise.reject(new Error('Add participants.'))) }]}>{(rows, { add, remove }, { errors }) => (
-      <div className="vv-people-fields">
+      <div className="vv-people-fields l-grid l-g8">
         {rows.map((r) => <div key={r.key}><Form.Item name={[r.name, 'name']} rules={neededText('Name')}><Input maxLength={80} placeholder="Name" aria-label="Name" /></Form.Item><Form.Item name={[r.name, 'role']} rules={needed('Role')}><Choose label="Role" placeholder="Role" options={ROLES.map((x) => ({ value: x, label: x }))} /></Form.Item><Button type="text" icon={<Icon name="close" />} aria-label="Remove person" onClick={() => remove(r.name)} /></div>)}
         <div><Button icon={<Icon name="plus" />} onClick={() => add({ name: '', role: undefined })}>Add person</Button></div><Form.ErrorList errors={errors} />
       </div>
@@ -101,8 +101,8 @@ export function RunningSession({ v, set, refresh, run, busy, recs, onEnded, chec
           <div className="vv-stack"><p>{byHand(recs && !recs.enabled && !stops.length ? 'Recording is off for your agency.' : stops[0]?.text ?? '')}<Why rule={`visit.${stops[0]?.key ?? 'off'}`} /></p>{stops[0]?.to && <Link to={stops[0].to}>{stopLink(stops[0].to)}</Link>}</div>
         ) : !canRecord() ? <p>This browser can’t record audio. Use a current version of Chrome, Edge, Firefox, or Safari.</p> : v.can.host && <div className="vv-stack"><p>This device records audio after everyone present consents.</p><div><Button data-saves icon={<Icon name="record" />} onClick={() => void listen().then((ok) => { if (ok) setAsk('record'); })}>Record session</Button></div></div>)}
         {here && (
-          <div className="vv-recording" role="status">
-            <span className={`vv-mark is-${here.state}`}><Icon name={here.state === 'on' ? 'record' : 'pause'} on />{here.state === 'on' ? 'Recording' : 'Recording paused'}</span>
+          <div className="vv-recording l-mid l-flex l-wrap l-g12" role="status">
+            <span className={`vv-mark l-mid l-iflex l-strong l-g4 is-${here.state}`}><Icon name={here.state === 'on' ? 'record' : 'pause'} on />{here.state === 'on' ? 'Recording' : 'Recording paused'}</span>
             {mine && here.state === 'on' && <Progress className="vv-meter" percent={sound.level} showInfo={false} size="small" aria-label="Microphone level" />}
             <span className="vv-row">
               {!mine && <Button data-saves onClick={() => void listen()}>Record on this device</Button>}

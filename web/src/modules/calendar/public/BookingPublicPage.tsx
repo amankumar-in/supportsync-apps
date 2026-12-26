@@ -160,9 +160,9 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
       {back && <Button type="text" icon={<ArrowLeftOutlined />} className="calb-back" onClick={back}>{t.back}</Button>}
       <h1>{title}</h1>
       {facts && <p className="calb-facts">{facts}</p>}
-      {description && !(fixed && facts) && <p className="calb-desc">{description}</p>}
-      {page.mode === 'request' && !booked && <p className="calb-desc">{t.held}</p>}
-      {chosen && step === 'details' && !booked && <p className="calb-when"><strong>{chosen.time}</strong><span>{chosen.day}</span><span>{zoneName(tz, lang)}</span></p>}
+      {description && !(fixed && facts) && <p className="l-preline">{description}</p>}
+      {page.mode === 'request' && !booked && <p className="l-preline">{t.held}</p>}
+      {chosen && step === 'details' && !booked && <p className="calb-when l-cut l-tiny"><strong>{chosen.time}</strong><span>{chosen.day}</span><span>{zoneName(tz, lang)}</span></p>}
     </div>
   );
 
@@ -235,12 +235,12 @@ export function BookingPublicPage({ page: fixed }: { page?: { agency: string; sl
     );
   } else if (!chosenType) {
     main = (
-      <div className="calp-types">
+      <div className="l-grid l-g10">
         <h2>{t.what}</h2>
         {types.map((x) => (
           <button type="button" key={x.id} className="calp-type" onClick={() => { setTypeId(x.id); restart(); }}>
-            <strong>{typeName(x)}</strong><span className="calp-type-meta">{x.duration_minutes} {t.minutes}</span>
-            {x.description && <span className="calp-type-desc">{tr?.type_descriptions?.[x.id] || x.description}</span>}
+            <strong>{typeName(x)}</strong><span className="l-quiet l-small">{x.duration_minutes} {t.minutes}</span>
+            {x.description && <span className="l-quiet l-small">{tr?.type_descriptions?.[x.id] || x.description}</span>}
           </button>
         ))}
         {types.length === 0 && <Typography.Text type="secondary">{t.nothing}{org.phone ? <> {t.callUs} <a href={`tel:${org.phone}`}>{formatPhone(org.phone)}</a>.</> : null}</Typography.Text>}

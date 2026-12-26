@@ -45,7 +45,7 @@ export function useProposals(view: PlanView, onVersion: (id: string) => void): P
   });
   const rows: Record<string, string[]> = {}; for (const c of shown) if (c.type === 'new_action') (rows[c.goal_id!] ??= []).push(c.key);
   const bar = draft && (changes.length > 0 || checks.length > 0) ? (
-    <div className="dc-count pl-bar"><Icon name="ai" /><b>{changes.length === 1 ? '1 suggestion' : changes.length ? `${changes.length} suggestions` : checks.length === 1 ? '1 question for the member' : `${checks.length} questions for the member`}</b><span className="pl-bar-from">{PROPOSED}, from {draft.made_from}. The plan has not changed.</span>
+    <div className="dc-count pl-bar"><Icon name="ai" /><b>{changes.length === 1 ? '1 suggestion' : changes.length ? `${changes.length} suggestions` : checks.length === 1 ? '1 question for the member' : `${checks.length} questions for the member`}</b><span className="l-quiet">{PROPOSED}, from {draft.made_from}. The plan has not changed.</span>
       {may && <span className="dc-do"><Button size="small" type="text" disabled={busy} onClick={dismiss}>Reject all</Button>{undecided > 0 && <Button size="small" disabled={busy} onClick={() => setChosen(Object.fromEntries(changes.map((c) => [c.key, chosen[c.key] ?? true])))}>Accept all</Button>}</span>}<Sources facts={draft.content.facts} /></div>
   ) : null;
   const dialog = (

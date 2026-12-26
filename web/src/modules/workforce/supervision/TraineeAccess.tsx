@@ -33,14 +33,14 @@ export function TraineeAccess({ card, onClose }: { card: Card; onClose: () => vo
   return (
     <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={`Restricted records: ${card.name}`} extra={d?.placement_end && <Button onClick={() => setAdding(true)}>Grant access</Button>}>
       <Loaded query={query} rows={4} title="Could not load the access">{(a) => (
-        <div className="wf-stack">
+        <div className="wf-stack l-flex l-col l-g16">
           <Notice of={[!a.placement_end && { tone: 'warn' as const, title: 'The placement has no end date', why: 'Access ends with the placement, so it needs that date first.', action: <Link to={`/workforce/staff/${card.user_id}?tab=supervision`}>Add the date</Link> }]} />
           <DataTable<Grant> opens={null} rowKey="id" dataSource={a.grants} pagination={false} cards={['r', 'e', 's']} locale={{ emptyText: 'No access granted' }}
             columns={[
               { title: 'Member', key: 'm', render: (_, g) => (g.member_name === 'Restricted' ? 'Restricted' : <Link to={`/o/member/${g.member_id}`}><b>{g.member_name}</b></Link>) },
-              { title: 'Records', key: 'r', render: (_, g) => <>{g.tags.join(', ')}<span className="wf-sub">{g.reason}</span></> },
+              { title: 'Records', key: 'r', render: (_, g) => <>{g.tags.join(', ')}<span className="wf-sub l-quiet l-block l-small">{g.reason}</span></> },
               { title: 'Last day', key: 'e', render: (_, g) => formatDate(g.ends_on) },
-              { title: 'Status', key: 's', render: (_, g) => <><Status tone={g.state === 'active' ? 'good' : 'none'}>{g.state === 'active' ? 'Active' : g.state === 'ended' ? 'Ended' : 'Expired'}</Status><span className="wf-sub">{g.state === 'ended' && g.ended_by_name ? `Ended by ${g.ended_by_name}` : `Granted by ${g.granted_by_name}`}</span></> },
+              { title: 'Status', key: 's', render: (_, g) => <><Status tone={g.state === 'active' ? 'good' : 'none'}>{g.state === 'active' ? 'Active' : g.state === 'ended' ? 'Ended' : 'Expired'}</Status><span className="wf-sub l-quiet l-block l-small">{g.state === 'ended' && g.ended_by_name ? `Ended by ${g.ended_by_name}` : `Granted by ${g.granted_by_name}`}</span></> },
               { title: '', key: 'x', align: 'right', render: (_, g) => (g.state === 'active' ? <MoreActions label={`More for ${g.member_name}`} items={[{ key: 'end', label: 'End access', danger: true, onClick: () => end(g) }]} /> : null) },
             ]} />
         </div>

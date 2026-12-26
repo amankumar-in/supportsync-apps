@@ -13,7 +13,7 @@ export function AccessChecks({ memberId, parts }: { memberId: string; parts: Rec
   const q = useQuery({ queryKey: ['portal-checks', memberId], enabled: open, queryFn: () => act<{ entries: Entry[] }>('list_member_website_checks', { member_id: memberId }) });
   const rows = (q.data?.entries ?? []).filter((e) => show === 'all' || !e.allowed);
   return (
-    <section className="ps-card" aria-label="What was shown">
+    <section className="l-grid l-g12" aria-label="What was shown">
       <header className="ps-head"><Typography.Title level={5}>What was shown</Typography.Title><Button onClick={() => setOpen(!open)} aria-expanded={open}>{open ? 'Hide' : 'Show'}</Button></header>
       {open && (q.error ? <Nothing title="The list could not load" action={<Button onClick={() => void q.refetch()}>Try again</Button>} /> : <>
         <Segmented className="ss-gap-bottom" value={show} onChange={(v) => setShow(v as 'all' | 'refused')} options={[{ value: 'all', label: 'All' }, { value: 'refused', label: 'Refused' }]} aria-label="Which checks" />

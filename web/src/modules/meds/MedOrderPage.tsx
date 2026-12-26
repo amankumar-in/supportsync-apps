@@ -76,7 +76,7 @@ function OrderDocument({ d, back }: { d: MedOrderDetail; back: { to: string; lab
       {todo.above}{sensitive.dialog}
       <Columns side={<>
         {todo.beside}
-        <Side title="Linked records"><ul className="md-links">
+        <Side title="Linked records"><ul className="md-links l-list l-grid l-g8">
           <li><Link to={`/o/member/${String(r.member_id)}?tab=med-record`}>Medication record</Link></li>
           {d.replaces && <li><Link to={`/medications/orders/${d.replaces.id}`}>Replaces {d.replaces.number}</Link></li>}
           {d.replaced_by && <li><Link to={`/medications/orders/${d.replaced_by.id}`}>Replaced by {d.replaced_by.number}</Link></li>}

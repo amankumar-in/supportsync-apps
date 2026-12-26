@@ -33,7 +33,7 @@ export function Hours({ overview }: { overview: Overview | undefined }) {
   const people = [...(self ? [{ value: meta.user.id, label: 'My hours' }] : []), ...mine.map((c) => ({ value: c.user_id, label: c.name }))];
   const open = (id: string) => setParams({ tab: 'hours', ...(id === meta.user.id ? {} : { person: id }) }, { replace: true });
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       {approves && can('supervision_hours.view') && <Approve onOpen={open} />}
       {people.length > 1 && <div className="wf-filters"><Select aria-label="Staff member" value={person} options={people} onChange={open} showSearch={people.length > 7 ? { optionFilterProp: 'label' } : false} /></div>}
       <Log key={person} userId={person} overview={overview} self={person === meta.user.id} />
@@ -95,7 +95,7 @@ function Log({ userId, overview, self }: { userId: string; overview: Overview | 
           ) },
         ];
         return (
-          <div className="wf-stack">
+          <div className="wf-stack l-flex l-col l-g16">
             <div className="wf-filters">
               <Button aria-label="Previous week" icon={<Icon name="left" />} onClick={() => setWeek(addDays(week, -7))} />
               <strong>{weekLabel(week)}</strong>
@@ -112,7 +112,7 @@ function Log({ userId, overview, self }: { userId: string; overview: Overview | 
               ...categories.map((c): [string, number] => [pick('wf_hours_category', c), sum(weekCounted.filter((e) => (e.category ?? 'other') === c))]),
               card && ['Approved to date', card.required_total_hours ? `${card.approved_total} of ${card.required_total_hours}` : card.approved_total],
             ]} />
-            {(minimum !== null || maximum !== null) && <p className="wf-quiet">Informational. Confirm with your supervisor and the Board’s rules.</p>}
+            {(minimum !== null || maximum !== null) && <p className="l-quiet l-small l-m0">Informational. Confirm with your supervisor and the Board’s rules.</p>}
             <DataTable<Entry> opens={{ run: (e) => (editable(e) ? edit(e) : setVersions(e)), when: (e) => editable(e) || Boolean(e.corrects_id) }} rowKey="id" size="middle" columns={columns} dataSource={inWeek} pagination={false} locale={{ emptyText: 'No hours this week' }} cards={['Category', 'Hours', 'Status']} scroll={{ x: 'max-content' }} />
             <Section title="All weeks">
               <DataTable opens={{ run: (w) => setWeek(w.week) }} size="middle" rowKey="week" dataSource={weeks} pagination={weeks.length > 12 ? { pageSize: 12, showSizeChanger: false } : false} locale={{ emptyText: 'No hours' }} cards={[]} scroll={{ x: 'max-content' }}

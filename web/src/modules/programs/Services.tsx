@@ -27,15 +27,15 @@ export function Services({ programId }: { programId: string }) {
   const add = d.can_edit && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setOpen('new')}>Add service</Button>;
   return (
     <>
-      {d.services.length > 0 && add && <div className="pr-bar">{add}</div>}
+      {d.services.length > 0 && add && <div className="l-flex l-end ss-gap-bottom">{add}</div>}
       <DataTable<Line> rowKey="id" dataSource={d.services} pagination={false} opens={{ run: setOpen }} cards={['payer', 'state']}
         locale={{ emptyText: <Nothing title="No services" action={add}>{d.contracted ? 'Until a contract for a service is added here, it can only be referred out.' : undefined}</Nothing> }}
         columns={[
           { title: 'Service', key: 'service', render: (_, r) => <><b>{r.label}</b>{r.mode === 'subcontract' && <small className="pr-sub">Provided by {r.subcontractor}</small>}</> },
           { title: 'Health plan', key: 'payer', render: (_, r) => <>{r.payer}<small className="pr-sub">{[r.counties?.length ? r.counties.map((c) => option('county_ca', c)?.label ?? c).join(', ') : r.mode !== 'referral_only' && 'All counties', r.site].filter(Boolean).join(', ')}</small></> },
-          ...(phone ? [] : [{ title: 'Contract', key: 'contract', render: (_: unknown, r: Line) => (r.contract ? <>{r.contract}<small className="pr-sub">{[r.effective_from && `From ${formatDate(r.effective_from)}`, r.effective_to && `to ${formatDate(r.effective_to)}`].filter(Boolean).join(' ')}</small></> : <span className="pr-quiet">None</span>) }]),
+          ...(phone ? [] : [{ title: 'Contract', key: 'contract', render: (_: unknown, r: Line) => (r.contract ? <>{r.contract}<small className="pr-sub">{[r.effective_from && `From ${formatDate(r.effective_from)}`, r.effective_to && `to ${formatDate(r.effective_to)}`].filter(Boolean).join(' ')}</small></> : <span className="l-quiet">None</span>) }]),
           { title: 'Status', key: 'state', render: (_, r) => <Status tone={STATE[r.state][0]}>{STATE[r.state][1]}</Status> },
-          ...(phone ? [] : [{ title: 'On the plan’s list', key: 'offer', render: (_: unknown, r: Line) => (r.offer ? <>{option('plan_offer', r.offer)?.label}<small className="pr-sub">{[r.offer_source, r.offer_date && formatDate(r.offer_date)].filter(Boolean).join(', ')}</small></> : <span className="pr-quiet">Not checked</span>) }]),
+          ...(phone ? [] : [{ title: 'On the plan’s list', key: 'offer', render: (_: unknown, r: Line) => (r.offer ? <>{option('plan_offer', r.offer)?.label}<small className="pr-sub">{[r.offer_source, r.offer_date && formatDate(r.offer_date)].filter(Boolean).join(', ')}</small></> : <span className="l-quiet">Not checked</span>) }]),
         ]} />
       {open && <ServicePanel line={open === 'new' ? null : open} choices={d.choices} canEdit={d.can_edit} onClose={() => setOpen(null)} />}
     </>

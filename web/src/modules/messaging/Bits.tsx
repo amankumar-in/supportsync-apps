@@ -26,7 +26,7 @@ export function SlaTag({ sla }: { sla: Thread['sla'] }) {
 
 /** Message text with line breaks kept and @mentions highlighted. */
 export function BodyText({ text }: { text: string }) {
-  return <span className="msg-body-text">{mentionParts(text).map((part, i) => (part.mention ? <span key={i} className="msg-mention">{part.text}</span> : <span key={i}>{part.text}</span>))}</span>;
+  return <span className="msg-body-text l-any l-pre">{mentionParts(text).map((part, i) => (part.mention ? <span key={i} className="msg-mention">{part.text}</span> : <span key={i}>{part.text}</span>))}</span>;
 }
 
 export const fileUrl = (id: string) => withRestricted(`${API_URL}/api/messaging/files/${id}${activeAgency.get() ? `?agency=${activeAgency.get()}` : ''}`);

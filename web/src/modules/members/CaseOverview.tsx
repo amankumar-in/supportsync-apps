@@ -177,7 +177,7 @@ export function CaseFacts({ member }: { member: RecordRow }) {
   const { option, can } = useMeta(); const client = useQueryClient(); const { message } = App.useApp(); const d = useCase(member.id).data; const ep = d?.episode;
   if (!d || !ep) return null;
   const label = (name: string, v: string | null) => (v ? option(name, v)?.label ?? v : '');
-  const due = (v: string | null) => v && <span className={v < d.today ? 'dy-late' : undefined}>{formatDate(v)}</span>;
+  const due = (v: string | null) => v && <span className={v < d.today ? 'l-bad l-strong' : undefined}>{formatDate(v)}</span>;
   const suggested = ep.benefit_start_suggested ? String(ep.benefit_start_suggested).slice(0, 10) : null;
   const at = d.stages.findIndex((s) => s.state === 'current'); const { service, outreach } = d.authorizations; const { ascmi } = d.consent;
   const authTone = (status: string): Tone => (['approved', 'partial'].includes(status) ? 'good' : status === 'denied' ? 'bad' : 'warn');
@@ -191,13 +191,13 @@ export function CaseFacts({ member }: { member: RecordRow }) {
       <Facts items={[
         (ep.engagement_status || ep.outreach_attempts > 0) && ['Engagement', <span key="eng">{label('engagement_status', ep.engagement_status || 'pending')}{ep.stage === 'outreach' && ep.outreach_attempts > 0 && (!ep.engagement_status || ep.engagement_status === 'pending') && can('episode.edit') && <Button type="link" size="small" onClick={() => void inOutreach()}>Set to Currently in outreach</Button>}</span>],
         ep.stage === 'outreach' && ['Outreach attempts', `${ep.outreach_attempts}${ep.outreach_attempts_required ? ` of ${ep.outreach_attempts_required}` : ''}`],
-        ep.outreach_period && ['Outreach period', <>{ep.outreach_period.days} days, until {formatDate(ep.outreach_period.ends)}{!ep.outreach_period.confirmed && <small className="cs-source">The plan has not confirmed this length</small>}</>],
+        ep.outreach_period && ['Outreach period', <>{ep.outreach_period.days} days, until {formatDate(ep.outreach_period.ends)}{!ep.outreach_period.confirmed && <small className="l-faint l-block l-small">The plan has not confirmed this length</small>}</>],
         Boolean(ep.enrolled_on) && ['enrolled', 'closing', 'closed'].includes(ep.stage) && ['Enrolled', formatDate(ep.enrolled_on)],
         ['Last contact', ep.last_contact_on ? formatDate(ep.last_contact_on) : 'None'],
-        Boolean(suggested) && ep.stage === 'outreach' && ['Suggested benefit start', <>{formatDate(suggested)}<small className="cs-source">{ep.billable_status === 'yes' ? 'Billing counts this service.' : ep.billable_status === 'no' ? 'Billing does not count this service.' : 'Billable status not known.'}</small></>],
-        ep.next_contact_due && ['Next contact due', <>{due(ep.next_contact_due)}{ep.clock_sources?.next_contact_due?.text && <small className="cs-source">{ep.clock_sources.next_contact_due.text}</small>}</>],
-        ep.assessment_done ? ['Assessment done', formatDate(ep.assessment_done)] : ep.assessment_due && ['Assessment due', <>{due(ep.assessment_due)}{ep.clock_sources?.assessment_due?.text && <small className="cs-source">{ep.clock_sources.assessment_due.text}</small>}</>],
-        ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', <>{due(ep.care_plan_due)}{ep.clock_sources?.care_plan_due?.text && <small className="cs-source">{ep.clock_sources.care_plan_due.text}</small>}</>],
+        Boolean(suggested) && ep.stage === 'outreach' && ['Suggested benefit start', <>{formatDate(suggested)}<small className="l-faint l-block l-small">{ep.billable_status === 'yes' ? 'Billing counts this service.' : ep.billable_status === 'no' ? 'Billing does not count this service.' : 'Billable status not known.'}</small></>],
+        ep.next_contact_due && ['Next contact due', <>{due(ep.next_contact_due)}{ep.clock_sources?.next_contact_due?.text && <small className="l-faint l-block l-small">{ep.clock_sources.next_contact_due.text}</small>}</>],
+        ep.assessment_done ? ['Assessment done', formatDate(ep.assessment_done)] : ep.assessment_due && ['Assessment due', <>{due(ep.assessment_due)}{ep.clock_sources?.assessment_due?.text && <small className="l-faint l-block l-small">{ep.clock_sources.assessment_due.text}</small>}</>],
+        ep.care_plan_done ? ['Care plan done', formatDate(ep.care_plan_done)] : ep.care_plan_due && ['Care plan due', <>{due(ep.care_plan_due)}{ep.clock_sources?.care_plan_due?.text && <small className="l-faint l-block l-small">{ep.clock_sources.care_plan_due.text}</small>}</>],
       ]} />
       <Folds>
         {(service || outreach) && (

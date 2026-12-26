@@ -32,7 +32,7 @@ function Rule({ at, form, payers, programs, onRemove }: { at: number; form: Form
         {every && every !== 'none' && <Form.Item name={[at, 'hour']} label="Start at" rules={need('Start at')}><Select options={HOURS} /></Form.Item>}
         <Form.Item name={[at, 'interval_days']} label="A check is good for"><InputNumber min={1} max={365} precision={0} suffix="days" placeholder="Default" className="ss-full" /></Form.Item>
       </div>
-      <div className="elig-rule-foot"><Form.Item name={[at, 'on']} valuePropName="checked" noStyle><Checkbox>Rule is on</Checkbox></Form.Item><Button type="text" danger onClick={onRemove}>Remove rule</Button></div>
+      <div className="l-mid l-flex l-between"><Form.Item name={[at, 'on']} valuePropName="checked" noStyle><Checkbox>Rule is on</Checkbox></Form.Item><Button type="text" danger onClick={onRemove}>Remove rule</Button></div>
     </div>
   );
 }

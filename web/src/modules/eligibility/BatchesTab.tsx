@@ -34,8 +34,8 @@ function MemberPicker({ value, onChange }: { value: string[]; onChange: (ids: st
   const list = useRecords('member', { q: q || undefined, filters, page, pageSize: 10, sort: [{ field: 'last_name', dir: 'asc' }] });
   const statusField = field('member', 'status');
   return (
-    <div className="elig-picker">
-      <div className="elig-picker-bar">
+    <div className="l-grid l-g8 l-min0">
+      <div className="l-mid l-flex l-wrap l-g8">
         <Input className="elig-picker-search" allowClear placeholder="Name, Medi-Cal ID, or phone" aria-label="Search members" value={search} onChange={(e) => setSearch(e.target.value)} />
         {statusField?.picklist && <div className="elig-picker-status"><PicklistInput picklist={statusField.picklist} value={status ?? undefined} onChange={(v) => { setStatus((v as string | null) ?? null); setPage(1); }} /></div>}
         <span>{value.length} selected</span>

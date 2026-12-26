@@ -132,21 +132,21 @@ function SessionDrawer({ session, creating, supervises, onClose }: { session: Re
             { label: 'Next session', value: formatDate(session.next_session_on) },
           ]} />
           {Array.isArray(session.topics) && session.topics.length > 0 && <div className="cls-chips">{(session.topics as string[]).map((t) => <Tag key={t} variant="outlined">{t}</Tag>)}</div>}
-          <section><Typography.Title level={5} className="cls-sub">Notes</Typography.Title><p className="cl-pre">{String(session.notes ?? '') || <span className="ss-empty">No notes</span>}</p></section>
+          <section><Typography.Title level={5} className="cls-sub">Notes</Typography.Title><p className="cl-pre l-any l-pre">{String(session.notes ?? '') || <span className="ss-empty">No notes</span>}</p></section>
           {cases.length > 0 && (
             <section>
               <Typography.Title level={5} className="cls-sub">Cases discussed</Typography.Title>
-              <ul className="cls-cases">{cases.map((c, i) => <li key={i}><div>{c.member_id ? <MemberLink id={c.member_id} name={c.member_name} /> : <span className="cl-muted">No member</span>}</div>{c.discussed && <div><Typography.Text type="secondary">Discussion: </Typography.Text>{c.discussed}</div>}{c.decided && <div><Typography.Text type="secondary">Decision: </Typography.Text>{c.decided}</div>}</li>)}</ul>
+              <ul className="cls-cases">{cases.map((c, i) => <li key={i}><div>{c.member_id ? <MemberLink id={c.member_id} name={c.member_name} /> : <span className="l-faint">No member</span>}</div>{c.discussed && <div><Typography.Text type="secondary">Discussion: </Typography.Text>{c.discussed}</div>}{c.decided && <div><Typography.Text type="secondary">Decision: </Typography.Text>{c.decided}</div>}</li>)}</ul>
             </section>
           )}
-          {session.feedback ? <section><Typography.Title level={5} className="cls-sub">Feedback</Typography.Title><p className="cl-pre">{String(session.feedback)}</p></section> : null}
+          {session.feedback ? <section><Typography.Title level={5} className="cls-sub">Feedback</Typography.Title><p className="cl-pre l-any l-pre">{String(session.feedback)}</p></section> : null}
           {actions.length > 0 && (
             <section>
               <Typography.Title level={5} className="cls-sub">Action items</Typography.Title>
               <ul className="cls-cases">{actions.map((a, i) => <li key={i}><Checkbox checked={Boolean(a.done)} disabled aria-label={a.done ? 'Done' : 'Not done'} /> {a.what}{a.who ? ` · ${personName(a.who)}` : ''}{a.due ? ` · due ${formatDate(a.due)}` : ''}</li>)}</ul>
             </section>
           )}
-          {session.training_needs ? <section><Typography.Title level={5} className="cls-sub">Training needs</Typography.Title><p className="cl-pre">{String(session.training_needs)}</p></section> : null}
+          {session.training_needs ? <section><Typography.Title level={5} className="cls-sub">Training needs</Typography.Title><p className="cl-pre l-any l-pre">{String(session.training_needs)}</p></section> : null}
           <Facts columns={2} items={[
             { label: 'Supervisor signature', value: signed ? `${String(session.signer_name ?? '')} · ${formatDateTime(session.signed_at)}` : <Status tone="warn">Not signed</Status> },
             { label: 'Supervisee acknowledgment', value: session.acknowledged_at ? `${String(session.acknowledged_name ?? '')} · ${formatDateTime(session.acknowledged_at)}` : <Status tone="none">{signed ? 'Pending' : 'Not signed'}</Status> },

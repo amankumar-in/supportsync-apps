@@ -21,9 +21,9 @@ export function CaseStatuses({ programId }: { programId: string }) {
     <>
       <DataTable<Row> rowKey="status" dataSource={d.statuses} pagination={false} opens={d.can_edit ? { run: setOpen } : null} cards={['Counts to the state as']} locale={{ emptyText: <Nothing title="No case statuses" /> }} columns={[
         { title: 'Status', key: 'label', render: (_, r) => <b>{r.label}</b> },
-        ...(d.statuses.some((s) => s.in_stage) ? [{ title: 'Stage', key: 'stage', render: (_: unknown, r: Row) => r.in_stage ?? <span className="pr-quiet">Any stage</span> }] : []),
-        { title: 'Counts to the state as', key: 'engagement', render: (_, r) => d.engagement.find((e) => e.value === r.engagement)?.label ?? <span className="pr-quiet">Engagement stays as it is</span> },
-        { title: 'Can change to', key: 'next', render: (_, r) => (r.next.length ? r.next.map(name).join(', ') : <span className="pr-quiet">Any status</span>) },
+        ...(d.statuses.some((s) => s.in_stage) ? [{ title: 'Stage', key: 'stage', render: (_: unknown, r: Row) => r.in_stage ?? <span className="l-quiet">Any stage</span> }] : []),
+        { title: 'Counts to the state as', key: 'engagement', render: (_, r) => d.engagement.find((e) => e.value === r.engagement)?.label ?? <span className="l-quiet">Engagement stays as it is</span> },
+        { title: 'Can change to', key: 'next', render: (_, r) => (r.next.length ? r.next.map(name).join(', ') : <span className="l-quiet">Any status</span>) },
       ]} />
       {d.can_edit && <p><Link to="/setup/lists/episode_sub_status">Add or rename statuses</Link></p>}
       {open && (

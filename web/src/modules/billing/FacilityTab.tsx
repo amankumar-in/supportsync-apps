@@ -137,7 +137,7 @@ export function FacilityDrawer({ claim, form: saved, diagnoses, focus, onClose }
         <Form.Item label="Other procedures">
           <Form.List name="other_procedures">
             {(rows, { add, remove }) => (
-              <div className="bl-stack-tight">
+              <div className="bl-stack-tight l-grid l-g8">
                 {rows.map((row) => (
                   <div key={row.key} className="bl-fac-row">
                     <Form.Item name={[row.name, 'code']} label="Procedure" rules={[{ required: true, message: 'Procedure is required.' }, pcs]}><Input maxLength={7} className="bl-mono" /></Form.Item>

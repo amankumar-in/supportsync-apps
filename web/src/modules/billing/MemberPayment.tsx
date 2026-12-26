@@ -101,7 +101,7 @@ export function ReceiptsTab({ filters, canTake }: { filters: Filters; canTake: b
         <DateRange filters={filters} words="Received" label="Date received" /><PickFilter filters={filters} name="method" label="Payment method" options={options('receipt_method')} /><PickFilter filters={filters} name="status" label="Status" options={options('receipt_status')} />
       </Toolbar>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load receipts" /> : <>
-        {q.data && q.data.count > 0 && <div className="bl-totals"><Facts items={[['Receipts', formatNumber(q.data.count)], ['Total without voided', money(q.data.total)]]} /></div>}
+        {q.data && q.data.count > 0 && <div className="bl-totals ss-gap-bottom"><Facts items={[['Receipts', formatNumber(q.data.count)], ['Total without voided', money(q.data.total)]]} /></div>}
         <ReceiptTable rows={q.data?.receipts ?? []} loading={q.isLoading} onOpen={setOpen} empty={asked.size ? 'Nothing found' : 'No receipts yet'} />
       </>}
       {open && <ReceiptPanel receipt={open} onClose={() => setOpen(null)} canTake={canTake} />}

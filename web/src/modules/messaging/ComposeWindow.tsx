@@ -129,7 +129,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
         <div className="msg-compose-body">
           <div className="msg-compose-row">
             <span className="msg-compose-label">To</span>
-            <div className="msg-compose-field">
+            <div className="msg-compose-field l-grow l-min0">
               {to === 'person' ? <PersonPicker value={person} onChange={setPerson} placeholder="Member, helper, contact or lead" autoFocus={!preset} />
                 : <Input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="(805) 555-0142 or name@example.org" aria-label="Phone number or email" autoFocus />}
             </div>
@@ -138,13 +138,13 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           {owners.length > 1 && (
             <div className="msg-compose-row">
               <span className="msg-compose-label">Who</span>
-              <div className="msg-compose-owners" role="group" aria-label="People with this number or address">{owners.map((o) => <Button key={`${o.object}:${o.id}`} size="small" onClick={() => choosePerson(o)}>{o.name} ({OBJECT_WORD[o.object] ?? 'Person'})</Button>)}</div>
+              <div className="l-flex l-wrap l-g8 l-min0" role="group" aria-label="People with this number or address">{owners.map((o) => <Button key={`${o.object}:${o.id}`} size="small" onClick={() => choosePerson(o)}>{o.name} ({OBJECT_WORD[o.object] ?? 'Person'})</Button>)}</div>
             </div>
           )}
           {recipient && !owners.length && (
             <div className="msg-compose-row">
               <span className="msg-compose-label">Via</span>
-              <div className="msg-compose-field">
+              <div className="msg-compose-field l-grow l-min0">
                 {optionsQuery.isError ? <Typography.Text type="danger">{errorText(optionsQuery.error)}</Typography.Text>
                   : <Segmented<Channel> size="small" value={channel ?? undefined} onChange={(c) => { pick(c); setTemplate(null); if (lockedToTemplate) write(''); }} aria-label="Channel"
                       options={(options.length ? options : [{ channel: 'secure', label: 'Secure message', available: false, reasons: ['Checking…'] } as ChannelOption]).map((o) => ({ value: o.channel, disabled: !o.available, label: <Tooltip title={o.available ? o.address ?? undefined : firstReason(o.reasons)}><span className="msg-channel-option">{channelIcon(o.channel)} {o.label}</span></Tooltip> }))} />}
@@ -167,14 +167,14 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           {outside && option?.note && option.holdUntil && <div className="msg-hint msg-hint-info"><span>{option.note}</span></div>}
           {channel === 'email' && !neutral && <Input variant="borderless" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Email subject" maxLength={200} className="msg-compose-subject" aria-label="Email subject" suffix={<span>{!copies && !secure && <Button type="link" size="small" onClick={() => setCopies(true)}>Cc, Bcc</Button>}{!secure && <Button type="link" size="small" onClick={() => { setSecure({ days: 30, password: '' }); setCc([]); setBcc([]); setCopies(false); }}>Secure</Button>}</span>} />}
           {channel === 'email' && !neutral && secure && <SecureFields value={secure} onChange={setSecure} />}
-      {channel === 'email' && !neutral && copies && <div className="msg-copies"><CopyField label="Also to" value={cc.filter((c) => c.to)} onChange={(v) => setCc([...v.map((c) => ({ ...c, to: true })), ...cc.filter((c) => !c.to)])} /><CopyField label="Cc" value={cc.filter((c) => !c.to)} onChange={(v) => setCc([...cc.filter((c) => c.to), ...v])} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
-          <div className="msg-compose-tools">
+      {channel === 'email' && !neutral && copies && <div className="l-grid"><CopyField label="Also to" value={cc.filter((c) => c.to)} onChange={(v) => setCc([...v.map((c) => ({ ...c, to: true })), ...cc.filter((c) => !c.to)])} /><CopyField label="Cc" value={cc.filter((c) => !c.to)} onChange={(v) => setCc([...cc.filter((c) => c.to), ...v])} /><CopyField label="Bcc" value={bcc} onChange={setBcc} /></div>}
+          <div className="l-flex l-wrap l-g8">
             <Select allowClear showSearch={{ optionFilterProp: 'label' }} size="small" disabled={!channel} placeholder={lockedToTemplate ? 'Select template' : 'Insert template'} className="msg-template-select"
               value={template?.templateId} onChange={(id) => void applyTemplate(id)} options={templates.map((t) => ({ value: t.id, label: t.name + (t.shortcut ? `  /${t.shortcut}` : '') }))} aria-label="Template" notFoundContent="No templates" />
             {outside && !sensitive && !secure && <Select<Purpose> size="small" value={purpose} onChange={setPurpose} className="msg-purpose-select" aria-label="Purpose" options={(Object.keys(PURPOSE_LABELS) as Purpose[]).map((p) => ({ value: p, label: PURPOSE_LABELS[p], title: PURPOSE_HELP[p] }))} />}
           </div>
           {template && (template.usedFallback || !template.approved || template.missing.length > 0) && (
-            <div className="msg-template-notes">
+            <div className="msg-template-notes l-flex l-wrap l-g4">
               {template.usedFallback && <Tag color="warning">No version in the recipient’s language · Using {(template.language ?? 'English').replace(/^./, (c) => c.toUpperCase())}</Tag>}
               {!template.approved && outside && <Tag color="error">Not approved for {channel === 'sms' ? 'texts' : 'email'}</Tag>}
               {template.missing.length > 0 && <Tag color="error">Missing: {template.missing.join(', ')}</Tag>}
@@ -193,11 +193,11 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
           {refused && <Alert type="error" showIcon title="Not sent" description={refused} />}
           {more && (
             <div className="msg-compose-more">
-              <label className="msg-compose-more-item"><span>Inbox subject</span><Input size="small" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={200} placeholder="Visible to staff only" /></label>
-              <label className="msg-compose-more-item"><span>Team inbox</span><Select size="small" allowClear placeholder="None" aria-label="Team inbox" value={queueId} onChange={(v) => setQueueId(v ?? null)} options={(boot?.queues ?? []).filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))} /></label>
-              <label className="msg-compose-more-item"><span>Category</span><PicklistInput aria-label="Category" picklist="conversation_category" value={category ?? undefined} onChange={(v: unknown) => setCategory((v as string) ?? null)} /></label>
-              <label className="msg-compose-more-item"><span>Priority</span><PicklistInput aria-label="Priority" picklist="priority" value={priority} onChange={(v: unknown) => setPriority(String(v ?? 'normal'))} /></label>
-              <label className="msg-compose-more-item"><span>Sensitive</span><Switch size="small" checked={sensitive} onChange={setSensitive} aria-label="Sensitive: hides the preview; texts and email only say “Please call us”" /></label>
+              <label className="l-quiet l-grid l-tiny l-g4"><span>Inbox subject</span><Input size="small" value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={200} placeholder="Visible to staff only" /></label>
+              <label className="l-quiet l-grid l-tiny l-g4"><span>Team inbox</span><Select size="small" allowClear placeholder="None" aria-label="Team inbox" value={queueId} onChange={(v) => setQueueId(v ?? null)} options={(boot?.queues ?? []).filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))} /></label>
+              <label className="l-quiet l-grid l-tiny l-g4"><span>Category</span><PicklistInput aria-label="Category" picklist="conversation_category" value={category ?? undefined} onChange={(v: unknown) => setCategory((v as string) ?? null)} /></label>
+              <label className="l-quiet l-grid l-tiny l-g4"><span>Priority</span><PicklistInput aria-label="Priority" picklist="priority" value={priority} onChange={(v: unknown) => setPriority(String(v ?? 'normal'))} /></label>
+              <label className="l-quiet l-grid l-tiny l-g4"><span>Sensitive</span><Switch size="small" checked={sensitive} onChange={setSensitive} aria-label="Sensitive: hides the preview; texts and email only say “Please call us”" /></label>
             </div>
           )}
           <footer className="msg-compose-foot">
@@ -213,7 +213,7 @@ function Compose({ onClose, onSent, boot, preset, draft: begun }: Omit<Props, 'o
               {!empty && <Tooltip title="Discard draft"><Button type="text" icon={<Icon name="trash" />} aria-label="Discard draft" onClick={() => void discard()} /></Tooltip>}
               {!empty && <DraftState state={draft.state} />}
             </Space>
-            {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="msg-counter">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
+            {channel === 'sms' && !neutral && <Typography.Text type="secondary" className="l-tiny">{count.length} {count.length === 1 ? 'character' : 'characters'}{count.segments > 1 ? ` · ${count.segments} parts` : ''}</Typography.Text>}
           </footer>
         </div>
       )}

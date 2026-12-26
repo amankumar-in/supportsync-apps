@@ -12,7 +12,6 @@
 .sv-list b { overflow-wrap: anywhere; }
 .sv-list small { color: var(--ant-color-text-secondary); font-size: var(--ant-font-size-sm); overflow-wrap: anywhere; }
 .sv-list span { display: flex; flex-wrap: wrap; gap: 4px var(--ss-8); align-items: center; justify-content: space-between; }
-.sv-item { min-width: 0; }
 .sv-head { display: flex; flex-wrap: wrap; gap: var(--ss-12) var(--ss-16); align-items: flex-start; justify-content: space-between; }
 .sv-head h2 { margin: 0; font-size: var(--ant-font-size-xl); overflow-wrap: anywhere; }
 .sv-head p { margin: 2px 0 0; color: var(--ant-color-text-secondary); }
@@ -23,19 +22,14 @@
 :root .sv-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
 .sv-list .sv-what { color: var(--ant-color-text); }
 .sv-said { margin: 0 0 var(--ss-12); padding: 0; }
-.sv-changes { margin: 0; display: grid; gap: var(--ss-12); }
 .sv-changes dt { color: var(--ant-color-text-secondary); font-size: var(--ant-font-size-sm); }
 .sv-changes dd { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .sv-changes del { color: var(--ant-color-text-secondary); }
 .sv-changes ins { text-decoration: none; background: var(--ant-color-success-bg); }
-.sv-checks { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-8); }
 .sv-checks small { display: block; margin-inline-start: 24px; color: var(--ant-color-text-secondary); }
-.sv-pre { margin: 0; white-space: pre-line; overflow-wrap: anywhere; }
 .sv-goals { margin: 0; padding-inline-start: 20px; display: grid; gap: var(--ss-12); }
 .sv-goals ul { margin: 4px 0 0; padding-inline-start: 18px; color: var(--ant-color-text-secondary); }
-.sv-past { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-8); }
 .sv-past span { display: block; color: var(--ant-color-text-secondary); }
-.sv-rows { display: grid; gap: var(--ss-8); }
 .sv-rows > div { display: grid; grid-template-columns: 1fr 1fr 1.4fr auto; gap: 0 var(--ss-12); align-items: end; }
 .sv-rows > div > .ant-btn { margin-bottom: 24px; }
 .sv-narrow { max-width: var(--ss-panel-wide); }

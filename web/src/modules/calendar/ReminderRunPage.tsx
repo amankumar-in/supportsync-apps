@@ -70,13 +70,13 @@ export function ReminderRun({ date }: { date: string }) {
   const columns = [
     { title: 'Time', key: 'time', width: 95, render: (_: unknown, l: Line) => clock(minuteOf(l.start_at, tz), format) },
     { title: 'Member', key: 'member', width: 160, render: (_: unknown, l: Line) => <Link to={`/o/member/${l.member_id}`}>{l.member_name ?? 'Member'}</Link> },
-    { title: 'Appointment', key: 'type', width: 160, render: (_: unknown, l: Line) => <span className="calf-time"><span>{l.appointment_type ?? 'Appointment'}</span><span className="calf-time-date">{l.staff_name}</span></span> },
+    { title: 'Appointment', key: 'type', width: 160, render: (_: unknown, l: Line) => <span className="calf-time"><span>{l.appointment_type ?? 'Appointment'}</span><span className="l-quiet l-tiny">{l.staff_name}</span></span> },
     { title: 'Status', key: 'status', width: 115, render: (_: unknown, l: Line) => <StatusTag status={l.status} own={l.agency_status} /> },
     { title: 'Send to', key: 'to', width: 165, render: (_: unknown, l: Line) => (l.state === 'ready'
-      ? <span className="calf-time"><span>{channelName(l.channel)} · {l.to}</span>{l.send_after && <span className="calf-time-date">Sends after quiet hours, {clock(minuteOf(l.send_after, tz), format)}</span>}</span>
+      ? <span className="calf-time"><span>{channelName(l.channel)} · {l.to}</span>{l.send_after && <span className="l-quiet l-tiny">Sends after quiet hours, {clock(minuteOf(l.send_after, tz), format)}</span>}</span>
       : l.state === 'already_reminded' ? <Typography.Text type="secondary">Already reminded</Typography.Text> : <Typography.Text type="secondary">{notSentText(l.state, l.why)}</Typography.Text>) },
     { title: 'Message', key: 'text', width: 150, render: (_: unknown, l: Line) => (l.text ? <Popover trigger="click" content={<div className="cal-run-text">{l.text}</div>}><button type="button" className="calf-linklike cal-run-peek">{l.text}</button></Popover> : null) },
-    { title: 'Last reminder', key: 'last', width: 140, render: (_: unknown, l: Line) => (l.last_reminded_at ? <span className="calf-time"><span>{shortDate(dayOf(l.last_reminded_at, tz))}, {clock(minuteOf(l.last_reminded_at, tz), format)}</span><span className="calf-time-date">{[channelName(l.last_channel), l.delivery ? DELIVERY[l.delivery] ?? l.delivery : null].filter(Boolean).join(' · ')}</span></span> : null) },
+    { title: 'Last reminder', key: 'last', width: 140, render: (_: unknown, l: Line) => (l.last_reminded_at ? <span className="calf-time"><span>{shortDate(dayOf(l.last_reminded_at, tz))}, {clock(minuteOf(l.last_reminded_at, tz), format)}</span><span className="l-quiet l-tiny">{[channelName(l.last_channel), l.delivery ? DELIVERY[l.delivery] ?? l.delivery : null].filter(Boolean).join(' · ')}</span></span> : null) },
     { title: 'Answer', key: 'answer', width: 110, render: (_: unknown, l: Line) => (l.answer ? <Tag color={ANSWER[l.answer]![1]}>{ANSWER[l.answer]![0]}</Tag> : null) },
   ];
   return (

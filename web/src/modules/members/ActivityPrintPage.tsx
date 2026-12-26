@@ -47,7 +47,7 @@ export function ActivityPrintPage() {
       </div>
       <PrintPage title="Activity" back={`/o/${object}/${id}`} sub={<><span>{String(record.data._name ?? defOf(object)?.label ?? '')}</span>{Boolean(record.data.number) && <span>{String(record.data.number)}</span>}</>}>
         {shown.length ? <table className="fs-table ap-table"><thead><tr><th scope="col">Date and time</th><th scope="col">Type</th><th scope="col">Staff</th><th scope="col">Text</th></tr></thead>
-          <tbody>{shown.map((e) => <tr key={e.id}><td>{formatDateTime(e.occurred_at)}</td><td>{ONE[e.type] ?? e.type}</td><td>{e.user_name}</td><td className="ap-text">{text(e)}</td></tr>)}</tbody></table> : <p>No activity</p>}
+          <tbody>{shown.map((e) => <tr key={e.id}><td>{formatDateTime(e.occurred_at)}</td><td>{ONE[e.type] ?? e.type}</td><td>{e.user_name}</td><td className="l-any l-preline">{text(e)}</td></tr>)}</tbody></table> : <p>No activity</p>}
       </PrintPage>
     </>
   );

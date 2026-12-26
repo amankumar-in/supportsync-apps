@@ -89,7 +89,7 @@ function ActivityTab() {
   if (error) return <LoadError error={error} onRetry={() => void refetch()} />;
   return (
     <>
-      <div className="as-filters"><UserInput value={user ?? undefined} onChange={(v) => { setUser((v as string) ?? null); setPage(1); }} placeholder="Staff" /><Select value={days} aria-label="Period" onChange={(v) => { setDays(v); setPage(1); }} options={[{ value: 7, label: 'Last 7 days' }, { value: 30, label: 'Last 30 days' }, { value: 90, label: 'Last 90 days' }, { value: 365, label: 'Last year' }]} /></div>
+      <div className="as-filters l-flex l-wrap l-g8 l-mb12"><UserInput value={user ?? undefined} onChange={(v) => { setUser((v as string) ?? null); setPage(1); }} placeholder="Staff" /><Select value={days} aria-label="Period" onChange={(v) => { setDays(v); setPage(1); }} options={[{ value: 7, label: 'Last 7 days' }, { value: 30, label: 'Last 30 days' }, { value: 90, label: 'Last 90 days' }, { value: 365, label: 'Last year' }]} /></div>
       <DataTable<Run>
         cards={['Time', 'Used for', 'Member', 'Result']} opens={null} rowKey="id" size="middle" loading={isPending} dataSource={data?.runs ?? []} locale={{ emptyText: 'No assistant activity' }} pagination={{ current: page, pageSize: 50, total: data?.total ?? 0, onChange: setPage, hideOnSinglePage: true }} scroll={{ x: 'max-content' }}
         expandable={{ expandedRowRender: (r) => <Details r={r} /> }}
@@ -105,8 +105,8 @@ function Details({ r }: { r: Run }) {
       <Descriptions column={{ xs: 1, md: 2 }} size="small" items={[
         ...(r.cells.length ? [{ key: 'c', label: 'Health plan and program', children: r.cells.map((c) => `${c.plan}, ${c.program}`).join('; ') }] : []), ...(r.draft?.by ? [{ key: 'd', label: 'Draft', children: `${r.draft.status}, ${r.draft.by}` }] : []),
         { key: 'm', label: 'Model', children: r.model ?? 'Not recorded' }, { key: 'v', label: 'Version', children: r.config ?? 'Not recorded' }, ...(r.knowledge ? [{ key: 'k', label: 'Guidance library of', children: formatDate(r.knowledge) }] : [])]} />
-      {r.sources.length > 0 && <ul className="as-steps ss-gap-top">{r.sources.map((s, i) => <li key={i}><span>{s.title}{s.page ? `, p. ${s.page}` : ''}</span><Tag>{s.cited ? 'Cited' : 'Read'}</Tag></li>)}</ul>}
-      {r.steps.length > 0 && <ul className="as-steps ss-gap-top">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul>}
+      {r.sources.length > 0 && <ul className="as-steps l-list l-grid l-g6 ss-gap-top">{r.sources.map((s, i) => <li key={i}><span>{s.title}{s.page ? `, p. ${s.page}` : ''}</span><Tag>{s.cited ? 'Cited' : 'Read'}</Tag></li>)}</ul>}
+      {r.steps.length > 0 && <ul className="as-steps l-list l-grid l-g6 ss-gap-top">{r.steps.map((s, i) => <li key={i}><span>{s.title}</span>{s.effect === 'final' && <Tag>Needs confirmation</Tag>}{s.status !== 'done' && <Tag color={STEP[s.status]?.color}>{STEP[s.status]?.label ?? s.status}</Tag>}</li>)}</ul>}
     </>
   );
 }

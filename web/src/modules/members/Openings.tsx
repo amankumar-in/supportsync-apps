@@ -21,7 +21,7 @@ export function Openings({ memberId }: { memberId: string }) {
   return <>
     <Notice of={[q.error && { tone: 'bad', title: (q.error as Error).message }]} />
     <LeftOut what="Restricted records are not listed here." />
-    <div className="chs-bar">
+    <div className="chs-bar l-flex l-wrap l-g8 ss-gap-bottom">
       <Select allowClear showSearch optionFilterProp="label" placeholder="Anybody" aria-label="Staff member" value={only.user_id} onChange={(v) => narrow({ user_id: v })} options={staff.map((p) => ({ value: p.id, label: p.name }))} />
       <DateInput aria-label="From" placeholder="From" allowClear value={only.from} onChange={(from) => narrow({ from: from ?? undefined })} />
       <DateInput aria-label="To" placeholder="To" allowClear value={only.to} onChange={(to) => narrow({ to: to ?? undefined })} />

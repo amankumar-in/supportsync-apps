@@ -119,13 +119,13 @@ export function PlanFormPage() {
           about={<>{[v.number, `Version ${v.version}`, v.plan.name, v.member?.name].filter(Boolean).join(' · ')}{v.member && <MemberFacts id={v.member.id} />}</>}
           actions={<><MoreActions items={items}>{second}</MoreActions>{step}</>} />
         <Notice of={situations} />
-        {v.status !== 'cancelled' && v.status !== 'superseded' && <div className="pf-stages"><Stages label="Form status" items={stages} at={at} /></div>}
+        {v.status !== 'cancelled' && v.status !== 'superseded' && <div className="ss-gap-top"><Stages label="Form status" items={stages} at={at} /></div>}
         <Columns document side={<>
           {draft && (missing.length > unverified || questions > 0) && <Side title="Next step">
             {questions > 0 && <><p className="pf-next">{answered} of {questions} questions answered</p><Progress percent={Math.floor((answered / questions) * 100)} showInfo={false} size="small" aria-label="Questions answered" />{answered < questions && <ul className="pf-todo">{v.progress.filter((p) => p.answered < p.questions).slice(0, 6).map((p) => <li key={p.page}><button type="button" onClick={() => p.first && goTo(p.first)}>Page {p.page}</button><small>{p.questions - p.answered} open</small></li>)}</ul>}</>}
             {missing.length > unverified && <><p className="pf-next">{plural(missing.length - unverified, 'item')} missing {v.can.edit && <Button type="link" size="small" loading={busy} onClick={() => void share()}>Assign</Button>}</p><ul className="pf-todo">{groups.map((g) => <li key={g.items[0]!.control}>{g.items.slice(0, 8).map((t) => <button key={t.control} type="button" onClick={() => goTo(t.control)}>{clean(t.label)}</button>)}{g.items.length > 8 && <small>and {g.items.length - 8} more</small>}<small>{g.why}{g.fix && <> <Link to={g.fix.path}>{g.fix.label}</Link></>}</small></li>)}</ul></>}
           </Side>}
-          {draft && v.suggestions.length > 0 && <Side title="Suggestions">{v.suggestions.slice(0, 8).map((s) => <div key={s.id} className="pf-suggest-item"><SuggestionLine s={s} w={w} named /><Button type="link" size="small" onClick={() => goTo(s.control)}>Page {s.page}</Button></div>)}{v.suggestions.length > 8 && <small>and {v.suggestions.length - 8} more</small>}</Side>}
+          {draft && v.suggestions.length > 0 && <Side title="Suggestions">{v.suggestions.slice(0, 8).map((s) => <div key={s.id} className="l-mb8"><SuggestionLine s={s} w={w} named /><Button type="link" size="small" onClick={() => goTo(s.control)}>Page {s.page}</Button></div>)}{v.suggestions.length > 8 && <small>and {v.suggestions.length - 8} more</small>}</Side>}
           {!onFile && !['cancelled', 'superseded'].includes(v.status) && <Side title={`Sending to ${v.plan.name}`}><Facts items={[
             v.named && ['Also named', v.named.name ?? <>No one<br /><small>{v.named.why}</small></>],
             v.sent ? ['Sent', `${formatDateTime(v.sent.at)}, ${way(v.sent.via)}${v.sent.by ? `, ${v.sent.by}` : ''}`] : v.route ? ['Send by', v.route.label] : ['How to send it', v.form.channel || 'Not known'], !v.sent && v.route?.destination && ['To', v.route.destination], !v.sent && v.route && v.route.users.length > 0 && ['Portal users', v.route.users.join(', ')], v.sent?.reference && ['Confirmation', v.sent.reference],
@@ -143,7 +143,7 @@ export function PlanFormPage() {
             <Segmented<'pages' | 'list'> value={mode} onChange={setShow} options={[{ label: 'Pages', value: 'pages' }, { label: 'List', value: 'list' }]} aria-label="Show as" />
             {mode === 'pages' ? <Segmented value={zoom} onChange={(x) => setZoom(Number(x))} options={[{ label: '100%', value: 1 }, { label: '150%', value: 1.5 }, { label: '200%', value: 2 }]} aria-label="Zoom" /> : draft && missing.length > 0 && <Segmented value={only} onChange={(x) => setOnly(Boolean(x))} options={[{ label: 'All', value: false }, { label: 'Missing', value: true }]} aria-label="Boxes shown" />}
             {toCheck.length > 0 && <Button icon={<Icon name="ai" />} onClick={nextCheck}>{focus && toCheck.includes(focus) ? `Answer ${toCheck.indexOf(focus) + 1} of ${toCheck.length}` : `Check ${plural(toCheck.length, 'AI answer')}`}</Button>}
-            {draft && v.can.edit && <span className={`pf-saved${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
+            {draft && v.can.edit && <span className={`pf-saved l-quiet l-push${saved === 'failed' ? ' is-failed' : ''}`} aria-live="polite">{{ saved: 'Saved', unsaved: 'Not saved yet', saving: 'Saving', failed: 'Not saved' }[saved]}</span>}
           </div>
           {mode === 'pages' ? <FormPages v={v} data={blank.data ?? null} error={blank.error} zoom={zoom} w={w} /> : <FormList v={v} w={w} only={only && draft} />}
           <Folds>

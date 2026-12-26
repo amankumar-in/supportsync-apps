@@ -34,9 +34,9 @@ function AboutMember({ memberId, threadId, shown }: { memberId: string; threadId
         ['Safe phone', rules.safe_phone ? formatPhone(rules.safe_phone) : 'None'], ['Voicemail', rules.ok_voicemail === true ? 'Allowed' : 'Do not leave voicemail'],
         ['Call between', rules.quiet_start && rules.quiet_end ? `${clock(rules.quiet_end)} and ${clock(rules.quiet_start)}` : 'Not recorded'], rules.unsafe_to_text ? ['Texts', <Status key="t" tone="bad">Unsafe to text</Status>] : null,
       ]} /></Section>}
-      {can('task.view') && <Section title="Open tasks"><ul className="msg-people">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{(tasks.data?.total ?? 0) > open.length && <li><Link to={`/o/member/${memberId}`}>All {tasks.data!.total} open tasks</Link></li>}{open.length === 0 && none(tasks, 'No open tasks')}</ul></Section>}
-      {can('calendar_event.view') && <Section title="Upcoming"><ul className="msg-people">{soon.map((r) => <li key={r.id}><Link to={`/o/calendar_event/${r.id}`}>{String(r.title ?? r._name)}</Link><span className="msg-quiet">{formatDateTime(String(r.start_at))}</span></li>)}{soon.length === 0 && none(events, 'Nothing booked')}</ul></Section>}
-      <Section title="Other conversations"><ul className="msg-people">{others.map((x) => <li key={x.id}><Link to={`/inbox?c=${x.id}`}>{x.subject}</Link><span className="msg-quiet">{formatDate(x.last_message_at ?? x.created_at)}</span></li>)}{others.length === 0 && none(threads, 'None')}</ul></Section>
+      {can('task.view') && <Section title="Open tasks"><ul className="msg-people l-list l-grid l-g4">{open.map((r) => <li key={r.id}><Link to={`/o/task/${r.id}`}>{String(r.subject ?? r._name)}</Link>{r.due_date ? <span className="msg-quiet">Due {formatDate(String(r.due_date))}</span> : null}</li>)}{(tasks.data?.total ?? 0) > open.length && <li><Link to={`/o/member/${memberId}`}>All {tasks.data!.total} open tasks</Link></li>}{open.length === 0 && none(tasks, 'No open tasks')}</ul></Section>}
+      {can('calendar_event.view') && <Section title="Upcoming"><ul className="msg-people l-list l-grid l-g4">{soon.map((r) => <li key={r.id}><Link to={`/o/calendar_event/${r.id}`}>{String(r.title ?? r._name)}</Link><span className="msg-quiet">{formatDateTime(String(r.start_at))}</span></li>)}{soon.length === 0 && none(events, 'Nothing booked')}</ul></Section>}
+      <Section title="Other conversations"><ul className="msg-people l-list l-grid l-g4">{others.map((x) => <li key={x.id}><Link to={`/inbox?c=${x.id}`}>{x.subject}</Link><span className="msg-quiet">{formatDate(x.last_message_at ?? x.created_at)}</span></li>)}{others.length === 0 && none(threads, 'None')}</ul></Section>
     </>
   );
 }
@@ -70,7 +70,7 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
       ]} /></Section>
       <OwnFields detail={detail} canEdit={canEdit} onPatch={onPatch} />
       <Section title="People">
-        <ul className="msg-people">
+        <ul className="msg-people l-list l-grid l-g4">
           {outside.map((p) => <li key={p.id}><span className="msg-inline">{p.ref_object && p.ref_id ? <Link to={recordPath(p.ref_object, p.ref_id)}>{p.name}</Link> : <strong>{p.name}</strong>}<Status tone={p.kind === 'unknown' ? 'warn' : 'none'}>{KIND[p.kind] ?? p.kind[0]!.toUpperCase() + p.kind.slice(1)}</Status>{p.last_read_at && <span className="msg-quiet">Read {formatDateTime(p.last_read_at)}</span>}</span>{canEdit && outside.length > 1 && away(p.id, p.name)}</li>)}
           {outside.length === 0 && <li className="msg-quiet">No one outside the agency</li>}
         </ul>
@@ -78,11 +78,11 @@ export function DetailsBody({ detail, boot, onChanged, onPatch }: { detail: Thre
       {t.member_id && !t.sensitive && <AboutMember memberId={t.member_id} threadId={t.id} shown={detail.person?.id === t.member_id} />}
       {detail.person && <ContactPermissions object={detail.person.object} id={detail.person.id} canEdit={canEdit} onChanged={onChanged} />}
       <Section title="Followers">
-        <ul className="msg-people">{staff.map((p) => <li key={p.id}><span>{p.name}</span>{canEdit && staff.length > 1 && away(p.id, p.name)}</li>)}</ul>
+        <ul className="msg-people l-list l-grid l-g4">{staff.map((p) => <li key={p.id}><span>{p.name}</span>{canEdit && staff.length > 1 && away(p.id, p.name)}</li>)}</ul>
         {canEdit && <Space.Compact className="ss-full ss-gap-top"><UserInput aria-label="Add staff" only={colleagues.data?.ids ?? []} value={follower} onChange={(v) => setFollower(v as string | undefined)} /><Button disabled={!follower} onClick={add}>Add</Button></Space.Compact>}
       </Section>
       <Section title="Linked records">
-        <ul className="msg-people">
+        <ul className="msg-people l-list l-grid l-g4">
           {detail.links.map((l) => <li key={`${l.object}:${l.record_id}`}><span className="msg-inline"><Link to={l.object === 'task' ? `/o/task/${l.record_id}` : recordPath(l.object, l.record_id)}>{l.name ?? 'Record'}</Link><Status tone="none">{objectDef(l.object)?.label ?? 'Record'}</Status></span>{canEdit && <Button size="small" type="text" icon={<Icon name="close" />} aria-label="Remove link" onClick={() => void call(() => api(`/api/messaging/threads/${t.id}/links/${l.object}/${l.record_id}`, { method: 'DELETE' }), 'Link removed')} />}</li>)}
           {detail.links.length === 0 && <li className="msg-quiet">No linked records</li>}
         </ul>

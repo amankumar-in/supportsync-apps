@@ -150,11 +150,11 @@ function OwnPdf({ form, def, disabled, onSaved }: { form: FormRow; def: FormDefi
   const side = current ? (
     <div className="sg-fieldside">
       <Side title={nameOf(current.field)} extra={<Button size="small" onClick={() => setPicked(null)}>Done</Button>}>
-        <div className="sg-props">
+        <div className="sg-props l-flex l-col l-g12">
           {signed(currentField) ? <label>Shows<Select aria-label="Shows" disabled={disabled} value={current.option ?? ''} onChange={(v) => patch(current.local, { option: v || undefined })} options={[{ value: '', label: currentField!.type === 'initials' ? 'Initials' : 'Signature' }, { value: 'date', label: 'Date signed' }]} /></label>
             : currentField && choicesOf(currentField).length > 0 && <label>Shows<Select aria-label="Shows" disabled={disabled} value={current.option ?? ''} onChange={(v) => patch(current.local, { option: v || undefined, ...(v ? {} : { w: Math.max(current.w ?? 0, 0.2), h: Math.max(current.h ?? 0, 0.022) }) })} options={[{ value: '', label: 'The answer in words' }, ...choicesOf(currentField).map((c) => ({ value: c.value, label: `X for ${c.label}` }))]} /></label>}
           {!signed(currentField) && !current.option && <label>Text size<InputNumber aria-label="Text size" disabled={disabled} min={6} max={24} value={current.size ?? 11} onChange={(size) => patch(current.local, { size: size ?? undefined })} /></label>}
-          {!disabled && <div className="sg-props-acts">
+          {!disabled && <div className="l-flex l-wrap l-g8">
             <Button onClick={() => { const copy = named({ ...current, y: clamp((current.y ?? 0) + (current.h ?? 0) + 0.01, 0, 1 - (current.h ?? 0)) }); setBoxes((l) => [...l, copy]); setPicked(copy.local); }}>Copy</Button>
             <Button danger onClick={() => remove(current.local)}>Remove</Button>
           </div>}
@@ -176,7 +176,7 @@ function OwnPdf({ form, def, disabled, onSaved }: { form: FormRow; def: FormDefi
       ]} />
       {documentId && (
         <Columns side={side}>
-          {tool && <p className="sg-quiet" role="status">Select the place on the page for {wordsOf(tool)}. {pages.length > 0 && <Button size="small" type="link" onClick={() => put(1, 0.1, 0.05)}>Place at the top of page 1</Button>} <Button size="small" type="link" onClick={() => setTool(null)}>Cancel</Button></p>}
+          {tool && <p className="l-quiet l-small" role="status">Select the place on the page for {wordsOf(tool)}. {pages.length > 0 && <Button size="small" type="link" onClick={() => put(1, 0.1, 0.05)}>Place at the top of page 1</Button>} <Button size="small" type="link" onClick={() => setTool(null)}>Cancel</Button></p>}
           {pdf.error ? <Nothing title="PDF could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing> : <div className="ss-pdf-scroll" tabIndex={0} role="region" aria-label="Pages"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
         </Columns>
       )}

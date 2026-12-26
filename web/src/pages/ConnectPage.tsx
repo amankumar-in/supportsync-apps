@@ -31,7 +31,7 @@ function StaffAsk({ id, agency }: { id: string; agency: Start['agency'] }) {
       <p>Signed in as {d.person}, {d.agency}</p>
       {d.member && <p>Member: <strong>{d.member.name}</strong></p>}
       {d.needs_member && <SearchMember agencyId={agency.id} value={member} onChange={setMember} />}
-      <h2>{d.app} can read</h2><ul className="hx-list">{d.resources.map((r) => <li key={r}>{RESOURCE_WORDS[r] ?? r}</li>)}</ul>
+      <h2>{d.app} can read</h2><ul className="hx-list l-list">{d.resources.map((r) => <li key={r}>{RESOURCE_WORDS[r] ?? r}</li>)}</ul>
       <p className="hx-quiet">{d.keeps_access ? 'The app stays connected until you or an administrator disconnects it.' : 'The app can read records for one hour.'} It sees only what your role can see.</p>
       {problem && <Alert type="error" showIcon title={problem} />}
       <div className="hx-gate-actions"><Button type="primary" size="large" disabled={d.needs_member && !member} loading={busy === 'allow'} onClick={() => void answer(true)}>Allow</Button><Button size="large" loading={busy === 'deny'} onClick={() => void answer(false)}>Do not allow</Button></div>

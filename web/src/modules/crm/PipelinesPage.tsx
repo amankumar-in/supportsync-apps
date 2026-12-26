@@ -39,7 +39,7 @@ function StagePanel({ kind, start, onSave, onClose }: { kind: Kind; start: Pickl
     catch (e) { setProblem(e instanceof Error ? e.message : `Could not save the ${k.one}.`); setBusy(false); }
   };
   return (
-    <Drawer open title={start.value ? start.label : `New ${k.one}`} size={640} onClose={onClose} footer={<div className="crm-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!o.label.trim()} onClick={() => void save()}>Save {k.one}</Button></div>}>
+    <Drawer open title={start.value ? start.label : `New ${k.one}`} size={640} onClose={onClose} footer={<div className="l-flex l-g8 l-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!o.label.trim()} onClick={() => void save()}>Save {k.one}</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form layout="vertical">
         <Form.Item label="Name" htmlFor="st-name"><Input id="st-name" value={o.label} maxLength={60} onChange={(e) => set({ label: e.target.value })} /></Form.Item>
@@ -71,7 +71,7 @@ function PipelinePanel({ start, onSave, onClose }: { start: PicklistOption; onSa
   const [o, setO] = useState(start); const [busy, setBusy] = useState(false); const [problem, setProblem] = useState<string | null>(null);
   const save = async () => { setBusy(true); setProblem(null); try { await onSave({ ...o, label: o.label.trim(), forward_only: Boolean(o.forward_only) }); onClose(); } catch (e) { setProblem(e instanceof Error ? e.message : 'Could not save the pipeline.'); setBusy(false); } };
   return (
-    <Drawer open title={start.value ? start.label : 'New pipeline'} size={640} onClose={onClose} footer={<div className="crm-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!o.label.trim()} onClick={() => void save()}>Save pipeline</Button></div>}>
+    <Drawer open title={start.value ? start.label : 'New pipeline'} size={640} onClose={onClose} footer={<div className="l-flex l-g8 l-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!o.label.trim()} onClick={() => void save()}>Save pipeline</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form layout="vertical">
         <Form.Item label="Name" htmlFor="pl-name"><Input id="pl-name" value={o.label} maxLength={60} onChange={(e) => setO({ ...o, label: e.target.value })} /></Form.Item>

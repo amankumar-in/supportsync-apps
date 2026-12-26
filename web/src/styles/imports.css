@@ -28,7 +28,6 @@
 .im-missing { flex: 1; color: var(--ant-color-text-secondary); text-align: right; }
 .im-cell { display: inline-block; max-width: 220px; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; white-space: nowrap; }
 .im-cell-bad { padding: 0 var(--ant-margin-xxs); border-radius: var(--ant-border-radius-sm); background: var(--ant-color-error-bg); color: var(--ant-color-error-text); }
-.im-cell-fixed { font-weight: 600; }
 .im-cell-button { padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: text; min-width: 48px; min-height: 22px; }
 .im-cell-button:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 1px; }
 .im-cell-input { min-width: 140px; }
@@ -36,7 +35,6 @@
 .im-candidates { display: grid; gap: var(--ant-margin-xxs); }
 .im-why { min-width: 200px; max-width: 320px; white-space: normal; }
 .ant-table-wrapper .ant-table-tbody > tr.im-differs > td.ant-table-cell, .ant-table-wrapper .ant-table-tbody > tr.im-differs > td.ant-table-cell-row-hover { background: var(--ant-color-warning-bg); }
-.im-compare-foot { display: flex; justify-content: flex-end; }
 .im-tab-actions { margin-bottom: var(--ant-margin-sm); }
 .im-working { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--ant-margin) var(--ant-margin-lg); max-width: 720px; margin-bottom: var(--ant-margin-md); }
 .im-working-bar { flex: 1; min-width: 240px; }

@@ -32,7 +32,7 @@ export function DeletedRecordsPage() {
   const kept = data?.restore_days ?? 0;
   return (
     <Page>
-      <Head title="Deleted records" actions={can('setup.customize') && data && <label className="dr-period"><span>Restore within</span><Select value={kept} options={PERIODS.some((p) => p.value === kept) ? PERIODS : [...PERIODS, { value: kept, label: `${kept} days` }]} onChange={(v) => void period(v)} popupMatchSelectWidth={false} aria-label="Restore within" /></label>} />
+      <Head title="Deleted records" actions={can('setup.customize') && data && <label className="l-mid l-iflex l-g8"><span>Restore within</span><Select value={kept} options={PERIODS.some((p) => p.value === kept) ? PERIODS : [...PERIODS, { value: kept, label: `${kept} days` }]} onChange={(v) => void period(v)} popupMatchSelectWidth={false} aria-label="Restore within" /></label>} />
       {(data?.total || text || object) ? <div className="ss-list-toolbar">
         <Input className="ss-list-search" allowClear prefix={<Icon name="search" />} placeholder="Search deleted records" aria-label="Search deleted records" value={text} onChange={(e) => setText(e.target.value)} />
         <Select allowClear placeholder="All record types" aria-label="Record type" value={object} onChange={(v) => { setObject(v); setPage(1); }} options={data?.types.map((t) => ({ value: t.key, label: t.label }))} popupMatchSelectWidth={false} />

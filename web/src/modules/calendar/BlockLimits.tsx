@@ -23,7 +23,7 @@ export function BlockLimits({ block, onChange }: { block: HoursBlock; onChange: 
   const count = (block.appointment_type_ids?.length ? 1 : 0) + (block.program_ids?.length ? 1 : 0) + (block.payer_ids?.length ? 1 : 0);
   const list = (ids: string[]) => (ids.length ? ids : undefined);
   const field = (label: string, value: string[] | undefined, options: Array<{ value: string; label: string }> | undefined, key: 'appointment_type_ids' | 'program_ids' | 'payer_ids', placeholder: string) => (
-    <label className="calk-field">
+    <label className="l-grid l-g2">
       <span className="cals-small">{label}</span>
       <Select mode="multiple" allowClear className="calk-select" value={value ?? []} options={options ?? []} placeholder={placeholder} showSearch={{ optionFilterProp: 'label' }} aria-label={label} onChange={(ids: string[]) => onChange({ [key]: list(ids) })} />
     </label>
@@ -44,7 +44,7 @@ export function BlockLimits({ block, onChange }: { block: HoursBlock; onChange: 
           {field('Appointment types', block.appointment_type_ids, (boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name })), 'appointment_type_ids', 'Any type')}
           {field('Programs', block.program_ids, programs.data, 'program_ids', 'Any program')}
           {field('Health plans', block.payer_ids, payers.data, 'payer_ids', 'Any plan')}
-          <Typography.Paragraph type="secondary" className="calk-note">A booking of another kind in these hours shows a warning and needs a reason.</Typography.Paragraph>
+          <Typography.Paragraph type="secondary" className="l-tiny l-m0">A booking of another kind in these hours shows a warning and needs a reason.</Typography.Paragraph>
         </div>
       )}
     >

@@ -39,7 +39,7 @@ function Week({ view, onWeek }: { view: WeekView; onWeek: (day: string) => void 
     <button type="button" className="tm-row-name" onClick={() => setEdit(i)}><strong>{pick('staff_activity', r.activity)}</strong><span>{[source(r.funding_source_id), program(r.program_id), pick('wf_cost_code', r.cost_code)].filter(Boolean).join(' · ')}</span>{r.note && <span>{r.note}</span>}</button>
   );
   return (
-    <div className="tm-stack">
+    <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar">
         <div className="tm-period">
           <Button icon={<Icon name="left" />} aria-label="Previous week" onClick={() => move(addDay(view.days[0]!, -7))} /><strong>{formatDate(view.days[0])} to {formatDate(view.days[6])}</strong><Button icon={<Icon name="right" />} aria-label="Next week" disabled={view.days[6]! >= view.today} onClick={() => move(addDay(view.days[0]!, 7))} />

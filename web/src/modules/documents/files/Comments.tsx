@@ -35,7 +35,7 @@ export function Comments({ id, editable }: { id: string; editable: boolean }) {
     </div>
   );
   return (
-    <div className="dx-comments">
+    <div className="dx-comments l-grid l-g16">
       {!all.length && <p className="dx-quiet">No comments</p>}
       {all.filter((c) => !c.parent_id).map((c) => (
         <section key={c.id} className={c.resolved_at ? 'is-resolved' : undefined}>
@@ -50,7 +50,7 @@ export function Comments({ id, editable }: { id: string; editable: boolean }) {
         </section>
       ))}
       {editable && (
-        <div className="dx-comment-new">
+        <div className="dx-comment-new l-grid l-g8 l-left">
           {replyTo && <span className="dx-quiet">Replying <Button type="link" size="small" onClick={() => setReplyTo(null)}>Cancel reply</Button></span>}
           <Input.TextArea value={body} onChange={(e) => setBody(e.target.value)} autoSize={{ minRows: 2, maxRows: 6 }} maxLength={4000} placeholder={replyTo ? 'Reply' : 'Comment'} aria-label={replyTo ? 'Reply' : 'Comment'} />
           <UserInput multiple value={mentions} onChange={(v) => setMentions((v as string[] | null) ?? [])} placeholder="Mention" />

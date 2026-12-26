@@ -85,7 +85,7 @@ export function MyWeek() {
   const days: Array<dayjs.Dayjs> = [];
   for (let n = 1, working = 0; n < 10 && working < 5; n += 1) { const d = dayjs(w.today).add(n, 'day'); if (d.day() % 6) { working += 1; days.push(d); } else if (w.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD'))) days.push(d); }
   return (
-    <ul className="hm-lines">
+    <ul className="hm-lines l-list l-grid l-one">
       {days.map((d) => {
         const list = w.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') === d.format('YYYY-MM-DD')); const day = d.format('YYYY-MM-DD'); if (!list.length) return null;
         return (

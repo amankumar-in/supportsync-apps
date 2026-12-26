@@ -1,13 +1,9 @@
-/* The "Member app" tab on a member's record. */
-.ps-tab { display: grid; gap: var(--ss-32); }
-.ps-card { display: grid; gap: var(--ss-12); }
 .ps-head { padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
 .ps-head h5.ant-typography { margin: 0; }
 .ps-actions { display: inline-flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 .ps-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
 .ps-list li { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .ps-list li:last-child { border-bottom: 0; padding-bottom: 0; }
-.ps-main { flex: 1; min-width: 0; }
 .ps-list .ps-actions { flex: none; }
 .ss-cards .ps-block, .ant-table-cell > .ps-block { margin-top: var(--ss-4); }
 .ps-block { display: block; }
@@ -15,25 +11,19 @@
 .ps-link { word-break: break-all; }
 .ps-sheet-code { font-size: var(--ant-font-size-heading-2); font-weight: 600; letter-spacing: var(--ss-4); }
 @media print { body:has(.ps-sheet) .ant-modal-root { display: block !important; } body:has(.ps-sheet) .ant-modal-mask, body:has(.ps-sheet) .ant-modal-footer { display: none; } body:has(.ps-sheet) * { visibility: hidden; } body:has(.ps-sheet) .ant-tag { display: none; } body:has(.ps-sheet) .ps-sheet, body:has(.ps-sheet) .ps-sheet * { visibility: visible; } body:has(.ps-sheet) .ps-sheet { position: fixed; inset: 0; padding: var(--ss-32); } }
-.ps-alert { margin-bottom: 12px; }
-.ps-choices { display: grid; gap: 8px; }
-.ps-wide { width: 100%; }
 .ps-thread { list-style: none; margin: 0 0 12px; padding: 0; display: grid; gap: 10px; max-height: 50vh; overflow: auto; }
 .ps-thread li { display: grid; gap: 2px; max-width: 85%; }
 .ps-thread li.is-out { justify-self: end; text-align: right; }
 .ps-bubble { padding: 8px 12px; border-radius: 12px; background: var(--ant-color-fill-tertiary); white-space: pre-wrap; overflow-wrap: anywhere; text-align: left; }
 .ps-thread li.is-out .ps-bubble { background: var(--ant-color-primary-bg); }
-.ps-meta { font-size: 12px; }
 .ps-reply { display: grid; gap: 8px; justify-items: end; }
 .ps-reply textarea { width: 100%; }
 .ps-preview li { display: grid; }
 @media (max-width: 767px) { .ps-list li { flex-direction: column; } .ps-actions { justify-content: flex-start; } }
 
 .pa-counts { margin: 0 0 12px; color: var(--ant-color-text-secondary); }
-.pa-card { margin-bottom: 16px; }
 .pa-save { position: sticky; bottom: var(--ss-bottom); z-index: 10; display: flex; justify-content: flex-end; margin-top: var(--ss-16); padding: var(--ss-12) 0; border-top: 1px solid var(--ant-color-border-secondary); background: var(--ant-color-bg-layout); }
 .pa-form .ps-why > summary { color: var(--ant-color-link); }
-.pa-parts { display: grid; gap: 8px; }
 .pa-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 24px; }
 .pa-two .ss-number { width: 160px; }
 @media (max-width: 767px) { .pa-two { grid-template-columns: minmax(0, 1fr); } }

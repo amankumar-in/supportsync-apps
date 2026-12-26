@@ -74,7 +74,7 @@ export function StaffPage() {
   // A capacity on file shows the caseload at zero too: “0 of 35” is who a supervisor looks for.
   const showsLead = Boolean(w && (w.caseload.lead > 0 || w.caseload.capacity !== null));
   const workTab = work.error ? <Notice of={[{ tone: 'info', title: 'Only the staff member, their supervisor, and staff managers can view this work' }]} /> : !w ? <Skeleton active /> : (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       {(anyWork || showsLead) && (
         <section className="wf-figures" aria-label="Workload">
           {showsLead && <div className={`wf-figure${w.caseload.over ? ' wf-figure-alert' : ''}`}><span className="wf-figure-value">{caseloadText(w.caseload.lead, w.caseload.capacity)}</span><span className="wf-figure-label">Lead caseload</span></div>}
@@ -84,7 +84,7 @@ export function StaffPage() {
           {(w.noteCounts.draft ?? 0) > 0 && <div className="wf-figure wf-figure-alert"><span className="wf-figure-value">{w.noteCounts.draft}</span><span className="wf-figure-label">Unsigned notes</span></div>}
         </section>
       )}
-      {!anyWork && <p className="wf-none">No open work</p>}
+      {!anyWork && <p className="l-quiet l-m0">No open work</p>}
       {w.cases.length > 0 && (
         <section aria-label="Caseload">
           <Typography.Title level={5}>Caseload</Typography.Title>
@@ -153,7 +153,7 @@ export function StaffPage() {
   );
 
   const supervisionTab = (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <section aria-label="Supervisors of record">
         <Typography.Title level={5}>Supervisors of record</Typography.Title>
         <DataTable opens={null} size="small" rowKey="id" dataSource={p.supervision} pagination={false} locale={{ emptyText: 'No supervisors of record' }} cards={[]} scroll={{ x: 'max-content' }}
@@ -178,7 +178,7 @@ export function StaffPage() {
   );
 
   const hrTab = (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       {p.seesPersonal && <PersonalContact userId={userId} canEdit={p.canSeeHr} />}
       {p.seesEmergency && <RecordsCard object="staff_emergency_contact" title="Emergency contacts" addText="Add emergency contact" empty="No emergency contacts" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'relationship', 'phone', 'is_primary']} readOnly={!p.canSeeHr} />}
       <RecordsCard object="staff_equipment" title="Equipment" addText="Add equipment" empty="No equipment" filters={[{ field: 'user_id', op: 'eq', value: userId }]} defaults={{ user_id: userId }} columns={['name', 'type', 'asset_number', 'issued_on', 'returned_on']} readOnly={!can('staff_equipment.create')} />
@@ -195,7 +195,7 @@ export function StaffPage() {
     <StaffPageFrame title={<>{person.name}{person.credential_suffix ? `, ${person.credential_suffix}` : ''}</>} tag={<><StatusTag status={statusOf(person)} />{person.is_external && <span className="wf-tag-gap"><Status tone="none">External</Status></span>}</>}
       actions={<>{(more.length > 0 || person.profile_id) && <MoreActions items={[...more, ...(person.profile_id && can('staff_profile.view') ? [filesItem('staff_profile', person.profile_id), historyItem('staff_profile', person.profile_id)] : [])]} />}{can('setup.users') && statusOf(person) === 'invited' && <Button onClick={() => setParams({ tab: 'access' })}>Invitation</Button>}{can('staff_profile.edit') && person.profile_id ? <Button icon={<Icon name="edit" />} onClick={() => setEditing(true)}>Edit profile</Button> : null}</>}>
       {(blocked.length > 0 || warned.length > 0 || !p.gates.training.allowed || p.missing.length > 0) && (
-        <div className="wf-alerts">
+        <div className="l-flex l-col l-g8">
           {blocked.map((g) => <Notice key={g.message} of={[{ tone: 'bad', title: g.message }]} />)}
           {!blocked.length && warned.map((g) => <Notice key={g.message} of={[{ tone: 'warn', title: g.message }]} />)}
           {p.missing.length > 0 && <Notice of={[{ tone: 'warn', title: 'Profile incomplete', why: `Missing: ${p.missing.join(', ')}` }]} />}
@@ -210,7 +210,7 @@ export function StaffPage() {
             <Typography.Title level={4}>{person.preferred_name || person.name}</Typography.Title>
             <Typography.Text type="secondary">{person.job_title ?? person.role_name}{person.pronouns ? ` · ${person.pronouns}` : ''}</Typography.Text>
           </div>
-          <dl className="wf-facts">
+          <dl className="wf-facts l-grid l-g8 l-m0">
             <div><dt>Role</dt><dd>{person.role_name}</dd></div>
             {person.is_external && <div><dt>Organization</dt><dd>{person.external_organization}</dd></div>}
             {person.team_name && <div><dt>Team</dt><dd>{person.team_name}</dd></div>}

@@ -36,7 +36,7 @@ export function MemberBillingTab({ member }: { member: RecordRow }) {
   const p = balance?.payer; const amounts = (key: 'charge' | 'paid' | 'balance', title: string) => ({ title, key, align: 'right' as const, render: (_: unknown, r: Charge) => <Money value={r[key]} strong={key === 'balance'} /> });
   return (
     <div className="bl-tab">
-      {balance && <div className="bl-totals"><Facts items={[p && ['Billed to payers', money(p.billed)], p && ['Paid by payers', money(p.paid)], p && ['Payers owe', <b key="p">{money(p.owes)}</b>]]} /></div>}
+      {balance && <div className="bl-totals ss-gap-bottom"><Facts items={[p && ['Billed to payers', money(p.billed)], p && ['Paid by payers', money(p.paid)], p && ['Payers owe', <b key="p">{money(p.owes)}</b>]]} /></div>}
       <MemberAccount id={member.id} inTab />
       {seeCharges && <ListCase memberId={member.id} />}
       {seeCharges && <Section title="Charges" count={charges.data?.total} extra={<Link to={`${paths.charges}?member=${member.id}`}>All charges</Link>}>

@@ -58,12 +58,12 @@ function NotePreview({ id }: { id: string }) {
           {note.sensitive === true && <p className="sv-said">Restricted note</p>}
           {note.cosign_reason ? <Typography.Text type="secondary">Co-signature reason: {String(note.cosign_reason)}</Typography.Text> : null}
           {warnings.length > 0 && <ul className="cls-warnings">{warnings.map((w, i) => <li key={i}>{typeof w === 'string' ? w : w.message}</li>)}</ul>}
-          {note.shared_section ? <section><h3>Shared group section</h3><p className="sv-pre">{String(note.shared_section)}</p></section> : null}
+          {note.shared_section ? <section><h3>Shared group section</h3><p className="l-m0 l-any l-preline">{String(note.shared_section)}</p></section> : null}
           {template && note.content
             ? <FormRenderer def={template.definition} answers={(note.content ?? {}) as Record<string, unknown>} readOnly idPrefix={`rq-${id}`} />
-            : <section><h3>Narrative</h3><p className="sv-pre">{String(note.narrative ?? '') || 'No text'}</p></section>}
-          {!template && note.member_response ? <section><h3>Member response</h3><p className="sv-pre">{String(note.member_response)}</p></section> : null}
-          {!template && note.plan ? <section><h3>Plan</h3><p className="sv-pre">{String(note.plan)}</p></section> : null}
+            : <section><h3>Narrative</h3><p className="l-m0 l-any l-preline">{String(note.narrative ?? '') || 'No text'}</p></section>}
+          {!template && note.member_response ? <section><h3>Member response</h3><p className="l-m0 l-any l-preline">{String(note.member_response)}</p></section> : null}
+          {!template && note.plan ? <section><h3>Plan</h3><p className="l-m0 l-any l-preline">{String(note.plan)}</p></section> : null}
         </div>
       )}
     </Loadable>
@@ -98,7 +98,7 @@ function PlanPreview({ id }: { id: string }) {
                 {goals.map((g) => (
                   <li key={g.id}>
                     <div><b>{String(g.goal ?? '')}</b> <span>({label('care_domain', g.domain)})</span>{g.target_date ? <Typography.Text type="secondary"> by {formatDate(g.target_date)}</Typography.Text> : null}</div>
-                    {g.member_words ? <div className="cl-muted">Member’s words: {quoted(g.member_words)}</div> : null}
+                    {g.member_words ? <div className="l-faint">Member’s words: {quoted(g.member_words)}</div> : null}
                     {(g.interventions ?? []).length > 0 && <ul>{g.interventions.map((i) => <li key={i.id}>{String(i.description ?? '')}{i.frequency ? ` · ${String(i.frequency)}` : ''}{i.due_date ? ` · due ${formatDate(i.due_date)}` : ''}</li>)}</ul>}
                   </li>
                 ))}
@@ -144,7 +144,7 @@ interface CheckItem { label: string; done: boolean; ask?: boolean; by?: string |
 interface Review { checklist: CheckItem[]; changes: { at: string; by: string | null; decision: string; comment: string | null; lines: ChangeLine[] } | null; facts: ChangeLine[] }
 
 const Changed = ({ lines }: { lines: ChangeLine[] }) => (
-  <dl className="sv-changes">{lines.map((l, i) => <div key={`${l.field}-${i}`}><dt>{l.label}</dt><dd>{l.inside ? l.inside.join('\n') : <>{l.from && <del>{l.from}</del>}{l.from && l.to && ' '}{l.to ? <ins>{l.to}</ins> : 'Removed'}</>}</dd></div>)}</dl>
+  <dl className="sv-changes l-grid l-g12 l-m0">{lines.map((l, i) => <div key={`${l.field}-${i}`}><dt>{l.label}</dt><dd>{l.inside ? l.inside.join('\n') : <>{l.from && <del>{l.from}</del>}{l.from && l.to && ' '}{l.to ? <ins>{l.to}</ins> : 'Removed'}</>}</dd></div>)}</dl>
 );
 
 function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { item: ReviewItem; canDecide: boolean; onApprove: () => void; onReturn: () => void; onReassign: () => void; busy: boolean }) {
@@ -155,7 +155,7 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
   const tick = async (line: number, done: boolean) => { try { const r = await act<{ checklist: CheckItem[] }>('tick_review_item', { id: item.id, line, done }); client.setQueryData(key, (was: Review | undefined) => was && { ...was, checklist: r.checklist }); } catch (e) { void message.error(errorText(e)); } };
   const open = recordPath(item.object, item.record_id, item);
   return (
-    <article className="sv-item">
+    <article className="sv-item l-min0">
       <header className="sv-head">
         <div><h2>{item.member_name && item.type !== 'other' ? `${item.member_name}’s ${label('review_item_type', item.type).toLowerCase()}` : item.summary || item.number} {!pending && <PickTag list="review_item_status" value={item.status} />}</h2>
           <p>{item.member_name && item.type !== 'other' ? item.summary || item.number : label('review_item_type', item.type)}{item.member_id && <>, <MemberLink id={item.member_id} name={item.member_name ? `${item.member_name}’s record` : null} /></>}. Sent by {item.requested_by_name ?? 'somebody who left'} on {formatDateTime(item.requested_at)}. Reviewer: {item.reviewer_name ?? 'nobody yet'}{item.due_date ? `. Due ${formatDate(item.due_date)}` : ''}.</p></div>
@@ -175,14 +175,14 @@ function Detail({ item, canDecide, onApprove, onReturn, onReassign, busy }: { it
         {changes.lines.length ? <Changed lines={changes.lines} /> : <p className="sv-said">Nothing changed.</p>}
       </Section>}
       {checks.length > 0 && <Section title="Checklist">
-        <ul className="sv-checks">{checks.map((c, i) => <li key={i}>{c.ask ? <Checkbox checked={c.done} disabled={!pending || !canDecide || own} onChange={(e) => void tick(i, e.target.checked)}>{c.label}</Checkbox> : c.label}{c.ask && c.done && c.by && <small>{c.by}, {formatDateTime(c.at)}</small>}</li>)}</ul>
+        <ul className="sv-checks l-list l-grid l-g8">{checks.map((c, i) => <li key={i}>{c.ask ? <Checkbox checked={c.done} disabled={!pending || !canDecide || own} onChange={(e) => void tick(i, e.target.checked)}>{c.label}</Checkbox> : c.label}{c.ask && c.done && c.by && <small>{c.by}, {formatDateTime(c.at)}</small>}</li>)}</ul>
       </Section>}
       <Section title={item.object === 'note' ? 'Note' : item.object === 'care_plan' ? 'Care plan' : item.object === 'form_response' ? 'Form' : item.object === 'case_closing' ? 'Closure' : 'Record'}>
         {item.object === 'note' ? <NotePreview id={item.record_id} /> : item.object === 'care_plan' ? <PlanPreview id={item.record_id} /> : item.object === 'form_response' ? <ResponsePreview id={item.record_id} />
-          : review.isLoading ? <Skeleton active /> : <><Facts items={(review.data?.facts ?? []).map((f) => [f.label, <span key="v" className="sv-pre">{f.to}</span>])} /><Link to={open}>Open record</Link></>}
+          : review.isLoading ? <Skeleton active /> : <><Facts items={(review.data?.facts ?? []).map((f) => [f.label, <span key="v" className="l-m0 l-any l-preline">{f.to}</span>])} /><Link to={open}>Open record</Link></>}
       </Section>
       {(item.history ?? []).length > 0 && <Fold title="History" summary={`${(item.history ?? []).length} entries`}>
-        <ul className="sv-past">{(item.history ?? []).map((h, i) => <li key={i}><b>{HISTORY_WORDS[h.action ?? h.decision ?? ''] ?? 'Updated'}</b>{h.by_name ? ` by ${h.by_name}` : ''}{h.at ? `, ${formatDateTime(h.at)}` : ''}{h.comment && <span>{quoted(h.comment)}</span>}</li>)}</ul>
+        <ul className="sv-past l-list l-grid l-g8">{(item.history ?? []).map((h, i) => <li key={i}><b>{HISTORY_WORDS[h.action ?? h.decision ?? ''] ?? 'Updated'}</b>{h.by_name ? ` by ${h.by_name}` : ''}{h.at ? `, ${formatDateTime(h.at)}` : ''}{h.comment && <span>{quoted(h.comment)}</span>}</li>)}</ul>
       </Fold>}
     </article>
   );
@@ -307,7 +307,7 @@ export function ReviewQueue() {
       <Modal
         title="Reassign reviewer" open={Boolean(reassign)} onCancel={() => setReassign(null)} okText="Reassign" confirmLoading={busy} okButtonProps={{ disabled: !reassign?.reviewerId }} onOk={() => void saveReassign()} destroyOnHidden
       >
-        <div className="cl-ask">
+        <div className="l-grid l-g8">
           <Typography.Text type="secondary">{reassign?.item.summary}</Typography.Text>
           <label className="cl-ask-label" htmlFor="cls-reassign">New reviewer</label>
           <UserInput reviewers={{ episode: reassign?.item.episode_id }} id="cls-reassign" value={reassign?.reviewerId ?? undefined} onChange={(v) => setReassign((r) => (r ? { ...r, reviewerId: (v as string) ?? null } : r))} />

@@ -60,7 +60,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
   const words = picked ? slotWords(picked, tz, lang, format) : null; const following = startOfMonth(addMonths(month, 1));
   return (
     <div className="sp">
-      <div className="sp-layout">
+      <div className="sp-layout l-grid l-g32">
         <div className="sp-left">
           {header}
           <div className="sp-month">
@@ -82,7 +82,7 @@ export function SlotPicker({ queryKey, load, tz, picked, onPick, action, header,
         <div className="sp-right">
           {q.isPending ? <div role="status" aria-label={t.loading}><Skeleton active paragraph={{ rows: 6 }} /></div>
             : q.error ? <Alert type="error" showIcon title={q.error instanceof ApiError ? q.error.message : t.error} action={<Button size="small" onClick={() => void q.refetch()}>{t.retry}</Button>} />
-              : !day ? <div className="sp-none"><h2 className="sp-title">{t.none(written(month, lang, { month: 'long' }))}</h2>{monthEnd < last && <Button size="large" onClick={() => goMonth(1)}>{t.next(written(following, lang, { month: 'long' }))}</Button>}</div>
+              : !day ? <div className="l-grid l-g16 l-left"><h2 className="sp-title">{t.none(written(month, lang, { month: 'long' }))}</h2>{monthEnd < last && <Button size="large" onClick={() => goMonth(1)}>{t.next(written(following, lang, { month: 'long' }))}</Button>}</div>
                 : (
                   <>
                     <div aria-live="polite"><h2 className="sp-title">{longDay(day, lang)}</h2><p className="sp-count">{slots.length ? t.open(slots.length) : t.noTimes}</p></div>

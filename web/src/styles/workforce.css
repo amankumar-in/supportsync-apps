@@ -1,12 +1,4 @@
-/* Workforce screens: staff, credentials, training, supervision, time off. */
-
-/* ===== Funding (grants after award) ===== */
-.wf-fund-words { white-space: pre-wrap; overflow-wrap: anywhere; }
-
-/* ===== Staff (people records): wf- ===== */
-.wf-page { display: flex; flex-direction: column; gap: 12px; }
 .wf-head-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-.wf-person { display: inline-flex; align-items: center; gap: 10px; min-width: 0; }
 .wf-person > .ant-avatar { flex: none; }
 .wf-person-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
 .wf-person-text .ant-typography { font-size: 12px; }
@@ -23,38 +15,27 @@
 .wf-profile-side { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 1px solid var(--ss-line); border-radius: 8px; }
 .wf-profile-name { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; }
 .wf-profile-name h4 { margin: 0; }
-.wf-facts { display: grid; gap: 8px; margin: 0; }
 .wf-facts dt { font-size: 12px; color: var(--ant-color-text-secondary); }
 .wf-facts dd { margin: 0; overflow-wrap: anywhere; }
-.wf-stack { display: flex; flex-direction: column; gap: 16px; }
 /* A box is as wide as its numbers, not as the page. */
 .wf-stack .wf-figures { width: fit-content; max-width: 100%; }
-.wf-alerts { display: flex; flex-direction: column; gap: 8px; }
 .wf-org { list-style: none; margin: 0; padding-left: 0; }
 .wf-org .wf-org { padding-left: 28px; border-left: 1px solid var(--ss-line); margin-left: 16px; }
 .wf-org li { padding: 6px 0; }
 @media (max-width: 900px) { .wf-profile { grid-template-columns: minmax(0, 1fr); } }
 .wf-late { color: #b42318; font-weight: 500; }
-
-/* ===== Staff: training, supervision, time off, onboarding, productivity, settings (wf-) ===== */
-.wf-between { justify-content: space-between; }
 .wf-spacer { flex: 1 1 auto; }
 .wf-tag-gap { margin-left: 8px; }
-.wf-form-gap { margin-bottom: 16px; }
 .wf-row-click { cursor: pointer; }
 .wf-figure-value small { font-size: 13px; font-weight: 400; color: var(--ant-color-text-secondary); }
 .wf-progress { display: inline-flex; align-items: center; gap: 8px; min-width: 150px; }
 .wf-progress .ant-progress { margin: 0; min-width: 90px; }
-.wf-agenda { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .wf-agenda-day { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; padding: 8px 12px; border: 1px solid var(--ss-line); border-radius: 8px; }
 .wf-agenda-today { border-color: var(--ant-color-primary); }
-.wf-agenda-date { font-weight: 500; }
-.wf-agenda-people { display: flex; flex-wrap: wrap; gap: 4px; min-width: 0; }
 .wf-agenda-people .ant-tag { margin: 0; }
 .wf-setting { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(220px, 1fr) minmax(200px, 1fr); gap: 8px 16px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--ss-line); }
 .wf-setting:last-child { border-bottom: 0; }
 .wf-setting-control .ant-select, .wf-setting-control .ss-number { width: 100%; max-width: 320px; }
-.wf-setting-status { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .wf-setting-status .ant-tag { margin: 0; }
 .wf-setting-confirm .ant-tag { margin: 0; white-space: normal; }
 .wf-rule-select { width: 200px; max-width: 100%; }
@@ -75,36 +56,23 @@
 .wf-progress .ant-typography { white-space: nowrap; }
 .wf-progress .ant-progress { flex: 1 1 90px; }
 .wf-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
-.wf-full { width: 100%; }
 .wf-access { max-width: 760px; }
 .wf-access .ant-descriptions-view .ant-descriptions-row > td.ant-descriptions-item-content, .wf-access td.ant-descriptions-item-content > * { overflow-wrap: anywhere; word-break: normal; min-width: 0; }
 .wf-access-field { width: 280px; max-width: 100%; }
 @media (max-width: 640px) { .wf-access-field, .wf-access .ant-picker { width: 100%; max-width: 212px; min-width: 0; } .wf-access .ant-space-item { min-width: 0; } }
 @media (max-width: 640px) { .wf-form-grid { grid-template-columns: 1fr; } }
-
-.wf-quiet { margin: 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .wf-level-add { min-width: 26ch; }
 .wf-clear { list-style: none; margin: 0 0 var(--ss-12); padding: 0; }
 .wf-clear li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--ss-4) var(--ss-16); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .wf-worker + .wf-worker { margin-top: var(--ss-16); }
-.wf-worker-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
 .wf-worker-head h4 { margin: 0; }
-.wf-none { color: var(--ant-color-text-secondary); margin: 0; }
-.wf-clear-state { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); }
-.wf-clear-on { display: flex; align-items: flex-start; gap: var(--ss-8); margin-bottom: var(--ss-8); }
 .wf-clear-roles { display: flex; flex-wrap: wrap; gap: var(--ss-8) var(--ss-16); margin: var(--ss-8) 0 var(--ss-12); }
 
 /* Credentials beside training on a staff profile: two columns while the page is wide enough for two tables. */
 .wf-beside { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; align-items: start; }
 .ss-stack td[data-place='value'] .wf-sub { margin-inline-start: var(--ss-8); }
-.wf-sub { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.wf-total { color: var(--ant-color-text-secondary); }
-.wf-filters-above { margin-bottom: 12px; }
 .wf-why.ant-btn { padding-inline: 0; height: auto; white-space: normal; text-align: left; }
 @media (max-width: 1200px) { .wf-beside { grid-template-columns: minmax(0, 1fr); } }
-.wf-field { display: flex; flex-direction: column; gap: 6px; }
-.wf-prewrap { white-space: pre-wrap; }
-.wf-plain-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 .wf-code-select { min-width: 220px; }
 .wf-choices { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); }
 

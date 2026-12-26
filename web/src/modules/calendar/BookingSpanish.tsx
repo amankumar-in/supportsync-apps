@@ -19,7 +19,7 @@ export function BookingSpanish({ value, onChange, questions, types }: { value: S
   const form = Form.useFormInstance(); const english = Form.useWatch([], form) as Record<string, unknown> | undefined;
   const set = (patch: Partial<SpanishWords>) => onChange({ ...value, ...patch });
   return (
-    <section className="calf-spanish">
+    <section className="ss-gap-top">
       <Typography.Title level={5}>Spanish</Typography.Title>
       {TEXTS.map(([key, field, label]) => { const text = String(english?.[field] ?? '').trim(); return text ? <Pair key={key} label={label} english={text} value={value[key]} onChange={(v) => set({ [key]: v })} /> : null; })}
       {types.map((x) => <Pair key={x.id} short label="Appointment type" english={x.name} value={value.types?.[x.id]} onChange={(v) => set({ types: { ...value.types, [x.id]: v } })} />)}

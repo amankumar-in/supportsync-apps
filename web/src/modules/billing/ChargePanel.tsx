@@ -84,7 +84,7 @@ function Shown({ charge, onClose, onBuild, onCorrect }: { charge: Charge; onClos
   return (
     <Drawer open onClose={onClose} size={640} rootClassName="bl-phone-drawer" title={<span className="bl-row">Charge {charge.number}<PickTag list="line_status" value={charge.status} /></span>} extra={<MoreActions items={items} />}
       footer={main || (canCorrect && !inNotice) ? <div className="ss-drawer-footer">{canCorrect && !inNotice && <Button onClick={() => onCorrect(null)}>Correct</Button>}{main}</div> : null}>
-      <div className="bl-charge-head">
+      <div className="bl-charge-head l-flex l-g16 l-between ss-gap-bottom">
         <div><h2>{codeText(charge) || !charge.charge_label ? <Service row={charge} inline /> : charge.charge_label}</h2>
           <p><Link to={paths.record('member', charge.member_id)}>{label(charge, 'member_id', 'Member')}</Link>, {formatDate(charge.service_date)}{charge.service_to && charge.service_to.slice(0, 10) !== charge.service_date.slice(0, 10) ? ` to ${formatDate(charge.service_to)}` : ''}{charge.start_time ? `, ${formatTime(charge.start_time)}${charge.end_time ? ` to ${formatTime(charge.end_time)}` : ''}` : ''}</p></div>
         <Money value={charge.charge} strong />

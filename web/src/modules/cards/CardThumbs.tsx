@@ -21,7 +21,7 @@ export function CardThumbs({ card }: { card: MemberCard }) {
     <div className="cs-thumbs">
       <Thumb card={card} side="front" onOpen={() => void open(0)} />
       {card.card_back_id && <Thumb card={card} side="back" onOpen={() => void open(1)} />}
-      {card.taken_on && <span className="cs-thumbs-date">Card photo {formatDate(card.taken_on)}</span>}
+      {card.taken_on && <span className="l-quiet l-tiny">Card photo {formatDate(card.taken_on)}</span>}
       {docs && <Preview docs={docs} index={index} onIndex={setIndex} onClose={() => setDocs(null)} />}
     </div>
   );

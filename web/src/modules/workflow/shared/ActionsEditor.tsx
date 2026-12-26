@@ -67,7 +67,7 @@ export function ActionsEditor({ object, value, onChange, context, responsibiliti
   const put = (index: number, action: Action) => onChange(value.map((a, i) => (i === index ? action : a)));
   const move = (index: number, by: number) => { const next = [...value]; const [one] = next.splice(index, 1); next.splice(index + by, 0, one!); onChange(next); setOpen(open === index ? index + by : open === index + by ? index : open); };
   return (
-    <div className="au-actions">
+    <div className="au-actions l-grid l-g12 l-left l-min0">
       {!value.length && <span className="au-cond-none">No actions</span>}
       {value.length > 0 && <ol>{value.map((action, index) => {
         const here = open === index && !disabled; const problems = actionProblems(action); const missing = Object.keys(problems).length > 0; const only = Boolean(action.onlyIf?.conditions.length) || asked === index;
@@ -85,12 +85,12 @@ export function ActionsEditor({ object, value, onChange, context, responsibiliti
             </header>
             {here && <Form layout="vertical" component="div" className="au-act-body">
               <ActionForm key={action.type} action={action} object={object} options={options} aliases={aliases} responsibilities={responsibilities} approval={context === 'approval'} types={types} check={check} rule={ofRule} ruleId={ruleId} onChange={(next) => put(index, next)} onType={(type) => put(index, { ...start(type), ...(action.onlyIf ? { onlyIf: action.onlyIf } : {}) })} />
-              {action.type !== 'wait' && !problems.type && <div className="au-only">
+              {action.type !== 'wait' && !problems.type && <div className="au-only l-grid l-g12 l-left">
                 <OnlyIfSwitch on={only} onChange={(on) => { setAsked(on ? index : null); put(index, { ...action, onlyIf: on ? { match: 'all', conditions: [{ field: '', op: 'eq' }] } : undefined }); }} />
                 {only && <ConditionEditor object={object} aliases={aliases} value={action.onlyIf} check={check} emptyText="No conditions" allowChanged={ofRule} onChange={(onlyIf) => put(index, { ...action, onlyIf })} />}
               </div>}
               {context === 'rule' && action.type !== 'wait' && !problems.type && <Form.Item label="If it fails" className="au-fails"><Choose label="If it fails" value={failOf(action).do} options={FAIL} onChange={(d) => put(index, { ...action, onFail: d === 'continue' ? undefined : { do: d, ...(d === 'actions' ? { actions: failOf(action).actions ?? [] } : {}) } })} />
-                {failOf(action).do === 'actions' && <div className="au-who is-inner"><ActionsEditor object={object} value={failOf(action).actions ?? []} context="fault" ruleId={ruleId} gone={gone} check={check} onChange={(actions) => put(index, { ...action, onFail: { do: 'actions', actions } })} /></div>}
+                {failOf(action).do === 'actions' && <div className="au-who l-grid l-g8 l-min0 ss-full is-inner"><ActionsEditor object={object} value={failOf(action).actions ?? []} context="fault" ruleId={ruleId} gone={gone} check={check} onChange={(actions) => put(index, { ...action, onFail: { do: 'actions', actions } })} /></div>}
               </Form.Item>}
             </Form>}
           </li>

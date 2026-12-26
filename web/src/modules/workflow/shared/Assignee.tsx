@@ -35,7 +35,7 @@ function PoolFields({ value, onChange, options, wrong }: { value: Pool; onChange
       <Choose<PoolKind> label="Group" value={kind} onChange={(k) => onChange({ ...limit, ...(k === 'queue' ? { queueId: '' } : k === 'team' ? { teamId: '' } : k === 'people' ? { userIds: [] } : { roleKey: '' }) })} options={[{ value: 'role', label: 'Role' }, { value: 'team', label: 'Team' }, { value: 'queue', label: 'Queue' }, { value: 'people', label: 'People' }]} />
       {l ? <Select className="ss-full" aria-label={l.label} placeholder={l.label} status={status} notFoundContent={l.empty} showSearch={searchBox(l.options.length)} value={l.value || undefined} options={l.options} onChange={(v: string) => onChange(l.set(v))} />
         : <UserInput multiple placeholder="People" value={value.userIds ?? []} onChange={(ids) => onChange({ ...limit, userIds: (ids as string[] | null) ?? [] })} />}
-      <label className="au-line"><span>Skip people who have this many open records</span><InputNumber min={1} max={10000} precision={0} placeholder="No limit" value={value.openLimit ?? null} onChange={(n) => { const { openLimit: _old, ...rest } = value; onChange(n ? { ...rest, openLimit: n } : rest); }} /></label>
+      <label className="au-line l-mid l-flex l-g12 l-between"><span>Skip people who have this many open records</span><InputNumber min={1} max={10000} precision={0} placeholder="No limit" value={value.openLimit ?? null} onChange={(n) => { const { openLimit: _old, ...rest } = value; onChange(n ? { ...rest, openLimit: n } : rest); }} /></label>
     </>
   );
 }
@@ -54,7 +54,7 @@ export function Assignee({ object, value, onChange, options, responsibilities, a
   };
   const more = { object, options, responsibilities, aliases, check, depth: depth + 1 };
   return (
-    <div className={depth ? 'au-who is-inner' : 'au-who'}>
+    <div className={depth ? 'au-who l-grid l-g8 l-min0 ss-full is-inner' : 'au-who l-grid l-g8 l-min0 ss-full'}>
       <Select className="ss-full" aria-label={label} value={rule.type} onChange={(type: string) => onChange(start(type))} options={kinds.map((k) => ({ value: k.key as AssigneeRule['type'], label: k.label }))} showSearch={searchBox(kinds.length)} />
       {rule.type === 'user' && <UserInput placeholder="Person" value={rule.userId || undefined} onChange={(id) => onChange({ type: 'user', userId: (id as string | null) ?? '' })} />}
       {rule.type === 'record_field' && <Select className="ss-full" aria-label="Field" placeholder="Field" status={wrong(!rule.field)} value={rule.field || undefined} options={people} onChange={(field: string) => onChange({ type: 'record_field', field })} showSearch={searchBox(count)} />}

@@ -30,7 +30,7 @@ const WHERE: Record<Preset, Record<Kind, string>> = {
 };
 const ISSUER: Record<Preset, string> = { microsoft: 'https://login.microsoftonline.com/your-tenant-id/v2.0', google: 'https://accounts.google.com', okta: 'https://your-company.okta.com', other: 'https://' };
 const said = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong. Try again.');
-const Copy = ({ children }: { children: string }) => <Typography.Text copyable className="sec-copy">{children}</Typography.Text>;
+const Copy = ({ children }: { children: string }) => <Typography.Text copyable className="l-any">{children}</Typography.Text>;
 const addresses = (kind: Kind, o: Ours): Array<[ReactNode, ReactNode] | null | '' | undefined> => (kind === 'oidc' ? [['Redirect URI', <Copy key="r">{o.redirect ?? ''}</Copy>]] : [['Reply address (ACS URL)', <Copy key="a">{o.acs ?? ''}</Copy>], ['Entity ID', <Copy key="e">{o.entity ?? ''}</Copy>]]);
 
 export function SingleSignOn() {
@@ -82,7 +82,7 @@ function Details({ p, canEdit, close, edit }: { p: Provider; canEdit: boolean; c
   const t = p.tested;
   return (
     <Drawer open onClose={close} size={720} title={p.name} className="ss-form-drawer" extra={<Status tone={STATUS[p.status][1]}>{STATUS[p.status][0]}</Status>}
-      footer={canEdit ? <div className="ig-foot"><MoreActions items={[{ key: 'remove', label: 'Remove provider', danger: true, onClick: remove }]} /><Button onClick={edit}>Edit settings</Button>{p.status === 'on' ? <Button onClick={off} loading={busy === 'on'}>Turn off</Button> : <Button type="primary" disabled={p.missing.length > 0} loading={busy === 'on'} onClick={() => void run('on', () => act('set_identity_provider_on', { id: p.id, on: true }))}>Turn on</Button>}</div> : null}>
+      footer={canEdit ? <div className="l-flex l-g8 l-end"><MoreActions items={[{ key: 'remove', label: 'Remove provider', danger: true, onClick: remove }]} /><Button onClick={edit}>Edit settings</Button>{p.status === 'on' ? <Button onClick={off} loading={busy === 'on'}>Turn off</Button> : <Button type="primary" disabled={p.missing.length > 0} loading={busy === 'on'} onClick={() => void run('on', () => act('set_identity_provider_on', { id: p.id, on: true }))}>Turn on</Button>}</div> : null}>
       <Notice of={[p.status !== 'on' && p.missing.length > 0 && { tone: 'info', title: 'Before you turn it on', why: `${p.missing.join('. ')}.` }]} />
       <Section title="Email domains">
         <p>Add the domains of your staff’s work email, and show that they are yours with a DNS record.</p>
@@ -125,7 +125,7 @@ function ProviderForm({ provider, close }: { provider: Provider | null; close: (
   const shut = () => { if (!form.isFieldsTouched()) close(provider?.id); else modal.confirm({ title: 'Close without saving?', content: 'What you entered is lost.', okText: 'Close', onOk: () => close(provider?.id) }); };
   const pick = (value: Preset) => { const x = PRESETS.find((y) => y.value === value)!; form.setFieldsValue({ kind: provider?.kind ?? x.kind, ...(form.isFieldTouched('name') ? {} : { name: x.name }), ...(value === 'google' ? { issuer: ISSUER.google } : {}) }); };
   return (
-    <Drawer open onClose={shut} size={720} title={provider ? `Edit ${provider.name}` : 'Add identity provider'} className="ss-form-drawer" footer={<div className="ig-foot"><Button onClick={shut}>Cancel</Button><Button type="primary" loading={busy} disabled={!id} onClick={() => form.submit()}>Save</Button></div>}>
+    <Drawer open onClose={shut} size={720} title={provider ? `Edit ${provider.name}` : 'Add identity provider'} className="ss-form-drawer" footer={<div className="l-flex l-g8 l-end"><Button onClick={shut}>Cancel</Button><Button type="primary" loading={busy} disabled={!id} onClick={() => form.submit()}>Save</Button></div>}>
       <Form form={form} layout="vertical" onFinish={(v) => void save(v)} initialValues={provider ? { preset: provider.preset, kind: provider.kind, name: provider.name, issuer: s?.issuer, client_id: s?.client_id, secret_ends_on: s?.secret_ends_on, from: s?.metadata_url || provider.kind === 'oidc' ? 'address' : 'file', metadata_url: s?.metadata_url ?? undefined, own: Boolean(s?.email_attribute), email_attribute: s?.email_attribute ?? undefined } : { preset: 'microsoft', kind: 'oidc', name: 'Microsoft', from: 'address' }}>
         <Form.Item name="preset" label="Provider" rules={[{ required: true, message: 'Provider is required.' }]}><Select options={PRESETS.map(({ value, label }) => ({ value, label }))} onChange={pick} /></Form.Item>
         <Form.Item name="kind" label="Method" extra={provider ? 'To change the method, add a new provider.' : undefined}><Radio.Group disabled={Boolean(provider)} options={[{ value: 'oidc', label: 'OpenID Connect' }, { value: 'saml', label: 'SAML 2.0' }]} /></Form.Item>

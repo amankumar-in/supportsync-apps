@@ -27,7 +27,7 @@ export function MapView({ result, measure, height, onDrill }: { result: ReportRe
         {counties.map((s) => {
           const row = byCounty.get(plain(s.n)); const v = value(row); const name = `${s.n}: ${said(row)}`;
           return (
-            <g key={s.n} onPointerEnter={() => setOver(s.n)} onPointerLeave={() => setOver(null)} className={`${v ? `is-s${stepOf(v)}` : 'is-empty'}${row && v && onDrill ? ' can-open' : ''}`} {...(row && v && onDrill ? { role: 'button', tabIndex: 0, 'aria-label': name, onFocus: () => setOver(s.n), onBlur: () => setOver(null), onClick: () => open(row), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(row); } } } : {})}>
+            <g key={s.n} onPointerEnter={() => setOver(s.n)} onPointerLeave={() => setOver(null)} className={`${v ? `is-s${stepOf(v)}` : 'is-empty'}${row && v && onDrill ? ' can-open l-press' : ''}`} {...(row && v && onDrill ? { role: 'button', tabIndex: 0, 'aria-label': name, onFocus: () => setOver(s.n), onBlur: () => setOver(null), onClick: () => open(row), onKeyDown: (e: React.KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(row); } } } : {})}>
               <title>{name}</title><path className="rp-county" d={s.d} vectorEffect="non-scaling-stroke" />
             </g>
           );

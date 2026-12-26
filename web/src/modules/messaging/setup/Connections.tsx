@@ -14,7 +14,7 @@ const NEEDED: Record<string, string> = { TWILIO_ACCOUNT_SID: 'Texting provider a
 
 function Address({ text }: { text: string }) {
   const { message } = App.useApp();
-  return <div className="msg-address"><Input readOnly value={text} aria-label="Address to copy" /><Button icon={<Icon name="copy" />} aria-label="Copy" onClick={() => void navigator.clipboard.writeText(text).then(() => message.success('Copied'))} /></div>;
+  return <div className="l-flex l-g8"><Input readOnly value={text} aria-label="Address to copy" /><Button icon={<Icon name="copy" />} aria-label="Copy" onClick={() => void navigator.clipboard.writeText(text).then(() => message.success('Copied'))} /></div>;
 }
 /** What was connected and is not any more: named, with the way back. */
 function Lost({ data, onSaved }: { data: SettingsData; onSaved: () => Promise<unknown> }) {

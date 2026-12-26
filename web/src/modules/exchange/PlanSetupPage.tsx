@@ -214,7 +214,7 @@ function Confirm({ detail, options, onClose, onDone }: { detail: ProfileDetail; 
 function Holidays({ days, onClose, onSave }: { days: string[]; onClose: () => void; onSave: (days: string[]) => Promise<void> }) {
   const [list, setList] = useState([...days].sort()); const [day, setDay] = useState<string | null>(null);
   return <FormDialog<Record<string, never>> title="Plan holidays" ok="Save" about="Business days skip these dates." onClose={onClose} onSave={() => onSave(list)}>
-    <div className="exch-add"><DateInput value={day ?? undefined} onChange={(v: string | null) => setDay(v)} aria-label="Date" /><Button disabled={!day || list.includes(day)} onClick={() => { setList([...list, day!].sort()); setDay(null); }}>Add</Button></div>
+    <div className="exch-add l-flex l-g8"><DateInput value={day ?? undefined} onChange={(v: string | null) => setDay(v)} aria-label="Date" /><Button disabled={!day || list.includes(day)} onClick={() => { setList([...list, day!].sort()); setDay(null); }}>Add</Button></div>
     {list.length ? <ul className="exch-lines">{list.map((d) => <li key={d}><span className="bl-row">{formatDate(d)}<Button type="text" size="small" onClick={() => setList(list.filter((x) => x !== d))}>Remove</Button></span></li>)}</ul> : <p className="ss-quiet">No dates</p>}
   </FormDialog>;
 }

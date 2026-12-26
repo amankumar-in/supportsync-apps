@@ -44,11 +44,11 @@ function Requests({ tab, query, open, actions }: { tab: 'to_me' | 'mine' | 'hist
   const rows = (query.data ?? []).filter((r) => (tab === 'mine' ? r.status === 'pending' : tab === 'history' ? r.status !== 'pending' : true));
   return (
     <DataTable<ApprovalRequest> opens={{ run: (r) => open(r.id) }} rowKey="id" dataSource={rows} pagination={{ pageSize: 25, hideOnSinglePage: true }} cards={['status', 'by', 'date']} locale={{ emptyText: <Nothing title={NONE[tab]} /> }} columns={[
-      { title: 'Record', key: 'record', width: '26%', render: (_, r) => <><b>{r.record_label ?? 'Record'}</b><br /><span className="wfb-quiet">{getObject(r.object)?.label}</span></> },
-      { title: 'Approval', key: 'process', render: (_, r) => <>{r.process_name}{r.steps.length > 1 && r.status === 'pending' && <><br /><span className="wfb-quiet">Step {r.current_step + 1} of {r.steps.length}: {currentStep(r)?.label}</span></>}</> },
+      { title: 'Record', key: 'record', width: '26%', render: (_, r) => <><b>{r.record_label ?? 'Record'}</b><br /><span className="l-quiet l-plain">{getObject(r.object)?.label}</span></> },
+      { title: 'Approval', key: 'process', render: (_, r) => <>{r.process_name}{r.steps.length > 1 && r.status === 'pending' && <><br /><span className="l-quiet l-plain">Step {r.current_step + 1} of {r.steps.length}: {currentStep(r)?.label}</span></>}</> },
       { title: 'Asked by', key: 'by', render: (_, r) => r.submitted_by_name },
       { title: tab === 'history' ? 'Finished' : 'Asked', key: 'date', render: (_, r) => <span title={formatDateTime(tab === 'history' ? r.completed_at : r.submitted_at)}>{formatDate(tab === 'history' ? r.completed_at : r.submitted_at)}</span> },
-      tab === 'to_me' ? { title: 'Comment', key: 'status', render: (_, r) => r.comment ?? <span className="wfb-quiet">None</span> } : { title: tab === 'mine' ? 'Waits for' : 'Result', key: 'status', render: (_, r) => (tab === 'mine' ? waitingOn(r).map((id) => personName(id)).join(', ') : <RequestStatus status={r.status} />) },
+      tab === 'to_me' ? { title: 'Comment', key: 'status', render: (_, r) => r.comment ?? <span className="l-quiet l-plain">None</span> } : { title: tab === 'mine' ? 'Waits for' : 'Result', key: 'status', render: (_, r) => (tab === 'mine' ? waitingOn(r).map((id) => personName(id)).join(', ') : <RequestStatus status={r.status} />) },
       ...(tab === 'history' ? [] : [{ title: <span className="ss-sr-only">Actions</span>, key: 'actions', render: (_: unknown, r: ApprovalRequest) => <DecideButtons request={r} actions={actions} /> }]),
     ]} />
   );

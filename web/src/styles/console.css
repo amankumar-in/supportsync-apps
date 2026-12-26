@@ -10,7 +10,6 @@
 .pc-json { margin: 0; max-height: 260px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 .pc-stage-name { max-width: 360px; font-weight: 600; padding-inline: 0; }
 .pc-task-row { display: grid; grid-template-columns: minmax(220px, 1fr) 140px 150px 190px 64px; gap: 8px; align-items: center; margin-bottom: 8px; }
-.pc-task-head { color: var(--ant-color-text-secondary); font-size: 12px; }
 .pc-unsaved { margin-inline-start: 12px; }
 @media (max-width: 860px) {
   .pc-task-row { grid-template-columns: 1fr 1fr; padding-bottom: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); }

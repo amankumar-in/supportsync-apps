@@ -95,10 +95,10 @@ export function InboxPage() {
   const emails = useQuery({ queryKey: ['intake', 'emails'], queryFn: () => act<{ emails: unknown[] }>('list_intake_emails'), enabled: !can('intake.mailbox') && can('referral.edit') });
   const views = VIEWS.filter((v) => (v.key === 'restricted' ? closed.length > 0 || view === 'restricted' : v.key === 'email' ? can('intake.mailbox') || Boolean(emails.data?.emails.length) : true));
   const person = (id: string | null, role: string) => (id
-    ? <Tooltip title={`${role}: ${personName(id)}`}><span className="ri-person"><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span className="ri-person-name">{personName(id)}</span></span></Tooltip>
+    ? <Tooltip title={`${role}: ${personName(id)}`}><span className="ri-person"><Avatar size={22} className="ss-avatar">{initials(personName(id))}</Avatar><span className="l-cut">{personName(id)}</span></span></Tooltip>
     : <Typography.Text type="secondary">{role === 'Owner' ? 'Unassigned' : 'No backup'}</Typography.Text>);
 
-  const timingButton = can('setup.agency') && inbox.data ? <Button type="text" className="ri-timing" onClick={() => setTiming(true)}>Timing</Button> : null;
+  const timingButton = can('setup.agency') && inbox.data ? <Button type="text" className="ri-timing l-push" onClick={() => setTiming(true)}>Timing</Button> : null;
   return (
     <div className="ss-page ri-page">
       <Head title="Referral inbox" actions={can('referral.create') && <Button type="primary" icon={<PlusOutlined />} onClick={() => setCreating(true)}>New referral</Button>} />
@@ -125,7 +125,7 @@ export function InboxPage() {
           <div className="ri-toolbar">
             <Input.Search allowClear placeholder="Search by name, Medi-Cal ID, or number" onSearch={setQ} className="ri-search" aria-label="Search referrals" />
             {selected.length > 0 && editable && (
-              <Space className="ri-bulk">
+              <Space className="l-push">
                 <Typography.Text>{selected.length} selected</Typography.Text>
                 <Button onClick={() => void claim(selected)}>Claim</Button>
                 <Button icon={<UserAddOutlined />} onClick={() => { setOwner(null); setBackup(null); setAssigning(selected); }}>Assign</Button>
@@ -152,7 +152,7 @@ export function InboxPage() {
               { title: 'Backup', dataIndex: 'backup_owner_id', width: 150, render: (v: string | null) => person(v, 'Backup') },
               { title: 'Acknowledge by', dataIndex: 'acknowledge_by', width: 130, render: (v: string | null, r) => (r.acknowledged_at ? <Typography.Text type="secondary">Done</Typography.Text> : v ? <span className={r.ack_late ? 'ri-late' : ''}>{formatDate(v)}</span> : <Tooltip title="No acknowledgment deadline set for this payer"><Typography.Text type="secondary">Not set</Typography.Text></Tooltip>) },
               { title: 'Checks', key: 'checks', width: 190, render: (_: unknown, r) => (
-                <span className="ri-checks">
+                <span className="l-iflex l-wrap l-g4">
                   {r.duplicates.length > 0 && <Tooltip title={r.duplicates.map((d) => `${d.why}: ${d.number ?? ''} ${d.name}`).join('; ')}><Tag icon={<CopyOutlined />} color="orange" variant="filled">Possible duplicate</Tag></Tooltip>}
                   {r.missing > 0 && <Tag icon={<ExclamationCircleOutlined />} variant="outlined">{r.missing} missing</Tag>}
                   {r.not_opened && <Tag color="red" variant="filled">Not opened</Tag>}
@@ -174,8 +174,8 @@ export function InboxPage() {
       </div>
       <Modal title={assigning && assigning.length > 1 ? `Assign ${assigning.length} referrals` : 'Assign referral'} open={Boolean(assigning)} onCancel={() => setAssigning(null)} okText="Assign" onOk={() => void assign()} destroyOnHidden>
         <Space orientation="vertical" className="ss-full">
-          <label className="ri-field"><span>Owner</span><UserInput members value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
-          <label className="ri-field"><span>Backup owner</span><UserInput members value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
+          <label className="l-grid l-g4"><span>Owner</span><UserInput members value={owner ?? undefined} onChange={(v) => setOwner((v as string) ?? null)} /></label>
+          <label className="l-grid l-g4"><span>Backup owner</span><UserInput members value={backup ?? undefined} onChange={(v) => setBackup((v as string) ?? null)} /></label>
         </Space>
       </Modal>
       <RecordForm object="referral" open={creating} onClose={() => setCreating(false)} defaults={{ direction: 'in', status: 'new', ...(programs.data?.records.length === 1 ? { program_id: programs.data.records[0]!.id } : {}) }} title="New referral" onSaved={(r) => { setCreating(false); if (r.sensitive_tags) { void message.success(SAVED_RESTRICTED); void refresh(); } else navigate(`/referrals/${String(r.id)}`); }} />

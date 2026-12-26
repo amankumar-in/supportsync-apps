@@ -90,7 +90,7 @@ export function RelationshipsTab({ member }: { member: RecordRow }) {
     <Section
       title="Family and helpers"
       extra={(
-        <span className="rm-actions">
+        <span className="l-flex l-g8">
           {more.length > 0 && <Dropdown trigger={['click']} menu={{ items: more, onClick: ({ key }) => setAdding(key as 'member') }}><Button icon={<Icon name="more" />} aria-label="More ways to add" /></Dropdown>}
           {can('member_contact.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding('person')}>Add person</Button>}
         </span>

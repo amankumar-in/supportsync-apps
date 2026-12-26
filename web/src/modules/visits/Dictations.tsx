@@ -88,9 +88,9 @@ function SoundInput({ value, onChange }: { value?: Taken | null; onChange?: (v: 
   const pause = () => { live.current?.rec.pause(); setState('paused'); setLevel(0); }; const resume = () => { live.current?.rec.resume(); setState('on'); };
   const pick = (f: File | undefined) => { setProblem(null); if (!f) return; if (!/^(audio|video)\//.test(f.type)) { setProblem('Select an audio file, such as MP3, M4A, or WAV.'); return; } if (f.size > MOST) { setProblem('The file is larger than 60 MB. Choose a shorter one.'); return; } onChange?.({ sound: f, name: f.name.replace(/\.[^.]+$/, ''), seconds: null }); };
   return (
-    <div className="vv-take">
+    <div className="vv-take l-grid l-g12">
       {state !== 'idle' ? (
-        <><p className="vv-take-state" role="status"><Icon name={state === 'on' ? 'record' : 'pause'} on={state === 'on'} /><b>{state === 'on' ? 'Recording' : 'Paused'}</b><span className="ss-num">{clock(seconds)}</span>{state === 'on' && <Progress className="vv-meter" percent={level} showInfo={false} size="small" aria-label="Microphone level" />}</p>
+        <><p className="l-mid l-flex l-g8" role="status"><Icon name={state === 'on' ? 'record' : 'pause'} on={state === 'on'} /><b>{state === 'on' ? 'Recording' : 'Paused'}</b><span className="ss-num">{clock(seconds)}</span>{state === 'on' && <Progress className="vv-meter" percent={level} showInfo={false} size="small" aria-label="Microphone level" />}</p>
           {quiet > 8 && <p className="vv-late">No audio detected. Check the microphone.</p>}
           <div className="vv-row">{state === 'on' ? <Button icon={<Icon name="pause" />} onClick={pause}>Pause</Button> : <Button icon={<Icon name="mic" />} onClick={resume}>Resume</Button>}<Button icon={<Icon name="stop" />} onClick={() => live.current?.rec.stop()}>Done</Button></div></>
       ) : value ? (

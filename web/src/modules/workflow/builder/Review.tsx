@@ -24,9 +24,9 @@ const KIND = { added: 'Added', changed: 'Changed', removed: 'Removed' } as const
 export function Changes({ of, onStep }: { of: PartChange[]; onStep?: (key: string) => void }) {
   const opens = onStep ? { run: (c: PartChange) => (c.part === 'step' && c.kind !== 'removed' ? onStep(c.key) : undefined) } : null;
   return <DataTable<PartChange> opens={opens} rowKey={(c) => `${c.part}:${c.key}`} dataSource={of} pagination={of.length > 20 ? { pageSize: 20, showSizeChanger: false } : false} cards={['kind', 'fields']} locale={{ emptyText: <Nothing title="No changes" /> }} columns={[
-    { title: 'Name', key: 'name', width: '28%', render: (_, c) => <><b>{c.name}</b><div className="wfb-quiet">{c.part.charAt(0).toUpperCase() + c.part.slice(1)}</div></> },
+    { title: 'Name', key: 'name', width: '28%', render: (_, c) => <><b>{c.name}</b><div className="l-quiet l-plain">{c.part.charAt(0).toUpperCase() + c.part.slice(1)}</div></> },
     { title: 'Change', key: 'kind', width: 110, render: (_, c) => KIND[c.kind] },
-    { title: 'Details', key: 'fields', render: (_, c) => (c.kind === 'changed' ? <dl className="wfb-changes">{c.fields.map((f) => <div key={f.label}><dt>{f.label}</dt><dd><del>{f.before ?? 'Nothing'}</del> <ins>{f.after ?? 'Nothing'}</ins></dd></div>)}</dl> : <dl className="wfb-changes">{c.fields.slice(0, 4).map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.after ?? f.before}</dd></div>)}</dl>) },
+    { title: 'Details', key: 'fields', render: (_, c) => (c.kind === 'changed' ? <dl className="wfb-changes l-grid l-g8 l-m0">{c.fields.map((f) => <div key={f.label}><dt>{f.label}</dt><dd><del>{f.before ?? 'Nothing'}</del> <ins>{f.after ?? 'Nothing'}</ins></dd></div>)}</dl> : <dl className="wfb-changes l-grid l-g8 l-m0">{c.fields.slice(0, 4).map((f) => <div key={f.label}><dt>{f.label}</dt><dd>{f.after ?? f.before}</dd></div>)}</dl>) },
   ]} />;
 }
 
@@ -62,9 +62,9 @@ function TestedCases({ test }: { test: DraftTest }) {
     <DataTable<TestedStep> opens={{ run: (s) => editor.openStep(s.key) }} rowKey={(s) => `${s.key}:${s.round}:${c.steps.indexOf(s)}`} dataSource={c.steps} pagination={c.steps.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['who', 'due']} columns={[
       { title: 'Step', key: 'title', width: '28%', render: (_, s) => <b>{s.title}{s.round > 1 ? `, round ${s.round}` : ''}</b> },
       { title: 'Phase', key: 'phase', render: (_, s) => s.phase },
-      { title: 'Given to', key: 'who', render: (_, s) => (s.nobody ? <Status tone="warn">No one found</Status> : s.owner ? `${s.owner}${s.responsible ? ` (${s.responsible})` : ''}` : s.responsible ?? <span className="wfb-quiet">No one</span>) },
-      { title: 'Due', key: 'due', render: (_, s) => (s.due ? <>{formatDate(s.due)}{!s.dueConfirmed && <> <Status tone="warn">Not confirmed</Status></>}</> : <span className="wfb-quiet">None</span>) },
-      { title: 'What happened', key: 'what', render: (_, s) => { const lines = [s.waited, s.outcome && `Answer: ${s.outcome}`, ...s.actions].filter(Boolean); return lines.length ? <ul className="wfb-links">{lines.map((l, k) => <li key={k}>{l}</li>)}</ul> : <span className="wfb-quiet">Done</span>; } },
+      { title: 'Given to', key: 'who', render: (_, s) => (s.nobody ? <Status tone="warn">No one found</Status> : s.owner ? `${s.owner}${s.responsible ? ` (${s.responsible})` : ''}` : s.responsible ?? <span className="l-quiet l-plain">No one</span>) },
+      { title: 'Due', key: 'due', render: (_, s) => (s.due ? <>{formatDate(s.due)}{!s.dueConfirmed && <> <Status tone="warn">Not confirmed</Status></>}</> : <span className="l-quiet l-plain">None</span>) },
+      { title: 'What happened', key: 'what', render: (_, s) => { const lines = [s.waited, s.outcome && `Answer: ${s.outcome}`, ...s.actions].filter(Boolean); return lines.length ? <ul className="wfb-links">{lines.map((l, k) => <li key={k}>{l}</li>)}</ul> : <span className="l-quiet l-plain">Done</span>; } },
     ]} />
   </Fold>)}</>;
 }

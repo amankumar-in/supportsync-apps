@@ -27,7 +27,7 @@ export function Reports({ clock }: { clock: boolean }) {
   const kind = clock && params.get('report') !== 'staff-time' ? 'attendance' : 'staff-time'; const sites = useQuery({ queryKey: ['time', 'sites'], queryFn: () => listRecords('site', { pageSize: 200 }) });
   const text = new URLSearchParams({ from: range[0], to: range[1], ...(user ? { user_id: user } : {}), ...(site ? { site_id: site } : {}) }).toString(); const path = `/api/time/${kind === 'attendance' ? 'attendance' : 'staff-time-report'}?${text}`;
   return (
-    <div className="tm-stack">
+    <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar">
         <div className="tm-actions">
           {clock && <Choose label="Report" value={kind} onChange={(v) => setParams({ tab: 'reports', ...(v === 'staff-time' ? { report: 'staff-time' } : {}) }, { replace: true })} options={[{ value: 'attendance', label: 'Attendance' }, { value: 'staff-time', label: 'Staff time' }]} />}
@@ -74,7 +74,7 @@ export function PayrollFiles({ period, onPeriod }: { period: string | null; onPe
   const make = async () => { setBusy(true); try { const r = await api<{ id: string }>('/api/time/payroll', { json: { period: q.data!.period.start } }); await act.download(`/api/time/files/${r.id}`); void act.message.success('Payroll file created'); } catch (e) { act.fail(e); } finally { setBusy(false); } };
   return (
     <Loading query={q}>{(p) => (
-      <div className="tm-stack">
+      <div className="tm-stack l-flex l-col l-g16 l-min0">
         <div className="cp-bar">{nav.data ? <PeriodNav period={p.period} previous={nav.data.previous} next={nav.data.next} today={nav.data.today} onChange={onPeriod} /> : <span />}<Button type="primary" icon={<Icon name="download" />} disabled={!p.ready.length} loading={busy} onClick={() => void make()}>Create payroll file</Button></div>
         {p.waiting.length > 0 && <Notice of={[{ tone: 'warn', title: p.waiting.length === 1 ? '1 time card is not approved and will be left out' : `${p.waiting.length} time cards are not approved and will be left out`, why: names(p.waiting) }]} />}
         {p.no_id.length > 0 && <Notice of={[{ tone: 'warn', title: 'No payroll ID', why: `${names(p.no_id)}. Add it in Time card settings.` }]} />}

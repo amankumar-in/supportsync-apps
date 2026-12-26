@@ -34,7 +34,7 @@ export function MemberCarePlanTab({ member }: { member?: RecordRow }) {
   return (
     <div className="cl-stack">
       <div className="cl-row-between">
-        <div className="cl-row">
+        <div className="l-mid l-flex l-wrap l-g8">
           <label htmlFor="clp-episode">Episode</label>
           <Select id="clp-episode" className="clp-episode-select" value={episodeId} onChange={(v) => { setEpisodeChoice(v); setPlanChoice(undefined); }} options={list.map((e) => ({ value: e.id, label: `${String(e._name ?? e.number ?? 'Episode')} · ${e._labels?.program_id ?? 'Program'} · ${label('episode_stage', e.stage)}` }))} />
           {all.length > 1 && <Select aria-label="Version" className="clp-version-select" value={planId} onChange={setPlanChoice} options={all.map((p) => ({ value: p.id, label: `v${p.version} (${label('care_plan_status', p.status)})` }))} />}

@@ -1,8 +1,4 @@
-/* Plan forms: the plan's own PDF with its boxes laid over each page, or the boxes as a list. A box on a page is sized in the page's own points (the overlay's coordinates), and the
-   page is always white paper, so sizes and colors there are those of the printed form. */
-.pf-saved { margin-inline-start: auto; color: var(--ant-color-text-secondary); }
 .pf-saved.is-failed { color: var(--ss-bad); }
-.pf-stages { margin-top: var(--ss-16); }
 .pf-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8) var(--ss-16); margin-bottom: var(--ss-12); }
 .pf-scroll { position: relative; overflow: auto; background: var(--ss-surface-sunken); padding: var(--ss-12); border-radius: var(--ss-radius); }
 .pf-scroll .pf-pages { align-items: flex-start; margin: 0 auto; }
@@ -51,11 +47,8 @@ input.pf-input { white-space: nowrap; }
 /* What another record says or the assistant offers: beside the box, never in it. */
 .pf-suggest { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: var(--ss-8); align-items: center; justify-content: space-between; padding: var(--ss-8); border: 1px dashed var(--ss-coral); border-radius: var(--ss-8); }
 .pf-suggest small { color: var(--ant-color-text-secondary); }
-.pf-suggest-do { display: inline-flex; gap: var(--ss-4); }
-.pf-suggest-item { margin-bottom: var(--ss-8); }
 .pf-odd { display: block; margin-top: var(--ss-4); color: var(--ant-color-text-secondary); }
 .pf-value small { display: block; color: var(--ant-color-text-secondary); white-space: normal; }
-.pf-radios { display: grid; gap: var(--ss-4); }
 
 .pf-next { margin: 0 0 var(--ss-8); font-weight: 600; }
 .pf-todo { list-style: none; margin: 0 0 var(--ss-16); padding: 0; display: grid; gap: var(--ss-12); }
@@ -72,5 +65,3 @@ input.pf-input { white-space: nowrap; }
   .pf-radios .ant-radio-wrapper { padding: 10px 0; }
 }
 ul.pf-guide-list.pf-guide-list { margin: var(--ss-4) 0 var(--ss-12); padding-inline-start: var(--ss-16); list-style: disc; }
-.pf-guide-for { display: block; color: var(--ant-color-text-secondary); }
-.pf-lines { white-space: pre-line; overflow-wrap: anywhere; }

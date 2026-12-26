@@ -9,5 +9,5 @@ export function CodeWords({ set, code }: { set: 'medi_cal_aid' | 'medi_cal_ohc';
   const known = useQuery({ queryKey: ['code-words', set, code], queryFn: () => api<Found>(`/api/billing/code-sets/${set}/codes?q=${encodeURIComponent(code)}`), staleTime: 300_000 });
   const found = known.data?.codes.find((c) => c.code.toUpperCase() === code.toUpperCase());
   const words = !known.data ? '' : found ? `${found.description}${found.ended ? ' (ended)' : ''}` : known.data.edition ? 'Unrecognized code' : 'Meaning not confirmed';
-  return <>{code}{words && <span className="elig-source"> {words}</span>}</>;
+  return <>{code}{words && <span className="elig-source l-quiet l-block"> {words}</span>}</>;
 }

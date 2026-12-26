@@ -51,7 +51,7 @@ export function RangesDialog({ open, initial, definition, objects, onClose, onSa
         <Form.Item name="source" label="Field to divide" rules={[need('Field to divide')]}><FieldSelect fields={fields.filter((f) => f.value !== `bucket:${initial?.id}`)} kinds={['number', 'choice']} onChange={() => form.setFieldValue('ranges', [{ label: '' }])} /></Form.Item>
         {info && <Form.List name="ranges" rules={[{ validator: async (_, ranges) => { if (!ranges?.length) throw new Error('At least one range is required.'); } }]}>
           {(rows, { add, remove }, { errors }) => (
-            <div className={listed ? 'rb-ranges is-listed' : 'rb-ranges'}>
+            <div className={listed ? 'rb-ranges l-grid l-g8 is-listed' : 'rb-ranges l-grid l-g8'}>
               <div className="rb-range is-head"><span>Range</span>{listed ? <span>Values</span> : <><span>From</span><span>Below</span></>}</div>
               {rows.map((row) => (
                 <div key={row.key} className="rb-range">
@@ -89,7 +89,7 @@ export function RelatedDialog({ open, initial, definition, objects, onClose, onS
   const links = useMemo(() => linksTo(objects, definition.object), [objects, definition.object]); const chosen = links.find((l) => l.value === link); const there = useMemo(() => ({ object: chosen?.object ?? definition.object, calcs: [], buckets: [], related: [] }), [chosen?.object, definition.object]); const fields = useFields(objects, there);
   useEffect(() => { if (open) setFilters(initial?.filters ?? []); }, [open, initial]);
   return (
-    <Drawer open={open} onClose={onClose} size={640} className="ss-form-drawer" title={initial ? 'Change related records' : 'Add related records'} destroyOnHidden footer={<div className="rp-foot"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" onClick={() => form.submit()}>{initial ? 'Save related records' : 'Add related records'}</Button></div>}>
+    <Drawer open={open} onClose={onClose} size={640} className="ss-form-drawer" title={initial ? 'Change related records' : 'Add related records'} destroyOnHidden footer={<div className="rp-foot l-mid l-flex l-g8"><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" onClick={() => form.submit()}>{initial ? 'Save related records' : 'Add related records'}</Button></div>}>
       <Form form={form} layout="vertical" initialValues={initial ? { link: `${initial.object}|${initial.via}|${initial.from ?? ''}`, fn: initial.fn, field: initial.field, label: initial.label } : { fn: 'count' }}
         onFinish={(v) => !filters.every(isWhole) ? void message.error('A filter still needs its value.') : chosen && onSave({ id: initial?.id ?? slugId(v.label, (definition.related ?? []).map((r) => r.id)), label: v.label.trim(), object: chosen.object, via: chosen.via, ...(chosen.from ? { from: chosen.from } : {}), fn: v.fn, ...(v.fn === 'count' ? {} : { field: v.field }), filters: filters.filter(isWhole), match: 'and' })}>
         <Form.Item name="link" label="Records" rules={[need('Records')]}><Select showSearch={searchBox(links.length)} options={links} onChange={() => { form.setFieldValue('field', undefined); setFilters([]); }} /></Form.Item>
@@ -108,7 +108,7 @@ export function SaveReportDialog({ open, report, defaults, onCancel, onSave, sav
   const home = useReportsHome(); const { modal } = App.useApp(); const [form] = Form.useForm<SaveValues>(); const visibility = Form.useWatch('visibility', form); const roles = (home.data?.roles ?? []).map((r) => ({ value: r.key, label: r.name })); const folders = (home.data?.folders ?? []).filter((f) => f.level !== 'view' && (!f.private || visibility !== 'shared')).map((f) => ({ value: f.id, label: f.name })); const least = home.data?.settings.suppressThreshold ?? 11;
   const close = () => { if (form.isFieldsTouched()) void modal.confirm({ title: 'Discard changes?', okText: 'Discard changes', cancelText: 'Keep editing', okButtonProps: { danger: true }, onOk: onCancel }); else onCancel(); };
   return (
-    <Drawer open={open} onClose={close} size={640} className="ss-form-drawer" title={report ? 'Name and sharing' : 'Save report'} destroyOnHidden footer={<div className="rp-foot"><span /><Button onClick={close}>Cancel</Button><Button type="primary" loading={saving} onClick={() => form.submit()}>{report ? 'Save changes' : 'Save report'}</Button></div>}>
+    <Drawer open={open} onClose={close} size={640} className="ss-form-drawer" title={report ? 'Name and sharing' : 'Save report'} destroyOnHidden footer={<div className="rp-foot l-mid l-flex l-g8"><span /><Button onClick={close}>Cancel</Button><Button type="primary" loading={saving} onClick={() => form.submit()}>{report ? 'Save changes' : 'Save report'}</Button></div>}>
       <Form form={form} layout="vertical" onFinish={onSave} initialValues={{ name: report?.name ?? defaults?.name ?? '', description: report?.description ?? '', folderId: report?.folder_id ?? defaults?.folderId ?? null, visibility: report?.visibility ?? 'private', sharedRoles: report?.shared_roles ?? [], audience: report?.audience ?? 'internal' }}>
         <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={120} autoFocus /></Form.Item>
         <Form.Item name="description" label="Description"><Input.TextArea rows={2} maxLength={1000} /></Form.Item>

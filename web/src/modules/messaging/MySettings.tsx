@@ -62,7 +62,7 @@ export function MySettings() {
           <Form.Item name="autoReply" label="Automatic reply to people outside" extra="Sent once to a person who emails you while you are away. No health details."><Input.TextArea maxLength={1000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
           <Form.Item name="note" label="Note for colleagues" extra="Shown to whoever writes to you or passes you work while you are away."><Input maxLength={300} /></Form.Item>
           <Form.Item name="range" label="Away dates" extra="With no backup, conversations return to the team inbox unassigned."><DatePicker.RangePicker format={DATE_FORMATS} allowEmpty={[true, true]} /></Form.Item>
-          <Space size="middle" wrap className="msg-form-row">
+          <Space size="middle" wrap className="msg-form-row l-top l-flex">
             <Form.Item name="coverUserId" label="Backup"><UserInput /></Form.Item>
             <Form.Item name="coverQueueId" label="Cover team inbox"><Select allowClear placeholder="Conversation’s team inbox" className="msg-form-select" options={(boot?.queues ?? []).map((q) => ({ value: q.id, label: q.name }))} /></Form.Item>
           </Space>

@@ -39,7 +39,7 @@ export function RecordingRows({ v, run, refresh }: Pick<Tools, 'v' | 'run' | 're
       {captures.map((c) => <div key={c.id} className="vv-choice"><span><b>{c.name}</b> withdrew consent {formatDateTime(c.at)}. Ask them what happens to the recorded part.</span><Button data-saves size="small" onClick={() => setChoice(c)}>Record decision</Button></div>)}
       {q.data.open_with && <OpenHere about={q.data.open_with} onOpened={again} />}
       {!q.data.open_with && !recordings.length && !captures.length && <p className="vv-quiet">{v.endedAt ? 'No recordings' : 'Recordings appear when they are stopped.'}</p>}
-      {recordings.length > 0 && <ul className="vv-recs">{recordings.map((r) => (
+      {recordings.length > 0 && <ul className="vv-recs l-list">{recordings.map((r) => (
         <li key={r.id}><Link to={`/visits/${v.id}/recordings/${r.id}`}><Icon name="sound" size={20} /><span><b>{formatDateTime(r.started_at ?? r.created_at)}</b><small>{[minutesOf(r.seconds), !r.has_audio && 'audio deleted', dueWords(r)].filter(Boolean).join(', ')}</small></span>{transcriptState(r)}<Icon name="next" /></Link>
           {r.waits_for_member && <p className="vv-late">On hold until {r.withdrawn?.name ?? 'the member'} has chosen to keep or delete it.</p>}{r.transcript_status === 'failed' && <p className="vv-late">{r.transcript_error} <Button size="small" onClick={() => void run(() => api(`/api/visits/${v.id}/recordings/${r.id}/transcribe`, { json: {} })).then(again)}>Try again</Button></p>}</li>
       ))}</ul>}

@@ -57,7 +57,7 @@ function EmergencyDialog({ onClose }: { onClose: () => void }) {
             <Form.Item name="date_of_birth" label="Date of birth" rules={[{ required: true, message: 'Date of birth is required.' }]}><DateInput /></Form.Item>
           </>}
           {found?.length === 0 && <Alert type="warning" showIcon title="No member matches exactly" />}
-          {found && found.length > 1 && <Form.Item label="Member"><Radio.Group className="sec-found" onChange={(e) => setMember(found.find((m) => m.id === e.target.value) ?? null)} options={found.map((m) => ({ value: m.id, label: `${m.name}, ${formatDate(m.date_of_birth)}, ${m.number}` }))} /></Form.Item>}
+          {found && found.length > 1 && <Form.Item label="Member"><Radio.Group className="l-grid l-g8" onChange={(e) => setMember(found.find((m) => m.id === e.target.value) ?? null)} options={found.map((m) => ({ value: m.id, label: `${m.name}, ${formatDate(m.date_of_birth)}, ${m.number}` }))} /></Form.Item>}
         </>}
         {member && <div className="sec-member"><span><strong>{member.name}</strong><br />{formatDate(member.date_of_birth)} · {member.number}</span><Button size="small" onClick={() => { setMember(null); setFound(null); }}>Change</Button></div>}
         {member && !member.already_open && <>
@@ -115,7 +115,7 @@ export function EmergencyAccessTab() {
           {picked.reviewed_at && <><dt>Review</dt><dd>{picked.outcome ? OUTCOME[picked.outcome]?.[0] : ''}, {picked.reviewed_by_name}, {formatDateTime(picked.reviewed_at)}{picked.review_note ? `. ${picked.review_note}` : ''}</dd></>}
         </dl>
         {mayDecide && <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="outcome" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={[{ value: 'appropriate', label: 'Appropriate' }, { value: 'add_to_team', label: 'Appropriate, and add to the care team' }, { value: 'not_appropriate', label: 'Not appropriate' }]} /></Form.Item>
+          <Form.Item name="outcome" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="l-grid l-g8" options={[{ value: 'appropriate', label: 'Appropriate' }, { value: 'add_to_team', label: 'Appropriate, and add to the care team' }, { value: 'not_appropriate', label: 'Not appropriate' }]} /></Form.Item>
           {outcome === 'add_to_team' && <Form.Item name="role" label="Care team role" rules={[{ required: true, message: 'Care team role is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={(picklist('care_team_role')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
           <Form.Item name="note" label="Comments" rules={outcome === 'not_appropriate' ? [{ required: true, whitespace: true, message: 'Comments are required.' }] : []}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>
         </Form>}

@@ -30,7 +30,7 @@ export function TimeChart({ lines, events = [], height = 180, words = String, wh
   return (
     <figure className="ch" aria-label={label}>
       {lines.length > 1 && <div className="ch-legend">{lines.map((l, i) => <span key={l.name}><i className={`is-c${i + 1} is-line`} />{l.name}</span>)}</div>}
-      <div ref={frame} className="ch-plot" onPointerLeave={() => setTip(null)}>
+      <div ref={frame} className="ch-plot l-min0 l-rel" onPointerLeave={() => setTip(null)}>
         {width > 0 && <svg width={width} height={height} fontSize={12} role="img" aria-label={spoken} onPointerMove={(e) => near(e.clientX - e.currentTarget.getBoundingClientRect().left)}>
           {range && <rect className="ch-range" x={0} width={W} y={y(range[1])} height={Math.max(0, y(range[0]) - y(range[1]))} />}
           {ticks.map((t, i) => <g key={t}><line className={i === 0 ? 'ch-base' : 'ch-grid'} x1={0} x2={W} y1={Math.round(y(t)) + 0.5} y2={Math.round(y(t)) + 0.5} /><text className="ch-tick" x={width} y={y(t) + 4} textAnchor="end">{words(t)}</text></g>)}

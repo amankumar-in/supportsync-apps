@@ -82,11 +82,11 @@ function Start({ episode, planId }: { episode: RecordRow; planId: string | null 
         <ul className="ai-changes">{goals.map((g) => (
           <li key={g.key}>
             <span className="ai-tick"><Checkbox aria-label={`Keep: ${g.text}`} checked={keep.includes(g.key)} onChange={(e) => setKeep(e.target.checked ? [...keep, g.key] : keep.filter((k) => k !== g.key))} /></span>
-            <div className="ai-change"><div><strong>{g.text}</strong> <span className="pl-none">{label('care_domain', g.domain)}</span></div>
+            <div className="ai-change l-grow l-min0"><div><strong>{g.text}</strong> <span className="pl-none">{label('care_domain', g.domain)}</span></div>
               {g.problem && <p>Need: {g.problem}</p>}{g.measurable && <p className="ai-more">Measure: {g.measurable}</p>}
               <p className="ai-more">{[g.objectives.length ? `${g.objectives.length} ${g.objectives.length === 1 ? 'objective' : 'objectives'}` : '', g.interventions.length ? `${g.interventions.length} ${g.interventions.length === 1 ? 'action' : 'actions'}` : ''].filter(Boolean).join(', ')}</p>
               {g.sources.map((s, i) => <p key={i}>From {s.path ? <Link to={s.path}>{s.label}</Link> : s.label}{s.quote && proposal.from === 'ai' && <span className="ai-quote">: “{s.quote}”</span>}{s.quote && proposal.from !== 'ai' && !g.problem?.includes(s.quote) && `: ${s.quote}`}</p>)}</div>
-            <div className="cl-row">{g.steps_for && <Button size="small" onClick={() => setStepping(g)}>Review steps</Button>}<Button size="small" onClick={() => open(g)}>Edit</Button></div>
+            <div className="l-mid l-flex l-wrap l-g8">{g.steps_for && <Button size="small" onClick={() => setStepping(g)}>Review steps</Button>}<Button size="small" onClick={() => open(g)}>Edit</Button></div>
           </li>))}</ul>
         {proposal.no_need.length > 0 && <><Typography.Title level={5} className="clp-form-title">No need identified</Typography.Title><Typography.Paragraph>{proposal.no_need.map((n) => n.label).join(', ')}</Typography.Paragraph></>}
         {areas.length > 0 && <><Typography.Title level={5} className="clp-form-title">Still to ask about</Typography.Title><Typography.Paragraph>{areas.map((a) => a.label).join(', ')}</Typography.Paragraph></>}

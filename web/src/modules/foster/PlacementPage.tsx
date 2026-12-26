@@ -44,7 +44,7 @@ export function PlacementPage() {
         side: <>
           <Side label="Member"><FieldValue field={field('member_id')} record={r} /></Side>
           <Side label="Home">{d.home ? <Link to={`${PATHS.foster_home}/${d.home.id}`}>{d.home.name}</Link> : d.home_name}</Side>
-          <Side label="Start date">{start ? <>{formatDate(start)}{days !== null && <div className="fc-sub">{days} {days === 1 ? 'day' : 'days'}</div>}</> : null}</Side>
+          <Side label="Start date">{start ? <>{formatDate(start)}{days !== null && <div className="l-faint l-tiny">{days} {days === 1 ? 'day' : 'days'}</div>}</> : null}</Side>
           <Side label="End date">{formatDate(end)}</Side>
           <Side label="Placement agency">{r.placing_agency_id ? <FieldValue field={field('placing_agency_id')} record={r} /> : null}</Side>
           <Side label="Authorized representative">{r.representative ? String(r.representative) : null}</Side>

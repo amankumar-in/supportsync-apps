@@ -26,7 +26,7 @@ export function Supervisees({ overview, onHours }: { overview: Overview; onHours
   const change = can('supervision_assignment.edit') && can('supervision_assignment.create');
   const over = overview.supervisors.filter((s) => s.over_limit);
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <Notice of={over.map((s) => ({ tone: 'warn' as const, title: `${s.name} supervises ${s.counted} people individually or in pairs`, why: `The limit in a non-exempt setting is ${overview.limit.persons}. ${overview.limit.source}.` }))} />
       <DataTable<Card> opens={{ run: (c) => onHours(c.user_id) }} rowKey="user_id" size="middle" dataSource={overview.cards} pagination={false} locale={{ emptyText: 'No supervisees' }} cards={['Needs attention', 'Supervisors of record']} scroll={{ x: 'max-content' }}
         columns={[

@@ -25,7 +25,7 @@ export function Deliveries({ d }: { d: CaseWorkView }) {
       <DataTable<RecordRow> rowKey="id" dataSource={rows} pagination={rows.length > 10 ? { pageSize: 10, showSizeChanger: false } : false} opens={{ run: setOpen }} cards={['amount', 'outcome']}
         locale={{ emptyText: <Nothing title="No deliveries" action={add}>{d.episode.service_key ? undefined : 'The case has no service yet. Choose it on the episode first.'}</Nothing> }} columns={[
           { title: 'Days', key: 'days', render: (_, r) => <b>{formatDate(day(r.delivered_on))}{day(r.delivered_to) && day(r.delivered_to) !== day(r.delivered_on) ? ` to ${formatDate(day(r.delivered_to))}` : ''}</b> },
-          { title: 'Quantity', key: 'amount', render: (_, r) => <>{amount(r) || <span className="pr-quiet">None</span>}{Number(r.cost) > 0 && <small className="pr-sub">{formatMoney(r.cost)}</small>}</> },
+          { title: 'Quantity', key: 'amount', render: (_, r) => <>{amount(r) || <span className="l-quiet">None</span>}{Number(r.cost) > 0 && <small className="pr-sub">{formatMoney(r.cost)}</small>}</> },
           ...(phone ? [] : [{ title: 'Staff', key: 'staff', render: (_: unknown, r: RecordRow) => personName(r.staff_id) }]),
           { title: 'Outcome', key: 'outcome', render: (_, r) => <><Status tone={TONE[String(r.outcome)] ?? 'none'}>{option('delivery_outcome', r.outcome)?.label ?? String(r.outcome)}</Status>{r.need_open === true && <small className="pr-sub">Need still unmet</small>}</> },
         ]} />
@@ -70,5 +70,5 @@ function DeliveryFields({ row, memberId }: { row: RecordRow | null; memberId: st
 /** Housing use follows the member and the household from case to case and year to year. */
 export function HousingUse({ rows }: { rows: CaseProgram['housing'] }) {
   const { option } = useMeta();
-  return <ul className="pr-past">{rows.map((u) => <li key={u.service}><b>{u.label}</b><span>{[...u.quantity.map((x) => `${x.amount} ${(option('delivery_unit', x.unit)?.label ?? '').toLowerCase()}`), u.cost > 0 && formatMoney(u.cost)].filter(Boolean).join(', ')}</span><small>{formatDate(u.first)} to {formatDate(u.last)}{u.household ? ', with use by the household' : ''}</small></li>)}</ul>;
+  return <ul className="pr-past l-list">{rows.map((u) => <li key={u.service}><b>{u.label}</b><span>{[...u.quantity.map((x) => `${x.amount} ${(option('delivery_unit', x.unit)?.label ?? '').toLowerCase()}`), u.cost > 0 && formatMoney(u.cost)].filter(Boolean).join(', ')}</span><small>{formatDate(u.first)} to {formatDate(u.last)}{u.household ? ', with use by the household' : ''}</small></li>)}</ul>;
 }

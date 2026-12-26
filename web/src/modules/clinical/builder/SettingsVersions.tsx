@@ -132,15 +132,15 @@ function CompareView({ before, after, diff, fromLabel, toLabel }: { before: Form
   const labels = new Map([...allFields(before), ...allFields(after)].map((f) => [f.key, text(f.label)]));
   const labelOf = (key: string) => labels.get(key) || '';
   return (
-    <div className="cl-stack-sm">
+    <div className="l-flex l-col l-g8 l-min0">
       <p>{diff.added.length} added · {diff.removed.length} removed · {diff.changed.length} changed{diff.other.length > 0 ? ` · also changed: ${diff.other.map(changeWord).join(', ')}` : ''}</p>
       {rows.length > 0 && (
         <div className="cl-table">
           <DataTable opens={null} size="small" pagination={false} rowKey="key" dataSource={rows} scroll={{ x: 640 }}
             columns={[
-              { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Status tone={row.change === 'Added' ? 'good' : row.change === 'Removed' ? 'bad' : 'warn'}>{row.change}</Status><div className="cl-small">{labelOf(key)}</div>{row.what && <div className="cl-small cl-muted">{row.what}</div>}</div> },
-              { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not in this version</span>) },
-              { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not in this version</span>) },
+              { title: 'Question', dataIndex: 'key', width: 170, render: (key: string, row) => <div><Status tone={row.change === 'Added' ? 'good' : row.change === 'Removed' ? 'bad' : 'warn'}>{row.change}</Status><div className="l-tiny">{labelOf(key)}</div>{row.what && <div className="l-tiny l-faint">{row.what}</div>}</div> },
+              { title: fromLabel, dataIndex: 'before', render: (value: string) => (value ? <div className="cl-pre l-any l-pre clb-diff-old">{value}</div> : <span className="ss-empty">Not in this version</span>) },
+              { title: toLabel, dataIndex: 'after', render: (value: string) => (value ? <div className="cl-pre l-any l-pre clb-diff-new">{value}</div> : <span className="ss-empty">Not in this version</span>) },
             ]}
           />
         </div>
@@ -189,7 +189,7 @@ export function VersionsPanel({ detail, def, saveNow, disabled, onRestore }: { d
           ['Draft last saved', formatDateTime(detail.form.updated_at)],
         ]} />
       </Section>
-      {uses.data && <Section title="Where it is used" count={uses.data.length}>{uses.data.length ? <ul className="clb-uses">{uses.data.map((u, i) => <li key={i}><span className="cl-small">{u.kind}</span> <Link to={u.to}>{u.name}</Link></li>)}</ul> : <p className="cl-small">No packet, rule or workflow uses it.</p>}</Section>}
+      {uses.data && <Section title="Where it is used" count={uses.data.length}>{uses.data.length ? <ul className="l-list l-grid l-g8">{uses.data.map((u, i) => <li key={i}><span className="l-tiny">{u.kind}</span> <Link to={u.to}>{u.name}</Link></li>)}</ul> : <p className="l-tiny">No packet, rule or workflow uses it.</p>}</Section>}
       <Section title="Published versions" count={versions.length}>
         <DataTable<FormVersionRow> opens={{ run: (row) => setViewing(row) }} rowKey="id" pagination={false} dataSource={versions} locale={{ emptyText: 'No published versions' }} cards={['Published']}
           columns={[

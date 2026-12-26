@@ -44,8 +44,8 @@ export function NoteDetails() {
   const more = [`Note type: ${label('note_type', note.type) || 'Not chosen'}`, note._labels?.episode_id ? `Case: ${note._labels.episode_id}` : null].filter(Boolean).join(' · ');
   return (
     <section className="nt-details" aria-label="Visit details">
-      <div className="nt-details-line"><p>{known}</p>{edit && <Button type="link" size="small" id="nt-details-edit" aria-label="Edit visit details" onClick={() => setOpen('nt-date')}>Edit</Button>}</div>
-      <p className="nt-details-more">{more}</p>
+      <div className="nt-details-line l-base l-flex l-g12"><p>{known}</p>{edit && <Button type="link" size="small" id="nt-details-edit" aria-label="Edit visit details" onClick={() => setOpen('nt-date')}>Edit</Button>}</div>
+      <p className="l-small">{more}</p>
       {edit && (missing.length > 0 || (noTime && (view.booked || measured))) && (
         <p className="nt-details-open">
           {missing.map(([id, words]) => <button key={id} type="button" className="nt-ask" onClick={() => setOpen(id)}><Icon name="warning" />{words}</button>)}
@@ -69,7 +69,7 @@ function DetailsPanel({ field, onClose }: { field: string; onClose: () => void }
   const save = () => { if (wrong) return; if (Object.keys(patch).length) set(patch); onClose(); };
   const need = (key: string, words: string) => (needed.has(key) ? { validateStatus: 'warning' as const, help: words } : {});
   return (
-    <Drawer open title="Visit details" size={480} className="ss-form-drawer" onClose={onClose} destroyOnHidden footer={<div className="nt-details-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={wrong} onClick={save}>Save details</Button></div>}>
+    <Drawer open title="Visit details" size={480} className="ss-form-drawer" onClose={onClose} destroyOnHidden footer={<div className="l-flex l-g8 l-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" disabled={wrong} onClick={save}>Save details</Button></div>}>
       <Form layout="vertical">
         <Form.Item required label="Date of service" htmlFor="nt-date" {...need('service_date', 'Date of service is required.')}><DateInput id="nt-date" value={now.service_date?.slice(0, 10)} onChange={(v) => { if (v) put({ service_date: v }); }} /></Form.Item>
         <div className="nt-details-times">

@@ -20,15 +20,15 @@ const fits: Record<Show, (s: StepDef) => boolean> = { open: (s) => !s.source.con
 
 function List({ rows }: { rows: StepDef[] }) {
   const editor = useEditor(); const { body } = editor; const phases = new Map(body.phases.map((p) => [p.key, p])); const roles = new Map(body.responsibilities.map((r) => [r.key, r.label])); const titles = new Map(body.steps.map((s) => [s.key, s.title]));
-  const due = (s: StepDef) => { if (!s.deadline) return <span className="wfb-quiet">None</span>; const clock = s.deadline.clock ? body.clocks.find((c) => c.key === s.deadline!.clock) : undefined; const open = clock ? !clock.confirmed : s.deadline.confirmed === false; return <>{clock?.name ?? ruleWords(s.deadline, editor)}{open && <> <Status tone="warn">Not confirmed</Status></>}</>; };
+  const due = (s: StepDef) => { if (!s.deadline) return <span className="l-quiet l-plain">None</span>; const clock = s.deadline.clock ? body.clocks.find((c) => c.key === s.deadline!.clock) : undefined; const open = clock ? !clock.confirmed : s.deadline.confirmed === false; return <>{clock?.name ?? ruleWords(s.deadline, editor)}{open && <> <Status tone="warn">Not confirmed</Status></>}</>; };
   return (
     <DataTable<StepDef> opens={{ run: (r) => editor.openStep(r.key) }} rowKey="key" dataSource={rows} pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} cards={['who', 'due']} locale={{ emptyText: <Nothing title={body.steps.length ? 'No steps found' : 'No steps'} /> }} columns={[
       { title: 'Step', key: 'title', width: '26%', render: (_, s) => <b>{s.title}</b> },
       { title: 'Phase', key: 'phase', width: '20%', render: (_, s) => { const p = phases.get(s.phase); return p ? `${p.n}. ${p.title}` : <Status tone="bad">No phase</Status>; } },
       { title: 'Type', key: 'kind', width: 110, render: (_, s) => KIND_WORDS[s.kind] },
-      { title: 'Responsible', key: 'who', render: (_, s) => s.roleLabel ?? roles.get(s.role ?? '') ?? <span className="wfb-quiet">{s.informational ? 'Reference only' : 'Unassigned'}</span> },
+      { title: 'Responsible', key: 'who', render: (_, s) => s.roleLabel ?? roles.get(s.role ?? '') ?? <span className="l-quiet l-plain">{s.informational ? 'Reference only' : 'Unassigned'}</span> },
       { title: 'Deadline', key: 'due', render: (_, s) => due(s) },
-      { title: 'Next', key: 'next', responsive: ['xl'], render: (_, s) => (s.next.length === 1 ? titles.get(s.next[0]!.to) ?? 'A step that no longer exists' : s.next.length ? `${s.next.length} ways on` : <span className="wfb-quiet">{s.ends === 'instance' ? 'The workflow ends' : s.ends === 'phase' ? 'The phase ends' : 'Nothing'}</span>) },
+      { title: 'Next', key: 'next', responsive: ['xl'], render: (_, s) => (s.next.length === 1 ? titles.get(s.next[0]!.to) ?? 'A step that no longer exists' : s.next.length ? `${s.next.length} ways on` : <span className="l-quiet l-plain">{s.ends === 'instance' ? 'The workflow ends' : s.ends === 'phase' ? 'The phase ends' : 'Nothing'}</span>) },
       { title: 'Source', key: 'source', render: (_, s) => <>{sourceWords(s.source.labels)}{!s.source.confirmed && <> <Status tone="warn">Not confirmed</Status></>}</> },
     ]} />
   );
@@ -52,7 +52,7 @@ export function Steps() {
         <Choose<View> label="View" value={view} onChange={(v) => put('view', v)} options={[{ value: 'chart', label: 'Chart' }, { value: 'phases', label: 'Phases' }, { value: 'list', label: 'List' }]} />
         <Input allowClear prefix={<Icon name="search" />} className="ss-list-search" placeholder="Search steps" aria-label="Search steps" value={search} onChange={(e) => setSearch(e.target.value)} />
         {view !== 'phases' && <Select className="wfb-filter" aria-label="Phase" value={phase || 'all'} onChange={(v: string) => put('phase', v)} options={[{ value: 'all', label: 'All phases' }, ...sorted.map((p) => ({ value: p.key, label: `${p.n}. ${p.title}` }))]} showSearch={searchBox(sorted.length + 1)} />}
-        {view === 'chart' && at >= 0 && <span className="wfb-turn"><Button icon={<Icon name="left" />} aria-label="Phase before" disabled={at === 0} onClick={() => put('phase', sorted[at - 1]!.key)} /><Button icon={<Icon name="right" />} aria-label="Phase after" disabled={at === sorted.length - 1} onClick={() => put('phase', sorted[at + 1]!.key)} /></span>}
+        {view === 'chart' && at >= 0 && <span className="l-iflex l-g4"><Button icon={<Icon name="left" />} aria-label="Phase before" disabled={at === 0} onClick={() => put('phase', sorted[at - 1]!.key)} /><Button icon={<Icon name="right" />} aria-label="Phase after" disabled={at === sorted.length - 1} onClick={() => put('phase', sorted[at + 1]!.key)} /></span>}
         {view === 'list' && <Select allowClear className="wfb-filter-sm" placeholder="Lane" aria-label="Lane" value={lane} onChange={setLane} options={body.lanes.map((l) => ({ value: l.key, label: l.name }))} showSearch={searchBox(body.lanes.length)} />}
         {view === 'list' && <Select<Show> allowClear className="wfb-filter-sm" placeholder="Show only" aria-label="Show only" value={show} onChange={setShow} options={SHOW} />}
         <span className="ss-toolbar-spacer" />

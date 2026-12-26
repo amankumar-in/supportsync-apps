@@ -72,7 +72,7 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
         <div className="wf-form-grid">
           <Form.Item name="roleId" label="Role" rules={[{ required: true, message: 'Role is required.' }]}><Select loading={roles.isLoading} showSearch={{ optionFilterProp: 'label' }} options={(roles.data?.roles ?? []).filter((r) => r.in_use !== false).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>
           {!dated && can('setup.roles') && <Form.Item name="moreRoleIds" label="Additional roles"><Select mode="multiple" allowClear optionFilterProp="label" options={(roles.data?.roles ?? []).filter((r) => r.in_use !== false && r.id !== roleId && !['trainee', 'auditor'].includes(r.based_on ?? r.key ?? '')).map((r) => ({ value: r.id, label: r.name }))} /></Form.Item>}
-          <Form.Item name="access_ends_on" label="Last day of access" rules={required('Last day of access is required.')}><DatePicker format={DATE_FORMATS} className="wf-full" /></Form.Item>
+          <Form.Item name="access_ends_on" label="Last day of access" rules={required('Last day of access is required.')}><DatePicker format={DATE_FORMATS} className="ss-full" /></Form.Item>
           <Form.Item name="teamId" label="Team"><Select allowClear options={meta.teams.map((t) => ({ value: t.id, label: t.name }))} notFoundContent="No teams" /></Form.Item>
           <Form.Item name="site_id" label="Site"><LookupInput object="site" /></Form.Item>
           <Form.Item name="programIds" label="Programs"><ListInput listOf="program" placeholder="None" /></Form.Item>
@@ -83,7 +83,7 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
           <Form.Item name="supervisor_id" label={kind === 'auditor' ? 'Approved by' : 'Supervisor'} rules={required(kind === 'auditor' ? 'Approver is required.' : 'Supervisor is required.')}><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={meta.people.filter((p) => p.status === 'active').map((p) => ({ value: p.id, label: p.name }))} /></Form.Item>
           <Form.Item name="department" label="Department"><Select allowClear options={options('wf_department')} /></Form.Item>
           {!external && <Form.Item name="employment_type" label="Employment type"><Select allowClear options={options('wf_employment_type')} /></Form.Item>}
-          <Form.Item name="start_date" label="Start date" rules={required('Start date is required.')}><DatePicker format={DATE_FORMATS} className="wf-full" /></Form.Item>
+          <Form.Item name="start_date" label="Start date" rules={required('Start date is required.')}><DatePicker format={DATE_FORMATS} className="ss-full" /></Form.Item>
           <Form.Item name="work_phone" label="Work phone"><Input inputMode="tel" maxLength={30} /></Form.Item>
           <Form.Item name="time_zone" label="Time zone" initialValue={meta.agency.timezone}><Select showSearch={{ optionFilterProp: 'label' }} options={zoneOptions()} /></Form.Item>
         </div>
@@ -93,7 +93,7 @@ export function AddStaffDialog({ onClose }: { onClose: () => void }) {
           <Form.Item name="license_type" label="License type"><Select allowClear showSearch={{ optionFilterProp: 'label' }} options={options('wf_override_license')} /></Form.Item>
           {license && <Form.Item name="license_number" label="License number"><Input maxLength={60} /></Form.Item>}
           {license && <Form.Item name="license_state" label="License state" initialValue="CA"><Select showSearch={{ optionFilterProp: 'label' }} options={options('us_state')} /></Form.Item>}
-          {license && <Form.Item name="license_expires" label="License expiration date"><DatePicker format={DATE_FORMATS} className="wf-full" /></Form.Item>}
+          {license && <Form.Item name="license_expires" label="License expiration date"><DatePicker format={DATE_FORMATS} className="ss-full" /></Form.Item>}
           <Form.Item name="npi" label="Individual NPI" rules={[{ pattern: /^\d{10}$/, message: 'Enter a valid 10-digit NPI.' }]}><Input inputMode="numeric" maxLength={10} /></Form.Item>
           <Form.Item name="staff_classification" label="Staff classification"><Select allowClear options={options('wf_staff_classification')} /></Form.Item>
         </div>

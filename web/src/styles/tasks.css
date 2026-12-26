@@ -9,7 +9,6 @@
 .tk-view.is-on { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
 .tk-count { font-size: 12px; color: var(--ant-color-text-secondary); }
 .tk-count.is-bad { color: var(--ant-color-error-text); font-weight: 600; }
-.tk-content { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tk-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .tk-search.ant-input-search { width: 240px; }
 .tk-filter.ant-select { min-width: 150px; }
@@ -19,7 +18,6 @@
 .tk-note.ant-typography { font-size: 12px; }
 .tk-list { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); }
 .tk-list-head { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.tk-list-count { font-size: 12px; color: var(--ant-color-text-secondary); }
 .tk-group { border-bottom: 1px solid var(--ant-color-border-secondary); }
 .tk-group:last-child { border-bottom: 0; }
 .tk-group-title.ant-typography { display: block; padding: 10px 12px 4px; font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ant-color-text-secondary); }
@@ -37,7 +35,6 @@
 .tk-check.is-on::before { background: var(--ant-color-success); border-color: var(--ant-color-success); }
 .tk-check-gap { width: var(--ant-control-height); }
 .tk-main { border: 0; background: none; padding: 4px 0; text-align: start; font: inherit; color: var(--ant-color-text); cursor: pointer; display: grid; gap: 2px; min-width: 0; }
-.tk-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tk-row.is-done .tk-subject { text-decoration: line-through; color: var(--ant-color-text-tertiary); }
 .tk-meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 12px; color: var(--ant-color-text-secondary); align-items: center; }
 .tk-tag.ant-tag { margin: 0; font-size: 11px; line-height: 18px; }
@@ -55,21 +52,16 @@
 .tk-col-count { font-size: 12px; color: var(--ant-color-text-secondary); }
 .tk-card { background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius); padding: 8px 10px; cursor: grab; display: grid; gap: 6px; }
 .tk-card:hover, .tk-card:focus-visible { border-color: var(--ant-color-primary); outline: none; }
-.tk-card-title { font-weight: 500; }
 .tk-empty-col.ant-typography { font-size: 12px; }
 .tk-detail { display: grid; gap: 10px; }
-.tk-detail-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .tk-detail-title.ant-input { font-size: 20px; font-weight: 600; padding-inline: 0; }
 /* The browser itself gives the title as many lines as it needs. The measured height was sometimes that of one line, and the rest was cut. */
 @supports (field-sizing: content) { .tk-detail-title.ant-input { field-sizing: content; height: auto !important; } }
 .tk-step-alert.ant-alert { margin: 0; }
-.tk-fields { display: grid; gap: 8px; margin: 0; }
 .tk-fields > div { display: grid; grid-template-columns: 110px 1fr; align-items: center; gap: 8px; }
 .tk-fields dt { font-size: 13px; color: var(--ant-color-text-secondary); }
 .tk-fields dd { margin: 0; }
-.tk-rests { display: block; color: var(--ant-color-text-secondary); }
 .tk-field.ant-select { min-width: 200px; }
-.tk-checklist { display: grid; gap: 4px; }
 .tk-check-item { display: flex; justify-content: space-between; align-items: center; }
 .tk-struck { text-decoration: line-through; color: var(--ant-color-text-tertiary); }
 .tk-comment { white-space: pre-wrap; color: var(--ant-color-text); }
@@ -99,32 +91,24 @@
 .tk-quick-chips .ant-tag { margin: 0; }
 .tk-search.ant-input-affix-wrapper, .tk-search.ant-input { width: 260px; }
 .tk-board { grid-template-columns: repeat(5, minmax(220px, 1fr)); }
-.tk-card-top { display: flex; justify-content: space-between; gap: 4px; align-items: start; }
 .tk-clickable { cursor: pointer; }
 .tk-deleted-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .tk-overdue, .tk-due.is-overdue input, .tk-group-title.is-bad, .tk-count.is-bad { color: var(--ant-color-error-text-active); }
 .tk-fields > div { grid-template-columns: 96px minmax(0, 1fr); }
-.tk-due-cell { display: flex; flex-wrap: wrap; gap: 6px; }
 .tk-date.ant-picker { min-width: 190px; }
 .tk-time.ant-picker { width: 120px; }
 .tk-number.ss-number { width: 110px; }
-.tk-lookup { width: 100%; }
 .tk-lookup .tk-field.ant-select { min-width: 220px; }
 .tk-link.ant-btn { padding-inline: 0; }
 .tk-item-text { border: 0; background: none; padding: 2px 4px; font: inherit; color: var(--ant-color-text); text-align: start; cursor: pointer; flex: 1; min-width: 0; border-radius: 4px; }
 .tk-item-text:hover { background: var(--ant-color-fill-tertiary); }
 .tk-check-item { display: flex; align-items: center; gap: 6px; }
-.tk-subtasks { display: grid; gap: 2px; }
-.tk-subtask { display: flex; align-items: center; gap: 6px; }
 .tk-subtask-meta { display: inline-flex; gap: 6px; align-items: center; font-size: 12px; color: var(--ant-color-text-secondary); }
-.tk-comments { display: grid; gap: 10px; }
 .tk-post.ant-btn { justify-self: end; }
 .tk-comment-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 10px; }
 .tk-mention { color: var(--ant-color-primary-text); font-weight: 500; }
-.tk-history { display: grid; gap: 6px; }
 .tk-history-row { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 8px; font-size: 13px; }
 .tk-repeat { display: grid; gap: 10px; max-width: 320px; }
-.tk-weekdays { display: flex; gap: 4px; }
 @media (min-width: 992px) and (max-width: 1199px) {
   .tk-layout { grid-template-columns: 180px minmax(0, 1fr); gap: 12px; }
   .tk-row { grid-template-columns: var(--ant-control-height) var(--ant-control-height) minmax(160px, 1fr) 92px 120px; }
@@ -170,8 +154,6 @@
 .tk-col.is-drop { outline: 1px dashed var(--ant-color-border); }
 .tk-col .tk-inline-add { padding: 2px 4px; }
 .tk-add-section-col.ant-btn { align-self: start; }
-.tk-cal { display: grid; gap: 10px; }
-.tk-cal-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tk-cal-title.ant-typography { margin: 0 8px; }
 .tk-cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); overflow: hidden; background: var(--ant-color-bg-container); }
 .tk-cal-dow { padding: 6px 8px; font-size: 12px; font-weight: 600; color: var(--ant-color-text-secondary); border-bottom: 1px solid var(--ant-color-border-secondary); }
@@ -190,7 +172,6 @@
 .tk-cal-item.is-range > span { -webkit-line-clamp: 1; }
 .tk-cal-item.is-range.is-from { margin-inline-start: 0; border-start-start-radius: var(--ant-border-radius-sm); border-end-start-radius: var(--ant-border-radius-sm); }
 .tk-cal-item.is-range.is-to { margin-inline-end: 0; border-start-end-radius: var(--ant-border-radius-sm); border-end-end-radius: var(--ant-border-radius-sm); }
-.tk-cal-item { position: relative; }
 .tk-end { position: absolute; inset-block: 0; width: var(--ss-8); cursor: ew-resize; }
 .tk-end.is-start { inset-inline-start: 0; }
 .tk-end.is-due { inset-inline-end: 0; }
@@ -203,7 +184,6 @@
 .tk-cal-wrap.is-wide { grid-template-columns: minmax(0, 1fr); }
 .tk-tl-name { position: sticky; inset-inline-start: 0; z-index: 1; background: var(--ant-color-bg-container); padding: var(--ss-8) var(--ss-8); min-width: 0; border-inline-end: 1px solid var(--ant-color-border-secondary); }
 .tk-tl-name button { border: 0; background: none; padding: 0; font: inherit; cursor: pointer; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; text-align: start; }
-.tk-tl-day { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
 .tk-tl-day.is-weekend { background: var(--ant-color-fill-quaternary); }
 .tk-tl-day.is-today { background: var(--ant-color-primary-bg); }
 .tk-tl-row.is-head .tk-tl-day { align-items: center; justify-content: flex-end; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); padding-block: var(--ss-4); }
@@ -234,10 +214,6 @@
 .tk-status-select.ant-select { width: 100%; }
 .todo-subjects { margin: 0; padding-inline-start: 20px; display: grid; gap: 4px; }
 .tk-inline-add-boxed { border: 1px dashed var(--ant-color-border); border-radius: var(--ant-border-radius-lg); padding: 4px 12px; margin-bottom: 12px; }
-
-/* Workload by day (Asana Workload). */
-.tk-wl { display: grid; gap: 10px; }
-.tk-wl-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .tk-wl-grid { border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); background: var(--ant-color-bg-container); overflow-x: auto; }
 .tk-wl-row { display: grid; grid-template-columns: minmax(180px, 1.6fr) 72px repeat(7, minmax(56px, 1fr)) 72px; align-items: stretch; border-bottom: 1px solid var(--ant-color-border-secondary); min-width: 760px; }
 .tk-wl-row:last-child { border-bottom: 0; }
@@ -281,10 +257,6 @@
 
 .todo-due { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; max-width: 880px; }
 .todo-due .ss-number { width: 100%; }
-
-/* The task panel. */
-.tk-number-title { font-size: var(--ss-text-small); font-weight: 400; color: var(--ant-color-text-secondary); }
-.tk-comment-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .tk-comment-edit { display: grid; gap: 8px; justify-items: end; }
 .tk-comment-edit textarea { width: 100%; }
 .tk-detail { grid-template-columns: minmax(0, 1fr); }
@@ -299,7 +271,6 @@
 
 .tk-create-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ant-margin); }
 .tk-create-grid .ant-picker { width: 100%; }
-.tk-create-foot { width: 100%; justify-content: flex-end; }
 @media (max-width: 767px) { .tk-create-grid { grid-template-columns: minmax(0, 1fr); } }
 
 .tk-work { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ant-margin-xs) var(--ant-margin); }
@@ -331,7 +302,6 @@
 .tk-priority-none { font-size: var(--ss-text-small); }
 .tk-row:hover .tk-priority-none, .tk-row:focus-within .tk-priority-none, .tk-row:hover .tk-row-edit.ant-btn, .tk-row:focus-within .tk-row-edit.ant-btn { opacity: 1; }
 @media (hover: none) { .tk-row-edit.ant-btn { display: none; } }
-.tk-name { display: flex; align-items: center; gap: var(--ss-4); min-width: 0; }
 .tk-name > .tk-main { flex: 1; min-width: 0; }
 button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; color: inherit; text-align: start; cursor: pointer; }
 .tk-wl-shown { display: contents; }
@@ -376,8 +346,6 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 
 /* A row that is no task (an approval, a billing fix) in the same list: its kind beside the name, its day, and its own action in place of priority and due date. */
 .tk-row.tk-row-wait { grid-template-columns: var(--ant-control-height) minmax(220px, 1fr) 110px 230px; align-items: start; padding-block: 8px; }
-.tk-wait-day { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); white-space: nowrap; }
-.tk-wait-act { display: flex; justify-content: flex-end; }
 /* A cause that holds several charges: its sentence once, the charges under it, set in. */
 .tk-cause .tk-wait-act .anticon { padding: var(--ss-8); color: var(--ant-color-text-tertiary); }
 .tk-cause .tk-wait-act .anticon.is-closed { transform: rotate(-90deg); }

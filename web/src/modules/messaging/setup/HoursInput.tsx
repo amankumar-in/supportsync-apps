@@ -15,7 +15,7 @@ export function HoursInput({ value, onChange, disabled }: { value?: OfficeHours 
   const hours = value ?? {}; const usual = DAYS.map(([d]) => hours[d]).find(Boolean) ?? { from: '08:00', to: '17:00' }; const first = DAYS.find(([d]) => hours[d])?.[0]; const uneven = first && DAYS.some(([d]) => hours[d] && (hours[d]!.from !== hours[first]!.from || hours[d]!.to !== hours[first]!.to));
   const set = (day: Day, h: { from: string; to: string } | null) => { const next = { ...hours }; if (h) next[day] = h; else delete next[day]; onChange?.(Object.keys(next).length ? next : null); };
   return (
-    <div className="msg-hours">
+    <div className="msg-hours l-grid l-g8">
       {DAYS.map(([day, name]) => { const h = hours[day]; const wrong = h && h.to <= h.from; return (
         <div key={day} className="msg-hours-day">
           <Checkbox checked={Boolean(h)} disabled={disabled} onChange={(e) => set(day, e.target.checked ? usual : null)}>{name}</Checkbox>

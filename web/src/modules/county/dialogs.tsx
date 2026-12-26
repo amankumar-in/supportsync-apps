@@ -57,7 +57,7 @@ export function CloseDialog({ d, onClose }: { d: Detail; onClose: () => void }) 
     <Ask title="Close referral" ok="Close referral" done="Referral closed" onClose={onClose} initial={{ done: [] }} run={(v) => act('close_county_referral', { id: d.record.id, done: v.done })}>
       <p className="cy-lead">{left > 0 ? `${left} ${left === 1 ? 'unit is' : 'units are'} not used and can’t be used afterward. ` : ''}A participant who returns needs a new referral. Closing can’t be undone.</p>
       {d.ledger.undecided > 0 && <Alert type="warning" showIcon className="ss-gap-bottom" title={`Decide on ${d.ledger.undecided} ${d.ledger.undecided === 1 ? 'session' : 'sessions'} first`} description="Attendance, units or the invoice line is missing." />}
-      <Form.Item name="done" label="Done" rules={[{ validator: (_, v: string[]) => (v?.length === d.closing.length ? Promise.resolve() : Promise.reject(new Error('Complete each step first.'))) }]}><Checkbox.Group className="cy-steps" options={d.closing} /></Form.Item>
+      <Form.Item name="done" label="Done" rules={[{ validator: (_, v: string[]) => (v?.length === d.closing.length ? Promise.resolve() : Promise.reject(new Error('Complete each step first.'))) }]}><Checkbox.Group className="l-grid l-g8" options={d.closing} /></Form.Item>
     </Ask>
   );
 }

@@ -217,7 +217,7 @@ function PageEditor({ id, onClose, onSaved }: { id: string | null; onClose: () =
 function QuestionsEditor({ value, onChange }: { value: Question[]; onChange: (q: Question[]) => void }) {
   const set = (i: number, patch: Partial<Question>) => onChange(value.map((q, j) => (j === i ? { ...q, ...patch } : q)));
   return (
-    <div className="calf-questions">
+    <div className="l-grid l-g8">
       {value.map((q, i) => (
         <Card key={q.key} size="small" className="calf-question">
           <Space wrap className="ss-full">

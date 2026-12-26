@@ -15,7 +15,7 @@ export function StandardWords({ of: a, fields, onClose, onOwn }: { of: Automatic
     <Section title="To everyone else"><Letter channel="sms"><ShownWords text={w[lang].plain} fields={fields} /></Letter></Section>
   </>);
   return (
-    <Drawer open title={name} size={640} onClose={onClose} footer={<div className="ss-drawer-footer msg-foot-right"><Button onClick={onClose}>Close</Button>{onOwn && <Button type="primary" onClick={() => onOwn({ values: { name, channel: a.channel, purpose: 'operational', used_for: a.used_for, folder: 'appointments', subject: a.channel === 'email' ? w.en.subject : undefined, body: a.channel === 'email' ? w.en.email : w.en.sms } })}>Write your own wording</Button>}</div>}>
+    <Drawer open title={name} size={640} onClose={onClose} footer={<div className="ss-drawer-footer l-flex l-g8 l-end"><Button onClick={onClose}>Close</Button>{onOwn && <Button type="primary" onClick={() => onOwn({ values: { name, channel: a.channel, purpose: 'operational', used_for: a.used_for, folder: 'appointments', subject: a.channel === 'email' ? w.en.subject : undefined, body: a.channel === 'email' ? w.en.email : w.en.sms } })}>Write your own wording</Button>}</div>}>
       <Tabs items={[{ key: 'en', label: 'English', children: shown('en') }, { key: 'es', label: 'Spanish', children: shown('es') }]} />
     </Drawer>
   );
