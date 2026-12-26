@@ -32,7 +32,7 @@ export const PROPOSED = 'AI draft, not reviewed';
 
 export function useDrafts(record?: { type: string; id: string }) { const on = useAssistant().data?.problem === null; return useQuery({ queryKey: ['assistant', 'drafts', record?.type ?? null, record?.id ?? null], queryFn: () => act<{ drafts: Draft[] }>('list_ai_drafts', record ? { record_type: record.type, record_id: record.id } : {}), enabled: on, staleTime: 60_000 }); }
 /** Where a draft is reviewed. A visit summary opens where it stands. */
-const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?group=case&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up/${d.record_id}?draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
+const PLACE: Record<string, (d: Draft) => string> = { care_plan: (d) => `/care-plans/${d.record_id}?draft=${d.id}`, reply: (d) => `/inbox?c=${d.record_id}&draft=${d.id}`, renewal: (d) => `/o/member/${d.member_id}?tab=case-authorization&draft=${d.id}`, stay: (d) => `/clinical/hospital-follow-ups/${d.record_id}?draft=${d.id}`, denial: (d) => `/billing/follow-up/${d.record_id}?draft=${d.id}`, closing: (d) => `/closing/${d.record_id}?draft=${d.id}`, report: (d) => `/reports/required/${d.record_id}` };
 /** Where a draft is worked on. What was prepared for a visit opens with its appointment, in the calendar. */
 export const draftPlace = (d: Draft): string => (d.kind === 'visit' ? `/calendar?event=${d.record_id}` : PLACE[d.kind]?.(d) ?? '/');
 

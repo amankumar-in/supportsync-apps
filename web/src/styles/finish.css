@@ -204,13 +204,13 @@
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head { padding-bottom: 0; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh { gap: var(--ss-4); margin: 0; overflow: visible; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-columns > .pg-main { padding-top: 0; }
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type { flex-wrap: nowrap; margin-inline-start: 0; white-space: nowrap; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type { flex-wrap: wrap; margin-inline-start: 0; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > span { flex: none; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > span:first-child { padding-inline-start: 0; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > span:first-child::before { content: none; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id:first-of-type > .mh-case { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh-born { display: none; }
-  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id ~ .mh-id { flex-wrap: nowrap; gap: var(--ss-8); margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); overflow-x: auto; scrollbar-width: none; }
+  :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id ~ .mh-id { flex-wrap: wrap; gap: var(--ss-8); margin-inline: 0; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id ~ .mh-id > span { display: inline-flex; flex: none; align-items: center; min-height: var(--ss-32); padding-inline: var(--ss-pill-pad); border-radius: var(--ss-radius-pill); background: var(--ss-selected); color: var(--ss-ink); white-space: nowrap; }
   :root[data-finish='soft'] .ss-record.pg-open > .pg-head .mh > .mh-id ~ .mh-id > span::before { content: none; }
   :root[data-finish='soft'] .ss-record.pg-open > .rc-notices { margin-block: var(--ss-4) 0; }

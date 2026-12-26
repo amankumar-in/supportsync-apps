@@ -172,8 +172,10 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
   .fr-fold { display: none; }
   .fr-where { display: inline-flex; }
   .fr-back, .fr-where { flex: 0 1 auto; min-width: 64px; max-width: 24%; }
+  /* The way back keeps its whole word; the search beside it gives way. */
+  .fr-back { flex: none; max-width: 40%; }
   .fr-search { min-width: 0; }
-  .fr-back, .fr-where { flex-shrink: 1; min-width: 0; }
+  .fr-where { flex-shrink: 1; min-width: 0; }
   .fr-menu :is(.fr-logo, .fr-place, .fr-pages, .fr-find, .fr-none, .fr-stars, .fr-caret, .fr-me > :not(.ss-face, .ss-presence), .fr-rest-name) { display: none; }
   .fr-menu .fr-foot { padding-inline: 2px; } .fr-menu .fr-me { justify-content: center; }
   .fr-top { padding-inline-start: var(--ss-pad); }
