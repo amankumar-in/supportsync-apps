@@ -382,7 +382,7 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .pg-notice-fold > span { flex: none; white-space: nowrap; }
   .pg-notice-fold > .ss-icon:first-child { flex: none; color: var(--ss-warn); }
   .pg-notice.is-bad .pg-notice-fold > .ss-icon:first-child { color: var(--ss-bad); }
-  .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold) { display: none; }
+  .pg-notice:has(> .pg-notice-fold):not(.is-shown) > :not(.pg-notice-fold, ul), .pg-notice:not(.rc-notices *):has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul > li:not(:first-child, .is-next), .rc-notices .pg-notice:has(> .pg-notice-fold:not(.is-others)):not(.is-shown) > ul, .pg-notice:has(> .pg-notice-fold.is-others):not(.is-shown) > ul { display: none; }
   .pg-notice li { flex-wrap: wrap; }
   /* The sign stays beside its words; what to do about it stands under the words, where they begin. */
   .pg-notice li { align-items: flex-start; }
@@ -647,3 +647,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-reads .ant-switch > * { display: none; }
 .pg-reads .ant-switch::after { content: 'Off'; }
 .pg-reads .ant-switch.ant-switch-checked::after { content: 'On'; }
+/* A folded box keeps its first line whole (the reason, why, and what to do) and every next step; the button under them opens the rest.
+   A record's page keeps its one line, so that its head stays short. */
+.pg-notice:not(.rc-notices *):has(> .pg-notice-fold:not(.is-others)) { display: flex; flex-direction: column; }
+.pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) { order: 2; display: flex; min-height: var(--ss-touch); padding-block: 0; }
+.pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > b, .pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > .ss-icon:first-child { display: none; }
+.pg-notice:not(.rc-notices *) > .pg-notice-fold:not(.is-others) > span { flex: none; }
+.pg-notice:not(.rc-notices *) > .pg-notice-more, .pg-notice:not(.rc-notices *) > .pg-notice-details { order: 3; }
