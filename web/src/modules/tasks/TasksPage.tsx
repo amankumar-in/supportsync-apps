@@ -68,7 +68,8 @@ export function TasksPage() {
   const group: GroupField | null = isGroupField(params.get('group')) ? params.get('group') : null;
   const then: GroupField | null = group && isGroupField(params.get('then')) ? params.get('then') : null;
   const [selecting, setSelecting] = useState(false);
-  const set = (patch: Record<string, string | null>) => { const n = new URLSearchParams(params); for (const [k, v] of Object.entries(patch)) { if (v === null) n.delete(k); else n.set(k, v); } setParams(n, { replace: true }); };
+  // The address as it stands at this moment: a step that comes late (the search) must not put back what changed meanwhile.
+  const set = (patch: Record<string, string | null>) => { const n = new URLSearchParams(window.location.search); for (const [k, v] of Object.entries(patch)) { if (v === null) n.delete(k); else n.set(k, v); } setParams(n, { replace: true }); };
   const open = (id: string | null) => set({ task: id });
   const [creating, setCreating] = useState(false);
   const [createDue, setCreateDue] = useState<string | null>(null);
@@ -96,7 +97,9 @@ export function TasksPage() {
   // The buttons count what the list shows: the tasks as the status, the search and the filters leave them, said by the list itself.
   const [tally, setTally] = useState<{ kept: number; hidden: number } | null>(null); const usual = !narrowed && show === 'incomplete' && !params.get('q');
   const tasksNow = tally?.kept ?? (usual ? queues.data?.mine.open : undefined); const sameNow = beside ? tally?.hidden ?? (usual && mayTasks ? same.length : 0) : 0;
-  const counts = { task: tasksNow, approve: found.approvals.length, fix: found.fixes.length, all: tasksNow === undefined ? undefined : tasksNow - sameNow + (beside ? found.approvals.length + found.fixes.length : 0) };
+  // The parts add up to All: a task that an approval or a fix stands for is counted there, not under Tasks.
+  const others = tasksNow === undefined ? undefined : tasksNow - sameNow;
+  const counts = { task: others, approve: found.approvals.length, fix: found.fixes.length, all: others === undefined ? undefined : others + (beside ? found.approvals.length + found.fixes.length : 0) };
   const releases = useQuery({ queryKey: ['reports', 'releases'], queryFn: () => api<{ releases: Array<{ status: string; requested_by: string; names_members: boolean }>; canApprove: boolean; canApproveNames: boolean; me: string }>('/api/reports/releases'), enabled: can('reports.view'), staleTime: 60_000 });
   const toRelease = (releases.data?.releases ?? []).filter((r) => r.status === 'requested' && r.requested_by !== releases.data!.me && (r.names_members ? releases.data!.canApproveNames : releases.data!.canApprove)).length;
   // A phone keeps the search box and one Filter button; a wider screen keeps status and sort in the row too.
@@ -106,7 +109,7 @@ export function TasksPage() {
   const filtered = ['type', 'priority', 'due', 'show', 'sort', 'group'].filter((k) => params.get(k)).length;
   // What is typed is looked for a moment after the last key.
   const [typed, setTyped] = useState(params.get('q') ?? '');
-  useEffect(() => { const wait = window.setTimeout(() => { if ((params.get('q') ?? '') !== typed.trim()) set({ q: typed.trim() || null }); }, 300); return () => window.clearTimeout(wait); }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const wait = window.setTimeout(() => { if ((new URLSearchParams(window.location.search).get('q') ?? '') !== typed.trim()) set({ q: typed.trim() || null }); }, 300); return () => window.clearTimeout(wait); }, [typed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const showSelect = (
     <Select value={show} onChange={(v) => set({ show: v === 'incomplete' ? null : v })} aria-label="Status" className="tk-filter-sm"
@@ -187,7 +190,7 @@ export function TasksPage() {
           {view === 'my' ? <>
             {waitingRows.failed ? <Nothing title="Approvals and billing fixes could not be loaded" action={<Button onClick={waitingRows.again}>Try again</Button>} /> : (kind === 'approve' || kind === 'fix' || (together && apart)) && <WaitingRows rows={found} kind={kind} openId={openId} onTask={(id) => open(id)} onRequest={(id) => set({ request: id })} actions={approving} />}
             {(kind === 'approve' || kind === 'fix') && (kind === 'approve' ? counts.approve : counts.fix) === 0 && !waitingRows.failed && <Nothing title={kind === 'approve' ? 'No requests for you' : 'Nothing to fix'} />}
-            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks waiting={together && !apart && !waitingRows.failed ? <WaitingRows rows={found} kind={kind} openId={openId} onTask={(id) => open(id)} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden) => setTally((now) => (now?.kept === kept && now.hidden === hidden ? now : { kept, hidden }))} same={same} hide={together} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={openId} onOpen={(id) => open(id)} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
+            {mayTasks && (kind === 'all' || kind === 'task') && <MyTasks waiting={together && !apart && !waitingRows.failed ? <WaitingRows rows={found} kind={kind} openId={openId} onTask={(id) => open(id)} onRequest={(id) => set({ request: id })} actions={approving} /> : undefined} onCount={(kept, hidden) => setTally((now) => (now?.kept === kept && now.hidden === hidden ? now : { kept, hidden }))} same={same} hide={beside} layout={layout} show={show} sort={sort} group={group} then={then} selecting={selecting} openId={openId} onOpen={(id) => open(id)} filter={{ q: params.get('q') ?? '', type: params.get('type'), priority: params.get('priority'), due: (['week', 'overdue'].includes(params.get('due') ?? '') ? params.get('due') : null) as MyFilter['due'] }} onAddOnDay={(day) => { setCreateDue(day); setCreating(true); }} />}
           </>
             : view === 'queue' && queueId ? <QueueList filter={{ field: 'queue_id', op: 'eq', value: queueId }} label={queue?.name ?? 'queue'} canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />
               : view === 'unassigned' ? <QueueList filter={{ field: 'queue_id', op: 'is_empty' }} label="Unassigned" canRoute={supervisor} queues={queues.data?.queues ?? []} openId={openId} onOpen={(id) => open(id)} />
