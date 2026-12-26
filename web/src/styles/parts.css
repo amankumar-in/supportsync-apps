@@ -433,6 +433,12 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 /* What can harm somebody: one quiet red line in words under the facts, said once, wrapping and never cut. A press opens the details. */
 .mh-danger { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--ss-8); width: fit-content; max-width: 100%; margin-top: var(--ss-4); padding: 0; border: 0; background: none; color: var(--ss-bad); font: inherit; font-weight: 600; text-align: start; cursor: pointer; }
 .mh-danger > .ss-icon { align-self: center; flex: none; }
+/* The sign keeps its place before the first words also when they need two lines: the line is a sign and one column of words. */
+.mh-danger { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--ss-8); }
+.mh-danger > .ss-icon { grid-row: 1 / span 9; align-self: start; margin-top: var(--ss-4); }
+.mh-danger > span { grid-column: 2; }
+@media (min-width: 601px) { .mh-danger { display: flex; } .mh-danger > .ss-icon { align-self: center; margin-top: 0; } }
+@media (max-width: 600px) { .mh .mh-danger > span:not(:last-child)::after { content: none; } }
 .mh-danger > span:not(:last-child)::after { content: '·'; margin-inline-start: var(--ss-8); font-weight: 400; }
 .mh-danger:hover > span { text-decoration: underline; text-underline-offset: 3px; }
 .mh-danger:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: var(--ant-border-radius-sm); }

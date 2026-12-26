@@ -22,7 +22,7 @@ export interface Overview {
   coverage: { active: boolean | null; run_at: string; payer: string | null } | null;
   contacts: Array<{ kind: 'attempt' | 'note'; id: string; date: string; method: string | null; outcome: string | null; by: string | null; number?: string }>;
   team: Array<{ id: string; name: string | null; user_id: string | null; role: string | null; organization: string | null; phone: string | null }>;
-  holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null; /** The listed task that asks for the same thing. */ task_id?: string | null }>;
+  holds: Array<{ kind: string; reason: string; link: string | null; owner?: string | null; /** The listed task that asks for the same thing. */ task_id?: string | null; /** That task's day. */ due?: string | null }>;
   today: string;
 }
 

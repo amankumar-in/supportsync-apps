@@ -84,7 +84,8 @@ function About({ member }: { member: RecordRow }) {
   const talk = safety.filter((f) => TALK.includes(f)).map((f) => (label('safety_flag', f) ?? flagWords(f)).toLowerCase());
   const harm = [
     // While the red line of a person in danger stands, the safety hold is said inside it: one warning above the tabs, not two.
-    member.safety_hold && !danger ? 'Safety hold' : null,
+    // What the hold does, in the words of the sending rule (api messaging/rules.ts): a number that can be pressed stands under it.
+    member.safety_hold && !danger ? 'Safety hold: only “Please call us” by text or email, nothing to helpers' : null,
     ...safety.filter((f) => !TALK.includes(f)).map((f) => label('safety_flag', f) ?? flagWords(f)),
     ...(chart?.flags ?? []).filter(harms).map((f) => f.label ?? flagWords(f.flag ?? f.key ?? '')),
     // How it is safe to reach this person stands in the same line, readable without a press: a member can set each of these alone on the member website,
@@ -92,7 +93,7 @@ function About({ member }: { member: RecordRow }) {
     member.unsafe_to_text === true ? 'Unsafe to text' : null,
     member.confidential_address === true ? 'Confidential address' : null,
     // The safe number itself is the number to press in the line above (Dial); here stands only that one is to be used.
-    typeof member.safe_phone === 'string' && member.safe_phone ? 'Call the safe number only' : null,
+    typeof member.safe_phone === 'string' && member.safe_phone ? 'Call the safe number' : null,
     typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' ? `No messages ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}` : null,
     member.discreet_notices === true && !member.safety_hold ? 'Discreet notices' : null,
     allergies && allergies.list.length > 0 ? `Allergies: ${allergyWords(allergies.list)}` : null,

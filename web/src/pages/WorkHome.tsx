@@ -14,7 +14,7 @@ import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
 import { AgencyTotals, useAgencyLate } from './AgencyTotals';
-import { MyWeek, MyWork, useLate, useMyWork, useNothingWaiting, useUnread } from './MyWork';
+import { MyWeek, MyWork, useLate, useLateTasks, useMyWork, useNothingWaiting, useUnread } from './MyWork';
 import { useOpenPlan } from '../modules/onboarding/HomeCard';
 import { HomeSteps, useSetupSteps } from '../modules/setup/home/HomeSteps';
 import { seesSetup } from '../shell/nav';
@@ -87,7 +87,8 @@ export function WorkHome({ below }: { below?: ReactNode }) {
   ].filter(Boolean).join(' ');
   // Whoever leads the agency reads first what needs their eye there, not that their own list is empty.
   const agencyLate = useAgencyLate(); const saidAgency = agencyLate ? `${count(agencyLate, 'task')} ${agencyLate === 1 ? 'is' : 'are'} late across the agency.` : null;
-  const saidLate = late === null || (!day.data && schedule) ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (booked || visits.length ? 'Nothing is waiting for you.' : null) : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`;
+  const lateTasks = useLateTasks();
+  const saidLate = late === null || (!day.data && schedule) ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (booked || visits.length ? 'Nothing is waiting for you.' : null) : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late${lateTasks > 0 && lateTasks < late ? `, ${lateTasks} of them tasks` : ''}.`;
   return (
     <Page open className="hm-page">
       <header className="hm-hello">
