@@ -44,7 +44,10 @@
 /* ----- Inbox layout ----- */
 .msg-inbox { display: grid; grid-template-columns: minmax(300px, 380px) minmax(0, 1fr); height: calc(100dvh - var(--ss-top) - var(--ss-bottom)); min-height: 420px; background: var(--ant-color-bg-container); }
 .msg-inbox-wide { grid-template-columns: 216px minmax(280px, 340px) minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-.msg-inbox-wide > .pg-head { grid-column: 1 / -1; margin: 0; padding: var(--ss-pad-top) var(--ss-pad) var(--ss-12); border-bottom: 1px solid var(--ss-line); }
+/* The page's name is for a screen reader and the tab: the view's name heads the list (Front). Its buttons stand in the top bar, and under it only when that has no room. */
+.msg-inbox-wide > .pg-head { grid-column: 1 / -1; margin: 0; padding: 0; border: 0; min-height: 0; }
+.msg-inbox-wide > .pg-head .pg-head-main { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.msg-inbox-wide > .pg-head:has(.pg-actions) { padding: var(--ss-8) var(--ss-pad); justify-content: flex-end; border-bottom: 1px solid var(--ss-line); }
 .msg-inbox-wide > .msg-views { padding-inline: calc(var(--ss-pad) - 10px) var(--ss-8); background: none; }
 /* About the person beside the messages. Below 1680 the list of views gives its place to it and becomes the menu above the list. */
 .msg-inbox-wide.msg-inbox-norail { grid-template-columns: minmax(280px, 340px) minmax(0, 1fr); }
@@ -69,8 +72,9 @@
 .msg-help-link.ant-btn { padding: 0; justify-content: flex-start; height: auto; }
 .msg-list-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-inline-end: 1px solid var(--ant-color-border-secondary); }
 .msg-list-head { padding: 10px 12px; display: grid; gap: 8px; border-bottom: 1px solid var(--ant-color-border-secondary); }
-.msg-list-top { display: flex; gap: 8px; }
-.msg-view-select { flex: 1; min-width: 0; }
+.msg-list-top { display: flex; gap: var(--ss-4); align-items: center; }
+.msg-view-select { flex: 0 1 auto; min-width: 0; font-weight: 600; }
+.msg-view-select .ant-select-selection-item, .msg-view-select .ant-select-content { font-size: var(--ant-font-size-lg); color: var(--ss-ink); }
 .msg-list-search { display: flex; gap: 8px; }
 .msg-list-search .ant-input-affix-wrapper { flex: 1; min-width: 0; }
 .msg-filter-pop { display: grid; gap: 8px; width: 260px; max-width: 76vw; }
@@ -97,6 +101,8 @@
 .msg-row-time { color: var(--ant-color-text-tertiary); font-size: 12px; white-space: nowrap; }
 .msg-row-subject { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .msg-row-preview { color: var(--ant-color-text-tertiary); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* What waits for our answer is the strongest word of the line; the channel follows it, quiet. */
+.msg-row-needs { display: inline-flex; align-items: center; gap: var(--ss-4); font-size: var(--ss-text-small); font-weight: 600; color: var(--ss-ink); }
 .msg-row-channel { display: inline-flex; align-items: center; gap: var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .msg-row-tags { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-top: 2px; min-height: 22px; }
 .msg-row-tags .ant-tag { margin-inline-end: 0; }
@@ -508,4 +514,31 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
   .msg-inbox-phone .msg-row-button > :is(.msg-row-top, .msg-row-tags) { grid-column: 1 / -1; }
   .msg-inbox-phone .msg-row-subject { max-width: 60vw; color: var(--ss-ink); }
   .msg-inbox-phone .msg-row-tags { min-height: 0; }
+}
+/* An open conversation on a wide screen (Front): the name and its actions share the first line, what the person is about follows under them, and the
+   reply's tools take one line, so that the messages keep the room. With the details panel open the actions are their icons. */
+@media (min-width: 601px) {
+  .msg-conv-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-12); }
+  .msg-conv-title, .msg-conv-who { display: contents; }
+  .msg-conv-who > a { grid-column: 1; grid-row: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .msg-conv-actions { grid-column: 2; grid-row: 1; margin: 0; }
+  .msg-conv-who > .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-16); }
+  .msg-conv-who > .pg-who, .msg-conv-subject, .msg-conv-sub { grid-column: 1 / -1; }
+  .msg-conv-head .msg-conv-subject { margin: 0; }
+  :is(.msg-inbox-aside, .msg-inbox:not(.msg-inbox-wide)) .msg-conv-actions .ant-btn:has(.ant-btn-icon) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  :is(.msg-inbox-aside, .msg-inbox:not(.msg-inbox-wide)) .msg-conv-actions .ant-btn:has(.ant-btn-icon) { width: var(--ant-control-height); padding-inline: 0; }
+  .msg-composer-tools { flex-wrap: nowrap; }
+  .msg-composer-tools > .msg-template-select, .msg-composer-tools > .msg-purpose-select { flex: 1 1 0; min-width: 0; max-width: none; }
+  .msg-composer .ai-write { position: relative; }
+  .msg-composer .ai-write-head:not(:has(> :nth-child(2))) { position: absolute; inset-inline-end: var(--ss-8); inset-block-end: var(--ss-8); margin: 0; z-index: 1; }
+  .msg-composer .ai-write:has(.ai-write-head:not(:has(> :nth-child(2)))) > textarea { padding-block-end: var(--ss-32); }
+}
+/* On a phone the name and the round actions share the first line; the facts, the subject and the state take the whole width under them. */
+@media (max-width: 600px) {
+  .msg-conv-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--ss-4) var(--ss-8); }
+  .msg-conv-title, .msg-conv-who { display: contents; }
+  .msg-conv-who > a { grid-column: 1; grid-row: 1; min-width: 0; }
+  .msg-conv-actions { grid-column: 2; grid-row: 1; }
+  .msg-conv-who .pg-who { display: flex; flex-wrap: wrap; gap: 0 var(--ss-12); grid-column: 1 / -1; font-size: var(--ss-text-small); }
+  .msg-conv-subject, .msg-conv-sub { grid-column: 1 / -1; }
 }
