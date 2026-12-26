@@ -5,7 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import { App, Button, Drawer, Form, Input, InputNumber, Modal, Select, Upload } from 'antd';
 import { DatePicker } from '../../platform/pickers';
 import type { Dayjs } from 'dayjs';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
 import { api } from '../../lib/api';
 import { DATE_FORMATS } from '../../lib/dates-input';
@@ -30,12 +30,13 @@ export function Expenses() {
   const close = () => { setEdit(null); if (trip) keep({ trip: null }); };
   const states = [{ value: 'mine', label: 'My expenses' }, ...(v?.is_approver ? [{ value: 'approve', label: 'To approve', count: waiting.length }, { value: 'team', label: 'Team' }] : []), ...(v?.can_export ? [{ value: 'export', label: 'Exports' }] : [])];
   const state = states.some((x) => x.value === asked) ? asked : 'mine';
+  // New expense stands in the page's head (TimePage) and asks by the address.
+  const asks = params.get('new') === '1';
+  useEffect(() => { if (asks) { setEdit('new'); keep({ new: null }); } });
   return (
     <>
       <div className="ss-list-toolbar">
         <States value={state} options={states} go={(x) => keep({ state: x === 'mine' ? null : x })} />
-        <span className="ss-toolbar-spacer" />
-        <Button type="primary" icon={<Icon name="plus" />} onClick={() => setEdit('new')}>New expense</Button>
       </div>
       {state === 'export' ? <Exports /> : <Loading query={q}>{(d) => (state === 'approve' ? <List rows={waiting} who onOpen={(e) => setShow(e.id)} empty="No expenses to approve" /> : state === 'team' ? <List rows={d.team} who onOpen={(e) => setShow(e.id)} empty="No expenses" /> : <Mine rows={d.mine} onOpen={(e) => setShow(e.id)} />)}</Loading>}
       {edit && v && <ExpenseForm view={v} expense={edit === 'new' ? null : edit} trip={trip} onClose={close} />}
