@@ -100,22 +100,30 @@ function GroupItem({ area, here, page, all, onGo }: { area: MenuArea; here: bool
  *  with a search on top and each place folded except the one the person is in (Shopify's menu). */
 function AllPages({ menu, fold = false, onGo }: { menu: Menu; fold?: boolean; onGo?: () => void }) {
   const [find, setFind] = useState(''); const [open, setOpen] = useState<Record<string, boolean>>({}); const words = find.trim().toLowerCase();
-  const rows = (a: MenuArea) => { const list = shown(a).length ? a.pages : [{ key: a.key, label: a.label, path: a.path }]; return list.map((p) => ({ ...p, label: 'own' in p && p.own ? a.label : p.label })); };
-  const groups = menu.areas.map((a) => ({ area: a, pages: rows(a).filter((p) => !words || `${p.label} ${a.label}`.toLowerCase().includes(words)) })).filter((g) => g.pages.length);
+  const has = (label: string, place: string) => !words || `${label} ${place}`.toLowerCase().includes(words);
+  // A place with one page is that page: it opens with one press and needs no heading over it. Those stand together, first.
+  const single = menu.areas.filter((a) => !shown(a).length && has(a.label, ''));
+  const groups = menu.areas.filter((a) => shown(a).length > 0).map((a) => ({ area: a, pages: a.pages.map((p) => ({ ...p, label: p.own ? a.label : p.label })).filter((p) => has(p.label, a.label)) })).filter((g) => g.pages.length);
+  const star = (path: string, label: string) => menu.pin?.({ path, label });
   return (
     <div className={fold ? 'fr-all is-fold' : 'fr-all'}>
-      {fold && <label className="fr-all-find"><Icon name="search" /><input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search pages" aria-label="Search pages" /></label>}
+      <label className="fr-all-find"><Icon name="search" /><input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search pages" aria-label="Search pages" /></label>
       <div className="fr-all-groups">
+        {single.length > 0 && (
+          <section>
+            <ul>{single.map((a) => <li key={a.key}><Link to={a.path} aria-current={a.key === menu.area ? 'page' : undefined} onClick={onGo}>{fold && <Icon name={a.icon} size={20} on={a.key === menu.area} />}<span>{a.label}</span></Link>{star(a.path, a.label)}</li>)}</ul>
+          </section>
+        )}
         {groups.map(({ area, pages }) => {
           const here = area.key === menu.area; const showing = !fold || Boolean(words) || (open[area.key] ?? here);
           return (
             <section key={area.key}>
               {fold ? <h3><button type="button" aria-expanded={showing} onClick={() => setOpen({ ...open, [area.key]: !showing })}><Icon name={area.icon} size={20} on={here} /><span>{area.label}</span><Icon name={showing ? 'up' : 'down'} size={12} /></button></h3> : <h3>{area.label}</h3>}
-              {showing && <ul>{pages.map((p) => <li key={p.key}><Link to={p.path} aria-current={here && p.key === menu.page ? 'page' : undefined} onClick={onGo}>{!fold && <Icon name={area.icon} size={16} />}<span>{p.label}</span></Link>{menu.pin?.({ path: p.path, label: p.label })}</li>)}</ul>}
+              {showing && <ul className="fr-all-in">{pages.map((p) => <li key={p.key}><Link to={p.path} aria-current={here && p.key === menu.page ? 'page' : undefined} onClick={onGo}><span>{p.label}</span></Link>{star(p.path, p.label)}</li>)}</ul>}
             </section>
           );
         })}
-        {fold && words && !groups.length && <p className="fr-none" role="status">No pages match “{find.trim()}”.</p>}
+        {words && !groups.length && !single.length && <p className="fr-none" role="status">No pages match “{find.trim()}”.</p>}
       </div>
     </div>
   );
@@ -126,12 +134,13 @@ function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo
   const front = menu.front ? menu.areas.filter((a) => menu.front!.includes(a.key)).sort((a, b) => menu.front!.indexOf(a.key) - menu.front!.indexOf(b.key)) : menu.areas; const rest = menu.areas.filter((a) => !front.includes(a));
   const away = rest.find((a) => a.key === menu.area); const { pathname } = useLocation();
   const [more, setMore] = useState(false); const panel = useRef<HTMLDivElement>(null); const button = useRef<HTMLButtonElement>(null);
+  const shut = () => { setMore(false); button.current?.focus(); };
   useEffect(() => { setMore(false); }, [pathname]);
   useEffect(() => {
     if (!more) return undefined;
     const out = (e: Event) => { const at = e.target as Node; if (!panel.current?.contains(at) && !button.current?.contains(at)) setMore(false); };
-    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMore(false); button.current?.focus(); } };
-    document.addEventListener('pointerdown', out); document.addEventListener('keydown', key); panel.current?.querySelector<HTMLElement>('a')?.focus();
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') shut(); };
+    document.addEventListener('pointerdown', out); document.addEventListener('keydown', key); panel.current?.querySelector<HTMLElement>('input')?.focus();
     return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', key); };
   }, [more]);
   const item = (a: MenuArea) => (menu.groups && a.pages.length ? <GroupItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} all={all} onGo={onGo} /> : <AreaItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} onGo={onGo} />);
@@ -145,7 +154,7 @@ function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo
         {away && item(away)}
         {menu.front && <li><button ref={button} type="button" className={`fr-area fr-rest${more ? ' is-open' : ''}`} title="More" aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="more" size={20} /><span>More</span></button></li>}
       </ul>
-      {more && createPortal(<div ref={panel} className="fr-all-panel" role="dialog" aria-label="All pages"><AllPages menu={menu} onGo={() => setMore(false)} /></div>, document.querySelector('.fr') ?? document.body)}
+      {more && createPortal(<div ref={panel} className="fr-all-panel" role="dialog" aria-label="All pages"><AllPages menu={menu} onGo={shut} /></div>, document.querySelector('.fr') ?? document.body)}
       {menu.empty}
       {menu.kept?.(onGo)}
     </>
