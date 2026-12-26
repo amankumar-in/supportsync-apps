@@ -20,7 +20,7 @@ import { Chip } from './NoteSlots';
 export function timeWords(note: Partial<NoteRow>): string {
   const [a, b] = [note.start_time, note.end_time].map((t) => (t ? formatTime(String(t).slice(0, 5)) : '')); const same = a && b && a.slice(-2) === b.slice(-2); const span = a && b ? `${same ? a.slice(0, -3) : a} to ${b}` : a ? `From ${a}` : b ? `Until ${b}` : ''; return [span, formatMinutes(note.duration_minutes)].filter(Boolean).join(', ');
 }
-export function NotePaperHead({ view, note, edit, set, needed }: { view: NoteView; note: NoteRow; edit: boolean; set: (patch: Partial<NoteRow>) => void; /** Facts that signing asks for and that are missing. */ needed: Set<string> }) {
+export function NotePaperHead({ view, note, edit, draft, set, needed }: { view: NoteView; note: NoteRow; edit: boolean; /** A draft: its facts stand under the text. */ draft: boolean; set: (patch: Partial<NoteRow>) => void; /** Facts that signing asks for and that are missing. */ needed: Set<string> }) {
   const phone = useSize() === 'phone';
   const { picklist, meta } = useMeta(); const outage = afterOutage(meta, 'note', { ...note }); const label = usePickLabel(); const episodes = useMemberEpisodes(edit ? note.member_id : undefined); const [time, setTime] = useState(false); const [date, setDate] = useState(false); const [who, setWho] = useState(false); const [ecm, setEcm] = useState(false); const [ep, setEp] = useState(false); const [used, setUsed] = useState(false); const [how, setHow] = useState(false);
   const list = (key: string, pick: (v: string) => void, none?: string) => [...(picklist(key)?.options ?? []).filter((o) => o.active !== false).map((o) => ({ key: o.value, label: o.label, onClick: () => pick(o.value) })), ...(none ? [{ type: 'divider' as const }, { key: '-', label: none, onClick: () => pick('') }] : [])];
@@ -50,7 +50,7 @@ export function NotePaperHead({ view, note, edit, set, needed }: { view: NoteVie
   </>;
   return (
     // While the note is written, the page's head names it and the facts stand after the text (NoteDetails.tsx): the paper begins with the words.
-    edit ? (outage || note.late_entry ? <header className="pl-letter nt-writing">{marks}</header> : null) : <header className="pl-letter">
+    edit || draft ? (outage || note.late_entry ? <header className="pl-letter nt-writing">{marks}</header> : null) : <header className="pl-letter">
       <p className="pl-letterhead"><b>{h.agency}</b><span>{h.program}</span></p>
       <div className="pl-title nt-title"><Chip id="nt-type" label="Note type" on={edit} menu={list('note_type', (v) => { const m = METHOD_OF_TYPE[v]; set({ type: v, ...(m && !note.contact_method ? { contact_method: m.method } : {}), ...(m?.place && !note.place_of_service ? { place_of_service: m.place } : {}) }); })}>{label('note_type', note.type) || 'Note'}</Chip></div>
       <dl>{facts.filter((f): f is [string, ReactNode] => Boolean(f)).map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
