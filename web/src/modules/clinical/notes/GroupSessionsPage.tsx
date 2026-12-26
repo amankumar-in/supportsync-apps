@@ -1,15 +1,15 @@
 // Group sessions and their notes (/notes/groups). The sessions are those of the calendar; a session that was never booked is put there first, so that who
 // came has one place. Precedent: the "encounters to close" list of the leading health records.
-import { PageSwitch } from '../../../shell/PageSwitch';
+import { States } from '../../../platform/Views';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { App, Button, Form, Input, Modal, Radio, Tabs } from 'antd';
+import { App, Button, Form, Input, Modal, Radio } from 'antd';
 import { useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { agencyToday, formatClock, formatDate } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { DataTable } from '../../../platform/DataTable';
 import { DateInput, LookupInput, TimeInput, UserInput } from '../../../platform/FieldInput';
-import { Count, Head, Page, Status } from '../../../ui/Page';
+import { Status } from '../../../ui/Page';
 import { RecordSelect } from '../../calendar/shared';
 import { act } from '../../cards/data';
 import { errorText } from '../api';
@@ -41,15 +41,19 @@ function RecordSession({ onClose, onDone }: { onClose: () => void; onDone: (inst
   );
 }
 
-export function GroupSessionsPage() {
-  const { can, personName } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const client = useQueryClient(); const [params, setParams] = useSearchParams(); const [recording, setRecording] = useState(params.get('record') === '1'); const tab = params.get('tab') ?? 'open';
+/** Group sessions, a view of Notes (`/notes?tab=groups`; a page of its own until 2026-12-26). Its two states stand in `?state=`. */
+export function GroupSessions() {
+  const { can, personName } = useMeta(); const { message } = App.useApp(); const navigate = useNavigate(); const client = useQueryClient(); const [params, setParams] = useSearchParams(); const [recording, setRecording] = useState(params.get('record') === '1'); const tab = params.get('state') === 'all' ? 'all' : 'open'; const setState = (k: string) => { const next = new URLSearchParams(params); if (k === 'all') next.set('state', 'all'); else next.delete('state'); next.delete('record'); setParams(next, { replace: true }); };
   const q = useQuery({ queryKey: ['clinical', 'group-sessions'], queryFn: () => act<{ sessions: Session[] }>('list_group_sessions', { days: 60 }) }); const all = useMemo(() => q.data?.sessions ?? [], [q.data]); const todo = useMemo(() => all.filter(open), [all]);
   const start = async (instance: string) => { try { const r = await act<{ id: string }>('open_group_notes', { event_id: instance }); void client.invalidateQueries({ queryKey: ['clinical', 'group-sessions'] }); void navigate(`/notes/groups/${r.id}`); } catch (e) { void message.error(errorText(e)); } };
   const state = (s: Session) => (!s.over ? <Status tone="none">Not held yet</Status> : !s.marked ? <Status tone="warn">Roll call missing</Status> : !s.came ? <Status tone="none">No one came</Status> : s.notes < s.came ? <Status tone="warn">{s.notes ? `${s.came - s.notes} without a note` : 'Notes to write'}</Status> : s.unsigned ? <Status tone="warn">{`${s.unsigned} to sign`}</Status> : <Status tone="good">Signed</Status>);
   return (
-    <Page>
-      <Head title="Group sessions" about={<PageSwitch />} actions={can('calendar_event.create') && can('note.create') && <Button data-saves onClick={() => setRecording(true)}>Record a past session</Button>} />
-      <Tabs activeKey={tab} onChange={(k) => setParams(k === 'open' ? {} : { tab: k }, { replace: true })} items={[{ key: 'open', label: <>To finish <Count n={todo.length} /></> }, { key: 'all', label: 'All sessions' }]} />
+    <>
+      <div className="ss-list-toolbar">
+        <States options={[{ value: 'open', label: 'To finish', count: todo.length }, { value: 'all', label: 'All sessions' }]} value={tab} onChange={setState} />
+        <span className="ss-toolbar-spacer" />
+        {can('calendar_event.create') && can('note.create') && <Button data-saves onClick={() => setRecording(true)}>Record a past session</Button>}
+      </div>
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} /> : (
         <DataTable<Session> rowKey="instance_id" loading={q.isLoading} opens={{ run: (s) => { if (s.notes_id) void navigate(`/notes/groups/${s.notes_id}`); else if (!s.over) void navigate(`/calendar?event=${encodeURIComponent(s.instance_id)}`); else void start(s.instance_id); } }} dataSource={tab === 'all' ? all : todo} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: tab === 'all' ? 'No group sessions in the last 60 days' : 'No group sessions to finish' }} cards={['Status', 'Date', 'Attendance']}
           columns={[
@@ -58,6 +62,6 @@ export function GroupSessionsPage() {
           ]} />
       )}
       {recording && <RecordSession onClose={() => setRecording(false)} onDone={(instance) => { setRecording(false); void start(instance); }} />}
-    </Page>
+    </>
   );
 }

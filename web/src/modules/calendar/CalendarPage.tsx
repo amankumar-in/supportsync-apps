@@ -2,10 +2,9 @@
 // The address holds the view and date (/calendar/week/2027-03-15) and never any member data.
 // Everything the person chooses (view, calendars, colors, filters, zoom) is saved to their settings.
 import { zoned } from '../../lib/format';
-import { switchOf } from '../../shell/nav';
 import { useOffline } from '../../lib/offline';
 import { Stopped } from '../../platform/Stopped';
-import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined, ScheduleOutlined } from '@ant-design/icons';
+import { AppstoreOutlined, CalendarOutlined, DeleteOutlined, DisconnectOutlined, FieldTimeOutlined, LeftOutlined, MenuFoldOutlined, MenuUnfoldOutlined, PrinterOutlined, QuestionCircleOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SettingOutlined, TeamOutlined, ZoomInOutlined, ZoomOutOutlined, BgColorsOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { MenuProps } from 'antd';
 import { Alert, App, Button, Calendar as AntCalendar, Drawer, Dropdown, Empty, Grid, Input, List, Modal, Popover, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
@@ -32,7 +31,7 @@ import { YearView } from './grid/YearView';
 import { CalHost, useCalHost } from './host';
 import { QuickCreate, type QuickDraft, type QuickKind } from './QuickCreate';
 import { Rail, useListedCalendars } from './Rail';
-import { ColorDot, StaffAvatar } from './shared';
+import { ColorDot, isSideView, sideViewPath, SIDE_VIEWS, StaffAvatar } from './shared';
 import { zoneName } from './time';
 import { addDays, dayOf, diffDays, instantAt, isDay, isView, longDate, minuteOf, monthName, parseTypedDate, rangeTitle, shortDate, stepDate, today as todayIn, viewRange, VIEW_LABELS, whenText } from './time';
 import { usePrintRecord } from './print';
@@ -77,7 +76,7 @@ function Calendar() {
   const { boot, tz, format, typeById, staffById, calendarById, resourceById } = useCalContext();
   const settings = boot!.settings;
   const filters = settings.saved_filters ?? {};
-  const { option, can, meta } = useMeta(); const together = switchOf('/calendar', meta.objects, can);
+  const { option, can,  } = useMeta();
   const host = useCalHost();
   const actions = useCalActions();
   const refresh = useRefreshCalendar();
@@ -365,6 +364,8 @@ function Calendar() {
   const viewMenu = VIEW_KEYS.filter((v) => !phone || ['day', 'custom', 'week', 'month', 'schedule'].includes(v.view)).filter((v) => (v.view === 'rooms' ? (boot!.resources ?? []).length > 0 : true)).map((v) => ({
     key: v.view, label: <span className="cal-view-item"><span>{v.view === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[v.view]}</span>{v.key && !phone && <kbd className="ss-kbd">{v.key}</kbd>}</span>,
   }));
+  // The lists of a day are views too: they open at the day the calendar shows.
+  const allViews = [...viewMenu, { type: 'divider' as const }, ...SIDE_VIEWS.map((v) => ({ key: v.key, label: <span className="cal-view-item"><span>{v.label}</span></span> }))];
 
   const loading = events.isFetching && !events.data;
   const dayIsEmpty = (view === 'day' || view === 'staff' || view === 'rooms') && events.data && shownEvents.length === 0 && tasks.length === 0 && !loading;
@@ -472,14 +473,13 @@ function Calendar() {
             </Space.Compact>
           )
         ) : null}
-        <Dropdown trigger={['click']} menu={{ items: viewMenu, selectable: true, selectedKeys: [view], onClick: ({ key }) => pickView(key as ViewKey) }}>
+        <Dropdown trigger={['click']} menu={{ items: allViews, selectable: true, selectedKeys: [view], onClick: ({ key }) => (isSideView(key) ? navigate(sideViewPath(key, date)) : pickView(key as ViewKey)) }}>
           <Button className="cal-view-button">{shown === 'custom' ? (phone ? '3 days' : settings.custom_view.unit === 'weeks' ? `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'week' : 'weeks'}` : `${settings.custom_view.count} ${settings.custom_view.count === 1 ? 'day' : 'days'}`) : VIEW_LABELS[view]} ▾</Button>
         </Dropdown>
         <Dropdown
           trigger={['click']}
           menu={{ items: [
             { key: 'settings', icon: <SettingOutlined />, label: 'Settings' },
-            ...together.filter((p) => p.path !== '/calendar').map((p) => ({ key: `go:${p.path}`, icon: p.path === '/calendar/day-sheet' ? <ScheduleOutlined /> : undefined, label: p.label })),
             { key: 'refresh', icon: <ReloadOutlined />, label: 'Refresh' },
             ...(can('feature.print') ? [{ key: 'print', icon: <PrinterOutlined />, label: 'Print' }] : []),
             ...(can('data.import') && can('calendar_event.import') && can('calendar_event.create') ? [{ key: 'import', icon: <Icon name="upload" />, label: 'Import appointments' }] : []),
@@ -494,7 +494,6 @@ function Calendar() {
           ], onClick: ({ key }) => {
             if (key === 'import') setImporting(true);
             if (key === 'settings') navigate('/settings/calendar');
-            else if (key.startsWith('go:')) navigate(`${key.slice(3)}?date=${date}`);
             else if (key === 'refresh') { refresh(); void client.invalidateQueries({ queryKey: BOOT_KEY }); }
             else if (key === 'print') window.print();
             else if (key === 'trash') setTrashOpen(true);

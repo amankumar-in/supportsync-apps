@@ -182,7 +182,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   const agencies = meta.agencies.length > 1 ? meta.agencies.map((a) => ({ key: `ag-${a.id}`, label: a.name, icon: a.id === meta.agency.id ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => switchAgency(a.id) })) : null;
   // On the list of one record type the page's own New button is the one way to start a record: the top bar does not repeat it there.
-  const ownNew = Boolean(kindKey && !kindId && mayMake.some((o) => o.key === kindKey));
+  const listOf = kindKey === 'member' && !kindId && new URLSearchParams(location.search).get('by') === 'case' ? 'episode' : kindKey; // Members by case is the list of cases
+  const ownNew = Boolean(listOf && !kindId && mayMake.some((o) => o.key === listOf));
   const createMenu = quickCreate.length > 0 && !ownNew && (
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button icon={<Icon name="plus" />}>New</Button></Dropdown>
   );

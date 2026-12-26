@@ -15,7 +15,10 @@ import { RecordForm } from '../../platform/RecordForm';
 import { useCalActions } from './actions';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
 import { CalHost } from './host';
-import { CalPage, StaffAvatar } from './shared';
+import { CalPage, StaffAvatar, TO_SCHEDULE } from './shared';
+import { useViews } from '../../platform/Views';
+import { Stopped } from '../../platform/Stopped';
+import { Recalls } from './RecallsPage';
 import { clock, dayOf, diffDays, shortDate, type Day } from './time';
 import { notSentText } from './not-sent';
 import { LogContact } from './LogContact';
@@ -25,7 +28,9 @@ import { DataTable } from '../../platform/DataTable';
 interface Entry { id: string; member_id: string; appointment_type_id: string | null; _labels?: Record<string, string | null>; preferred_staff?: string[] | null; preferred_days?: string[] | null; time_from?: string | null; time_to?: string | null; earliest_date?: string | null; latest_date?: string | null; modality?: string | null; site_id?: string | null; urgency?: string | null; status: string; created_at: string; last_contact_at?: string | null; last_contact_note?: string | null; notes?: string | null }
 
 export function WaitlistPage() {
-  return <CalHost><Waitlist /></CalHost>;
+  const { view, closed } = useViews(TO_SCHEDULE);
+  if (!view) return <div className="ss-page"><Stopped kind="refused" title={closed ? `Your role cannot open the ${closed}` : 'Your role cannot open this page'} /></div>;
+  return <CalHost>{view === 'recalls' ? <Recalls /> : <Waitlist />}</CalHost>;
 }
 
 function Waitlist() {
@@ -54,7 +59,7 @@ function Waitlist() {
   const statusOptions = (picklist('waitlist_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }));
   return (
     <CalPage
-      title="Waitlist" subtitle={`${rows.length} ${rows.length === 1 ? 'member' : 'members'}`} wide
+      title="To schedule" views={TO_SCHEDULE} subtitle={`${rows.length} ${rows.length === 1 ? 'member' : 'members'}`} wide
       extra={can('waitlist_entry.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>Add to waitlist</Button> : null}
     >
       <Space wrap className="calf-toolbar">

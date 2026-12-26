@@ -43,7 +43,7 @@ function DayRoute() {
   const directions = (to: string) => `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(to)}&travelmode=driving`;
   const whole = `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(places.at(-1) ?? '')}&waypoints=${encodeURIComponent(places.slice(0, -1).join('|'))}&travelmode=driving`;
   return (
-    <CalPage title="Day route" subtitle={longDate(date)} extra={<>
+    <CalPage title="Day route" subtitle={longDate(date)} view="route" date={date} extra={<>
       <Space.Compact>
         <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => set({ date: addDays(date, -1) })} />
         <Button onClick={() => set({ date: today })} disabled={date === today}>Today</Button>

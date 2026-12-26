@@ -2,7 +2,7 @@
 // visit is booked or with a reason. Precedent: the recall worklist in athenaOne and eClinicalWorks.
 import { MoreOutlined, PlusOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, App, Button, Dropdown, Empty, Form, Input, Modal, Select, Skeleton, Space, Tabs, Tag, Typography } from 'antd';
+import { Alert, App, Button, Dropdown, Empty, Form, Input, Modal, Select, Skeleton, Space, Tag, Typography } from 'antd';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { agencyToday, formatDate, formatDateTime, formatPhone } from '../../lib/format';
@@ -15,15 +15,15 @@ import { act } from '../cards/data';
 import { errorText, useCalContext } from './api';
 import { FindOpenTime } from './FindOpenTime';
 import { usePhone } from './frontdesk/common';
-import { CalHost } from './host';
 import { LogContact } from './LogContact';
-import { CalPage, StaffSelect } from './shared';
+import { CalPage, StaffSelect, TO_SCHEDULE } from './shared';
+import { States } from '../../platform/Views';
 
 interface Recall { id: string; member_id: string; member_name: string; phone: string | null; due_date: string; reason: string; appointment_type_id: string | null; type_name: string | null; staff_id: string | null; staff_name: string | null; status: string; attempts: number; last_contact_at: string | null; close_reason: string | null; closed_at: string | null; booked_event_id: string | null; booked_at: string | null }
 
-export function RecallsPage() { return <CalHost><Recalls /></CalHost>; }
 
-function Recalls() {
+/** The recall list, a view of To schedule. */
+export function Recalls() {
   const { boot } = useCalContext();
   const { can, option } = useMeta();
   const client = useQueryClient();
@@ -55,8 +55,8 @@ function Recalls() {
   const person = { title: 'Staff', key: 's', render: (_: unknown, r: Recall) => r.staff_name ?? '' };
   const outcome = { title: 'Outcome', key: 'o', render: (_: unknown, r: Recall) => (r.status === 'scheduled' ? `Booked${r.booked_at ? ` for ${formatDateTime(r.booked_at)}` : ''}` : option('recall_close_reason', r.close_reason)?.label ?? 'Closed') };
   return (
-    <CalPage title="Recall list" wide extra={can('recall.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>New recall</Button> : null}>
-      <Tabs activeKey={tab} onChange={(k) => setParams(k === 'closed' ? { tab: 'closed' } : {}, { replace: true })} items={[{ key: 'open', label: 'Open' }, { key: 'closed', label: 'Closed' }]} />
+    <CalPage title="To schedule" views={TO_SCHEDULE} wide extra={can('recall.create') ? <Button type="primary" icon={<PlusOutlined />} onClick={() => setAdding(true)}>New recall</Button> : null}>
+      <States options={[{ value: 'open', label: 'Open' }, { value: 'closed', label: 'Closed' }]} value={tab} onChange={(k) => setParams(k === 'closed' ? { view: 'recalls', tab: 'closed' } : { view: 'recalls' }, { replace: true })} />
       <Space wrap className="calf-toolbar">
         <StaffSelect className="calf-staff-select" placeholder="Any staff" value={staff} onChange={(v: string | null) => setStaff(v)} />
         <Select allowClear placeholder="Any appointment type" aria-label="Appointment type" className="calf-staff-select" value={type ?? undefined} onChange={(v) => setType(v ?? null)} showSearch={{ optionFilterProp: 'label' }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} />

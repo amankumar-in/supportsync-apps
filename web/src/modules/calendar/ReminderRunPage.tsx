@@ -1,20 +1,20 @@
 // Reminders: choose a day, see who will be reminded and what they will get, send, and follow the answers. Precedent: the
 // appointment reminder list in athenaOne. The automatic reminders are set under Scheduling rules; this is the run by hand.
-import { LeftOutlined, ReloadOutlined, RightOutlined, SendOutlined } from '@ant-design/icons';
+import { ReloadOutlined, SendOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, App, Button, Checkbox, Empty, Popover, Select, Skeleton, Space, Tag, Typography } from 'antd';
+import { Alert, App, Button, Checkbox, Empty, Popover, Select, Skeleton, Tag, Typography } from 'antd';
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router';
+import { Link } from 'react-router';
 import { useScheduleSets } from './ScheduleSets';
 import { useMeta } from '../../lib/meta';
 import { listRecords } from '../../lib/records';
 import { DataTable } from '../../platform/DataTable';
 import { act } from '../cards/data';
 import { errorText, fetchEvent, useCalContext, useRefreshCalendar } from './api';
-import { CalHost, useCalHost } from './host';
+import { useCalHost } from './host';
 import { notSentText } from './not-sent';
-import { CalPage, DayPicker, StaffSelect, StatusTag } from './shared';
-import { addDays, clock, dayOf, isDay, longDate, minuteOf, shortDate, today as todayIn } from './time';
+import { StaffSelect, StatusTag } from './shared';
+import { clock, dayOf, longDate, minuteOf, shortDate, today as todayIn } from './time';
 
 interface Line {
   instance_id: string; member_id: string; member_name: string | null; start_at: string; status: string; agency_status: string | null; staff_name: string | null; appointment_type: string | null; state: string; why?: string; channel: 'sms' | 'email' | null; to: string | null;
@@ -25,18 +25,14 @@ const DELIVERY: Record<string, string> = { queued: 'Waiting to send', sent: 'Sen
 const sameStaff = (a: string[], b: string[]) => a.length === b.length && a.every((x) => b.includes(x));
 const channelName = (c: string | null) => (c === 'sms' ? 'Text' : c === 'email' ? 'Email' : '');
 
-export function ReminderRunPage() { return <CalHost><ReminderRun /></CalHost>; }
-
-function ReminderRun() {
+/** The reminders of the day the day sheet shows (a page of its own until 2026-12-26). */
+export function ReminderRun({ date }: { date: string }) {
   const { tz, format, boot } = useCalContext();
   const { option, can } = useMeta();
   const { message, modal } = App.useApp();
   const host = useCalHost();
   const refresh = useRefreshCalendar();
-  const [params, setParams] = useSearchParams();
   const today = todayIn(tz);
-  const asked = params.get('date'); const date = isDay(asked) ? asked! : addDays(today, 1);
-  const setDate = (d: string) => { setChosen(null); setParams({ date: d }, { replace: true }); };
   const [staff, setStaff] = useState<string[]>([]);
   const [site, setSite] = useState<string | undefined>();
   const [types, setTypes] = useState<string[]>([]);
@@ -47,6 +43,7 @@ function ReminderRun() {
   /** Null means every member who can be reminded. */
   const [chosen, setChosen] = useState<string[] | null>(null);
   const [sending, setSending] = useState(false);
+  const [shownDay, setShownDay] = useState(date); if (shownDay !== date) { setShownDay(date); setChosen(null); }
   const criteria = { date, staff_ids: staff, ...(site ? { site_id: site } : {}), appointment_type_ids: types, statuses, channels: channel === 'any' ? ['sms', 'email'] : [channel], ...(template ? { template_id: template } : {}), include_reminded: again };
   const list = useQuery({ queryKey: ['cal', 'reminder-run', criteria], queryFn: () => act<{ ready: number; lines: Line[] }>('list_reminder_run', criteria), refetchInterval: 60_000 });
   const templates = useQuery({ queryKey: ['records', 'message_template', 'reminder-run'], enabled: can('message_template.view'), queryFn: () => listRecords('message_template', { pageSize: 200, sort: [{ field: 'name', dir: 'asc' }] }) });
@@ -83,16 +80,7 @@ function ReminderRun() {
     { title: 'Answer', key: 'answer', width: 110, render: (_: unknown, l: Line) => (l.answer ? <Tag color={ANSWER[l.answer]![1]}>{ANSWER[l.answer]![0]}</Tag> : null) },
   ];
   return (
-    <CalPage title="Reminders" subtitle={longDate(date)} wide extra={<>
-      <Space.Compact>
-        <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => setDate(addDays(date, -1))} />
-        <Button onClick={() => setDate(addDays(today, 1))} disabled={date === addDays(today, 1)}>Tomorrow</Button>
-        <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => setDate(addDays(date, 1))} />
-      </Space.Compact>
-      <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && setDate(d)} />
-      <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={list.isFetching} onClick={() => void list.refetch()} />
-      <Button type="primary" icon={<SendOutlined />} disabled={!picked.length || date < today} loading={sending} onClick={confirm}>Send{picked.length ? ` ${picked.length} ${picked.length === 1 ? 'reminder' : 'reminders'}` : ''}</Button>
-    </>}>
+    <>
       <div className="calf-toolbar cal-run-filters">
         {sets.length > 0 && <Select allowClear className="cal-search-filter" placeholder="Schedule set" aria-label="Schedule set" value={sets.find((x) => sameStaff(x.staff_ids, staff))?.name} onChange={(name) => pick(setStaff)(sets.find((x) => x.name === name)?.staff_ids ?? [])} options={sets.map((x) => ({ value: x.name, label: x.name }))} />}
         <StaffSelect multiple className="calf-staff-select" placeholder="All staff" ariaLabel="Staff" value={staff} onChange={pick(setStaff) as never} />
@@ -102,6 +90,9 @@ function ReminderRun() {
         <Select className="cal-search-filter" aria-label="Channel" value={channel} onChange={pick(setChannel)} options={[{ value: 'any', label: 'Text or email' }, { value: 'sms', label: 'Text' }, { value: 'email', label: 'Email' }]} />
         {usable.length > 0 && <Select allowClear className="calf-status-select" placeholder="Standard reminder" aria-label="Message template" showSearch={{ optionFilterProp: 'label' }} value={template} onChange={pick(setTemplate)} options={usable.map((t) => ({ value: t.id, label: String(t.name) }))} />}
         <Checkbox checked={again} onChange={(e) => pick(setAgain)(e.target.checked)}>Include already reminded</Checkbox>
+        <span className="ss-toolbar-spacer" />
+        <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={list.isFetching} onClick={() => void list.refetch()} />
+        <Button type="primary" icon={<SendOutlined />} disabled={!picked.length || date < today} loading={sending} onClick={confirm}>Send{picked.length ? ` ${picked.length} ${picked.length === 1 ? 'reminder' : 'reminders'}` : ''}</Button>
       </div>
       {list.error ? <Alert type="error" showIcon title="Could not load reminders" description={errorText(list.error)} action={<Button onClick={() => void list.refetch()}>Retry</Button>} /> : list.isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : !lines.length ? <Empty description={`No appointments on ${longDate(date)}`} /> : (
         <>
@@ -110,6 +101,6 @@ function ReminderRun() {
             rowSelection={{ selectedRowKeys: picked, onChange: (keys) => setChosen(keys as string[]), getCheckboxProps: (l) => ({ disabled: l.state !== 'ready' && l.state !== 'staff_assisted' }) }} />
         </>
       )}
-    </CalPage>
+    </>
   );
 }

@@ -99,7 +99,7 @@ export function FormLibraryPage() {
               ...(phone ? [] : [{ title: 'License', key: 'license', render: (_: unknown, f: FormRow) => LICENSE_WORDS[String(f.license_status)] ?? 'Not recorded' }, { title: 'Source', key: 'source', render: (_: unknown, f: FormRow) => [f.source_name, f.source_edition].filter(Boolean).join(', ') }, { title: 'Languages', key: 'lang', render: (_: unknown, f: FormRow) => languagesOf(f) }, { title: 'Published', key: 'pub', className: 'ss-keep', render: (_: unknown, f: FormRow) => formatDate(f.published_at) }]),
               ...(phone ? [] : origin),
               { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[
-                ...(f.status !== 'draft' && can('form_response.view') ? [{ key: 'responses', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }] : []),
+                ...(f.status !== 'draft' && can('form_response.view') ? [{ key: 'responses', label: 'Responses', onClick: () => navigate(`/forms?tab=responses&form=${f.id}`) }] : []),
                 ...(build && f.license_status !== 'not_recorded' ? [{ key: 'copy', label: 'Clone', onClick: () => { setImporting(false); setCopyFrom(f); setNewOpen(true); } }] : []),
                 ...(can('forms.publish') && f.license_confirm_needed && !f.license_confirmed_at ? [{ key: 'license', label: 'Confirm license', onClick: () => setLicense(f) }] : []),
                 ...(build && f.wording_pending ? [{ key: 'wording', label: 'Load wording', onClick: () => setWording(f) }] : []),

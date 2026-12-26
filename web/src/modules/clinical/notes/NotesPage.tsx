@@ -1,6 +1,6 @@
 // The notes work list: my drafts, what waits for my co-signature, every note, a supervisor's view by author, billing's coding
 // queue and a therapist's own psychotherapy notes. One table a tab. Precedent: Epic's In Basket and unsigned-note list.
-import { PageSwitch } from '../../../shell/PageSwitch';
+import { later } from '../../../lib/ahead';
 import { Badge, Button, Input, Popover, Select, Tabs } from 'antd';
 import dayjs from 'dayjs';
 import { useMemo, useState } from 'react';
@@ -92,6 +92,7 @@ function ByAuthor() {
   );
 }
 
+const GroupSessions = later(() => import('./GroupSessionsPage'), 'GroupSessions'); const Dictations = later(() => import('../../visits/Dictations'), 'Dictations');
 export function NotesPage() {
   const { meta, can } = useMeta(); const navigate = useNavigate(); const phone = useSize() === 'phone';
   const [params, setParams] = useSearchParams();
@@ -108,6 +109,9 @@ export function NotesPage() {
     ...(sees ? [{ key: 'all', label: 'All notes', children: <AllNotes /> }] : []),
     ...(supervisor ? [{ key: 'authors', label: 'By author', children: <ByAuthor /> }] : []),
     ...(can('billing.submit') ? [{ key: 'code', label: 'To code', children: <CodingTab /> }] : []),
+    // Group sessions and dictations are notes in the making: views here, where they were pages of their own.
+    ...(can('group_session.view') ? [{ key: 'groups', label: 'Group sessions', children: <GroupSessions /> }] : []),
+    ...(can('note.create') ? [{ key: 'dictations', label: 'Dictations', children: <Dictations /> }] : []),
     ...(can('notes.psychotherapy') ? [{ key: 'psychotherapy', label: 'Psychotherapy', children: <PsychotherapyTab writing={writing} onClose={() => setWriting(false)} /> }] : []),
   ];
   const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? tabs[0]?.key;
@@ -120,7 +124,7 @@ export function NotesPage() {
   ];
   return (
     <Page>
-      <Head title="Notes" about={<PageSwitch />} actions={(
+      <Head title="Notes" actions={(
         <>
           <MoreActions items={items} />
           {psychotherapy ? <Button type="primary" onClick={() => setWriting(true)}>New psychotherapy note</Button>

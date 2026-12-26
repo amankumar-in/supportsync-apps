@@ -92,7 +92,7 @@ export function RoomBoardPage() {
   const here = (data?.locations ?? []).reduce((n, l) => n + l.members.length, 0) + (data?.unplaced.length ?? 0);
   return (
     <CalPage
-      title="Room board" subtitle={data ? `${longDate(data.date)} · ${here} ${here === 1 ? 'member' : 'members'} here` : undefined} wide
+      view="room-board" title="Room board" subtitle={data ? `${longDate(data.date)} · ${here} ${here === 1 ? 'member' : 'members'} here` : undefined} wide
       extra={<>
         {(boot?.sites.length ?? 0) > 1 && <Select allowClear className="calb-site" placeholder="Every site" aria-label="Site" value={site} onChange={setSite} options={(boot?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} />}
         <label className="calb-quiet"><Switch size="small" checked={quiet} onChange={setQuiet} aria-label="Show initials only" /> Initials only</label>

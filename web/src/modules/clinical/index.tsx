@@ -3,7 +3,8 @@
 import { TraineeHoldAccess } from './supervision/TraineeAccess';
 import type { ComponentType } from 'react';
 import { later, lazy } from '../../lib/ahead';
-import { Link, Navigate } from 'react-router';
+import { Link, Navigate, useLocation } from 'react-router';
+import { withQuery } from '../../platform/Views';
 import { Button } from 'antd';
 import { registerModule, registerRecordExtras } from '../registry';
 import '../../styles/clinical.css';
@@ -42,18 +43,21 @@ openIn('care_plan', 'Open the care plan', (id) => `/care-plans/${id}`);
 openIn('group_session', 'Open the group session', (id) => `/notes/groups/${id}`);
 openIn('form_definition', 'Open in the form builder', (id) => `/setup/forms/${id}`);
 
+/** The old address of a list that is a tab of another page now: what it was asked for goes along, and its own states (`?tab=`) become `?state=`. */
+function ToTab({ to }: { to: string }) { const { search } = useLocation(); const q = new URLSearchParams(search); const state = q.get('tab'); q.delete('tab'); if (state) q.set('state', state); return <Navigate replace to={withQuery(to, q.toString())} />; }
+
 registerModule({
   // Paths with a leading slash match the route named on the record type, so the menu shows one entry for it.
   routes: [
     { path: '/notes', element: page(() => import('./notes/NotesPage'), 'NotesPage') },
-    { path: '/notes/groups', element: page(() => import('./notes/GroupSessionsPage'), 'GroupSessionsPage') },
-    { path: '/notes/groups/new', element: () => <Navigate to="/notes/groups?record=1" replace /> },
+    { path: '/notes/groups', element: () => <ToTab to="/notes?tab=groups" /> },
+    { path: '/notes/groups/new', element: () => <Navigate to="/notes?tab=groups&record=1" replace /> },
     { path: '/notes/settings', element: page(() => import('./notes/NoteSettings'), 'NoteSettings') },
     { path: '/notes/groups/:id', element: page(() => import('./notes/GroupSessionPage'), 'GroupSessionPage') },
     { path: '/notes/:id', element: page(() => import('./notes/NoteEditorPage'), 'NoteEditorPage') },
     { path: '/notes/:id/print', element: page(() => import('./notes/NotePrintPage'), 'NotePrintPage') },
     { path: '/forms', element: page(() => import('./forms/FormsPage'), 'FormsPage') },
-    { path: '/forms/responses', element: page(() => import('./forms/ResponsesPage'), 'ResponsesPage') },
+    { path: '/forms/responses', element: () => <ToTab to="/forms?tab=responses" /> },
     { path: '/forms/packets', element: page(() => import('./forms/PacketsPage'), 'PacketsPage') },
     { path: '/forms/responses/:id', element: page(() => import('./forms/ResponsePage'), 'ResponsePage') },
     { path: '/forms/responses/:id/print', element: page(() => import('./forms/ResponsePrintPage'), 'ResponsePrintPage') },
@@ -78,10 +82,8 @@ registerModule({
     { path: '/clinical/e-prescribing', element: () => <Navigate to="/prescriptions" replace /> },
   ],
   nav: [
-    { key: 'clinical-notes', label: 'Notes', path: '/notes', group: 'clinical', permission: 'note.view', order: 10 },
-    { key: 'clinical-groups', label: 'Group sessions', path: '/notes/groups', group: 'clinical', permission: 'group_session.view', order: 12 },
+    { key: 'clinical-notes', label: 'Notes', path: '/notes', group: 'clinical', order: 10 },
     { key: 'clinical-forms', label: 'Assessments and screenings', path: '/forms', group: 'clinical', permission: 'form_response.view', order: 20 },
-    { key: 'clinical-responses', label: 'Completed forms', path: '/forms/responses', group: 'clinical', permission: 'form_response.view', order: 21 },
     { key: 'clinical-referrals-out', label: 'Outgoing referrals', path: '/referrals-out', group: 'clinical', permission: 'referral_out.view', order: 30 },
     { key: 'clinical-transitions', label: 'Transitions of care', path: '/clinical/hospital-follow-ups', group: 'clinical', permission: 'transition_event.view', order: 32 },
     { key: 'clinical-supervision', label: 'Supervision', path: '/supervision', group: 'clinical', permission: 'review_item.view', order: 40 },

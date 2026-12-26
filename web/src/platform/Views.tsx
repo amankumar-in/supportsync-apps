@@ -21,7 +21,7 @@ export function useViews<K extends string>(views: Array<ViewDef<K>>) {
 /** The views as tabs, for a page that draws its own head. */
 export function ViewTabs<K extends string>({ views }: { views: Array<ViewDef<K>> }) {
   const { mine, view } = useViews(views); const [, setParams] = useSearchParams();
-  return mine.length > 1 ? <Tabs className="ss-view-tabs" activeKey={view ?? undefined} onChange={(v) => setParams(v === views[0]!.key ? {} : { view: v })} items={mine.map((v) => ({ key: v.key, label: v.label }))} /> : null;
+  return mine.length > 1 ? <Tabs className="ss-view-tabs" activeKey={view ?? undefined} onChange={(v) => setParams(v === mine[0]!.key ? {} : { view: v })} items={mine.map((v) => ({ key: v.key, label: v.label }))} /> : null;
 }
 /** The old address of a page that is a view now, with what it was asked for. */
 export function ToView({ base, first, view }: { base: string; first: string; view: string }) { const { search } = useLocation(); return <Navigate replace to={viewPath(base, first, view, search.slice(1))} />; }

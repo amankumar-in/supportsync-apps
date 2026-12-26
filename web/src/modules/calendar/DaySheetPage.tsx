@@ -6,6 +6,8 @@ import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Card, Empty, Input, Segmented, Select, Skeleton, Space, Tag, Tooltip, Typography } from 'antd';
 import { useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
+import { States } from '../../platform/Views';
+import { ReminderRun } from './ReminderRunPage';
 import { API_URL } from '../../config';
 import { useMeta } from '../../lib/meta';
 import { cal, errorText, useCalContext, useRefreshCalendar } from './api';
@@ -30,7 +32,9 @@ function DaySheet() {
   const { message } = App.useApp();
   const [params, setParams] = useSearchParams();
   const today = todayIn(tz);
-  const date: Day = isDay(params.get('date')) ? params.get('date')! : today;
+  // The reminders of a day are a state of its sheet (`?tab=reminders`); they start at tomorrow, the day people are reminded of.
+  const reminding = params.get('tab') === 'reminders' && can('calendar_event.edit');
+  const date: Day = isDay(params.get('date')) ? params.get('date')! : reminding ? addDays(today, 1) : today;
   usePrintRecord('day_sheet', date);
   const who = params.get('staff') ?? (boot?.me.is_scheduler ? 'all' : 'me');
   const [group, setGroup] = useState<'time' | 'staff'>('time');
@@ -129,14 +133,15 @@ function DaySheet() {
 
   return (
     <CalPage
-      title="Day sheet" subtitle={longDate(date)} wide
+      title="Day sheet" subtitle={longDate(date)} wide view="day-sheet" date={date}
       extra={<>
         <Space.Compact>
           <Button icon={<LeftOutlined />} aria-label="Previous day" onClick={() => set({ date: addDays(date, -1) })} />
-          <Button onClick={() => set({ date: null })} disabled={date === today}>Today</Button>
+          <Button onClick={() => set({ date: reminding ? today : null })} disabled={date === today}>Today</Button>
           <Button icon={<RightOutlined />} aria-label="Next day" onClick={() => set({ date: addDays(date, 1) })} />
         </Space.Compact>
         <DayPicker ariaLabel="Day" value={date} onChange={(d) => d && set({ date: d })} />
+        {!reminding && <>
         {(boot?.sites.length ?? 0) > 1 && <Select className="calf-staff-select" value={site ?? ''} onChange={(v) => set({ site: v || null })} showSearch={{ optionFilterProp: 'label' }} aria-label="Site" options={[{ value: '', label: 'All sites' }, ...(boot?.sites ?? []).map((x) => ({ value: x.id, label: x.name }))]} />}
         <Select
           className="calf-staff-select" value={who} onChange={(v) => set({ staff: v })} showSearch={{ optionFilterProp: 'label' }} aria-label="Whose appointments"
@@ -145,11 +150,13 @@ function DaySheet() {
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => { refresh(); void refetch(); }} />
         {cover.data?.can_check && <Button icon={<SafetyCertificateOutlined />} loading={starting || checking} onClick={() => void checkAll()}>{checking ? `Checking eligibility ${cover.data?.batch?.done ?? 0} of ${cover.data?.batch?.total ?? 0}` : 'Check eligibility'}</Button>}
         {!checking && cover.data?.batch && (cover.data.batch.failed_count + cover.data.batch.skipped_count) > 0 && <Link to={`/eligibility?batch=${cover.data.batch.id}`}>{cover.data.batch.failed_count + cover.data.batch.skipped_count} could not be checked</Link>}
-        {can('calendar_event.edit') && <Link to={`/calendar/reminders?date=${date}`}><Button>Reminders</Button></Link>}
         {can('feature.print') && <Button icon={<PrinterOutlined />} onClick={() => window.print()}>Print</Button>}
         {can('data.export&calendar_event.export') && <Button icon={<DownloadOutlined />} href={`${API_URL}/api/calendar/agenda?date=${date}&days=1&staff_ids=${staffIds.join(',')}&format=csv${site ? `&site_id=${site}` : ''}`}>Download</Button>}
+        </>}
       </>}
     >
+      {can('calendar_event.edit') && <States options={[{ value: 'appointments', label: 'Appointments' }, { value: 'reminders', label: 'Reminders' }]} value={reminding ? 'reminders' : 'appointments'} onChange={(v) => set({ tab: v === 'reminders' ? 'reminders' : null, date: null })} />}
+      {reminding ? <ReminderRun date={date} /> : <>
       {day?.holidays?.length ? <Alert type={day.holidays.some((h) => h.closed) ? 'warning' : 'info'} showIcon className="ss-gap-bottom" title={`${day.holidays.map((h) => h.title).join(', ')}${day.holidays.some((h) => h.closed) ? ' · Agency closed' : ''}`} /> : null}
       <StatLine items={([['total', 'appointments', 'all'], ['not_arrived', 'not arrived', 'not_arrived'], ['waiting', 'waiting', 'waiting'], ['in_session', 'in session', 'in_session'], ['done', 'done', 'done'], ['no_show', 'no-shows', 'done'], ['cancelled', 'canceled', 'cancelled'], ['rescheduled', 'rescheduled', 'rescheduled']] as const).filter(([key]) => key === 'total' || counts[key] > 0).map(([key, label, f]) => ({
         label: filter === f && f !== 'all' && key !== 'no_show' ? `${label} (showing)` : label, value: counts[key], tone: key === 'no_show' && counts[key] ? 'warn' as const : undefined,
@@ -188,6 +195,7 @@ function DaySheet() {
       ) : (
         <DataTable locale={{ emptyText: 'No appointments' }} opens={opens} size="middle" rowKey="instance_id" dataSource={shown} pagination={false} columns={columns} scroll={{ x: 900 }} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : '')} />
       )}
+      </>}
       {reschedule.dialog}
     </CalPage>
   );

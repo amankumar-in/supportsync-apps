@@ -1,6 +1,5 @@
 // Completed forms. Without a form chosen: every response across members. With one: its own table with chosen questions as columns, a summary of
 // each question, and export. Precedents: Jotform Tables and REDCap's reports.
-import { PageSwitch } from '../../../shell/PageSwitch';
 import { EnteredInError } from '../../../platform/EnteredInError';
 import { count } from '../../../lib/format';
 import { useQuery } from '@tanstack/react-query';
@@ -29,13 +28,19 @@ function Filters({ on, children }: { on: number; children: React.ReactNode }) {
 }
 const statusOptions = Object.entries(STATUS).map(([value, [, label]]) => ({ value, label }));
 
-export function ResponsesPage() {
+/** One form's responses are a page of their own under the list (`/forms?tab=responses&form=<id>`). */
+export function OneFormPage({ formId }: { formId: string }) {
+  const forms = useClinical<{ forms: FormRow[] }>(['forms', 'library'], '/forms');
+  return <OneForm key={formId} formId={formId} name={forms.data?.forms.find((f) => f.id === formId)?.name} />;
+}
+
+/** Every response, a view of Assessments (`/forms?tab=responses`; a page of its own until 2026-12-26). */
+export function Responses() {
   const [params, setParams] = useSearchParams();
-  const formId = params.get('form');
   const forms = useClinical<{ forms: FormRow[] }>(['forms', 'library'], '/forms');
   const options = (forms.data?.forms ?? []).filter((f) => f.published_version && f.category !== 'note_template').map((f) => ({ value: f.id, label: f.name }));
-  const choose = <Select popupMatchSelectWidth={false} classNames={{ popup: { root: 'cl-wrap-popup' } }} allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={formId ?? undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => setParams(v ? { form: v } : {}, { replace: true })} />;
-  return formId ? <OneForm key={formId} formId={formId} name={options.find((o) => o.value === formId)?.label} /> : <AllResponses choose={choose} />;
+  const choose = <Select popupMatchSelectWidth={false} classNames={{ popup: { root: 'cl-wrap-popup' } }} allowClear aria-label="Form" placeholder="All forms" className="cl-form-pick" value={undefined} showSearch={searchBox(options.length)} options={options} onChange={(v?: string) => { const next = new URLSearchParams(params); if (v) next.set('form', v); else next.delete('form'); setParams(next, { replace: true }); }} />;
+  return <AllResponses choose={choose} />;
 }
 
 function AllResponses({ choose }: { choose: React.ReactNode }) {
@@ -48,8 +53,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
   const filters = [...(status ? [{ field: 'status', op: 'eq', value: status }] : []), ...(category ? [{ field: 'category', op: 'eq', value: category }] : []), ...(alerts ? [{ field: 'alerts', op: 'contains', value: 'severity' }] : [])] as Filter[];
   const query = useQuery({ queryKey: ['records', 'form_response', 'page', q, filters, page], queryFn: () => listRecords('form_response', { q: q || undefined, filters, sort: [{ field: 'created_at', dir: 'desc' }], page, pageSize: 50 }) });
   return (
-    <Page>
-      <Head title="Form responses" tab="Form responses" about={<PageSwitch />} actions={<EnteredInError object="form_response" />} />
+    <>
       <div className="clb-filters">
         {choose}
         <Input.Search allowClear placeholder="Search responses" aria-label="Search responses" onSearch={(v) => { setQ(v); setPage(1); }} />
@@ -58,6 +62,8 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
         <Select popupMatchSelectWidth={false} allowClear placeholder="Status" aria-label="Status" value={status} onChange={(v) => { setStatus(v); setPage(1); }} options={statusOptions} />
         <Select virtual={false} popupMatchSelectWidth={false} allowClear placeholder="Category" aria-label="Category" value={category} onChange={(v) => { setCategory(v); setPage(1); }} options={(picklist('form_category')?.options ?? []).filter((o) => o.value !== 'note_template').map((o) => ({ value: o.value, label: o.label }))} />
         </Filters>
+        <span className="ss-toolbar-spacer" />
+        <EnteredInError object="form_response" />
       </div>
       <Loadable query={query}>
         {(data) => (
@@ -73,7 +79,7 @@ function AllResponses({ choose }: { choose: React.ReactNode }) {
             ]} />
         )}
       </Loadable>
-    </Page>
+    </>
   );
 }
 
@@ -103,7 +109,7 @@ function OneForm({ formId, name }: { formId: string; name?: string }) {
   const get = (format: string, values: string) => void download(`/api/forms/${formId}/export?${query}&format=${format}&values=${values}`).catch((e: unknown) => void message.error(errorText(e)));
   return (
     <Page>
-      <Head title={name ?? 'Form responses'} tab="Form responses" back={{ to: '/forms/responses', label: 'Form responses' }} actions={<>
+      <Head title={name ?? 'Form responses'} tab="Form responses" back={{ to: '/forms?tab=responses', label: 'Form responses' }} actions={<>
         {can('data.export&form_response.export') && <MoreActions label="Export" items={[
           { key: 'csv', label: 'CSV with labels', onClick: () => get('csv', 'labels') }, { key: 'csvc', label: 'CSV with codes', onClick: () => get('csv', 'codes') },
           { key: 'xlsx', label: 'Excel with labels', onClick: () => get('xlsx', 'labels') }, { key: 'xlsxc', label: 'Excel with codes', onClick: () => get('xlsx', 'codes') },

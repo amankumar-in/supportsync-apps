@@ -1,6 +1,6 @@
 // Assessments and forms: what is due across my members, what was asked of members and not yet sent in, and the forms to start. Time points of
 // repeating forms show across members. Precedent: REDCap's record status dashboard and Phreesia's intake queue.
-import { PageSwitch } from '../../../shell/PageSwitch';
+import { OneFormPage, Responses } from './ResponsesPage';
 import { useQuery } from '@tanstack/react-query';
 import { Button, Input, Segmented, Tabs } from 'antd';
 import { useEffect, useState } from 'react';
@@ -34,6 +34,10 @@ const blocked = (f: FormRow) => (f.wording_pending ? 'Wording not loaded' : f.li
 type Scheduled = FormRow & { rules?: { schedule?: { points?: Array<{ label: string }> } } };
 
 export function FormsPage() {
+  const [params] = useSearchParams(); const form = params.get('tab') === 'responses' ? params.get('form') : null;
+  return form ? <OneFormPage formId={form} /> : <Forms />;
+}
+function Forms() {
   const navigate = useNavigate();
   const { can, option, meta, personName } = useMeta(); const phone = useSize() === 'phone'; const categoryOf = (f: FormRow) => option('form_category', f.category)?.label ?? f.category;
   const [params, setParams] = useSearchParams();
@@ -60,9 +64,8 @@ export function FormsPage() {
   const startable = (f: FormRow) => !blocked(f) && can('form_response.create');
   return (
     <Page>
-      <Head title="Assessments" tab="Assessments" about={<PageSwitch />} actions={<>
+      <Head title="Assessments" tab="Assessments" actions={<>
         <MoreActions items={[
-          { key: 'responses', label: 'Form responses', onClick: () => navigate('/forms/responses') },
           ...(can('form_definition.view') ? [{ key: 'manage', label: 'Forms', onClick: () => navigate('/setup/forms') }] : []),
         ]}>{can('forms.assign') && <Button onClick={() => setAssigning(true)}>Assign forms</Button>}</MoreActions>
         {can('form_response.create') && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStart({})}>Start form</Button>}
@@ -73,7 +76,9 @@ export function FormsPage() {
         ...(received.data?.used || tab === 'received' ? [{ key: 'received', label: `From website (${received.data?.waiting ?? 0})` }] : []),
         ...(scheduled.length ? [{ key: 'points', label: 'Time points' }] : []),
         { key: 'forms', label: 'Forms' },
+        { key: 'responses', label: 'Responses' },
       ]} />
+      {tab === 'responses' && <Responses />}
       {tab === 'due' && (
         <>
           <div className="clb-filters"><Segmented aria-label="Member filter" value={mine ? 'mine' : 'all'} onChange={(v) => { setChose(true); setMine(v === 'mine'); }} options={[{ value: 'mine', label: 'My members' }, { value: 'all', label: 'All' }]} /></div>
@@ -111,11 +116,11 @@ export function FormsPage() {
           <div className="clb-filters"><Input.Search allowClear placeholder="Search forms" aria-label="Search forms" onChange={(e) => setQ(e.target.value)} /></div>
           <Loadable query={forms}>
             {() => (
-              <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms/responses?form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={[]}
+              <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms?tab=responses&form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={[]}
                 columns={[
                   { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{blocked(f) && <div className="rs-why"><Icon name="lock" />{blocked(f)}. An administrator confirms it before the form can be started.</div>}{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}</> },
                   ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: Scheduled) => categoryOf(f) }, { title: 'Languages', key: 'lang', render: (_: unknown, f: Scheduled) => languagesOf(f) }]),
-                  { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[{ key: 'r', label: 'Responses', onClick: () => navigate(`/forms/responses?form=${f.id}`) }]} /> },
+                  { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[{ key: 'r', label: 'Responses', onClick: () => navigate(`/forms?tab=responses&form=${f.id}`) }]} /> },
                 ]} />
             )}
           </Loadable>
