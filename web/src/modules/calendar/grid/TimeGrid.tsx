@@ -5,7 +5,7 @@
 // Pointer handling: a press on an empty slot starts "create"; a press on an entry starts "move" once
 // the pointer travels a few pixels (a plain click opens the entry); the bottom handle starts
 // "resize". On touch screens a long press arms the drag so normal scrolling keeps working.
-import { CalendarOutlined, CheckOutlined, CheckCircleFilled, LoginOutlined, PlayCircleFilled, CheckSquareOutlined, LockOutlined, RetweetOutlined, VideoCameraOutlined, PhoneOutlined, HomeOutlined, StopOutlined, ClockCircleOutlined } from '@ant-design/icons';
+import { CalendarOutlined, CheckOutlined, CheckCircleFilled, LoginOutlined, PlayCircleFilled, CheckSquareOutlined, BorderOutlined, LockOutlined, RetweetOutlined, VideoCameraOutlined, PhoneOutlined, HomeOutlined, StopOutlined, ClockCircleOutlined } from '@ant-design/icons';
 import { Popover, Typography } from 'antd';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react';
 import { canDrag } from '../actions';
@@ -458,7 +458,7 @@ export function TimeGrid(props: Props) {
   };
 
   const eventIcon = (e: CalEvent) => {
-    if (e.kind === 'task') return e.done ? <CheckCircleFilled /> : <CheckSquareOutlined />;
+    if (e.kind === 'task') return e.done ? <CheckSquareOutlined /> : <BorderOutlined />;
     if (e.access === 'busy') return null;
     if (e.visibility === 'private') return <LockOutlined />;
     if (e.status === 'no_show' || ['cancelled_by_member', 'cancelled_by_agency'].includes(e.status)) return <StopOutlined />;

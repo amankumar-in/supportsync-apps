@@ -2,7 +2,7 @@
 // short chips. Entries that cover several days are bars across the week. When a day has more than
 // fits, "+N more" opens that day's full list in place. Dragging a chip to another day moves it and
 // keeps its time of day.
-import { CheckCircleFilled, CheckSquareOutlined } from '@ant-design/icons';
+import { BorderOutlined, CheckSquareOutlined } from '@ant-design/icons';
 import { Popover, Typography } from 'antd';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { canDrag } from '../actions';
@@ -148,7 +148,7 @@ export function MonthView({ days, month, events, holidays, tasks, look, showWeek
         onClick={(ev) => { ev.stopPropagation(); if (!draggable) onOpen(e); }}
         onKeyDown={(ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); onOpen(e); } }}
       >
-        {!bar && (e.kind === 'task' ? (e.done ? <CheckCircleFilled className="cal-mv-taskicon" /> : <CheckSquareOutlined className="cal-mv-taskicon" />) : <span className="cal-mv-dot" aria-hidden />)}
+        {!bar && (e.kind === 'task' ? (e.done ? <CheckSquareOutlined className="cal-mv-taskicon" /> : <BorderOutlined className="cal-mv-taskicon" />) : <span className="cal-mv-dot" aria-hidden />)}
         {!bar && !e.all_day && <span className="cal-mv-time">{clock(minuteOf(e.start_at, tz), format)}</span>}
         <span className="cal-mv-title">{eventTitle(e)}</span>
       </div>

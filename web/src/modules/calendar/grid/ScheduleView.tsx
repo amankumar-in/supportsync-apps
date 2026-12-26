@@ -1,6 +1,6 @@
 // Schedule view: a list of entries grouped by date, starting at the chosen date. More days load as
 // the list scrolls (and earlier days on request). Days with nothing scheduled are left out.
-import { CheckSquareOutlined, LockOutlined, RetweetOutlined } from '@ant-design/icons';
+import { BorderOutlined, CheckSquareOutlined, LockOutlined, RetweetOutlined } from '@ant-design/icons';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { Alert, Button, Empty, Skeleton, Typography } from 'antd';
 import { useEffect, useMemo, useRef } from 'react';
@@ -102,7 +102,7 @@ export function ScheduleView({ start, params, look, onOpen, onDayClick, onCreate
                     <span className="cal-mv-dot" aria-hidden />
                     <span className="cal-sv-time">{e.all_day || (dayOf(e.start_at, tz) !== day && dayOf(new Date(new Date(e.end_at).getTime() - 1), tz) !== day) ? 'All day' : timeRange(e.start_at, e.end_at, tz, format)}</span>
                     <span className="cal-sv-title">
-                      {e.kind === 'task' && <CheckSquareOutlined />} {e.visibility === 'private' && e.access === 'details' && <LockOutlined />} {eventTitle(e)}
+                      {e.kind === 'task' && (e.done ? <CheckSquareOutlined /> : <BorderOutlined />)} {e.visibility === 'private' && e.access === 'details' && <LockOutlined />} {eventTitle(e)}
                       {(e.is_recurring || e.occurrence) && <RetweetOutlined className="cal-ev-repeat" aria-hidden />}
                       {chipDetail(e) && <Typography.Text type="secondary" className="cal-sv-detail"> · {chipDetail(e)}</Typography.Text>}
                     </span>
