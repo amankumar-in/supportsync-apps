@@ -10,6 +10,7 @@ import { API_URL } from '../../../config';
 import { BirthDate } from '../../../platform/BirthDate';
 import { Icon } from '../../../ui/Icon';
 import { Nothing, Status } from '../../../ui/Page';
+import { LinkStopped } from '../../../ui/heading';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
 import { LanguageChoice } from '../LanguageChoice';
 import type { FileValue, FoundAddress } from '../FormRenderer';
@@ -133,7 +134,7 @@ function useIdle(on: boolean, end: () => void): [boolean, () => void] {
 function Gone({ error, lang, retry }: { error: unknown; lang: Lang; retry: () => void }) {
   const t = wordsOf(lang);
   const said = error instanceof ApiError && error.status > 0 && error.status < 500 ? error : null;
-  return <Nothing title={said?.code === 'already_submitted' ? t.thanks : said ? t.gone : t.failed} action={said ? undefined : <Button onClick={retry}>{t.retry}</Button>}>{error instanceof ApiError ? error.message : ''}</Nothing>;
+  return <LinkStopped title={said?.code === 'already_submitted' ? t.thanks : said ? t.gone : t.failed} why={error instanceof ApiError && error.status !== 404 ? error.message : undefined} action={said ? undefined : <Button onClick={retry}>{t.retry}</Button>} />;
 }
 
 function Check({ kind, lang, onDone }: { kind: 'needs_birth_date' | 'needs_code'; lang: Lang; onDone: (v: { date_of_birth?: string; code?: string }, fail: (m: string) => void) => Promise<void> }) {

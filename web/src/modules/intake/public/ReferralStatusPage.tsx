@@ -5,6 +5,7 @@ import { useParams } from 'react-router';
 import { api } from '../../../lib/api';
 import { formatDate, formatPhone } from '../../../lib/format';
 import { Facts } from '../../../ui/Page';
+import { LinkStopped } from '../../../ui/heading';
 import { PublicFrame } from '../../calendar/public/PublicFrame';
 
 interface View { agency: { name: string; phone: string | null; branding: Record<string, unknown> }; reference: string; received_at: string | null; status: string }
@@ -13,7 +14,7 @@ export function ReferralStatusPage() {
   const { token } = useParams();
   const q = useQuery({ queryKey: ['referral-status', token], retry: false, queryFn: () => api<View>(`/api/public/referral-status/${token}`) });
   if (q.isLoading) return <PublicFrame agency={{ name: '' }}><Skeleton active /></PublicFrame>;
-  if (!q.data) return <PublicFrame agency={{ name: '' }}><h1 className="ss-page-name">This link no longer works</h1><Typography.Paragraph>Ask the agency for a new one.</Typography.Paragraph></PublicFrame>;
+  if (!q.data) return <PublicFrame agency={{ name: '' }}><LinkStopped title="This link no longer works" why="Ask the agency for a new one." /></PublicFrame>;
   const d = q.data;
   return (
     <PublicFrame agency={d.agency}>

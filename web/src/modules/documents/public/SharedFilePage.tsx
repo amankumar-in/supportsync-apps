@@ -7,6 +7,7 @@ import { API_URL } from '../../../config';
 import { setPageTitle } from '../../../lib/title';
 import { LanguageSwitch, PublicFrame } from '../../calendar/public/PublicFrame';
 import { Nothing } from '../../../ui/Page';
+import { LinkStopped } from '../../../ui/heading';
 import '../../../styles/documents.css';
 import '../../../styles/documents-files.css';
 import { saveBytes } from '../api';
@@ -14,6 +15,9 @@ import { KEPT } from '../files/Preview';
 import { PdfPages } from '../PdfPages';
 import { hearSpanish } from '../../../lib/spanish';
 import { useLinkWords, type Lang, type Words } from './words';
+
+/** The server's own sentence about a link it refused (ended, taken back, never there); nothing when it did not answer at all. */
+const said = (error: unknown) => (error instanceof Error && !(error instanceof TypeError) && error.message ? error.message : undefined);
 
 interface Info { agency: string; name: string; mime: string; can_download: boolean; expires_at: string; /** The invited address that was confirmed. */ for: string | null }
 async function call(path: string, lang: Lang, body: { password?: string; guest?: string; email?: string; code?: string }): Promise<Response> {
@@ -52,7 +56,7 @@ export function SharedFilePage() {
             {code === 'wrong_password' && <p className="dx-problem" role="alert">{info.error!.message}</p>}
             <Button type="primary" htmlType="submit" disabled={!typed}>{t.open}</Button>
           </form>
-        ) : info.error || !info.data ? <Nothing title={info.error ? info.error.message || t.notLoaded : t.ended} /> : (
+        ) : info.error || !info.data ? <LinkStopped title={said(info.error) || !info.error ? t.ended : t.notLoaded} why={said(info.error)} /> : (
           <>
             <h1>{info.data.name}</h1>
             {file.isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : file.error || !file.data ? <Nothing title={file.error?.message || t.notOpened} /> :
