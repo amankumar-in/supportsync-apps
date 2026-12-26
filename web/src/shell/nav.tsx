@@ -279,9 +279,19 @@ export function frontAreas(areas: NavArea[], role: { key: string; based_on?: str
   // A person whose role opens few places has them all in front: More is for what does not fit.
   return areas.length <= front.length + 1 ? areas.map((a) => a.key) : front;
 }
-/** The bar of a phone holds the first four places of the person's menu, then More. */
-export function phoneAreas(areas: NavArea[], front: string[]): NavArea[] {
-  return front.flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
+/** The bar of a phone: the four places a role opens most, then More. Its own set, because a phone is used with members and on the way: the member list has to be one press away. */
+const PHONE: Record<string, string[]> = {
+  care_manager: ['home', 'inbox', 'calendar', 'members'], trainee: ['home', 'inbox', 'calendar', 'members'], clinician: ['home', 'inbox', 'calendar', 'members'],
+  nurse: ['home', 'inbox', 'calendar', 'members'], prescriber: ['home', 'inbox', 'calendar', 'members'], intake_coordinator: ['home', 'inbox', 'referrals', 'members'],
+  supervisor: ['home', 'inbox', 'tasks', 'members'], agency_admin: ['home', 'inbox', 'tasks', 'members'], privacy_officer: ['home', 'inbox', 'tasks', 'members'], safety_administrator: ['home', 'inbox', 'tasks', 'members'],
+  billing_specialist: ['home', 'inbox', 'tasks', 'billing'], grants_manager: ['home', 'inbox', 'tasks', 'billing'], outreach_marketing: ['home', 'inbox', 'calendar', 'partners'],
+  executive_director: ['home', 'inbox', 'tasks', 'reports'], auditor: ['home', 'members', 'documents', 'reports'],
+};
+const SALES_PHONE = ['home', 'inbox', 'tasks', 'sales'];
+export function phoneAreas(areas: NavArea[], front: string[], role: { key: string; based_on?: string | null }, company = false): NavArea[] {
+  const set = company ? SALES_PHONE : PHONE[role.key] ?? PHONE[role.based_on ?? ''] ?? [];
+  // A place the role's set names and this person may not open gives its seat to the next one of their menu.
+  return [...set, ...front].filter((key, i, all) => all.indexOf(key) === i).flatMap((key) => areas.find((a) => a.key === key) ?? []).slice(0, 4);
 }
 
 /** Admin is for people who configure the agency. */

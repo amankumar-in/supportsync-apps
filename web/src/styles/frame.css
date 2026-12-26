@@ -136,9 +136,8 @@ body:has(.dx-uploads, .cal-fab) .ss-content { padding-bottom: calc(var(--ss-bott
 /* Favorites under the areas */
 .fr-stars { margin-top: var(--ss-16); }
 .fr-stars h2 { margin: 0 0 var(--ss-4); padding: 0 var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-tag); font-weight: 600; }
-.fr-stars a, .fr-stars button { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 30px; padding: var(--ss-4) var(--ss-8); border: 0; border-radius: 5px; background: none; color: var(--ss-nav-text); font: inherit; font-size: var(--ss-text-small); text-align: start; cursor: pointer; }
-.fr-stars a > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fr-stars a:hover, .fr-stars button:hover, .fr-stars a[aria-current='page'] { background: var(--ss-selected); color: var(--ss-ink); }
+.fr-stars button { display: flex; align-items: center; gap: 6px; width: 100%; box-sizing: border-box; min-height: 30px; padding: var(--ss-4) var(--ss-8); border: 0; border-radius: 5px; background: none; color: var(--ss-nav-text); font: inherit; font-size: var(--ss-text-small); text-align: start; cursor: pointer; }
+.fr-stars button:hover { background: var(--ss-selected); color: var(--ss-ink); }
 .fr-kind { display: inline-flex; align-items: center; gap: var(--ss-8); }
 .fr-again { display: inline-flex; align-items: center; gap: var(--ss-8); min-width: 0; }
 .fr-where { display: none; }
@@ -364,24 +363,26 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
 .fr-all ul { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; margin: 0; padding: 0; list-style: none; }
 .fr-all li { display: flex; align-items: center; border-radius: var(--ss-radius); }
 .fr-all li:hover, .fr-all li:focus-within { background: var(--ss-hover); }
-.fr-all li > a { display: flex; flex: 1; align-items: center; gap: var(--ss-12); min-width: 0; min-height: 36px; padding: 0 var(--ss-12); border-radius: var(--ss-radius); color: var(--ss-ink); font-weight: 500; }
-.fr-all li > a > span { flex: 1; min-width: 0; padding: var(--ss-8) 0; line-height: 20px; overflow-wrap: anywhere; }
+.fr-all li > a { display: flex; flex: 1; align-items: center; gap: var(--ss-12); min-width: 0; min-height: 32px; padding: 0 var(--ss-12); border-radius: var(--ss-radius); color: var(--ss-ink); font-weight: 500; }
+.fr-all li > a > span { flex: 1; min-width: 0; padding: 6px 0; line-height: 20px; overflow-wrap: anywhere; }
 .fr-all li > a > .ss-icon { flex: none; color: var(--ant-color-text-secondary); }
 .fr-all li > a[aria-current='page'] { font-weight: 600; }
 .fr-all li:has(> a[aria-current='page']) { background: var(--ss-selected); }
-.fr-pin { display: grid; place-items: center; flex: none; width: 36px; height: 36px; padding: 0; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-tertiary); cursor: pointer; }
-.fr-pin:hover, .fr-pin.is-on { color: var(--ss-ink); }
+.fr-pin { display: grid; place-items: center; flex: none; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--ss-radius); background: none; color: var(--ant-color-text-secondary); opacity: 0.4; cursor: pointer; }
+.fr-pin:hover, .fr-pin:focus-visible, .fr-pin.is-on { color: var(--ss-ink); opacity: 1; }
 .fr-pin:focus-visible, .fr-all a:focus-visible, .fr-all h3 > button:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
 /* The same list behind "All pages" on a phone (Shopify's menu): a search on top, each place folds, the one the person is in stands open. */
 .fr-all.is-fold { padding: 0 var(--ss-8); }
-.fr-all-find { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--ss-8); height: var(--ss-touch); margin: 0 var(--ss-8) var(--ss-8); padding: 0 var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); color: var(--ant-color-text-secondary); }
+.fr-all-find { position: sticky; top: 0; z-index: 1; display: flex; align-items: center; gap: var(--ss-8); height: var(--ss-touch); margin: 0 var(--ss-8) var(--ss-8); padding: 0 var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: var(--ss-surface); color: var(--ant-color-text-secondary); }
 .fr-all-find > input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: var(--ss-ink); font: inherit; }
-.fr-all-find:focus-within { outline: 2px solid var(--ant-color-primary); }
+.fr-all-find:focus-within { border-color: var(--ss-ink); }
 .fr-all.is-fold section { padding: 0; }
 .fr-all.is-fold h3 { padding: 0; }
 .fr-all.is-fold h3 > button { display: flex; align-items: center; gap: var(--ss-12); width: 100%; min-height: var(--ss-touch); padding: 0 var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; font-size: var(--ss-text-body); font-weight: 600; text-align: start; cursor: pointer; }
 .fr-all.is-fold h3 > button > span { flex: 1; }
-.fr-all.is-fold ul { padding: 0 0 var(--ss-8) var(--ss-32); }
+.fr-all.is-fold .fr-all-in { padding: 0 0 var(--ss-8) var(--ss-32); }
+.fr-all.is-fold ul:not(.fr-all-in) > li > a { padding: 0 var(--ss-8); font-weight: 600; }
+.fr-all:not(.is-fold) .fr-all-find { height: 36px; margin: 0 var(--ss-4) var(--ss-12); }
 .fr-all.is-fold li > a, .fr-all.is-fold .fr-pin { min-height: var(--ss-touch); }
 .fr-all.is-fold .fr-pin { width: var(--ss-touch); }
 .fr-all.is-fold li > a { font-weight: 400; }
@@ -389,8 +390,8 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
 /* More on a phone (Linear's menu card): it rises from the bar at the thumb. Whose workspace on top with New and Settings, then the places that are not in the bar, the starred pages, the way to every page, Help and the person. */
 .fr-card-mask, .fr-card { display: none; }
 @media (max-width: 600px) {
-  .fr-card-mask { display: block; position: fixed; inset: 0; z-index: 91; }
-  .fr-card { display: block; position: fixed; inset: auto auto calc(var(--ss-16) + env(safe-area-inset-bottom, 0px)) var(--ss-pad); z-index: 92; box-sizing: border-box; width: min(var(--ss-menu-card), calc(100vw - var(--ss-pad) * 2)); max-height: calc(100dvh - var(--ss-bar) - var(--ss-32)); padding: var(--ss-8); overflow-y: auto; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
+  .fr-card-mask { display: block; position: fixed; inset: 0 0 var(--ss-bottom); z-index: 91; }
+  .fr-card { display: block; position: fixed; inset: auto auto var(--ss-bottom) var(--ss-pad); z-index: 92; box-sizing: border-box; width: min(var(--ss-menu-card), calc(100vw - var(--ss-pad) * 2)); max-height: calc(100dvh - var(--ss-bar) - var(--ss-bottom) - var(--ss-16)); padding: var(--ss-8); overflow-y: auto; border-radius: var(--ss-radius-tray, var(--ss-radius-card)); background: var(--ss-surface-raised); box-shadow: var(--ss-shadow); }
   .fr-card-top { display: flex; align-items: center; gap: var(--ss-4); min-height: var(--ss-touch); padding: 0 var(--ss-4) var(--ss-4) var(--ss-12); margin-bottom: var(--ss-4); border-bottom: 1px solid var(--ss-line); }
   .fr-card-top > span:first-child { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ss-ink); font-weight: 600; }
   .fr-card-top .fr-new.ant-btn { border: 0; box-shadow: none; background: none; padding: 0 var(--ss-8); }
@@ -403,4 +404,3 @@ body:has(.ss-bulk-bar, .ant-drawer-open, .ant-modal-wrap:not([style*='display: n
   .fr-card .fr-foot { margin-top: var(--ss-4); padding: var(--ss-4) 0 0; border-top: 1px solid var(--ss-line); gap: 2px; }
   .fr-card .fr-stars + ul { margin-top: 2px; }
 }
-body:has(.fr-card) .fr-ask { display: none; }

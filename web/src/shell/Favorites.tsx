@@ -8,7 +8,7 @@ import { useMeta } from '../lib/meta';
 import type { Meta } from '../lib/types';
 import { recordPath } from '../platform/FieldValue';
 import { atView, type NavView } from './nav';
-import { Icon } from '../ui/Icon';
+import { Icon, type IconName } from '../ui/Icon';
 
 interface Favorite { id: string; object?: string; record_id?: string; path?: string; name: string; kind: string }
 type Target = { object: string; id: string } | { path: string; /** The address this list had while it was a page of its own: a star set then still counts. */ was?: string; label?: string };
@@ -62,13 +62,14 @@ export function PageStar({ path, label }: { path: string; label: string }) {
 }
 
 const FEW = 6;
-export function FavoriteLinks({ onGo }: { onGo?: () => void }): ReactNode {
+/** `icon` gives the icon of the place a favorite belongs to, so that it reads as a line of the menu. */
+export function FavoriteLinks({ onGo, icon }: { onGo?: () => void; icon?: (to: string) => IconName | undefined }): ReactNode {
   const { data = [] } = useFavorites(); const { pathname, search } = useLocation(); const [all, setAll] = useState(false); if (!data.length) return null;
   return (
     <section className="fr-stars" aria-label="Favorites">
       <h2>Favorites</h2>
       <ul>
-        {(all ? data : data.slice(0, FEW)).map((f) => { const to = pathOf(f); return <li key={f.id}><Link to={to} title={`${f.name}, ${f.kind.toLowerCase()}`} aria-current={to === pathname + search || to === pathname ? 'page' : undefined} onClick={onGo}><span>{f.name}</span></Link></li>; })}
+        {(all ? data : data.slice(0, FEW)).map((f) => { const to = pathOf(f); return <li key={f.id}><Link to={to} className={`fr-area${to === pathname + search || to === pathname ? ' is-here' : ''}`} title={`${f.name}, ${f.kind.toLowerCase()}`} aria-current={to === pathname + search || to === pathname ? 'page' : undefined} onClick={onGo}><Icon name={icon?.(to) ?? 'star'} size={20} /><span>{f.name}</span></Link></li>; })}
         {data.length > FEW && <li><button type="button" aria-expanded={all} onClick={() => setAll(!all)}>{all ? 'Less' : `${data.length - FEW} more`}<Icon name={all ? 'up' : 'down'} size={12} /></button></li>}
       </ul>
     </section>

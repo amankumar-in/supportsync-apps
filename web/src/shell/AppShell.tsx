@@ -154,7 +154,7 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
   } : where.kind === 'settings' ? {
     label: 'Settings', back: home, area: location.pathname.split('/')[2] ?? 'profile',
     areas: settingsFor(meta).map((x) => ({ key: x.key, label: x.label, icon: x.icon, path: `/settings/${x.key}`, pages: [] })),
-  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas: listed(areas).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a)), front, pin: (p) => <PageStar path={p.path} label={p.label} />, kept: (onGo) => <FavoriteLinks onGo={onGo} /> };
+  } : { label: 'Main', area: where.area?.key ?? (location.pathname === '/' ? 'home' : undefined), page: where.page?.key, areas: listed(areas).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a)), front, pin: (p) => <PageStar path={p.path} label={p.label} />, kept: (onGo) => <FavoriteLinks onGo={onGo} icon={(to) => locate(to.split('?')[0]!, areas, adminGroups, admin).area?.icon} /> };
   // The pages the search finds by their name and by the words people use for them (keywords in nav.tsx): the menu, and Admin for who has it.
   const findable = useMemo(() => [...areas.flatMap((a) => a.pages.flatMap((p) => [{ label: p.label, under: a.label, path: p.path, words: p.keywords ?? '' }, ...(p.views ?? []).map((v) => ({ label: v.label, under: a.label === p.label ? a.label : `${a.label}, ${p.label}`, path: v.to, words: v.keywords ?? '' }))])), ...adminGroups.flatMap((g) => g.pages.map((p) => ({ label: p.label, under: `Admin, ${g.label}`, path: p.path, words: p.keywords ?? '' }))), ...settingsFor(meta).map((x) => ({ label: x.label, under: 'Settings', path: `/settings/${x.key}`, words: '' }))], [areas, adminGroups, meta]);
   // A star stands beside the title of every page that can be a favorite.
@@ -215,8 +215,8 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
 
   return (
     <Frame
-      mainId="ss-main" going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(areas, front).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a))}
-      phoneMore={<>{createMenu}<Link to="/settings/profile" className="fr-tool" aria-label="Settings"><Icon name="settings" size={20} /></Link></>}
+      mainId="ss-main" going={<><SetupWatch /><SetupBack /><ServiceLines notice={service} /><PausedServices /><TemplateApprovals /><SupportBar /><RestrictedBar /><RunBar /><BulkBar /><FileBar />{meta.notCleared && <Alert type="warning" banner title={meta.notCleared} action={<Link to={`/workforce/staff/${meta.user.id}`}>My requirements</Link>} />}</>} menu={menu} brand={brand} search={<GlobalSearch pages={findable} />} create={createMenu} phone={phoneAreas(listed(areas), front, meta.role, isCompany(meta)).map((a) => (a.key === 'inbox' && inboxNew ? { ...a, fresh: inboxNew } : a))}
+      phoneMore={createMenu}
       foot={(onGo) => (
         <>
           <ul className="fr-areas">
