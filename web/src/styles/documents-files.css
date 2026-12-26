@@ -275,4 +275,4 @@
 @media print { .dx-public.is-kept, .dx-preview-content.is-kept { display: none; } }
 
 /* What stays on a record when a file was taken off it. */
-.dx-removed { margin: 8px 0 0; font-size: 13px; color: var(--ant-color-text-secondary); }
+.dx-removed { margin: 8px 0 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }

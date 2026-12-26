@@ -23,6 +23,7 @@ export interface Menu {
   groups?: boolean;
   /** The places that stand in front for this person, in their order. The others stand under More. Without it, all of them. */
   front?: string[];
+  /** The star beside a page in the list of all pages: pressed, the page stands in the menu. */ pin?: (page: { path: string; label: string }) => ReactNode;
 }
 
 /* What a page puts in the top bar: the way back and, on a member's records, who it is about once the head has scrolled away. */
@@ -95,26 +96,56 @@ function GroupItem({ area, here, page, all, onGo }: { area: MenuArea; here: bool
   );
 }
 
+/** Every page this person may open, by place, each with its star (Bonsai's More). On a desktop it opens beside the menu; on a phone it is the list behind "All pages",
+ *  with a search on top and each place folded except the one the person is in (Shopify's menu). */
+function AllPages({ menu, fold = false, onGo }: { menu: Menu; fold?: boolean; onGo?: () => void }) {
+  const [find, setFind] = useState(''); const [open, setOpen] = useState<Record<string, boolean>>({}); const words = find.trim().toLowerCase();
+  const rows = (a: MenuArea) => { const list = shown(a).length ? a.pages : [{ key: a.key, label: a.label, path: a.path }]; return list.map((p) => ({ ...p, label: 'own' in p && p.own ? a.label : p.label })); };
+  const groups = menu.areas.map((a) => ({ area: a, pages: rows(a).filter((p) => !words || `${p.label} ${a.label}`.toLowerCase().includes(words)) })).filter((g) => g.pages.length);
+  return (
+    <div className={fold ? 'fr-all is-fold' : 'fr-all'}>
+      {fold && <label className="fr-all-find"><Icon name="search" /><input type="search" value={find} onChange={(e) => setFind(e.target.value)} placeholder="Search pages" aria-label="Search pages" /></label>}
+      <div className="fr-all-groups">
+        {groups.map(({ area, pages }) => {
+          const here = area.key === menu.area; const showing = !fold || Boolean(words) || (open[area.key] ?? here);
+          return (
+            <section key={area.key}>
+              {fold ? <h3><button type="button" aria-expanded={showing} onClick={() => setOpen({ ...open, [area.key]: !showing })}><Icon name={area.icon} size={20} on={here} /><span>{area.label}</span><Icon name={showing ? 'up' : 'down'} size={12} /></button></h3> : <h3>{area.label}</h3>}
+              {showing && <ul>{pages.map((p) => <li key={p.key}><Link to={p.path} aria-current={here && p.key === menu.page ? 'page' : undefined} onClick={onGo}>{!fold && <Icon name={area.icon} size={16} />}<span>{p.label}</span></Link>{menu.pin?.({ path: p.path, label: p.label })}</li>)}</ul>}
+            </section>
+          );
+        })}
+        {fold && words && !groups.length && <p className="fr-none" role="status">No pages match “{find.trim()}”.</p>}
+      </div>
+    </div>
+  );
+}
+
 function MenuList({ menu, all = false, onGo }: { menu: Menu; all?: boolean; onGo?: () => void }) {
-  // The places of this person's work stand in front. Every other place they may open stands under More, and the one they are in shows while they are there.
-  const front = menu.front ? menu.areas.filter((a) => menu.front!.includes(a.key)) : menu.areas; const rest = menu.areas.filter((a) => !front.includes(a));
-  const [more, setMore] = useState(() => localStorage.getItem('supportsync.menu.more') === 'open'); const away = rest.find((a) => a.key === menu.area);
-  const flip = () => { setMore(!more); localStorage.setItem('supportsync.menu.more', more ? 'closed' : 'open'); };
+  // The places of this person's work stand in front. Every other page they may open stands behind More, and the place they are in shows in the menu while they are there.
+  const front = menu.front ? menu.areas.filter((a) => menu.front!.includes(a.key)).sort((a, b) => menu.front!.indexOf(a.key) - menu.front!.indexOf(b.key)) : menu.areas; const rest = menu.areas.filter((a) => !front.includes(a));
+  const away = rest.find((a) => a.key === menu.area); const { pathname } = useLocation();
+  const [more, setMore] = useState(false); const panel = useRef<HTMLDivElement>(null); const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => { setMore(false); }, [pathname]);
+  useEffect(() => {
+    if (!more) return undefined;
+    const out = (e: Event) => { const at = e.target as Node; if (!panel.current?.contains(at) && !button.current?.contains(at)) setMore(false); };
+    const key = (e: KeyboardEvent) => { if (e.key === 'Escape') { setMore(false); button.current?.focus(); } };
+    document.addEventListener('pointerdown', out); document.addEventListener('keydown', key); panel.current?.querySelector<HTMLElement>('a')?.focus();
+    return () => { document.removeEventListener('pointerdown', out); document.removeEventListener('keydown', key); };
+  }, [more]);
   const item = (a: MenuArea) => (menu.groups && a.pages.length ? <GroupItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} all={all} onGo={onGo} /> : <AreaItem key={a.key} area={a} here={a.key === menu.area} page={menu.page} onGo={onGo} />);
+  if (all && menu.front) return <AllPages menu={menu} fold onGo={onGo} />;
   return (
     <>
       {menu.back && <Link to={menu.back.to} title={menu.back.label} className="fr-area fr-return" onClick={onGo}><Icon name="back" size={20} /><span>{menu.back.label}</span></Link>}
       {menu.find}
       <ul className="fr-areas">
         {front.map(item)}
-        {!more && !all && away && item(away)}
+        {away && item(away)}
+        {menu.front && <li><button ref={button} type="button" className={`fr-area fr-rest${more ? ' is-open' : ''}`} title="More" aria-haspopup="dialog" aria-expanded={more} onClick={() => setMore(!more)}><Icon name="more" size={20} /><span>More</span></button></li>}
       </ul>
-      {rest.length > 0 && (all ? <><h2 className="fr-rest-name">More</h2><ul className="fr-areas">{rest.map(item)}</ul></> : (
-        <>
-          <button type="button" className="fr-area fr-rest" title="More" aria-expanded={more} onClick={flip}><Icon name="more" size={20} /><span>More</span><Icon name={more ? 'up' : 'down'} size={12} className="fr-caret" /></button>
-          {more && <ul className="fr-areas">{rest.map(item)}</ul>}
-        </>
-      ))}
+      {more && createPortal(<div ref={panel} className="fr-all-panel" role="dialog" aria-label="All pages"><AllPages menu={menu} onGo={() => setMore(false)} /></div>, document.querySelector('.fr') ?? document.body)}
       {menu.empty}
       {menu.kept?.(onGo)}
     </>
@@ -162,7 +193,7 @@ function Whereabouts({ menu }: { menu: Menu }) {
 
 export interface FrameProps {
   menu: Menu;
-  brand: { to: string; label: string; full: ReactNode; mark: ReactNode; /** Under the logo: whose workspace this is, or a way to change it. */ place?: ReactNode };
+  brand: { to: string; label: string; /** Whose workspace this is, in words: the head of the menu card on a phone. */ name?: string; full: ReactNode; mark: ReactNode; /** Under the logo: whose workspace this is, or a way to change it. */ place?: ReactNode };
   search?: ReactNode; tools: ReactNode; create?: ReactNode;
   /** The foot of the menu: help, setup and the person's own account, by name. */
   foot?: (onGo?: () => void) => ReactNode;
@@ -189,8 +220,8 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
   useEffect(() => { const el = bar.current; if (!el) return undefined; const see = () => setWide(Math.round(el.clientWidth / 40) * 40); see(); const watch = new ResizeObserver(see); watch.observe(el); return () => watch.disconnect(); }, []);
   const acts = useMemo(() => ({ el: wide >= 880 ? actsSlot : null, width: wide }), [wide, actsSlot]);
   const [rail, setRail] = useState(() => localStorage.getItem('supportsync.nav') === 'collapsed');
-  const [more, setMore] = useState(false); const [looking, setLooking] = useState(false);
-  useEffect(() => { setMore(false); setLooking(false); }, [pathname]);
+  const [more, setMore] = useState(false); const [all, setAll] = useState(false); const [looking, setLooking] = useState(false);
+  useEffect(() => { setMore(false); setAll(false); setLooking(false); }, [pathname]);
   // Admin has groups named like areas (Tasks, Billing), so the phone bar marks an area only in the main menu.
   const here = menu.back ? undefined : menu.area;
   const flip = () => { setRail(!rail); localStorage.setItem('supportsync.nav', rail ? 'open' : 'collapsed'); };
@@ -224,12 +255,26 @@ export function Frame({ menu, brand, search, tools, create, foot, phone: bottom 
       {beside}
       <nav className="fr-bottom" aria-label="Main">
         {bottom.map((a) => <Link key={a.key} to={a.path} className={a.key === here ? 'is-here' : undefined} aria-current={a.key === here ? 'page' : undefined}><Icon name={a.icon} size={24} on={a.key === here} />{a.label}{a.fresh ? <em aria-label={`${a.fresh} new`}>{a.fresh}</em> : null}</Link>)}
-        <button type="button" aria-expanded={more} className={bottom.some((a) => a.key === here) ? undefined : 'is-here'} onClick={() => setMore(true)}><Icon name="menu" size={24} />More</button>
+        <button type="button" aria-haspopup="dialog" aria-expanded={more || all} className={bottom.some((a) => a.key === here) ? undefined : 'is-here'} onClick={() => (menu.front ? setMore(!more) : setAll(true))}><Icon name="menu" size={24} />More</button>
       </nav>
-      <Drawer placement="bottom" open={more} onClose={() => setMore(false)} size="85%" className="fr-more" title={menu.label === 'Main' ? 'Menu' : menu.label}>
-        {phoneMore && <div className="fr-more-own">{phoneMore}</div>}
-        <nav aria-label={`${menu.label}, all areas`} className="fr-nav"><MenuList menu={menu} all onGo={() => setMore(false)} /></nav>
-        {foot && <div className="fr-foot">{foot(() => setMore(false))}</div>}
+      {/* More on a phone (Linear's menu card): the places that are not in the bar, what the person starred, and the way to every page. It rises from the bar, near the thumb. */}
+      {more && menu.front && (
+        <>
+          <div className="fr-card-mask" onClick={() => setMore(false)} />
+          <div className="fr-card" role="dialog" aria-label="Menu" onKeyDown={(e) => { if (e.key === 'Escape') setMore(false); }}>
+            <div className="fr-card-top"><span>{brand.name}</span>{phoneMore}</div>
+            <ul className="fr-areas">
+              {menu.areas.filter((a) => menu.front!.includes(a.key) && !bottom.some((b) => b.key === a.key)).sort((a, b) => menu.front!.indexOf(a.key) - menu.front!.indexOf(b.key)).concat(menu.areas.filter((a) => a.key === here && !menu.front!.includes(a.key) && !bottom.some((b) => b.key === a.key))).map((a) => <AreaItem key={a.key} area={a} here={a.key === here} page={menu.page} onGo={() => setMore(false)} />)}
+            </ul>
+            {menu.kept?.(() => setMore(false))}
+            <ul className="fr-areas"><li><button type="button" className="fr-area" onClick={() => { setMore(false); setAll(true); }}><Icon name="menu" size={20} /><span>All pages</span></button></li></ul>
+            {foot && <div className="fr-foot">{foot(() => setMore(false))}</div>}
+          </div>
+        </>
+      )}
+      <Drawer placement="bottom" open={all} onClose={() => setAll(false)} size="92%" className="fr-more" title={menu.label === 'Main' ? 'All pages' : menu.label}>
+        <nav aria-label={`${menu.label}, all pages`} className="fr-nav"><MenuList menu={menu} all onGo={() => setAll(false)} /></nav>
+        {foot && !menu.front && <div className="fr-foot">{foot(() => setAll(false))}</div>}
       </Drawer>
     </div>
   );

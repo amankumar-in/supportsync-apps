@@ -47,6 +47,20 @@ export function Star({ title, pages, views = [] }: { title: string; pages: Set<s
   return <Tooltip title={label}><Button type="text" size="small" className={`pg-star${on ? ' is-on' : ''}`} icon={<Icon name="star" on={on} />} aria-label={label} aria-pressed={on} disabled={busy} onClick={() => void flip()} /></Tooltip>;
 }
 
+/** The star of one page in the list of all pages (the menu's More): pressed, the page stands in the menu under Favorites. After Bonsai's pin. */
+export function PageStar({ path, label }: { path: string; label: string }) {
+  const client = useQueryClient(); const { message } = App.useApp(); const { data } = useFavorites(); const [busy, setBusy] = useState(false);
+  if (!data) return null;
+  const kept = data.find((f) => f.path === path); const on = busy !== Boolean(kept);
+  const flip = async () => {
+    setBusy(true);
+    try { await act(kept ? 'remove_favorite' : 'add_favorite', kept ? { path } : { path, label }); await client.invalidateQueries({ queryKey: ['favorites'] }); }
+    catch (e) { void message.error(e instanceof Error ? e.message : 'Could not change your favorites.'); } finally { setBusy(false); }
+  };
+  const words = on ? `Remove ${label} from favorites` : `Add ${label} to favorites`;
+  return <button type="button" className={`fr-pin${on ? ' is-on' : ''}`} title={on ? 'Remove from favorites' : 'Add to favorites'} aria-label={words} aria-pressed={on} disabled={busy} onClick={() => void flip()}><Icon name="star" on={on} size={16} /></button>;
+}
+
 const FEW = 6;
 export function FavoriteLinks({ onGo }: { onGo?: () => void }): ReactNode {
   const { data = [] } = useFavorites(); const { pathname, search } = useLocation(); const [all, setAll] = useState(false); if (!data.length) return null;

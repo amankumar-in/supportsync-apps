@@ -29,7 +29,7 @@
   --ss-dialog-top: min(100px, 8dvh);
   /* The page frame, the same on every screen: the title never moves */
   --ss-menu: 244px; --ss-bar: 60px; --ss-top: var(--ss-bar); --ss-bottom: 0px; --ss-pad: 32px; --ss-pad-top: 24px; --ss-side: 336px; --ss-col: 24px; --ss-page: 1520px; --ss-page-read: 1200px; --ss-sheet: 28px; --ss-auth-wide: 368px; --ss-auth-stacked: 440px;
-  --ss-card: 328px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
+  --ss-card: 328px; --ss-menu-col: 256px; --ss-menu-card: 304px; --ss-panel: 440px; --ss-panel-wide: 640px; --ss-dialog-sign: 680px;
   --ss-touch: 32px; --ss-radius: 8px; --ss-radius-card: 14px; --ss-radius-pill: 999px; --ss-row: 52px; --ss-face: 36px; --ss-face-large: 56px;
   /* Older names, kept until the last screen that uses them has moved */
   --ss-navy: #0b1f3a; --ss-navy-deep: #081729; --ss-accent: var(--ss-coral); --ss-accent-on-dark: #f08a74; --ss-frame: #0b1f3a; --ss-focus-on-dark: #8fb8f0; --ss-font-display: var(--ss-font);
