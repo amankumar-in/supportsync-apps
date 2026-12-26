@@ -20,7 +20,7 @@ import { Icon } from '../../../ui/Icon';
 import { act } from '../../cards/data';
 import { useRecords } from '../../../lib/records';
 import { Status } from '../../../ui/Page';
-import { Blank, Loadable, PickTag, usePickLabel } from '../shared';
+import { Blank, Loadable, LoadError, PickTag, usePickLabel } from '../shared';
 import { HEADER_LABELS, useEarlierNotes, useMemberGoals, type NoteRow, type NoteRules, type NoteVersion, type NoteView } from './data';
 import { NoteDocument, timeRange } from './NoteParts';
 
@@ -178,6 +178,7 @@ export function VersionsDrawer({ noteId, open, onClose, canRestore, template, on
 // ----- Reference side panel: earlier notes, the care plan, latest scores -----
 function EarlierNotes({ memberId, exceptId }: { memberId: string; exceptId: string }) {
   const notes = useEarlierNotes(memberId);
+  if (notes.error) return <LoadError error={notes.error} onRetry={() => void notes.refetch()} />;
   if (notes.isLoading) return <Skeleton active />;
   const list = (notes.data?.records ?? []).filter((n) => n.id !== exceptId);
   if (!list.length) return <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No earlier notes" />;

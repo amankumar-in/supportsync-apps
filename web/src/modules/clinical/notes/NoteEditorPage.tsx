@@ -37,7 +37,7 @@ import { NoteAmendments, NotePaperHead, NoteSignatures } from './NotePaper';
 import { AskSignature, useMemberSignature } from '../MemberSignature';
 import { CopiedText, SafetyPlan, Sharing } from './NoteRules';
 import { useSize } from '../../../ui/size';
-import { NoteBilling, NoteHelp, NoteNext, NoteRest, type Problem } from './NoteSide';
+import { NoteBilling, NoteHelp, NoteNext, NoteNextLine, NoteRest, type Problem } from './NoteSide';
 import { NoteSlot, NoteToolsContext, type Idea, type NoteTools } from './NoteSlots';
 import { usePhraseKit } from './PhraseKit';
 import { useNoteDraft } from './useNoteDraft';
@@ -167,7 +167,7 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
   const signatureOf = useMemberSignature('note', id, !draft && Boolean(note.member_id));
   const toSession = async () => { if (!(await save())) return; setBusy(true); try { const r = await act<{ visit_id: string }>('open_note_session', { note_id: id }); navigate(`/visits/${r.visit_id}`); } catch (e) { void message.error(errorText(e)); } finally { setBusy(false); } };
   // On a phone the signature stands in the top bar, so that it stays within reach while the keyboard is open.
-  const phone = useSize() === 'phone';
+  const size = useSize(); const phone = size === 'phone';
   const signButton = draft && (mayEdit || view.can.sign) ? <Button type="primary" icon={<Icon name="signature" />} title={signTip} disabled={Boolean(signTip) || !edit} onClick={openSign}>Sign note</Button> : null;
   const actions = (
     <>
@@ -195,8 +195,8 @@ function NoteBody({ view, reload, tab, writing, stopped, pen }: { view: NoteView
           parts={{ slot: [NoteSlot, phrases.extension], mine: (key) => edit && !work.isTheirs(fieldOf(key)), brought: work.start, ready: setCore, insert: inserts }}
           comments={comments.map((x) => ({ id: x.id, by: x.by, at: formatDateTime(x.at), text: x.words, mayResolve: x.mayResolve, replies: x.replies.map((r) => ({ id: r.id, by: r.by, at: formatDateTime(r.at), text: r.words })) }))} onReply={async (cid, words) => { await act('comment_on_document', { ...root, words, reply_to: cid }); refresh(); }} onResolve={async (cid) => { await act('resolve_comment', { ...root, id: cid }); refresh(); }}
           onComment={comment ? async (words, quote, _id, part) => { try { if (edit) await save(); await act('comment_on_document', { ...root, words, quote, part: { object: 'note', id, field: fieldOf(part!.key), doc: part!.doc } }); refresh(); } catch (e) { message.error(errorText(e)); throw e; } } : undefined}
-          head={<ConfigProvider componentDisabled={mayEdit && !edit ? true : undefined}><NotePaperHead view={view} note={note} edit={edit} set={set} needed={needed} /></ConfigProvider>} foot={<div className="pl-foot"><NoteSignatures note={note} cosigner={cosigner} member={signatureOf} /><NoteAmendments list={note.amendments} /></div>}
-          about={<><NoteNext view={view} note={note} problems={problems} cosigner={cosigner} warnings={work.warnings} asked={asked} billing={work.billing} onBilling={edit ? () => setOpen('billing') : undefined} /><CopiedText view={view} work={work} edit={edit} />{edit && <NoteHelp note={note} goals={goals.data} onReference={() => setOpen('reference')} />}<SafetyPlan view={view} /><NoteBilling note={note} billing={work.billing} unconfirmed={draft && note.billable === true && work.billing?.units !== null && !view.rules.units.confirmed} onEdit={edit ? () => setOpen('billing') : undefined} /></>}
+          head={<ConfigProvider componentDisabled={mayEdit && !edit ? true : undefined}>{size !== 'web' && <NoteNextLine view={view} note={note} problems={problems} />}<NotePaperHead view={view} note={note} edit={edit} set={set} needed={needed} /></ConfigProvider>} foot={<div className="pl-foot"><NoteSignatures note={note} cosigner={cosigner} member={signatureOf} /><NoteAmendments list={note.amendments} /></div>}
+          about={<><NoteNext view={view} note={note} problems={problems} cosigner={cosigner} warnings={work.warnings} asked={asked} billing={work.billing} onBilling={edit ? () => setOpen('billing') : undefined} /><CopiedText view={view} work={work} edit={edit} />{edit && <NoteHelp note={note} goals={goals.data} goalsFailed={Boolean(goals.error)} onGoalsAgain={() => void goals.refetch()} onReference={() => setOpen('reference')} />}<SafetyPlan view={view} /><NoteBilling note={note} billing={work.billing} unconfirmed={draft && note.billable === true && work.billing?.units !== null && !view.rules.units.confirmed} onEdit={edit ? () => setOpen('billing') : undefined} /></>}
           rest={<><Sharing view={view} onDone={done} /><OwnFields object="note" record={note} onSave={edit ? (patch) => set(patch as Partial<NoteRow>) : undefined} /><NoteRest view={view} note={note} edit={edit} assistant={written.filter((f) => HEADER_LABELS[f])} formatName={formatName} onFormat={formatPick} onRestrict={edit && can('phi.sensitive') ? () => setOpen('privacy') : undefined} /></>}
         />
       </NoteToolsContext>

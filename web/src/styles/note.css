@@ -155,3 +155,6 @@ textarea:is(.nt-what, .nt-say).ant-input:focus-visible { border-radius: 4px; box
 .nt-last b { color: var(--ss-ink); font-weight: 500; }
 .nt-last p { display: -webkit-box; margin: 0; overflow: hidden; white-space: pre-line; -webkit-box-orient: vertical; -webkit-line-clamp: 6; line-clamp: 6; }
 .nt-none { margin: 0; color: var(--ant-color-text-secondary); }
+/* What is missing to sign, in one line under the head, where the side column stands under the paper. */
+.nt-nextline { display: inline-flex; align-items: center; gap: var(--ss-8); min-height: var(--ss-touch); margin-bottom: var(--ss-8); padding: 0 var(--ss-12); border: 1px solid var(--ant-color-border); border-radius: var(--ant-border-radius); background: none; font: inherit; font-weight: 500; color: var(--ant-color-text); cursor: pointer; }
+.nt-nextline.is-late { color: var(--ant-color-error-text); border-color: var(--ant-color-error-border); }
