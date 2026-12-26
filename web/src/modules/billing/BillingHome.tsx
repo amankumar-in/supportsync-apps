@@ -3,7 +3,7 @@
 // oldest item and what is due, hold reasons under the held charges, and empty queues left out until asked for.
 import { BalancesPage } from './BalancesPage';
 import { MonthClosePage } from './MonthClose';
-import { useViews, withQuery } from '../../platform/Views';
+import { useViews } from '../../platform/Views';
 import { HOME_VIEWS, HomeFrame, States, type HomeView } from './PaymentsFrame';
 import { formatNumber } from '../../lib/format';
 import { useState } from 'react';
@@ -15,17 +15,13 @@ import { useAll, useBilling } from './data';
 import { EncountersTab } from './EncountersTab';
 import { RevenueTab } from './RevenueTab';
 import { AgeTag, DeadlineTag, LoadError, Money, money, NoAccess, paths, usePhone, usePickLabel } from './shared';
+import { QUEUE_LINKS } from './queue-links';
 
 interface Child { key: string; count: number; amount: number | null; oldest: string | null; reason?: string; /** One problem that holds many charges, with who puts it right. */ title?: string; owner?: string | null; staff?: string | null; payer?: string | null }
 interface Queue extends Child { stage: string; label: string; dueSoon: number; overdue: number; children?: Child[] }
 interface Row { id: string; key: string; stage: string; label: string; count: number; amount: number | null; oldest: string | null; dueSoon: number; overdue: number; to: string; under?: boolean; children?: Row[] }
 
 const STAGES: Record<string, string> = { charges: 'Charges', claims: 'Claims', payer: 'Payer response', payments: 'Payments', follow_up: 'Follow-up' };
-const LINKS: Record<string, string> = {
-  held: `${paths.charges}?tab=held`, eligibility: '/eligibility', deadline: `${paths.charges}?tab=deadline`, ready: `${paths.charges}?tab=ready`, draft: `${paths.claims}?tab=draft&checks=passed`, draft_errors: `${paths.claims}?tab=draft&checks=errors`, approved: `${paths.claims}?tab=approved`, batches: withQuery(paths.batches, 'tab=ready'), batch_problems: withQuery(paths.batches, 'tab=problems'),
-  waiting999: withQuery(paths.batches, 'tab=waiting&unanswered=1'), rejected: `${paths.claims}?tab=rejected`, no_answer: `${paths.claims}?tab=no_response`, to_post: paths.remittances, unmatched: `${paths.remittances}?tab=unmatched`, deposits: `${paths.remittances}?tab=deposit`,
-  denials: `${paths.followUp}?tab=denial`, underpaid: `${paths.followUp}?tab=underpayment`, appeals: `${paths.followUp}?tab=appealed`, balance: `${paths.claims}?tab=balance`, write_offs: withQuery(paths.balances, 'tab=approve'), overpayments: paths.overpayments,
-};
 
 const SHOW: Record<HomeView, () => React.ReactNode> = { home: () => <Overview />, balances: () => <BalancesPage />, close: () => <MonthClosePage /> };
 /** Billing: the work queues and figures, with open balances and the month close as views of the same page. */
@@ -49,7 +45,7 @@ function Overview() {
 
 function Queues({ all, loading }: { all: Queue[]; loading: boolean }) {
   const pick = usePickLabel(); const phone = usePhone(); const amounts = all.some((q) => q.amount !== null);
-  const rows = all.map((q): Row => ({ ...q, id: q.key, to: LINKS[q.key] ?? paths.home, children: q.children?.length ? q.children.map((c): Row => ({ ...c, id: `${q.key}:${c.key}`, stage: q.stage, label: c.title ? `${c.title}${c.owner ? ` (${c.owner})` : ''}` : pick('hold_reason', c.reason ?? c.key), dueSoon: 0, overdue: 0, to: `${paths.charges}?tab=held&hold=${c.reason ?? c.key}${c.staff ? `&staff=${c.staff}` : ''}${c.title && c.payer ? `&payer=${c.payer}` : ''}`, under: true })) : undefined }));
+  const rows = all.map((q): Row => ({ ...q, id: q.key, to: QUEUE_LINKS[q.key] ?? paths.home, children: q.children?.length ? q.children.map((c): Row => ({ ...c, id: `${q.key}:${c.key}`, stage: q.stage, label: c.title ? `${c.title}${c.owner ? ` (${c.owner})` : ''}` : pick('hold_reason', c.reason ?? c.key), dueSoon: 0, overdue: 0, to: `${paths.charges}?tab=held&hold=${c.reason ?? c.key}${c.staff ? `&staff=${c.staff}` : ''}${c.title && c.payer ? `&payer=${c.payer}` : ''}`, under: true })) : undefined }));
   // On a phone each hold reason is a block of its own under the held charges.
   const shown = phone ? rows.flatMap((r) => [{ ...r, children: undefined }, ...(r.children ?? [])]) : rows;
   return (
