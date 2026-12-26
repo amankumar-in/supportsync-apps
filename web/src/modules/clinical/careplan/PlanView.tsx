@@ -144,7 +144,7 @@ function PlanBody({ view, embedded, onOpenPlan, reload }: { view: PlanView; embe
   return (
     <div className="pl">
       {embedded ? <div className="pl-embedded"><h2>Care plan <Status tone={TONE[plan.status] ?? 'none'}>{standing}</Status></h2><div className="pg-actions">{actions}</div></div>
-        : <Head title="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{standing}</Status>} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
+        : <Head title={view.head.member ? `${view.head.member}’s care plan` : 'Care plan'} tab="Care plan" status={<Status tone={TONE[plan.status] ?? 'none'}>{standing}</Status>} back={back} about={<span className="pg-who"><MemberLink id={plan.member_id} name={view.head.member ? `${view.head.member}’s record` : plan._labels?.member_id} /><MemberFacts id={plan.member_id} /><span>{plan.number}, version {plan.version}</span></span>} actions={actions} />}
 
       {plan.status === 'returned' && <Alert className="ss-gap-bottom" type="warning" showIcon title={plan.returned_by ? `Returned for changes by ${personName(plan.returned_by)}` : 'Returned for changes'} description={<><div className="cl-pre">{plan.return_comment}</div><span className="pl-none">{formatDateTime(plan.returned_at)}</span></>} />}
       {plan.approval_comment && active && <Alert className="ss-gap-bottom" type="info" showIcon title="Reviewer’s comment" description={<span className="cl-pre">{plan.approval_comment}</span>} />}
