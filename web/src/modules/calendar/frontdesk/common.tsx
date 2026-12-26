@@ -118,7 +118,7 @@ export function useEventActions(options: { onReschedule: (event: CalEvent) => vo
       const list: RowAction[] = [];
       if (s === 'requested' && allowed('approve')) list.push(status('approve', 'Approve', <CheckOutlined />));
       if (!future && ['scheduled', 'confirmed'].includes(s) && event.location_type !== 'member_home' && allowed('check_in')) list.push(status('check_in', 'Check in', <LoginOutlined />));
-      const visitPage = event.location_type === 'member_home' && Boolean(event.member_id) && !event.is_group;
+      const visitPage = event.location_type === 'member_home' && Boolean(event.member_id) && !event.is_group && (event.staff_id === boot?.me.id || event.organizer_id === boot?.me.id);
       if (visitPage && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && mayEdit) list.push({ key: 'visit', label: 'Open visit', icon: <PlayCircleOutlined />, onClick: () => toVisit(event) });
       else if (!future && ['scheduled', 'confirmed', 'checked_in'].includes(s) && allowed('start')) list.push(status('start', event.location_type === 'member_home' ? 'Start visit' : 'Start', <PlayCircleOutlined />));
       if (!future && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(s) && allowed('complete')) list.push(status('complete', 'Complete', <CheckCircleOutlined />));

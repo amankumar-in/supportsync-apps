@@ -142,8 +142,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
   const everyStep = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
   // At the member's home nobody checks in: the visit starts, as on the day sheet.
   const atHome = event.location_type === 'member_home';
-  // A home visit with one member is held on its own page, from the address before the door to the note: the appointment leads there and starts nothing itself.
-  const visitPage = atHome && isAppointment && Boolean(event.member_id) && !event.is_group && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(event.status);
+  // A home visit with one member is held on its own page, from the address before the door to the note: for the person who holds it the appointment leads
+  // there and starts nothing itself. Somebody who starts it for a colleague keeps the step here.
+  const visitPage = atHome && isAppointment && Boolean(event.member_id) && !event.is_group && (event.staff_id === me || event.organizer_id === me) && ['scheduled', 'confirmed', 'checked_in', 'in_session'].includes(event.status);
   const statusActions = !atHome ? everyStep : everyStep.filter((a) => a.action !== 'check_in' && !(visitPage && a.action === 'start')).map((a) => (a.action === 'start' ? { ...a, label: 'Start visit', primary: true } : visitPage ? { ...a, primary: false } : a));
   const primary = visitPage ? undefined : statusActions.find((a) => a.primary) ?? (['scheduled', 'confirmed', 'checked_in'].includes(event.status) ? statusActions.find((a) => ['check_in', 'start', 'complete'].includes(a.action)) : undefined);
   const beside = statusActions.filter((a) => a !== primary && !a.primary && ['confirm', 'complete', 'no_show', 'reopen'].includes(a.action)).slice(0, 2);
