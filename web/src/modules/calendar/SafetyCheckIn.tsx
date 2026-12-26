@@ -8,13 +8,16 @@ import { useMeta } from '../../lib/meta';
 
 interface View { started_at: string | null; expected_end: string | null; ended_at: string | null; alerted_at: string | null; mine: boolean; supervisor_id: string | null }
 
-export function SafetyCheckIn({ eventId }: { eventId: string }) {
+/** A running check-in always shows, with its check out, whatever became of the visit: at the expected time somebody is alerted.
+ *  `offer` is only about starting one, which makes no sense after the visit. */
+export function SafetyCheckIn({ eventId, offer = true }: { eventId: string; offer?: boolean }) {
   const { message } = App.useApp(); const { meta, personName } = useMeta(); const client = useQueryClient(); const [open, setOpen] = useState(false);
   const key = ['safety-checkin', eventId];
   const q = useQuery({ queryKey: key, queryFn: () => act<View>('get_safety_checkin', { event_id: eventId }) });
   const [form] = Form.useForm<{ minutes: number; backup_id?: string }>();
   const d = q.data; if (!d) return null;
   const running = Boolean(d.started_at && !d.ended_at);
+  if (!running && !offer) return null;
   const run = async (name: string, input: Record<string, unknown>, done: string) => {
     try { await act(name, { event_id: eventId, ...input }); void message.success(done); setOpen(false); await client.invalidateQueries({ queryKey: key }); }
     catch (e) { void message.error((e as Error).message); }
