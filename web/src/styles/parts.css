@@ -404,6 +404,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions > .ant-btn-primary { flex: none; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions .pg-grow { flex: none; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions .pg-grow > .ant-btn { width: auto; }
+  /* A head that says in a line what the page is about gives that line the whole width: its main step with words then takes a line of its own, as on a record. */
+  .ss-page:not(.pg-open) > .pg-head:has(.pg-about):has(.pg-actions > .ant-btn-primary:not(.ant-btn-icon-only)) > .pg-head-main { flex: 1 1 100%; }
+  .ss-page:not(.pg-open) > .pg-head:has(.pg-about):has(.pg-actions > .ant-btn-primary:not(.ant-btn-icon-only)) > .pg-actions { width: 100%; margin-inline-start: 0; }
+  .ss-page:not(.pg-open) > .pg-head:has(.pg-about):has(.pg-actions > .ant-btn-primary:not(.ant-btn-icon-only)) > .pg-actions > .ant-btn-primary { flex: 1; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions .ant-btn-primary:has(.anticon-plus, [data-icon='plus']) { width: var(--ant-control-height); padding-inline: 0; border-color: transparent; background: none; box-shadow: none; color: var(--ant-color-text); }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions .ant-btn-primary:has(.anticon-plus, [data-icon='plus']) > span:not(.ant-btn-icon) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .ss-page:not(.pg-open) > .pg-head > .pg-actions .ant-btn-primary:has(.anticon-plus, [data-icon='plus']) .anticon { font-size: var(--ss-text-lead); }

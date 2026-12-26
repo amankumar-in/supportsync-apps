@@ -151,7 +151,7 @@ function ClaimView({ detail }: { detail: ClaimDetail }) {
   return (
     <Page>
       <Head tab="Claim" back={belongsTo(claim, can) ?? { to: paths.claims, label: 'Claims' }} title={`Claim ${claim.number}`} status={<ClaimTags claim={claim} />}
-        about={<span><Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
+        about={<span><b className="bl-head-sum"><Money value={claim.total_charge} /></b> <Link to={paths.record('member', claim.member_id)}>{label(claim, 'member_id', 'Member')}</Link>, {label(claim, 'payer_id', 'Payer')}, {dates}{claim.payer_claim_number && <>, payer number <span className="bl-code">{claim.payer_claim_number}</span></>}</span>}
         actions={<><MoreActions items={items}>{beside}</MoreActions>{main}</>} />
       <Notice of={[...situations, twice]} />
       <ClaimStages claim={claim} submission={latest} />
