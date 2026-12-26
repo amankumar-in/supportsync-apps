@@ -27,7 +27,7 @@ export const today = () => agencyToday();
 export const shortHash = (hash: string | null | undefined) => (hash ? `${hash.slice(0, 12)}…` : '');
 
 export function Money({ value, strong, muted }: { value: unknown; strong?: boolean; muted?: boolean }) {
-  return <span className={`ss-num bl-money${strong ? ' bl-strong' : ''}${muted ? ' bl-muted' : ''}`}>{money(value)}</span>;
+  return <span className={`ss-num l-nowrap${strong ? ' l-strong' : ''}${muted ? ' l-faint' : ''}`}>{money(value)}</span>;
 }
 
 /** Code and modifiers of a charge the way billers write them: "G9012 U2 GQ". */
@@ -81,7 +81,7 @@ export function DeadlineTag({ date, warnDays, showDate = true }: { date: string 
   const info = deadlineInfo(date, warnDays);
   if (info.tone === 'none') return <span className="ss-quiet">{info.text}</span>;
   return (
-    <span className="bl-deadline">
+    <span className="l-mid l-iflex l-wrap l-g6">
       {showDate && <span className="ss-keep">{formatDate(date)}</span>}
       {info.tone === 'ok' ? (!showDate && <span className="ss-quiet">{info.text}</span>) : <Status tone={info.tone === 'late' ? 'bad' : 'warn'}>{info.text}</Status>}
     </span>

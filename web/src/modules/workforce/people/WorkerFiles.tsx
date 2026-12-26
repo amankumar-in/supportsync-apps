@@ -20,11 +20,11 @@ export function WorkerFiles({ userId }: { userId: string }) {
   const done = () => { setEdit(null); refresh(); void q.refetch(); };
   return (
     <Section title="Program qualifications" extra={d.can_edit && <Button size="small" onClick={() => setEdit('new')}>Add qualification</Button>}>
-      {!d.files.length && <p className="wf-none">No program qualifications</p>}
+      {!d.files.length && <p className="l-quiet l-m0">No program qualifications</p>}
       {d.files.map((f) => (
         <div key={f.id} className="wf-worker">
-          <div className="wf-worker-head"><h4>{f.label}</h4><Status tone={f.qualified ? 'good' : 'bad'}>{f.qualified ? 'Qualified' : 'Not qualified'}</Status>{d.can_edit && <Button type="link" size="small" onClick={() => setEdit(f.id)} aria-label={`Edit ${f.label}`}>Edit</Button>}</div>
-          <ul className="wf-clear">{f.items.map((i) => <li key={i.key}><span>{i.label}</span><span className="wf-clear-state"><Status tone={i.ok ? 'good' : i.level === 'must' ? 'bad' : 'warn'}>{i.note}</Status></span></li>)}</ul>
+          <div className="wf-worker-head l-mid l-flex l-wrap l-g8"><h4>{f.label}</h4><Status tone={f.qualified ? 'good' : 'bad'}>{f.qualified ? 'Qualified' : 'Not qualified'}</Status>{d.can_edit && <Button type="link" size="small" onClick={() => setEdit(f.id)} aria-label={`Edit ${f.label}`}>Edit</Button>}</div>
+          <ul className="wf-clear">{f.items.map((i) => <li key={i.key}><span>{i.label}</span><span className="l-mid l-flex l-wrap l-g8"><Status tone={i.ok ? 'good' : i.level === 'must' ? 'bad' : 'warn'}>{i.note}</Status></span></li>)}</ul>
           {f.notes && <p>{f.notes}</p>}
         </div>
       ))}

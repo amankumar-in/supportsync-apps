@@ -17,11 +17,7 @@
 .fm-list button:hover b { text-decoration: underline; }
 .fm-list b { font-weight: 600; overflow-wrap: anywhere; }
 .fm-list small { color: var(--ant-color-text-secondary); }
-.fm-panel { display: grid; gap: var(--ss-16); }
 .fm-panel h3 { margin: 0; font-size: var(--ss-text-body); font-weight: 600; overflow-wrap: anywhere; }
 .fm-panel p { margin: 0; }
-.fm-now { display: grid; gap: var(--ss-4); justify-items: start; }
 .fm-guess { display: grid; gap: var(--ss-8); justify-items: start; padding: var(--ss-12); border-radius: var(--ss-radius); background: var(--ss-surface-sunken); }
-.fm-label { display: grid; gap: var(--ss-4); font-weight: 600; }
-.fm-do { display: flex; justify-content: flex-end; gap: var(--ss-8); }
 @media (max-width: 600px) { .fm-list button { min-height: 44px; } }

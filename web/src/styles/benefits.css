@@ -3,9 +3,7 @@
 .bf-meters li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-content: start; }
 .bf-meters .ant-progress, .bf-meters .ant-typography { grid-column: 1 / -1; }
 .bf-over { color: var(--ant-color-error); }
-.bf-proof { list-style: none; margin: 0; padding: 0; }
 .bf-proof li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--ant-color-border-secondary); }
 .bf-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0 16px; }
-.bf-plan { margin: 0; display: grid; gap: 12px; }
 .bf-plan dt { color: var(--ant-color-text-secondary); }
 .bf-plan dd { margin: 0; white-space: pre-wrap; }

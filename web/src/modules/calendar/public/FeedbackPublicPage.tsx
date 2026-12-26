@@ -40,7 +40,7 @@ export function FeedbackPublicPage() {
             <Form layout="vertical" size="large" requiredMark={false} onFinish={(v) => void send(v)}>
               <h1>{t.title}</h1>
               {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
-              <Form.Item name="rating" rules={[{ required: true, message: t.need }]}><Radio.Group className="calb-scale" aria-label={t.title} options={[5, 4, 3, 2, 1].map((n) => ({ value: n, label: t.scale[n - 1] }))} /></Form.Item>
+              <Form.Item name="rating" rules={[{ required: true, message: t.need }]}><Radio.Group className="l-grid l-g12" aria-label={t.title} options={[5, 4, 3, 2, 1].map((n) => ({ value: n, label: t.scale[n - 1] }))} /></Form.Item>
               <Form.Item name="comment" label={t.more} extra={t.note}><Input.TextArea maxLength={1000} autoSize={{ minRows: 3, maxRows: 6 }} /></Form.Item>
               <Button type="primary" htmlType="submit" block loading={busy}>{t.send}</Button>
             </Form>

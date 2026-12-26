@@ -68,7 +68,7 @@ export function SupervisorHome() {
       </Section>
       <Section
         title="Cases" className="hm-figures"
-        extra={<span className="hm-scope">
+        extra={<span className="l-flex l-wrap l-g8">
           {d.programs.length > 1 && <Select value={choice.program ?? ''} onChange={(v) => choose({ program: v || null })} aria-label="Program" popupMatchSelectWidth={false} options={[{ value: '', label: 'All programs' }, ...d.programs.map((p) => ({ value: p.id, label: p.name }))]} />}
           {d.sites.length > 1 && <Select value={choice.site ?? ''} onChange={(v) => choose({ site: v || null })} aria-label="Site" popupMatchSelectWidth={false} options={[{ value: '', label: 'All sites' }, ...d.sites.map((s) => ({ value: s.id, label: s.name }))]} />}
           {d.hasTeam && <Segmented value={choice.scope} onChange={(v) => choose({ scope: v as 'team' | 'all' })} options={[{ value: 'team', label: 'My team' }, { value: 'all', label: 'Whole agency' }]} aria-label="Scope" />}
@@ -87,7 +87,7 @@ export function SupervisorHome() {
       </Section>
       {/* What stands in the way of cases, each list only while it has something: referrals by age, plan forms and money on hold. */}
       {some(REFERRALS) + (d.counts.noStatus ?? 0) + some(FORMS) + (d.counts.held ?? 0) + rejected.length > 0 && (
-        <div className="hm-two hm-below">
+        <div className="hm-two l-mt32">
           {/* The second count is of every referral of a plan, accepted ones too, until the plan was told how it ended: it is larger than the open ones above it, and says so. */}
           {some(REFERRALS) + (d.counts.noStatus ?? 0) > 0 && <Section title="Referrals">{some(REFERRALS) > 0 && <><h3 className="hm-sub">Open, by age</h3>{lines(REFERRALS)}</>}{(d.counts.noStatus ?? 0) > 0 && <><h3 className="hm-sub">Open and accepted</h3>{lines([{ key: 'noStatus', label: 'Plan not told the status for over 31 days', to: '/o/referral', late: true }])}</>}</Section>}
           {some(FORMS) > 0 && <Section title="Plan forms on hold">{lines(FORMS)}</Section>}
@@ -100,7 +100,7 @@ export function SupervisorHome() {
         </div>
       )}
       <Section title="Deadlines" extra={file
-        ? <span className="hm-scope"><Link to={`/exchange/files/${file.id}`}>Return file {file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{file.rows_to_fix > 0 && <span className="dy-late">{count(file.rows_to_fix, 'row')} to fix</span>}</span>
+        ? <span className="l-flex l-wrap l-g8"><Link to={`/exchange/files/${file.id}`}>Return file {file.number}</Link><span>{option('exchange_file_status', file.status)?.label ?? file.status.replace(/_/g, ' ')}</span>{file.rows_to_fix > 0 && <span className="l-bad l-strong">{count(file.rows_to_fix, 'row')} to fix</span>}</span>
         : <Link to="/exchange?tab=send">Start return file</Link>}>
         <DataTable
           opens={null} rowKey={(c) => `${c.label}:${c.confirmed}`} dataSource={d.clocks} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No deadlines this month' }} cards={['Overdue', 'Due in 7 days', 'Missed this month']}

@@ -53,7 +53,7 @@ function Editor({ note, onClose }: { note: Note | null; onClose: () => void }) {
       const { note: n } = await act<{ note: Note }>('release_psychotherapy_note', { note_id: note!.id });
       const page = window.open('', '_blank'); if (!page) { void message.warning('Allow pop-ups to print the note.'); return; }
       page.document.title = 'Psychotherapy note';
-      for (const [tag, text] of [['h1', 'Psychotherapy note'], ['p', `${n.member} · session of ${formatDate(n.session_date)}`], ['p', `Released to ${n.authorization_recipient} under an authorization signed ${formatDate(n.authorization_signed_on!)}`], ['pre', n.body]] as const) { const el = page.document.createElement(tag); el.textContent = text; if (tag === 'pre') el.className = 'nt-text'; page.document.body.appendChild(el); }
+      for (const [tag, text] of [['h1', 'Psychotherapy note'], ['p', `${n.member} · session of ${formatDate(n.session_date)}`], ['p', `Released to ${n.authorization_recipient} under an authorization signed ${formatDate(n.authorization_signed_on!)}`], ['pre', n.body]] as const) { const el = page.document.createElement(tag); el.textContent = text; if (tag === 'pre') el.className = 'l-pre'; page.document.body.appendChild(el); }
       page.print();
     } catch (e) { void message.error(errorText(e)); }
   };

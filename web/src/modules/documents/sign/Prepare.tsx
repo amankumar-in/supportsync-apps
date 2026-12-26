@@ -253,7 +253,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
   // The chosen box's settings stand beside the page, so that choosing a box never moves the page under the pointer.
   const fieldSide = preview ? null : many.length > 1 ? (
     <Side title={`${many.length} fields`} extra={<Button size="small" onClick={() => setPicked([])}>Done</Button>}>
-      <div className="sg-props" role="group" aria-label="Chosen fields"><Button size="small" onClick={() => align('left')}>Align left</Button><Button size="small" onClick={() => align('top')}>Align top</Button><Button size="small" onClick={() => align('size')}>Same size</Button><Button size="small" danger onClick={() => remove(picked)}>Remove</Button></div>
+      <div className="sg-props l-flex l-col l-g12" role="group" aria-label="Chosen fields"><Button size="small" onClick={() => align('left')}>Align left</Button><Button size="small" onClick={() => align('top')}>Align top</Button><Button size="small" onClick={() => align('size')}>Same size</Button><Button size="small" danger onClick={() => remove(picked)}>Remove</Button></div>
     </Side>
   ) : current && !locked.has(current.signer) ? (
     <Side title={`${FIELD_LABEL[current.type]} field`} extra={<Button size="small" onClick={() => setPicked([])}>Done</Button>}>
@@ -291,11 +291,11 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
                 </li>
               ))}
             </ul>
-            {suggestions.data?.why && <p className="sg-quiet">Can sign: <Tooltip title={suggestions.data.why}><span tabIndex={0}>{suggestions.data.short}</span></Tooltip></p>}
+            {suggestions.data?.why && <p className="l-quiet l-small">Can sign: <Tooltip title={suggestions.data.why}><span tabIndex={0}>{suggestions.data.short}</span></Tooltip></p>}
           </Side>
           {!correcting && steps.length > 1 && (
             <Side title="Signing order">
-              {settings.order_mode === 'parallel' ? <p className="sg-quiet">Everyone at the same time.</p> : (
+              {settings.order_mode === 'parallel' ? <p className="l-quiet l-small">Everyone at the same time.</p> : (
                 <ol className="sg-order">{steps.map((n) => <li key={n}>{recipients.filter((r) => r.role !== 'copy' && (r.position ?? 1) === n).map((r) => <span key={r.local}>{r.name}</span>)}</li>)}</ol>
               )}
             </Side>
@@ -327,7 +327,7 @@ export function Prepare({ detail, correcting, onChanged, onClose }: { detail: Re
             {!correcting && ai && <AiButton loading={suggesting} onClick={() => void suggest()}>Suggest fields</AiButton>}
           </div>
         )}
-        {tool && <p className="sg-quiet" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}
+        {tool && <p className="l-quiet l-small" role="status">Select the place on the page for the {FIELD_LABEL[tool].toLowerCase()} field, or drag it there.</p>}
         {pdf.error ? <Nothing title="Document could not be opened" action={<Button onClick={() => void pdf.refetch()}>Try again</Button>}>{errorText(pdf.error)}</Nothing>
           : <div className="ss-pdf-scroll" tabIndex={0} role="region" aria-label="Pages"><PdfPages data={pdf.data ?? null} overlay={overlay} onLoaded={setPages} /></div>}
       </Columns>

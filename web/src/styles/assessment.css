@@ -10,8 +10,6 @@
 .rs-jump { max-height: 60dvh; overflow-y: auto; }
 .rs-jump-row { display: flex; justify-content: space-between; gap: var(--ss-24); }
 .rs-jump-row em { flex: none; color: var(--ant-color-text-secondary); font-style: normal; }
-.rs-unsaved { color: var(--ss-warn); font-weight: 600; }
-.rs-protocol { display: block; white-space: pre-wrap; }
 .rs-crisis { max-width: var(--ss-side); white-space: pre-wrap; }
 .rs-crisis p { margin: 0 0 var(--ss-8); }
 
@@ -44,21 +42,16 @@
 .rs-paper .cl-grid-bad { background: var(--ss-bad-bg); }
 .rs-paper .cl-grid-bad > th { box-shadow: none; padding-inline-start: var(--ss-8); }
 .rs-paper .cl-score { padding: 0; border: 0; background: none; }
-
-.rs-part { margin-top: var(--ss-32); }
 .rs-part p { margin: 0; }
 .rs-part p > span { display: block; }
-.rs-amendments { display: grid; gap: var(--ss-16); margin: 0; padding: 0; list-style: none; }
 .rs-amendments span { display: block; color: var(--ant-color-text-secondary); }
 .rs-amendments p { white-space: pre-wrap; }
 .rs-source { margin-top: var(--ss-32); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .rs-source p { margin: 0; }
-.rs-files { margin-top: var(--ss-32); }
 .rs-files h2 { margin: 0 0 var(--ss-12); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
 
 /* Beside the paper. */
 .rs .pg-block p { margin: 0 0 var(--ss-8); }
-.rs-next { font-weight: 600; }
 .rs-sections, .rs-alerts { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; }
 .rs-sections button { display: flex; align-items: center; gap: var(--ss-8); width: 100%; min-height: var(--ss-touch, 36px); padding: var(--ss-4) var(--ss-8); border: 0; border-radius: var(--ss-radius); background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .rs-sections button:hover { background: var(--ss-hover); }
@@ -77,7 +70,6 @@
 .rs-open .ant-modal-body { max-height: calc(100dvh - 220px); overflow-y: auto; }
 .rs-open .ant-btn-link { height: auto; min-height: var(--ss-touch, 24px); padding-inline: 0; white-space: normal; text-align: start; }
 .rs-verify-head { margin: var(--ss-16) 0 var(--ss-8); color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; }
-.rs-verify { margin: 0; padding: 0; list-style: none; }
 .rs-verify li { display: flex; gap: var(--ss-12); padding: var(--ss-8) 0; border-bottom: 1px solid var(--ss-line); }
 .rs-verify li > div { flex: 1; min-width: 0; }
 .rs-verify p { margin: var(--ss-4) 0 0; font-size: var(--ss-text-small); }
@@ -90,12 +82,7 @@
   .rs-bar .ant-segmented { min-height: var(--ss-touch); }
 }
 @media print { .rs-bar { display: none; } }
-
-/* Why a form cannot be started, in its row. */
-.rs-why { color: var(--ss-warn); font-size: var(--ss-text-small); }
 .rs-why > .ss-icon { margin-inline-end: var(--ss-4); vertical-align: -2px; }
-/* Comments are a plain place under the paper, not a card. */
-.rs-comments { margin-top: var(--ss-32); }
 .rs-comments .ant-card { border: 0; background: none; }
 .rs-comments .ant-card-head, .rs-comments .ant-card-body { padding-inline: 0; }
 

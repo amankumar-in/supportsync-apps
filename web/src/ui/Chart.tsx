@@ -63,7 +63,7 @@ export function Chart({ kind, points: all, height, words, short, order, whole = 
   const room = height - (legend ? 28 : 0);
 
   const pick = (index: number, name: string) => (onPick ? {
-    role: 'button', tabIndex: 0, 'aria-label': name, className: 'can-open', onClick: () => onPick(origin[index]!), onFocus: () => { const p = points[index]!; if (kind === 'scatter') return; const i = catAt.get(p.x)!; setTip({ x: Math.min(width * 0.6, (width / Math.max(1, cats.length)) * i), y: 40, title: p.x, rows: tipRows(p.x) }); }, onBlur: () => setTip(null),
+    role: 'button', tabIndex: 0, 'aria-label': name, className: 'can-open l-press', onClick: () => onPick(origin[index]!), onFocus: () => { const p = points[index]!; if (kind === 'scatter') return; const i = catAt.get(p.x)!; setTip({ x: Math.min(width * 0.6, (width / Math.max(1, cats.length)) * i), y: 40, title: p.x, rows: tipRows(p.x) }); }, onBlur: () => setTip(null),
     onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onPick(origin[index]!); } },
   } : {});
   const saying = (p: ChartPoint) => (line && p.series === line.series && line.words ? line.words : words)(p.y);
@@ -181,7 +181,7 @@ export function Chart({ kind, points: all, height, words, short, order, whole = 
           {allSeries.length > MAX_SERIES && <span><i className="is-crest" />{allSeries.length - MAX_SERIES} more</span>}
         </div>
       )}
-      <div ref={frame} className="ch-plot" onPointerLeave={() => setTip(null)}>
+      <div ref={frame} className="ch-plot l-min0 l-rel" onPointerLeave={() => setTip(null)}>
         {width > 0 && (
           <svg width={width} height={tall} fontSize={TICK} onPointerMove={track ? (e) => { const at = e.currentTarget.getBoundingClientRect(); track!(e.clientX - at.left, e.clientY - at.top); } : undefined}>
             {drawing}

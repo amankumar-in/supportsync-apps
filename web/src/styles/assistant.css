@@ -3,9 +3,7 @@
 .as-roles { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 8px; }
 .as-limit { width: 220px; }
 .as-note.ant-typography { margin: 12px 0 0; }
-.as-filters { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
 .as-filters .ant-select { width: 240px; }
-.as-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .as-steps li { display: flex; gap: 8px; align-items: center; }
 
 /* The panel beside the page (approved pictures of 2026-12-22). */
@@ -17,7 +15,6 @@
 .as-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 16px; overscroll-behavior: contain; }
 .as-talk { display: flex; flex-direction: column; gap: 14px; overflow-wrap: anywhere; }
 .as-mine { align-self: flex-end; max-width: 85%; padding: 8px 14px; border-radius: 8px; background: var(--ss-surface-sunken); white-space: pre-wrap; }
-.as-file { font-size: var(--ss-text-tag); color: var(--ant-color-text-secondary); }
 .as-done { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .as-done li { display: flex; gap: 10px; align-items: baseline; }
 .as-done .anticon { color: var(--ant-color-success); font-size: var(--ss-text-tag); }
@@ -28,10 +25,8 @@
 .as-words ul, .as-words ol { margin: 0 0 8px; padding-inline-start: 20px; display: grid; gap: 4px; }
 .as-words > :last-child { margin-bottom: 0; }
 .as-words a, .as-opened a { text-decoration: underline; text-underline-offset: 2px; }
-.as-table { overflow-x: auto; margin-bottom: 8px; }
 .as-table table { border-collapse: collapse; font-size: var(--ss-text-small); }
 .as-table th, .as-table td { padding: 4px 8px; border-bottom: 1px solid var(--ant-color-border-secondary); text-align: start; vertical-align: top; }
-.as-opened { margin: 0; font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); }
 .as-opened .anticon { color: var(--ant-color-success); font-size: var(--ss-text-tag); margin-inline-end: 6px; }
 .as-error { margin: 0; color: var(--ant-color-error-text); }
 .as-card { border-radius: 8px; overflow: hidden; background: var(--ss-coral-tint); }
@@ -48,7 +43,6 @@
 .as-label { display: block; margin-bottom: 4px; font-weight: 600; }
 .as-label small { font-weight: 400; color: var(--ant-color-text-secondary); }
 .as-fields .pg-choose { display: flex; flex-wrap: wrap; }
-.as-secret { display: flex; flex-wrap: wrap; gap: 8px; }
 .as-secret > .ant-input { flex: 1 1 180px; min-width: 0; }
 .as-card .as-note { margin: 0; padding: 0 16px 12px; }
 .as-fact { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 8px; }
@@ -59,21 +53,17 @@
 .as-ask { display: grid; gap: 14px; justify-items: start; }
 .as-question { margin: 0 0 8px; font-weight: 600; }
 .as-ask > div { width: 100%; }
-.as-chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .as-chips .ant-btn, .as-ideas .ant-btn { white-space: normal; height: auto; min-height: 32px; text-align: start; }
-.as-ideas { display: grid; gap: 8px; justify-items: start; }
 .as-foot { flex: none; padding: 8px 12px 10px; }
 .as-box textarea.ant-input:focus-visible { outline: none; box-shadow: none; }
 .as-box { border: 1px solid var(--ant-color-border); border-radius: 8px; padding: 8px; }
 .as-box:focus-within { border-color: var(--ant-color-primary); }
 .as-box textarea.ant-input { padding: 4px 6px; }
 .as-files { display: flex; flex-wrap: wrap; gap: 4px; padding: 2px 4px 6px; }
-.as-tools { display: flex; align-items: center; gap: 2px; }
 .as-square { display: block; width: 10px; height: 10px; border-radius: 2px; background: currentColor; }
 .as-away { margin: 0 0 8px; }
 .as-care { margin: 6px 0 0; text-align: center; font-size: var(--ss-text-tag); color: var(--ant-color-text-tertiary); }
 .as-about { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--ant-margin-xxs); }
-.as-history { list-style: none; margin: 0; padding: 0; }
 .as-history li { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
 .as-history li:hover { background: var(--ant-color-fill-tertiary); }
 .as-history li > button:first-child { flex: 1; min-width: 0; display: grid; gap: 2px; padding: 8px 10px; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }

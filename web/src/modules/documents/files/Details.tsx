@@ -147,8 +147,8 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         <Form.Item name="description" label="Description"><Input.TextArea maxLength={4000} autoSize={{ minRows: 2, maxRows: 6 }} /></Form.Item>
         <Form.Item name="tags" label="Tags"><Select mode="tags" tokenSeparators={[',']} placeholder="Add tags" maxCount={30} /></Form.Item>
         <div className="dx-two">
-          <Form.Item name="document_date" label="Document date"><DatePicker format={DATE_FORMATS} className="dx-wide" /></Form.Item>
-          <Form.Item name="expires_on" label="Expiration date"><DatePicker format={DATE_FORMATS} className="dx-wide" /></Form.Item>
+          <Form.Item name="document_date" label="Document date"><DatePicker format={DATE_FORMATS} className="ss-full" /></Form.Item>
+          <Form.Item name="expires_on" label="Expiration date"><DatePicker format={DATE_FORMATS} className="ss-full" /></Form.Item>
         </div>
         {custom.map((field) => <Form.Item key={field.key} name={['custom', field.key]} label={field.label}><FieldInput field={field} /></Form.Item>)}
         <Form.Item name="sensitive" label="Sensitive" valuePropName="checked" extra="A reason is required to open a sensitive document, and it is recorded."><Switch disabled={!editable || !can('phi.sensitive')} /></Form.Item>
@@ -189,7 +189,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
               <small>{formatDateTime(v.created_at)} · {v.created_by_name ?? 'Unknown'} · {formatBytes(v.size)}</small>
               {(v.note || v.restored_from) && <small>{v.restored_from ? `Restored from version ${v.restored_from}. ` : ''}{v.note}</small>}
             </div>
-            <span className="dx-actions">
+            <span className="dx-actions l-m0">
               {can('feature.print') && <Button size="small" icon={<Icon name="download" />} aria-label={`Download version ${v.version}`} onClick={() => void download(v.version)} />}
               {editable && !locked && v.version !== d!.version && <Button size="small" loading={busy} onClick={() => void run(() => api(`/api/documents/${id}/versions/${v.version}/restore`, { json: {} }), `Version ${v.version} restored`)}>Restore</Button>}
               {editable && !locked && can('document.delete') && v.version !== d!.version && <Button size="small" icon={<Icon name="trash" />} aria-label={`Delete version ${v.version}`} onClick={() => modal.confirm({ title: `Delete version ${v.version}?`, content: 'It is removed for good. The current version stays.', okText: 'Delete version', okButtonProps: { danger: true }, onOk: () => run(() => act('delete_document_version', { document_id: id, version: v.version }), 'Version deleted') })} />}
@@ -199,7 +199,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         {q.data.earlier.map((c) => (
           <li key={c.id}>
             <div><b>{d!.kind === 'signed' ? 'Unsigned original' : 'Earlier copy'}</b> <small>{c.number} · {formatDateTime(c.created_at)}</small></div>
-            <span className="dx-actions"><Button size="small" onClick={() => onMade?.(c.id)}>Open</Button></span>
+            <span className="dx-actions l-m0"><Button size="small" onClick={() => onMade?.(c.id)}>Open</Button></span>
           </li>
         ))}
       </ul>
@@ -219,7 +219,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
         </ul>
       )}
       {editable && linkable.length > 0 && (
-        <div className="dx-link-add">
+        <div className="l-grid l-g8 ss-gap-top">
           <b>Link to record</b>
           <Select value={linkObject} onChange={(value) => { setLinkObject(value); setLinkId(null); }} options={linkable.map((key) => ({ value: key, label: getObject(key)!.label }))} aria-label="Record type" />
           <LookupInput key={linkObject} object={linkObject} value={linkId ?? undefined} onChange={(value) => setLinkId(value ?? null)} placeholder={`Search ${getObject(linkObject)?.plural.toLowerCase() ?? 'records'}`} />
@@ -239,9 +239,9 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
   );
 
   return (
-    <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title"><FileIcon doc={d} /> <span>{d.name}</span></span> : 'Details'}
+    <Drawer open onClose={onClose} size="large" title={d ? <span className="dx-drawer-title l-mid l-flex l-g8 l-min0"><FileIcon doc={d} /> <span>{d.name}</span></span> : 'Details'}
       extra={d && (
-        <span className="dx-actions">
+        <span className="dx-actions l-m0">
           <Dropdown trigger={['click']} menu={{ items: phone ? [...(can('feature.print') ? [{ key: 'download', label: 'Download', onClick: () => void download() }] : []), ...tools] : tools }}><Button icon={<Icon name="more" />} aria-label="More actions" /></Dropdown>
           {!d.deleted_at && isPdf && !locked && <StartSigningButton documentId={id} documentName={d.name} memberId={d.member_id} />}
           {!phone && can('feature.print') && <Button icon={<Icon name="download" />} onClick={() => void download()}>Download</Button>}
@@ -257,7 +257,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
             { key: 'versions', label: `Versions (${q.data!.versions.length + q.data!.earlier.length})`, children: versions },
             { key: 'links', label: `Linked records (${q.data!.links.length})`, children: links },
             ...(can('audit.view') || (d.owner_id ?? d.created_by) === me ? [{ key: 'activity', label: 'Activity', children: activity.isLoading ? <Skeleton active /> : (
-              <Timeline className="dx-activity" items={(activity.data ?? []).map((a) => ({ key: a.id, content: <><span>{a.summary ?? ACTIONS[a.action] ?? a.action}</span><br /><small>{a.user_name ?? 'System'} · {formatDateTime(a.at)}{a.reason ? ` · Reason: ${a.reason}` : ''}</small></> }))} />
+              <Timeline className="l-mt8" items={(activity.data ?? []).map((a) => ({ key: a.id, content: <><span>{a.summary ?? ACTIONS[a.action] ?? a.action}</span><br /><small>{a.user_name ?? 'System'} · {formatDateTime(a.at)}{a.reason ? ` · Reason: ${a.reason}` : ''}</small></> }))} />
             ) }] : []),
           ]} />
         </>
@@ -268,7 +268,7 @@ export function Details({ id, onClose, folders, recordScope, initialTab, onMade 
       {sending && d && <SendDialog key={sending} doc={d} mode={sending} onRecord={() => setSending('record')} onClose={() => { setSending(null); void reload(); }} />}
       {pages && d && <PageTools doc={d} mode={pages} onClose={(made) => { setPages(null); void reload(); if (made) onMade?.(made); }} />}
       <Modal open={locking} title="Lock" okText="Lock" confirmLoading={busy} onCancel={() => setLocking(false)} onOk={() => void setLock('lock', hours)}>
-        <label className="dx-field">Unlocks after (hours)<InputNumber min={1} max={720} value={hours} onChange={setHours} placeholder="Until unlocked" /></label>
+        <label className="l-grid l-g4 l-mb12">Unlocks after (hours)<InputNumber min={1} max={720} value={hours} onChange={setHours} placeholder="Until unlocked" /></label>
       </Modal>
       <Modal open={correcting} title="Correct this form" okText="Start correction" confirmLoading={busy} onCancel={() => setCorrecting(false)} okButtonProps={{ htmlType: 'submit', form: 'dx-correct' }} destroyOnHidden>
         <Form id="dx-correct" layout="vertical" requiredMark={false} onFinish={(values: { reason: string }) => void correct(values)}>
@@ -286,5 +286,5 @@ function Unreachable({ id, why, retry }: { id: string; why: string; retry: () =>
   const { message } = App.useApp();
   const [asked, setAsked] = useState(false);
   const ask = () => act('request_document_access', { target_type: 'file', target_id: id }).then(() => setAsked(true), (e: unknown) => void message.error(errorText(e)));
-  return <Nothing title={asked ? 'Request sent' : why} action={asked ? undefined : <span className="dx-actions"><Button onClick={retry}>Try again</Button><Button type="primary" onClick={() => void ask()}>Request access</Button></span>} />;
+  return <Nothing title={asked ? 'Request sent' : why} action={asked ? undefined : <span className="dx-actions l-m0"><Button onClick={retry}>Try again</Button><Button type="primary" onClick={() => void ask()}>Request access</Button></span>} />;
 }

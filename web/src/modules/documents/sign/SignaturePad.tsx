@@ -58,9 +58,9 @@ export function SignaturePad({ onChange, clearLabel, label }: { onChange: (png: 
     onChange(null);
   };
   return (
-    <div className="ss-sign-pad-wrap">
+    <div className="l-grid l-g8">
       <canvas ref={ref} width={WIDTH} height={HEIGHT} className="ss-sign-pad" role="img" aria-label={label} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onPointerLeave={up} />
-      <div className="ss-sign-pad-foot"><Button onClick={clear} disabled={empty}>{clearLabel}</Button></div>
+      <div className="ss-sign-pad-foot l-flex l-end"><Button onClick={clear} disabled={empty}>{clearLabel}</Button></div>
     </div>
   );
 }

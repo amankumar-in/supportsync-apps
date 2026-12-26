@@ -80,7 +80,7 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
       <Space size={4} wrap>
         <Tooltip title={[c.headline, c.payer, c.for_date ? `For ${longDate(c.for_date)}` : null].filter(Boolean).join(' · ')}><Link to={`/o/eligibility_check/${c.check_id}`}>{tag}</Link></Tooltip>
         {(c.share_of_cost ?? 0) > 0 && <Tag color="gold" variant="outlined">Share of cost</Tag>}
-        {!c.same_month && <Typography.Text type="secondary" className="calf-wait">From {c.for_date?.slice(0, 7)}</Typography.Text>}
+        {!c.same_month && <Typography.Text type="secondary" className="l-tiny">From {c.for_date?.slice(0, 7)}</Typography.Text>}
       </Space>
     );
   };
@@ -127,7 +127,7 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
     { title: 'Location', key: 'where', render: (_: unknown, e: CalEvent) => where(e) },
     ...(shown.some((e) => e.description) ? [{ title: 'Details', key: 'details', width: 220, ellipsis: true, render: (_: unknown, e: CalEvent) => e.description }] : []),
     ...(cover.data?.can_see ? [{ title: 'Coverage', key: 'coverage', width: 170, render: (_: unknown, e: CalEvent) => coverage(e) }] : []),
-    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} own={e.agency_status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="calf-wait">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
+    { title: 'Status', key: 'status', width: 170, render: (_: unknown, e: CalEvent) => <Space size={4} wrap><StatusTag status={e.status} own={e.agency_status} />{e.status === 'checked_in' && e.checked_in_at && <Typography.Text type="secondary" className="l-tiny">{waitText(minutesSince(e.checked_in_at, now))}</Typography.Text>}{e.confirmation_status === 'confirmed' && e.status === 'scheduled' && <Tag color="green">Confirmed by member</Tag>}</Space> },
     { title: '', key: 'actions', width: 170, render: (_: unknown, e: CalEvent) => <RowActions event={e} get={get} label={e._labels?.member_id ?? e.title} /> },
   ];
 
@@ -158,7 +158,7 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
       }))} />
       {waitingRoom.length > 0 && date === today && (
         <Card size="small" title={`Waiting room (${waitingRoom.length})`} className="calf-waiting ss-gap-bottom">
-          <div className="calf-waiting-list">
+          <div className="l-grid l-g6">
             {waitingRoom.map((e) => (
               <div key={e.instance_id} className={minutesSince(e.checked_in_at ?? e.start_at, now) > 15 ? 'calf-waiting-item is-long' : 'calf-waiting-item'}>
                 <EventWho event={e} />
@@ -177,9 +177,9 @@ export function DaySheet({ day: shownDay }: { day: Day }) {
       {error ? <Alert type="error" showIcon title="Could not load the day sheet" description={errorText(error)} action={<Button onClick={() => void refetch()}>Retry</Button>} /> : isPending ? <Skeleton active paragraph={{ rows: 8 }} /> : shown.length === 0 ? (
         <Empty description={all.length ? 'No appointments' : `No appointments on ${longDate(date)}`}><Button type="primary" onClick={() => host.newEntry({ kind: 'appointment', start_at: new Date().toISOString(), end_at: new Date(Date.now() + 3600_000).toISOString() })}>Book appointment</Button></Empty>
       ) : phone ? (
-        <div className="calf-cards">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<>{overlaps.has(e.instance_id) && <Tag color="orange">Overlaps</Tag>}<StatusTag status={e.status} own={e.agency_status} /></>} />)}</div>
+        <div className="l-grid l-g8">{shown.map((e) => <EventCard key={e.instance_id} event={e} tz={tz} format={format} get={get} staffName={who !== 'me' ? e._labels?.staff_id : null} onOpen={host.showEvent} opens={opens} extra={<>{overlaps.has(e.instance_id) && <Tag color="orange">Overlaps</Tag>}<StatusTag status={e.status} own={e.agency_status} /></>} />)}</div>
       ) : group === 'staff' && who !== 'me' ? (
-        <div className="calf-groups">
+        <div className="l-grid l-g12">
           {byStaff.map(([staffId, list]) => (
             <Card key={staffId} size="small" title={<Space><StaffAvatar person={staffById.get(staffId)} size={22} />{staffById.get(staffId)?.name ?? 'Unassigned'}<Typography.Text type="secondary">{list.length}</Typography.Text></Space>} className="calf-group">
               <DataTable opens={opens} size="small" rowKey="instance_id" dataSource={list} pagination={false} columns={columns} rowClassName={(e) => (isCancelled(e) ? 'calf-row-quiet' : '')} />

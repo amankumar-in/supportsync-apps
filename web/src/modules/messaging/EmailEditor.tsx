@@ -42,7 +42,7 @@ function LinkTool({ editor, on }: { editor: Editor; on: boolean }) {
       <div className="msg-link-pop">
         {bare && <Input value={words} onChange={(e) => setWords(e.target.value)} placeholder="Words" aria-label="Link text" />}
         <Input value={href} onChange={(e) => setHref(e.target.value)} onPressEnter={save} placeholder="Web address or email" aria-label="Link URL" autoFocus />
-        <div className="msg-link-do">{on && <Button size="small" type="text" onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setOpen(false); }}>Remove link</Button>}<Button size="small" type="primary" disabled={!href.trim()} onClick={save}>{on ? 'Save' : 'Add link'}</Button></div>
+        <div className="l-flex l-g8 l-end">{on && <Button size="small" type="text" onClick={() => { editor.chain().focus().extendMarkRange('link').unsetLink().run(); setOpen(false); }}>Remove link</Button>}<Button size="small" type="primary" disabled={!href.trim()} onClick={save}>{on ? 'Save' : 'Add link'}</Button></div>
       </div>
     )}>
       <span><Tool icon="link" label="Link" on={on} run={() => undefined} /></span>

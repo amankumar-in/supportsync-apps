@@ -58,7 +58,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
     finally { setBusy(false); }
   };
 
-  if (q.isLoading) return <section className="cs-auth"><Skeleton active paragraph={{ rows: 3 }} title={false} /></section>;
+  if (q.isLoading) return <section className="l-grid l-g12 l-one"><Skeleton active paragraph={{ rows: 3 }} title={false} /></section>;
   if (q.error || !q.data) return <Nothing title="The authorization could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>} />;
   const d = q.data;
   if (!d.episode) return null; const people = d.payer?.portal_people ?? [];
@@ -76,7 +76,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
 
   return (
     <div id="authorization">
-      <Section className="cs-auth" title={<>ECM authorization{a && <> {said(a.status)}</>}</>} extra={a && <Link to={`/o/authorization/${a.id}`}>{a.number}</Link>}>
+      <Section className="l-grid l-g12 l-one" title={<>ECM authorization{a && <> {said(a.status)}</>}</>} extra={a && <Link to={`/o/authorization/${a.id}`}>{a.number}</Link>}>
         <Notice of={[
           problem && !dialog && { tone: 'bad', title: problem },
           lapse && { tone: 'warn', title: `Authorization ended ${formatDate(lapse.since)}. ${lapse.with_plan ? 'The renewal is with the plan.' : 'No renewal is approved.'}`, why: `${lapse.notes_after} ${lapse.notes_after === 1 ? 'service' : 'services'} recorded since. ${lapse.charges_held} ${lapse.charges_held === 1 ? 'charge waits' : 'charges wait'} until the plan approves a new period.` },
@@ -98,7 +98,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
               a!.status === 'pended' && ['Information requested', `${a!.info_requested ?? ''} (${formatDate(a!.info_requested_on)})`], a!.status === 'pended' && ['Reply due', <span key="i" className={a!.info_late ? 'cs-late' : ''}>{formatDate(a!.info_due)}{a!.info_late ? ': late' : ''}<div className="ss-quiet">The date the plan’s request gave</div></span>],
             ]} />
             {d.canEdit && (
-              <div className="cs-auth-actions">
+              <div className="l-mid l-flex l-wrap l-g8">
                 {a!.status === 'pended' && <Button data-saves onClick={() => open('reply')}>Record reply</Button>}
                 <Button data-saves onClick={() => open('decision')}>Record decision</Button>
                 {a!.status === 'submitted' && <Button data-saves onClick={() => open('info')}>Record information request</Button>}
@@ -123,13 +123,13 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
             {ready.length > 0 && <Fold title="Ready" summary={ready.map((i) => i.label).join(', ')}><ul className="cs-auth-list">{ready.map((i) => <li key={i.key}><Icon name="check" className="cs-yes" /><span><strong>{i.label}</strong>{i.detail && <Typography.Text type="secondary" className="cs-auth-detail">{plainDates(i.detail)}</Typography.Text>}</span></li>)}</ul></Fold>}
             {renewing && d.renewal && (d.renewal.draft_id
               ? <RenewalSteps memberId={memberId} episodeId={d.episode.id} renewal={d.renewal} canEdit={d.canEdit} checklistReady={d.checklist.ready} onChanged={refresh} />
-              : d.canEdit && <div className="cs-auth-actions"><Button loading={busy} onClick={() => void startRenewal()}>Start renewal</Button></div>)}
-            {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="cs-auth-actions"><Button data-saves disabled={reviewBlocks} onClick={() => open('send')}>Record submission</Button>{reviewBlocks && <Typography.Text type="secondary">A supervisor approves the packet first.</Typography.Text>}{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Plan portal</a>}</div>}
+              : d.canEdit && <div className="l-mid l-flex l-wrap l-g8"><Button loading={busy} onClick={() => void startRenewal()}>Start renewal</Button></div>)}
+            {d.canEdit && (!renewing || d.renewal?.draft_id) && <div className="l-mid l-flex l-wrap l-g8"><Button data-saves disabled={reviewBlocks} onClick={() => open('send')}>Record submission</Button>{reviewBlocks && <Typography.Text type="secondary">A supervisor approves the packet first.</Typography.Text>}{d.payer?.portal && <a href={d.payer.portal} target="_blank" rel="noreferrer">Plan portal</a>}</div>}
             {d.rules && <Folds><Fold title="Plan’s timing" summary={d.rules.routine}><Typography.Text type="secondary" className="cs-auth-detail">{d.rules.routine} {d.rules.urgent}{d.kind === 'reauthorization' ? ` ${d.rules.renewal}` : ''} {d.rules.expected} {d.rules.public_guide}</Typography.Text></Fold></Folds>}
           </>
         )}
 
-        {a && d.canEdit && <div className="cs-auth-actions"><Button onClick={() => open('packet')}>Request packet</Button></div>}
+        {a && d.canEdit && <div className="l-mid l-flex l-wrap l-g8"><Button onClick={() => open('packet')}>Request packet</Button></div>}
 
         {earlier.length > 0 && (
           <Fold title="Earlier requests" summary={earlier.map((h) => `${h.number} ${option('auth_status', h.status)?.label ?? h.status}`).join(', ')}>
@@ -148,10 +148,10 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
           <Form.Item noStyle shouldUpdate={(a: { route?: string }, b: { route?: string }) => a.route !== b.route}>{({ getFieldValue }) => getFieldValue('route') === 'portal' && (
             <Form.Item name="portalUser" label="Submitted by" rules={[{ required: true, whitespace: true, message: 'Submitted by is required.' }]}>{people.length ? <Select options={people.map((n) => ({ value: n, label: n }))} /> : <Input maxLength={120} />}</Form.Item>
           )}</Form.Item>
-          <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
-          <Form.Item name="requestedTime" label="Time submitted"><TimePicker format="h:mm A" use12Hours minuteStep={1} needConfirm={false} className="cs-wide" /></Form.Item>
+          <Form.Item name="requestedOn" label="Date submitted" rules={[{ required: true, message: 'Date submitted is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="ss-full" /></Form.Item>
+          <Form.Item name="requestedTime" label="Time submitted"><TimePicker format="h:mm A" use12Hours minuteStep={1} needConfirm={false} className="ss-full" /></Form.Item>
           <Form.Item name="expedited" valuePropName="checked" extra="Expedited requests are decided in 72 hours; routine in up to 5 business days."><Checkbox>Expedited</Checkbox></Form.Item>
-          <Form.Item name="unitsRequested" label="Units requested"><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
+          <Form.Item name="unitsRequested" label="Units requested"><InputNumber min={0} max={100000} className="ss-full" /></Form.Item>
           {d.sent_form ? <Form.Item name="reference" label="Confirmation number"><Input maxLength={200} /></Form.Item> : <ProofFields object="member" record={memberId} />}
           {notReady.length > 0 && <Form.Item name="overrideReason" label="Override reason" extra={`Missing: ${notReady.map((i) => i.label).join('; ')}`} rules={[{ required: true, whitespace: true, message: 'Override reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={1000} /></Form.Item>}
         </Form>
@@ -162,8 +162,8 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={infoForm} layout="vertical" initialValues={{ askedOn: agencyDay() }}>
           <Form.Item name="what" label="Information requested" rules={[{ required: true, whitespace: true, message: 'Information requested is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={2000} /></Form.Item>
-          <Form.Item name="askedOn" label="Date requested" rules={[{ required: true, message: 'Date requested is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
-          <Form.Item name="dueOn" label="Reply due" rules={[{ required: true, message: 'Reply due is required.' }]}><DatePicker format={DATE_FORMATS} className="cs-wide" /></Form.Item>
+          <Form.Item name="askedOn" label="Date requested" rules={[{ required: true, message: 'Date requested is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="ss-full" /></Form.Item>
+          <Form.Item name="dueOn" label="Reply due" rules={[{ required: true, message: 'Reply due is required.' }]}><DatePicker format={DATE_FORMATS} className="ss-full" /></Form.Item>
         </Form>
       </Modal>
 
@@ -171,7 +171,7 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         onOk={() => void replyForm.validateFields().then((v: { repliedOn: Dayjs; reference?: string; proof?: ProofFile }) => run(() => api(`/api/authorizations/${a!.id}/info-reply`, { json: { repliedOn: iso(v.repliedOn), reference: v.reference?.trim() || null, proofDocumentId: v.proof?.id ?? null } }), 'Reply recorded.'))}>
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={replyForm} layout="vertical" initialValues={{ repliedOn: agencyDay() }}>
-          <Form.Item name="repliedOn" label="Date replied" rules={[{ required: true, message: 'Date replied is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="repliedOn" label="Date replied" rules={[{ required: true, message: 'Date replied is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="ss-full" /></Form.Item>
           <ProofFields object="member" record={memberId} />
         </Form>
       </Modal>
@@ -181,12 +181,12 @@ export function AuthorizationCard({ memberId, onChanged }: { memberId: string; o
         <Notice of={[problem && { tone: 'bad', title: problem }]} />
         <Form form={decisionForm} layout="vertical" initialValues={{ decisionOn: agencyDay() }}>
           <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group options={[{ value: 'approved', label: 'Approved' }, { value: 'partial', label: 'Partially approved' }, { value: 'denied', label: 'Denied' }]} /></Form.Item>
-          <Form.Item name="decisionOn" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+          <Form.Item name="decisionOn" label="Decision date" rules={[{ required: true, message: 'Decision date is required.' }]}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isAfter(agencyDay(), 'day')} className="ss-full" /></Form.Item>
           {decisionKind && decisionKind !== 'denied' && (
             <>
               <Form.Item name="planReference" label="Plan reference" rules={[{ required: true, whitespace: true, message: 'Plan reference is required.' }]}><Input maxLength={60} /></Form.Item>
-              <Form.Item name="period" label="Approved period" rules={[{ required: true, message: 'Approved period is required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} className="cs-wide" /></Form.Item>
-              <Form.Item name="unitsAuthorized" label="Units approved" extra="Leave empty when the plan states none."><InputNumber min={0} max={100000} className="cs-wide" /></Form.Item>
+              <Form.Item name="period" label="Approved period" rules={[{ required: true, message: 'Approved period is required.' }]}><DatePicker.RangePicker format={DATE_FORMATS} className="ss-full" /></Form.Item>
+              <Form.Item name="unitsAuthorized" label="Units approved" extra="Leave empty when the plan states none."><InputNumber min={0} max={100000} className="ss-full" /></Form.Item>
               <Form.Item name="evidenceSource" label="Evidence source" rules={[{ required: true, message: 'Evidence source is required.' }]}><Select options={(picklist('auth_evidence')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>
             </>
           )}

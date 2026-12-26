@@ -81,7 +81,7 @@ function Library() {
         { title: 'Health plan', key: 'plan', render: (_, t) => t.payerName ?? 'Any' },
         { title: 'Content', key: 'kind', render: (_, t) => kind(t) },
         { title: 'Steps', key: 'steps', align: 'right', render: (_, t) => t.steps },
-        { title: 'Installed', key: 'installed', render: (_, t) => (t.installed.length ? <Status tone="good">{t.installed.length === 1 ? 'Installed' : `${t.installed.length} times`}</Status> : <span className="wfb-quiet">No</span>) },
+        { title: 'Installed', key: 'installed', render: (_, t) => (t.installed.length ? <Status tone="good">{t.installed.length === 1 ? 'Installed' : `${t.installed.length} times`}</Status> : <span className="l-quiet l-plain">No</span>) },
       ]} />
       {open && <Drawer open size={640} title={open.name} onClose={() => setOpen(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setOpen(null)}>Close</Button><Button type="primary" onClick={() => { setInstall(open); setOpen(null); }}>{open.installed.length ? 'Install again' : 'Install workflow'}</Button></div>}>
         <p className="wfb-say">{open.description}</p>

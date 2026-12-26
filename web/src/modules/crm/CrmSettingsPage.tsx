@@ -53,7 +53,7 @@ function SettingsForm({ start }: { start: Settings }) {
         <Section title="Response time">
           <Form.Item label="First response to a new lead" htmlFor="hours"><InputNumber id="hours" min={0} max={720} value={s.lead_response_hours} suffix="hours" onChange={(v) => set({ lead_response_hours: v ?? 0 })} /></Form.Item>
           <Form.Item label="Other response times">
-            <div className="crm-rules">
+            <div className="l-grid l-g8">
               {s.response_rules.map((r, i) => (
                 <div key={i} className="crm-rule">
                   <Select aria-label="Source" allowClear placeholder="Any source" value={r.source ?? undefined} options={sources} showSearch={searchBox(sources.length)} onChange={(v) => rule(i, { source: v ?? null })} />
@@ -72,7 +72,7 @@ function SettingsForm({ start }: { start: Settings }) {
           </Section>
         )}
         <Section title="Rules that cannot be turned off">
-          <dl className="crm-locked">
+          <dl className="crm-locked l-m0">
             {LOCKED_RULES.map(([rule, source]) => <div key={rule}><dt>{rule}</dt><dd>{source}</dd></div>)}
           </dl>
         </Section>

@@ -20,10 +20,8 @@
 /* Every section of a second row of tabs is in sight. */
 .ss-subtabs > .ant-tabs-nav .ant-tabs-nav-list { flex-wrap: wrap; row-gap: var(--ss-4); transform: none !important; }
 .ss-subtabs > .ant-tabs-nav .ant-tabs-nav-operations { display: none; }
-.dr-period { display: inline-flex; align-items: center; gap: var(--ss-8); }
 .rp-section { margin-bottom: var(--ss-16); break-inside: avoid; }
 .rp-section h4 { margin: 0 0 var(--ss-4); }
-.fr-recent { display: flex; justify-content: space-between; gap: var(--ss-12); }
 .fr-recent > span { overflow: hidden; text-overflow: ellipsis; }
 .fr-recent small { color: var(--ant-color-text-secondary); }
 /* The parts of a tab of a record, under each other: the name of each is a line, the open one shows its content under it. */

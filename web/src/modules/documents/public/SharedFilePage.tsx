@@ -57,7 +57,7 @@ export function SharedFilePage() {
             <h1>{info.data.name}</h1>
             {file.isLoading ? <Skeleton active paragraph={{ rows: 10 }} /> : file.error || !file.data ? <Nothing title={file.error?.message || t.notOpened} /> :
               info.data.mime === 'application/pdf' ? <PdfPages data={file.data} /> :
-              info.data.mime.startsWith('image/') && url ? <img src={url} alt={info.data.name} className="dx-wide" /> :
+              info.data.mime.startsWith('image/') && url ? <img src={url} alt={info.data.name} className="ss-full" /> :
               <Nothing title={t.noPreview}>{info.data.can_download ? t.getIt : t.askSender}</Nothing>}
           </>
         )}

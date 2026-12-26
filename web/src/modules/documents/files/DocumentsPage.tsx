@@ -92,7 +92,7 @@ export function DocumentsPage() {
                   <>
                     <h2 className="dx-rail-head">Folders</h2>
                     <Tree className="dx-tree" blockNode selectedKeys={folderId ? [folderId] : []} defaultExpandedKeys={path.map((f) => f.id)} onSelect={(keys) => go('folder', keys[0] ? String(keys[0]) : folderId)} treeData={folderTree(folders)}
-                      titleRender={(node) => <span className="dx-tree-node" {...move(node.key)}><FolderIcon color={node.color} /> {node.title}</span>} />
+                      titleRender={(node) => <span className="l-mid l-iflex l-g6" {...move(node.key)}><FolderIcon color={node.color} /> {node.title}</span>} />
                   </>
                 )}
                 {usage && (

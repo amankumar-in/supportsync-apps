@@ -15,7 +15,7 @@ export function SuggestedFields({ list, names, colors, onKeep, onDrop, onClear }
           <li key={p.id}>
             <span className={`ss-sig-dot ss-sig-c${colors.get(p.signer) ?? 0}`} aria-hidden />
             <span className="sg-name"><b>{p.label || FIELD_LABEL[p.type]}</b><small>{[names.get(p.signer), p.label ? FIELD_LABEL[p.type] : null, `page ${p.page}`].filter(Boolean).join(' · ')}</small><small>{p.at.length > 70 ? `${p.at.slice(0, 70)}…` : p.at}</small></span>
-            <span className="sg-offer-acts"><Button size="small" onClick={() => onKeep([p])}>Add</Button><Button size="small" type="text" onClick={() => onDrop(p)}>Dismiss</Button></span>
+            <span className="l-flex l-g4"><Button size="small" onClick={() => onKeep([p])}>Add</Button><Button size="small" type="text" onClick={() => onDrop(p)}>Dismiss</Button></span>
           </li>
         ))}
       </ul>

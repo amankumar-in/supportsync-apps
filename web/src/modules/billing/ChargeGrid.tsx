@@ -64,7 +64,7 @@ export function ChargeGrid() {
     <>
       <div ref={box} className="bl-entry" onKeyDown={(e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !busy && filled.length) { e.preventDefault(); void save(); } }}>
         {lines.map((l, i) => {
-          const p = asks[i] ? previews[i]?.data : undefined; const cell = (field: string, name: string, input: React.ReactNode) => <div data-cell={`${l.key}-${field}`} className={`bl-entry-cell is-${field}${l.field === field ? ' is-wrong' : ''}`}><label htmlFor={`e${l.key}-${field}`}>{name}</label>{input}</div>; const id = (f: string) => `e${l.key}-${f}`;
+          const p = asks[i] ? previews[i]?.data : undefined; const cell = (field: string, name: string, input: React.ReactNode) => <div data-cell={`${l.key}-${field}`} className={`bl-entry-cell l-min0 is-${field}${l.field === field ? ' is-wrong' : ''}`}><label htmlFor={`e${l.key}-${field}`}>{name}</label>{input}</div>; const id = (f: string) => `e${l.key}-${f}`;
           const say = l.error ?? (p?.duplicates.length ? <>Looks like {p.duplicates.map((x) => <Link key={x.id} to={`${paths.charges}?charge=${x.id}`} target="_blank">{x.number}</Link>)}. It will be on hold until someone accepts it.</> : p?.code === 'unknown_code' ? 'This code is not in Service codes. Add it there first.' : p?.code === 'unlisted_modifiers' ? 'Service codes do not list this code with these modifiers.' : p?.scope ?? null);
           return (
             <div key={l.key} className="bl-entry-line" role="group" aria-label={`Line ${i + 1}`}>
@@ -79,12 +79,12 @@ export function ChargeGrid() {
               {cell('charge', 'Amount', <InputNumber id={id('charge')} className="ss-full" min={0} precision={2} prefix="$" controls={false} placeholder={p?.charge !== null && p?.charge !== undefined ? p.charge.toFixed(2) : ''} value={l.charge} onChange={(v) => put(l.key, { charge: v })} />)}
               {cell('note', 'Line note', <Input id={id('note')} maxLength={80} value={l.note} onChange={(e) => put(l.key, { note: e.target.value })} onKeyDown={(e) => { if (e.key === 'Enter' && !e.ctrlKey && !e.metaKey) { e.preventDefault(); add(l); } }} />)}
               <Button type="text" className="bl-entry-drop" icon={<Icon name="trash" />} aria-label={`Remove line ${i + 1}`} onClick={() => remove(l)} />
-              {say && <p role={l.error ? 'alert' : undefined} className={`bl-entry-say${l.error ? ' is-wrong' : ''}`}>{say}</p>}
+              {say && <p role={l.error ? 'alert' : undefined} className={`bl-entry-say l-warn l-span l-m0${l.error ? ' is-wrong' : ''}`}>{say}</p>}
             </div>
           );
         })}
       </div>
-      <div className="bl-entry-foot"><Button icon={<Icon name="plus" />} onClick={() => add(lines.at(-1)!)}>Add line</Button><span className="ss-toolbar-spacer" />{filled.length > 0 && <b className="ss-num">{formatMoney(total)}</b>}<Button type="primary" loading={busy} disabled={!filled.length} onClick={() => void save()}>{filled.length ? `Save ${count(filled.length, 'charge')}` : 'Save charges'}</Button></div>
+      <div className="l-mid l-flex l-g16 ss-gap-top"><Button icon={<Icon name="plus" />} onClick={() => add(lines.at(-1)!)}>Add line</Button><span className="ss-toolbar-spacer" />{filled.length > 0 && <b className="ss-num">{formatMoney(total)}</b>}<Button type="primary" loading={busy} disabled={!filled.length} onClick={() => void save()}>{filled.length ? `Save ${count(filled.length, 'charge')}` : 'Save charges'}</Button></div>
       {saved.length > 0 && <p className="bl-entry-saved">Saved now {saved.map((c) => <Link key={c.id} to={`${paths.charges}?charge=${c.id}`}>{c.number}{c.status === 'held' ? ' (on hold)' : ''}</Link>)}</p>}
     </>
   );

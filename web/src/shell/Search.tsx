@@ -22,7 +22,7 @@ interface Group { object: string; label: string; total: number; results: One[] }
 interface Answer { groups: Group[]; alike: Group[]; near: Group[] }
 /** With names as initials on, the server cuts member names in every result, also where a referral or a task says them. */
 const ask = (words: string, initials: boolean) => ({ queryKey: ['search', words, initials], queryFn: () => api<Answer>(`/api/search?q=${encodeURIComponent(words)}${initials ? '&initials=1' : ''}`), enabled: words.length >= 2, staleTime: 30_000 });
-const line = (r: { name: string }, about?: string | null): ReactNode => <span className="fr-recent"><span>{r.name}</span>{about && <small>{about}</small>}</span>;
+const line = (r: { name: string }, about?: string | null): ReactNode => <span className="fr-recent l-flex l-g12 l-between"><span>{r.name}</span>{about && <small>{about}</small>}</span>;
 const remember = (words: string) => { if (words.trim().length > 1) void act('remember_search', { words: words.trim() }).catch(() => undefined); };
 
 export interface FindPage { label: string; under: string; path: string; words: string }

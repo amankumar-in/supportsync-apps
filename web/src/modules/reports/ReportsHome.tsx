@@ -26,7 +26,7 @@ const fromBoard = (d: DashboardSummary, me: string, build: boolean): Item => ({ 
 const EMPTY: Record<string, string> = { reports: 'No reports', dashboards: 'No dashboards', packs: 'No report packs', archived: 'Nothing archived' };
 
 /** A few reports by name, for the page people open first. */
-const Short = ({ items, wide }: { items: Item[]; wide?: boolean }) => <ul className={`rp-short${wide ? ' is-wide' : ''}`}>{items.map((i) => <li key={`${i.kind}:${i.id}`}><Link to={open(i)}><b>{i.name}</b>{wide && i.description && <small>{i.description}</small>}</Link></li>)}</ul>;
+const Short = ({ items, wide }: { items: Item[]; wide?: boolean }) => <ul className={`rp-short l-list${wide ? ' is-wide' : ''}`}>{items.map((i) => <li key={`${i.kind}:${i.id}`}><Link to={open(i)}><b>{i.name}</b>{wide && i.description && <small>{i.description}</small>}</Link></li>)}</ul>;
 
 export function ReportsHomePage() {
   const { object: getObject, can, meta } = useMeta(); const navigate = useNavigate(); const home = useReportsHome(); const shelf = useShelf();
@@ -75,7 +75,7 @@ export function ReportsHomePage() {
         </MoreActions>
         {build && <Button type="primary" icon={<Icon name="plus" />} onClick={() => navigate(`/reports/new${folder && folder !== 'none' ? `?folder=${folder}` : ''}`)}>New report</Button>}
       </>}>
-      <div className="ss-list-toolbar rp-tools">
+      <div className="ss-list-toolbar rp-tools l-mb12">
         <States value={tab} go={(key) => { setQ(''); set({ tab: key === 'you' ? null : key, folder: null, by: null }); }} options={[
           { value: 'you', label: 'For you' }, { value: 'reports', label: 'All reports', count: groups.reports!.length }, { value: 'dashboards', label: 'Dashboards', count: groups.dashboards!.length }, { value: 'packs', label: 'Report packs', count: groups.packs!.length },
           (groups.archived!.length > 0 || tab === 'archived') && { value: 'archived', label: 'Archived', count: groups.archived!.length },
@@ -90,7 +90,7 @@ export function ReportsHomePage() {
           {recent.length > 0 && <Section title="Opened recently"><Short items={recent} /></Section>}
         </div>}
         {usual.length > 0 && <Section title={`Default for ${meta.role.name}`}><Short items={usual} wide /></Section>}
-        <Section title="All reports by folder"><ul className="rp-short is-folders">{[...data.folders.map((f) => ({ id: f.id, name: f.name })), { id: 'none', name: 'No folder' }].map((f) => ({ ...f, n: groups.reports!.filter((i) => (f.id === 'none' ? !i.folder : i.folder === f.id)).length })).filter((f) => f.n).map((f) => <li key={f.id}><Link to={`/reports?tab=reports&folder=${f.id}`}><b>{f.name}</b><Count n={f.n} /></Link></li>)}</ul></Section>
+        <Section title="All reports by folder"><ul className="rp-short l-list is-folders">{[...data.folders.map((f) => ({ id: f.id, name: f.name })), { id: 'none', name: 'No folder' }].map((f) => ({ ...f, n: groups.reports!.filter((i) => (f.id === 'none' ? !i.folder : i.folder === f.id)).length })).filter((f) => f.n).map((f) => <li key={f.id}><Link to={`/reports?tab=reports&folder=${f.id}`}><b>{f.name}</b><Count n={f.n} /></Link></li>)}</ul></Section>
       </> : <DataTable<Item> key={tab} opens={{ to: open }} rowKey={(i) => `${i.kind}:${i.id}`} dataSource={shown} pagination={{ pageSize: 50, hideOnSinglePage: true, showSizeChanger: false }} cards={[mixed ? 'Type' : tab === 'dashboards' ? 'Home page for' : 'Folder', 'Last used']}
         locale={{ emptyText: words.length || folder || mine ? 'No results' : EMPTY[tab] }}
         columns={[

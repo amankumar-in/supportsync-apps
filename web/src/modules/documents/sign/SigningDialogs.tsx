@@ -33,7 +33,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
   };
   const days = (label: string, name: keyof SigningSettings, min: number, max: number) => <Form.Item label={label} name={name} rules={[{ required: true, message: `${label} is required.` }]}><InputNumber className="ss-full" min={min} max={max} precision={0} /></Form.Item>;
   return (
-    <Drawer open title="Signing settings" size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!data} onClick={() => void save()}>Save settings</Button></div>}>
+    <Drawer open title="Signing settings" size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot l-flex l-g8 l-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={!data} onClick={() => void save()}>Save settings</Button></div>}>
       {error ? <Nothing title="Settings could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : data && (
         <Form form={form} layout="vertical" initialValues={data}>
           <Notice of={[problem && { tone: 'bad', title: problem }]} />
@@ -51,7 +51,7 @@ export function SettingsDrawer({ onClose }: { onClose: () => void }) {
             {WORDS.map((w) => <Form.Item key={w.key} label={w.label} name={['wording', l, w.key]}>{w.long ? <Input.TextArea autoSize={{ minRows: 2 }} maxLength={w.most} /> : <Input maxLength={w.most} placeholder={data.standard_wording[l][w.key]} />}</Form.Item>)}
             {l === 'es' && <Form.Item label="Spanish checked by" name={['wording', 'es_reviewed_by']} extra="Your Spanish is used after a qualified translator has checked it. Changed wording has to be checked again."><Input maxLength={200} placeholder="Name and date" /></Form.Item>}
           </> }))} />
-          <p className="sg-words-help">{'{agency}'} becomes your agency’s name. The private link and its last day are added to each message.</p>
+          <p className="l-quiet l-m0">{'{agency}'} becomes your agency’s name. The private link and its last day are added to each message.</p>
         </Form>
       )}
     </Drawer>
@@ -88,7 +88,7 @@ export function SendManyDrawer({ templateId, onClose }: { templateId?: string; o
     catch (e) { setProblem(errorText(e)); } finally { setBusy(false); }
   };
   return (
-    <Drawer open title="Send to many" size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot">{done ? <Button type="primary" onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void send()}>Send requests</Button></>}</div>}>
+    <Drawer open title="Send to many" size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot l-flex l-g8 l-end">{done ? <Button type="primary" onClick={onClose}>Close</Button> : <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void send()}>Send requests</Button></>}</div>}>
       {done ? (
         <>
           <p><b>{done.sent} of {done.total} sent</b></p>

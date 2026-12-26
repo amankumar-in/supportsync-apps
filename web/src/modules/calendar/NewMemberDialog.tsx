@@ -44,11 +44,11 @@ export function NewMemberDialog({ typed, onClose, onReady }: { typed: string; on
         </>
       )}
       <Form form={form} layout="vertical" hidden={Boolean(same)} initialValues={{ first_name: words[0], last_name: words.slice(1).join(' ') || undefined }}>
-        <div className="calf-form-row">
+        <div className="l-flex l-wrap l-g12">
           <Form.Item className="calf-grow" name="first_name" label="First name" rules={[{ required: true, message: 'First name is required.' }]}><Input maxLength={80} autoComplete="off" /></Form.Item>
           <Form.Item className="calf-grow" name="last_name" label="Last name" rules={[{ required: true, message: 'Last name is required.' }]}><Input maxLength={80} autoComplete="off" /></Form.Item>
         </div>
-        <div className="calf-form-row">
+        <div className="l-flex l-wrap l-g12">
           <Form.Item className="calf-grow" name="date_of_birth" label="Date of birth" rules={[{ required: true, message: 'Date of birth is required.' }]}><DateInput /></Form.Item>
           <Form.Item className="calf-grow" name="phone" label="Phone"><Input maxLength={30} autoComplete="off" /></Form.Item>
         </div>

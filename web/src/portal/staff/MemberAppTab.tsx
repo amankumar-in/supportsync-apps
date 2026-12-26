@@ -128,9 +128,9 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
   const act = (todoId: string, action: 'reopen', done: string) => void run(() => api(`/api/members/${id}/portal/todos/${todoId}/action`, { json: { action } }), done);
 
   return (
-    <div className="ps-tab">
+    <div className="l-grid l-g32">
       {d.member.safety_hold && <Alert type="error" showIcon title="Safety hold" description="Helpers have no access while the hold is on. The member can’t reset their own password." />}
-      <section className="ps-card" aria-label="Member account">
+      <section className="l-grid l-g12" aria-label="Member account">
         <header className="ps-head">
           <Typography.Title level={5}>Member account</Typography.Title>
           <span className="ps-actions">
@@ -173,12 +173,12 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         )}
       </section>
 
-      <section className="ps-card" aria-label="Family and helpers">
+      <section className="l-grid l-g12" aria-label="Family and helpers">
         <header className="ps-head"><Typography.Title level={5}>Family and helpers</Typography.Title></header>
         {d.helpers.length === 0 ? <Typography.Paragraph type="secondary">No helpers</Typography.Paragraph> : (
           <ul className="ps-list">{d.helpers.map((h) => (
             <li key={h.contact.id}>
-              <span className="ps-main"><strong>{h.contact.name}</strong>{h.contact.is_guardian && <Tag variant="filled">Guardian</Tag>}{h.grant && !h.grant.approved_at && <Tag color="gold" variant="filled">Waiting for approval</Tag>}{h.grant?.expired && <Tag color="red" variant="filled">Expired</Tag>}
+              <span className="l-grow l-min0"><strong>{h.contact.name}</strong>{h.contact.is_guardian && <Tag variant="filled">Guardian</Tag>}{h.grant && !h.grant.approved_at && <Tag color="gold" variant="filled">Waiting for approval</Tag>}{h.grant?.expired && <Tag color="red" variant="filled">Expired</Tag>}
                 <Typography.Text type="secondary" className="ps-block">{h.grant ? `Access: ${h.grant.scopes.map((s) => SCOPES[s] ?? s).join(', ') || 'None'} · ${BASES[h.grant.basis] ?? OLD_BASES[h.grant.basis] ?? h.grant.basis}${h.grant.expires_on ? ` · ${h.grant.expired ? 'Ended' : 'Ends'} ${formatDate(h.grant.expires_on)}` : ''}${h.grant.has_account ? '' : ' · No sign-in'}` : 'No access'}</Typography.Text>
                 {h.grant && <Typography.Text type="secondary" className="ps-block">{h.grant.episodes.length ? `Episodes: ${h.grant.episodes.map((e) => d.episodes.find((x) => x.id === e)?.number ?? '').join(', ')}` : 'Episodes: all that are not sensitive'}{h.grant.checked_by_name ? ` · Proof checked by ${h.grant.checked_by_name}` : ''}{h.grant.approved_by_name ? ` · Approved by ${h.grant.approved_by_name}` : ''}</Typography.Text>}
                 {h.ceiling.length === 0 && <Typography.Text type="secondary" className="ps-block">Access can be granted after their permissions are selected on their record.</Typography.Text>}
@@ -203,11 +203,11 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         )}
       </section>
 
-      {d.checkins.length > 0 && <section className="ps-card" aria-label="Check-ins before visits">
+      {d.checkins.length > 0 && <section className="l-grid l-g12" aria-label="Check-ins before visits">
         <Typography.Title level={5}>Check-ins before visits</Typography.Title>
         <ul className="ps-list">{d.checkins.map((c) => <li key={`${c.visit}:${c.step}`}><span><Typography.Text strong>{CHECK_STEPS[c.step]}</Typography.Text><Typography.Text type={c.ok ? 'secondary' : 'warning'} className="ps-block">{c.ok ? 'No change' : `Changed: ${c.note}`} · {c.proxy ? `Entered by proxy: ${c.by}` : c.assisted ? `Staff-assisted: ${c.by}` : c.by} · {formatDateTime(c.at)}</Typography.Text></span></li>)}</ul>
       </section>}
-      <section className="ps-card" aria-label="To do">
+      <section className="l-grid l-g12" aria-label="To do">
         {d.change && (
           <div className="ps-change" role="group" aria-label="New contact details">
             <Typography.Text strong>New contact details from the member, not verified</Typography.Text>
@@ -221,7 +221,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
         {d.todos.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No to-dos" /> : (
           <ul className="ps-list">{d.todos.filter((t) => canceled || t.status !== 'cancelled').slice(0, 30).map((t) => (
             <li key={t.id}>
-              <span className="ps-main"><strong>{t.title}</strong> <Tag color={TODO_STATUS[t.status]?.color ?? 'default'} variant="filled">{TODO_STATUS[t.status]?.label ?? t.status}</Tag>
+              <span className="l-grow l-min0"><strong>{t.title}</strong> <Tag color={TODO_STATUS[t.status]?.color ?? 'default'} variant="filled">{TODO_STATUS[t.status]?.label ?? t.status}</Tag>
                 <Typography.Text type="secondary" className="ps-block">{KINDS[t.kind] ?? t.kind}{t.question ? ` · ${t.question}` : ''}{t.due_on ? ` · Due ${formatDate(t.due_on)}` : ''} · {t.created_by_name} · {formatDate(t.created_at)}</Typography.Text>
                 {t.response && <Typography.Text className="ps-block ps-answer">{said(t)}: {todoAnswer(t)}{t.response.file?.document_id && <> · <Link to={`/o/document/${t.response.file.document_id}`}>Open file</Link></>}</Typography.Text>}
                 {t.notice && ['open', 'returned'].includes(t.status) && t.notice.sent !== d.todo_notice.sent && <Typography.Text type={t.notice.sent ? 'secondary' : 'warning'} className="ps-block">{t.notice.sent ? `Told by ${t.notice.channel === 'sms' ? 'text' : 'email'}. ${t.notice.reasons[0] ?? ''}` : 'Not told by text or email.'}</Typography.Text>}
@@ -247,7 +247,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <SharedDocuments memberId={id} canEdit={editable} />
       <AccessChecks memberId={id} parts={SCOPES} />
-      {can('conversation.view') && d.reads_content && <section className="ps-card" aria-label="Messages">
+      {can('conversation.view') && d.reads_content && <section className="l-grid l-g12" aria-label="Messages">
         <header className="ps-head"><Typography.Title level={5}>Messages</Typography.Title><Button onClick={() => { setReply(''); open({ kind: 'thread', thread: 'member', name: d.member.name }); }}>Open messages</Button></header>
         {d.threads.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (
           <ul className="ps-list">{d.threads.map((t) => {
@@ -263,10 +263,10 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           const result = await run(() => api<{ url: string; emailed: boolean; texted?: boolean; not_texted?: string[]; expires_at: string; kind: string; code?: string | null; sheet?: { path: string; code: string } | null }>(`/api/members/${id}/portal/invites`, { json: { kind: values.kind, email: values.email?.trim() || null, identity_method: values.identity_method, contact_id: (dialog as { contactId?: string }).contactId ?? null, send: values.kind === 'link' && values.send !== false } }), 'Invitation created');
           if (result) setLink({ sheet: (result as { sheet?: { path: string; code: string } | null }).sheet, code: (result as { code?: string | null }).code, url: (result as { url: string }).url, emailed: (result as { emailed: boolean }).emailed, texted: (result as { texted?: boolean }).texted, notTexted: (result as { not_texted?: string[] }).not_texted, expires: (result as { expires_at: string }).expires_at, kind: values.kind });
         })}>
-        {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
+        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
         <Form form={inviteForm} layout="vertical" requiredMark="optional" initialValues={{ kind: 'link', email: d.member.email ?? '', send: true }}>
           <Form.Item name="kind" label="Method" required>
-            <Radio.Group className="ps-choices" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }, { value: 'sheet', label: 'Printed sheet, after verifying identity' }]} />
+            <Radio.Group className="l-grid l-g8" options={[{ value: 'link', label: 'Email link' }, { value: 'assisted', label: 'In person, after verifying identity' }, { value: 'sheet', label: 'Printed sheet, after verifying identity' }]} />
           </Form.Item>
           <Form.Item name="identity_method" label="Identity verification" rules={[{ required: true, message: 'Identity verification is required.' }]}><Select options={Object.entries(METHODS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
@@ -312,13 +312,13 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           if (saved?.note) void message.info(saved.note, 8);
           if (saved?.waiting) void message.info('Another person approves it before the helper sees anything.', 8);
         })}>
-        {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
+        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
         {dialog?.kind === 'grant' && (
           <Form form={grantForm} layout="vertical" requiredMark="optional" initialValues={{ scopes: dialog.grant?.scopes ?? [], basis: dialog.grant?.basis ?? 'member_choice', episodes: dialog.grant?.episodes ?? [], proof: dialog.grant?.proof ?? '', expires_on: dialog.grant?.expires_on ? dayjs(dialog.grant.expires_on) : null }}>
             {/* The usual levels, as starting points: what is ticked below is what is saved (PORT-054). */}
             <div className="ps-actions">{PRESETS.map(([label, scopes]) => <Button key={label} size="small" onClick={() => grantForm.setFieldValue('scopes', scopes.filter((s) => dialog.ceiling.includes(s)))}>{label}</Button>)}</div>
             <Form.Item name="scopes" label="Access" required extra="Helpers never see the member’s own messages or items the member marked private.">
-              <Checkbox.Group className="ps-choices" options={dialog.ceiling.map((s) => ({ value: s, label: SCOPES[s] ?? s }))} />
+              <Checkbox.Group className="l-grid l-g8" options={dialog.ceiling.map((s) => ({ value: s, label: SCOPES[s] ?? s }))} />
             </Form.Item>
             <Form.Item name="basis" label="Basis" rules={[{ required: true, message: 'Basis is required.' }]}><Select options={[...Object.entries(BASES), ...(dialog.grant && OLD_BASES[dialog.grant.basis] ? Object.entries(OLD_BASES) : [])].map(([value, label]) => ({ value, label }))} /></Form.Item>
             <Form.Item noStyle shouldUpdate={(a, b) => a.basis !== b.basis}>
@@ -327,7 +327,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
                 return <Form.Item name="proof" label="What did you check?" rules={basis === 'member_choice' ? [] : [{ required: true, whitespace: true, message: 'Describe what you checked.' }]} extra={basis === 'member_choice' ? 'The member’s signed release naming this person has to be on file.' : d.settings.proof_policy[basis] ? `Your agency accepts: ${d.settings.proof_policy[basis]}` : 'For example a court order, a birth certificate or a conservatorship letter.'}><Input.TextArea autoSize={{ minRows: 2, maxRows: 4 }} maxLength={1000} /></Form.Item>;
               }}
             </Form.Item>
-            <Form.Item name="expires_on" label="Expiration date" rules={[{ required: true, message: 'Expiration date is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => !x.isAfter(agencyDay(), 'day')} className="ps-wide" /></Form.Item>
+            <Form.Item name="expires_on" label="Expiration date" rules={[{ required: true, message: 'Expiration date is required.' }]}><DatePicker format={dateFormats('MMM D, YYYY')} disabledDate={(x) => !x.isAfter(agencyDay(), 'day')} className="ss-full" /></Form.Item>
             {d.episodes.length > 0 && <Form.Item name="episodes" label="Episodes" extra="None chosen: every Episode that is not sensitive."><Select mode="multiple" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="All that are not sensitive" options={d.episodes.map((e) => ({ value: e.id, disabled: e.never, label: [e.number, e.program, e.sensitive ? 'sensitive' : null].filter(Boolean).join(' · ') }))} /></Form.Item>}
           </Form>
         )}
@@ -335,11 +335,11 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <Modal open={dialog?.kind === 'todo'} title="New to-do" okText="Send" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void todoForm.validateFields().then((values: { kind: string; title: string; question?: string; detail?: string; due_on?: Dayjs | null; only_member?: boolean; template_id?: string; episode_id?: string; fact?: string }) => run(() => api(`/api/members/${id}/portal/todos`, { json: { task_id: dialog?.kind === 'todo' ? dialog.task?.id ?? null : null, kind: values.kind, title: values.title, question: values.question || null, detail: values.detail || null, due_on: values.due_on ? values.due_on.format('YYYY-MM-DD') : null, only_member: values.only_member === true, template_id: values.template_id && !values.template_id.startsWith('std:') ? values.template_id : null, episode_id: values.episode_id ?? null, fact: values.kind === 'confirm' ? values.fact ?? null : null } }), 'Sent'))}>
-        {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
+        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
         <Form form={todoForm} layout="vertical" requiredMark="optional" initialValues={{ kind: 'answer' }}>
           {dialog?.kind === 'todo' && dialog.task && <Typography.Paragraph type="secondary">From the task: {dialog.task.subject}</Typography.Paragraph>}
           {(d.todo_templates.length > 0 || d.todo_templates_only) && <Form.Item name="template_id" label="Template" rules={d.todo_templates_only ? [{ required: true, message: 'Template is required.' }] : undefined}><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Select template" options={d.todo_templates.map((x) => ({ value: x.id, label: d.member.reads_spanish && !x.spanish ? `${x.name} · English only` : x.name }))} onChange={(pick?: string) => { const x = d.todo_templates.find((y) => y.id === pick); if (x) todoForm.setFieldsValue({ ...(x.due_days ? { due_on: agencyDay().add(x.due_days, 'day') } : {}), kind: x.todo_kind, title: x.title, ...(x.todo_kind && ASKS[x.todo_kind] ? { question: x.body, detail: x.detail ?? undefined } : { question: undefined, detail: x.body }) }); }} /></Form.Item>}
-          {d.member.reads_spanish && <Form.Item noStyle shouldUpdate>{() => { const v = todoForm.getFieldsValue() as { template_id?: string; kind?: string; title?: string; question?: string; detail?: string }; const x = d.todo_templates.find((y) => y.id === v.template_id); const asks = Boolean(ASKS[v.kind ?? '']); const same = x?.spanish && v.kind === x.todo_kind && v.title === x.title && (asks ? v.question === x.body && (v.detail ?? '') === (x.detail ?? '') : v.detail === x.body); return same ? null : <Alert className="ps-alert" type="warning" showIcon title="The member reads Spanish. This to-do will show in English." />; }}</Form.Item>}
+          {d.member.reads_spanish && <Form.Item noStyle shouldUpdate>{() => { const v = todoForm.getFieldsValue() as { template_id?: string; kind?: string; title?: string; question?: string; detail?: string }; const x = d.todo_templates.find((y) => y.id === v.template_id); const asks = Boolean(ASKS[v.kind ?? '']); const same = x?.spanish && v.kind === x.todo_kind && v.title === x.title && (asks ? v.question === x.body && (v.detail ?? '') === (x.detail ?? '') : v.detail === x.body); return same ? null : <Alert className="l-mb12" type="warning" showIcon title="The member reads Spanish. This to-do will show in English." />; }}</Form.Item>}
           <Form.Item name="kind" label="Type" required><Select disabled={d.todo_templates_only} options={Object.entries(KINDS).map(([value, label]) => ({ value, label }))} /></Form.Item>
           <Form.Item name="title" label="Title" extra="Do not include a diagnosis or service name. The title can show on a lock screen." rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} readOnly={d.todo_templates_only} /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>
@@ -352,7 +352,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
           </Form.Item>
           {d.facts.length > 0 && <Form.Item noStyle shouldUpdate={(a, b) => a.kind !== b.kind}>{({ getFieldValue }) => (getFieldValue('kind') === 'confirm' ? <Form.Item name="fact" label="Show what is on file" extra="Only a confirmed phone number or email can be shown to the member."><Select allowClear options={d.facts.map((f) => ({ value: f.fact, label: f.value }))} /></Form.Item> : null)}</Form.Item>}
           {d.episodes.some((e) => e.open) && <Form.Item name="episode_id" label="Episode"><Select allowClear options={d.episodes.filter((e) => e.open).map((e) => ({ value: e.id, label: e.label }))} /></Form.Item>}
-          <Form.Item name="due_on" label="Due date"><DatePicker format={dateFormats('MMM D, YYYY')} className="ps-wide" /></Form.Item>
+          <Form.Item name="due_on" label="Due date"><DatePicker format={dateFormats('MMM D, YYYY')} className="ss-full" /></Form.Item>
           <Form.Item noStyle shouldUpdate={(a, b) => a.episode_id !== b.episode_id}>{({ getFieldValue }) => <Form.Item name="only_member" valuePropName="checked" extra={getFieldValue('episode_id') ? 'Only helpers whose access covers this Episode can see it.' : undefined}><Checkbox>Member only (hide from helpers)</Checkbox></Form.Item>}</Form.Item>
           <Form.Item noStyle shouldUpdate>{() => {
             const v = todoForm.getFieldsValue() as { title?: string; question?: string; detail?: string; only_member?: boolean; episode_id?: string; template_id?: string };
@@ -375,11 +375,11 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <Modal open={dialog?.kind === 'answer'} title="Complete with member" okText="Save" confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void answerForm.validateFields().then((values: { choice?: string; text?: string; method: string; present: string; document_id?: string }) => run(() => api(`/api/members/${id}/portal/todos/${(dialog as { todo: { id: string } }).todo.id}/answer`, { json: { choice: values.choice ?? null, text: values.text?.trim() || null, method: values.method, present: values.present.trim(), document_id: values.document_id ?? null } }), 'Saved'))}>
-        {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
+        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
         {dialog?.kind === 'answer' && (
           <Form form={answerForm} layout="vertical" requiredMark="optional">
             <Typography.Paragraph>{dialog.todo.question ?? dialog.todo.title}</Typography.Paragraph>
-            {ANSWERS[dialog.todo.kind] && <Form.Item name="choice" label="Answer" rules={[{ required: true, message: 'Answer is required.' }]}><Radio.Group className="ps-choices" options={ANSWERS[dialog.todo.kind]} /></Form.Item>}
+            {ANSWERS[dialog.todo.kind] && <Form.Item name="choice" label="Answer" rules={[{ required: true, message: 'Answer is required.' }]}><Radio.Group className="l-grid l-g8" options={ANSWERS[dialog.todo.kind]} /></Form.Item>}
             {dialog.todo.kind !== 'review' && <Form.Item name="text" label="What the member said" rules={dialog.todo.kind === 'answer' ? [{ required: true, whitespace: true, message: 'Enter what the member said.' }] : undefined}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={4000} /></Form.Item>}
             {dialog.todo.kind === 'upload' && <Form.Item name="document_id" label="File" extra="Add the file to the member’s documents first." rules={[{ required: true, message: 'File is required.' }]}><LookupInput object="document" filters={[{ field: 'member_id', op: 'eq', value: id }]} /></Form.Item>}
             <Form.Item name="method" label="How" rules={[{ required: true, message: 'How is required.' }]}><Radio.Group options={[{ value: 'in_person', label: 'In person' }, { value: 'phone', label: 'By phone' }]} /></Form.Item>
@@ -390,16 +390,16 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
 
       <Modal open={dialog?.kind === 'reason'} title={dialog?.kind === 'reason' ? dialog.title : ''} okText={dialog?.kind === 'reason' ? dialog.ok : 'OK'} okButtonProps={{ danger: true }} confirmLoading={busy} onCancel={() => setDialog(null)} destroyOnHidden
         onOk={() => void reasonForm.validateFields().then((values: { reason: string }) => run(() => (dialog as { run: (reason: string) => Promise<unknown> }).run(values.reason.trim()), 'Done'))}>
-        {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
+        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
         <Form form={reasonForm} layout="vertical" requiredMark="optional"><Form.Item name="reason" label="Reason" extra="Saved to the record. Members see the reason only when you return a to-do." rules={[{ required: true, whitespace: true, message: 'Reason is required.' }]}><Input.TextArea autoSize={{ minRows: 2 }} maxLength={500} /></Form.Item></Form>
       </Modal>
 
       <Modal open={dialog?.kind === 'thread'} title={dialog?.kind === 'thread' ? `Messages with ${dialog.name}` : ''} footer={null} onCancel={() => setDialog(null)} destroyOnHidden width={640}>
-        {problem && <Alert className="ps-alert" type="error" showIcon title={problem} />}
+        {problem && <Alert className="l-mb12" type="error" showIcon title={problem} />}
         {thread.isLoading ? <Skeleton active /> : (
           <>
             {messages.length === 0 ? <Typography.Paragraph type="secondary">No messages</Typography.Paragraph> : (
-              <ol className="ps-thread">{messages.map((m) => <li key={m.id} className={m.direction === 'out' ? 'is-out' : 'is-in'}><div className="ps-bubble">{m.body}{m.files.map((f) => <div key={f.id}><a href={fileUrl(f.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> {f.name}</a></div>)}</div><Typography.Text type="secondary" className="ps-meta">{m.author_name} · {formatDateTime(m.created_at)}{m.direction === 'out' ? (m.read_at ? ` · Read ${formatDateTime(m.read_at)}` : ' · Not read') : ''}</Typography.Text></li>)}</ol>
+              <ol className="ps-thread">{messages.map((m) => <li key={m.id} className={m.direction === 'out' ? 'is-out' : 'is-in'}><div className="ps-bubble">{m.body}{m.files.map((f) => <div key={f.id}><a href={fileUrl(f.id)} target="_blank" rel="noreferrer"><PaperClipOutlined /> {f.name}</a></div>)}</div><Typography.Text type="secondary" className="l-tiny">{m.author_name} · {formatDateTime(m.created_at)}{m.direction === 'out' ? (m.read_at ? ` · Read ${formatDateTime(m.read_at)}` : ' · Not read') : ''}</Typography.Text></li>)}</ol>
             )}
             {editable && can('conversation.edit') && (
               <div className="ps-reply">
@@ -412,7 +412,7 @@ export function MemberAppTab({ member }: { member: RecordRow }) {
       </Modal>
 
       <Modal open={dialog?.kind === 'preview'} title={dialog?.kind === 'preview' ? `Member website preview: ${dialog.name}` : ''} footer={null} onCancel={() => setDialog(null)} destroyOnHidden width={640}>
-        <Alert className="ps-alert" type="info" showIcon title="Preview only" description="Opening this preview is logged. Nothing here can be answered, sent, or signed." />
+        <Alert className="l-mb12" type="info" showIcon title="Preview only" description="Opening this preview is logged. Nothing here can be answered, sent, or signed." />
         {preview.isLoading ? <Skeleton active /> : preview.error || !preview.data ? <Alert type="error" showIcon title={(preview.error as Error | null)?.message ?? 'Could not load preview.'} /> : (() => {
           const p = preview.data as { scopes: string[]; todos: Array<{ id: string; title: string }>; toSign: Array<{ id: string; title: string }>; forms: Array<{ id: string; title: string }>; nextAppointment: { start: string; kind_name: string | null } | null; unread: number; documents: { available: boolean; documents: Array<{ id: string; name: string }> }; carePlan: { shared?: boolean } | null };
           const line = (label: string, value: string) => <li key={label}><strong>{label}</strong><Typography.Text type="secondary" className="ps-block">{value}</Typography.Text></li>;

@@ -23,10 +23,10 @@ export function Versions({ detail, onView }: { detail: Detail; onView: (version:
         { title: 'Version', key: 'version', width: 120, render: (_, v) => <b>Version {v.version}</b> },
         { title: 'Status', key: 'status', width: 120, render: (_, v) => state(v) },
         { title: 'Date', key: 'date', render: (_, v) => formatDateTime(v.published_at ?? v.updated_at ?? v.created_at) },
-        { title: 'What changed and why', key: 'notes', render: (_, v) => v.notes ?? <span className="wfb-quiet">None</span> },
+        { title: 'What changed and why', key: 'notes', render: (_, v) => v.notes ?? <span className="l-quiet l-plain">None</span> },
         { title: 'Active cases', key: 'running', align: 'right', width: 120, render: (_, v) => v.running ?? 0 },
       ]} />
-      {versions.length > 1 && <Section title="Compare" className="wfb-gap" extra={<div className="wfb-compare"><Select aria-label="Earlier version" value={from} options={options} onChange={(v: number) => setPair({ from: v, to })} showSearch={searchBox(options.length)} /><span>with</span><Select aria-label="Later version" value={to} options={options} onChange={(v: number) => setPair({ from, to: v })} showSearch={searchBox(options.length)} /></div>}>
+      {versions.length > 1 && <Section title="Compare" className="wfb-gap" extra={<div className="wfb-compare l-mid l-flex l-wrap l-g8"><Select aria-label="Earlier version" value={from} options={options} onChange={(v: number) => setPair({ from: v, to })} showSearch={searchBox(options.length)} /><span>with</span><Select aria-label="Later version" value={to} options={options} onChange={(v: number) => setPair({ from, to: v })} showSearch={searchBox(options.length)} /></div>}>
         {from === to ? <p className="wfb-say">Choose two different versions.</p> : diff.isLoading ? <Skeleton active /> : diff.error ? <Nothing title="The versions could not be compared" action={<Button onClick={() => void diff.refetch()}>Try again</Button>}>{errorText(diff.error)}</Nothing> : <Changes of={diff.data?.changes ?? []} />}
       </Section>}
     </>

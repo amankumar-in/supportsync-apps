@@ -48,12 +48,12 @@ function AssignMenu({ detail, boot, onSaved, open, onOpenChange }: { detail: Thr
         options={[{ value: meta.user.id, label: `${meta.user.name} (me)` }, ...people.filter((p) => p.id !== meta.user.id).map((p) => ({ value: p.id, label: p.name }))]}
         onChange={(v) => void save('person', { assigneeId: v ?? null }, v ? 'Assigned' : 'Unassigned')} loading={may.isPending || busy} disabled={busy} status={problem?.at === 'person' ? 'error' : undefined} notFoundContent={may.isPending ? 'Loading' : may.error ? errorText(may.error) : undefined} />
       {problem?.at === 'person' && <Typography.Text type="danger" role="alert">{problem.words}</Typography.Text>}
-      {closed > 0 && t.member_id && <Typography.Text type="secondary" className="msg-assign-note">Not listed: {count(closed, 'person', 'people')} who can’t open this member’s record.</Typography.Text>}
+      {closed > 0 && t.member_id && <Typography.Text type="secondary" className="l-tiny">Not listed: {count(closed, 'person', 'people')} who can’t open this member’s record.</Typography.Text>}
       <Typography.Text type="secondary">Team inbox</Typography.Text>
       <Select allowClear placeholder="None" className="ss-full" value={t.queue_id ?? undefined} aria-label="Move to a team inbox" options={boot.queues.filter((q) => q.active !== false).map((q) => ({ value: q.id, label: q.name }))}
         onChange={(v) => void save('inbox', { queueId: v ?? null }, 'Moved')} disabled={busy} status={problem?.at === 'inbox' ? 'error' : undefined} />
       {problem?.at === 'inbox' && <Typography.Text type="danger" role="alert">{problem.words}</Typography.Text>}
-      <Typography.Text type="secondary" className="msg-assign-note">If the assignee is away, the conversation goes to their backup.</Typography.Text>
+      <Typography.Text type="secondary" className="l-tiny">If the assignee is away, the conversation goes to their backup.</Typography.Text>
     </div>
   );
   return (
@@ -86,7 +86,7 @@ function MessageItem({ m, fix, mine, onAction, canEdit, canFile, others, last, o
       {kind !== 'out' && <Avatar size="small" className="msg-avatar">{initials(m.author_name ?? '?')}</Avatar>}
       <div className="msg-bubble-wrap">
         <div className="msg-meta">
-          <span className="msg-author">{kind === 'note' ? `Note by ${m.author_name ?? 'staff'}` : mine ? 'You' : m.author_name ?? 'Unknown'}</span>
+          <span className="l-quiet l-strong">{kind === 'note' ? `Note by ${m.author_name ?? 'staff'}` : mine ? 'You' : m.author_name ?? 'Unknown'}</span>
           <span className="msg-meta-channel">{channelIcon(m.channel)} {CHANNEL_LABELS[m.channel]}{m.direction === 'out' && m.to_address ? ` to ${m.channel === 'sms' || m.channel === 'call' ? formatPhone(m.to_address) : m.to_address}` : ''}</span>
           <time dateTime={m.created_at} title={`${fullWhen(m.created_at)}${m.direction === 'in' && m.staff_opened_at ? `. Opened ${fullWhen(m.staff_opened_at)}` : ''}`}>{zoned(m.created_at).format('h:mm A')}</time>
         </div>
@@ -289,7 +289,7 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
             {(t.tags ?? []).map((tag) => <Tag key={tag} variant="outlined">{tag}</Tag>)}
           </div>
         </div>
-        <Space size={6} className="msg-conv-actions" wrap>
+        <Space size={6} className="msg-conv-actions l-push" wrap>
           {canEdit && <AssignMenu detail={detail} boot={boot} onSaved={changed} open={assignOpen} onOpenChange={setAssignOpen} />}
           {canEdit && (t.snoozed ? <Button onClick={() => void patch({ snoozedUntil: null }, 'Snooze cleared')}>End snooze</Button> : <Tooltip title="Snooze (s)"><Button icon={<ClockCircleOutlined />} onClick={() => setDialog('snooze')} aria-label="Snooze" /></Tooltip>)}
           {canEdit && <Button icon={<CheckOutlined />} aria-label={t.status === 'closed' ? 'Reopen' : 'Close'} onClick={closeOrReopen}><span className="pg-word">{t.status === 'closed' ? 'Reopen' : 'Close'}</span></Button>}
@@ -314,11 +314,11 @@ export const Conversation = forwardRef<ConversationHandle, { id: string; boot: B
       )}
       <div className="msg-scroll" ref={scroller} tabIndex={0} aria-label="Messages">
         {detail.messages.length === 0 ? <Empty className="msg-pad" image={Empty.PRESENTED_IMAGE_SIMPLE} description="No messages yet" /> : (
-          <ol className="msg-list">
+          <ol className="l-list l-grid l-g10">
             {!whole && detail.messages.length > FOLD + 4 && <li className="msg-earlier"><Button size="small" onClick={() => setWhole(true)}>Show {detail.messages.length - FOLD} earlier</Button></li>}
             {grouped.map((g) => (
               <li key={g.day} className="msg-day"><div className="msg-day-label"><span>{dayLabel(g.day)}</span></div>
-                <ol className="msg-list">{g.items.map((m) => <MessageItem key={m.id} m={m} fix={fixFor(m)} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
+                <ol className="l-list l-grid l-g10">{g.items.map((m) => <MessageItem key={m.id} m={m} fix={fixFor(m)} mine={m.author_user_id === meta.user.id} onAction={(a, x) => void onAction(a, x)} canEdit={canEdit} canFile={can('document.create') && !t.sensitive} others={detail.others.length > 0} last={m.id === lastEmail} onChanged={() => void changed()} />)}</ol>
               </li>
             ))}
           </ol>

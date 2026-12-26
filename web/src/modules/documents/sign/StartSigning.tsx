@@ -101,7 +101,7 @@ export function StartSigningButton({ documentId, documentName, memberId, object,
           <Form.Item label="Signers" extra={sale ? 'Order forms and BAAs are signed by both sides.' : undefined}>
             {suggestions.isLoading ? <Spin size="small" /> : (
               <>
-                <Checkbox.Group className="ss-sig-suggest" value={chosen} onChange={(v) => setPicked(oneForMember(v as string[], chosen, options))}>
+                <Checkbox.Group className="ss-sig-suggest l-grid l-g8" value={chosen} onChange={(v) => setPicked(oneForMember(v as string[], chosen, options))}>
                   {options.map((s) => (
                     <Checkbox key={keyOf(s)} value={keyOf(s)} disabled={Boolean(s.blocked)}>
                       <span>{s.name} <Tag variant="filled">{KIND_LABEL[s.kind]}</Tag></span>

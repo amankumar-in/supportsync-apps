@@ -82,13 +82,13 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
       {(d) => {
         const grouped = GROUPS.map(([key, title]) => ({ key, title, rows: d.items.filter((i) => i.group === key) })).filter((g) => g.rows.length);
         const itemColumns = (group: string): ColumnsType<Item> => [
-          { title: 'Course', key: 'c', sorter: (a, b) => a.course.title.localeCompare(b.course.title), render: (_, i) => <><b>{i.course.title}</b><span className="wf-sub">{[i.course.version ? `Version ${i.course.version}` : null, i.course.hours ? `${i.course.hours} ${i.course.hours === 1 ? 'hour' : 'hours'}` : null, i.course.language ? pick('language', i.course.language) : null].filter(Boolean).join(' · ')}</span>{i.accommodation && <span className="wf-sub">Accommodation: {i.accommodation}</span>}</> },
+          { title: 'Course', key: 'c', sorter: (a, b) => a.course.title.localeCompare(b.course.title), render: (_, i) => <><b>{i.course.title}</b><span className="wf-sub l-quiet l-block l-small">{[i.course.version ? `Version ${i.course.version}` : null, i.course.hours ? `${i.course.hours} ${i.course.hours === 1 ? 'hour' : 'hours'}` : null, i.course.language ? pick('language', i.course.language) : null].filter(Boolean).join(' · ')}</span>{i.accommodation && <span className="wf-sub l-quiet l-block l-small">Accommodation: {i.accommodation}</span>}</> },
           ...(group === 'completed' ? [
             { title: 'Completed', key: 'on', render: (_: unknown, i: Item) => formatDate(i.completed_on) },
             { title: 'Valid until', key: 'd', render: (_: unknown, i: Item) => formatDate(i.expires_on) },
           ] : [
             { title: 'Status', key: 's', render: (_: unknown, i: Item) => <Status tone={toneOf(STATUS_COLOR[i.status])}>{i.status_label}</Status> },
-            { title: 'Due date', key: 'd', sorter: (a: Item, b: Item) => String(a.due_date ?? '9999').localeCompare(String(b.due_date ?? '9999')), render: (_: unknown, i: Item) => <>{formatDate(i.due_date)}{i.due_rule && <span className="wf-sub">{i.due_rule}</span>}</> },
+            { title: 'Due date', key: 'd', sorter: (a: Item, b: Item) => String(a.due_date ?? '9999').localeCompare(String(b.due_date ?? '9999')), render: (_: unknown, i: Item) => <>{formatDate(i.due_date)}{i.due_rule && <span className="wf-sub l-quiet l-block l-small">{i.due_rule}</span>}</> },
           ]),
           { title: 'Required by', key: 'src', render: (_, i) => (i.sources.length ? <Button type="link" size="small" className="wf-why" onClick={() => setWhy(i)}>{i.sources.map((w) => w.applies_to ?? pick('wf_source_type', w.type)).filter((v, n, l) => v && l.indexOf(v) === n).join(', ') || 'Agency'}</Button> : '') },
           { title: '', key: 'a', align: 'right', render: (_, i) => (group === 'completed' || group === 'pending' ? null : (
@@ -111,7 +111,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
           ...(manage ? [{ title: '', key: 'fix', align: 'right' as const, render: (_: unknown, t: TranscriptRow) => <Button size="small" type="link" onClick={() => setCorrecting(t)}>Correct</Button> }] : []),
         ];
         return (
-          <div className="wf-stack">
+          <div className="wf-stack l-flex l-col l-g16">
             {!self && <Notice of={[{ tone: 'info', title: <span>Training for <strong>{d.person.name}</strong> · {d.person.role}. <Link to="/workforce/training">Back to my training</Link></span> }]} />}
             {!d.gate.allowed && d.gate.message ? <Notice of={[{ tone: 'warn', title: d.gate.message }]} /> : null}
             <div className="wf-filters">
@@ -125,7 +125,7 @@ function MyTraining({ userId, self }: { userId: string; self: boolean }) {
               </section>
             ))}
             <section aria-label="Transcript">
-              <div className="wf-filters wf-between">
+              <div className="wf-filters l-between">
                 <Typography.Title level={5}>Transcript</Typography.Title>
                 <span className="wf-filters"><Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=csv`)}>Export CSV</Button>
                 <Button icon={<Icon name="download" />} onClick={() => void act.download(`/api/workforce/training/transcript/${userId}?format=pdf`)}>Download PDF</Button></span>
@@ -148,7 +148,7 @@ function WhyDialog({ item, onClose }: { item: Item; onClose: () => void }) {
   const pick = usePick();
   return (
     <Modal open title={`Why ${item.course.title} is required`} footer={<Button onClick={onClose}>Close</Button>} onCancel={onClose}>
-      <div className="wf-stack">
+      <div className="wf-stack l-flex l-col l-g16">
         {item.sources.map((w) => (
           <Facts key={w.id} items={[
             ['Requirement', w.status === 'confirmed' ? 'Required' : w.label === 'recommended' ? 'Recommended' : pick('wf_requirement_status', w.status)], ['Applies to', w.applies_to ?? 'All staff in the chosen roles'],
@@ -301,7 +301,7 @@ function TeamTab({ manage }: { manage: boolean }) {
           })),
         ];
         return (
-          <div className="wf-stack">
+          <div className="wf-stack l-flex l-col l-g16">
             <div className="wf-filters">
               <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
               <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roleOptions} />
@@ -352,7 +352,7 @@ function CoursesTab() {
   const missingOf = (r: RecordRow) => REQUIREMENT_FIELDS.filter(([key]) => !r[key]).map(([, label]) => label);
   const columns: ColumnsType<RecordRow> = [
     { title: 'Course', key: 'c', sorter: (a, b) => String(a._labels?.course_id ?? '').localeCompare(String(b._labels?.course_id ?? '')), render: (_, r) => <b>{r._labels?.course_id ?? ''}</b> },
-    { title: 'Requirement', key: 'l', render: (_, r) => <span>{pick('wf_requirement_label', r.label)}{r.candidate_required ? <span className="wf-sub">Proposed</span> : null}</span> },
+    { title: 'Requirement', key: 'l', render: (_, r) => <span>{pick('wf_requirement_label', r.label)}{r.candidate_required ? <span className="wf-sub l-quiet l-block l-small">Proposed</span> : null}</span> },
     { title: 'Source status', key: 's', render: (_, r) => <Status tone={r.status === 'confirmed' ? 'good' : r.status ? 'warn' : 'none'}>{pick('wf_requirement_status', r.status)}</Status> },
     { title: 'Missing', key: 'm', responsive: ['md'], render: (_, r) => { const m = missingOf(r); return m.length ? <Typography.Text type="secondary" className="wf-missing">{m.join(', ')}</Typography.Text> : r.source_verified_by ? '' : <Typography.Text type="secondary">Pending second verification</Typography.Text>; } },
     { title: 'Applies to', key: 'w', render: (_, r) => [r._labels?.payer_id, r._labels?.program_id].filter(Boolean).join(', ') || 'All programs' },
@@ -370,7 +370,7 @@ function CoursesTab() {
     } },
   ];
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <Courses />
       <Card size="small" title="Requirements" extra={can('training_requirement.create') && <Button onClick={() => setAdding(true)}>Add requirement</Button>}>
         <Loading query={requirements} rows={3}>
@@ -380,9 +380,9 @@ function CoursesTab() {
       <Card size="small" title="Starter packs">
         <Loading query={packs} rows={2}>
           {(d) => (
-            <div className="wf-stack">
+            <div className="wf-stack l-flex l-col l-g16">
               {d.packs.map((p) => (
-                <div key={p.key} className="wf-filters wf-between">
+                <div key={p.key} className="wf-filters l-between">
                   <span><strong>{p.name}</strong><Typography.Text type="secondary"> · {count(p.items, 'course')}</Typography.Text><br /><Typography.Text type="secondary">{p.description}</Typography.Text></span>
                   <Button onClick={() => void act.save(() => api<{ created: number; skipped: number }>(`/api/workforce/training/packs/${p.key}`, { json: {} }), (r: { created: number; skipped: number }) => `Pack installed: ${r.created} added, ${r.skipped} skipped`).then((ok) => ok && done())}>Install pack</Button>
                 </div>
@@ -423,7 +423,7 @@ function VerifyTab({ rows, manage }: { rows: RecordRow[]; manage: boolean }) {
     )) },
   ];
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <DataTable<RecordRow> opens={null} rowKey="id" size="middle" columns={columns} dataSource={rows} pagination={false} locale={{ emptyText: 'No pending completions' }} cards={[]} scroll={{ x: 'max-content' }} />
       <Modal open={Boolean(rejecting)} title="Reject completion" okText="Reject" okButtonProps={{ danger: true }} onCancel={() => setRejecting(null)} destroyOnHidden
         onOk={() => void form.validateFields().then(async (v) => { if (await decide(rejecting!, false, v.note)) setRejecting(null); }).catch(() => null)}>

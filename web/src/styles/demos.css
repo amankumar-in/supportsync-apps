@@ -2,10 +2,7 @@
 .demo-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); column-gap: var(--ss-16); }
 .demo-fields .ss-number { width: 100%; }
 .demo-type .ant-form-item { margin-bottom: var(--ss-8); }
-.demo-save { display: flex; justify-content: flex-end; }
 .demo-day { display: grid; grid-template-columns: 9rem 1fr; gap: var(--ss-12); align-items: start; padding-block: var(--ss-8); border-bottom: 1px solid var(--ant-color-border-secondary); }
-.demo-block { margin-bottom: var(--ss-8); }
 .demo-block .ant-select { width: 8rem; }
-.demo-message { white-space: pre-wrap; }
 .demo-said.ant-typography { margin: 0; max-width: 28rem; }
 @media (max-width: 480px) { .demo-day { grid-template-columns: 1fr; gap: var(--ss-4); } }

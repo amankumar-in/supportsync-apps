@@ -58,7 +58,7 @@ function Editor({ settings, template, onClose }: { settings: { transitionFollowU
                   <Button type="text" danger icon={<DeleteOutlined />} aria-label="Remove task" onClick={() => change(k.value, rows(k.value).filter((_, j) => j !== i))} />
                 </div>
               ))}
-              <div className="cl-row">
+              <div className="l-mid l-flex l-wrap l-g8">
                 <Button size="small" icon={<PlusOutlined />} disabled={rows(k.value).length >= 10} onClick={() => change(k.value, [...rows(k.value), { subject: '', dueDays: 3, priority: 'normal' }])}>Add task</Button>
                 {own[k.value] && <Button size="small" type="link" onClick={() => reset(k.value)}>Restore defaults</Button>}
               </div>

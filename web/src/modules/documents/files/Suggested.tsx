@@ -20,7 +20,7 @@ export function Suggested() {
       <ul className="dx-grid">
         {worth.map((d, index) => (
           <li key={d.id}>
-            <button type="button" className="dx-card" onClick={() => setOpen(index)}><Thumb doc={d} /><span className="dx-name-text">{d.name}</span></button>
+            <button type="button" className="dx-card" onClick={() => setOpen(index)}><Thumb doc={d} /><span className="dx-name-text l-cut">{d.name}</span></button>
             <span className="dx-card-foot"><small>{d.reason}</small></span>
           </li>
         ))}

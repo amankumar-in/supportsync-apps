@@ -40,7 +40,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
     try { await (asks ? answerSent(step, v) : finishStep(step, v)); void message.success(asks ? 'Answer saved' : step.kind === 'decision' ? 'Decision saved' : 'Step completed'); refresh(); onClose(); } catch (e) { setProblem(e instanceof Error ? e.message : 'This could not be saved. Try again.'); setBusy(false); }
   };
   const given = (e: EvidenceDef): ReactNode => {
-    const v = step?.evidenceGiven?.[e.key]; if (v === undefined || v === null || v === '') return <span className="wfb-quiet">Not given</span>;
+    const v = step?.evidenceGiven?.[e.key]; if (v === undefined || v === null || v === '') return <span className="l-quiet l-plain">Not given</span>;
     if (e.type === 'attachment') { const name = data?.files?.[String(v)]; return name ? <Link to={`/o/document/${String(v)}`}>{name}</Link> : /^[0-9a-f-]{36}$/.test(String(v)) ? 'A document you may not open' : String(v); }
     if (typeof v === 'boolean') return v ? 'Yes' : 'No'; if (e.type === 'date') return formatDate(String(v)); if (Array.isArray(v)) return v.map((x) => option(e.picklist, String(x))?.label ?? 'A choice that no longer exists').join(', '); return String(v);
   };
@@ -57,7 +57,7 @@ export function StepDrawer({ stepId, onClose, actions, canEdit, recordLink }: { 
         {step.description && <p className="wfb-say">{step.description}</p>}
         <Facts items={[
           ['Status', <>{<StepState key="s" status={step.status} />}{step.iteration > 1 && `, ${ordinal(step.iteration)} time`}</>],
-          ['Responsible', step.owner ? step.owner.name : step.roleLabel ?? <span className="wfb-quiet">No one</span>],
+          ['Responsible', step.owner ? step.owner.name : step.roleLabel ?? <span className="l-quiet l-plain">No one</span>],
           Boolean(step.ownerNote) && ['Why this person', step.ownerNote],
           !ended && ['Due', <Due key="d" step={step} />],
           !ended && Boolean(step.deadline?.text) && ['Deadline rule', step.deadline!.text],

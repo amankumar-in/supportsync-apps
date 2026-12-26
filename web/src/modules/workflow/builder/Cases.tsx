@@ -31,7 +31,7 @@ export function MoveCases({ definitionId, onClose }: { definitionId: string; onC
           { title: 'Case', key: 'case', render: (_, r) => <b>{names.get(r.instanceId) ?? 'Case'}</b> },
           { title: 'Now on', key: 'from', width: 100, render: (_, r) => `Version ${r.fromVersion}` },
           { title: 'New steps', key: 'added', width: 100, align: 'right', render: (_, r) => r.stepsAdded },
-          { title: 'Steps closed', key: 'closed', render: (_, r) => (r.openStepsClosed.length ? <ul className="wfb-links">{r.openStepsClosed.map((t) => <li key={t}>{t}</li>)}</ul> : <span className="wfb-quiet">None</span>) },
+          { title: 'Steps closed', key: 'closed', render: (_, r) => (r.openStepsClosed.length ? <ul className="wfb-links">{r.openStepsClosed.map((t) => <li key={t}>{t}</li>)}</ul> : <span className="l-quiet l-plain">None</span>) },
         ]} />
         {refused && <Alert type="error" showIcon className="ss-gap-top" title={refused} />}
       </>}
@@ -50,7 +50,7 @@ export function Cases({ definitionId, latest }: { definitionId: string; latest: 
         { title: 'Case', key: 'case', render: (_, r) => <b>{r.subject_label ?? 'Case'}</b> },
         { title: 'Version', key: 'version', render: (_, r) => <>Version {r.version}{status === 'active' && latest !== null && r.version < latest && <> <Status tone="warn">Older</Status></>}</> },
         { title: 'Started', key: 'started', render: (_, r) => formatDate(r.started_at) },
-        ...(status === 'active' ? [{ title: 'Open steps', key: 'open', render: (_: unknown, r: InstanceRow) => <>{r.open_steps}{r.overdue_steps > 0 && <> <Status tone="bad">{r.overdue_steps} overdue</Status></>}</> }] : [{ title: 'Ended', key: 'ended', render: (_: unknown, r: InstanceRow) => (r.completed_at ? formatDate(r.completed_at) : <span className="wfb-quiet">Not recorded</span>) }]),
+        ...(status === 'active' ? [{ title: 'Open steps', key: 'open', render: (_: unknown, r: InstanceRow) => <>{r.open_steps}{r.overdue_steps > 0 && <> <Status tone="bad">{r.overdue_steps} overdue</Status></>}</> }] : [{ title: 'Ended', key: 'ended', render: (_: unknown, r: InstanceRow) => (r.completed_at ? formatDate(r.completed_at) : <span className="l-quiet l-plain">Not recorded</span>) }]),
       ]} />
     </>
   );

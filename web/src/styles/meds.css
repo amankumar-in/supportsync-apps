@@ -18,14 +18,9 @@
 .md-ask { color: var(--ss-warn); font-weight: 600; }
 .md-above { margin: 0 0 var(--ss-16); }
 .md-above b { margin-inline-end: var(--ss-8); }
-.md-plain { list-style: none; margin: 0; padding: 0; }
-.md-stack { display: grid; gap: var(--ss-8); justify-items: start; }
-.md-links { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-8); }
 .md-links li { display: grid; }
 .md-links span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.md-small { display: block; font-weight: 400; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .md-link.ant-btn { padding: 0; height: auto; white-space: normal; text-align: start; }
-.md-activity { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ss-12); }
 .md-activity li { display: grid; }
 .md-activity span { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .md-activity p { margin: var(--ss-4) 0 0; white-space: pre-wrap; }
@@ -39,17 +34,14 @@
 .md-foot > .md-left { margin-inline-end: auto; }
 .md-two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-16); }
 .md-three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 var(--ss-16); }
-.md-gap { margin-top: var(--ss-16); }
 .md-part { font-size: var(--ss-text-section); font-weight: 600; margin: var(--ss-16) 0 var(--ss-8); }
 .md-preview { margin: 0 0 var(--ss-16); padding: var(--ss-8) var(--ss-12); border: 1px solid var(--ss-line); border-radius: var(--ant-border-radius); font-weight: 600; }
 .md-preview.is-bad { color: var(--ss-warn); }
-.md-times { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 .md-times > span { display: inline-flex; align-items: center; width: 11rem; }
 .md-field { display: flex; flex-direction: column; gap: var(--ss-8); }
 .md-result { display: grid; grid-template-columns: 1.8fr 1.3fr 1fr 1.8fr 1.3fr var(--ss-32); gap: 0 var(--ss-12); align-items: start; }
 .md-result.is-words { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr) 1fr var(--ss-32); }
 .md-result > .md-remove { margin-top: 30px; }
-.md-about { display: grid; margin-bottom: var(--ss-16); }
 .md-about small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .md-readings { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: 0 var(--ss-16); }
 .md-settings { max-width: 54rem; }
@@ -62,7 +54,6 @@
 .md-people button:hover { background: var(--ant-color-fill-quaternary); }
 .md-people button.is-on { background: var(--ss-selected); }
 .md-people button:focus-visible, .md-done:focus-visible, .md-cell:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: -2px; }
-.md-doses { min-width: 0; }
 .md-member h2 { margin: 0; font-size: var(--ss-text-lead); font-weight: 600; }
 .md-doses .pg-section { margin-top: var(--ss-24); }
 .md-row { display: grid; grid-template-columns: 7rem minmax(0, 1fr) minmax(0, max-content); gap: var(--ss-12); align-items: start; padding: var(--ss-12) 0; border-bottom: 1px solid var(--ss-line); }
@@ -122,7 +113,4 @@ button.md-cell { cursor: pointer; }
 .md-count { width: 10rem; }
 .md-test { display: inline-block; min-width: 9rem; white-space: normal; }
 @media (max-width: 600px) { .md-test { min-width: 0; } }
-
-/* The lab's report on the result form: its name, and a way to take it off again. */
-.md-report { display: flex; align-items: center; gap: var(--ss-8); }
 .md-report span { min-width: 0; overflow-wrap: anywhere; }

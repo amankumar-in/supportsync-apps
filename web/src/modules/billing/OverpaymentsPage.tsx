@@ -23,7 +23,7 @@ import { count, DeadlineTag, DueSoon, errorText, FormDialog, label, LoadError, M
 const OPEN = ['open', 'confirmed', 'notice_sent']; const isOpen = (r: RecordRow) => OPEN.includes(String(r.status)); const size = (r: RecordRow) => Math.abs(Number(r.amount ?? 0));
 /** What is still to return: the payer may have taken part of it back already. */
 const left = (r: RecordRow) => Math.max(0, Math.round((size(r) - Number(r.recouped ?? 0)) * 100) / 100);
-const lines = (of: Array<{ key: string; label: string }>) => <span className="bl-stack-tight">{of.map((i) => <span key={i.key}>{i.label}</span>)}</span>;
+const lines = (of: Array<{ key: string; label: string }>) => <span className="bl-stack-tight l-grid l-g8">{of.map((i) => <span key={i.key}>{i.label}</span>)}</span>;
 /** The step a case waits for. */
 const nextStep = (r: RecordRow) => (!isOpen(r) ? 'Done' : !r.reason_sent || !r.notice_approved_by && !(r.notice_checklist as string[] | null)?.length ? 'Write the notice' : !r.notice_approved_by ? 'Approve the notice' : !r.approved_by ? 'Approve the return' : 'Refund payer');
 
@@ -116,7 +116,7 @@ function Case({ c }: { c: RecordRow }) {
       </Columns>
       {ask === 'notice' && <FormDialog<{ reason: string; checked?: string[] }> wide title="Notice to the payer" ok="Save notice" about={c.notice_approved_by ? 'A changed notice has to be approved again.' : 'Your agency writes and sends the notice. Record its contents here.'} initial={{ reason: String(c.reason_sent ?? ''), checked }} onClose={() => setAsk(null)} onSave={saveNotice}>
         <AiText place="billing" field="payer_reason" name="reason" label="Reason given to the payer" rules={[required('Reason given to the payer')]} />
-        <Form.Item name="checked" label="The notice contains"><Checkbox.Group className="bl-stack-tight" options={items.map((i) => ({ value: i.key, label: i.label }))} /></Form.Item>
+        <Form.Item name="checked" label="The notice contains"><Checkbox.Group className="bl-stack-tight l-grid l-g8" options={items.map((i) => ({ value: i.key, label: i.label }))} /></Form.Item>
       </FormDialog>}
       {ask === 'return' && <FormDialog<{ method: string; on: string; proof: string }> title="Record return" ok="Record return" about={`${money(left(c))} went back to ${label(c, 'payer_id', 'the payer')}. This is posted to the ledger and closes the case.`} initial={{ on: agencyToday() }} onClose={() => setAsk(null)} onSave={async (v) => { await billingPost(`/overpayments/${c.id}/return`, { method: v.method, on: v.on, proof: v.proof.trim() }); refresh(); message.success('Return recorded'); }}>
         <Form.Item name="on" label="Date returned" rules={[required('Date returned')]}><DateInput what="Date returned" max="today" /></Form.Item><ReturnFields />

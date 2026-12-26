@@ -53,7 +53,7 @@ export function CameraShot({ side, onShot, onFile }: { side: 'front' | 'back'; o
 
   if (problem) return <Alert type="warning" showIcon title={problem} action={<Button size="small" onClick={onFile}>Choose file</Button>} />;
   return (
-    <div className="cs-camera">
+    <div className="l-grid l-g8">
       <div className="cs-camera-view">
         <video ref={video} playsInline muted aria-label={`Camera: ${side} of card`} />
         <div ref={frame} className="cs-camera-frame" aria-hidden />

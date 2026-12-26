@@ -41,7 +41,7 @@ export function VisitLog({ v, set }: Pick<Tools, 'v' | 'set'>) {
   if (!v.log.length) return <p className="vv-quiet">No activity</p>;
   return (
     <>
-      <ol className="vv-log">{v.log.map((e) => { const more = detailOf(e); return (
+      <ol className="vv-log l-list">{v.log.map((e) => { const more = detailOf(e); return (
         <li key={String(e.id)} className={e.kind === 'correction' ? 'is-fix' : undefined}><time>{formatDateTime(e.at)}</time><span>{!alone(e.kind) && <b>{e.label ?? 'Someone'} </b>}{wordsOf(e.kind)}{more && `: ${more}`}</span>{v.can.host && e.kind !== 'correction' && <Button size="small" type="text" onClick={() => setFix(e)}>Correct</Button>}</li>
       ); })}</ol>
       {fix && (

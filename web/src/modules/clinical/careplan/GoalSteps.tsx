@@ -41,7 +41,7 @@ export function GoalSteps({ episodeId, goal, objectives, interventions, madeFor,
     <Drawer open onClose={onClose} size={640} title="Objectives and actions" footer={<div className="clp-drawer-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy === 'save'} disabled={total === 0} onClick={() => void save()}>Save {total} {total === 1 ? 'step' : 'steps'}</Button></div>}>
       <Typography.Paragraph strong>{goal.text}</Typography.Paragraph>
       {keep.length + objectives.length + interventions.length > 0 && <>
-        <div className="cl-row"><Typography.Title level={5} className="clp-form-title">Current</Typography.Title>{keep.length > 0 && <Button type="link" size="small" onClick={() => setKeep([])}>Clear all</Button>}</div>
+        <div className="l-mid l-flex l-wrap l-g8"><Typography.Title level={5} className="clp-form-title">Current</Typography.Title>{keep.length > 0 && <Button type="link" size="small" onClick={() => setKeep([])}>Clear all</Button>}</div>
         {madeFor && <Alert className="ss-gap-bottom" type="warning" showIcon title={`Made for “${madeFor}”`} />}{lines({ objectives, interventions }, keep, setKeep)}
       </>}
       <Typography.Title level={5} className="clp-form-title">Add from</Typography.Title>

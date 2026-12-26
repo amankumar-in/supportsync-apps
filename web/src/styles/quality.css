@@ -1,10 +1,6 @@
-/* Quality measures. Tokens only. */
-.qm-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .qm-wide { width: 220px; }
-.qm-id { display: block; color: var(--ant-color-text-secondary); font-size: 12px; }
 .qm-rate { font-weight: 600; font-variant-numeric: tabular-nums; }
 .qm-low { color: var(--ant-color-error-text); }
-.qm-note { color: var(--ant-color-text-secondary); font-size: 13px; margin-top: 12px; }
 .qm-settings { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 10px 16px; align-items: center; }
 .qm-facts { display: flex; flex-wrap: wrap; gap: 8px 40px; margin: 0 0 8px; }
 .qm-facts dt { color: var(--ant-color-text-secondary); font-size: 13px; }
@@ -18,5 +14,4 @@
 .qm-gaps li { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .qm-gaps small { display: block; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) { .qm-wide { width: 100%; } .qm-def { grid-template-columns: 1fr; gap: 2px; } .qm-def dd { margin-bottom: 8px; } }
-.qm-formats { display: grid; gap: var(--ss-12); }
 .qm-formats small { display: block; color: var(--ant-color-text-secondary); }

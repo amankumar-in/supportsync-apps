@@ -72,11 +72,11 @@ export function FilterRows({ objects, definition, filters, onChange, numbered }:
   const opsOf = (field: string) => { const info = pathInfo(objects.getObject, definition, field); const base = info ? OPS[opKind(info.field ?? plain(info.kind, info.label))]! : OPS.text!; return field.startsWith('rel:') ? [...RELATED_OPS, ...base.filter((o) => !['is_empty', 'is_not_empty'].includes(o.value))] : base; };
   const start = (field: string): ReportFilter => ({ field, op: opsOf(field)[0]!.value as ReportFilter['op'] });
   return (
-    <div className="rb-filters">
+    <div className="l-grid l-g12 l-min0">
       {filters.map(asList(objects, definition)).map((f, i) => {
         const info = pathInfo(objects.getObject, definition, f.field); const def = info?.field ?? plain(info?.kind ?? 'text', info?.label ?? ''); const list = def.picklist ? objects.lists[def.picklist] : undefined; const set = (patch: Partial<ReportFilter>) => onChange(filters.map((x, n) => (n === i ? { ...f, ...patch } : x)));
         return (
-          <div className="rb-filter" key={i} role="group" aria-label={`Filter ${i + 1}`}>
+          <div className="rb-filter l-flex l-g8 l-min0" key={i} role="group" aria-label={`Filter ${i + 1}`}>
             {numbered && <span className="rb-number">{i + 1}</span>}
             <div>
               <Space.Compact block><FieldSelect fields={fields} value={f.field} onChange={(field) => onChange(filters.map((x, n) => (n === i ? start(field) : x)))} label="Field" /><Button icon={<Icon name="close" />} aria-label={`Remove filter ${info?.label ?? ''}`} onClick={() => onChange(without(filters, i))} /></Space.Compact>

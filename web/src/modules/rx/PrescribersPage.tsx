@@ -25,7 +25,7 @@ export function AccessView() {
   const d = q.data;
   const grant = async (p: Prescriber) => { try { await act('grant_controlled_access', { access_id: p.access!.id }); void message.success('Access granted'); await q.refetch(); } catch (e) { void message.error(problem(e)); } };
   const creds = (p: Prescriber, type: string) => p.credentials.filter((c) => c.type === type);
-  const lines = (list: Credential[]) => (list.length ? <ul className="rx-plain">{list.map((c) => <li key={c.id} className={c.expired ? 'rx-late' : undefined}>{[c.number, c.location, c.expires_on ? `${c.expired ? 'expired' : 'expires'} ${formatDate(c.expires_on)}` : 'no expiration date', c.verified ? null : 'not verified'].filter(Boolean).join(' · ')}</li>)}</ul> : 'None on file');
+  const lines = (list: Credential[]) => (list.length ? <ul className="rx-plain l-list">{list.map((c) => <li key={c.id} className={c.expired ? 'rx-late' : undefined}>{[c.number, c.location, c.expires_on ? `${c.expired ? 'expired' : 'expires'} ${formatDate(c.expires_on)}` : 'no expiration date', c.verified ? null : 'not verified'].filter(Boolean).join(' · ')}</li>)}</ul> : 'None on file');
   return (
     <RxFrame about="21 CFR 1311: not confirmed (no third-party audit or certification)" actions={can('workforce.manage') ? <Link to="/workforce/credentials"><Button>Credentials</Button></Link> : undefined}>
       {!d ? <Skeleton active /> : <DataTable<Prescriber> rowKey="id" dataSource={d.prescribers} opens={null} pagination={false} cards={['Access']} locale={{ emptyText: 'No prescribers' }} columns={[

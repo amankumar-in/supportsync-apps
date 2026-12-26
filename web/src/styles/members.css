@@ -21,7 +21,6 @@
 .cs > .pg-facts { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 var(--ss-32); }
 .cs-wrap > * { white-space: normal; }
 .cs-anchor { scroll-margin-top: calc(var(--ss-top) + var(--ss-16)); }
-.cs-card { display: grid; gap: var(--ss-8); }
 .cs-card h5.ant-typography, :is(.cs, .ov-stack) .pf-card h5.ant-typography { margin: 0; padding-bottom: var(--ss-8); border-bottom: 1px solid var(--ss-line); font-size: var(--ss-text-section); }
 :is(.cs, .ov-stack) .pf-card { display: grid; gap: var(--ss-12); margin: 0; padding: 0; border: 0; background: none; }
 .cs-late { color: var(--ant-color-error-text); font-weight: 600; }
@@ -32,26 +31,20 @@
 .cs-contact-facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 2px 10px; margin: 0; font-size: 13px; }
 .cs-contact-facts dt { color: var(--ant-color-text-secondary); }
 .cs-contact-facts dd { margin: 0; overflow-wrap: anywhere; }
-.cs-contact-flags { display: flex; flex-wrap: wrap; gap: 4px; }
-.cs-contact-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; font-size: 13px; }
 .cs-contact-form { display: grid; gap: 0; min-width: 0; }
 .cs-contact-form .ant-alert { margin-bottom: 12px; }
 /* The groups stand as close as in a form panel, so that Comments is in sight at 900 pixels of height; "Correct" ends the line it corrects. */
 .cs-contact-form .ant-form-item { margin-bottom: var(--ss-12); }
 .cs-contact-form .ant-form-item:has(> .ant-row > .ant-col > .ant-form-item-control-input > .ant-form-item-control-input-content > .ant-checkbox-wrapper) .ant-form-item-control-input { min-height: var(--ss-24); }
 .cs-contact-list .ant-btn-link { display: inline; height: auto; min-height: 0; margin-inline-start: var(--ss-4); padding: 0; border: 0; line-height: inherit; }
-.cs-choices { display: flex; flex-wrap: wrap; gap: 6px; }
 .cs-choices .ant-radio-button-wrapper { border-inline-start-width: 1px; border-radius: var(--ant-border-radius); height: auto; min-height: var(--ant-control-height); }
 .cs-choices .ant-radio-button-wrapper::before { display: none; }
 .cs-contact-row { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
-.cs-wide { width: 100%; }
-.cs-next { display: grid; gap: 4px; }
 /* One line under the folded details, not the fold's and the column's together. */
 .cs-contact-how > .pg-fold:last-child { border-bottom: 0; }
 @media (max-width: 767px) { .cs-contact { grid-template-columns: 1fr; } .cs-contact-how { padding-right: 0; border-right: 0; border-bottom: 1px solid var(--ant-color-border-secondary); padding-bottom: 12px; } .cs-contact-row { grid-template-columns: 1fr; } }
 .cs-utr { display: grid; gap: 6px; justify-items: start; padding-top: 8px; border-top: 1px solid var(--ant-color-border-secondary); }
 .cs-utr .ant-input { width: 100%; }
-.cs-auth { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--ss-12); }
 .cs-late { color: var(--ant-color-error-text); font-weight: 600; }
 .cs-auth-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 14px; margin: 0; }
 .cs-auth-facts dt { color: var(--ant-color-text-secondary); }
@@ -63,18 +56,13 @@
 .cs-auth-list li { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px; align-items: baseline; }
 .cs-auth-detail { display: block; font-size: 13px; }
 .cs-yes { color: var(--ant-color-success); } .cs-no { color: var(--ss-warn); } .cs-maybe { color: var(--ant-color-text-quaternary); }
-.cs-auth-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 @media (max-width: 767px) { .cs-auth-list li { grid-template-columns: auto minmax(0, 1fr); } .cs-auth-list li > a { grid-column: 2; } }
 .cs-auth-list.is-plain li { grid-template-columns: minmax(0, 1fr); }
 
 /* Renewal steps inside the authorization card. */
 .cs-renew { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding-block: 8px; }
 .cs-renew section { display: grid; gap: 6px; }
-.cs-renew-goals { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .cs-renew-goals li { display: grid; grid-template-columns: minmax(0, 1fr) max-content 140px; gap: 10px; align-items: center; }
-.cs-renew-goal { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cs-renew-bar { margin: 0; }
-.cs-renew-said { margin: 0; }
 @media (max-width: 640px) { .cs-renew-goals li { grid-template-columns: minmax(0, 1fr); gap: 2px; } .cs-renew-goal { white-space: normal; } }
 
 /* Closing a case: one ordered page. */
@@ -102,7 +90,6 @@
 .ap-choose { padding-bottom: 0; }
 .ap-choose .ant-form { row-gap: 12px; }
 .ap-table td:first-child { white-space: nowrap; }
-.ap-text { white-space: pre-line; overflow-wrap: anywhere; }
 .ap-note { margin-bottom: var(--ss-24); break-inside: avoid; }
 .ap-note h2 { font-size: var(--ant-font-size-lg); margin: 0; }
 .ap-note h3 { font-size: var(--ant-font-size); margin: var(--ss-8) 0 0; }
@@ -127,7 +114,6 @@
 .mb-action-item { display: grid; grid-template-columns: 1.6fr 1.2fr 1.3fr auto; gap: var(--ss-8); align-items: start; }
 @media (max-width: 600px) { .mb-action-item { grid-template-columns: 1fr; } }
 .cs-contact-number { margin: 0; font-size: var(--ss-text-lead); }
-.cs-source { display: block; color: var(--ant-color-text-tertiary); font-size: var(--ss-text-small); }
 
 /* The short card of a member, opened beside their name on any screen. */
 .mb-card { width: min(var(--ss-card), calc(100vw - 48px)); }
@@ -145,7 +131,6 @@
 .chs-hits a { display: inline-flex; align-items: center; gap: var(--ss-8); font-weight: 600; }
 .chs-hits small { margin-inline-start: var(--ss-12); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .chs-hits p { margin: var(--ss-4) 0 0; overflow-wrap: anywhere; }
-.chs-bar { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-bottom: var(--ss-16); }
 .chs-bar > * { width: calc(var(--ss-card) * 0.55); }
 @media (max-width: 600px) { .chs-bar > * { width: 100%; } }
 .cs-auth-files { display: flex; flex-direction: column; gap: var(--ant-margin-xs); max-height: 40vh; overflow: auto; }

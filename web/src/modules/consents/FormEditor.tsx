@@ -57,7 +57,7 @@ function Editor({ open, view, onClose, onSaved, onClosed }: Props & { onClosed: 
   const close = () => { if (!form.isFieldsTouched()) { onClose(); return; } modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }); };
   return (
     <Drawer open={open} onClose={close} title={view ? 'Edit consent form' : 'New consent form'} size={760} rootClassName="ss-form-drawer" destroyOnHidden afterOpenChange={(shown) => { if (!shown) onClosed(); }}
-      footer={<div className="cn-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save form</Button></div>}>
+      footer={<div className="l-flex l-g8 l-end"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} onClick={() => form.submit()}>Save form</Button></div>}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       <Form form={form} layout="vertical" initialValues={start} onFinish={(v) => void save(v)} scrollToFirstError>
         <Form.Item name="name" label="Title" rules={[{ required: true, whitespace: true, message: 'Title is required.' }]}><Input maxLength={160} /></Form.Item>

@@ -60,9 +60,9 @@ export function RoomBoard() {
         key={member.event_id} className="calb-member" draggable={data?.can_move}
         onDragStart={(e: DragEvent) => { e.dataTransfer.setData('text/plain', member.event_id); e.dataTransfer.effectAllowed = 'move'; }}
       >
-        <div className="calb-member-main">
-          {member.member_id && !quiet ? <Link to={`/o/member/${member.member_id}`} className="calb-name">{member.name}</Link> : <span className="calb-name">{quiet ? initials(member.name) : member.name}</span>}
-          <Typography.Text type="secondary" className="calb-when">{formatClock(member.start_at)}{member.type ? ` · ${member.type}` : ''}{member.staff ? ` · ${member.staff}` : ''}</Typography.Text>
+        <div className="l-grid l-min0">
+          {member.member_id && !quiet ? <Link to={`/o/member/${member.member_id}`} className="l-cut l-medium">{member.name}</Link> : <span className="l-cut l-medium">{quiet ? initials(member.name) : member.name}</span>}
+          <Typography.Text type="secondary" className="calb-when l-cut l-tiny">{formatClock(member.start_at)}{member.type ? ` · ${member.type}` : ''}{member.staff ? ` · ${member.staff}` : ''}</Typography.Text>
         </div>
         <div className="calb-member-side">
           <StatusTag status={member.status} own={member.agency_status} />
@@ -97,7 +97,7 @@ export function RoomBoard() {
       extra={<>
         {data && <Typography.Text strong aria-live="polite">{here} {here === 1 ? 'member' : 'members'} here</Typography.Text>}
         {(boot?.sites.length ?? 0) > 1 && <Select allowClear className="calb-site" placeholder="Every site" aria-label="Site" value={site} onChange={setSite} options={(boot?.sites ?? []).map((s) => ({ value: s.id, label: s.name }))} />}
-        <label className="calb-quiet"><Switch size="small" checked={quiet} onChange={setQuiet} aria-label="Show initials only" /> Initials only</label>
+        <label className="l-mid l-quiet l-iflex l-g6"><Switch size="small" checked={quiet} onChange={setQuiet} aria-label="Show initials only" /> Initials only</label>
         <Button icon={<ReloadOutlined />} aria-label="Refresh" loading={isFetching} onClick={() => void refetch()} />
         {data?.can_set_up && <Link to="/o/schedule_resource"><Button icon={<SettingOutlined />}>Manage rooms</Button></Link>}
       </>}
@@ -110,11 +110,11 @@ export function RoomBoard() {
             action={data.can_set_up ? <Link to="/o/schedule_resource"><Button type="primary">Add rooms and places</Button></Link> : undefined}
           />
         ) : (
-          <div className="calb-layout">
+          <div className="l-grid l-g16">
             {data.unplaced.length > 0 && (
               <section className="calb-unplaced" aria-label="Arrived, not placed">
                 <h2 className="calb-box-name">Arrived · Not placed <span className="calb-count">{data.unplaced.length}</span></h2>
-                <ul className="calb-list">{data.unplaced.map((m) => line(m, null))}</ul>
+                <ul className="l-list l-grid l-g2">{data.unplaced.map((m) => line(m, null))}</ul>
               </section>
             )}
             <div className="calb-grid">
@@ -127,10 +127,10 @@ export function RoomBoard() {
                   >
                     <header className="calb-box-head">
                       <h2 className="calb-box-name">{l.name} <span className={`calb-count${full ? ' is-full' : ''}`}>{l.members.length}{l.capacity ? ` of ${l.capacity}` : ''}</span></h2>
-                      <span className="calb-box-sub">{KIND[l.type] && <Tag variant="filled">{KIND[l.type]}</Tag>}{l.site && <Typography.Text type="secondary">{l.site}</Typography.Text>}</span>
+                      <span className="l-mid l-iflex l-g6">{KIND[l.type] && <Tag variant="filled">{KIND[l.type]}</Tag>}{l.site && <Typography.Text type="secondary">{l.site}</Typography.Text>}</span>
                     </header>
                     {full && <Typography.Text type="warning" className="calb-hint">Over capacity</Typography.Text>}
-                    {l.members.length ? <ul className="calb-list">{l.members.map((m) => line(m, l))}</ul> : <Typography.Text type="secondary" className="calb-empty">No one here</Typography.Text>}
+                    {l.members.length ? <ul className="l-list l-grid l-g2">{l.members.map((m) => line(m, l))}</ul> : <Typography.Text type="secondary" className="l-small">No one here</Typography.Text>}
                   </section>
                 );
               })}

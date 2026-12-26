@@ -27,7 +27,7 @@ export function ShareDecisions({ check, compact }: { check: ShareCheck; compact?
             <div className="clc-decision-body">
               <div className="clc-decision-title"><strong>{label('disclosure_category', d.category)}</strong><span className="clc-decision-answer">{d.allowed ? 'Allowed' : 'Not allowed'}</span></div>
               <div>{d.reason}</div>
-              {d.allowed && d.basis !== 'none' && <div className="cl-muted cl-small">Basis: {BASIS_LABEL[d.basis] ?? d.basis}</div>}
+              {d.allowed && d.basis !== 'none' && <div className="l-faint l-tiny">Basis: {BASIS_LABEL[d.basis] ?? d.basis}</div>}
               {!d.allowed && d.next && <div className="clc-decision-next">Next step: {NEXT_LABEL[d.next] ?? d.next}</div>}
             </div>
           </li>

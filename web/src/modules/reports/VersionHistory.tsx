@@ -70,5 +70,5 @@ export function DashboardVersions({ dashboard, onClose }: { dashboard: SavedDash
 }
 function OldLayout({ widgets, nameOf }: { widgets: DashboardDefinition['widgets']; nameOf: (w: DashboardDefinition['widgets'][number]) => string }) {
   const height = Math.max(1, ...widgets.map((w) => w.y + w.h));
-  return <svg className="rp-layout" viewBox={`0 0 600 ${height * 26}`} role="img" aria-label={widgets.map(nameOf).join(', ')}>{widgets.map((w) => <g key={w.id}><rect x={w.x * 50 + 2} y={w.y * 26 + 2} width={w.w * 50 - 4} height={w.h * 26 - 4} rx="4" /><text x={w.x * 50 + 10} y={w.y * 26 + 20}>{((t) => (t.length > w.w * 7 - 3 ? `${t.slice(0, w.w * 7 - 4)}…` : t))(nameOf(w))}</text></g>)}</svg>;
+  return <svg className="rp-layout l-mt8 ss-full" viewBox={`0 0 600 ${height * 26}`} role="img" aria-label={widgets.map(nameOf).join(', ')}>{widgets.map((w) => <g key={w.id}><rect x={w.x * 50 + 2} y={w.y * 26 + 2} width={w.w * 50 - 4} height={w.h * 26 - 4} rx="4" /><text x={w.x * 50 + 10} y={w.y * 26 + 20}>{((t) => (t.length > w.w * 7 - 3 ? `${t.slice(0, w.w * 7 - 4)}…` : t))(nameOf(w))}</text></g>)}</svg>;
 }

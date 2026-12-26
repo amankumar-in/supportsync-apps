@@ -57,7 +57,7 @@ function WayFields({ value, onChange, self, check }: { value: Resolver; onChange
   const start = (type: string): Resolver => (type === 'field' ? { type, path: '' } : type === 'agency_role' ? { type, roleKey: '', pick: value.pick ?? 'least_loaded' } : type === 'team' ? { type, teamId: '', pick: value.pick ?? 'least_loaded' } : type === 'users' ? { type, userIds: [], pick: value.pick ?? 'least_loaded' } : { type, role: isOther(value.type) ? value.role : '' });
   const roles = (options?.roles ?? []).map((r) => ({ value: r.key, label: r.name })); const teams = (options?.teams ?? []).map((t) => ({ value: t.id, label: t.name }));
   return (
-    <div className="wfb-way">
+    <div className="wfb-way l-grid l-g8 l-left l-min0">
       <Select aria-label="How the person is found" value={WAYS.some((w) => w.value === value.type) ? value.type : undefined} placeholder="Choose again" options={WAYS} onChange={(type: string) => onChange(start(type))} />
       {value.type === 'field' && <Select aria-label="Field" placeholder="Field" status={status} value={path || undefined} onChange={(p: string) => onChange({ ...value, path: p.includes('.') ? p : `subject.${p}` })} options={path && !known ? [...people, { label: 'Not in use', options: [{ value: path, label: GONE.field }] }] : people} showSearch={{ optionFilterProp: 'label' }} />}
       {value.type === 'agency_role' && <Select aria-label="Role" placeholder="Role" status={status} value={text(value.roleKey) || undefined} onChange={(roleKey: string) => onChange({ ...value, roleKey })} options={roles} showSearch={searchBox(roles.length)} />}
@@ -135,17 +135,17 @@ export function People() {
       <Section title="Responsibilities" count={body.responsibilities.length} extra={!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setRole({ key: '', label: '', resolve: [] })}>Add responsibility</Button>}>
         <DataTable<Responsibility> opens={{ run: setRole }} rowKey="key" dataSource={body.responsibilities} pagination={false} cards={['who', 'state']} locale={{ emptyText: <Nothing title="No responsibilities" /> }} columns={[
           { title: 'Responsibility', key: 'name', width: '26%', render: (_, r) => <b>{r.label}</b> },
-          { title: 'Person', key: 'who', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="wfb-quiet">No one</span>) },
-          { title: 'Used in', key: 'used', width: 110, render: (_, r) => (used.get(r.key)?.length ? count(used.get(r.key)!.length, 'step') : <span className="wfb-quiet">No step</span>) },
+          { title: 'Person', key: 'who', render: (_, r) => (r.resolve.length ? <ol className="wfb-ways">{r.resolve.map((x, i) => <li key={i}>{words(x)}</li>)}</ol> : <span className="l-quiet l-plain">No one</span>) },
+          { title: 'Used in', key: 'used', width: 110, render: (_, r) => (used.get(r.key)?.length ? count(used.get(r.key)!.length, 'step') : <span className="l-quiet l-plain">No step</span>) },
           { title: 'Status', key: 'state', width: 130, render: (_, r) => (!r.resolve.length ? <Status tone="bad">No person</Status> : r.needsSetup ? <Status tone="warn">Not set up</Status> : <Status tone="good">Set up</Status>) },
         ]} />
       </Section>
       <Section title="Lanes" count={body.lanes.length} extra={!readOnly && <Button icon={<Icon name="plus" />} onClick={() => setLane({ key: '', name: '', type: 'agency' })}>Add lane</Button>}>
         <DataTable<Lane> opens={{ run: setLane }} rowKey="key" dataSource={body.lanes} pagination={false} cards={['type']} columns={[
           { title: 'Lane', key: 'name', width: '26%', render: (_, l) => <b>{l.name}</b> },
-          { title: 'Description', key: 'about', render: (_, l) => l.description ?? <span className="wfb-quiet">None</span> },
+          { title: 'Description', key: 'about', render: (_, l) => l.description ?? <span className="l-quiet l-plain">None</span> },
           { title: 'People in this role', key: 'type', width: 160, render: (_, l) => LANE_TYPE_WORDS[l.type] },
-          { title: 'Used in', key: 'used', width: 110, render: (_, l) => (inLane(l.key) ? count(inLane(l.key), 'step') : <span className="wfb-quiet">No step</span>) },
+          { title: 'Used in', key: 'used', width: 110, render: (_, l) => (inLane(l.key) ? count(inLane(l.key), 'step') : <span className="l-quiet l-plain">No step</span>) },
           ...(readOnly ? [] : [{ key: 'actions', title: <span className="ss-sr-only">Actions</span>, width: 56, render: (_: unknown, l: Lane, i: number) => <Dropdown trigger={['click']} menu={{ items: [
             { key: 'up', label: 'Move up', disabled: i === 0, onClick: () => moveLane(i, -1) }, { key: 'down', label: 'Move down', disabled: i === body.lanes.length - 1, onClick: () => moveLane(i, 1) }, { type: 'divider' }, { key: 'delete', label: 'Delete', danger: true, onClick: () => removeLane(l) },
           ] }}><Button type="text" icon={<Icon name="more" />} aria-label={`Actions for ${l.name}`} /></Dropdown> }]),

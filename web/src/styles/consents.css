@@ -1,8 +1,6 @@
 /* Consent forms: the library, the side-by-side translation, sending and paper signatures. */
 .cn-sub { display: block; font-size: 12px; }
-.cn-foot { display: flex; justify-content: flex-end; gap: 8px; }
 .cn-two { display: grid; grid-template-columns: 1fr 1fr; gap: 0 16px; }
-.cn-title { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
 .cn-status { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin-bottom: 16px; }
 .cn-question { display: grid; grid-template-columns: minmax(0, 1fr) 32px; gap: 8px; padding: 12px; margin-bottom: 12px; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
 .cn-paper { max-width: 760px; font-size: 15px; line-height: 1.6; }
@@ -11,8 +9,6 @@
 .cn-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .cn-pair .ant-form-item { margin: 0; }
 .cn-pair-head { padding: 4px 0; }
-.cn-source { white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 8px; }
-.cn-pairs { margin-bottom: 16px; }
 
 .cn-forms { display: grid; border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); }
 .cn-forms .ant-checkbox-wrapper { display: flex; align-items: flex-start; margin: 0; padding: 10px 12px; border-bottom: 1px solid var(--ant-color-border-secondary); }
@@ -20,12 +16,9 @@
 .cn-forms .ant-checkbox { align-self: flex-start; margin-top: 3px; }
 .cn-form-row { display: flex; flex-wrap: wrap; gap: 2px 8px; align-items: center; }
 .cn-delivery.ant-radio-group, .cn-delivery.ant-checkbox-group { display: grid; gap: 8px; }
-.cn-basis { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; }
-.cn-basis-no { color: var(--ant-color-text-secondary); }
 .cn-delivery .ant-radio-wrapper, .cn-delivery .ant-checkbox-wrapper { align-items: flex-start; }
 .cn-delivery .ant-radio, .cn-delivery .ant-checkbox { align-self: flex-start; margin-top: 3px; }
 .cn-block { padding: 12px 12px 0; margin-bottom: 24px; background: var(--ant-color-fill-quaternary); border-radius: var(--ant-border-radius-lg); }
-.cn-link { display: grid; gap: 8px; }
 .cn-link code { word-break: break-all; font-size: 12px; }
 
 @media (max-width: 767px) {
@@ -36,11 +29,9 @@
 .cn-problems { margin: 0 0 4px; padding-inline-start: 18px; }
 .cn-waiting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 16px; }
 .cn-waiting + .cn-waiting { border-top: 1px solid var(--ant-color-border-secondary); }
-.cn-waiting-actions { display: flex; gap: 8px; }
 
 /* Who is asked for what: one line for each program, plan or county. */
 .cn-narrow { max-width: 40rem; }
-.cn-rules { display: grid; gap: var(--ss-8); }
 .cn-rules > div { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(200px, 1fr) minmax(0, 1.6fr) auto; gap: 0 var(--ss-16); align-items: end; }
 .cn-rules > div > .ant-btn { margin-bottom: var(--ss-24); justify-self: start; }
 @media (max-width: 991px) { .cn-rules > div { grid-template-columns: minmax(0, 1fr); padding-bottom: var(--ss-12); border-bottom: 1px solid var(--ant-color-split); } .cn-rules > div > .ant-btn { margin-bottom: var(--ss-8); } }

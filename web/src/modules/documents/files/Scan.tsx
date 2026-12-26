@@ -104,7 +104,7 @@ export function ScanDialog({ target, unfiled, onClose }: { target: UploadTarget;
       {problem && <p className="dx-problem" role="alert">{problem}</p>}
       {asking && <WhoseFiles files={[new File([], `${name.trim() || 'Scan'}.pdf`, { type: 'application/pdf' })]} folderId={target.folderId ?? null} onCancel={() => setAsking(false)} onDone={([member]) => { setAsking(false); void save(member ?? null); }} />}
       <input ref={input} type="file" accept="image/*" capture="environment" multiple hidden onChange={(e) => { if (e.target.files) void add(e.target.files); e.target.value = ''; }} />
-      {shots.length > 0 && <label className="dx-field">Name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={150} /></label>}
+      {shots.length > 0 && <label className="l-grid l-g4 l-mb12">Name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={150} /></label>}
       {shot && <Crop key={shot.id} shot={shot} onChange={(corners) => setShots((s) => s.map((x) => (x.id === shot.id ? { ...x, corners } : x)))} />}
       <div className="dx-scan-bar">
         {shots.length > 1 && <span><Button type="text" icon={<Icon name="left" />} aria-label="Previous page" disabled={at === 0} onClick={() => setAt(at - 1)} />Page {at + 1} of {shots.length}<Button type="text" icon={<Icon name="right" />} aria-label="Next page" disabled={at === shots.length - 1} onClick={() => setAt(at + 1)} /></span>}

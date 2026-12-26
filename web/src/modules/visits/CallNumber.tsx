@@ -8,7 +8,7 @@ export const numberOf = (v: VisitView): string | null => v.checks.callback?.phon
 type Call = { phone: string | null; notes: string[]; why: string | null };
 export function CallNumber({ v, call }: { v?: VisitView; /** A member of a group: their own number. */ call?: Call }) {
   const of = call ?? v?.member?.call; const phone = call ? call.phone : v ? numberOf(v) : null; if (!phone) return <span>{of?.why ?? 'No phone number is on file.'}</span>; const notes = of?.notes ?? [];
-  return <span className="vv-call"><a href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{formatPhone(phone)}</a>{notes.length > 0 && <b>{notes.join(', ')}</b>}</span>;
+  return <span className="vv-call l-strong l-nowrap"><a href={`tel:${phone.replace(/[^\d+]/g, '')}`}>{formatPhone(phone)}</a>{notes.length > 0 && <b>{notes.join(', ')}</b>}</span>;
 }
 
 /** The member's language and whether an interpreter is needed: known before the call, not found out in it. */

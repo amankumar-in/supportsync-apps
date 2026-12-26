@@ -87,13 +87,13 @@ export function ConditionEditor({ object, value, onChange, emptyText = 'Always',
   const put = (index: number, item: Condition | ConditionGroup | null) => emit(group.conditions.flatMap((c, i) => (i === index ? (item ? [item] : []) : [c])));
   const blank: Condition = { field: '', op: 'eq' };
   return (
-    <div className={depth ? 'au-cond is-inner' : 'au-cond'}>
+    <div className={depth ? 'au-cond l-grid l-g8 l-left l-min0 is-inner' : 'au-cond l-grid l-g8 l-left l-min0'}>
       {group.conditions.length > 1 && <Segmented className="au-cond-match" size="small" aria-label="How the conditions count" value={group.match} onChange={(match) => emit(group.conditions, match as 'all' | 'any')} options={[{ value: 'all', label: 'All must be true' }, { value: 'any', label: 'One is enough' }]} />}
       {!group.conditions.length && <span className="au-cond-none">{emptyText}</span>}
       {group.conditions.map((item, index) => (isGroup(item)
         ? <ConditionEditor key={index} object={object} value={item} depth={depth + 1} allowChanged={allowChanged} aliases={aliases} own={own} check={check} emptyText="No conditions in this group" onChange={(next) => put(index, next && next.conditions.length ? next : null)} />
         : <ConditionRow key={index} object={object} condition={item} choices={choices} aliases={aliases} allowChanged={allowChanged} check={check} onChange={(next) => put(index, next)} onRemove={() => put(index, null)} />))}
-      <div className="au-cond-actions">
+      <div className="l-mid l-flex l-g8">
         <Button size="small" icon={<Icon name="plus" />} onClick={() => emit([...group.conditions, blank])}>Add condition</Button>
         {depth < 2 && group.conditions.length > 0 && <Button size="small" type="text" onClick={() => emit([...group.conditions, { match: group.match === 'all' ? 'any' : 'all', conditions: [blank] }])}>Add group</Button>}
       </div>

@@ -49,7 +49,7 @@ export function MetricView({ result, measure, target, goal = 'at_least', onDrill
   return (
     <div className="ss-metric">
       {onDrill && meta && !result.suppressed && value ? <button type="button" className="ss-metric-value ss-num ss-rt-drill" aria-label={`${meta.label}: ${shown}. Show the records`} onClick={() => onDrill({ rows: [], cols: [], measure: meta.id, label: meta.label })}>{shown}</button> : <span className={`ss-metric-value ss-num${hidden ? ' is-words' : ''}`}>{shown}</span>}
-      <span className="ss-metric-label">{meta?.label}</span>
+      <span className="ss-metric-label l-quiet">{meta?.label}</span>
       {base && <span className="ss-metric-base">{base}</span>}
       {target !== undefined && typeof value === 'number' && <span className="ss-metric-target"><Status tone={(goal === 'at_least' ? value >= target : value <= target) ? 'good' : 'warn'}>{(goal === 'at_least' ? value >= target : value <= target) ? 'On target' : goal === 'at_least' ? 'Below target' : 'Over target'}</Status> {goal === 'at_least' ? 'At least' : 'At most'} {formatMeasure(target, meta)}</span>}
       {result.previous && (
@@ -72,9 +72,9 @@ export function GaugeView({ result, measure, target, size }: { result: ReportRes
   if (typeof value !== 'number' || !goal) return <MetricView result={result} measure={measure} />;
   const percent = Math.max(0, Math.min(100, (value / goal) * 100));
   return (
-    <div className="ss-gauge">
+    <div className="l-mid l-flex l-col l-g4">
       <Progress type="dashboard" percent={Math.round(percent)} size={size} format={() => <span className="ss-gauge-value ss-num">{formatMeasure(value, meta)}</span>} status={percent >= 100 ? 'success' : 'normal'} aria-label={`${meta?.label}: ${formatMeasure(value, meta)} of ${formatMeasure(goal, meta)}`} />
-      <span className="ss-metric-label">{meta?.label}, target {formatMeasure(goal, meta)}</span>
+      <span className="ss-metric-label l-quiet">{meta?.label}, target {formatMeasure(goal, meta)}</span>
     </div>
   );
 }
@@ -84,7 +84,7 @@ export function GaugeView({ result, measure, target, size }: { result: ReportRes
 /** The figure of the period before, and how far this one is from it. */
 function Against({ now, was, words }: { now: number | string | null | undefined; was: number | null; words: (v: number) => string }) {
   if (typeof now !== 'number' || was === null) return null; const change = was === 0 ? null : ((now - was) / Math.abs(was)) * 100;
-  return <small className="ss-rt-base">{change === null || change === 0 ? null : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} />{Math.abs(change).toFixed(0)}%, </>}was {words(was)}</small>;
+  return <small className="ss-rt-base l-block">{change === null || change === 0 ? null : <><Icon name={change > 0 ? 'rise' : 'fall'} size={12} label={change > 0 ? 'Up' : 'Down'} />{Math.abs(change).toFixed(0)}%, </>}was {words(was)}</small>;
 }
 
 interface HeaderCell { text: string; span: number; total: boolean }
@@ -166,7 +166,7 @@ export function SummaryTable({ result, definition, heat, onDrill }: { result: Re
                       {drillable
                         ? <button type="button" className="ss-rt-drill" onClick={() => onDrill!({ rows: row.keys, cols: column.keys, measure: measure.id, label: [...row.labels.filter(() => !row.total), ...column.labels].join(' · ') || 'All records' })} aria-label={`${text}. Show ${count(cell.n ?? 0, 'record')}`}>{text}</button>
                         : text}
-                      {base && <small className="ss-rt-base">{base}</small>}
+                      {base && <small className="ss-rt-base l-block">{base}</small>}
                       {before && <Against now={value} was={was(row, column.id, m)} words={(v) => formatMeasure(v, measure)} />}
                     </td>
                   );
@@ -242,9 +242,9 @@ export function ReportVisual({ result, definition, type, height, onDrill }: { re
   if (isChart(kind)) {
     if (!grouped) return <Nothing title="No data to chart">Group rows by a field to draw this chart.</Nothing>;
     if (!result.rows.some((r) => !r.total)) return <NoData result={result} />;
-    if (kind === 'map') return <div className="ss-chart" role="group" aria-label={`Map of ${result.measures[0]?.label ?? 'values'} by county`}><MapView result={result} measure={definition.chart.measure} height={height} onDrill={onDrill} /></div>;
+    if (kind === 'map') return <div className="l-min0 ss-full" role="group" aria-label={`Map of ${result.measures[0]?.label ?? 'values'} by county`}><MapView result={result} measure={definition.chart.measure} height={height} onDrill={onDrill} /></div>;
     return (
-      <div className="ss-chart" role="group" aria-label={`${CHART_TYPES.find((c) => c.value === kind)?.label ?? 'Chart'}: ${result.measures[0]?.label ?? 'values'} by ${result.rowGroups[0]?.label.toLowerCase() ?? ''}`}>
+      <div className="l-min0 ss-full" role="group" aria-label={`${CHART_TYPES.find((c) => c.value === kind)?.label ?? 'Chart'}: ${result.measures[0]?.label ?? 'values'} by ${result.rowGroups[0]?.label.toLowerCase() ?? ''}`}>
         <Suspense fallback={<Skeleton active paragraph={{ rows: 4 }} />}>
           <ReportChart result={result} type={kind} measure={definition.chart.measure} measure2={definition.chart.measure2} height={height} showLabels={definition.chart.showLabels} onDrill={onDrill} />
         </Suspense>

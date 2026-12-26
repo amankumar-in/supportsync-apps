@@ -32,7 +32,7 @@ function StepsInput({ value = [], onChange, def, roles, disabled }: { value?: St
   const start = (type: Approver['type']): Approver => (type === 'agency_role' ? { type, roleKey: '' } : type === 'user' ? { type, userId: '' } : type === 'record_field' ? { type, field: '' } : { type });
   return <Lines<Step> items={value} onChange={(steps) => onChange?.(steps)} readOnly={disabled} numbered name="step" addLabel="Add step" empty="No steps" most={10} add={() => ({ label: '', approver: { type: 'supervisor_of_submitter' }, require: 'any' })} render={(step, update, index) => {
     const a = step.approver; const set = (approver: Approver) => update({ ...step, approver });
-    return <div className="wf-ask">
+    return <div className="l-grid l-g8 l-min0">
       <Input aria-label={`Name of step ${index + 1}`} placeholder="Name, for example Supervisor approval" maxLength={120} value={step.label} disabled={disabled} onChange={(e) => update({ ...step, label: e.target.value })} />
       <Select aria-label={`Approver of step ${index + 1}`} value={a.type} disabled={disabled} options={APPROVERS} onChange={(type) => set(start(type))} />
       {a.type === 'agency_role' && <Select aria-label="Role" placeholder="Role" value={a.roleKey || undefined} disabled={disabled} showSearch={searchBox(roles.length)} options={roles.map((r) => ({ value: r.key, label: r.name }))} onChange={(roleKey: string) => set({ type: 'agency_role', roleKey })} />}

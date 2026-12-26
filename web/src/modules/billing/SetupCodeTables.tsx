@@ -104,7 +104,7 @@ function Codes({ set, canHide }: { set: SetRow; canHide: boolean }) {
     </Section>
   );
 }
-export const CodeWordsList = <C extends { code: string; description: string; ended?: boolean; hidden?: boolean }>({ codes, onHide }: { codes: C[]; onHide?: (c: C) => void }) => <dl className="bl-code-list">{codes.map((c) => <div key={c.code}><dt className="bl-code">{c.code}</dt><dd>{c.description}{c.ended && <span className="ss-quiet"> (ended)</span>}{onHide ? <Button size="small" type="link" aria-label={`${c.hidden ? 'Show' : 'Hide'} ${c.code}`} onClick={() => onHide(c)}>{c.hidden ? 'Show' : 'Hide'}</Button> : c.hidden && <span className="ss-quiet"> (hidden)</span>}</dd></div>)}</dl>;
+export const CodeWordsList = <C extends { code: string; description: string; ended?: boolean; hidden?: boolean }>({ codes, onHide }: { codes: C[]; onHide?: (c: C) => void }) => <dl className="bl-code-list l-m0">{codes.map((c) => <div key={c.code}><dt className="bl-code">{c.code}</dt><dd>{c.description}{c.ended && <span className="ss-quiet"> (ended)</span>}{onHide ? <Button size="small" type="link" aria-label={`${c.hidden ? 'Show' : 'Hide'} ${c.code}`} onClick={() => onHide(c)}>{c.hidden ? 'Show' : 'Hide'}</Button> : c.hidden && <span className="ss-quiet"> (hidden)</span>}</dd></div>)}</dl>;
 
 function LoadEdition({ set, onClose }: { set: SetRow; onClose: () => void }) {
   const done = useDone(); const [check, setCheck] = useState<LoadResult | null>(null); interface Edition { edition: string; effective_from: string; source?: string; license_reference?: string; text: string } const ready = check && !check.problems.length && check.rows > 0;

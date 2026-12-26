@@ -17,7 +17,7 @@ export function RoutingEditor({ value, onChange, questions, types }: { value: Ro
   const places = [{ value: 'any', label: 'All appointment types' }, ...types, { value: 'contact', label: 'Contact form' }];
   const setRule = (i: number, patch: Partial<Rule>) => onChange({ ...value, rules: value.rules.map((r, j) => (j === i ? { ...r, ...patch } : r)) });
   return (
-    <div className="calf-questions">
+    <div className="l-grid l-g8">
       <Typography.Title level={5} className="ss-gap-top">Routing</Typography.Title>
       {value.rules.map((rule, i) => (
         <Card key={i} size="small" className="calf-question">

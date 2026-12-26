@@ -24,7 +24,7 @@ export function Downtime() {
   return (
     <>
       <div className="cp-bar"><span>{last ? `Last printed ${formatDate(last.made_at)} by ${last.made_by_name}` : 'No kit printed yet'}{d.practice && `. Next practice ${formatDate(d.practice.next_due)}`}</span><Button type="primary" onClick={() => setAsking('kit')}>Print downtime kit</Button></div>
-      <Section title="Procedure" extra={<>{!d.confirmed && <Status tone="warn">Not confirmed</Status>}<Button onClick={() => setAsking('steps')}>Edit</Button></>}><p className="cp-steps">{d.steps}</p></Section>
+      <Section title="Procedure" extra={<>{!d.confirmed && <Status tone="warn">Not confirmed</Status>}<Button onClick={() => setAsking('steps')}>Edit</Button></>}><p className="cp-steps l-grid l-g12">{d.steps}</p></Section>
       <Section title="Incident contacts" extra={<Link to="/admin/compliance">Edit in Compliance settings</Link>}>
         <DataTable rowKey={(c) => `${c.role}${c.name}`} dataSource={d.contacts} opens={null} pagination={false} cards={['Name', 'Phone']} locale={{ emptyText: 'No incident contacts' }} columns={[{ title: 'Role', render: (_, c) => <strong>{c.role}</strong> }, { title: 'Name', render: (_, c) => c.name }, { title: 'Phone', render: (_, c) => <a href={`tel:${c.phone}`}>{c.phone}</a> }, { title: 'Email', render: (_, c) => c.email }]} />
       </Section>
@@ -51,7 +51,7 @@ function PrintKit({ plan, onClose }: { plan: Plan; onClose: () => void }) {
   return (
     <Modal open title="Print downtime kit" okText="Download PDF" onOk={() => void print()} okButtonProps={{ loading: busy }} onCancel={onClose} destroyOnHidden>
       <Form form={form} layout="vertical" initialValues={{ parts: plan.parts.filter((p) => p.count !== 0).map((p) => p.key), sheets: 10 }}>
-        <Form.Item name="parts" label="Contents"><Checkbox.Group className="cp-kit" options={plan.parts.map((p) => ({ value: p.key, disabled: p.key === 'procedure' || p.count === 0, label: p.count === null ? p.name : `${p.name} (${p.count})` }))} /></Form.Item>
+        <Form.Item name="parts" label="Contents"><Checkbox.Group className="l-flex l-col l-g8" options={plan.parts.map((p) => ({ value: p.key, disabled: p.key === 'procedure' || p.count === 0, label: p.count === null ? p.name : `${p.name} (${p.count})` }))} /></Form.Item>
         {(parts.includes('log') || parts.includes('notes')) && <Form.Item name="sheets" label="Copies of the log sheet and the contact note" rules={[{ required: true, message: 'Copies is required.' }]}><InputNumber min={1} max={50} className="ss-full" /></Form.Item>}
         {parts.includes('due') && <p className="cp-quiet">The list of what is due names members. Keep the kit locked.</p>}
         {parts.includes('plan_forms') && plan.missing.length > 0 && <p className="cp-quiet">Not on file, print these separately: {plan.missing.map((m) => m.title).join(', ')}.</p>}

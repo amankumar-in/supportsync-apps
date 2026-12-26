@@ -45,7 +45,7 @@ export function RecordMessages({ record, def }: { record: RecordRow; def: Object
   const conversations = list.isLoading ? <Skeleton active /> : threads.length === 0
     ? <Nothing title="No conversations" />
     : (
-      <ul className="msg-record-list">{threads.map((t) => (
+      <ul className="l-list">{threads.map((t) => (
         <li key={t.id} {...rowOpens(t, { run: (x) => setOpenId(x.id) })} className="msg-record-row ss-opens">
           <span className="msg-record-main"><button type="button" className="msg-link-button" onClick={() => setOpenId(t.id)}>{t.unread ? <span className="msg-dot" aria-label="Unread" /> : null}{t.subject}</button>
             <span className="msg-quiet msg-record-preview">{t.sensitive ? 'Sensitive' : t.last_preview}</span></span>

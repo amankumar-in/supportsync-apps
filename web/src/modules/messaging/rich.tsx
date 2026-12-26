@@ -44,13 +44,13 @@ function draw(node: JSONContent, key: number, picture?: PictureOf): ReactNode {
     case 'blockquote': return <blockquote key={key}>{inside}</blockquote>;
     case 'horizontalRule': return <hr key={key} />;
     case 'image': { const src = picture?.(String(node.attrs?.file)); return src ? <img key={key} className="msg-picture" src={src} alt={String(node.attrs?.alt ?? '')} /> : <p key={key}>{String(node.attrs?.alt ?? '')}</p>; }
-    case 'table': return <div key={key} className="msg-rich-table"><table><tbody>{inside}</tbody></table></div>;
+    case 'table': return <div key={key} className="msg-rich-table l-scroll"><table><tbody>{inside}</tbody></table></div>;
     case 'tableRow': return <tr key={key}>{inside}</tr>;
     case 'tableCell': return <td key={key}>{inside}</td>;
     case 'tableHeader': return <th key={key}>{inside}</th>;
     default: return inside;
   }
 }
-export function RichText({ doc, picture }: { doc: JSONContent; picture?: PictureOf }) { return <div className="msg-rich">{(doc.content ?? []).map((n, i) => draw(n, i, picture))}</div>; }
+export function RichText({ doc, picture }: { doc: JSONContent; picture?: PictureOf }) { return <div className="msg-rich l-any">{(doc.content ?? []).map((n, i) => draw(n, i, picture))}</div>; }
 /** The files that stand as pictures in the words. */
 export const picturesIn = (node: JSONContent | null | undefined): string[] => (!node ? [] : [...(node.type === 'image' ? [String(node.attrs?.file)] : []), ...(node.content ?? []).flatMap((n) => picturesIn(n))]);

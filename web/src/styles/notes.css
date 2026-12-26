@@ -9,11 +9,9 @@
 .nt-provider { margin: 0 0 var(--ss-16); color: var(--ant-color-text-secondary); }
 .nt-pair { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--ss-side), 100%), 1fr)); gap: 0 var(--ss-16); }
 .cp-parts.ant-checkbox-group { display: grid; gap: var(--ss-8); }
-.nt-text { white-space: pre-wrap; }
 .nt-clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 @media (max-width: 600px) {
   .nt-bar > .nt-search, .nt-bar > .ant-select { width: 100%; }
 }
-.nt-core { margin-bottom: var(--ss-16); }
 .nt-h { margin: var(--ss-24) 0 var(--ss-12); font-size: var(--ss-text-section); font-weight: 650; }
 .nt-h:first-child { margin-top: 0; }

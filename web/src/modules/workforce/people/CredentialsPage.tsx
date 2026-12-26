@@ -93,7 +93,7 @@ function CredentialList({ manage }: { manage: boolean }) {
     ...(manage ? [{ title: 'Actions', key: 'act', render: (_: unknown, c: Credential) => (c.verification_status === 'verified' ? <Button size="small" type="link" onClick={() => void verify(false, c)}>Remove verification</Button> : <Button size="small" onClick={() => setVerifying(c)}>Verify</Button>) }] : []),
   ];
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <div className="wf-filters">
         <Input.Search allowClear className="wf-search" placeholder="Search credentials" aria-label="Search credentials" onChange={(e) => setQ(e.target.value)} />
         <Select aria-label="Status" value={state} onChange={(v) => setParams(v === 'attention' ? {} : { state: v }, { replace: true })} options={[
@@ -166,7 +166,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
   };
   const cell = (c: { last_checked: string | null; result: string | null; due: boolean } | undefined) => (!c?.last_checked ? <Typography.Text type="secondary">Never</Typography.Text> : <>{c.result === 'possible_match' ? <Status tone="bad">Possible match</Status> : c.result === 'confirmed_match' ? <Status tone="bad">Confirmed match</Status> : c.due ? <Status tone="warn">Due</Status> : <Status tone="good">No match</Status>} {formatDate(c.last_checked)}</>);
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       {d.openMatches.length > 0 && (
         <section aria-label="Possible matches">
           <Typography.Title level={5}>Possible matches to review</Typography.Title>
@@ -204,7 +204,7 @@ function ScreeningTab({ manage }: { manage: boolean }) {
       <Modal open={Boolean(upload)} title="Import OIG LEIE file" okText={`Record results for ${upload?.preview.staffChecked ?? 0} staff`} confirmLoading={busy} onCancel={() => setUpload(null)} destroyOnHidden
         onOk={() => void run(() => api('/api/workforce/screening/import', { json: { csv: upload!.csv, fileName: upload!.fileName, record: true } }), 'Exclusion checks recorded').then((ok) => { if (ok) setUpload(null); })}>
         {upload && (
-          <div className="wf-stack">
+          <div className="wf-stack l-flex l-col l-g16">
             <Typography.Text>{upload.fileName} · {count(upload.preview.rows, 'row')} · {upload.preview.staffChecked} staff compared by name and NPI</Typography.Text>
             {upload.preview.matches.length === 0 ? <Notice of={[{ tone: 'info', title: 'No matches' }]} /> : (
               <Notice of={[{ tone: 'warn', title: `${upload.preview.matches.length} possible ${upload.preview.matches.length === 1 ? 'match' : 'matches'}`, why: <ul className="wf-org">{upload.preview.matches.map((m) => <li key={`${m.user_id}${m.detail}`}><strong>{m.name}</strong>: {m.detail}</li>)}</ul> }]} />
@@ -245,7 +245,7 @@ function EnrollmentTab({ manage }: { manage: boolean }) {
   if (['open', 'all', 'waiting'].includes(status)) rows.unshift(...d.missing.map((w) => ({ id: `none:${w.user_id}:${w.payer_id}`, number: null, kind: 'individual', user_id: w.user_id, person: w.person, payer: w.payer, status: 'not_started', submitted_date: null, effective_date: null, end_date: null, follow_up_date: null, provider_number: null, active_today: false, days_pending: null, follow_up_overdue: false, renewal: { label: '', status: 'no_expiry' }, waiting: w })));
   const STATUS_COLOR: Record<string, string | undefined> = { approved: 'green', denied: 'red', suspended: 'red', submitted: 'blue', in_process: 'gold', waitlisted: 'gold' };
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <div className="wf-filters">
         <Select aria-label="Status" value={status} onChange={setStatus} options={SHOWS.map(([value, label, has]) => ({ value, label: `${label} (${d.list.filter(has).length + (['open', 'all', 'waiting'].includes(value) ? d.missing.length : 0)})` }))} popupMatchSelectWidth={false} />
         {d.medianTurnaroundDays != null && <span>Median {count(d.medianTurnaroundDays, 'day')} to a decision</span>}

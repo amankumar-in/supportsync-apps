@@ -43,7 +43,7 @@ export function CellDrawer({ id, base, call, side, can, onClose }: { id: string;
             <DataTable<PlanTerm> size="small" pagination={false} rowKey="key" cards={['Answer', 'Locked until confirmed']} opens={{ run: (r) => { if (r.key in FACTS) { if (!frozen) setAsk({ kind: 'fact', key: r.key as FactKey }); } else if (side === 'client' && r.path) navigate(r.path); } }} dataSource={d.terms}
               columns={[
                 { title: 'Item', render: (_, r) => <Space>{r.confirmed ? <Icon name="ok" on className="ob-auto-done" label="Confirmed" /> : <Icon name="clock" label="Not confirmed" />}{r.label}</Space> },
-                { title: 'Answer', render: (_, r) => <>{r.value ?? (r.confirmed ? 'Confirmed' : 'Not confirmed')}{r.documentRef && <small className="ob-sub">{r.documentRef}</small>}</> },
+                { title: 'Answer', render: (_, r) => <>{r.value ?? (r.confirmed ? 'Confirmed' : 'Not confirmed')}{r.documentRef && <small className="l-quiet l-block l-small">{r.documentRef}</small>}</> },
                 { title: 'Locked until confirmed', responsive: ['md'], render: (_, r) => (r.confirmed ? '' : r.locks) },
               ]} />
             {d.openRules > 0 && <p className="ob-note">{d.openRules === 1 ? '1 program rule is' : `${d.openRules} program rules are`} not confirmed by the plan.{side === 'client' && d.rulesPath && <> <Link to={`${d.rulesPath}&show=open`}>Show the rules</Link></>}</p>}

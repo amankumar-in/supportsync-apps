@@ -58,7 +58,7 @@ function Editor({ payerId, start, data, onClose }: { payerId: string; start: Lay
       <Form.Item name="date_format" label="Dates" required><Select options={data.dates.map((d) => ({ value: d.value, label: `${d.value} (${d.example})` }))} /></Form.Item>
       <h2 className="cp-heading">Columns</h2>
       {open > 0 && <p className="cp-quiet">{open === 1 ? '1 column stays empty.' : `${open} columns stay empty.`}</p>}
-      <div className="cp-map" role="group" aria-label="Columns">
+      <div className="l-grid l-g8 ss-gap-bottom" role="group" aria-label="Columns">
         {start.columns.map((c, i) => { const field = now?.[i]?.field; const list = field ? data.lists[field] : undefined; return (
           <div key={i} className="cp-map-row"><strong>{c.heading || `Column ${i + 1}`}</strong>
             <Form.Item name={['columns', i, 'field']} noStyle><Select allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Left empty" aria-label={`Fill ${c.heading || `column ${i + 1}`} with`} options={[...data.fields.map((f) => ({ value: f.key, label: f.label, disabled: taken.has(f.key) && f.key !== field })), { value: FIXED, label: 'The same text on every line' }]} /></Form.Item>
@@ -67,7 +67,7 @@ function Editor({ payerId, start, data, onClose }: { payerId: string; start: Lay
       </div>
       <h2 className="cp-heading">Confirmation</h2>
       <div className="cp-two"><Form.Item name="confirmed_with" label="Confirmed with" extra="The person at the health plan, or the document that says so."><Input maxLength={200} /></Form.Item><Form.Item name="confirmed_on" label="Date confirmed"><DateInput /></Form.Item></div>
-      <div className="cp-foot cp-row"><Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Save layout</Button></div>
+      <div className="l-end ss-full l-flex l-g8"><Button onClick={onClose}>Cancel</Button><Button type="primary" htmlType="submit" loading={busy}>Save layout</Button></div>
     </Form>
   );
 }

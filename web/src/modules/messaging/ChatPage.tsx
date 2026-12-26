@@ -33,11 +33,11 @@ const drafts = new Map<string, { body: string; files: Attachment[]; linked: Arra
 /** Message text: mentions stand out, and a linked member reads as the name for whoever may open the record. */
 function ChatText({ text, records }: { text: string; records: Records }) {
   return (
-    <span className="msg-body-text">
+    <span className="msg-body-text l-any l-pre">
       {mentionParts(text).map((part, i) => {
         if (part.mention) return <span key={i} className="msg-mention">{part.text}</span>;
         const pieces = part.text.split(RECORD);
-        return <span key={i}>{pieces.map((piece, j) => (j % 2 === 0 ? piece : records[piece] ? <Link key={j} className="chat-record" to={`/o/member/${piece}`}><IdcardOutlined /> {records[piece]}</Link> : <span key={j} className="chat-record msg-quiet"><LockOutlined /> a member record you cannot open</span>))}</span>;
+        return <span key={i}>{pieces.map((piece, j) => (j % 2 === 0 ? piece : records[piece] ? <Link key={j} className="l-nowrap" to={`/o/member/${piece}`}><IdcardOutlined /> {records[piece]}</Link> : <span key={j} className="l-nowrap msg-quiet"><LockOutlined /> a member record you cannot open</span>))}</span>;
       })}
     </span>
   );
@@ -81,14 +81,14 @@ function Writer({ channelId, parentId, placeholder, onPosted }: { channelId: str
     <div className="chat-writer" onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) e.preventDefault(); }} onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); [...e.dataTransfer.files].forEach(add); } }} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); [...e.clipboardData.files].forEach(add); } }}>
       <Mentions value={body} onChange={setBody} autoSize={{ minRows: 1, maxRows: 8 }} placeholder={placeholder} aria-label={placeholder} options={people.map((p) => ({ value: p.name, label: p.name }))}
         onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !document.querySelector('.ant-mentions-dropdown:not(.ant-mentions-dropdown-hidden)')) { e.preventDefault(); void send(); } }} />
-      {(files.length > 0 || linked.length > 0) && <div className="msg-file-chips">
+      {(files.length > 0 || linked.length > 0) && <div className="l-flex l-wrap l-g4">
         {linked.map((r) => <Tag key={r.id} closable onClose={() => setLinked((x) => x.filter((y) => y.id !== r.id))} icon={<IdcardOutlined />}>{r.name}</Tag>)}
         {files.map((f) => <Tag key={f.id} closable onClose={() => setFiles((x) => x.filter((y) => y.id !== f.id))} icon={<PaperClipOutlined />}>{f.name} {fileSize(f.size)}</Tag>)}
       </div>}
-      <div className="chat-writer-foot">
+      <div className="chat-writer-foot l-mid l-flex l-g8">
         <Upload showUploadList={false} multiple beforeUpload={(file) => { add(file); return false; }}><Button type="text" icon={<PaperClipOutlined />}>Attach</Button></Upload>
         {can('member.view') && <Button type="text" icon={<IdcardOutlined />} onClick={() => setLinking(true)}>Member</Button>}
-        {parentId ? <span className="chat-writer-tip" /> : <span className="msg-quiet chat-writer-tip">Enter to send, Shift + Enter for a new line</span>}
+        {parentId ? <span className="chat-writer-tip l-push" /> : <span className="msg-quiet chat-writer-tip l-push">Enter to send, Shift + Enter for a new line</span>}
         <Button type="primary" icon={<SendOutlined />} loading={busy} onClick={() => void send()} disabled={empty}>Send</Button>
       </div>
       <Modal title="Link a member" open={linking} onCancel={() => setLinking(false)} footer={null} destroyOnHidden>
@@ -122,7 +122,7 @@ function MessageRow({ m, me, records, readOnly, found, onChanged, onThread, inTh
   return (
     <li ref={row} className={`chat-message ${found ? 'chat-message-found' : ''}`}>
       <Avatar size={32} className="msg-avatar">{initials(name)}</Avatar>
-      <div className="chat-message-main">
+      <div className="l-grow l-min0">
         <div className="chat-message-head"><strong>{name}</strong><time dateTime={m.created_at} title={fullWhen(m.created_at)}>{zoned(m.created_at).format('h:mm A')}</time>{m.edited_at ? <span className="msg-quiet">(edited)</span> : null}</div>
         {editing !== null
           ? <Space.Compact className="ss-full"><Input value={editing} onChange={(e) => setEditing(e.target.value)} onPressEnter={save} aria-label="Edit message" autoFocus /><Button type="primary" onClick={save}>Save</Button><Button onClick={() => setEditing(null)}>Cancel</Button></Space.Compact>
@@ -271,9 +271,9 @@ function StaffChat() {
     <nav className="msg-views chat-sidebar" aria-label="Channels and direct messages">
       <Button icon={<SearchOutlined />} block onClick={() => { setTerm(''); setDialog('search'); }}>Search chat</Button>
       <div className="chat-side-head"><Typography.Text type="secondary" className="msg-views-label">Channels</Typography.Text><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { form.resetFields(); setDialog('channel'); }} aria-label="New channel" /></div>
-      <ul className="msg-view-list">{all.filter((c) => c.kind === 'channel').map(row)}</ul>
+      <ul className="l-list l-grid l-g2">{all.filter((c) => c.kind === 'channel').map(row)}</ul>
       <div className="chat-side-head"><Typography.Text type="secondary" className="msg-views-label">Direct messages</Typography.Text><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => { setDmUsers([]); setDialog('dm'); }} aria-label="New direct message" /></div>
-      <ul className="msg-view-list">{all.filter((c) => c.kind === 'dm').map(row)}</ul>
+      <ul className="l-list l-grid l-g2">{all.filter((c) => c.kind === 'dm').map(row)}</ul>
       {all.filter((c) => c.kind === 'dm').length === 0 && <Typography.Text type="secondary" className="chat-side-empty">No direct messages</Typography.Text>}
       {old.length > 0 && <Button type="link" className="chat-side-empty" onClick={() => setDialog('archived')}>Archived channels ({old.length})</Button>}
     </nav>
@@ -304,7 +304,7 @@ function StaffChat() {
         <section className="chat-main" aria-label={titleOf(current)}>
           <header className="chat-head">
             {phone && <Button type="text" icon={<ArrowLeftOutlined />} onClick={() => open(null)} aria-label="Back to channels" />}
-            <div className="chat-head-title"><Typography.Title level={5} className="msg-conv-subject">{current.kind === 'dm' ? titleOf(current) : `#${current.name}`}</Typography.Title>{other(current) ? <Typography.Text type="secondary">{present.has(other(current)!) ? 'Active now' : 'Not active'}</Typography.Text> : null}{current.topic ? <Typography.Text type="secondary" ellipsis>{current.topic}</Typography.Text> : null}</div>
+            <div className="l-grid l-grow l-min0"><Typography.Title level={5} className="msg-conv-subject">{current.kind === 'dm' ? titleOf(current) : `#${current.name}`}</Typography.Title>{other(current) ? <Typography.Text type="secondary">{present.has(other(current)!) ? 'Active now' : 'Not active'}</Typography.Text> : null}{current.topic ? <Typography.Text type="secondary" ellipsis>{current.topic}</Typography.Text> : null}</div>
             <Space size={4}>
               <Tooltip title="People"><Button icon={<TeamOutlined />} onClick={() => { setAddUser(undefined); setDialog('members'); }} aria-label={`People, ${current.members.length}`}>{current.members.length}</Button></Tooltip>
               {current.joined && !current.archived_at && <Tooltip title={current.muted ? 'Notifications off' : 'Notifications on'}><Button icon={<BellOutlined />} type={current.muted ? 'dashed' : 'default'} onClick={() => void patchChannel({ muted: !current.muted }, current.muted ? 'Notifications on' : 'Muted. You still hear when someone mentions you.')} aria-label={current.muted ? 'Turn notifications on' : 'Turn notifications off'} /></Tooltip>}
@@ -339,7 +339,7 @@ function StaffChat() {
         <Input.Search autoFocus allowClear placeholder="Search messages" onSearch={setTerm} onChange={(e) => { if (!e.target.value) setTerm(''); }} aria-label="Search messages" />
         <List className="ss-gap-top msg-pick-list" loading={search.isFetching} dataSource={search.data?.results ?? []} locale={{ emptyText: term.length > 1 ? 'No results' : 'Enter a word to search' }} renderItem={(r) => (
           <List.Item className="msg-pick-item" onClick={() => { setDialog(null); open(r.channel_id, r.parent_id ?? r.id); }}>
-            <span className="msg-pick-main"><Typography.Text strong>{personName(r.user_id)} <span className="msg-quiet">in {r.kind === 'dm' ? 'a direct message' : `#${r.name}`} · {zoned(r.created_at).format('MMM D, h:mm A')}</span></Typography.Text><Typography.Text ellipsis><ChatText text={r.body} records={search.data?.records ?? {}} /></Typography.Text></span>
+            <span className="l-grid l-min0"><Typography.Text strong>{personName(r.user_id)} <span className="msg-quiet">in {r.kind === 'dm' ? 'a direct message' : `#${r.name}`} · {zoned(r.created_at).format('MMM D, h:mm A')}</span></Typography.Text><Typography.Text ellipsis><ChatText text={r.body} records={search.data?.records ?? {}} /></Typography.Text></span>
           </List.Item>
         )} />
       </Modal>

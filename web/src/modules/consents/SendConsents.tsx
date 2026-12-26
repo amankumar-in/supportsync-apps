@@ -93,7 +93,7 @@ function SendForm({ options, preset, onSent, onClose }: { options: ConsentOption
   const close = () => { if (!form.isFieldsTouched()) { onClose(); return; } modal.confirm({ title: 'Discard changes?', okText: 'Discard', okButtonProps: { danger: true }, cancelText: 'Keep editing', onOk: onClose }); };
   return (
     <Drawer open onClose={close} title="Send consents" size={640} rootClassName="ss-form-drawer"
-      footer={<div className="cn-foot"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={!open.length} onClick={() => form.submit()}>{delivery === 'send' ? 'Send for signature' : delivery === 'in_person' ? 'Start signing' : 'Prepare paper forms'}</Button></div>}>
+      footer={<div className="l-flex l-g8 l-end"><Button onClick={close}>Cancel</Button><Button type="primary" loading={busy} disabled={!open.length} onClick={() => form.submit()}>{delivery === 'send' ? 'Send for signature' : delivery === 'in_person' ? 'Start signing' : 'Prepare paper forms'}</Button></div>}>
       {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
       <Form form={form} layout="vertical" initialValues={start} onFinish={(v) => void send(v)} scrollToFirstError>
         <Form.Item name="forms" label="Consent forms" rules={[{ required: true, type: 'array', min: 1, message: 'Select at least one consent form.' }]}>
@@ -158,9 +158,9 @@ function SentView({ sent, delivery, options, onClose }: { sent: SentConsents; de
   const { message } = App.useApp();
   const link = sent.link ? new URL(sent.link, window.location.origin).href : null;
   return (
-    <Drawer open onClose={onClose} title={delivery === 'paper' ? 'Paper forms' : 'Consents sent'} size={640} rootClassName="ss-form-drawer" footer={<div className="cn-foot"><Button type="primary" onClick={onClose}>Done</Button></div>}>
+    <Drawer open onClose={onClose} title={delivery === 'paper' ? 'Paper forms' : 'Consents sent'} size={640} rootClassName="ss-form-drawer" footer={<div className="l-flex l-g8 l-end"><Button type="primary" onClick={onClose}>Done</Button></div>}>
       {delivery === 'send' && (sent.delivered ? <Alert type="success" showIcon title="Signing link sent" className="ss-gap-bottom" /> : <Alert type="warning" showIcon title={sent.refused ?? (link ? 'The message was not sent. Give the signer this link.' : 'The message was not sent.')} className="ss-gap-bottom" />)}
-      {link && !sent.delivered && <div className="cn-link ss-gap-bottom"><code>{link}</code><div><Button icon={<CopyOutlined />} onClick={() => void navigator.clipboard.writeText(link).then(() => message.success('Link copied'))}>Copy link</Button></div></div>}
+      {link && !sent.delivered && <div className="cn-link l-grid l-g8 ss-gap-bottom"><code>{link}</code><div><Button icon={<CopyOutlined />} onClick={() => void navigator.clipboard.writeText(link).then(() => message.success('Link copied'))}>Copy link</Button></div></div>}
       <ul className="clc-checklist">
         {sent.requests.map((r) => { const waiting = options?.waiting.find((w) => w.id === r.id); return (
           <li key={r.id} className="cn-waiting"><span><strong>{r.form}</strong><Typography.Text type="secondary" className="cn-sub">{r.number} · {LANGUAGE_NAME[r.language]}</Typography.Text></span>

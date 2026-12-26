@@ -62,20 +62,20 @@ export function EventWho({ event, link = true }: { event: CalEvent; link?: boole
   if (event.access === 'busy') return <Typography.Text type="secondary">{event.title || 'Busy'}</Typography.Text>;
   if (event.is_group) {
     const enrolled = (event.roster ?? []).filter((r) => r.status === 'enrolled').length;
-    return <span className="calf-who"><strong>{event.title}</strong> <Typography.Text type="secondary">· {event.capacity ? `${enrolled} of ${event.capacity}` : plural(enrolled, 'member')}</Typography.Text></span>;
+    return <span className="l-base l-iflex l-wrap l-g4"><strong>{event.title}</strong> <Typography.Text type="secondary">· {event.capacity ? `${enrolled} of ${event.capacity}` : plural(enrolled, 'member')}</Typography.Text></span>;
   }
   if (event.member_id) {
     const name = event._labels?.member_id ?? 'Member';
-    return link && can('member.view') ? <Link to={`/o/member/${event.member_id}`} className="calf-who calf-member" onClick={(e) => e.stopPropagation()}>{name}</Link> : <span className="calf-who calf-member">{name}</span>;
+    return link && can('member.view') ? <Link to={`/o/member/${event.member_id}`} className="l-base l-iflex l-wrap l-g4 calf-member" onClick={(e) => e.stopPropagation()}>{name}</Link> : <span className="l-base l-iflex l-wrap l-g4 calf-member">{name}</span>;
   }
-  return <span className="calf-who">{event.title}</span>;
+  return <span className="l-base l-iflex l-wrap l-g4">{event.title}</span>;
 }
 
 export function EventType({ event }: { event: CalEvent }) {
   const { option } = useMeta();
   const name = event._labels?.appointment_type_id ?? (event.kind !== 'appointment' ? option('event_kind', event.kind)?.label ?? '' : event.location_type === 'member_home' ? 'Home visit' : '');
   if (!name) return null;
-  return <span className="calf-type"><ColorDot color={event.color ?? event.calendar_color} /> {name}</span>;
+  return <span className="l-mid l-iflex l-g6"><ColorDot color={event.color ?? event.calendar_color} /> {name}</span>;
 }
 
 /** "9 – 9:45 AM" with the length underneath or beside it. */
@@ -85,7 +85,7 @@ export function EventTime({ event, tz, format, withDate }: { event: CalEvent; tz
   const at = event.time_zone && event.time_zone !== tz ? event.time_zone : tz;
   return (
     <span className="calf-time">
-      {withDate && <span className="calf-time-date">{shortDate(dayOf(event.start_at, at), true)}</span>}
+      {withDate && <span className="l-quiet l-tiny">{shortDate(dayOf(event.start_at, at), true)}</span>}
       <strong className="ss-num">{timeRange(event.start_at, event.end_at, at, format)}{at !== tz ? ` ${zoneLabel(at, event.start_at)}` : ''}</strong>
       {at !== tz && <Typography.Text type="secondary" className="calf-time-len">Your time: {timeRange(event.start_at, event.end_at, tz, format)}</Typography.Text>}
       <Typography.Text type="secondary" className="calf-time-len">{durationText(minutesBetween(event.start_at, event.end_at))}</Typography.Text>
@@ -207,7 +207,7 @@ export function RescheduleDialog({ event, onClose }: { event: CalEvent; onClose:
         {event._labels?.member_id ?? event.title} · Current: {shortDate(dayOf(event.start_at, tz))}, {timeRange(event.start_at, event.end_at, tz, format)}
       </Typography.Paragraph>
       <Form layout="vertical" requiredMark="optional">
-        <div className="calf-form-row">
+        <div className="l-flex l-wrap l-g12">
           <Form.Item required label="New date" htmlFor="calf-resched-date" className="calf-grow"><DayPicker id="calf-resched-date" ariaLabel="New date" className="ss-full" value={day} onChange={(d) => d && setDay(d)} min={today(tz)} /></Form.Item>
           <Form.Item required label="Start time" htmlFor="calf-resched-time"><TimeSelect id="calf-resched-time" label="Start time" format={format} value={minute} onChange={setMinute} /></Form.Item>
         </div>
@@ -241,7 +241,7 @@ export function EventCard({ event, tz, format, get, withDate, extra, staffName, 
   const place = where(event);
   return (
     <div {...row} className={[quiet ? 'calf-card calf-quiet' : 'calf-card', row.className].filter(Boolean).join(' ')}>
-      <div className="calf-card-top">
+      <div className="calf-card-top l-mid l-flex l-g8 l-between">
         <EventTime event={event} tz={tz} format={format} withDate={withDate} />
         {extra}
       </div>
@@ -253,7 +253,7 @@ export function EventCard({ event, tz, format, get, withDate, extra, staffName, 
         {staffName && <span>{staffName}</span>}
         {place && <span>{place}</span>}
       </div>
-      <div className="calf-card-foot"><RowActions event={event} get={get} label={event._labels?.member_id ?? event.title} size="middle" /></div>
+      <div className="l-flex l-end"><RowActions event={event} get={get} label={event._labels?.member_id ?? event.title} size="middle" /></div>
     </div>
   );
 }

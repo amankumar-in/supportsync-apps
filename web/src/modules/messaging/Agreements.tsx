@@ -66,7 +66,7 @@ function RecordAgreement({ log, channel, who, onClose, onDone }: { log: Communic
         <Form.Item name="address" label={channel === 'sms' ? 'Phone number' : 'Email address'} rules={[{ required: true, message: channel === 'sms' ? 'Phone number is required.' : 'Email address is required.' }]}><Choose options={numbers.map((n) => ({ value: n.address, label: `${shownAddress(channel, n.address)} (${n.label.toLowerCase()})` }))} /></Form.Item>
         <Form.Item name="how" label="How the person agreed" rules={[{ required: true, message: 'Choose how the person agreed.' }]}><Choose options={[{ value: 'told', label: 'Told staff verbally' }, { value: 'paper', label: 'Signed on paper' }]} /></Form.Item>
         {how === 'paper' && <>
-          <Form.Item name="topics" label="What the signed agreement covers" rules={[{ required: true, message: 'Choose what the agreement covers.' }]}><Checkbox.Group className="msg-topics" options={log.topics.map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>
+          <Form.Item name="topics" label="What the signed agreement covers" rules={[{ required: true, message: 'Choose what the agreement covers.' }]}><Checkbox.Group className="l-grid l-g8" options={log.topics.map((t) => ({ value: t.value, label: t.label }))} /></Form.Item>
           <Form.Item name="proof" label="Signed agreement" rules={[{ required: true, message: 'Signed agreement is required.' }]}>{member ? <FileField object="member" record={member} label="Select file" /> : <span />}</Form.Item>
         </>}
         <Form.Item name="agreed_on" label="Date agreed" rules={[{ required: true, message: 'Date agreed is required.' }]}><DateInput what="Date agreed" max="today" /></Form.Item>

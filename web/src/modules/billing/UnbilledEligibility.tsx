@@ -40,7 +40,7 @@ export function UnbilledEligibilityDialog({ onClose }: { onClose: () => void }) 
     <Modal open width={480} title="Check eligibility" onCancel={onClose} destroyOnHidden
       footer={<div className="bl-dialog-foot"><span />{done ? <><Button onClick={onClose}>Close</Button><Link className="ant-btn ant-btn-primary" to="/eligibility" onClick={onClose}>Eligibility</Link></> : <><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} disabled={scope === 'range' && !range} onClick={() => void run()}>Check eligibility</Button></>}</div>}>
       {done ? <p>{done.members ? `${count(done.members, 'member')} are being checked. The answers show under Eligibility.` : 'No members to check.'}</p> : (
-        <div className="bl-stack">
+        <div className="bl-stack l-grid l-g16">
           <Choose label="Members to check" value={scope} onChange={setScope} options={[{ value: 'all', label: 'Everyone with unbilled charges' }, { value: 'range', label: 'Services in a period' }]} />
           {scope === 'range' && <DatePicker.RangePicker format={DATE_FORMATS} aria-label="Service dates" value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(d) => setRange(d?.[0] && d[1] ? [d[0].format('YYYY-MM-DD'), d[1].format('YYYY-MM-DD')] : null)} />}
           <Select allowClear className="ss-full" placeholder="All payers" aria-label="Payer" value={payerId} onChange={setPayerId} showSearch={searchBox(payers.data?.length ?? 0)} options={(payers.data ?? []).map((p) => ({ value: p.id, label: String(p._name ?? p.name) }))} />

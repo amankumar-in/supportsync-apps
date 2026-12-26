@@ -78,7 +78,7 @@ function Loaded({ d }: { d: Settings }) {
               <Form.Item name={['types', i, 'minutes']} label="Minutes" rules={[{ required: true, message: 'Minutes are required.' }]}><InputNumber min={10} max={240} /></Form.Item>
             </Space>
           ))}
-          <div className="demo-save"><Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
+          <div className="l-flex l-end"><Button type="primary" htmlType="submit" loading={busy}>Save</Button></div>
         </Form>
       </Section>
 
@@ -117,7 +117,7 @@ function HoursDrawer({ person, onClose }: { person: Person; onClose: () => void 
             <Checkbox checked={blocks.length > 0} onChange={(e) => set(day, e.target.checked ? [{ start: '09:00', end: '17:00' }] : [])}>{label}</Checkbox>
             <div>
               {blocks.map((b, i) => (
-                <Space key={i} wrap className="demo-block">
+                <Space key={i} wrap className="demo-block l-mb8">
                   <Select aria-label={`${label}, from`} options={TIMES} value={b.start} onChange={(start) => set(day, blocks.map((x, j) => (j === i ? { ...x, start } : x)))} />
                   <span>to</span>
                   <Select aria-label={`${label}, to`} options={TIMES} value={b.end} onChange={(end) => set(day, blocks.map((x, j) => (j === i ? { ...x, end } : x)))} />

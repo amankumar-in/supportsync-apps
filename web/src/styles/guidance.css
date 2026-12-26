@@ -8,7 +8,6 @@
 .gd-small { font-size: 12px; margin-right: 8px; }
 .gd-hits mark { background: var(--ant-color-warning-bg); color: inherit; padding: 0 1px; border-radius: 2px; }
 .gd-title { display: inline-flex; flex-wrap: wrap; gap: 6px; max-width: 520px; white-space: normal; }
-.gd-head { display: flex; gap: 8px; align-items: flex-start; min-width: 0; }
 .gd-caution.ant-tag { margin-left: 8px; }
 .gd-turn { display: flex; justify-content: center; margin: 12px 0; }
 .gd-page { max-width: 820px; margin: 0 auto; padding: 28px 32px; background: var(--ant-color-bg-container); border: 1px solid var(--ant-color-border-secondary); border-radius: var(--ant-border-radius-lg); line-height: 1.6; overflow-wrap: anywhere; }

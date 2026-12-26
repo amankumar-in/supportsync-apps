@@ -28,7 +28,7 @@ export function MemberAppSettingsPage() {
     <Page>
       <Head title="Member website" tab="Member website" />
       <p className="pa-counts">{data.counts.members} {data.counts.members === 1 ? 'member' : 'members'} and {data.counts.helpers} {data.counts.helpers === 1 ? 'helper' : 'helpers'} signed up, {data.counts.waiting} {data.counts.waiting === 1 ? 'invitation' : 'invitations'} waiting</p>
-      {data.spanish.waiting && <Card className="pa-card" title="Spanish text pending approval">
+      {data.spanish.waiting && <Card className="ss-gap-bottom" title="Spanish text pending approval">
         <p>Members who read Spanish see the standard text until a second person approves yours{data.spanish.written_by ? `, written by ${data.spanish.written_by}` : ''}.</p>
         {!data.spanish.mine && <Button data-saves loading={busy} onClick={() => void approve()}>Approve Spanish text</Button>}
       </Card>}
@@ -36,7 +36,7 @@ export function MemberAppSettingsPage() {
         <Tabs activeKey={tab} onChange={setTab} items={[
           { key: 'see', label: 'What members see', forceRender: true, children: <>
           <Section title="Sections">
-          <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="pa-parts" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
+          <Form.Item name="shown" extra="Home, to-dos, appointments, documents, records requests, privacy choices, and grievances are always shown."><Checkbox.Group className="l-grid l-g8" options={data.parts.map((p) => ({ value: p.value, label: p.note ? <>{p.label} <Typography.Text type="secondary">{p.note}</Typography.Text></> : p.label }))} /></Form.Item>
           </Section>
           <Section title="Section names">
           <DataTable opens={null} rowKey="value" size="middle" pagination={false} dataSource={data.parts} cards={['English name', 'Spanish name']} columns={[

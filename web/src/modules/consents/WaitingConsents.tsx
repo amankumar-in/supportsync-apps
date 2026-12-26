@@ -33,7 +33,7 @@ export function WaitingConsents({ memberId }: { memberId: string }) {
               <Typography.Text type="secondary" className="cn-sub">{w.number} · {w.signer_name}{w.sent_at ? ` · Sent ${formatDate(w.sent_at)}` : ''}</Typography.Text>
             </span>
             {manage && (
-              <span className="cn-waiting-actions">
+              <span className="l-flex l-g8">
                 {w.wants_paper ? <Button data-saves size="small" onClick={() => setPaper(w)}>Record paper signature</Button>
                   : <Button data-saves size="small" loading={busy === w.id} onClick={() => void run(w.id, async () => { handOver((await act<{ sign_path: string }>('open_signing_in_person', { request_id: w.id })).sign_path); })}>Sign in person</Button>}
                 <Dropdown trigger={['click']} menu={{ items: [

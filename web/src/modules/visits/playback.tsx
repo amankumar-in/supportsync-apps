@@ -47,7 +47,7 @@ export function Lines({ lines, p, path, find, tools }: { lines: Passage[]; p?: P
   useEffect(() => { if (p?.playing) row.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, [now, p?.playing]);
   const word = find?.trim().toLowerCase() ?? '';
   return (
-    <ol className="vv-lines">{lines.map((l, i) => (!word || `${l.speaker} ${l.text}`.toLowerCase().includes(word)) && (
+    <ol className="vv-lines l-list">{lines.map((l, i) => (!word || `${l.speaker} ${l.text}`.toLowerCase().includes(word)) && (
       <li key={`${l.at}-${i}`} ref={i === now ? row : undefined} className={i === now ? 'is-now' : undefined} lang={l.language ?? undefined}>
         {p && path ? <button type="button" onClick={() => void p.play(path, l.at)} aria-label={`Play from ${clock(l.at)}`}>{clock(l.at)}</button> : <time>{clock(l.at)}</time>}
         <div><b>{l.speaker || 'Unknown speaker'}{mixed && l.language && <small> {LANG[l.language] ?? l.language}</small>}</b><p>{word ? <Marked text={l.text} word={word} /> : l.text}</p></div>{tools?.(i)}
@@ -63,5 +63,5 @@ function Marked({ text, word }: { text: string; word: string }) {
 export function Evidence({ passages, from, p, pathOf }: { passages: DraftPassage[]; from: string[]; p: Playback; pathOf: (x: DraftPassage) => string | null }) {
   const list = from.map((id) => passages.find((x) => x.id === id)).filter((x): x is DraftPassage => Boolean(x));
   if (!list.length) return <p className="vv-quiet">The source transcript was deleted.</p>;
-  return <ul className="vv-evidence">{list.map((x) => { const path = pathOf(x); const now = path !== null && p.path === path && p.playing && p.at >= x.at - 0.3 && p.at <= x.end + 0.3; return <li key={x.id} lang={x.language ?? undefined}>{path && <Button size="small" type="text" loading={p.busy && p.path !== path} icon={<Icon name={now ? 'pause' : 'play'} />} aria-label={now ? 'Pause' : `Play from ${clock(x.at)}`} onClick={() => (now ? p.toggle() : void p.play(path, x.at, x.end + 0.5))} />}<div><small>{x.speaker}, {clock(x.at)}</small><q>{x.text}</q></div></li>; })}</ul>;
+  return <ul className="vv-evidence l-list l-grid l-g8">{list.map((x) => { const path = pathOf(x); const now = path !== null && p.path === path && p.playing && p.at >= x.at - 0.3 && p.at <= x.end + 0.3; return <li key={x.id} lang={x.language ?? undefined}>{path && <Button size="small" type="text" loading={p.busy && p.path !== path} icon={<Icon name={now ? 'pause' : 'play'} />} aria-label={now ? 'Pause' : `Play from ${clock(x.at)}`} onClick={() => (now ? p.toggle() : void p.play(path, x.at, x.end + 0.5))} />}<div><small>{x.speaker}, {clock(x.at)}</small><q>{x.text}</q></div></li>; })}</ul>;
 }

@@ -37,7 +37,7 @@ export function HomePage() {
           side: <>
             <Side label="Capacity">{r.capacity ? `${d.placed ?? 0} of ${Number(r.capacity)} beds in use` : r.requested_capacity ? `${Number(r.requested_capacity)} requested` : null}</Side>
             <Side label="Approval date">{formatDate(r.approved_on)}</Side>
-            <Side label="Approval update due">{r.update_due ? <>{formatDate(r.update_due)}{d.update && d.update.opens > today ? <div className="fc-sub">Can start {formatDate(d.update.opens)}</div> : null}</> : null}</Side>
+            <Side label="Approval update due">{r.update_due ? <>{formatDate(r.update_due)}{d.update && d.update.opens > today ? <div className="l-faint l-tiny">Can start {formatDate(d.update.opens)}</div> : null}</> : null}</Side>
             <Side label="Inactive until">{formatDate(r.inactive_until)}</Side>
             <Side label="Social worker">{personName(r.worker_id)}</Side>
           </>,

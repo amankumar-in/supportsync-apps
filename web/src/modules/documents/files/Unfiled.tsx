@@ -93,8 +93,8 @@ function Merge({ items, start, onClose }: { items: Item[]; start: string[]; onCl
   };
   return (
     <Modal open title="Merge documents" okText="Merge" okButtonProps={{ disabled: ids.length < 2 || !name.trim() }} confirmLoading={busy} onOk={() => void save()} onCancel={() => onClose()} destroyOnHidden>
-      <label className="dx-field">Documents, in order<Select mode="multiple" value={ids} onChange={(next) => { setIds(next); if (!name && next[0]) setName(items.find((i) => i.document_id === next[0])!.document.name.replace(/\.[a-z0-9]{1,8}$/i, '')); }} options={items.map((i) => ({ value: i.document_id, label: `${i.document.name} · ${formatDateTime(i.received_at)}` }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" /></label>
-      <label className="dx-field">Name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={160} /></label>
+      <label className="l-grid l-g4 l-mb12">Documents, in order<Select mode="multiple" value={ids} onChange={(next) => { setIds(next); if (!name && next[0]) setName(items.find((i) => i.document_id === next[0])!.document.name.replace(/\.[a-z0-9]{1,8}$/i, '')); }} options={items.map((i) => ({ value: i.document_id, label: `${i.document.name} · ${formatDateTime(i.received_at)}` }))} showSearch={{ optionFilterProp: 'label' }} placeholder="Select" /></label>
+      <label className="l-grid l-g4 l-mb12">Name<Input value={name} onChange={(e) => setName(e.target.value)} maxLength={160} /></label>
     </Modal>
   );
 }
@@ -138,7 +138,7 @@ function FileForm({ item, categories, arrange, split }: { item: Item; categories
       <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><Select options={categories} placeholder="Select" showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
       {dictation && picked && can('calendar_event.view') && <Form.Item name="record_id" label="Encounter"><LookupInput object="calendar_event" placeholder="Search appointments" /></Form.Item>}
       <Form.Item name="name" label="Name" rules={[{ required: true, whitespace: true, message: 'Name is required.' }]}><Input maxLength={160} /></Form.Item>
-      <div className="dx-row-end">
+      <div className="dx-row-end l-mt12">
         {pdf && (item.document.pages ?? 2) !== 1 && <Button onClick={split}>Split</Button>}
         {pdf && <Button onClick={arrange}>Arrange pages</Button>}
         <Button type="primary" htmlType="submit" loading={busy} onClick={() => { if (dictation && form.getFieldValue('record_id')) form.setFieldValue('object', 'calendar_event'); }}>{item.needs_check ? 'Confirm filing' : 'File'}</Button>
@@ -199,8 +199,8 @@ function CoverSheet({ categories, onClose, onError }: { categories: Array<{ valu
   };
   return (
     <Modal open title="Print a cover sheet" okText="Open cover sheet" okButtonProps={{ disabled: !member || !category }} confirmLoading={busy} onOk={() => void print()} onCancel={onClose} destroyOnHidden>
-      <label className="dx-field">Member<LookupInput purpose="filing" object="member" value={member} onChange={(v) => setMember(v ?? undefined)} placeholder="Search members" /></label>
-      <label className="dx-field">Category<Select value={category} onChange={setCategory} options={categories} placeholder="Select" showSearch={{ optionFilterProp: 'label' }} /></label>
+      <label className="l-grid l-g4 l-mb12">Member<LookupInput purpose="filing" object="member" value={member} onChange={(v) => setMember(v ?? undefined)} placeholder="Search members" /></label>
+      <label className="l-grid l-g4 l-mb12">Category<Select value={category} onChange={setCategory} options={categories} placeholder="Select" showSearch={{ optionFilterProp: 'label' }} /></label>
     </Modal>
   );
 }

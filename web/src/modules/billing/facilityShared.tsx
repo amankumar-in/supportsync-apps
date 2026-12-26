@@ -61,7 +61,7 @@ export function ProviderInput({ value, onChange, id, disabled }: Control<Provide
   const other = outside || Boolean(value?.last_name);
   const set = (patch: Provider) => { const next = { first_name: value?.first_name ?? null, last_name: value?.last_name ?? null, npi: value?.npi ?? null, ...patch }; onChange?.(next.first_name || next.last_name || next.npi ? next : null); };
   return (
-    <div className="bl-stack-tight">
+    <div className="bl-stack-tight l-grid l-g8">
       {other ? (
         <div className="bl-fac-provider">
           <Input aria-label="Last name" placeholder="Last name" disabled={disabled} id={id} value={value?.last_name ?? ''} onChange={(e) => set({ last_name: e.target.value || null })} />
@@ -81,7 +81,7 @@ export function CodeRows({ name, set, kind, label, add, max = 24 }: { name: stri
   return (
     <Form.List name={name}>
       {(rows, { add: append, remove }) => (
-        <div className="bl-stack-tight" role="group" aria-label={label}>
+        <div className="bl-stack-tight l-grid l-g8" role="group" aria-label={label}>
           {rows.map((row) => (
             <div key={row.key} className="bl-fac-row">
               <Form.Item name={[row.name, 'code']} label="Code" rules={needed('Code')}><CodeInput set={set} max={2} label={`${label}: code`} /></Form.Item>

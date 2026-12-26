@@ -37,7 +37,7 @@ export function OfferPublicPage() {
     <ConfigProvider theme={buildTheme(o.agency.branding?.primaryColor ?? undefined, false, false)}>
       <main className="calp-shell" lang={lang}>
         <Card className="calp-card calp-narrow">
-          <div className="calp-lang"><LanguageSwitch lang={lang} setLang={setPicked} /></div>
+          <div className="l-flex l-end"><LanguageSwitch lang={lang} setLang={setPicked} /></div>
           {o.status === 'accepted' ? <Result status="success" title={t.yours} subTitle={`${when} (${zoneName(tz, lang)}).`} />
             : o.status === 'filled' ? <Result status="info" title={t.filled} subTitle={t.filledSub} />
             : o.status === 'withdrawn' ? <Result status="info" title={t.gone} subTitle={t.goneSub} />

@@ -48,7 +48,7 @@ function CorrectDrawer({ requestId, signer, ways, onClose, onDone }: { ways: Req
     catch (e) { setProblem(errorText(e)); setBusy(false); }
   };
   return (
-    <Drawer open title={`Correct ${signer.name}`} size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save and send a new link</Button></div>}>
+    <Drawer open title={`Correct ${signer.name}`} size={640} onClose={onClose} className="ss-form-drawer" footer={<div className="sg-foot l-flex l-g8 l-end"><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={() => void save()}>Save and send a new link</Button></div>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
       <Form form={form} layout="vertical" initialValues={{ name: signer.name, email: signer.email ?? '', phone: signer.phone ?? '', language: signer.language, message: signer.message ?? '', identity: signer.identity_check }}>
         {outside && <>
@@ -61,7 +61,7 @@ function CorrectDrawer({ requestId, signer, ways, onClose, onDone }: { ways: Req
         {checks && identity === 'access_code' && <Form.Item label="Access code" name="access_code" extra="Tell them this code yourself. It is not sent with the link and can’t be shown again." rules={[{ required: !signer.has_access_code, message: 'Access code is required.' }]}><Input autoComplete="off" maxLength={24} placeholder={signer.has_access_code ? 'Saved. Type a new one to change it.' : undefined} /></Form.Item>}
         <Form.Item label="Message" name="message" extra="No health information."><Input.TextArea maxLength={2000} autoSize={{ minRows: 2 }} /></Form.Item>
       </Form>
-      {!outside && <p className="sg-quiet">Name, email, and phone come from their record. Change them there, then send a new link.</p>}
+      {!outside && <p className="l-quiet l-small">Name, email, and phone come from their record. Change them there, then send a new link.</p>}
     </Drawer>
   );
 }
@@ -212,7 +212,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
               {detail.questions.map((q) => (
                 <li key={q.id}>
                   <span><b>{q.question}</b><small>{signers.find((s) => s.id === q.signer_id)?.name} · {formatDateTime(q.asked_at)}</small>{q.answer && <small>{q.answered_name}: {q.answer}</small>}
-                    {!q.answer && manage && <span className="sg-answer"><Input.TextArea aria-label="Answer" placeholder="Answer" status={unanswerSent === q.id && !answers[q.id]?.trim() ? 'error' : undefined} maxLength={2000} autoSize={{ minRows: 1, maxRows: 4 }} value={answers[q.id] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} />
+                    {!q.answer && manage && <span className="l-grid l-g8 l-left l-mt8"><Input.TextArea aria-label="Answer" placeholder="Answer" status={unanswerSent === q.id && !answers[q.id]?.trim() ? 'error' : undefined} maxLength={2000} autoSize={{ minRows: 1, maxRows: 4 }} value={answers[q.id] ?? ''} onChange={(e) => setAnswers((a) => ({ ...a, [q.id]: e.target.value }))} />
                       <Miss on={unanswerSent === q.id && !answers[q.id]?.trim()} text="Answer is required." />
                       <Button data-saves loading={busy === q.id} onClick={() => (!answers[q.id]?.trim() ? setUnanswerSent(q.id) : void run(q.id, async () => { await post(`/questions/${q.id}/answer`, { answer: answers[q.id] }); done('Answer sent'); }))}>Send answer</Button></span>}
                   </span>
@@ -223,7 +223,7 @@ function Tracker({ detail, onChanged, onCorrectFields }: { detail: RequestDetail
         )}
         {detail.offers.length > 0 && can('member.edit') && (
           <Section title="Answers that differ from the record">
-            <Checkbox.Group className="sg-stack" value={save} onChange={(v) => setSave(v as string[])} options={detail.offers.map((o) => ({ value: o.field_id, label: `${o.label}: ${o.value}${o.current ? ` (record has ${o.current})` : ''}` }))} />
+            <Checkbox.Group className="l-grid l-g8" value={save} onChange={(v) => setSave(v as string[])} options={detail.offers.map((o) => ({ value: o.field_id, label: `${o.label}: ${o.value}${o.current ? ` (record has ${o.current})` : ''}` }))} />
             <Button data-saves className="ss-gap-top" disabled={!save.length} loading={busy === 'offers'} onClick={() => void run('offers', async () => { await post('/offers', { field_ids: save }); setSave([]); done('Saved to the record'); })}>Save to record</Button>
           </Section>
         )}

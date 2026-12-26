@@ -31,7 +31,7 @@ function Editor({ initial }: { initial: TStage[] }) {
       {stages.map((stage, i) => (
         <Section key={stage.key}   title={<Input variant="borderless" className="pc-stage-name" value={stage.name} maxLength={80} aria-label="Stage name" onChange={(e) => setStage(i, { name: e.target.value })} />}
           extra={<Space size={0}><Button type="text" icon={<Icon name="rise" />} aria-label="Move stage up" disabled={i === 0} onClick={() => change(swap(stages, i, i - 1))} /><Button type="text" icon={<Icon name="fall" />} aria-label="Move stage down" disabled={i === stages.length - 1} onClick={() => change(swap(stages, i, i + 1))} /><Button type="text" icon={<Icon name="trash" />} aria-label="Remove stage" onClick={() => change(stages.filter((_, j) => j !== i))} /></Space>}>
-          <div className="pc-task-row pc-task-head"><span>Step</span><span>Owner</span><span>Due (business days)</span><span /><span /></div>
+          <div className="pc-task-row pc-task-head l-quiet l-tiny"><span>Step</span><span>Owner</span><span>Due (business days)</span><span /><span /></div>
           {stage.tasks.map((t, k) => (
             <div key={t.key} className="pc-task-row">
               <Input value={t.title} maxLength={200} aria-label="Step" onChange={(e) => setTask(i, k, { title: e.target.value })} />

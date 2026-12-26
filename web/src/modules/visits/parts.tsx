@@ -36,12 +36,12 @@ const Line = ({ state, label, text, children }: { state: Result; label: string; 
 export interface Backdrop { url: string; name: string }
 export function DeviceChooser({ media, t, backgrounds = [] }: { media: LocalMedia; t: VisitStrings; backgrounds?: Backdrop[] }) {
   return (
-    <div className="vv-devices">
-      {media.cams.length > 0 && <label className="vv-field"><span>{t.camera}</span><Select value={media.cams.some((d) => d.id === media.camId) ? media.camId! : undefined} placeholder={media.cams[0]?.label} onChange={(v) => void media.chooseCam(v)} options={media.cams.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
-      {media.mics.length > 0 && <label className="vv-field"><span>{t.microphone}</span><Select value={media.mics.some((d) => d.id === media.micId) ? media.micId! : undefined} placeholder={media.mics[0]?.label} onChange={(v) => void media.chooseMic(v)} options={media.mics.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
-      {media.canChooseSpeaker && media.speakers.length > 0 && <label className="vv-field"><span>{t.speaker}</span><Select value={media.speakerId ?? media.speakers[0]?.id} onChange={(v) => media.chooseSpeaker(v)} options={media.speakers.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
+    <div className="l-grid l-g12 l-one l-min0">
+      {media.cams.length > 0 && <label className="l-grid l-g4 l-one l-min0"><span>{t.camera}</span><Select value={media.cams.some((d) => d.id === media.camId) ? media.camId! : undefined} placeholder={media.cams[0]?.label} onChange={(v) => void media.chooseCam(v)} options={media.cams.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
+      {media.mics.length > 0 && <label className="l-grid l-g4 l-one l-min0"><span>{t.microphone}</span><Select value={media.mics.some((d) => d.id === media.micId) ? media.micId! : undefined} placeholder={media.mics[0]?.label} onChange={(v) => void media.chooseMic(v)} options={media.mics.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
+      {media.canChooseSpeaker && media.speakers.length > 0 && <label className="l-grid l-g4 l-one l-min0"><span>{t.speaker}</span><Select value={media.speakerId ?? media.speakers[0]?.id} onChange={(v) => media.chooseSpeaker(v)} options={media.speakers.map((d) => ({ value: d.id, label: d.label }))} popupMatchSelectWidth={false} /></label>}
       {media.hasMic && <Checkbox checked={media.noise} onChange={(e) => void media.setNoise(e.target.checked)}>{t.noiseOff}</Checkbox>}
-      {media.hasCam && media.blurAvailable && <label className="vv-field"><span>{t.background}</span><Select value={media.background} disabled={media.blurStarting} loading={media.blurStarting} onChange={(v) => void media.setBackground(v)} options={[{ value: 'none', label: t.noBackground }, { value: 'blur', label: t.blur }, ...backgrounds.map((b) => ({ value: `${API_URL}${b.url}`, label: b.name }))]} popupMatchSelectWidth={false} /></label>}
+      {media.hasCam && media.blurAvailable && <label className="l-grid l-g4 l-one l-min0"><span>{t.background}</span><Select value={media.background} disabled={media.blurStarting} loading={media.blurStarting} onChange={(v) => void media.setBackground(v)} options={[{ value: 'none', label: t.noBackground }, { value: 'blur', label: t.blur }, ...backgrounds.map((b) => ({ value: `${API_URL}${b.url}`, label: b.name }))]} popupMatchSelectWidth={false} /></label>}
       {media.hasCam && media.blurAvailable && <Checkbox checked={media.lowLight} disabled={media.blurStarting} onChange={(e) => void media.setLowLight(e.target.checked)}>{t.lowLight}</Checkbox>}
       {media.blurProblem && <Alert type="warning" showIcon title={t.blurStopped} description={media.blurProblem} />}
     </div>
@@ -89,7 +89,7 @@ export function Precall({ media, t, lang, iceServers, children, action, quiet, b
         )}
         {(blocked || media.problem === 'unsupported') && dialIn && <p>{t.byPhone(dialIn.number, dialIn.pin)}</p>}
         {started && media.problem !== 'unsupported' && (
-          <div className="vv-lines-ok">
+          <div className="l-grid l-g12">
             <Line state={cam[0]} label={t.camera} text={cam[1]} />
             <Line state={mic[0]} label={t.microphone} text={mic[1]} />
             <Line state={speaker[0]} label={t.speaker} text={speaker[1]}>

@@ -60,18 +60,18 @@ export function AppointmentPublicPage() {
   const how = a.location_type === 'telehealth' ? t.video : a.location_type === 'phone' ? t.phone : a.location_type === 'community' && !a.place ? t.community : a.location_type === 'member_home' && !a.place ? t.atHome : null;
   return (
     <ConfigProvider theme={buildTheme(a.agency.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={a.agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setPicked} /><span className="calb-zone-text">{zoneName(tz, lang)}</span></>}>
+      <PublicFrame agency={a.agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setPicked} /><span className="calb-zone-text l-cut">{zoneName(tz, lang)}</span></>}>
         {moving ? (
           <>
             {problem && <Alert type="error" showIcon title={problem} className="ss-gap-bottom" />}
             <SlotPicker queryKey={['public-appt-slots', token]} tz={tz} lang={lang} picked={to} onPick={setTo} disabled={busy} load={async (from, until) => (await api<{ slots: Slot[] }>(`${base}/slots?from=${from}&to=${until}`)).slots}
-              header={<div className="calb-intro"><h1>{t.changeTitle}</h1><p className="calb-when"><span>{t.current}</span><strong>{time}</strong><span>{day}</span></p></div>}
+              header={<div className="calb-intro"><h1>{t.changeTitle}</h1><p className="calb-when l-cut l-tiny"><span>{t.current}</span><strong>{time}</strong><span>{day}</span></p></div>}
               action={<><Button size="large" disabled={busy} onClick={() => { setMoving(false); setProblem(null); }}>{t.keepTime}</Button><Button type="primary" size="large" disabled={!to} loading={busy} onClick={() => void act('reschedule', { start: to!.start }).then((ok) => { if (ok) setMoving(false); else setTo(null); })}>{t.change}</Button></>} />
           </>
         ) : (
         <div className="calb-intro">
           <h1>{a.proposed ? t.offered : t.title}</h1>
-          <p className="calb-when"><strong>{time}</strong><span>{day}</span>{how && <span>{how}</span>}{named && a.demo?.host ? <span>{named.with} {a.demo.host}</span> : a.staff_name && <span>{t.withName} {a.staff_name}</span>}{a.place && <span>{a.place} · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.place)}`} target="_blank" rel="noopener noreferrer">{t.directions}</a></span>}</p>
+          <p className="calb-when l-cut l-tiny"><strong>{time}</strong><span>{day}</span>{how && <span>{how}</span>}{named && a.demo?.host ? <span>{named.with} {a.demo.host}</span> : a.staff_name && <span>{t.withName} {a.staff_name}</span>}{a.place && <span>{a.place} · <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(a.place)}`} target="_blank" rel="noopener noreferrer">{t.directions}</a></span>}</p>
           <div className="ss-gap-top">{refused ? <Typography.Paragraph>{t.declined}</Typography.Paragraph> : a.proposed ? null : cancelled ? <Tag color="red">{t.cancelled}</Tag> : a.confirmed ? <Tag color="green" icon={<CheckCircleOutlined />}>{t.confirmed}</Tag> : a.status === 'requested' ? <Tag>{t.waiting}</Tag> : a.status === 'scheduled' ? <Tag color="green">{t.byUs}</Tag> : null}</div>
           {a.can_confirm && !a.confirmed && <Typography.Paragraph className="ss-gap-top">{t.tellUs}</Typography.Paragraph>}
           {problem && <Alert type="error" showIcon title={problem} className="ss-gap-top" />}
@@ -87,7 +87,7 @@ export function AppointmentPublicPage() {
           )}
           {a.can_cancel && !cancelled && !a.proposed && a.agency.phone && <Typography.Paragraph type="secondary" className="calp-note">{t.questions} <a href={`tel:${a.agency.phone}`}>{formatPhone(a.agency.phone)}</a></Typography.Paragraph>}
           {!a.can_cancel && !cancelled && !a.proposed && <Typography.Paragraph type="secondary" className="calp-note">{t.call} {a.agency.phone ? <a href={`tel:${a.agency.phone}`}>{formatPhone(a.agency.phone)}</a> : t.agency}.</Typography.Paragraph>}
-          {a.language_help && <Typography.Paragraph type="secondary" className="calp-note calb-desc ss-gap-top">{a.language_help}</Typography.Paragraph>}
+          {a.language_help && <Typography.Paragraph type="secondary" className="calp-note l-preline ss-gap-top">{a.language_help}</Typography.Paragraph>}
         </div>
         )}
         <Modal open={cancelOpen} title={t.sure} okText={t.cancel} okButtonProps={{ danger: true, loading: busy }} cancelText={t.keep} onCancel={() => setCancelOpen(false)} onOk={() => { void act('cancel', { reason: reason || undefined }).then(() => setCancelOpen(false)); }}>

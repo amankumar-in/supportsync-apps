@@ -191,7 +191,7 @@ export function ConsentWizard({ open, onClose, panel, presetType }: { open: bool
       ) : (
         <div className="clc-drawer-foot">
           <Button onClick={() => (step === 0 ? onClose() : goTo(step - 1))}>{step === 0 ? 'Cancel' : 'Back'}</Button>
-          <span className="cl-grow" />
+          <span className="l-grow l-min0" />
           {step >= 1 && step < 4 && <Button onClick={() => { const found = check(0); if (found.length) { setProblems(found); setStep(0); } else setDeclining(true); }}>Member declined</Button>}
           {step < 4 ? <Button type="primary" onClick={next}>Next</Button> : <Button type="primary" loading={saving} onClick={() => void save()}>Save consent</Button>}
         </div>

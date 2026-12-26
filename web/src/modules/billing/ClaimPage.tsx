@@ -290,9 +290,9 @@ const where = (to: HistoryItem['to']) => (!to || to.object === 'claim_submission
 function History({ claim, sources, canAdd }: { claim: Claim; sources: ClaimSource[]; canAdd: boolean }) {
   const q = useQuery({ queryKey: ['billing', 'claim-history', claim.id], queryFn: () => act<{ items: HistoryItem[] }>('get_claim_history', { claim_id: claim.id }) }); const items = [...(q.data?.items ?? [])].reverse();
   return (
-    <div className="bl-stack">
+    <div className="bl-stack l-grid l-g16">
       {q.error ? <LoadError error={q.error} onRetry={() => void q.refetch()} title="Could not load the history" /> : q.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
-        <ol className="bl-history">{items.map((h, i) => { const to = where(h.to); return (
+        <ol className="bl-history l-list">{items.map((h, i) => { const to = where(h.to); return (
           <li key={`${h.at}-${i}`}><time>{formatDateTime(h.at)}</time><div><b>{to ? <Link to={to}>{h.text}</Link> : h.text}</b>{h.by && <span className="ss-quiet"> {h.by}</span>}{h.detail && <p>{h.detail}</p>}{(h.hash || h.version) && <p className="ss-quiet bl-print-mark">{[h.version && `Checks edition ${h.version}`, h.hash && `Fingerprint ${h.hash}`].filter(Boolean).join(', ')}</p>}</div></li>
         ); })}</ol>
       )}

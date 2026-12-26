@@ -77,7 +77,7 @@ function Mine({ overview }: { overview: Overview }) {
     ) : null) },
   ];
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <MyBalances />
       <DataTable<Request> opens={null} rowKey="id" size="middle" columns={columns} dataSource={overview.mine} pagination={false} locale={{ emptyText: 'No time off requests' }} cards={[]} scroll={{ x: 'max-content' }} />
     </div>
@@ -148,7 +148,7 @@ function Decide({ rows }: { rows: Request[] }) {
   );
 }
 
-const Visits = ({ list }: { list: Array<{ id: string; at: string; title: string }> }) => <ul className="tm-visit-list">{list.map((v) => <li key={v.id}><Link to={`/calendar?event=${encodeURIComponent(v.id)}`} target="_blank">{formatDateTime(v.at)}</Link> {v.title}</li>)}</ul>;
+const Visits = ({ list }: { list: Array<{ id: string; at: string; title: string }> }) => <ul className="l-list l-grid l-g8">{list.map((v) => <li key={v.id}><Link to={`/calendar?event=${encodeURIComponent(v.id)}`} target="_blank">{formatDateTime(v.at)}</Link> {v.title}</li>)}</ul>;
 
 function TeamCalendar({ overview }: { overview: Overview }) {
   const [weeks, setWeeks] = useState(6);
@@ -164,14 +164,14 @@ function TeamCalendar({ overview }: { overview: Overview }) {
     return out;
   }, [overview, weeks]);
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <div><Choose label="Weeks" value={String(weeks)} onChange={(v) => setWeeks(Number(v))} options={[{ value: '2', label: '2 weeks' }, { value: '6', label: '6 weeks' }, { value: '12', label: '12 weeks' }]} /></div>
       {days.length === 0 ? <Typography.Text type="secondary">No time off in the next {count(weeks, 'week')}</Typography.Text> : (
-        <ul className="wf-agenda">
+        <ul className="l-list l-flex l-col l-g6">
           {days.map((d) => (
             <li key={d.day} className={`wf-agenda-day${d.day === overview.today ? ' wf-agenda-today' : ''}`}>
-              <span className="wf-agenda-date">{dayjs(d.day).format('ddd, MMM D')}</span>
-              <span className="wf-agenda-people">{d.people.map((p) => <Status key={p.id} tone="none">{p.person}{p.hours != null ? `, ${count(Number(p.hours), 'hour')}` : ''}</Status>)}</span>
+              <span className="l-medium">{dayjs(d.day).format('ddd, MMM D')}</span>
+              <span className="wf-agenda-people l-flex l-wrap l-g4 l-min0">{d.people.map((p) => <Status key={p.id} tone="none">{p.person}{p.hours != null ? `, ${count(Number(p.hours), 'hour')}` : ''}</Status>)}</span>
             </li>
           ))}
         </ul>
@@ -188,7 +188,7 @@ function AllRequests({ rows }: { rows: Request[] }) {
   const [q, setQ] = useState('');
   const shown = rows.filter((r) => (!status || r.status === status) && (!type || r.type === type) && (!q.trim() || r.person.toLowerCase().includes(q.trim().toLowerCase())));
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <div className="wf-filters">
         <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
         <Select allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={(picklist('wf_time_off_status')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />

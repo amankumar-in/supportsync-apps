@@ -1,0 +1,60 @@
+/* Layout words: how parts stand beside and under each other, the room between them, and the weight of words. A screen says these in its
+   class list (`l-flex l-mid l-g8`); an area style file keeps only what is special to its screen. One rule for each, here and nowhere else.
+   Loaded after the shared parts and before every area file, so a word outweighs a shared part and an area rule outweighs a word. */
+/* How things stand beside and under each other */
+.l-grid { display: grid; }
+.l-flex { display: flex; }
+.l-iflex { display: inline-flex; }
+.l-block { display: block; }
+.l-col { flex-direction: column; }
+.l-wrap { flex-wrap: wrap; }
+.l-mid { align-items: center; }
+.l-top { align-items: flex-start; }
+.l-base { align-items: baseline; }
+.l-end { justify-content: flex-end; }
+.l-between { justify-content: space-between; }
+.l-center { justify-content: center; }
+.l-left { justify-items: start; }
+.l-one { grid-template-columns: minmax(0, 1fr); }
+.l-two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.l-span { grid-column: 1 / -1; }
+.l-grow { flex: 1; }
+.l-fixed { flex: none; }
+.l-min0 { min-width: 0; }
+.l-push { margin-inline-start: auto; }
+.l-rel { position: relative; }
+.l-scroll { overflow-x: auto; }
+/* The room between them */
+.l-g2 { gap: 2px; }
+.l-g4 { gap: var(--ss-4); }
+.l-g6 { gap: 6px; }
+.l-g8 { gap: var(--ss-8); }
+.l-g10 { gap: 10px; }
+.l-g12 { gap: var(--ss-12); }
+.l-g16 { gap: var(--ss-16); }
+.l-g32 { gap: var(--ss-32); }
+.l-m0 { margin: 0; }
+.l-p0 { padding: 0; }
+.l-list { list-style: none; margin: 0; padding: 0; }
+.l-mt8 { margin-top: var(--ss-8); }
+.l-mt12 { margin-top: var(--ss-12); }
+.l-mt32 { margin-top: var(--ss-32); }
+.l-mb8 { margin-bottom: var(--ss-8); }
+.l-mb12 { margin-bottom: var(--ss-12); }
+/* Words */
+.l-quiet { color: var(--ant-color-text-secondary); }
+.l-faint { color: var(--ant-color-text-tertiary); }
+.l-ink { color: var(--ss-ink); }
+.l-bad { color: var(--ss-bad); }
+.l-warn { color: var(--ss-warn); }
+.l-small { font-size: var(--ss-text-small); }
+.l-tiny { font-size: var(--ss-text-tag); }
+.l-strong { font-weight: 600; }
+.l-medium { font-weight: 500; }
+.l-plain { font-weight: 400; }
+.l-any { overflow-wrap: anywhere; }
+.l-nowrap { white-space: nowrap; }
+.l-pre { white-space: pre-wrap; }
+.l-preline { white-space: pre-line; }
+.l-cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.l-press { cursor: pointer; }

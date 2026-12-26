@@ -88,7 +88,7 @@ function People({ rows }: { rows: Person[] }) {
   const { personName } = useMeta(); const act = useActions(); const [chosen, setChosen] = useState<string[]>([]); const [q, setQ] = useState(''); const [edit, setEdit] = useState<Person | null>(null); const shown = rows.filter((r) => r.name.toLowerCase().includes(q.trim().toLowerCase()));
   const turn = (clock: boolean) => void act.save(() => api('/api/time/people', { method: 'PUT', json: { user_ids: chosen, clock } }), clock ? 'Time clock turned on' : 'Time clock turned off').then((ok) => ok && setChosen([]));
   return (
-    <div className="tm-stack">
+    <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar"><Input.Search allowClear className="tm-filter" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} /><div className="tm-actions"><Button disabled={!chosen.length} onClick={() => turn(false)}>Turn clock off</Button><Button type="primary" disabled={!chosen.length} onClick={() => turn(true)}>Turn clock on</Button></div></div>
       <DataTable<Person> rowKey="user_id" size="middle" dataSource={shown} pagination={shown.length > 50 ? { pageSize: 50, showSizeChanger: false } : false} opens={{ run: setEdit }} rowSelection={{ selectedRowKeys: chosen, onChange: (k) => setChosen(k as string[]), getCheckboxProps: (p) => ({ 'aria-label': `Select ${p.name}` }) }} locale={{ emptyText: 'No staff' }} cards={[]} scroll={{ x: 'max-content' }} columns={[
         { title: 'Staff member', key: 'n', sorter: (a, b) => a.name.localeCompare(b.name), render: (_, p) => <strong>{p.name}</strong> }, { title: 'Job title', dataIndex: 'title' }, { title: 'Time clock', key: 'c', render: (_, p) => <Status tone={toneOf(p.clock ? 'green' : undefined)}>{p.clock ? 'On' : 'Off'}</Status> }, { title: 'Overtime', key: 'e', render: (_, p) => (p.exempt ? 'Exempt' : 'Nonexempt') },
@@ -127,7 +127,7 @@ function Codes({ s, kinds }: { s: Settings; kinds: View['kinds'] }) {
 function Mileage({ s }: { s: Settings }) {
   const [add, setAdd] = useState(false); const [form] = Form.useForm(); const { busy, problem, save } = useSave();
   return (
-    <div className="tm-stack cp-settings">
+    <div className="tm-stack l-flex l-col l-g16 l-min0 cp-settings">
       <Checkbox checked={s.expenses} disabled={busy} onChange={(e) => void save({ expenses: e.target.checked }, e.target.checked ? 'Expenses are on' : 'Expenses are off')}>Staff enter mileage and expenses</Checkbox>
       <div className="cp-bar"><Typography.Title level={5} className="tm-flat">Mileage rates</Typography.Title><Button icon={<Icon name="plus" />} onClick={() => setAdd(true)}>Add rate</Button></div>
       <Notice of={[problem && !add && { tone: 'bad', title: problem }]} />

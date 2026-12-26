@@ -42,7 +42,7 @@ function EndsCell({ consent, today }: { consent: { expires_on?: string | null; e
 
 function Answer({ value }: { value: string | undefined }) {
   if (value === 'Yes') return <span className="clc-answer clc-answer-yes"><CheckCircleFilled aria-hidden /> Yes</span>;
-  if (!value) return <span className="clc-answer cl-muted"><MinusCircleOutlined aria-hidden /> No answer</span>;
+  if (!value) return <span className="clc-answer l-faint"><MinusCircleOutlined aria-hidden /> No answer</span>;
   return <span className="clc-answer clc-answer-no"><CloseCircleFilled aria-hidden /> {value}</span>;
 }
 
@@ -134,8 +134,8 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
   const onFile = Boolean(ascmi.id); const kept = !onFile && ascmi.status === 'active';
   const record = panel.consents.find((c) => c.id === ascmi.id);
   return (
-    <Section title={<span className="cl-row">ASCMI consent <PickTag list="consent_status" value={ascmi.status} /></span>}
-      extra={<div className="cl-row">{onFile && <Button onClick={() => onOpen(ascmi.id!)}>Open</Button>}{canCreate && <Button icon={<PlusOutlined />} onClick={onRecord}>{canSend ? 'Send for signature' : onFile ? 'Record new consent' : 'Record consent'}</Button>}</div>}>
+    <Section title={<span className="l-mid l-flex l-wrap l-g8">ASCMI consent <PickTag list="consent_status" value={ascmi.status} /></span>}
+      extra={<div className="l-mid l-flex l-wrap l-g8">{onFile && <Button onClick={() => onOpen(ascmi.id!)}>Open</Button>}{canCreate && <Button icon={<PlusOutlined />} onClick={onRecord}>{canSend ? 'Send for signature' : onFile ? 'Record new consent' : 'Record consent'}</Button>}</div>}>
       {!onFile ? (
         <Alert type={kept ? 'info' : 'warning'} showIcon title={ascmi.message ?? 'Not on file'} />
       ) : (
@@ -152,7 +152,7 @@ function AscmiCard({ panel, today, onRecord, onOpen, canCreate, canSend }: { can
           ]} />
           {panel.sud_notes[String(record?.id)] && <Alert type="warning" showIcon title={panel.sud_notes[String(record?.id)]} />}
           <div>
-            <Typography.Text type="secondary" className="cl-small">Permissions</Typography.Text>
+            <Typography.Text type="secondary" className="l-tiny">Permissions</Typography.Text>
             <ul className="clc-perm-list">
               {Object.keys(ascmi.choices ?? {}).map((key) => <li key={key} className="clc-perm-row"><span>{PERMISSION_LABEL[key] ?? key}</span><Answer value={ascmi.status === 'revoked' ? 'No (revoked)' : ascmi.choices?.[key]} /></li>)}
             </ul>
@@ -171,8 +171,8 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { not
   return (
     <div className="cl-stack">
       <div className="cl-row-between">
-        <span className="cl-row"><PickTag list="consent_status" value={consent.status} />{consent.declined && <Typography.Text type="secondary">Declined {formatDate(consent.declined_on)}</Typography.Text>}</span>
-        {canEdit && live && <span className="cl-row"><Button onClick={onEnd}>End consent</Button><Button data-saves danger onClick={onRevoke}>Record revocation</Button></span>}
+        <span className="l-mid l-flex l-wrap l-g8"><PickTag list="consent_status" value={consent.status} />{consent.declined && <Typography.Text type="secondary">Declined {formatDate(consent.declined_on)}</Typography.Text>}</span>
+        {canEdit && live && <span className="l-mid l-flex l-wrap l-g8"><Button onClick={onEnd}>End consent</Button><Button data-saves danger onClick={onRevoke}>Record revocation</Button></span>}
       </div>
       {consent.revocation_effective_on && <Alert type="error" showIcon title={`Revoked. Ended ${formatDate(consent.revocation_effective_on)}.`} description={`Signed ${formatDate(consent.revocation_signed_on)} · Received ${formatDate(consent.revocation_received_on)} · ${label('consent_method', consent.revocation_method)}${consent.revocation_form ? ` · Form ${consent.revocation_form}` : ''}`} />}
       {note && <Alert type="warning" showIcon title={note} />}
@@ -217,7 +217,7 @@ function ConsentDetail({ consent, today, onRevoke, onEnd, canEdit, note }: { not
         ]} />
       )}
       <SharedUnder consent={consent} />
-      {consent.notes && <div><Typography.Text type="secondary">Notes</Typography.Text><div className="cl-pre">{consent.notes}</div></div>}
+      {consent.notes && <div><Typography.Text type="secondary">Notes</Typography.Text><div className="cl-pre l-any l-pre">{consent.notes}</div></div>}
     </div>
   );
 }
@@ -240,7 +240,7 @@ function MedicationConsents({ rows }: { rows: NonNullable<ConsentPanel['medicati
         { title: 'Date', key: 'signed', render: (_, r) => formatDate(r.on) },
         { title: 'Expires', key: 'ends', render: (_, r) => (r.expires ? formatDate(r.expires) : 'No expiration') },
         { title: 'Status', key: 'state', render: (_, r) => (r.state === 'expired' ? <Status tone="bad">Expired</Status> : r.state === 'stopped' ? <Status tone="none">Order stopped</Status> : <Status tone="good">In effect</Status>) },
-        { title: 'Document', key: 'doc', render: (_, r) => (r.document_id ? <Link to={`/documents?doc=${r.document_id}`} target="_blank">Open</Link> : <span className="cl-muted">Not on file</span>) },
+        { title: 'Document', key: 'doc', render: (_, r) => (r.document_id ? <Link to={`/documents?doc=${r.document_id}`} target="_blank">Open</Link> : <span className="l-faint">Not on file</span>) },
       ]} />
     </Section>
   );
@@ -255,7 +255,7 @@ function ProgramSharing({ memberId, pairs, canRecord }: { memberId: string; pair
     <Section title="Sharing between our programs">
       <DataTable rowKey={(p) => `${p.a.id}${p.b.id}`} size="small" pagination={false} dataSource={pairs} opens={canRecord ? { run: (p) => setAsking(p) } : null} scroll={{ x: 'max-content' }} cards={['basis', 'by']} columns={[
         { title: 'Programs', key: 'name', render: (_, p) => <strong>{p.a.name} and {p.b.name}</strong> },
-        { title: 'Basis', key: 'basis', render: (_, p) => (p.basis ? <span>{BASES.find((b) => b.value === p.basis)?.label}<div className="cl-muted cl-small">{p.detail}</div></span> : <Status tone="warn">Not recorded</Status>) },
+        { title: 'Basis', key: 'basis', render: (_, p) => (p.basis ? <span>{BASES.find((b) => b.value === p.basis)?.label}<div className="l-faint l-tiny">{p.detail}</div></span> : <Status tone="warn">Not recorded</Status>) },
         { title: 'Recorded', key: 'by', render: (_, p) => (p.by ? `${p.by}, ${formatDate(p.at)}` : '') },
       ]} />
       {asking && (
@@ -287,7 +287,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
   if (!member) return null;
 
   const choiceSummary = (c: ConsentRow): ReactNode => {
-    if (c.declined) return <span className="cl-muted">Declined</span>;
+    if (c.declined) return <span className="l-faint">Declined</span>;
     if (c.type === 'part2_own') return <span>{c.choices?.SUD_PART2 === 'Yes' ? 'Yes' : 'No'}</span>;
     if (isAscmiType(c.type) && c.choices) {
       const yes = Object.entries(c.choices).filter(([, v]) => v === 'Yes').map(([k]) => PERMISSION_LABEL[k] ?? k);
@@ -306,7 +306,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
           <div className="cl-stack clc-tab">
             <div className="cl-row-between cl-no-print">
               <span />
-              <span className="cl-row">{canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && (c.status === 'active' || c.status === 'expiring')) && canEdit && <MoreActions items={[{ key: 'withdraw', label: 'Record electronic consent withdrawal', onClick: () => setWithdrawing(true) }]} />}{canCreate && <Button data-saves type={canSend ? 'default' : 'primary'} onClick={() => setWizard({ type: null })}>Record paper consent</Button>}{canSend && <Button type="primary" icon={<SendOutlined />} onClick={() => setSending({ type: null })}>Send consents</Button>}</span>
+              <span className="l-mid l-flex l-wrap l-g8">{canEdit && panel.consents.some((c) => c.type === 'electronic_records' && c.signed_on && (c.status === 'active' || c.status === 'expiring')) && canEdit && <MoreActions items={[{ key: 'withdraw', label: 'Record electronic consent withdrawal', onClick: () => setWithdrawing(true) }]} />}{canCreate && <Button data-saves type={canSend ? 'default' : 'primary'} onClick={() => setWizard({ type: null })}>Record paper consent</Button>}{canSend && <Button type="primary" icon={<SendOutlined />} onClick={() => setSending({ type: null })}>Send consents</Button>}</span>
             </div>
             <WaitingConsents memberId={panel.member.id} />
             <ConsentBasisPanel memberId={panel.member.id} />
@@ -320,7 +320,7 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                     <li key={item.type} className="clc-check-row">
                       <span className="clc-check-name">{label('consent_type', item.type)}</span>
                       <PickTag list="consent_status" value={item.status} />
-                      <span className="clc-check-dates cl-muted">{item.signedOn ? `Signed ${formatDate(item.signedOn)}` : ''}{item.expiresOn ? ` · expires ${formatDate(item.expiresOn)}` : ''}</span>
+                      <span className="clc-check-dates l-faint">{item.signedOn ? `Signed ${formatDate(item.signedOn)}` : ''}{item.expiresOn ? ` · expires ${formatDate(item.expiresOn)}` : ''}</span>
                       <span className="clc-check-actions">
                         {item.consentId && <Button size="small" onClick={() => setOpenId(item.consentId)}>Open</Button>}
                         {canCreate && !['active'].includes(item.status) && <Button size="small" onClick={() => (canSend && item.type !== 'electronic_records' ? setSending({ type: item.type }) : setWizard({ type: item.type }))}>{canSend && item.type !== 'electronic_records' ? 'Send' : 'Record'}</Button>}
@@ -337,12 +337,12 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                   rowKey="id" size="small" dataSource={panel.consents} pagination={panel.consents.length > 15 ? { pageSize: 15 } : false} scroll={{ x: 980 }}
                   locale={{ emptyText: <Blank action={canCreate ? <Button data-saves onClick={() => setWizard({ type: null })}>Record consent</Button> : undefined}>No consents</Blank> }}
                   columns={[
-                    { title: 'Consent', key: 'type', render: (_, c) => <span><strong>{label('consent_type', c.type)}</strong>{c.title ? <div className="cl-muted cl-small">{c.title}</div> : null}</span> },
-                    { title: 'Form', key: 'form', render: (_, c) => (c.form_number ? <span>{c.form_number}<div className="cl-muted cl-small">{c.form_edition}</div></span> : <span className="ss-empty">—</span>) },
-                    { title: 'Choices', key: 'choices', render: (_, c) => <>{choiceSummary(c)}{panel.sud_notes[c.id] && <div className="cl-muted cl-small">{panel.sud_notes[c.id]}</div>}</> },
-                    { title: 'Signer', key: 'signer', width: 240, render: (_, c) => <>{c.signer_name ? <span>{c.signer_name}<div className="cl-muted cl-small">{c.signer_relationship ? label('relationship', c.signer_relationship) : (c.signers ?? []).map((s) => label('consent_signer', s)).join(', ')}</div></span> : <span className="ss-empty">—</span>}{(c.consent_basis || (c.signed_on && c.signature_request_id && c.type !== 'electronic_records')) && <div className="cl-muted cl-small">{c.consent_basis ?? 'Not recorded at the time'}</div>}</> },
+                    { title: 'Consent', key: 'type', render: (_, c) => <span><strong>{label('consent_type', c.type)}</strong>{c.title ? <div className="l-faint l-tiny">{c.title}</div> : null}</span> },
+                    { title: 'Form', key: 'form', render: (_, c) => (c.form_number ? <span>{c.form_number}<div className="l-faint l-tiny">{c.form_edition}</div></span> : <span className="ss-empty">—</span>) },
+                    { title: 'Choices', key: 'choices', render: (_, c) => <>{choiceSummary(c)}{panel.sud_notes[c.id] && <div className="l-faint l-tiny">{panel.sud_notes[c.id]}</div>}</> },
+                    { title: 'Signer', key: 'signer', width: 240, render: (_, c) => <>{c.signer_name ? <span>{c.signer_name}<div className="l-faint l-tiny">{c.signer_relationship ? label('relationship', c.signer_relationship) : (c.signers ?? []).map((s) => label('consent_signer', s)).join(', ')}</div></span> : <span className="ss-empty">—</span>}{(c.consent_basis || (c.signed_on && c.signature_request_id && c.type !== 'electronic_records')) && <div className="l-faint l-tiny">{c.consent_basis ?? 'Not recorded at the time'}</div>}</> },
                     { title: 'Signature method', dataIndex: 'method', render: (v: string | null) => label('consent_method', v) || <span className="ss-empty">—</span> },
-                    { title: 'Date signed', dataIndex: 'signed_on', width: 120, render: (v: string | null, c) => (v ? <span className="ss-num">{formatDate(v)}</span> : c.declined_on ? <span className="cl-muted">Declined {formatDate(c.declined_on)}</span> : <span className="ss-empty">—</span>) },
+                    { title: 'Date signed', dataIndex: 'signed_on', width: 120, render: (v: string | null, c) => (v ? <span className="ss-num">{formatDate(v)}</span> : c.declined_on ? <span className="l-faint">Declined {formatDate(c.declined_on)}</span> : <span className="ss-empty">—</span>) },
                     { title: 'Expires', key: 'ends', render: (_, c) => (c.signed_on ? <EndsCell consent={c} today={today} /> : <span className="ss-empty">—</span>) },
                     { title: 'Status', dataIndex: 'status', width: 130, render: (v: string) => <PickTag list="consent_status" value={v} /> },
                   ]}
@@ -358,8 +358,8 @@ export function MemberConsentsTab({ member }: { member?: RecordRow }) {
                 <DataTable opens={null} rowKey="key" size="small" pagination={false} scroll={{ x: 560 }} cards={['name', 'status', 'signed', 'ends']} dataSource={panel.restricted!.map((c, key) => ({ ...c, key }))}
                   columns={[
                     { title: 'Consent', key: 'name', render: () => <strong>Restricted consent</strong> },
-                    { title: 'Date signed', key: 'signed', width: 160, render: (_, c) => (c.signed_on ? <span className="ss-num">{formatDate(c.signed_on)}</span> : c.declined_on ? <span className="cl-muted">Declined {formatDate(c.declined_on)}</span> : <span className="ss-empty">—</span>) },
-                    { title: 'Expires', key: 'ends', width: 160, render: (_, c) => (c.ended_on ? <span className="cl-muted">Ended {formatDate(c.ended_on)}</span> : c.expires_on ? <span className="ss-num">{formatDate(c.expires_on)}</span> : <span className="ss-empty">No expiration</span>) },
+                    { title: 'Date signed', key: 'signed', width: 160, render: (_, c) => (c.signed_on ? <span className="ss-num">{formatDate(c.signed_on)}</span> : c.declined_on ? <span className="l-faint">Declined {formatDate(c.declined_on)}</span> : <span className="ss-empty">—</span>) },
+                    { title: 'Expires', key: 'ends', width: 160, render: (_, c) => (c.ended_on ? <span className="l-faint">Ended {formatDate(c.ended_on)}</span> : c.expires_on ? <span className="ss-num">{formatDate(c.expires_on)}</span> : <span className="ss-empty">No expiration</span>) },
                     { title: 'Status', key: 'status', width: 130, render: (_, c) => <PickTag list="consent_status" value={c.status} /> },
                   ]} />
               </Section>

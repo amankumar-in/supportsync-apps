@@ -68,11 +68,11 @@ function AccessDialog({ access: a, officer, onClose }: { access: SupportRow; off
         {a.reviewed_at && <><dt>Review</dt><dd>{a.outcome === 'incident' ? 'Privacy incident' : 'As expected'}, {a.reviewed_by_name}, {formatDateTime(a.reviewed_at)}{a.review_note ? `. ${a.review_note}` : ''}</dd></>}
       </dl>
       {asks && <Form form={form} layout="vertical" requiredMark={false} initialValues={{ minutes: a.minutes }}>
-        {deciding && <Form.Item name="approve" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={[{ value: true, label: 'Approve' }, { value: false, label: 'Refuse' }]} /></Form.Item>}
+        {deciding && <Form.Item name="approve" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="l-grid l-g8" options={[{ value: true, label: 'Approve' }, { value: false, label: 'Refuse' }]} /></Form.Item>}
         {deciding && approve && <Form.Item name="minutes" label="Time"><Select options={minutes} /></Form.Item>}
         {deciding && approve && officer && a.tags.length > 0 && <Form.Item name="allow_restricted" valuePropName="checked"><Checkbox>Include restricted records: {a.tags.join(', ')}</Checkbox></Form.Item>}
         {deciding && approve && !officer && a.tags.length > 0 && <Alert type="info" showIcon className="ss-gap-bottom" title="Restricted records stay closed. Only the privacy officer can include them." />}
-        {reviewing && <Form.Item name="outcome" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={[{ value: 'as_expected', label: 'As expected' }, { value: 'incident', label: 'Report a privacy incident' }]} /></Form.Item>}
+        {reviewing && <Form.Item name="outcome" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="l-grid l-g8" options={[{ value: 'as_expected', label: 'As expected' }, { value: 'incident', label: 'Report a privacy incident' }]} /></Form.Item>}
         {(approve === false || reviewing) && <Form.Item name="note" label="Reason" rules={approve === false || outcome === 'incident' ? [{ required: true, whitespace: true, message: 'Reason is required.' }] : []}><Input.TextArea rows={3} maxLength={1000} /></Form.Item>}
       </Form>}
       {a.opened_at && <DataTable<{ at: string; action: string; object: string | null; summary: string | null; key: string }> rowKey="key" size="small" loading={log.isLoading} opens={null} dataSource={(log.data?.entries ?? []).map((e, i) => ({ ...e, key: String(i) }))} pagination={{ pageSize: 10, hideOnSinglePage: true }} locale={{ emptyText: 'No records opened' }} columns={[

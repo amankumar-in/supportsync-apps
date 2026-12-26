@@ -24,7 +24,7 @@ type Part = 'finish' | 'deadline' | 'next' | 'actions' | 'task' | 'source' | 'mo
 export function BranchFields({ branch, onChange, from, decision, check }: { branch: Branch; onChange: (branch: Branch) => void; from: string; decision: boolean; check?: boolean }) {
   const { subject, readOnly, aliases } = useEditor(); const steps = useStepChoices(from);
   return (
-    <div className="wfb-branch">
+    <div className="l-grid">
       <div className="au-two">
         <Form.Item label="What it does" required><Select value={branch.kind} onChange={(kind) => onChange({ ...branch, kind })} options={BRANCHES} /></Form.Item>
         <Form.Item label="Step" required validateStatus={check && !branch.to ? 'error' : undefined} help={check && !branch.to ? 'Step is required.' : undefined}><Select placeholder="Step" value={branch.to || undefined} onChange={(to: string) => onChange({ ...branch, to })} options={steps} showSearch={{ optionFilterProp: 'label' }} /></Form.Item>
@@ -49,7 +49,7 @@ export function BranchModal({ target, onClose }: { target: { step: string; index
   const keep = () => { setCheck(true); if (!branchProblem(branch, decision)) void save(step.next.map((b, i) => (i === target.index ? cleanBranch(branch) : b)), 'Arrow saved'); };
   return (
     <Modal open width={640} title={readOnly ? 'Arrow' : 'Edit arrow'} onCancel={onClose} destroyOnHidden
-      footer={readOnly ? <Button onClick={onClose}>Close</Button> : <div className="wfb-foot"><Button danger loading={busy} onClick={() => void save(step.next.filter((_, i) => i !== target.index), 'Arrow removed')}>Remove arrow</Button><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={keep}>Save arrow</Button></div>}>
+      footer={readOnly ? <Button onClick={onClose}>Close</Button> : <div className="l-mid l-flex l-g8"><Button danger loading={busy} onClick={() => void save(step.next.filter((_, i) => i !== target.index), 'Arrow removed')}>Remove arrow</Button><span /><Button onClick={onClose}>Cancel</Button><Button type="primary" loading={busy} onClick={keep}>Save arrow</Button></div>}>
       <Form layout="vertical" component="div" disabled={readOnly}><Facts items={[['From', step.title]]} /><BranchFields branch={branch} onChange={setBranch} from={step.key} decision={decision} check={check} /></Form>
     </Modal>
   );
@@ -57,7 +57,7 @@ export function BranchModal({ target, onClose }: { target: { step: string; index
 
 /** A part of the step: its name and what is set, which opens in place. */
 function PartFold({ title, summary, open, onOpen, wrong, children }: { title: string; summary: ReactNode; open: boolean; onOpen: (open: boolean) => void; wrong?: boolean; children: ReactNode }) {
-  return <section className={`pg-fold${wrong ? ' is-wrong' : ''}`}><button type="button" aria-expanded={open} onClick={() => onOpen(!open)}><b>{title}</b><span>{!open && summary}</span><Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="wfb-part">{children}</div>}</section>;
+  return <section className={`pg-fold${wrong ? ' is-wrong' : ''}`}><button type="button" aria-expanded={open} onClick={() => onOpen(!open)}><b>{title}</b><span>{!open && summary}</span><Icon name={open ? 'up' : 'down'} size={12} /></button>{open && <div className="ss-full">{children}</div>}</section>;
 }
 
 /** What is still missing in a step, with the part where it is. */
@@ -184,7 +184,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
   </>;
 
   const whyNoTask = !step.role ? 'None, because no one is responsible' : 'None for a step that completes automatically or is only shown'; const taskOn = step.task?.create !== false;
-  const task = !makesTask ? <p className="au-note">{whyNoTask}</p> : <>
+  const task = !makesTask ? <p className="l-quiet">{whyNoTask}</p> : <>
     <Form.Item className="wfb-tick"><Checkbox checked={taskOn} onChange={(e) => setTask({ create: e.target.checked })}>Create a task when the step is ready</Checkbox></Form.Item>
     {taskOn && <>
       <Form.Item label="Subject" extra={step.task?.subject ? undefined : `If blank, uses “${step.kind === 'decision' ? 'Answer: ' : ''}${step.title || 'the title of the step'}”.`}><FieldText object={subject} aliases={aliases} label="Subject" value={step.task?.subject} onChange={(v) => setTask({ subject: v || undefined })} disabled={readOnly} /></Form.Item>
@@ -212,7 +212,7 @@ export function StepPanel({ state, onClose }: { state: { key: string | null; pre
     <Form.Item label="Help for staff"><Input.TextArea autoSize={{ minRows: 2, maxRows: 8 }} value={note} onChange={(e) => set({ guidance: { ...(typeof guidance === 'object' ? guidance : {}), note: e.target.value } as unknown as StepDef['guidance'] })} /></Form.Item>
     {told.length > 0 && <Facts items={told} />}
     <Form.Item label="Good practice" className="wfb-gap"><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} value={source.bestPractice ?? ''} onChange={(e) => setSource({ bestPractice: e.target.value || undefined })} /></Form.Item>
-    <div className="wfb-ticks">
+    <div className="l-grid l-g8">
       <Checkbox checked={Boolean(source.humanSignature)} onChange={(e) => setSource({ humanSignature: e.target.checked || undefined })}>A person must sign here</Checkbox>
       <Checkbox checked={Boolean(step.informational)} onChange={(e) => set({ informational: e.target.checked || undefined })}>Informational only, never a task</Checkbox>
       <Checkbox checked={Boolean(step.routine)} onChange={(e) => set({ routine: e.target.checked || undefined })}>Ongoing work that is listed and not marked done</Checkbox>

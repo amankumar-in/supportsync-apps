@@ -112,7 +112,7 @@ function Centre() {
           <Button type="text" icon={<Icon name="filter" />} className={kind ? 'ls-on' : undefined}>{kind ? kind[1] : 'All kinds'}</Button>
         </Dropdown>
         {(people.length > 1 || from) && <Select className="notice-from" aria-label="From" placeholder="From anyone" allowClear showSearch={{ optionFilterProp: 'label' }} value={from ?? undefined} onChange={(v?: string) => { setFrom(v ?? null); setPage(1); setSelected([]); }} options={people.map((p) => ({ value: p.id, label: p.name }))} />}
-        {whole && unread > 0 && !phone && <span className="notice-clear"><Button type="text" icon={<Icon name="check" />} onClick={readAll}>Mark all as read</Button></span>}
+        {whole && unread > 0 && !phone && <span className="l-flex l-g4 l-push"><Button type="text" icon={<Icon name="check" />} onClick={readAll}>Mark all as read</Button></span>}
       </>}
     </div>
     {isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : !items.length ? <Nothing title="No notifications" /> : (
@@ -122,12 +122,12 @@ function Centre() {
         {rows.map((n) => (
           <li key={n.id} className={`notice-row ${n.read_at ? '' : 'is-new'}`}>
             <Checkbox checked={selected.includes(n.id)} onChange={(e) => setSelected((s) => (e.target.checked ? [...s, n.id] : s.filter((x) => x !== n.id)))} aria-label={`Select: ${n.title}`} />
-            <div className="notice-words">
+            <div className="notice-words l-min0 l-any">
               <button type="button" className="msg-link-button notice-title" onClick={() => void open(n)}>{!n.read_at && <span className="ss-sr-only">Unread: </span>}{n.title}</button>
               {n.body && <p>{n.body}</p>}
-              {(n.more?.length ?? 0) > 0 && <details className="notice-more"><summary>{n.more!.length} earlier about the same record</summary><ul>{n.more!.map((m) => <li key={m.id}>{m.title}, {fromNow(m.created_at)}</li>)}</ul></details>}
+              {(n.more?.length ?? 0) > 0 && <details className="notice-more l-quiet l-small"><summary>{n.more!.length} earlier about the same record</summary><ul>{n.more!.map((m) => <li key={m.id}>{m.title}, {fromNow(m.created_at)}</li>)}</ul></details>}
               {replying === n.id && (
-                <form className="notice-reply" onSubmit={(e) => { e.preventDefault(); void send(n); }}>
+                <form className="notice-reply l-flex l-wrap l-g8 l-mt8" onSubmit={(e) => { e.preventDefault(); void send(n); }}>
                   <Input autoFocus value={reply} maxLength={5000} aria-label={`Comment on the task: ${n.title}`} placeholder="Comment on the task" onChange={(e) => setReply(e.target.value)} />
                   <Button onClick={() => setReplying(null)}>Cancel</Button><Button htmlType="submit" type="primary" loading={sending} disabled={!reply.trim()}>Post</Button>
                 </form>

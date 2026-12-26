@@ -55,7 +55,7 @@ export function actionProblems(action: Action): Record<string, string> {
 const UNITS: Array<{ value: Duration['unit']; label: string }> = [{ value: 'minutes', label: 'minutes' }, { value: 'hours', label: 'hours' }, { value: 'calendar_days', label: 'calendar days' }, { value: 'business_days', label: 'business days' }, { value: 'weeks', label: 'weeks' }];
 export function DurationInput({ value, onChange, units = UNITS.map((u) => u.value), label }: { value?: Duration; onChange: (value: Duration | undefined) => void; units?: Duration['unit'][]; label: string }) {
   const offered = UNITS.filter((u) => units.includes(u.value) || u.value === value?.unit); const unit = value?.unit ?? units[0]!;
-  return <div className="au-length"><InputNumber min={0} max={100000} precision={0} aria-label={label} value={value?.amount ?? null} onChange={(amount) => onChange(amount === null ? undefined : { amount, unit })} /><Select aria-label="Unit" value={unit} options={offered} onChange={(u) => onChange({ amount: value?.amount ?? 1, unit: u })} /></div>;
+  return <div className="au-length l-flex l-g8"><InputNumber min={0} max={100000} precision={0} aria-label={label} value={value?.amount ?? null} onChange={(amount) => onChange(amount === null ? undefined : { amount, unit })} /><Select aria-label="Unit" value={unit} options={offered} onChange={(u) => onChange({ amount: value?.amount ?? 1, unit: u })} /></div>;
 }
 
 function Row({ label, need, error, extra, children }: { label: string; need?: boolean; error?: string | false; extra?: ReactNode; children: ReactNode }) {
@@ -90,11 +90,11 @@ function Values({ target, source, value, onChange, aliases, creating, check, opt
   const refused = new Set(options.objects.find((o) => o.key === target)?.fields.filter((f) => f.ruleRefuses).map((f) => f.key)); const fields: FieldDef[] = [...def.fields.filter((f) => !f.readOnly && !refused.has(f.key) && !['autonumber', 'json'].includes(f.type) && !f.sensitive && !f.ownControl), { key: 'owner_id', label: 'Owner', type: 'user' }];
   const entries = Object.entries(value); const free = fields.filter((f) => !(f.key in value)); const needed = creating ? free.filter((f) => f.required && f.default === undefined) : [];
   return (
-    <div className="au-sets">
+    <div className="l-grid l-g8 l-min0">
       {entries.map(([key, current]) => <ValueRow key={key} name={key} field={fields.find((f) => f.key === key) ?? def.fields.find((f) => f.key === key)} value={current} free={free} source={source} aliases={aliases} creating={creating} check={check}
         onChange={(v) => onChange({ ...value, [key]: v })} onField={(to) => onChange(Object.fromEntries(entries.map(([k, v]) => (k === key ? [to, undefined] : [k, v]))))} onRemove={() => onChange(Object.fromEntries(entries.filter(([k]) => k !== key)))} />)}
       <Select className="au-add-field" aria-label="Add field" placeholder="Add field" value={null} disabled={!free.length} popupMatchSelectWidth={280} options={free.map((f) => ({ value: f.key, label: f.label }))} showSearch={searchBox(free.length)} onChange={(key: string | null) => { if (key) onChange({ ...value, [key]: undefined }); }} />
-      {needed.length > 0 && <div className="au-note">A new {def.label.toLowerCase()} also needs {needed.map((f) => f.label).join(', ')}.</div>}
+      {needed.length > 0 && <div className="l-quiet">A new {def.label.toLowerCase()} also needs {needed.map((f) => f.label).join(', ')}.</div>}
     </div>
   );
 }
@@ -136,7 +136,7 @@ export function ActionForm({ action, onChange, object, options, approval, respon
       {who('rule', 'Assign to')}
     </>; }
     case 'assign_queue': return <Row label="Queue" need error={wrong.queueId}><Select placeholder="Queue" notFoundContent="No queues. Add one under Admin, Tasks." value={str(action.queueId) || undefined} options={options.queues.map((q) => ({ value: q.id, label: q.name }))} showSearch={searchBox(options.queues.length)} onChange={(queueId: string) => set({ queueId })} /></Row>;
-    case 'notify': return <>{who('to', 'Recipient')}{text('title', 'Title', { need: true })}{text('body', 'Details', { lines: true, extra: 'Shown in the app only. Emails and phone alerts leave the details out.' })}{shut.length > 0 && <div className="au-note">Not allowed here: {shut.join(', ')}. A notification never says who a member is or anything about their health.</div>}</>;
+    case 'notify': return <>{who('to', 'Recipient')}{text('title', 'Title', { need: true })}{text('body', 'Details', { lines: true, extra: 'Shown in the app only. Emails and phone alerts leave the details out.' })}{shut.length > 0 && <div className="l-quiet">Not allowed here: {shut.join(', ')}. A notification never says who a member is or anything about their health.</div>}</>;
     case 'queue_message': {
       const to = str(action.to); const sms = action.channel === 'sms'; const holds = (key: string) => PEOPLE.includes(key) || getObject(key)?.fields.some((f) => f.key === (sms ? 'phone' : 'email'));
       const known = [...(def?.fields.some((f) => f.key === 'member_id') && object !== 'member' ? [{ value: 'member', label: 'Member' }] : []), ...(PEOPLE.includes(object) ? [{ value: 'record', label: `This ${(def?.label ?? 'person').toLowerCase()}` }] : []),
@@ -165,7 +165,7 @@ export function ActionForm({ action, onChange, object, options, approval, respon
       <Row label="Template" need error={check && !now ? 'Template is required.' : undefined}><Select placeholder="Template" notFoundContent="No document templates" value={now?.id} options={all.map((t) => ({ value: t.id, label: t.name }))} showSearch={searchBox(all.length)} onChange={(id: string) => set({ templateId: id, templateKey: all.find((t) => t.id === id)?.name })} /></Row>
       {text('title', 'Name of the document')}
     </>; }
-    case 'delete_record': return <p className="au-note">Deleted records can be restored. Records of members and their care are never deleted by a rule.</p>;
+    case 'delete_record': return <p className="l-quiet">Deleted records can be restored. Records of members and their care are never deleted by a rule.</p>;
     case 'start_approval': { const list = options.approvals.filter((p) => p.object === object); return <>
       <Row label="Approval" need error={wrong.processKey} extra="The person who set this off asks for it, or else the record’s owner. They cannot approve it themselves."><Select placeholder="Approval" notFoundContent={`No approvals for ${(def?.plural ?? 'these records').toLowerCase()}`} value={str(action.processKey) || undefined} options={gone(list.map((p) => ({ value: p.key, label: p.name })), action.processKey, 'An approval that no longer exists')} showSearch={searchBox(list.length)} onChange={(processKey: string) => set({ processKey })} /></Row>
       {text('comment', 'Comment for the approver', { lines: true })}

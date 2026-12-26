@@ -53,7 +53,7 @@ export function RestrictedAccessTab() {
           {picked.incident_id && <><dt>Incident</dt><dd><Link to={`/o/privacy_incident/${picked.incident_id}`}>{picked.incident_number}</Link></dd></>}
         </dl>
         {open && <Form form={form} layout="vertical" requiredMark={false}>
-          <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="sec-found" options={picked.kind === 'request' ? [{ value: 'approved', label: 'Approve for one-time access' }, { value: 'refused', label: 'Refuse' }] : [{ value: 'in_order', label: 'In order' }, { value: 'incident', label: 'Open a privacy incident' }]} /></Form.Item>
+          <Form.Item name="decision" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]}><Radio.Group className="l-grid l-g8" options={picked.kind === 'request' ? [{ value: 'approved', label: 'Approve for one-time access' }, { value: 'refused', label: 'Refuse' }] : [{ value: 'in_order', label: 'In order' }, { value: 'incident', label: 'Open a privacy incident' }]} /></Form.Item>
           {decision === 'incident' && <>
             <Form.Item name="category" label="Category" rules={[{ required: true, message: 'Category is required.' }]}><Select showSearch={{ optionFilterProp: 'label' }} options={choices('privacy_category')} /></Form.Item>
             <Form.Item name="severity" label="Severity" rules={[{ required: true, message: 'Severity is required.' }]}><Select options={choices('privacy_severity')} /></Form.Item>

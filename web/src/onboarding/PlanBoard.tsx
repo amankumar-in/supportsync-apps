@@ -30,7 +30,7 @@ const whoTicks = (task: Task, side: Side) => (canTick(task, side) ? null : task.
 export function PlanSummary({ view }: { view: ProjectView }) {
   const { project } = view;
   return (
-    <Card size="small" className="ob-summary">
+    <Card size="small" className="l-mb12">
       <div className="ob-summary-row">
         <div className="ob-progress"><Typography.Text strong>{project.done} of {project.total} steps done</Typography.Text><Progress percent={project.total ? Math.round((project.done / project.total) * 100) : 0} showInfo={false} aria-label="Steps done" /></div>
         <Descriptions size="small" column={{ xs: 2, sm: 2, lg: 4 }} colon={false} layout="vertical" items={[
@@ -71,7 +71,7 @@ export function PlanBoard({ view, side, actions, onQuestionnaire, linkFor }: { v
               size="small" rowKey="id" dataSource={rows} pagination={false} showHeader={false} tableLayout="fixed" opens={{ run: (t) => setOpen(t.id) }}
               columns={[
                 { key: 'tick', width: 44, render: (_, t) => (t.auto_key && t.status === 'done' && t.automatic ? <Icon name="ok" on className="ob-auto-done" label="Done" /> : <Tooltip title={whoTicks(t, side)}><Checkbox checked={t.status === 'done'} disabled={locked || !canTick(t, side) || busy === t.id} aria-label={`Done: ${t.title}`} onChange={(e) => void run(t.id, () => actions.changeTask(t.id, { status: e.target.checked ? 'done' : 'not_started' }))} /></Tooltip>) },
-                { key: 'title', render: (_, t) => <span className={t.status === 'done' || t.status === 'not_needed' ? 'ob-title is-closed' : 'ob-title'}>{t.title}{t.status === 'in_progress' && <Tag tone="info">In progress</Tag>}{t.status === 'not_needed' && <Tag tone="none">Not needed</Tag>}</span> },
+                { key: 'title', render: (_, t) => <span className={t.status === 'done' || t.status === 'not_needed' ? 'ob-title l-mid l-iflex l-wrap l-g8 is-closed' : 'ob-title l-mid l-iflex l-wrap l-g8'}>{t.title}{t.status === 'in_progress' && <Tag tone="info">In progress</Tag>}{t.status === 'not_needed' && <Tag tone="none">Not needed</Tag>}</span> },
                 { key: 'who', width: 190, responsive: ['md'], ellipsis: true, render: (_, t) => <Typography.Text type="secondary">{t.assignee_name ?? sideName(t.side, project.agency_name)}</Typography.Text> },
                 { key: 'due', width: 118, align: 'right', render: (_, t) => (t.due_on ? <Typography.Text type={t.due_on < project.today && !['done', 'not_needed'].includes(t.status) ? 'danger' : 'secondary'}>{formatDate(t.due_on)}</Typography.Text> : null) },
               ]}
@@ -116,7 +116,7 @@ function TaskDrawer({ task, view, side, actions, onClose, onQuestionnaire, linkF
   return (
     <Drawer open onClose={onClose} title={task.title} size={520}
       extra={staff && actions.removeTask && !locked ? <Button danger type="text" icon={<Icon name="trash" />} aria-label="Remove step" onClick={() => modal.confirm({ title: 'Remove this step?', okText: 'Remove', okButtonProps: { danger: true }, onOk: async () => { await actions.removeTask!(task.id); onClose(); } })} /> : null}>
-      {task.description && <Typography.Paragraph className="ob-desc">{task.description}</Typography.Paragraph>}
+      {task.description && <Typography.Paragraph className="l-pre">{task.description}</Typography.Paragraph>}
       {task.link === 'questionnaire' && <Button className="ss-gap-bottom" onClick={onQuestionnaire}>Open questionnaire</Button>}
       {path && !staff && <Link to={path}><Button className="ss-gap-bottom">Open {PAGE[path] ?? 'page'}</Button></Link>}
       <Form form={form} layout="vertical" disabled={!editable} initialValues={{ status: task.status, assignee_name: task.assignee_name ?? '', assignee_email: task.assignee_email ?? '', due_on: task.due_on ?? '', title: task.title, description: task.description ?? '' }} onFinish={(v) => void save(v)}>
@@ -144,12 +144,12 @@ export function Comments({ notes, staff, onAdd }: { notes: Note[]; staff: boolea
   return (
     <div className="ob-comments">
       <Input.TextArea value={text} onChange={(e) => setText(e.target.value)} maxLength={4000} autoSize={{ minRows: 2, maxRows: 8 }} placeholder="Add a comment" aria-label="Comment" />
-      <Space className="ob-comment-actions">
+      <Space className="l-end ss-full">
         {staff && <Checkbox checked={internal} onChange={(e) => setInternal(e.target.checked)}>SupportSync only</Checkbox>}
         <Button type="primary" disabled={!text.trim()} loading={busy} onClick={() => void send()}>Comment</Button>
       </Space>
       {notes.map((n) => (
-        <div key={n.id} className="ob-comment"><Space size={6} wrap><strong>{n.by_name}</strong><Typography.Text type="secondary">{formatDateTime(n.at)}</Typography.Text>{n.internal && <Tag tone="none">SupportSync only</Tag>}</Space><div className="ob-comment-body">{n.body}</div></div>
+        <div key={n.id} className="ob-comment"><Space size={6} wrap><strong>{n.by_name}</strong><Typography.Text type="secondary">{formatDateTime(n.at)}</Typography.Text>{n.internal && <Tag tone="none">SupportSync only</Tag>}</Space><div className="l-any l-pre">{n.body}</div></div>
       ))}
     </div>
   );

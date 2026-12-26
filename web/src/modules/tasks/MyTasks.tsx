@@ -221,7 +221,7 @@ export function MyTasks({ waiting, layout, show, sort, group, then, selecting, o
               {some(s.id, list).map((t) => (
                 <div key={t.id} className="tk-card" {...dragProps(t)} onDragOver={(e) => e.preventDefault()} onDrop={drop(s.id, t.id)} onClick={() => onOpen(t.id)}>
                   {cover(t.id)}
-                  <div className="tk-card-top"><button type="button" className="tk-card-title" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
+                  <div className="l-top l-flex l-g4 l-between"><button type="button" className="tk-card-title l-medium" onClick={(e) => { e.stopPropagation(); onOpen(t.id); }}>{t.subject}</button><span onClick={(e) => e.stopPropagation()}>{moveMenu(t, s.id)}</span></div>
                   <div className="tk-meta">
                     {t.due_date && <span className={t.due_date < today && t.status !== 'done' ? 'tk-overdue' : undefined}><CalendarOutlined /> {dayjs(t.due_date).format('MMM D')}</span>}
                     {t.member_id && <span>{(t._labels as Record<string, string | null> | undefined)?.member_id ?? 'Member'}</span>}

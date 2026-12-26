@@ -59,7 +59,7 @@ export function TranslationsPanel({ detail, def, mutate, disabled, mayReview, sa
     return shown.length > 0 && (
       <Section title={title} count={shown.length}>
         <div className="clb-tr">
-          <div className="clb-tr-head" aria-hidden><span>English</span><span>{name}</span></div>
+          <div className="clb-tr-head l-quiet" aria-hidden><span>English</span><span>{name}</span></div>
           {shown.map((r) => (
             <div key={r.id} className="clb-tr-row">
               <div><small>{r.where}</small><p>{r.en}</p></div>

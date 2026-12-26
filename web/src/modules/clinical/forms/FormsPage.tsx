@@ -118,7 +118,7 @@ function Forms() {
             {() => (
               <DataTable<Scheduled> opens={{ run: (f) => { if (startable(f)) setStart({ formId: f.id }); else navigate(`/forms?tab=responses&form=${f.id}`); } }} rowKey="id" dataSource={library} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: 'No forms' }} cards={[]}
                 columns={[
-                  { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{blocked(f) && <div className="rs-why"><Icon name="lock" />{blocked(f)}. An administrator confirms it before the form can be started.</div>}{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}</> },
+                  { title: 'Form', key: 'name', render: (_, f) => <><b>{f.name}</b>{blocked(f) && <div className="rs-why l-warn l-small"><Icon name="lock" />{blocked(f)}. An administrator confirms it before the form can be started.</div>}{phone && <div><small>{[categoryOf(f), languagesOf(f)].join(' · ')}</small></div>}</> },
                   ...(phone ? [] : [{ title: 'Category', key: 'cat', render: (_: unknown, f: Scheduled) => categoryOf(f) }, { title: 'Languages', key: 'lang', render: (_: unknown, f: Scheduled) => languagesOf(f) }]),
                   { title: '', key: 'act', align: 'right', render: (_, f) => <MoreActions items={[{ key: 'r', label: 'Responses', onClick: () => navigate(`/forms?tab=responses&form=${f.id}`) }]} /> },
                 ]} />

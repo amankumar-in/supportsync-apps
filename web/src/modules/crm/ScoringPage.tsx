@@ -41,7 +41,7 @@ function Editor({ start }: { start: Answer }) {
       {part.on && (
         <Section title="Points" count={part.rules.length} extra={<Button onClick={() => set({ rules: [...part.rules, { kind: 'field', field: fields[0]?.key, points: 5 }] })}>Add rule</Button>}>
           {part.rules.length === 0 ? <Nothing title="No rules" /> : (
-            <div className="crm-rules">
+            <div className="l-grid l-g8">
               {part.rules.map((r, i) => {
                 const list = r.kind === 'field' ? picklist(fields.find((f) => f.key === r.field)?.picklist ?? undefined)?.options.filter((o) => o.active !== false || o.value === r.value) : undefined;
                 return (

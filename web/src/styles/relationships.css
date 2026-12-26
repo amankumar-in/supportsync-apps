@@ -1,5 +1,3 @@
-/* The relationship map: the member, a line down, and a branch for each group. Tokens only. */
-.rm-actions { display: flex; gap: var(--ss-8); }
 .rm-map { display: grid; justify-items: start; padding-top: var(--ss-12); }
 .rm-center { border: 1px solid var(--ant-color-primary); border-radius: var(--ant-border-radius); padding: var(--ss-8) var(--ss-12); font-weight: 600; }
 .rm-branches { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 0 var(--ss-32); justify-self: stretch; margin-left: var(--ss-12); border-left: 1px solid var(--ant-color-border); padding-left: var(--ss-12); padding-top: var(--ss-12); }

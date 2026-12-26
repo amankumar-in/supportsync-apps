@@ -45,7 +45,7 @@ function Card({ view, onPeriod, onBack }: { view: CardView; onPeriod: (day: stri
     ...view.requests.filter((r) => r.day === d.day && r.status === 'pending').map((r) => <Status key={r.id} tone="info">Waiting for approval</Status>),
   ];
   return (
-    <div className="tm-stack">
+    <div className="tm-stack l-flex l-col l-g16 l-min0">
       <div className="cp-bar">
         <div className="tm-card-head">
           {onBack && <><Button icon={<Icon name="back" />} aria-label="Back to team" onClick={onBack} /><strong>{card.name}</strong></>}
@@ -90,7 +90,7 @@ function Entries({ day }: { day: Day }) {
   const pick = usePick();
   return (
     <span className="tm-entries">
-      {day.entries.map((e, i) => <span key={e.id} className={e.kind === 'meal' ? 'tm-meal' : undefined}>{span(e)}{e.kind === 'meal' ? ' · Meal period' : ''}{i < day.entries.length - 1 && <i className="tm-sep">,</i>}</span>)}
+      {day.entries.map((e, i) => <span key={e.id} className={e.kind === 'meal' ? 'l-quiet' : undefined}>{span(e)}{e.kind === 'meal' ? ' · Meal period' : ''}{i < day.entries.length - 1 && <i className="tm-sep">,</i>}</span>)}
       {day.off.map((o, i) => <span key={`o${i}`}>{o.kind === 'holiday' ? 'Holiday' : pick('time_off_type', o.type)} · {hm(o.minutes)}</span>)}
     </span>
   );
@@ -130,7 +130,7 @@ function DayPanel({ view, day, onClose }: { view: CardView; day: Day; onClose: (
   ].sort((a, b) => b.at.localeCompare(a.at));
   return (
     <Drawer open size={960} onClose={onClose} title={dayjs(day.day).format('dddd, MMMM D, YYYY')} extra={change && day.day <= view.today ? <Button onClick={() => setEdit({ entry: null })}>Add hours</Button> : null}>
-      <div className="tm-stack">
+      <div className="tm-stack l-flex l-col l-g16 l-min0">
         <Notice of={[
           ...requests.filter((r) => r.status === 'pending').map((r) => ({ tone: 'warn' as const, title: view.mine ? `Hours waiting for ${view.approver ?? 'an approver'}` : 'Hours waiting for approval', why: `${r.action === 'void' ? 'Remove hours' : `${r.action === 'add' ? 'Add' : 'Change to'} ${spanWithLength(r.start_at, r.end_at)}`}. ${r.reason}`, action: view.mine ? <Button size="small" onClick={() => void act.save(() => api(`/api/time/requests/${r.id}/withdraw`, { json: {} }), 'Request withdrawn')}>Withdraw</Button> : <span className="tm-actions"><DecideCorrection id={r.id} /></span> })),
           day.meals.length > 0 && { tone: day.decision ? 'info' : 'warn', title: day.meals.map(mealText).join(', '), why: day.decision ? `${day.decision.premium ? 'Premium owed' : 'Premium not owed'}, decided by ${day.decision.by_name}${day.decision.note ? `. ${day.decision.note}` : ''}` : undefined, action: can.decide ? <Button size="small" onClick={() => setMeal(true)}>{day.decision ? 'Change' : 'Decide premium'}</Button> : undefined },
@@ -140,7 +140,7 @@ function DayPanel({ view, day, onClose }: { view: CardView; day: Day; onClose: (
             { title: 'Time', key: 't', render: (_, e) => <strong>{span(e)}{e.kind === 'meal' ? ', meal period' : ''}</strong> }, { title: 'Length', key: 'l', align: 'right', render: (_, e) => (e.end_at ? hm((Date.parse(e.end_at) - Date.parse(e.start_at)) / 60_000) : '') }, { title: 'Source', key: 's', render: (_, e) => (e.status === 'void' ? 'Removed' : pick('time_source', e.source)) },
             { title: <span className="ss-sr-only">Actions</span>, key: 'a', align: 'right', render: (_, e) => (e.status === 'void' ? null : <span onClick={(x) => x.stopPropagation()}><MoreActions label={`Actions for ${span(e)}`} items={[...(change && e.status === 'closed' ? [{ key: 'e', label: 'Change hours', onClick: () => setEdit({ entry: e }) }] : []), { key: 'c', label: 'Add comment', onClick: () => setCommenting(e) }, ...(change ? [{ key: 'v', label: 'Remove hours', danger: true, onClick: () => setVoiding(e) }] : [])]} /></span>) },
           ]} />
-        {events.length > 0 && <Folds><Fold title="History" open summary={`${events.length} ${events.length === 1 ? 'change or comment' : 'changes and comments'}`}><Timeline items={events.map((e, i) => ({ key: i, color: 'gray', content: <div><strong>{e.title}</strong> {e.text}<div className="tm-muted">{[e.note, e.by, e.at && formatDateTime(e.at)].filter(Boolean).join(' · ')}</div></div> }))} /></Fold></Folds>}
+        {events.length > 0 && <Folds><Fold title="History" open summary={`${events.length} ${events.length === 1 ? 'change or comment' : 'changes and comments'}`}><Timeline items={events.map((e, i) => ({ key: i, color: 'gray', content: <div><strong>{e.title}</strong> {e.text}<div className="l-quiet">{[e.note, e.by, e.at && formatDateTime(e.at)].filter(Boolean).join(' · ')}</div></div> }))} /></Fold></Folds>}
       </div>
       {edit && <EntryDialog view={view} day={day} entry={edit.entry} onClose={() => setEdit(null)} />}
       {voiding && <Reason title="Remove these hours?" text={`${span(voiding)}. It stays in the history and no longer counts.`} ok="Remove hours" danger={can.edit} label="Reason" onClose={() => setVoiding(null)} send={(reason) => api('/api/time/entries', { json: { action: 'void', entry_id: voiding.id, user_id: card.user_id, day: day.day, reason } })} />}

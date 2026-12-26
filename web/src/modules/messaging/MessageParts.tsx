@@ -86,7 +86,7 @@ function ForwardForm({ detail, m, onClose, onDone, setBusy, may, about }: { deta
   return (
     <Form id="msg-forward" layout="vertical" onFinish={() => void send()} requiredMark={false}>
       <Notice of={[why.length > 0 && { tone: 'bad', title: 'Not sent', why: firstReason(why) }]} />
-      <Form.Item validateStatus={bad.to ? 'error' : undefined} help={bad.to}><div className="msg-copies"><CopyField label="To" value={to} onChange={(v) => setTo(v.slice(-1))} autoFocus /></div></Form.Item>
+      <Form.Item validateStatus={bad.to ? 'error' : undefined} help={bad.to}><div className="l-grid"><CopyField label="To" value={to} onChange={(v) => setTo(v.slice(-1))} autoFocus /></div></Form.Item>
       <Form.Item label="Subject"><Input value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} /></Form.Item>
       <Form.Item label="Message (optional)"><EmailEditor label="Message" doc={doc} onChange={setDoc} /></Form.Item>
       {m.channel === 'email' && <Form.Item><Checkbox checked={asFile} onChange={(e) => setAsFile(e.target.checked)}>Attach the original email as a file instead of quoting it</Checkbox></Form.Item>}

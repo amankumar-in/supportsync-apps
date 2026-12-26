@@ -27,7 +27,7 @@ export function QueuePage() {
     <Page>
       <Head title="County referrals" tab="County referrals" actions={<><MoreActions items={[...(can('reports.build') ? [{ key: 'reports', icon: <Icon name="reports" />, label: 'Schedule county reports', onClick: () => setReports(true) }] : []), { key: 'all', icon: <Icon name="table" />, label: 'All fields and export', onClick: () => navigate('/o/county_authorization') }]} />{d?.can_add && <Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>New referral</Button>}</>} />
       <Tabs activeKey={tab} onChange={(t) => put({ tab: t })} items={[label('verify', 'To verify'), label('active', 'Active'), label('closed', 'Closed')]} />
-      <div className="cy-filters">
+      <div className="cy-filters l-flex l-wrap l-g8 ss-gap-bottom">
         <Input allowClear prefix={<Icon name="search" />} aria-label="Search county referrals" placeholder="Search" value={text} onChange={(e) => setText(e.target.value)} />
         <Select allowClear aria-label="Service" placeholder="Service" value={service ?? undefined} onChange={(v) => put({ service: v ?? null })} options={d?.services ?? []} />
         <Choose label="Member filter" value={mine ? 'mine' : 'all'} onChange={(v) => put({ mine: v === 'mine' ? '1' : null })} options={[{ value: 'all', label: 'All' }, { value: 'mine', label: 'Mine' }]} />

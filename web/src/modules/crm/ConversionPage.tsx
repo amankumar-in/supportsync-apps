@@ -38,7 +38,7 @@ function Editor({ targets }: { targets: Target[] }) {
       <div className="ss-list-toolbar"><States value={key} go={setKey} keeps options={targets.map((t) => ({ value: t.key, label: t.label }))} /></div>
       <Section title="Your fields" count={rows.length} extra={<Button onClick={() => set([...rows, {}])}>Add field</Button>}>
         {rows.length === 0 ? <Nothing title="No fields added" /> : (
-          <div className="crm-rules">
+          <div className="l-grid l-g8">
             {rows.map((p, i) => {
               const from = target.from.find((f) => f.key === p.from); const taken = rows.filter((_, j) => j !== i).map((x) => x.to); const to = target.to.filter((f) => from?.fits.includes(f.key) && !taken.includes(f.key)); const put = (next: Pair) => set(rows.map((x, j) => (j === i ? next : x)));
               return (

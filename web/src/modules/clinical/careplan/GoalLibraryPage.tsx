@@ -98,7 +98,7 @@ export function GoalLibraryPage() {
               </Empty>
             ) }}
             columns={[
-              { title: 'Template', key: 'title', render: (_, t) => <div><strong>{t.title}</strong><div className="cl-muted cl-small cl-pre">{t.text}</div></div> },
+              { title: 'Template', key: 'title', render: (_, t) => <div><strong>{t.title}</strong><div className="l-faint l-tiny cl-pre l-any l-pre">{t.text}</div></div> },
               { title: 'Type', dataIndex: 'kind', width: 100, render: (v: string) => (v === 'goal' ? 'Goal' : 'Action') },
               { title: 'Care domain', dataIndex: 'domain', width: 200, render: (v: string | null) => label('care_domain', v) || <span className="ss-empty">—</span> },
               { title: 'Holds', key: 'with', width: 170, render: (_, t) => (t.kind === 'goal' ? `${(t.interventions ?? []).length === 1 ? '1 action' : `${(t.interventions ?? []).length} actions`}${t.target_days ? `, ${t.target_days === 1 ? '1 day' : `${t.target_days} days`}` : ''}` : t.frequency ?? '') },

@@ -20,7 +20,7 @@ export function CoveredOn({ memberId, onOpen }: { memberId: string; onOpen: (id:
     <>
       <DateInput value={on ?? undefined} onChange={(v: string | null) => setOn(v)} aria-label="Day" />
       {on && q.isLoading && <Skeleton active paragraph={{ rows: 1 }} title={false} />}{on && q.error && <p className="elig-none">{errorText(q.error, 'This could not be loaded.')}</p>}
-      {on && q.data && (q.data.answers.length ? <ul className="elig-checks">{q.data.answers.map((a) => <li key={a.check_id}><button type="button" onClick={() => onOpen(a.check_id)}><span><Status tone={a.covered ? 'good' : 'bad'}>{a.covered ? 'Covered' : 'Not covered'}</Status><b>{a.payer}</b></span><small>{`${a.number}, checked ${formatDate(a.checked_on)}`}</small></button></li>)}</ul> : <p className="elig-none">No eligibility check for this date</p>)}
+      {on && q.data && (q.data.answers.length ? <ul className="elig-checks l-list">{q.data.answers.map((a) => <li key={a.check_id}><button type="button" onClick={() => onOpen(a.check_id)}><span><Status tone={a.covered ? 'good' : 'bad'}>{a.covered ? 'Covered' : 'Not covered'}</Status><b>{a.payer}</b></span><small>{`${a.number}, checked ${formatDate(a.checked_on)}`}</small></button></li>)}</ul> : <p className="elig-none">No eligibility check for this date</p>)}
     </>
   );
 }

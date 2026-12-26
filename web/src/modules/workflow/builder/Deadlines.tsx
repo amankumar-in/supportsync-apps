@@ -95,7 +95,7 @@ export function Deadlines() {
           { title: 'When', key: 'rule', render: (_, r) => ruleWords(r, editor) },
           { title: 'Source', key: 'source', render: (_, r) => (!r.confirmed || r.label === 'TV' ? 'Not confirmed' : r.label === 'LAW' ? 'Law or DHCS policy' : r.label === 'PLAN' ? 'Plan document' : 'Agency setting') },
           { title: 'Responsible party', key: 'party', render: (_, r) => PARTIES.find((p) => p.value === (r.party ?? 'agency'))!.label },
-          { title: 'Used by', key: 'used', render: (_, r) => (usedBy.get(r.key)?.length ? count(usedBy.get(r.key)!.length, 'step') : <span className="wfb-quiet">No step</span>) },
+          { title: 'Used by', key: 'used', render: (_, r) => (usedBy.get(r.key)?.length ? count(usedBy.get(r.key)!.length, 'step') : <span className="l-quiet l-plain">No step</span>) },
           { title: 'Status', key: 'status', render: (_, r) => (r.confirmed ? <Status tone="good">Confirmed</Status> : <Status tone="warn">Not confirmed</Status>) },
         ]} />
       {open && <DeadlinePanel key={open.key || 'new'} clock={open} users={usedBy.get(open.key) ?? []} onClose={() => setOpen(null)} onRemove={() => remove(open)} />}

@@ -5,21 +5,15 @@
 .sec-codes { display: grid; grid-template-columns: repeat(2, minmax(0, 140px)); gap: 6px 24px; font-family: var(--ant-font-family-code); font-size: 14px; margin: 8px 0 12px; }
 .sec-policy .ant-form-item { max-width: 520px; }
 .sec-number.ss-number { width: 120px; }
-.sec-stack { display: grid; gap: 16px; }
-.sec-hours { display: grid; gap: 8px; margin-bottom: 8px; }
 .sec-hours-row { display: grid; grid-template-columns: 130px minmax(0, 1fr); align-items: center; min-height: 32px; }
 .sec-hours-times { display: grid; grid-template-columns: 120px auto 120px; gap: 8px; align-items: center; justify-content: start; }
 .sec-note { color: var(--ant-color-text-secondary); font-size: 13px; margin: 0 0 16px; }
 .sec-member { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px; margin-bottom: 16px; border: 1px solid var(--ant-color-border-secondary); border-radius: 8px; }
-.sec-found { display: grid; gap: 8px; }
 .sec-aside { max-width: 32ch; color: var(--ant-color-text-secondary); white-space: normal; }
 .sec-facts { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 6px 12px; margin: 0 0 16px; }
 .sec-facts dt { color: var(--ant-color-text-secondary); }
 .sec-facts dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 767px) { .sec-hours-row { grid-template-columns: 1fr; gap: 4px; } .sec-hours-times { grid-template-columns: 1fr auto 1fr; } .sec-facts { grid-template-columns: 1fr; } .sec-facts dd { margin-bottom: 6px; } }
-
-/* Single sign-on */
-.sec-copy { overflow-wrap: anywhere; }
 .sec-domain { padding: var(--ant-padding-sm) 0; border-bottom: 1px solid var(--ant-color-border-secondary); }
 .sec-domain-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ant-margin-xs); }
 .sec-domain-actions { display: flex; gap: var(--ant-margin-xxs); margin-inline-start: auto; }

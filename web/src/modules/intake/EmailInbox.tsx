@@ -57,14 +57,14 @@ export function EmailInbox() {
           { title: 'Received', dataIndex: 'receivedAt', render: (v: string) => formatDateTime(v) },
         ]} />
       <Drawer title={mail.data?.subject} open={Boolean(open)} onClose={() => setOpen(null)} size="large" destroyOnHidden
-        footer={<Space wrap className="ri-accept-line">
+        footer={<Space wrap className="l-mid l-iflex l-wrap l-g8">
           <Button onClick={() => setDropping('')}>Not a referral</Button>
           {can('referral.create') && <Button type="primary" disabled={!mail.data} onClick={() => setKeying(true)}>Enter referral</Button>}
         </Space>}>
         {mail.data && (
           <>
-            <p className="ri-small ri-muted">{mail.data.from}{mail.data.address && mail.data.address !== mail.data.from ? ` (${mail.data.address})` : ''}, {formatDateTime(mail.data.receivedAt)}</p>
-            <Typography.Paragraph className="ri-mail">{mail.data.body || 'No text in this email.'}</Typography.Paragraph>
+            <p className="ri-small l-quiet">{mail.data.from}{mail.data.address && mail.data.address !== mail.data.from ? ` (${mail.data.address})` : ''}, {formatDateTime(mail.data.receivedAt)}</p>
+            <Typography.Paragraph className="l-any l-pre">{mail.data.body || 'No text in this email.'}</Typography.Paragraph>
             {mail.data.attachments.length > 0 && <p className="ri-small">Attachments: {mail.data.attachments.join(', ')}. They are inside the original email.</p>}
             <Button onClick={save}>Download original</Button>
           </>
@@ -78,7 +78,7 @@ export function EmailInbox() {
       </Modal>
       <Modal title="Shared intake mailbox" open={address !== null} onCancel={() => setAddress(null)} okText="Save" destroyOnHidden
         onOk={async () => { if (await run('set_intake_mailbox', { address: address?.trim() ?? '' })) setAddress(null); }}>
-        <label className="ri-field"><span>Address</span><Input type="email" value={address ?? ''} onChange={(e) => setAddress(e.target.value)} placeholder="referrals@youragency.org" /></label>
+        <label className="l-grid l-g4"><span>Address</span><Input type="email" value={address ?? ''} onChange={(e) => setAddress(e.target.value)} placeholder="referrals@youragency.org" /></label>
       </Modal>
     </>
   );

@@ -29,7 +29,7 @@ function CoreServices({ episodeId }: { episodeId: string }) {
   const rows = q.data?.services ?? []; if (!q.data) return null;
   const done = rows.filter((s) => s.note_on || s.goals).length;
   return (
-    <div className="nt-core">
+    <div className="ss-gap-bottom">
       <Fold title="ECM core services" summary={`${done} of ${rows.length} on a note or goal`}>
         <DataTable<Service> opens={{ to: (s) => (s.note_id ? `/notes/${s.note_id}` : null) }} rowKey="value" size="small" pagination={false} dataSource={rows}
           columns={[
@@ -75,7 +75,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
         <Popover trigger="click" placement="bottomLeft" content={<div className="nt-more-filters"><PersonFilter placeholder="Author" value={authorId} onChange={(v) => { setAuthorId(v); setPage(1); }} /></div>}>
           <Badge count={authorId ? 1 : 0}><Button type="text" icon={<Icon name="filter" />}>Filter</Button></Badge>
         </Popover>
-        <span className="cl-grow" />
+        <span className="l-grow l-min0" />
         <MoreActions items={[...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setPrinting(true) }] : []), ...(can('note.create') ? [{ key: 'outreach', label: 'Log outreach attempt', onClick: () => void navigate(outreach) }, { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }] : [])]}>
           <Link to={`/o/member/${memberId}/notes-report`}><Button>Notes report</Button></Link>
         </MoreActions>

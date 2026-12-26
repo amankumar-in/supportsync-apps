@@ -70,7 +70,7 @@ export function PrintPreview({ source, open, onClose, title }: { source: FileSou
       {source.phi && <PhiNote />}
       {problem ? <Nothing title="Could not make the pages">{problem}</Nothing> : !data ? <Skeleton active paragraph={{ rows: 10 }} /> : (
         <>
-          <div className="rp-pager">
+          <div className="l-mid l-flex l-g8 l-mb12">
             <Button type="text" icon={<Icon name="left" />} aria-label="Previous page" disabled={page <= 1} onClick={() => go(page - 1)} />
             <span aria-live="polite">{pages ? <>Page <InputNumber size="small" min={1} max={pages} value={page} controls={false} aria-label="Page" onChange={(n) => n && go(n)} /> of {pages}</> : ''}</span>
             <Button type="text" icon={<Icon name="right" />} aria-label="Next page" disabled={page >= pages} onClick={() => go(page + 1)} />

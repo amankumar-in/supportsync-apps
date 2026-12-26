@@ -30,7 +30,7 @@ export function ResultDrawer({ detail: d, onClose }: { detail: OrderDetail; onCl
           <Form.Item name={[x.name, 'loinc_code']} hidden><Input /></Form.Item><Form.Item name={[x.name, 'test_name']} label="Test" rules={need('Test')}><Input maxLength={200} /></Form.Item><Form.Item name={[x.name, 'value']} label="Result" rules={need('Result')}>{imaging ? <Input.TextArea autoSize={{ minRows: 3 }} maxLength={2000} /> : <Input maxLength={2000} />}</Form.Item>
           {!imaging && <><Form.Item name={[x.name, 'unit']} label="Unit"><Input maxLength={40} /></Form.Item><Form.Item name={[x.name, 'reference_range']} label="Reference range"><Input maxLength={80} /></Form.Item></>}<Form.Item name={[x.name, 'flag']} label="Flag" rules={need('Flag')}><PicklistInput picklist="lab_flag" /></Form.Item>{rows.length > 1 && <Button type="text" className="md-remove" aria-label="Remove test" icon={<Icon name="close" />} onClick={() => remove(x.name)} />}
         </div>)}<Button icon={<Icon name="plus" />} onClick={() => add({})}>Add test</Button></>}</Form.List>
-        <div className="md-two md-gap">
+        <div className="md-two ss-gap-top">
           <Form.Item name="status" label="Status" rules={need('Status')}><Choose label="Status" options={choices.map((value) => ({ value, label: words[value]! }))} /></Form.Item><Form.Item name="resulted_on" label="Result date" rules={need('Result date')}><DateInput what="Result date" max="today" /></Form.Item><Form.Item name="collected_on" label="Collection date"><DateInput /></Form.Item>
           {poc ? <><Form.Item name="lot_number" label="Test kit lot" rules={need('Test kit lot')}><Input maxLength={60} /></Form.Item><Form.Item name="kit_expires_on" label="Test kit expiration date" rules={need('Test kit expiration date')}><DateInput /></Form.Item></> : <Form.Item name="lab_name" label="Lab"><Input maxLength={160} /></Form.Item>}
         </div>
@@ -53,7 +53,7 @@ function Report({ order: r, value, onChange }: { order: OrderDetail['record']; v
     } catch (e) { void message.error(e instanceof Error ? e.message : 'The file could not be uploaded.'); } finally { setBusy(false); }
   };
   return value && name
-    ? <div className="md-report"><Icon name="file" /><span>{name}</span><Button type="text" aria-label="Remove report" icon={<Icon name="close" />} onClick={() => { setName(null); onChange?.(null); }} /></div>
+    ? <div className="md-report l-mid l-flex l-g8"><Icon name="file" /><span>{name}</span><Button type="text" aria-label="Remove report" icon={<Icon name="close" />} onClick={() => { setName(null); onChange?.(null); }} /></div>
     : <Upload showUploadList={false} maxCount={1} beforeUpload={(f) => { void add(f); return false; }}><Button icon={<Icon name="upload" />} loading={busy}>Attach report</Button></Upload>;
 }
 

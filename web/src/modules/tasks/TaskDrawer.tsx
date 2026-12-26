@@ -216,7 +216,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
 
   const go = (to: string) => { onClose(); void navigate(to); };
   return (
-    <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="tk-number-title">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'}
+    <Drawer open={Boolean(taskId)} onClose={onClose} size={phone ? '100%' : 640} destroyOnHidden title={number ? <span className="l-quiet l-small l-plain">{number}</span> : <span className="ss-sr-only">Task details</span>} closable className="tk-drawer ss-asks" aria-label={t ? `Task: ${t.subject}` : 'Task'}
       extra={t ? (
         <Space>
           <Dropdown trigger={['click']} menu={{ items: menu, onClick: ({ key }) => { if (key === 'link') void copyLink(); else if (key === 'print') window.print(); else if (key === 'cover') setCovering(true); else if (key === 'copy') setCopying(true); else if (key !== 'ask') void remove(); } }}>
@@ -233,7 +233,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
         <div className="tk-detail">
           {inRun && <div className="tk-run is-inside"><span className="tk-run-at">{run.at + 1} of {run.ids.length}</span><span className="tk-run-do"><Button onClick={() => next(false)}>Skip</Button><Button type="text" onClick={() => { stop(); onClose(); }}>End</Button></span></div>}
           {(t.source || t.recurrence) && (
-            <div className="tk-detail-head">
+            <div className="l-mid l-flex l-wrap l-g8">
               {t.source && sourceLabel(t.source) && <Tag icon={fromWorkflow ? <BranchesOutlined /> : undefined}>{sourceLabel(t.source)}</Tag>}
               {t.recurrence && <Tag icon={<RetweetOutlined />}>{describeRepeat(t.recurrence)}</Tag>}
             </div>
@@ -257,12 +257,12 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
               { label: 'Status', set: Boolean(true), node: <div><dt>Status</dt><dd><Select size="small" value={t.status_detail ? `detail:${String(t.status_detail)}` : t.status} onChange={(v: string) => changeStatus(v)} options={statusOptions} className="tk-field" disabled={!editable} aria-label="Status" />
               {t.status === 'cancelled' && t.cancel_reason ? <Typography.Text type="secondary" className="tk-cancel-reason">Canceled: {String(t.cancel_reason)}</Typography.Text> : null}</dd></div> },
               { label: 'Assigned to', set: Boolean(true), node: <div><dt>Assigned to</dt><dd><Select size="small" showSearch={searchBox(people.length)} allowClear value={t.assignee_id ?? undefined} placeholder="Unassigned" onChange={(v) => void save({ assignee_id: v ?? null })} options={can('task.assign') ? people : people.filter((p) => p.value === meta.user.id || p.value === t.assignee_id)} className="tk-field" disabled={!editable} aria-label="Assigned to" /></dd></div> },
-              { label: 'Due', set: editable || Boolean(t.due_date), node: <div><dt>Due</dt><dd className="tk-due-cell"><DatePicker size="small" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" className="tk-date" />{(editable || t.due_time) && <TimePicker size="small" use12Hours format="h:mm a" minuteStep={15} value={t.due_time ? dayjs(`2000-01-01T${t.due_time}`) : null} onChange={(d) => void save({ due_time: d ? d.format('HH:mm') : null })} placeholder="Time" disabled={!editable} aria-label="Due time" className="tk-time" />}{t.due_date_basis ? <span className="tk-basis">{String(t.due_date_basis)}</span> : null}{t.working_date ? <span className="tk-basis">Extended to {formatDate(String(t.working_date))}{t.extension_reason ? `: ${String(t.extension_reason)}` : ''}</span> : null}</dd></div> },
+              { label: 'Due', set: editable || Boolean(t.due_date), node: <div><dt>Due</dt><dd className="l-flex l-wrap l-g6"><DatePicker size="small" value={t.due_date ? dayjs(t.due_date) : null} onChange={(d) => void save({ due_date: d ? d.format('YYYY-MM-DD') : null })} format={['ddd, MMM D, YYYY', 'M/D/YYYY', 'YYYY-MM-DD']} disabled={!editable} aria-label="Due date" className="tk-date" />{(editable || t.due_time) && <TimePicker size="small" use12Hours format="h:mm a" minuteStep={15} value={t.due_time ? dayjs(`2000-01-01T${t.due_time}`) : null} onChange={(d) => void save({ due_time: d ? d.format('HH:mm') : null })} placeholder="Time" disabled={!editable} aria-label="Due time" className="tk-time" />}{t.due_date_basis ? <span className="tk-basis">{String(t.due_date_basis)}</span> : null}{t.working_date ? <span className="tk-basis">Extended to {formatDate(String(t.working_date))}{t.extension_reason ? `: ${String(t.extension_reason)}` : ''}</span> : null}</dd></div> },
               { label: 'Snoozed until', set: Boolean(t.snoozed_until), when: Boolean(t.snoozed_until && String(t.snoozed_until).slice(0, 10) > agencyToday()), node: <div><dt>Snoozed until</dt><dd>{formatDate(String(t.snoozed_until))}</dd></div> },
               { label: 'Remind me', set: Boolean(t.remind_at), node: <div><dt>Remind me</dt><dd><DateInput size="small" showTime value={t.remind_at ? String(t.remind_at) : undefined} onChange={(d) => void save({ remind_at: d }, d ? 'Reminder set' : 'Reminder removed')} disabled={!editable} placeholder="No reminder" aria-label="Remind me" className="tk-date" /></dd></div> },
               { label: 'Repeats', set: Boolean(t.recurrence), node: <div><dt>Repeats</dt><dd><RepeatPicker value={t.recurrence} disabled={!editable || fromWorkflow} onChange={(v) => void save({ recurrence: v }, v ? 'Repeat set' : 'Repeat removed')} /></dd></div> },
               // Whose date it is: the plan's or the state's deadline says so, with where it comes from (TASK-161).
-              { label: 'Deadline', set: true, when: Boolean(t.deadline_label), node: <div><dt>Deadline</dt><dd>{t.deadline_label as string}<small className="tk-rests">{t.deadline_source as string}</small></dd></div> },
+              { label: 'Deadline', set: true, when: Boolean(t.deadline_label), node: <div><dt>Deadline</dt><dd>{t.deadline_label as string}<small className="l-quiet l-block">{t.deadline_source as string}</small></dd></div> },
               { label: 'Priority', set: Boolean(true), node: <div><dt>Priority</dt><dd><Select size="small" value={t.priority ?? 'normal'} onChange={(v) => void save({ priority: v })} options={(picklist('priority')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Priority" /></dd></div> },
               { label: 'Type', set: Boolean(t.type && t.type !== 'to_do'), node: <div><dt>Type</dt><dd><Select size="small" value={t.type ?? undefined} onChange={(v) => void save({ type: v })} options={(picklist('task_type')?.options ?? []).filter((o) => o.active !== false).map((o) => ({ value: o.value, label: o.label }))} className="tk-field" disabled={!editable} aria-label="Type" /></dd></div> },
               { label: 'Queue', set: Boolean(t.queue_id), node: <div><dt>Queue</dt><dd><LookupSelect object="task_queue" value={(t.queue_id as string | null) ?? null} label={labels.queue_id} placeholder="No queue" disabled={!editable} onChange={(v) => void save(v ? { queue_id: v } : { queue_id: null }, v ? 'Queue set' : 'Queue cleared')} ariaLabel="Queue" /></dd></div> },
@@ -283,7 +283,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             const empty = here.filter((x) => !x.set && !added.includes(x.label));
             return (
               <>
-                <dl className={editable ? 'tk-fields' : 'tk-fields is-readonly'} data-saves-itself>
+                <dl className={editable ? 'tk-fields l-grid l-g8 l-m0' : 'tk-fields l-grid l-g8 l-m0 is-readonly'} data-saves-itself>
                   {here.filter((x) => x.set || added.includes(x.label)).map((x) => <Fragment key={x.label}>{x.node}</Fragment>)}
                   {links.length > 0 && <div><dt>Related</dt><dd><Space wrap>{links.map((l) => <Link key={l.key} to={recordPath(l.object, l.id)}><LinkOutlined /> {l.label}</Link>)}</Space></dd></div>}
                   {t.parent_task_id && <div><dt>Part of</dt><dd><Button type="link" size="small" className="tk-link" onClick={() => onOpenTask(t.parent_task_id!)}>{labels.parent_task_id ?? 'Parent task'}</Button></dd></div>}
@@ -308,7 +308,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           ) : <RichTextView html={rich} />}
 
           {(editable || checklist.length > 0) && <Typography.Title level={5} className="ss-gap-top">Checklist {checklist.length > 0 && <Typography.Text type="secondary">{checklist.filter((c) => c.done).length}/{checklist.length}</Typography.Text>}</Typography.Title>}
-          <div className="tk-checklist">
+          <div className="l-grid l-g4">
             {checklist.map((c, i) => (
               <div key={c.id} className="tk-check-item">
                 <Checkbox checked={c.done} onChange={(e) => setChecklist(checklist.map((x, j) => (j === i ? { ...x, done: e.target.checked } : x)))} disabled={!editable} aria-label={c.text} />
@@ -328,9 +328,9 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           </div>
 
           {(can('task.create') || (subtasks.data?.records.length ?? 0) > 0) && <Typography.Title level={5} className="ss-gap-top">Subtasks {(subtasks.data?.records.length ?? 0) > 0 && <Typography.Text type="secondary">{subtasks.data!.records.filter((x) => x.status === 'done').length}/{subtasks.data!.records.length}</Typography.Text>}</Typography.Title>}
-          <div className="tk-subtasks">
+          <div className="l-grid l-g2">
             {((subtasks.data?.records ?? []) as unknown as TaskRow[]).map((s, i, all) => (
-              <div key={s.id} className="tk-subtask">
+              <div key={s.id} className="l-mid l-flex l-g6">
                 <Checkbox checked={s.status === 'done'} onChange={(e) => void api(`/api/o/task/${s.id}`, { method: 'PATCH', json: { status: e.target.checked ? 'done' : 'open' } }).then(() => { void subtasks.refetch(); onChanged(); })} disabled={!editable} aria-label={`Complete ${s.subject}`} />
                 <button type="button" className={`tk-item-text${s.status === 'done' ? ' tk-struck' : ''}`} onClick={() => onOpenTask(s.id)}>{s.subject}</button>
                 <span className="tk-subtask-meta">{s.due_date && <span>{dayjs(s.due_date).format('MMM D')}</span>}{s.assignee_id && <Tooltip title={personName(s.assignee_id)}><span><Presence userId={s.assignee_id}><Avatar size={20} className="ss-avatar">{initials(personName(s.assignee_id))}</Avatar></Presence></span></Tooltip>}</span>
@@ -348,7 +348,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
           <Divider />
           <Tabs size="small" items={[
             { key: 'comments', label: `Comments${comments.length ? ` (${comments.length})` : ''}`, children: (
-              <div className="tk-comments">
+              <div className="l-grid l-g10">
                 {versions && <Versions id={versions} noun="comment" onClose={() => setVersions(null)} />}
                 <NoteEditor key={`${t.id}-${posted}`} object="task" id={t.id} word="Comment" okText="Post" quiet attach onSave={postComment} />
                 {comments.length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No comments yet" /> : comments.map((a) => {
@@ -356,7 +356,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
                     <div key={a.id} className="tk-comment-row">
                       <Presence userId={a.user_id}><Avatar size={28} className="ss-avatar">{initials(a.user_name ?? '?')}</Avatar></Presence>
                       <div>
-                        <div className="tk-comment-head">
+                        <div className="l-mid l-flex l-g8 l-between">
                           <span><Typography.Text strong>{a.user_name ?? 'Unknown'}</Typography.Text> <Typography.Text type="secondary" title={when(a.occurred_at)}>{fromNow(a.occurred_at)}</Typography.Text><Edited of={a} onOpen={() => setVersions(a.id)} /></span>
                           {editingComment !== a.id && (
                             <Dropdown trigger={['click']} menu={{ items: [{ key: 'resolve', label: a.resolved_at ? 'Reopen' : 'Resolve' }, ...(a.user_id === meta.user.id ? [{ key: 'edit', label: 'Edit' }] : []), { key: 'delete', label: 'Delete', danger: true }], onClick: ({ key }) => (key === 'edit' ? setEditingComment(a.id) : key === 'resolve' ? void resolveNote(a.id, !a.resolved_at).then(() => activity.refetch(), (e: unknown) => message.error(e instanceof Error ? e.message : 'Could not save.')) : void deleteComment(a.id)) }}>
@@ -377,7 +377,7 @@ export function TaskDrawer({ taskId, onClose, onChanged, onOpenTask, onDeleted }
             ) },
             ...(can('document.view') ? [{ key: 'files', label: 'Files', children: <RecordFiles object="task" id={t.id} label={t.subject} /> }] : []),
             { key: 'history', label: 'History', children: (
-              <div className="tk-history">
+              <div className="l-grid l-g6">
                 {(history.data?.entries ?? []).length === 0 ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No changes yet" /> : history.data!.entries.map((h) => (
                   <div key={h.id} className="tk-history-row"><Typography.Text type="secondary">{when(h.at)}</Typography.Text><div><strong>{h.user_name ?? 'System'}</strong> {h.summary ?? (h.action === 'create' ? 'created the task' : h.action === 'delete' ? 'deleted the task' : h.action === 'restore' ? 'restored the task' : 'changed the task')}{h.reason ? ` (${h.reason})` : ''}{h.action !== 'create' && h.lines.length > 0 && <Changes lines={h.lines} />}</div></div>
                 ))}
@@ -434,7 +434,7 @@ function LookupSelect({ object, value, label, placeholder, disabled, onChange, a
   const { data, isFetching } = useQuery({ queryKey: ['lookup', object, term, filter?.value], queryFn: () => findRecords(object, { q: term, filters: filter ? [{ field: filter.field, op: 'eq', value: filter.value }] : undefined }), enabled: term.length >= 1 || Boolean(filter), staleTime: 30_000 });
   const options = [...(value && !data?.options.some((o) => o.id === value) ? [{ value, label: label ?? 'Selected' }] : []), ...(data?.options ?? []).map((o) => ({ value: o.id, label: o.subtitle ? `${o.name} · ${o.subtitle}` : o.name }))];
   return (
-    <Space size={4} className="tk-lookup">
+    <Space size={4} className="tk-lookup ss-full">
       <Select size="small" allowClear showSearch={{ filterOption: false, onSearch: setTerm }} value={value ?? undefined} placeholder={placeholder} onChange={(v) => onChange(v ?? null)} options={options} loading={isFetching} disabled={disabled} aria-label={ariaLabel} className="tk-field" notFoundContent={term ? 'No matches' : 'Search'} />
       {value && link && <Link to={recordPath(object, value)} aria-label={`Open ${ariaLabel.toLowerCase()}`}><LinkOutlined /></Link>}
       {value && onOpen && <Button type="link" size="small" icon={<LinkOutlined />} aria-label={`Open ${ariaLabel.toLowerCase()}`} onClick={() => onOpen(value)} />}
@@ -461,7 +461,7 @@ function RepeatPicker({ value, onChange, disabled }: { value: string | null; onC
         <Select size="small" value={draft.freq === 'WEEKDAYS' ? 'DAILY' : draft.freq} onChange={(f) => setDraft({ ...draft, freq: f })} options={[{ value: 'DAILY', label: draft.interval === 1 ? 'day' : 'days' }, { value: 'WEEKLY', label: draft.interval === 1 ? 'week' : 'weeks' }, { value: 'MONTHLY', label: draft.interval === 1 ? 'month' : 'months' }, { value: 'YEARLY', label: draft.interval === 1 ? 'year' : 'years' }]} aria-label="Unit" />
       </Space>
       {draft.freq === 'WEEKLY' && draft.from === 'DUE' && (
-        <div className="tk-weekdays" role="group" aria-label="On these days">
+        <div className="l-flex l-g4" role="group" aria-label="On these days">
           {WEEKDAY_SHORT.map((d, i) => <Button key={i} size="small" shape="circle" type={draft.byDay.includes(i) ? 'primary' : 'default'} aria-label={WEEKDAY_NAMES[i]} aria-pressed={draft.byDay.includes(i)} onClick={() => setDraft({ ...draft, byDay: draft.byDay.includes(i) ? draft.byDay.filter((x) => x !== i) : [...draft.byDay, i].sort() })}>{d}</Button>)}
         </div>
       )}

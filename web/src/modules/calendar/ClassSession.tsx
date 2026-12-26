@@ -67,7 +67,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
 
   return (
     <div className="calc">
-      <section className="calc-block" aria-label="Plan for this session">
+      <section className="l-min0" aria-label="Plan for this session">
         <h3 className="calc-head">Plan for this session</h3>
         <Typography.Paragraph type="secondary" className="cal-note">
           {formatDateTime(v.start_at)}{v.facilitator ? ` · Facilitator ${v.facilitator}` : ''}{v.repeating ? ' · Plan applies to this session only' : ''}
@@ -87,12 +87,12 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
       </section>
 
       {v.earlier.length > 0 && (
-        <section className="calc-block" aria-label="Earlier sessions">
+        <section className="l-min0" aria-label="Earlier sessions">
           <h3 className="calc-head">Earlier sessions</h3>
-          <ul className="calc-earlier">
+          <ul className="calc-earlier l-list l-grid l-g8">
             {v.earlier.map((s) => (
               <li key={s.id}>
-                <span className="calc-earlier-when">{formatDate(s.start_at)}</span>
+                <span className="l-quiet">{formatDate(s.start_at)}</span>
                 <span><strong>{s.topic ?? 'No topic'}</strong>{s.held ? ` · Held${s.attended ? ` · ${s.attended} attended` : ''}` : ''}{s.followups ? <><br /><Typography.Text type="secondary">Follow-ups: {s.followups}</Typography.Text></> : null}</span>
               </li>
             ))}
@@ -100,7 +100,7 @@ export function ClassSession({ event, onRosterChanged }: { event: CalEvent; onRo
         </section>
       )}
 
-      <section className="calc-block" aria-label="Registration and invitations">
+      <section className="l-min0" aria-label="Registration and invitations">
         <h3 className="calc-head">Registration and invitations <span className="calc-count">{enrolled.length} of {v.capacity}</span></h3>
         <Typography.Paragraph type="secondary" className="cal-note">{[v.service, `Capacity ${v.capacity}${v.capacity_from === 'class' ? '' : ` from the ${v.capacity_from === 'rule' ? 'program’s rules' : 'agency settings'}${v.capacity_confirmed ? '' : ', not confirmed'}`}`].filter(Boolean).join(' · ')}</Typography.Paragraph>
         {v.can_edit && (

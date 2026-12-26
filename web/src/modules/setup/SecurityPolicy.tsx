@@ -34,7 +34,7 @@ export function PolicyTab() {
     catch (e) { void message.error(e instanceof Error ? e.message : 'Could not save.'); } finally { setSaving(null); }
   };
   return (
-    <div className="sec-stack">
+    <div className="l-grid l-g16">
       <Card className="sec-policy" title="Sign-in and passwords">
         <Form layout="vertical" disabled={!data.canEdit} initialValues={{ ...data.policy, expires: data.policy.passwordExpiryDays !== null, passwordExpiryDays: data.policy.passwordExpiryDays ?? 90 }}
           onFinish={({ expires, passwordExpiryDays, ...v }) => void save('sign-in', { ...v, passwordExpiryDays: expires ? passwordExpiryDays : null })}>
@@ -76,7 +76,7 @@ function HoursCard({ hours, roles, canEdit, saving, save }: { hours: AccessHours
       <Form layout="vertical" disabled={!canEdit} onFinish={() => save(mode === 'off' ? null : { mode, days, exemptRoles, exemptUsers })}>
         <Form.Item label="Outside these hours"><Radio.Group optionType="button" buttonStyle="solid" value={mode} onChange={(e) => setMode(e.target.value)} options={[{ value: 'off', label: 'No limit' }, { value: 'reason', label: 'Ask for a reason' }, { value: 'block', label: 'No access' }]} /></Form.Item>
         {mode !== 'off' && <>
-          <div className="sec-hours">
+          <div className="l-grid l-g8 l-mb8">
             {ORDER.map((i) => { const d = days[i] ?? null; return (
               <div key={i} className="sec-hours-row">
                 <Checkbox checked={Boolean(d)} onChange={(e) => set(i, e.target.checked ? { from: '07:00', to: '19:00' } : null)}>{DAYS[i]}</Checkbox>

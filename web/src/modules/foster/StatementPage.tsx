@@ -27,7 +27,7 @@ export function StatementPage() {
           <Side label="Prepared by">{r.prepared_by ? personName(r.prepared_by) : null}</Side>
           <Side label="Approved by">{r.approved_by ? `${personName(r.approved_by)}, ${formatDate(r.approved_on)}` : null}</Side>
           <Side label="Sent date">{formatDate(r.sent_on)}</Side>
-          <Side label="Paid">{payments.length ? payments.map((p, i) => <div key={i}>{p.taken_back ? <><Typography.Text delete type="secondary">{`${formatMoney(p.amount)}, ${formatDate(p.paid_on)}, ${p.reference}`}</Typography.Text><div className="fc-sub">{`Taken back ${formatDate(p.taken_back.on)} by ${p.taken_back.by}: ${p.taken_back.reason}`}</div></> : `${formatMoney(p.amount)}, ${formatDate(p.paid_on)}, ${p.reference}`}</div>) : r.paid_on ? `${formatMoney(r.paid_amount)}, ${formatDate(r.paid_on)}` : null}</Side>
+          <Side label="Paid">{payments.length ? payments.map((p, i) => <div key={i}>{p.taken_back ? <><Typography.Text delete type="secondary">{`${formatMoney(p.amount)}, ${formatDate(p.paid_on)}, ${p.reference}`}</Typography.Text><div className="l-faint l-tiny">{`Taken back ${formatDate(p.taken_back.on)} by ${p.taken_back.by}: ${p.taken_back.reason}`}</div></> : `${formatMoney(p.amount)}, ${formatDate(p.paid_on)}, ${p.reference}`}</div>) : r.paid_on ? `${formatMoney(r.paid_amount)}, ${formatDate(r.paid_on)}` : null}</Side>
           <Side label="Still to pay">{r.balance === null || r.balance === undefined ? null : formatMoney(r.balance)}</Side>
         </>,
       };

@@ -25,7 +25,7 @@ export function OnboardingHomeLine() {
       <div className="hm-start">
         <span>{p.done} of {p.total} steps done</span>
         <Progress percent={p.total ? Math.round((p.done / p.total) * 100) : 0} showInfo={false} size="small" aria-label="Steps done" />
-        {p.next && <span className="hm-next">Next: {p.next.title}{p.next.due_on ? `, ${formatDate(p.next.due_on)}` : ''}</span>}
+        {p.next && <span className="l-quiet">Next: {p.next.title}{p.next.due_on ? `, ${formatDate(p.next.due_on)}` : ''}</span>}
       </div>
     </Section>
   );

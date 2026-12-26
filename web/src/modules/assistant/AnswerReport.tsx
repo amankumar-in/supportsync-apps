@@ -27,8 +27,8 @@ export function AnswerReport({ conversation, text }: { conversation: string; tex
   };
   return (
     <div className="as-report">
-      {data?.released && <p className="as-opened">Rules as of {formatDate(zoned(data.released))}</p>}
-      {mine.filter((r) => r.kind !== 'helpful').map((r) => <p key={r.id} className="as-opened">{r.kind === 'wrong' ? 'Reported as wrong' : 'Gap reported'}: {r.status === 'answered' ? r.reply : 'waiting for SupportSync'}</p>)}
+      {data?.released && <p className="as-opened l-quiet l-small l-m0">Rules as of {formatDate(zoned(data.released))}</p>}
+      {mine.filter((r) => r.kind !== 'helpful').map((r) => <p key={r.id} className="as-opened l-quiet l-small l-m0">{r.kind === 'wrong' ? 'Reported as wrong' : 'Gap reported'}: {r.status === 'answered' ? r.reply : 'waiting for SupportSync'}</p>)}
       <Button type="link" size="small" disabled={mine.some((r) => r.kind === 'helpful')} onClick={() => void helpful()}>{mine.some((r) => r.kind === 'helpful') ? 'Marked helpful' : 'Helpful'}</Button>
       <Button type="link" size="small" onClick={() => setAsking('wrong')}>Wrong</Button>
       <Button type="link" size="small" onClick={() => setAsking('gap')}>Report a gap</Button>

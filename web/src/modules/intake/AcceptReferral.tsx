@@ -52,7 +52,7 @@ export function AcceptReferral({ open, ecm, referral, member, minor, conflicts, 
         { key: 'member', label: 'Member', children: member ? <span>{member.name} · {member.number}</span> : 'New member' },
         ...(minor ? [{ key: 'guardian', label: 'Guardian consent', children: option('yes_no_unsure', referral.guardian_consent)?.label ?? 'Not answered' }] : []),
         { key: 'coverage', label: 'Eligibility', children: (
-          <span className="ri-accept-line">
+          <span className="l-mid l-iflex l-wrap l-g8">
             {eligibility ? <><Tag variant="filled" color={eligibility.active ? 'green' : 'red'}>{eligibility.active ? 'Active' : 'Not active'}</Tag><Link to={`/o/eligibility_check/${eligibility.id}`} target="_blank">{[eligibility.payer, formatDate(eligibility.checked_on)].filter(Boolean).join(' · ')}</Link></> : <Typography.Text type="warning">Not checked</Typography.Text>}
             {can('eligibility_check.create') && member && <Button size="small" icon={<SafetyCertificateOutlined />} loading={checking} onClick={() => void check()}>Check eligibility</Button>}
             {member && <ScanCardButton size="small" kind="insurance" memberId={member.id} onSaved={(r) => { if (r.checkEligibility) void check(); }} />}

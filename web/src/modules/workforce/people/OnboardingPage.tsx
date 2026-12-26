@@ -67,7 +67,7 @@ function RunsTable({ runs }: { runs: Run[] }) {
     { title: 'Status', key: 's', render: (_, r) => <Status tone={r.status === 'completed' ? 'good' : r.status === 'in_progress' ? 'info' : 'none'}>{pick('wf_checklist_status', r.status)}</Status> },
   ];
   return (
-    <div className="wf-stack">
+    <div className="wf-stack l-flex l-col l-g16">
       <div className="wf-filters">
         <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
         <Select allowClear placeholder="Type" aria-label="Type" value={kind} onChange={setKind} options={[{ value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }]} />
@@ -118,7 +118,7 @@ export function StartDialog({ kind, userId: given, onClose, onDone }: { kind?: '
           <Select loading={templates.isLoading} options={offered.map((t) => ({ value: t.id, label: kind ? String(t.name) : `${String(t.name)} · ${t.kind === 'offboarding' ? 'Offboarding' : 'Onboarding'}` }))} notFoundContent="No templates" />
         </Form.Item>
         {offboarding && userId && (
-          <div className="wf-form-gap">
+          <div className="ss-gap-bottom">
             {warnings.isLoading ? <Typography.Text type="secondary">Checking what depends on this person</Typography.Text> : warnings.error ? <Notice of={[{ tone: 'bad', title: (warnings.error as Error).message }]} /> : warnings.data?.warnings.length
               ? <Notice of={[{ tone: 'warn', title: 'Before they leave', why: <ul className="wf-org">{warnings.data.warnings.map((w) => <li key={w}>{w}</li>)}</ul> }]} />
               : <Notice of={[{ tone: 'info', title: 'No open work to hand over' }]} />}
@@ -179,7 +179,7 @@ function StepsDialog({ template, onClose, onDone }: { template: RecordRow; onClo
       <Form form={form} layout="vertical" initialValues={{ items: initial }}>
         <Form.List name="items">
           {(fields, { add, remove }) => (
-            <div className="wf-stack">
+            <div className="wf-stack l-flex l-col l-g16">
               {fields.map((field) => (
                 <div key={field.key} className="wf-step-row">
                   <Form.Item name={[field.name, 'title']} label="Item" rules={[{ required: true, whitespace: true, message: 'Item is required.' }]} className="wf-step-title"><Input maxLength={200} /></Form.Item>

@@ -52,7 +52,7 @@ export function EndDialog({ d, onClose }: P) {
   );
 }
 /** What the reviewer approved is about to change. */
-const Again = ({ d }: { d: View }) => (d.closing!.review_status === 'approved' ? <p className="pr-quiet">After this change the closure needs approval again.</p> : null);
+const Again = ({ d }: { d: View }) => (d.closing!.review_status === 'approved' ? <p className="l-quiet">After this change the closure needs approval again.</p> : null);
 export function ReasonsDialog({ d, onClose }: P) {
   const c = d.closing!;
   return <Ask wide title="Closing reasons" ok="Save reasons" done="Reasons saved" onClose={onClose} initial={{ dhcsReason: c.dhcs_reason ?? undefined, detail: c.dhcs_detail ?? '', loopReason: c.loop_reason ?? undefined }} run={(v) => at(d, 'reasons', { dhcsReason: v.dhcsReason, detail: v.detail || null, loopReason: v.loopReason ?? null })}><ReasonFields d={d} /><Again d={d} /></Ask>;

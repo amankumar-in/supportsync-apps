@@ -9,7 +9,7 @@ export function PublicFrame({ agency, own, tools, embedded, lang, children }: { 
   return (
     <div className={embedded ? 'calb calb-embedded' : 'calb'} lang={lang}>
       <header className="calb-head">
-        {!embedded && (own ? <BrandLogo tone="auto" className="calb-logo" /> : <OwnFace className="calb-logo" logo={agency.branding?.logoUrl} name={agency.name} named={agency.branding?.logoNamed} />)}
+        {!embedded && (own ? <BrandLogo tone="auto" className="calb-logo l-fixed" /> : <OwnFace className="calb-logo l-fixed" logo={agency.branding?.logoUrl} name={agency.name} named={agency.branding?.logoNamed} />)}
         {tools && <div className="calb-tools">{tools}</div>}
       </header>
       <main>{children}</main>

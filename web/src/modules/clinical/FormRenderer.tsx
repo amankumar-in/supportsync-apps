@@ -193,7 +193,7 @@ function MultiChoice({ field, value, onChange, c, labelledBy }: { field: FormFie
 function ChoiceGrid({ rows, options, values, onPick, c, errors, idFor }: { rows: Array<{ key: string; label: LText; number?: string; required?: boolean }>; options: FormOption[]; values: Record<string, unknown>; onPick: (rowKey: string, value: unknown) => void; c: InputCtx; errors?: Record<string, string | undefined>; idFor: (rowKey: string) => string }) {
   if (c.narrow) {
     return (
-      <div className="cl-grid-stack">
+      <div className="l-grid l-g12">
         {rows.map((row) => {
           const selected = options.find((o) => sameValue(o.value, values[row.key]));
           return (
@@ -247,7 +247,7 @@ function FileAnswer({ field, value, onChange, id, size, disabled, c }: { field: 
   const add = async (file: File) => { setBusy(true); try { onChange([...now.current, await send(file)]); } catch (e) { void message.error(e instanceof Error ? e.message : t.saveFail); } finally { setBusy(false); } };
   const accept = field.capture ? { photo: 'image/*', audio: 'audio/*', video: 'video/*' }[field.capture] : field.validation?.fileTypes?.join(',');
   return (
-    <div className="cl-files">
+    <div className="l-mid l-flex l-wrap l-g8">
       {files.map((f, i) => <Tag key={`${f.name}-${i}`} closable={!disabled} onClose={() => onChange(files.filter((_, j) => j !== i))} icon={<Icon name="attach" />}>{f.id && c.attachTo ? <a href={`/documents?doc=${f.id}`} target="_blank" rel="noreferrer">{f.name}</a> : f.name}</Tag>)}
       <Upload showUploadList={false} accept={accept} {...(field.capture ? { capture: 'environment' as const } : {})} beforeUpload={(file) => { void add(file); return false; }}><Button id={id} icon={<Icon name={field.capture === 'photo' || field.capture === 'video' ? 'video' : field.capture === 'audio' ? 'mic' : 'attach'} />} size={size} loading={busy} disabled={disabled || (max !== undefined && files.length >= max)}>{field.capture ? t[field.capture] : t.attach}</Button></Upload>
     </div>
@@ -366,15 +366,15 @@ function RepeatingGroup({ field, value, onChange, c, id }: { field: FormField; v
   const t = c.t;
   const setRow = (index: number, key: string, v: unknown) => onChange(rows.map((row, i) => (i === index ? { ...row, [key]: v } : row)));
   return (
-    <div className="cl-rows" id={id}>
+    <div className="l-grid l-g12 l-left" id={id}>
       {rows.map((row, index) => (
         <div key={index} className="cl-row-card">
-          <div className="cl-row-head"><Typography.Text strong>{t.row} {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<Icon name="trash" />} onClick={() => onChange(rows.filter((_, i) => i !== index))}>{t.remove}</Button></div>
+          <div className="l-mid l-flex l-between l-mb8"><Typography.Text strong>{t.row} {index + 1}</Typography.Text><Button type="text" danger size="small" icon={<Icon name="trash" />} onClick={() => onChange(rows.filter((_, i) => i !== index))}>{t.remove}</Button></div>
           <div className="cl-row-grid">
             {columns.map((column) => {
               const cid = `${id}-${index}-${column.key}`;
               return (
-                <div key={column.key} className="cl-ff">
+                <div key={column.key} className="l-flex l-col l-g6 l-min0">
                   <label className="cl-ff-label" htmlFor={cid} id={`${cid}-l`}>{tr(column.label, c.lang)}{column.required && <span className="cl-ff-req" aria-hidden> *</span>}</label>
                   <FieldControl field={column} value={row[column.key]} onChange={(v) => setRow(index, column.key, v)} id={cid} c={c} labelledBy={`${cid}-l`} />
                 </div>
@@ -537,9 +537,9 @@ export function ScoreDisplay({ evaluation, scoreKey, words, large }: { evaluatio
   return (
     <div className={`cl-score cl-sev-${danger ? 'unknown' : score.severity ?? 'unknown'}${large ? ' cl-score-large' : ''}`}>
       <span className="cl-score-value ss-num">{score.value}</span>
-      {score.max !== null && <span className="cl-score-max">{t.outOf} {score.max}</span>}
+      {score.max !== null && <span className="l-quiet">{t.outOf} {score.max}</span>}
       {score.band && <span className="cl-score-band">{score.band}</span>}
-      {open > 0 && <span className="cl-score-missing">{open} {t.missing}</span>}
+      {open > 0 && <span className="l-faint l-tiny">{open} {t.missing}</span>}
       {score.guidance && <div className="cl-score-guidance">{score.guidance}</div>}
     </div>
   );
@@ -608,7 +608,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
       if (!field.video || (readOnly && assets)) return null;
       const at = (id: string) => `${API_URL}/api/forms/documents/${id}`;
       const captions = field.video.captions && (assets ? assets.captions?.(field.key) : at(field.video.captions.id));
-      return <figure key={field.key} className="cl-ff-video cl-span-4"><figcaption id={`${id}-l`}>{label}</figcaption><video controls preload="metadata" playsInline crossOrigin="use-credentials" aria-labelledby={`${id}-l`} src={assets ? assets.pdf(field.key) : at(field.video.id)}>{captions && <track kind="captions" default src={captions} srcLang={languageTag(lang)} label={label} />}</video></figure>;
+      return <figure key={field.key} className="cl-ff-video l-m0 cl-span-4"><figcaption id={`${id}-l`}>{label}</figcaption><video controls preload="metadata" playsInline crossOrigin="use-credentials" aria-labelledby={`${id}-l`} src={assets ? assets.pdf(field.key) : at(field.video.id)}>{captions && <track kind="captions" default src={captions} srcLang={languageTag(lang)} label={label} />}</video></figure>;
     }
     if (field.type === 'image') return <figure key={field.key} className="cl-ff-image cl-span-4"><img src={field.image} alt={label} /></figure>;
     // What the product fills in by itself is no question for the person who answers.
@@ -641,13 +641,13 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
         </label>
     );
     return (
-      <div key={field.key} className={`cl-ff cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
+      <div key={field.key} className={`l-flex l-col l-g6 l-min0 cl-span-${span}${error ? ' cl-ff-bad' : ''}${field.sensitive ? ' cl-ff-sensitive' : ''}`} data-field={field.key} onBlur={editable ? () => setTouched((prev) => (prev.has(field.key) ? prev : new Set(prev).add(field.key))) : undefined}>
         {ai && field.type === 'long_text' && !locked && !field.sensitive ? <WriteWithAi {...ai} field={field.key} name={label} value={(answers[field.key] as string) ?? ''} onChange={(v) => set(field.key, v)} label={head}>
-          {field.help && <div className="cl-ff-help">{words(field.help)}</div>}
+          {field.help && <div className="l-quiet l-small">{words(field.help)}</div>}
           {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
           {body}
         </WriteWithAi> : <>{head}
-        {field.help && field.type !== 'terms' && <div className="cl-ff-help">{words(field.help)}</div>}
+        {field.help && field.type !== 'terms' && <div className="l-quiet l-small">{words(field.help)}</div>}
         {staffNotes && field.note && <div className="cl-ff-note">{tr(field.note, lang)}</div>}
         {body}</>}
         {mark && <div className="cl-ff-mark">{mark}</div>}
@@ -706,7 +706,7 @@ export function FormRenderer({ def, answers, onChange, evaluation: given, ctx, t
   const lead = words(def.instructions);
   const pages = def.pages.filter((page) => (pageKey ? page.key === pageKey : evaluation?.pages.find((p) => p.key === page.key)?.reachable !== false));
   return (
-    <div className={`cl-form${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={languageTag(lang)} dir={directionOf(lang)}>
+    <div className={`cl-form l-min0${c.touch ? ' cl-form-touch' : ''}${readOnly || !onChange ? ' cl-form-read' : ''}`} lang={languageTag(lang)} dir={directionOf(lang)}>
       {lead && <p className="cl-form-lead">{lead}</p>}
       {pages.map((page) => (
         <div key={page.key} data-page={page.key} className="cl-form-page">

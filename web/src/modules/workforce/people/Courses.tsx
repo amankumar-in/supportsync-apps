@@ -24,7 +24,7 @@ export function Courses() {
   const filter = (key: string, label: string, options: Array<{ value: string; label: string }>) => (options.length > 1 || chosen[key] ? <Select key={key} allowClear placeholder={label} aria-label={label} value={chosen[key]} options={options.map(({ value, label: name }) => ({ value, label: name }))} onChange={(v?: string) => setChosen((c) => ({ ...c, [key]: v }))} /> : null);
   return (
     <Section title="Courses" count={all.length || undefined} extra={can('training_course.create') && <Button onClick={() => setAdding(true)}>Add course</Button>}>
-      <div className="wf-filters wf-filters-above">
+      <div className="wf-filters l-mb12">
         <Input.Search allowClear className="wf-search" placeholder="Search courses" aria-label="Search courses" onChange={(e) => setQ(e.target.value)} />
         {filter('category', 'Category', used('category', 'wf_training_category'))}
         {filter('format', 'Format', used('format', 'wf_training_format'))}
@@ -36,7 +36,7 @@ export function Courses() {
         {() => (
           <DataTable<RecordRow> opens={{ to: (r) => `/o/training_course/${r.id}` }} rowKey="id" size="small" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} locale={{ emptyText: all.length ? 'No matching courses' : 'No courses' }} cards={['c', 'h', 's']}
             columns={[
-              { title: 'Course', key: 't', sorter: (a, b) => String(a.title).localeCompare(String(b.title)), render: (_, r) => <><b>{String(r.title ?? '')}</b>{r.issuer ? <span className="wf-sub">{String(r.issuer)}</span> : null}</> },
+              { title: 'Course', key: 't', sorter: (a, b) => String(a.title).localeCompare(String(b.title)), render: (_, r) => <><b>{String(r.title ?? '')}</b>{r.issuer ? <span className="wf-sub l-quiet l-block l-small">{String(r.issuer)}</span> : null}</> },
               { title: 'Category', key: 'c', render: (_, r) => pick('wf_training_category', r.category) },
               { title: 'Format', key: 'f', render: (_, r) => pick('wf_training_format', r.format) },
               { title: 'Language', key: 'l', render: (_, r) => pick('language', r.language) },

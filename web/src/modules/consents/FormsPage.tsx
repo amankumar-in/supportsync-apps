@@ -101,7 +101,7 @@ function RulesForm({ settings: s }: { settings: ClinicalSettings }) {
       </Section>
       <Section title="By program, health plan or county">
         <Form.List name="rules">{(fields, { add, remove }) => (
-          <div className="cn-rules">
+          <div className="cn-rules l-grid l-g8">
             {fields.map((f) => (
               <div key={f.key}>
                 <Form.Item name={[f.name, 'on']} label="Members of a"><Choose options={[...ON]} onChange={() => form.setFieldValue(['rules', f.name, 'id'], undefined)} /></Form.Item>
@@ -118,7 +118,7 @@ function RulesForm({ settings: s }: { settings: ClinicalSettings }) {
         <p>Does the member have to permit sharing it? The answer is in the privacy notice of the county’s Continuum of Care.</p>
         <Form.Item name="housingConsentRequired" label="Counties not listed below"><Choose options={YES_NO} /></Form.Item>
         <Form.List name="housing">{(fields, { add, remove }) => (
-          <div className="cn-rules">
+          <div className="cn-rules l-grid l-g8">
             {fields.map((f) => (
               <div key={f.key}>
                 <Form.Item name={[f.name, 'county']} label="County" rules={[{ required: true, message: 'County is required.' }]}><Select showSearch={searchBox(counties.length)} options={counties} /></Form.Item>

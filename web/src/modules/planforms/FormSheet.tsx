@@ -41,7 +41,7 @@ const isAssistant = (w: Writing, c: ControlState) => w.assistant.has(c.name) && 
 export function SuggestionLine({ s, w, named }: { s: FormSuggestion; w: Pick<Writing, 'editable' | 'answer'>; named?: boolean }) {
   return (
     <div className="pf-suggest"><span>{named && <strong>{s.label}: </strong>}“{s.value}” <small>{s.from === 'the assistant' ? 'Suggested by AI' : `On ${s.from}${s.now ? `; the member’s record says “${s.now}”` : ''}`}</small></span>
-      {w.editable && <span className="pf-suggest-do">{s.take ? <Button size="small" onClick={() => w.answer(s, true)}>{s.from === 'the assistant' ? 'Use' : 'Update record'}</Button> : s.fix && <Link to={s.fix.path}><Button size="small">{s.fix.label}</Button></Link>}{s.from === 'the assistant' && <Button size="small" type="text" onClick={() => w.answer(s, false)}>Dismiss</Button>}</span>}
+      {w.editable && <span className="l-iflex l-g4">{s.take ? <Button size="small" onClick={() => w.answer(s, true)}>{s.from === 'the assistant' ? 'Use' : 'Update record'}</Button> : s.fix && <Link to={s.fix.path}><Button size="small">{s.fix.label}</Button></Link>}{s.from === 'the assistant' && <Button size="small" type="text" onClick={() => w.answer(s, false)}>Dismiss</Button>}</span>}
     </div>
   );
 }
@@ -99,7 +99,7 @@ export function FormList({ v, w, only }: { v: PlanFormView; w: Writing; /** Only
               : c.type === 'check' ? (g.length === 1 && single(v, c) ? <><span className="pf-asked" id={id}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</span><Choose label={label} value={w.checks[c.name] === c.on ? 'yes' : w.said[c.name] ?? null} onChange={(x) => w.say(c.name, c.on ?? '', (x ?? '') as 'yes')} options={[{ value: 'yes', label: 'Yes' }, { value: 'no', label: 'No' }, { value: 'unsure', label: 'Not sure' }]} /></>
                 : g.length === 1 ? <Checkbox id={id} checked={w.checks[c.name] === c.on} onChange={(e) => choose(v.controls, w, c, e.target.checked ? c.on ?? '' : '')}>{c.asks && c.section ? `${clean(c.asks)}: ${label}` : label}</Checkbox>
                 : inOneLine(g) ? <Choose id={id} label={label} value={now?.key ?? null} onChange={pick} options={g.map((x) => ({ value: x.key, label: answer(x, g) }))} />
-                  : <Radio.Group id={id} aria-label={label} className="pf-radios" value={now?.key} onChange={(e) => pick(String(e.target.value))} options={g.map((x) => ({ value: x.key, label: answer(x, g) }))} />)
+                  : <Radio.Group id={id} aria-label={label} className="pf-radios l-grid l-g4" value={now?.key} onChange={(e) => pick(String(e.target.value))} options={g.map((x) => ({ value: x.key, label: answer(x, g) }))} />)
                 : c.date ? <DateBox key={`${c.key}-${w.version}`} id={id} c={c} w={w} />
                 : c.options ? <Select id={id} key={`${c.key}-${w.version}`} allowClear className="ss-full" defaultValue={c.text || undefined} onChange={(x) => w.text(c.name, x ?? '')} onBlur={w.leave} options={c.options.filter(Boolean).map((o) => ({ value: o, label: o }))} />
                   : <Input.TextArea id={id} key={`${c.key}-${w.version}`} autoSize={{ minRows: v.limits[c.name]?.multiline || c.h > 34 ? 3 : 1, maxRows: 10 }} maxLength={v.limits[c.name]?.maxLength} defaultValue={c.text ?? ''} onChange={(e) => w.text(c.name, e.target.value)} onBlur={w.leave} />}

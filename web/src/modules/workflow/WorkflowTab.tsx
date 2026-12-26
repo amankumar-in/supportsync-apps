@@ -58,10 +58,10 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
   const term = search.trim().toLowerCase(); const found = term || status ? all.filter((s) => (!status || s.status === status) && (!term || [s.title, s.roleLabel, s.owner?.name].some((x) => x?.toLowerCase().includes(term)))) : null;
 
   const steps = (rows: StepView[], phase: boolean, empty: string) => <DataTable<StepView> opens={{ run: (s) => setOpenStep(s.id) }} rowKey="id" dataSource={rows} pagination={rows.length > 25 ? { pageSize: 25, showSizeChanger: false } : false} cards={['Status', 'Date', 'Responsible']} locale={{ emptyText: <Nothing title={empty} /> }} columns={[
-    { title: 'Step', key: 'title', width: '34%', render: (_, s) => <><b>{s.title}</b>{phase && s.phaseTitle && <div className="wfb-quiet">{s.phaseTitle}</div>}</> },
-    { title: 'Responsible', key: 'who', width: '18%', render: (_, s) => s.owner?.name ?? s.roleLabel ?? <span className="wfb-quiet">{s.laneType === 'agency' ? 'No one' : s.laneName}</span> },
-    { title: 'Status', key: 'status', width: 120, render: (_, s) => (s.informational ? <span className="wfb-quiet">Informational only</span> : <><StepState status={s.status} />{s.outcome && ` ${s.outcome}`}</>) },
-    { title: 'Date', key: 'due', render: (_, s) => (isOpen(s) || s.dueDate ? <Due step={s} /> : <span className="wfb-quiet">{s.completedAt ? formatDate(s.completedAt) : 'None'}</span>) },
+    { title: 'Step', key: 'title', width: '34%', render: (_, s) => <><b>{s.title}</b>{phase && s.phaseTitle && <div className="l-quiet l-plain">{s.phaseTitle}</div>}</> },
+    { title: 'Responsible', key: 'who', width: '18%', render: (_, s) => s.owner?.name ?? s.roleLabel ?? <span className="l-quiet l-plain">{s.laneType === 'agency' ? 'No one' : s.laneName}</span> },
+    { title: 'Status', key: 'status', width: 120, render: (_, s) => (s.informational ? <span className="l-quiet l-plain">Informational only</span> : <><StepState status={s.status} />{s.outcome && ` ${s.outcome}`}</>) },
+    { title: 'Date', key: 'due', render: (_, s) => (isOpen(s) || s.dueDate ? <Due step={s} /> : <span className="l-quiet l-plain">{s.completedAt ? formatDate(s.completedAt) : 'None'}</span>) },
     { title: '', key: 'actions', align: 'end', className: 'ss-cell-actions', render: (_, s) => <StepRowActions step={s} menu={menuOf(s)} canEdit={canEdit} onOpen={() => setOpenStep(s.id)} /> },
   ]} />;
   const startPhase = (p: PhaseView) => modal.confirm({ title: `Start “${p.title}”?`, content: 'Its first steps become ready, with people and tasks.', okText: 'Start phase', onOk: async () => {
@@ -71,7 +71,7 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
   return (
     <div className="wf-tab">
       <Notice of={[inst.status === 'cancelled' && { tone: 'info', title: 'This workflow was stopped', why: inst.cancelledReason }]} />
-      <header className="wf-top">
+      <header className="wf-top l-top l-flex l-g16 l-between">
         <div>{picker ?? <b>{inst.definitionName}</b>}{inst.status === 'completed' && <Status tone="good">Completed</Status>}
           <p>Version {inst.version}, started {formatDate(inst.startedAt)}{inst.newerVersionAvailable && active && can('setup.customize') && <>. <Link to={`/setup/workflows/${inst.definitionId}?tab=cases`}>Move to version {inst.latestVersion}</Link></>}</p></div>
         <MoreActions items={[
@@ -81,24 +81,24 @@ function TimelineView({ timeline, object, onStart, picker }: { timeline: Timelin
         ]} />
       </header>
       {active && <Section title="To do" count={todo.length} extra={others && <Checkbox checked={mine} onChange={(e) => setMine(e.target.checked)}>My steps</Checkbox>}>{steps(todo, true, 'Nothing to do now')}</Section>}
-      <Section title="Phases" extra={<div className="wf-find">
+      <Section title="Phases" extra={<div className="wf-find l-flex l-g8">
         <Input allowClear prefix={<Icon name="search" />} placeholder="Search steps" aria-label="Search steps" value={search} onChange={(e) => setSearch(e.target.value)} />
         <Select<StepStatus> allowClear placeholder="Status" aria-label="Status" value={status} onChange={setStatus} options={(Object.keys(STATUS) as StepStatus[]).map((value) => ({ value, label: STATUS[value].label }))} />
       </div>}>
         {found ? steps(found, true, 'No steps') : <div className="pg-folds wf-stages">{timeline.phases.map((p) => <Fold key={`${p.key}:${p.run}`} title={`${p.n}. ${p.title}`} summary={phaseState(p)}>
-          {(p.summary || (p.canStart && canEdit)) && <div className="wf-stage-about">{p.summary && <p>{p.summary}</p>}{p.canStart && canEdit && <Button onClick={() => startPhase(p)}>Start phase</Button>}</div>}
+          {(p.summary || (p.canStart && canEdit)) && <div className="wf-stage-about l-top l-flex l-g16 l-between">{p.summary && <p>{p.summary}</p>}{p.canStart && canEdit && <Button onClick={() => startPhase(p)}>Start phase</Button>}</div>}
           {steps(p.steps, false, 'No steps')}
         </Fold>)}</div>}
       </Section>
       <div className="pg-folds">
         {timeline.clocks.length > 0 && <Fold title="Deadlines" summary={count(timeline.clocks.length, 'rule')}>
           <DataTable<ClockView> rowKey="key" dataSource={timeline.clocks} pagination={false} cards={['Date', 'Length']} opens={{ run: (c) => { const s = all.find((x) => x.key === c.step); if (s) setOpenStep(s.id); }, when: (c) => all.some((x) => x.key === c.step) }} columns={[
-            { title: 'Deadline', key: 'name', width: '42%', render: (_, c) => <><b>{c.name}</b>{c.text && c.text !== c.name && <div className="wfb-quiet">{c.text}</div>}</> },
+            { title: 'Deadline', key: 'name', width: '42%', render: (_, c) => <><b>{c.name}</b>{c.text && c.text !== c.name && <div className="l-quiet l-plain">{c.text}</div>}</> },
             { title: 'Length', key: 'amount', render: (_, c) => amount(c) },
             { title: 'Counted from', key: 'from', render: (_, c) => c.from ?? '' },
             { title: 'Based on', key: 'rests', render: (_, c) => c.sourceWords ?? '' },
             { title: 'Responsible party', key: 'party', render: (_, c) => KEPT_BY[c.party ?? 'agency'] ?? 'Someone else' },
-            { title: 'Date', key: 'date', render: (_, c) => (!c.confirmed || c.display === 'not_confirmed' ? <Status tone="warn">Not confirmed</Status> : c.date ? <>{c.at ? formatDateTime(c.at) : formatDate(c.date)} <span className="wfb-quiet">{c.state === 'met' || c.state === 'stopped' ? '' : c.at ? hoursLeft(c.at) : timeLeft(c.date)}</span> <ClockStanding clock={c} /></> : <span className="wfb-quiet">Not started</span>) },
+            { title: 'Date', key: 'date', render: (_, c) => (!c.confirmed || c.display === 'not_confirmed' ? <Status tone="warn">Not confirmed</Status> : c.date ? <>{c.at ? formatDateTime(c.at) : formatDate(c.date)} <span className="l-quiet l-plain">{c.state === 'met' || c.state === 'stopped' ? '' : c.at ? hoursLeft(c.at) : timeLeft(c.date)}</span> <ClockStanding clock={c} /></> : <span className="l-quiet l-plain">Not started</span>) },
           ]} />
         </Fold>}
         <Fold title="History" summary="Every step, decision and change"><Loaded onShow={() => setSeen(true)} />{history.error ? <Nothing title="The history could not be loaded" action={<Button onClick={() => void history.refetch()}>Try again</Button>} /> : history.data ? <History events={history.data.events} titles={titles} /> : <Skeleton active />}</Fold>

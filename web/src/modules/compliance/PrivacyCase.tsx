@@ -74,7 +74,7 @@ export function EvidenceList({ detail, step }: { detail: CaseDetail; step: StepB
         { title: 'Period', render: (_, e) => (e.from_at && e.to_at ? `${formatDate(e.from_at)} to ${formatDate(new Date(Date.parse(e.to_at) - 1000).toISOString())}` : '') },
         { title: 'Kept', render: (_, e) => <>{e.events} audit {e.events === 1 ? 'entry' : 'entries'}, {e.versions} {e.versions === 1 ? 'record' : 'records'}{e.cut && <> <Status tone="warn">Showing newest 5,000 only</Status></>}</> },
         { title: 'Taken', render: (_, e) => `${formatDateTime(e.taken_at)}, ${e.taken_by_name}` },
-        { title: 'Fingerprint', render: (_, e) => <code className="cp-code">{e.sha256.slice(0, 16)}</code> },
+        { title: 'Fingerprint', render: (_, e) => <code className="l-small">{e.sha256.slice(0, 16)}</code> },
         { title: '', width: 110, render: (_, e) => <Button size="small" onClick={() => get(e)}>Download</Button> },
       ]} />
     </Section>

@@ -40,11 +40,11 @@ export function ReviewCard({ scan, coverageId, onCoverage, accepted, onAccept, e
         {scan.problem && <Alert type="warning" showIcon className="ss-gap-bottom" title={scan.problem} />}
         {scan.warnings.map((w) => <Alert key={w} type="warning" showIcon className="ss-gap-bottom" title={w} />)}
         {scan.kind === 'insurance' && scan.member && (
-          <label className="cs-target"><span>Save to</span>
+          <label className="cs-target l-grid l-g4 l-mb12"><span>Save to</span>
             <Select className="ss-full" value={coverageId ?? 'new'} onChange={(v: string) => onCoverage(v === 'new' ? null : v)} options={[...scan.coverages.map((c) => ({ value: c.id, label: c.label })), { value: 'new', label: 'New coverage' }]} />
           </label>
         )}
-        <div className="cs-rows" role="table" aria-label="Values on the card">
+        <div className="cs-rows l-grid" role="table" aria-label="Values on the card">
           <div className="cs-row cs-row-head" role="row"><span role="columnheader">Use</span><span role="columnheader">On the card</span><span role="columnheader">On file</span></div>
           {scan.values.map((row) => {
             const a = accepted[row.field] ?? { on: false, value: row.read };
@@ -53,14 +53,14 @@ export function ReviewCard({ scan, coverageId, onCoverage, accepted, onAccept, e
             return (
               <div key={row.field} className={`cs-row${already ? ' is-same' : ''}`} role="row">
                 <span role="cell"><Checkbox checked={a.on && !already} disabled={already || !a.value} onChange={(e) => onAccept(row.field, { on: e.target.checked, value: a.value })} aria-label={`Use ${row.label.toLowerCase()}`} /></span>
-                <div role="cell" className="cs-value">
+                <div role="cell" className="cs-value l-grid l-g4 l-min0">
                   <span className="cs-value-label">{row.label} {row.confidence === 'check' && a.value === row.read && <Tag color="orange" variant="filled">Check</Tag>}</span>
                   {row.field === 'payer_id' ? <LookupInput object="payer" value={a.value ?? undefined} initialLabel={a.value === row.read ? row.read_label ?? undefined : undefined} onChange={set} placeholder="Select payer" />
                     : DATES.includes(row.field) ? <DateInput value={a.value ?? undefined} onChange={set} />
                       : <Input value={a.value ?? ''} onChange={(e) => set(e.target.value || null)} maxLength={200} aria-label={row.label} status={errors[row.field] ? 'error' : undefined} />}
-                  {errors[row.field] && <Typography.Text type="danger" className="cs-error">{errors[row.field]}</Typography.Text>}
+                  {errors[row.field] && <Typography.Text type="danger" className="l-small">{errors[row.field]}</Typography.Text>}
                 </div>
-                <span role="cell" className="cs-current">{already ? <Tag variant="filled">Same</Tag> : shown(row, current.value, current.label)}</span>
+                <span role="cell" className="l-any">{already ? <Tag variant="filled">Same</Tag> : shown(row, current.value, current.label)}</span>
               </div>
             );
           })}

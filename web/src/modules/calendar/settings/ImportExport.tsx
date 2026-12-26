@@ -94,7 +94,7 @@ function ExportDialog({ calendar, mayDetail, onClose }: { calendar: CalendarInfo
     <Modal open title={`Export ${calendar.name}`} okText="Export" okButtonProps={{ loading: busy }} onCancel={onClose} onOk={() => void run()} width={480} destroyOnHidden>
       {error && <Alert type="error" showIcon className="ss-gap-bottom" title={error} />}
       <Form layout="vertical">
-        <div className="calf-form-row">
+        <div className="l-flex l-wrap l-g12">
           <Form.Item label="First day" htmlFor="ex-from" className="calf-grow"><DayPicker id="ex-from" ariaLabel="First day" className="ss-full" allowClear placeholder="All" value={from} onChange={setFrom} /></Form.Item>
           <Form.Item label="Last day" htmlFor="ex-to" className="calf-grow"><DayPicker id="ex-to" ariaLabel="Last day" className="ss-full" allowClear placeholder="All" value={to} min={from ?? undefined} onChange={setTo} /></Form.Item>
         </div>

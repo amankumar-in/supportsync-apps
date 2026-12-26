@@ -141,7 +141,7 @@ function Item({ item }: { item: WorkItem }) {
         {(remit?.adjustments ?? []).length > 0 && <Section title="Remittance details">{remit!.adjustments!.map((a, i) => <AdjustmentLine key={i} adjustment={a} />)}</Section>}
         {canEdit && open && <TextDraft kind="denial" record={{ type: 'work_item', id: item.id }} useLabel="Start the letter" onUse={(text) => navigate(paths.letter(item.id), { state: { body: text } })} />}
         <Section title="Notes and steps" count={log.length || undefined} extra={canEdit ? <Button size="small" onClick={() => setAsk('note')}>Add note</Button> : undefined}>
-          {log.length ? <ol className="bl-history">{log.map((e, i) => <li key={i}><time>{e.when}</time><div><b>{e.what}</b>{e.who && <span className="ss-quiet"> {e.who}</span>}{e.text && <p>{e.text}</p>}</div></li>)}</ol> : <p className="ss-quiet">None</p>}
+          {log.length ? <ol className="bl-history l-list">{log.map((e, i) => <li key={i}><time>{e.when}</time><div><b>{e.what}</b>{e.who && <span className="ss-quiet"> {e.who}</span>}{e.text && <p>{e.text}</p>}</div></li>)}</ol> : <p className="ss-quiet">None</p>}
         </Section>
         <Section title="Documents"><RecordFiles object="work_item" id={item.id} label={item.number} emptyText="No documents" /></Section>
       </Columns>

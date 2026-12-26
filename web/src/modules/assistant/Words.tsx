@@ -32,7 +32,7 @@ export function Words({ text }: { text: string }) {
     }
     if (line.includes('|') && /^\s*\|?\s*:?-{2,}/.test(lines[i + 1] ?? '')) {
       const head = cells(line); i += 2; const rows: string[][] = []; while (i < lines.length && lines[i]!.includes('|')) { rows.push(cells(lines[i]!)); i += 1; }
-      out.push(<div key={key} className="as-table"><table><thead><tr>{head.map((h, n) => <th key={n} scope="col">{inline(h)}</th>)}</tr></thead><tbody>{rows.map((r, n) => <tr key={n}>{r.map((c, k) => <td key={k}>{inline(c)}</td>)}</tr>)}</tbody></table></div>); continue;
+      out.push(<div key={key} className="as-table l-mb8 l-scroll"><table><thead><tr>{head.map((h, n) => <th key={n} scope="col">{inline(h)}</th>)}</tr></thead><tbody>{rows.map((r, n) => <tr key={n}>{r.map((c, k) => <td key={k}>{inline(c)}</td>)}</tr>)}</tbody></table></div>); continue;
     }
     if (/^#{1,6}\s/.test(line)) { out.push(<p key={key}><strong>{inline(line.replace(/^#+\s*/, ''))}</strong></p>); i += 1; continue; }
     const block: string[] = []; while (i < lines.length && lines[i]!.trim() && !bullet.test(lines[i]!) && !number.test(lines[i]!) && !/^#{1,6}\s/.test(lines[i]!)) { block.push(lines[i]!.trim()); i += 1; }

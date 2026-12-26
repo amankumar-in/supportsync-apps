@@ -42,7 +42,7 @@ export function IntegrationsPage() {
       <Input className="ss-gap-bottom ig-find" allowClear prefix={<Icon name="search" />} placeholder="Search integrations" aria-label="Search integrations" value={find} onChange={(e) => setFind(e.target.value)} />
       <DataTable<Row> rowKey="key" loading={q.isLoading} dataSource={rows} pagination={false} opens={{ run: (r) => set({ open: r.key }) }} cards={['Status', 'Last exchange', 'Provider']} locale={{ emptyText: words ? 'No integrations match your search' : tab === 'used' ? 'No integrations in use' : 'No other integrations' }}
         columns={[
-          { title: 'Name', key: 'name', render: (_, r) => <><b>{r.name}</b><div className="ig-does">{r.does}</div></> }, { title: 'Category', dataIndex: 'group_name', width: 150 }, { title: 'Status', key: 'state', width: 130, render: (_, r) => tagOf(r.state) },
+          { title: 'Name', key: 'name', render: (_, r) => <><b>{r.name}</b><div className="l-quiet l-small l-any">{r.does}</div></> }, { title: 'Category', dataIndex: 'group_name', width: 150 }, { title: 'Status', key: 'state', width: 130, render: (_, r) => tagOf(r.state) },
           ...(tab === 'used' ? [{ title: 'Provider', key: 'provider', width: 170, render: (_: unknown, r: Row) => r.provider ?? '' }, { title: 'Last exchange', key: 'last', width: 170, render: (_: unknown, r: Row) => last(r) }, { title: 'Failed, 24 hours', key: 'failed', width: 120, render: (_: unknown, r: Row) => (r.failed ? <Status tone="bad">{r.failed}</Status> : '') }, { title: 'Waiting', key: 'waiting', width: 90, render: (_: unknown, r: Row) => r.waiting || '' }]
             : [{ title: 'Needed', key: 'needs', render: (_: unknown, r: Row) => (r.needs.length ? r.needs.join('; ') : r.note) }, { title: 'Set up by', key: 'by', width: 170, render: (_: unknown, r: Row) => BY[r.by] }]),
         ]} />
@@ -59,16 +59,16 @@ function Details({ id, close }: { id: string | null; close: () => void }) {
   const shut = () => { setFailed(false); close(); };
   return (
     <Drawer open={Boolean(id)} onClose={shut} size={640} title={r?.name ?? 'Integration'} destroyOnHidden className="ss-form-drawer" extra={r && tagOf(r.state)}
-      footer={r && (r.testable || r.setup) ? <div className="ig-foot">{r.testable && <Button loading={busy} onClick={() => void check()}>Check connection</Button>}{r.setup && <Link to={r.setup.to}><Button type="primary">Open settings</Button></Link>}</div> : null}>
+      footer={r && (r.testable || r.setup) ? <div className="l-flex l-g8 l-end">{r.testable && <Button loading={busy} onClick={() => void check()}>Check connection</Button>}{r.setup && <Link to={r.setup.to}><Button type="primary">Open settings</Button></Link>}</div> : null}>
       {q.error ? <Nothing title="The integration could not be loaded" action={<Button onClick={() => void q.refetch()}>Try again</Button>}>{errorText(q.error)}</Nothing> : !r ? null : <>
         <Notice of={[r.state === 'trouble' && { tone: 'bad', title: 'Not working', why: r.note }, r.state === 'paused' && { tone: 'warn', title: 'Paused', why: r.note }]} />
         <p>{r.does}{!['trouble', 'paused'].includes(r.state) && ` ${r.note}`}</p>
         {r.needs.length > 0 && <Section title="Needed"><ul className="ig-needs">{r.needs.map((x) => <li key={x}>{x}</li>)}</ul></Section>}
         <Facts items={[['Provider', r.provider ?? 'None'], ['Set up by', BY[r.by]], ['Data shared', r.shares], r.agreement && ['Agreement', r.agreement], ...r.facts, r.logs && ['Last exchange', last(r)], r.logs && ['Failed in 24 hours', String(r.failed)], r.logs && ['Waiting', String(r.waiting)],
-          r.checked && ['Last check', <>{r.checked.message} <span className="ig-does">{formatDateTime(r.checked.at)}{r.checked.by && `, ${r.checked.by}`}</span></>]]} />
+          r.checked && ['Last check', <>{r.checked.message} <span className="l-quiet l-small l-any">{formatDateTime(r.checked.at)}{r.checked.by && `, ${r.checked.by}`}</span></>]]} />
         {r.logs && <Section title="Exchanges" extra={<Choose label="Which exchanges" value={failed ? 'failed' : 'all'} onChange={(v) => setFailed(v === 'failed')} options={[{ value: 'all', label: 'All' }, { value: 'failed', label: 'Failed' }]} />}>
           <DataTable<Exchange> opens={null} rowKey={(x) => `${x.at}${x.what}${x.why ?? ''}`} dataSource={r.exchanges} pagination={false} locale={{ emptyText: failed ? 'No failures in the last 90 days' : 'No exchanges in the last 90 days' }} cards={['Result', 'Time']}
-            columns={[{ title: 'Exchange', key: 'what', render: (_, x) => <>{x.what}{x.why && <div className="ig-does">{x.why}</div>}</> }, { title: 'Result', key: 'ok', width: 110, render: (_, x) => (x.ok === null ? <Status tone="none">Waiting</Status> : !x.ok ? <Status tone="bad">Failed</Status> : x.simulated ? <Status tone="info">Simulated</Status> : <Status tone="good">Worked</Status>) }, { title: 'Time', dataIndex: 'at', width: 180, render: (v: string) => formatDateTime(v) }]} />
+            columns={[{ title: 'Exchange', key: 'what', render: (_, x) => <>{x.what}{x.why && <div className="l-quiet l-small l-any">{x.why}</div>}</> }, { title: 'Result', key: 'ok', width: 110, render: (_, x) => (x.ok === null ? <Status tone="none">Waiting</Status> : !x.ok ? <Status tone="bad">Failed</Status> : x.simulated ? <Status tone="info">Simulated</Status> : <Status tone="good">Worked</Status>) }, { title: 'Time', dataIndex: 'at', width: 180, render: (v: string) => formatDateTime(v) }]} />
         </Section>}
       </>}
     </Drawer>

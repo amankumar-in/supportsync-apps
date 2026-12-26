@@ -91,7 +91,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
       await Promise.all([client.invalidateQueries({ queryKey: ['member-contact', memberId] }), client.invalidateQueries({ queryKey: ['activity', 'member', memberId] }), client.invalidateQueries({ queryKey: ['case', memberId] }), client.invalidateQueries({ queryKey: ['list'] })]);
       setLogged(true);
       setCorrecting(null);
-      if (result.next.length) notification.success({ title: saved, description: <span className="cs-next">{result.next.map((n) => <Link key={n.path} to={n.path} onClick={() => notification.destroy()}>{n.label}</Link>)}</span>, duration: 12 });
+      if (result.next.length) notification.success({ title: saved, description: <span className="l-grid l-g4">{result.next.map((n) => <Link key={n.path} to={n.path} onClick={() => notification.destroy()}>{n.label}</Link>)}</span>, duration: 12 });
       else void message.success(`${saved}.`);
       if (another) form.resetFields(['outcome', 'minutes', 'comment', 'nextAttemptOn', 'consentException']); else onClose(true);
     } catch (e) { setProblem(e instanceof Error ? e.message : 'Outreach attempt could not be saved.'); }
@@ -150,18 +150,18 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {d.member.location_times && <><dt>Usual days and times</dt><dd>{d.member.location_times}</dd></>}
               {d.member.location_ask_for && <><dt>Ask for</dt><dd>{d.member.location_ask_for}</dd></>}
             </dl>
-            <div className="cs-contact-flags">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
+            <div className="l-flex l-wrap l-g4">{flag(d.member.ok_voicemail, 'Voicemail OK', 'No voicemail', 'Voicemail: not asked')}{flag(d.member.ok_mail, 'Mail OK', 'No mail', 'Mail: not asked')}</div>
             {d.helpers.length > 0 && (
               <>
                 <Typography.Title level={5}>Family and helpers</Typography.Title>
-                <ul className="cs-contact-list">{d.helpers.map((h) => <li key={h.id}><strong>{[h.first_name, h.last_name].filter(Boolean).join(' ')}</strong>{h.relationship ? `, ${label('relationship', h.relationship)}` : ''}{h.phone ? ` · ${formatPhone(h.phone)}` : ''}<br /><Typography.Text type={h.may_be_told?.basis === 'none' ? 'danger' : 'secondary'}>{h.may_be_told?.words ?? 'May discuss care: no.'}</Typography.Text></li>)}</ul>
+                <ul className="cs-contact-list l-list l-grid l-small l-g8">{d.helpers.map((h) => <li key={h.id}><strong>{[h.first_name, h.last_name].filter(Boolean).join(' ')}</strong>{h.relationship ? `, ${label('relationship', h.relationship)}` : ''}{h.phone ? ` · ${formatPhone(h.phone)}` : ''}<br /><Typography.Text type={h.may_be_told?.basis === 'none' ? 'danger' : 'secondary'}>{h.may_be_told?.words ?? 'May discuss care: no.'}</Typography.Text></li>)}</ul>
               </>
             )}
             <Typography.Title level={5}>Outreach attempts{d.episode && ['referral', 'outreach'].includes(d.episode.stage) ? `: ${d.episode.attempts}${d.episode.required ? ` of ${d.episode.required}` : ''} attempts, ${d.episode.in_person} in person` : ''}</Typography.Title>
             {d.cadence && d.episode && ['referral', 'outreach'].includes(d.episode.stage) && <Typography.Paragraph type="secondary">{[d.cadence.days && `${d.cadence.days} days of outreach`, d.cadence.spacing && `${d.cadence.spacing} days between attempts`, d.cadence.methods && `${d.cadence.methods} contact methods`].filter(Boolean).join(', ') || `${d.cadence.attempts} attempts`}. {d.cadence.confirmed ? 'Confirmed for this plan.' : 'Agency setting, not a plan deadline.'}{d.cadence.source ? ` Source: ${d.cadence.source}.` : ''}</Typography.Paragraph>}
             {d.nextAttemptOn && <Typography.Paragraph type={d.nextAttemptOn < d.today ? 'danger' : 'secondary'}>Next attempt {d.nextAttemptOn < d.today ? 'overdue' : 'due'} {formatDate(d.nextAttemptOn)}</Typography.Paragraph>}
             {d.attempts.length === 0 ? <Typography.Text type="secondary">{enrolled ? 'No contacts yet' : 'No outreach attempts yet'}</Typography.Text> : (
-              <ul className="cs-contact-list">{d.attempts.slice(0, 6).map((a) => <li key={a.id} className={d.attempts.some((x) => x.corrects_id === a.id) ? 'cs-corrected' : undefined}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome_own ?? a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}{a.consent_exception ? ` · Without consent: ${a.consent_exception}` : ''}{d.attempts.some((x) => x.corrects_id === a.id) ? ' · Corrected' : ''}{a.corrects_id ? ' · Correction' : ''}</Typography.Text>{d.canLog && !d.attempts.some((x) => x.corrects_id === a.id) && <Button type="link" size="small" onClick={() => { setCorrecting(a.id); form.setFieldsValue({ method: a.method, outcome: a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined }); }}>Correct</Button>}</li>)}</ul>
+              <ul className="cs-contact-list l-list l-grid l-small l-g8">{d.attempts.slice(0, 6).map((a) => <li key={a.id} className={d.attempts.some((x) => x.corrects_id === a.id) ? 'cs-corrected' : undefined}><strong>{label('outreach_method', a.method)}</strong>: {label('outreach_outcome', a.outcome_own ?? a.outcome)}<br /><Typography.Text type="secondary">{formatDateTime(a.attempted_at)} · {personName(a.staff_id) || 'Unknown'}{a.comment ? ` · ${a.comment}` : ''}{a.consent_exception ? ` · Without consent: ${a.consent_exception}` : ''}{d.attempts.some((x) => x.corrects_id === a.id) ? ' · Corrected' : ''}{a.corrects_id ? ' · Correction' : ''}</Typography.Text>{d.canLog && !d.attempts.some((x) => x.corrects_id === a.id) && <Button type="link" size="small" onClick={() => { setCorrecting(a.id); form.setFieldsValue({ method: a.method, outcome: a.outcome, attemptedAt: a.attempted_at, minutes: a.duration_minutes, comment: a.comment ?? undefined, contactUsed: a.contact_used ?? undefined }); }}>Correct</Button>}</li>)}</ul>
             )}
             {d.unableToReach.applies && (
               <div className="cs-utr">
@@ -196,11 +196,11 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               {problem && <Alert type="error" showIcon title={problem} />}
               {correcting && <Alert type="info" showIcon title="Correcting an earlier attempt" description="Both stay on record; this one is counted." action={<Button size="small" onClick={() => { setCorrecting(null); form.resetFields(); }}>Cancel correction</Button>} />}
               <Form.Item name="method" label="Contact method" extra={!happened && Object.keys(unavailable).length ? Object.values(unavailable).join(' ') : undefined} rules={[{ required: true, message: 'Contact method is required.' }]}>
-                <Radio.Group optionType="button" className="cs-choices" options={METHODS.map((value) => ({ value, disabled: !happened && Boolean(unavailable[value]), label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
+                <Radio.Group optionType="button" className="cs-choices l-flex l-wrap l-g6" options={METHODS.map((value) => ({ value, disabled: !happened && Boolean(unavailable[value]), label: (picklist('outreach_method')?.options.find((o) => o.value === value)?.label ?? value) }))} />
               </Form.Item>
-              {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}><Radio.Group optionType="button" className="cs-choices" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
+              {chosenMethod === 'collateral' && <Form.Item name="tookPlace" label="Contact method" rules={[{ required: true, message: 'Contact method is required.' }]}><Radio.Group optionType="button" className="cs-choices l-flex l-wrap l-g6" options={(picklist('contact_took_place')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} /></Form.Item>}
               <Form.Item name="outcome" label="Outcome" extra={!happened && voicemailGap ? 'Left message: the member has not agreed to voicemail.' : undefined} rules={[{ required: true, message: 'Outcome is required.' }]}>
-                <Radio.Group optionType="button" className="cs-choices" options={outcomes.filter((value) => !(enrolled && !correcting && meaningOf(value) === 'declined') && !(meaningOf(value) === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
+                <Radio.Group optionType="button" className="cs-choices l-flex l-wrap l-g6" options={outcomes.filter((value) => !(enrolled && !correcting && meaningOf(value) === 'declined') && !(meaningOf(value) === 'left_message' && voicemailGap && !happened)).map((value) => ({ value, label: picklist('outreach_outcome')?.options.find((o) => o.value === value)?.label ?? value }))} />
               </Form.Item>
               {cannot && (
                 <Form.Item>
@@ -218,7 +218,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                   <Form.Item name="declinedBy" label="Decision made by" initialValue="member">
                     <Radio.Group options={[{ value: 'member', label: 'The member' }, { value: 'representative', label: 'An authorized representative' }]} />
                   </Form.Item>
-                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only people whose legal authority has been verified"><Radio.Group optionType="button" className="cs-choices" options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
+                  {declinedBy === 'representative' && <Form.Item name="declinedContactId" label="Representative" rules={[{ required: true, message: 'Representative is required.' }]} extra="Only people whose legal authority has been verified"><Radio.Group optionType="button" className="cs-choices l-flex l-wrap l-g6" options={d.helpers.map((h) => ({ value: h.id, label: [h.first_name, h.last_name].filter(Boolean).join(' ') }))} /></Form.Item>}
                   <Form.Item name="wantsOtherPrograms" valuePropName="checked"><Checkbox>Wants to hear about other programs</Checkbox></Form.Item>
                 </>
               )}
@@ -234,7 +234,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
               )}
               <div className="cs-contact-row">
                 <Form.Item name="attemptedAt" label="Date and time" rules={[{ required: true, message: 'Date and time is required.' }]}><DateInput max="today" showTime /></Form.Item>
-                <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="cs-wide" /></Form.Item>
+                <Form.Item name="minutes" label="Minutes"><InputNumber min={0} max={600} className="ss-full" /></Form.Item>
               </div>
               {inPerson && (
                 <>
@@ -247,8 +247,8 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
                 </>
               )}
               <div className="cs-contact-row">
-                {used.show && <Form.Item name="contactUsed" label={chosenMethod === 'email' ? 'Email address used' : 'Number used'}>{used.options.length > 1 ? <Radio.Group optionType="button" className="cs-choices" options={used.options} /> : <Input />}</Form.Item>}
-                <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="cs-wide" /></Form.Item>
+                {used.show && <Form.Item name="contactUsed" label={chosenMethod === 'email' ? 'Email address used' : 'Number used'}>{used.options.length > 1 ? <Radio.Group optionType="button" className="cs-choices l-flex l-wrap l-g6" options={used.options} /> : <Input />}</Form.Item>}
+                <Form.Item name="nextAttemptOn" label="Next attempt" extra={outcome && NOT_REACHED.includes(outcome) ? 'Defaults to two working days out.' : undefined}><DatePicker format={DATE_FORMATS} disabledDate={(x) => x.isBefore(agencyDay(), 'day')} className="ss-full" /></Form.Item>
               </div>
               <AiTextItem name="comment" label={outcome === 'declined' ? 'Reason, in the member’s words' : 'Comments'} memberId={memberId} rules={[{ required: outcome === 'declined', whitespace: true, message: 'Reason is required.' }]} maxLength={4000} />
             </Form>

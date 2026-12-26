@@ -63,11 +63,11 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
           <div key={r.id} className={`tk-row tk-row-wait${r.task_id && openId === r.task_id ? ' is-open' : ''}`}>
             <span className="tk-check-gap" aria-hidden />
             <button type="button" className="tk-main" onClick={open}>
-              <span className="tk-subject" title={r.record_label ?? undefined}>{r.record_label ?? object(r.object)?.label ?? 'Record'}</span>
+              <span className="tk-subject l-cut" title={r.record_label ?? undefined}>{r.record_label ?? object(r.object)?.label ?? 'Record'}</span>
               <span className="tk-meta"><Tag className="tk-tag" color="blue">Approval</Tag><span>{r.process_name}</span>{step && <span>Step {r.current_step + 1} of {r.steps.length}: {step.label}</span>}<span>Asked by {r.submitted_by_name}</span>{r.comment && <span className="tk-wait-words">{r.comment}</span>}</span>
             </button>
-            <span className="tk-wait-day">Asked {formatDate(r.submitted_at)}</span>
-            <span className="tk-wait-act"><DecideButtons request={r} actions={actions} /></span>
+            <span className="tk-wait-day l-quiet l-small l-nowrap">Asked {formatDate(r.submitted_at)}</span>
+            <span className="tk-wait-act l-flex l-end"><DecideButtons request={r} actions={actions} /></span>
           </div>
         );
       })}
@@ -80,22 +80,22 @@ export function WaitingRows({ rows, kind, openId, onTask, onRequest, actions }: 
               <div className="tk-row tk-row-wait tk-cause">
                 <span className="tk-check-gap" aria-hidden />
                 <button type="button" className="tk-main" aria-expanded={shown} onClick={() => setOpened(shown ? opened.filter((c) => c !== code) : [...opened, code])}>
-                  <span className="tk-subject" title={said.head}>{said.head}</span>
+                  <span className="tk-subject l-cut" title={said.head}>{said.head}</span>
                   <span className="tk-meta"><Tag className="tk-tag" color="gold">Billing fix</Tag><span>{count(group.length, 'charge')}</span></span>
                 </button>
-                <span className="tk-wait-day">{oldest.slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={oldest} /></>}</span>
-                <span className="tk-wait-act"><DownOutlined className={shown ? undefined : 'is-closed'} aria-hidden /></span>
+                <span className="tk-wait-day l-quiet l-small l-nowrap">{oldest.slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={oldest} /></>}</span>
+                <span className="tk-wait-act l-flex l-end"><DownOutlined className={shown ? undefined : 'is-closed'} aria-hidden /></span>
               </div>
             )}
             {shown && group.map((f, at_) => {
               const at = place(f); const label = at ? `${at.label}${at.label === 'Note' && f.note_number ? ` ${f.note_number}` : ''}` : 'Billing'; const title = f.member_name ?? `Charge ${f.line_number}`;
-              const words = <><span className="tk-subject" title={title}>{title}</span><span className="tk-meta">{!many ? <><Tag className="tk-tag" color="gold">Billing fix</Tag><span className="tk-wait-words">{f.message}</span></> : said.own[at_] ? <span>{said.own[at_]}</span> : null}<span>Service {formatDate(f.service_date)}</span></span></>;
+              const words = <><span className="tk-subject l-cut" title={title}>{title}</span><span className="tk-meta">{!many ? <><Tag className="tk-tag" color="gold">Billing fix</Tag><span className="tk-wait-words">{f.message}</span></> : said.own[at_] ? <span>{said.own[at_]}</span> : null}<span>Service {formatDate(f.service_date)}</span></span></>;
               return (
                 <div key={`${f.line_id}:${f.code}`} className={`tk-row tk-row-wait${many ? ' tk-cause-line' : ''}${f.task_id && openId === f.task_id ? ' is-open' : ''}`}>
                   <span className="tk-check-gap" aria-hidden />
                   {f.task_id ? <button type="button" className="tk-main" onClick={() => onTask(f.task_id!)}>{words}</button> : at?.to ? <Link className="tk-main" to={at.to}>{words}</Link> : <span className="tk-main tk-main-still">{words}</span>}
-                  <span className="tk-wait-day">{String(f.since).slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={f.since} /></>}</span>
-                  <span className="tk-wait-act">{at?.to ? <Link to={at.to}><Button>Fix in {label}</Button></Link> : <span className="tk-wait-day">{label}</span>}</span>
+                  <span className="tk-wait-day l-quiet l-small l-nowrap">{String(f.since).slice(0, 10) >= today ? 'Held today' : <>Held <AgeTag since={f.since} /></>}</span>
+                  <span className="tk-wait-act l-flex l-end">{at?.to ? <Link to={at.to}><Button>Fix in {label}</Button></Link> : <span className="tk-wait-day l-quiet l-small l-nowrap">{label}</span>}</span>
                 </div>
               );
             })}

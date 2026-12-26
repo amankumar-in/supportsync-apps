@@ -41,10 +41,10 @@ export function RsvpPublicPage() {
   const when = a.all_day ? longDay(dayOf(a.start, tz), lang) : `${longDay(dayOf(a.start, tz), lang)} · ${slotWords(a, tz, lang, '12h').time}`;
   return (
     <ConfigProvider theme={buildTheme(a.agency.branding?.primaryColor ?? undefined, dark, false)} {...(lang === 'es' ? { locale: esES } : {})}>
-      <PublicFrame agency={a.agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setLang} />{!a.all_day && <span className="calb-zone-text">{zoneName(tz, lang)}</span>}</>}>
+      <PublicFrame agency={a.agency} lang={lang} tools={<><LanguageSwitch lang={lang} setLang={setLang} />{!a.all_day && <span className="calb-zone-text l-cut">{zoneName(tz, lang)}</span>}</>}>
         <div className="calb-checkin">
           <h1>{a.title}</h1>
-          <p className="calb-when"><strong>{when}</strong>{a.repeats && <span>{t.repeats}</span>}</p>
+          <p className="calb-when l-cut l-tiny"><strong>{when}</strong>{a.repeats && <span>{t.repeats}</span>}</p>
           {a.cancelled ? <Tag color="red">{t.cancelled}</Tag> : a.over ? <Alert type="info" title={t.over} /> : (
             <Form layout="vertical" size="large" requiredMark={false} initialValues={{ response: a.response ?? undefined, note: a.note ?? undefined }} onFinish={(v) => void send(v)}>
               {sent && <Alert type="success" showIcon title={t.sent} className="ss-gap-bottom" />}

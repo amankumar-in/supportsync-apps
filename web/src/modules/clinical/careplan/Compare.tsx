@@ -50,7 +50,7 @@ function Changes({ object, changes }: { object: string; changes: DiffChange[] })
       {changes.map((change) => (
         <div key={change.field} className="clp-diff-row">
           <div className="clp-diff-field">{show.label(object, change.field)}</div>
-          <div className="cl-pre"><Changed from={show.value(object, change.field, change.from)} to={show.value(object, change.field, change.to)} /></div>
+          <div className="cl-pre l-any l-pre"><Changed from={show.value(object, change.field, change.from)} to={show.value(object, change.field, change.to)} /></div>
         </div>
       ))}
     </div>
@@ -63,8 +63,8 @@ function Group({ title, object, titleField, group }: { title: string; object: st
   return (
     <section className="clp-diff-group">
       <Typography.Title level={5}>{title} <Typography.Text type="secondary" className="clp-diff-count">{total ? `${total} ${total === 1 ? 'change' : 'changes'}` : 'no changes'}</Typography.Text></Typography.Title>
-      {group.added.map((row) => <div key={`a-${row.lineage_id}`} className="clp-diff-item clp-diff-added"><Status tone="good">Added</Status><span className="cl-pre">{item(row)}</span></div>)}
-      {group.removed.map((row) => <div key={`r-${row.lineage_id}`} className="clp-diff-item clp-diff-removed"><Status tone="none">Removed</Status><span className="cl-pre">{item(row)}</span></div>)}
+      {group.added.map((row) => <div key={`a-${row.lineage_id}`} className="clp-diff-item clp-diff-added"><Status tone="good">Added</Status><span className="cl-pre l-any l-pre">{item(row)}</span></div>)}
+      {group.removed.map((row) => <div key={`r-${row.lineage_id}`} className="clp-diff-item clp-diff-removed"><Status tone="none">Removed</Status><span className="cl-pre l-any l-pre">{item(row)}</span></div>)}
       {group.changed.map((row) => (
         <div key={`c-${row.lineage_id}`} className="clp-diff-item clp-diff-changed">
           <div><Status tone="info">Changed</Status> <Typography.Text strong>{row.title || 'Untitled'}</Typography.Text></div>
@@ -86,7 +86,7 @@ export function CompareDrawer({ open, onClose, planId, versions }: { open: boole
     <Drawer open={open} onClose={onClose} title="Compare versions" size={820} destroyOnHidden>
       {!others.length ? <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No other versions" /> : (
         <div className="cl-stack">
-          <div className="cl-row">
+          <div className="l-mid l-flex l-wrap l-g8">
             <span>Version {current?.version} compared with</span>
             <Select aria-label="Compare with version" className="clp-compare-select" value={withId} onChange={setChosen} options={others.map((v) => ({ value: v.id, label: `Version ${v.version}, ${label('care_plan_status', v.status).toLowerCase()}` }))} />
           </div>
@@ -133,12 +133,12 @@ export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { op
     <Drawer open={open} onClose={onClose} title="Goal and action library" size={640} destroyOnHidden extra={<Link to="/care-plans/library">Manage library</Link>}>
       <div className="cl-stack">
         <Segmented block value={kind} onChange={(v) => setKind(v as 'goal' | 'intervention')} options={[{ value: 'goal', label: 'Goals' }, { value: 'intervention', label: 'Actions' }]} />
-        <div className="cl-row">
-          <Input className="cl-grow" allowClear prefix={<SearchOutlined />} placeholder="Search library" aria-label="Search library" value={q} onChange={(e) => setQ(e.target.value)} />
+        <div className="l-mid l-flex l-wrap l-g8">
+          <Input className="l-grow l-min0" allowClear prefix={<SearchOutlined />} placeholder="Search library" aria-label="Search library" value={q} onChange={(e) => setQ(e.target.value)} />
           <Select className="clp-compare-select" allowClear placeholder="Care domain" aria-label="Care domain" value={domain} onChange={setDomain} options={(picklist('care_domain')?.options ?? []).map((o) => ({ value: o.value, label: o.label }))} />
         </div>
         {kind === 'intervention' && (goals.length
-          ? <div className="cl-row"><span>Goal</span><Select className="cl-grow" aria-label="Goal" value={targetGoal} onChange={setGoalId} options={goals.map((g) => ({ value: g.id, label: g.goal }))} /></div>
+          ? <div className="l-mid l-flex l-wrap l-g8"><span>Goal</span><Select className="l-grow l-min0" aria-label="Goal" value={targetGoal} onChange={setGoalId} options={goals.map((g) => ({ value: g.id, label: g.goal }))} /></div>
           : <Alert type="info" showIcon title="Add a goal first." />)}
         {templates.isLoading ? <Skeleton active /> : templates.error ? <LoadError error={templates.error} onRetry={() => void templates.refetch()} /> : !(templates.data ?? []).length ? (
           <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="No templates">
@@ -148,12 +148,12 @@ export function TemplateDrawer({ open, onClose, onApplied, planId, goals }: { op
           <ul className="clp-template-list">
             {shown.map((t) => (
               <li key={t.id} className="clp-template">
-                <div className="cl-grow">
-                  <div className="cl-row"><Typography.Text strong>{t.title}</Typography.Text><PickTag list="care_domain" value={t.domain} /></div>
-                  <div className="cl-pre">{t.text}</div>
-                  {t.measurable && <div className="cl-muted cl-small">Measure: {t.measurable}</div>}
-                  {(t.interventions ?? []).length > 0 && <div className="cl-muted cl-small">{(t.interventions ?? []).length} {(t.interventions ?? []).length === 1 ? 'action' : 'actions'}: {(t.interventions ?? []).map((a) => a.description).join(', ')}</div>}
-                  {t.frequency && <div className="cl-muted cl-small">Frequency: {t.frequency}</div>}
+                <div className="l-grow l-min0">
+                  <div className="l-mid l-flex l-wrap l-g8"><Typography.Text strong>{t.title}</Typography.Text><PickTag list="care_domain" value={t.domain} /></div>
+                  <div className="cl-pre l-any l-pre">{t.text}</div>
+                  {t.measurable && <div className="l-faint l-tiny">Measure: {t.measurable}</div>}
+                  {(t.interventions ?? []).length > 0 && <div className="l-faint l-tiny">{(t.interventions ?? []).length} {(t.interventions ?? []).length === 1 ? 'action' : 'actions'}: {(t.interventions ?? []).map((a) => a.description).join(', ')}</div>}
+                  {t.frequency && <div className="l-faint l-tiny">Frequency: {t.frequency}</div>}
                 </div>
                 <Button loading={busy === t.id} disabled={t.kind === 'intervention' && !targetGoal} onClick={() => void apply(t)}>Add</Button>
               </li>

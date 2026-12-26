@@ -1,10 +1,5 @@
-/* Admin, API. */
-.dv-small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); overflow-wrap: anywhere; }
 .dv-mono, .dv-code pre, .dv-secret code, .dv-choices code, .dv-body.ant-input { font-family: var(--ant-font-family-code); font-size: var(--ss-text-small); }
-.dv-mono { overflow-wrap: anywhere; }
-.dv-foot { display: flex; justify-content: flex-end; align-items: center; gap: var(--ss-8); }
 .dv-list { margin: var(--ss-12) 0 0; padding-inline-start: var(--ss-16); display: grid; gap: var(--ss-4); }
-.dv-lines { display: grid; gap: var(--ss-8); }
 .dv-filters { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-12); margin-bottom: var(--ss-16); }
 .dv-filters > .ant-select, .dv-filters > .ant-input-affix-wrapper, .dv-find { width: var(--ss-side); max-width: 100%; }
 .dv-back { display: flex; justify-content: space-between; align-items: center; gap: var(--ss-8); margin-block: var(--ss-8) var(--ss-12); }
@@ -38,11 +33,9 @@
 .dv-method.is-post { background: var(--ss-good-bg); color: var(--ss-good); }
 .dv-method.is-patch { background: var(--ss-warn-bg); color: var(--ss-warn); }
 .dv-two { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: var(--ss-32); }
-.dv-params { margin: 0; }
 .dv-params > div { padding-block: var(--ss-8); border-top: 1px solid var(--ss-line); }
 .dv-params dt small, .dv-form label small { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .dv-params dd { margin: var(--ss-4) 0 0; color: var(--ant-color-text-secondary); }
-.dv-form { display: grid; gap: var(--ss-12); }
 .dv-form label { display: block; margin-bottom: var(--ss-4); }
 .dv-try { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ss-8); margin-top: var(--ss-16); }
 .dv-got { display: flex; align-items: center; gap: var(--ss-8); margin-block: var(--ss-12) var(--ss-8); }

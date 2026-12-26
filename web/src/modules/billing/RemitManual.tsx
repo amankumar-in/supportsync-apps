@@ -43,7 +43,7 @@ export function ReasonInput({ value, onChange, label }: { value: string; onChang
 export function Adjustments({ list, onChange, open }: { list: AdjustmentDraft[]; onChange: (list: AdjustmentDraft[]) => void; open: number }) {
   const put = (key: number, changes: Partial<AdjustmentDraft>) => onChange(list.map((a) => (a.key === key ? { ...a, ...changes } : a)));
   return (
-    <div className="bl-rem-adjusts">
+    <div className="l-grid l-g6 l-left">
       {list.map((a) => (
         <div className="bl-rem-adjust-row" key={a.key}>
           <Select className="bl-rem-group" aria-label="Group code" value={a.group} onChange={(v) => put(a.key, { group: v })} popupMatchSelectWidth={300} optionLabelProp="value" options={GROUPS.map((g) => ({ value: g, label: `${g}  ${groupWords(g)}` }))} />

@@ -27,7 +27,7 @@ export function CaseDecision({ transition, facts }: { transition: RecordRow; /**
       {open && (
         <Ask title="Should this case close?" ok="Save decision" done="Decision saved" onClose={() => setOpen(false)} initial={death ? { ends: 'yes' } : {}}
           run={async (v) => { const out = await act<{ path: string }>('decide_after_transition', { transition_id: transition.id, ends: v.ends === 'yes', reason: v.reason, supervisor_id: v.supervisor_id ?? null, new_payer_id: v.ends === 'yes' && v.again === 'yes' ? v.new_payer_id : null }); void go(out.path); }}>
-          {facts?.[0] && <p className="pr-quiet">{facts[0]}</p>}
+          {facts?.[0] && <p className="l-quiet">{facts[0]}</p>}
           <Form.Item name="ends" label="Decision" rules={[{ required: true, message: 'Decision is required.' }]} extra={ends === null ? undefined : ends ? 'Next: the closing steps.' : 'Next: a new version of the care plan.'}><Choose options={[{ value: 'yes', label: 'Close case' }, { value: 'no', label: 'Keep open', disabled: death }]} onChange={(x) => setEnds(x === 'yes')} /></Form.Item>
           <Form.Item name="reason" label="Reason" rules={why('Reason')}><Input.TextArea autoSize={{ minRows: 2, maxRows: 6 }} maxLength={1000} /></Form.Item>
           {together && <Form.Item name="supervisor_id" label="Supervisor who decided with you" rules={[{ required: true, message: 'Supervisor is required.' }]}><UserInput roles={SUPERVISES} /></Form.Item>}

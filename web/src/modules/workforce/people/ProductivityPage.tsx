@@ -37,7 +37,7 @@ export function Productivity() {
             { title: 'Percent of target', key: 'pc', align: 'right', defaultSortOrder: 'ascend', sorter: (a, b) => (a.percent ?? 9999) - (b.percent ?? 9999), render: (_, r) => (r.percent === null ? '' : `${r.percent}%`) },
           ];
           return (
-            <div className="wf-stack">
+            <div className="wf-stack l-flex l-col l-g16">
               <div className="wf-filters">
                 <Input.Search allowClear className="wf-search" placeholder="Search staff" aria-label="Search staff" onChange={(e) => setQ(e.target.value)} />
                 <Select allowClear placeholder="Role" aria-label="Role" value={role} onChange={setRole} options={roles.map((r) => ({ value: r, label: r }))} />

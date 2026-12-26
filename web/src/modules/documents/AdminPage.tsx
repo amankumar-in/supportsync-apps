@@ -89,8 +89,8 @@ export function DocumentAdminPage() {
                 <Form.Item name="color" label="Color" rules={[{ required: true, message: 'Color is required.' }]}><Select className="dx-level-pick" options={COLORS} /></Form.Item>
                 <Button htmlType="submit" loading={busy}>Save color</Button>
               </Form>
-              <ul className="dx-people">
-                {d.tags.map((t) => <li key={t.tag}><span><b>{t.tag}</b></span><span className="dx-level">{COLORS.find((c) => c.value === t.color)?.label}</span><Button onClick={() => void run(() => act('set_document_tag_color', { tag: t.tag, color: null }), 'Tag color removed')}>Remove</Button></li>)}
+              <ul className="dx-people l-list l-grid l-g4">
+                {d.tags.map((t) => <li key={t.tag}><span><b>{t.tag}</b></span><span className="l-quiet">{COLORS.find((c) => c.value === t.color)?.label}</span><Button onClick={() => void run(() => act('set_document_tag_color', { tag: t.tag, color: null }), 'Tag color removed')}>Remove</Button></li>)}
               </ul>
             </Section>
           </>

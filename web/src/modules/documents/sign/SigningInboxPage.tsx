@@ -92,7 +92,7 @@ export function SigningInboxPage() {
         <>
           <Tabs activeKey={report ? 'reports' : tab} onChange={(t) => setParams({ tab: t }, { replace: true })} items={[...TABS.map(([key, label]) => ({ key: key as string, label: <>{label}<Count n={match(rows[key]).length} /></> })), { key: 'reports', label: 'Reports' }]} />
           {report ? <SigningReport /> : <>
-          <div className="sg-filters">
+          <div className="sg-filters l-flex l-wrap l-g8 l-mb12">
             <Input allowClear prefix={<Icon name="search" />} placeholder="Title, number, or person" aria-label="Search signature requests" value={search} onChange={(e) => setSearch(e.target.value)} />
             {can('member.view') && <LookupInput object="member" placeholder="Member" value={member ?? undefined} onChange={setMember} />}
             <Select allowClear placeholder="Consent basis" aria-label="Consent basis" value={basis ?? undefined} onChange={(v) => setBasis(v ?? null)} options={[...(picklist('consent_basis')?.options ?? []).map((o) => ({ value: o.value, label: o.label })), { value: 'not_recorded', label: 'Not recorded' }]} />

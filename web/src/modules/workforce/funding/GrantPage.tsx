@@ -73,7 +73,7 @@ function Overview({ summary: s }: { summary: GrantSummary }) {
         ['Next due', s.deliverables.next_due ? <DeadlineTag key="d" date={s.deliverables.next_due} /> : 'Nothing'], ['Services', `${s.services.counts_toward} counted, ${s.services.charged_to} charged`], s.documents.outstanding > 0 && ['Documents missing', `${s.documents.outstanding} of ${s.documents.total}`],
       ]} /></Section>
       <Section title="Terms"><Facts items={[
-        ['Restrictions', <span key="r" className="wf-fund-words">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Source clause', text(g.restrictions_source)], ['Services a plan paid may count', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="wf-fund-words">{text(g.notes)}</span>],
+        ['Restrictions', <span key="r" className="l-any l-pre">{text(g.restrictions, 'None recorded')}</span>], Boolean(g.restrictions_source) && ['Source clause', text(g.restrictions_source)], ['Services a plan paid may count', g.allows_payer_overlap ? `Yes. ${text(g.overlap_clause, '')}` : 'No'], Boolean(g.notes) && ['Notes', <span key="n" className="l-any l-pre">{text(g.notes)}</span>],
       ]} /></Section>
     </Columns>
   );

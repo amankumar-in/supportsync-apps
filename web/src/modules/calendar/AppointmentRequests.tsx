@@ -110,7 +110,7 @@ function TimeDrawer({ request, onClose, onSend }: { request: AppointmentRequest;
           {event && <>{request.proposed ? 'Proposed' : 'Requested'}: {whenText(event, tz, format)}</>}
         </Typography.Paragraph>
       )}
-      <Form layout="vertical" className="calf-form-row">
+      <Form layout="vertical" className="l-flex l-wrap l-g12">
         <Form.Item label="Appointment type" htmlFor="req-type" className="calf-grow"><Select id="req-type" allowClear showSearch={{ optionFilterProp: 'label' }} placeholder="Any" value={typeId ?? undefined} onChange={(v) => { setTypeId(v ?? null); setPicked(null); }} options={(boot?.appointment_types ?? []).map((t) => ({ value: t.id, label: t.name }))} /></Form.Item>
         <Form.Item required label="Staff" htmlFor="req-staff" className="calf-grow"><StaffSelect id="req-staff" allowClear={false} value={staffId} onChange={(v: string | null) => { setStaffId(v); setPicked(null); }} /></Form.Item>
       </Form>

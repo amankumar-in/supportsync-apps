@@ -336,9 +336,9 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const notices: Array<Situation | null | false | undefined | ''> = [
     proposedSituation(written.size),
     ...general.map((e): Situation => ({ tone: 'bad', title: e.message })),
-    evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="rs-protocol"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span>}</> },
+    evaluation?.stop && { tone: 'bad', title: 'Stopped early', why: <>{evaluation.stop.message}{evaluation.stop.outcome === 'crisis' && <span className="l-block l-pre"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span>}</> },
     ...grave.map((a): Situation => (a.flag === 'suicide_risk'
-      ? { tone: 'bad', title: a.message, why: <>{follow(a)}<span className="rs-protocol"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span></>,
+      ? { tone: 'bad', title: a.message, why: <>{follow(a)}<span className="l-block l-pre"><b>Crisis protocol: </b><Calls>{protocol}</Calls></span></>,
         action: openFollowUp ? <Link to={`/o/task/${openFollowUp.id}`}><Button type="primary" danger>Open the follow-up task</Button></Link> : !view.crisisProtocol && can('setup.customize') ? <Link to="/setup/screening"><Button>Add the crisis protocol</Button></Link> : undefined }
       : { tone: 'bad', title: a.message, why: follow(a) })),
     r.review_status === 'returned' && { tone: 'warn', title: 'Returned for changes', why: r.review_comment ? String(r.review_comment) : undefined },
@@ -364,7 +364,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
       </>}
       <span className="rs-bar-end">
         {narrow && units.length > 1 && <Dropdown trigger={['click']} menu={{ className: 'rs-jump', items: units.map((u) => ({ key: u.key, label: <span className="rs-jump-row"><span>{u.title}</span><em>{unitWords(u)}</em></span>, onClick: () => toUnit(u) })) }}><Button size="small" type="text" icon={<Icon name="list" />}>Sections</Button></Dropdown>}
-        {drafting && <span className={saveState === 'failed' ? 'rs-unsaved' : undefined}>{saved}</span>}
+        {drafting && <span className={saveState === 'failed' ? 'l-warn l-strong' : undefined}>{saved}</span>}
         {saveState === 'failed' && <Button size="small" type="link" onClick={() => void flush()}>Try again</Button>}
         {languages}
       </span>
@@ -391,7 +391,7 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
   const sud = r.status !== 'draft' && (r.alerts ?? []).some((a) => (a as { flag?: string }).flag === 'substance_use_referral_offer');
   const side = (
     <>
-      {next && <Side title="Next step"><p className="rs-next">{next}</p></Side>}
+      {next && <Side title="Next step"><p className="l-strong">{next}</p></Side>}
       {!narrow && units.length > 1 && <Side title="Sections"><ul className="rs-sections">{units.map((u) => {
         const miss = missingIn(u); const count = u.fields.filter(answered).length;
         const state = miss ? 'is-miss' : count === u.fields.length ? 'is-done' : '';
@@ -425,13 +425,13 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
             </header>
             <Phrases memberId={editable ? r.member_id : null}><FormRenderer def={def} answers={answers} onChange={editable ? onChange : undefined} evaluation={evaluation} ctx={ctx} lang={lang} readOnly={!editable} showErrors={showErrors} staffNotes marks={marks} openWords={words} attachTo={{ object: 'form_response', id: r.id }} /></Phrases>
             {(r.amendments?.length ?? 0) > 0 && (
-              <section className="rs-part">
+              <section className="rs-part l-mt32">
                 <h2>Amendments</h2>
-                <ol className="rs-amendments">{r.amendments!.map((a, i) => <li key={i}><b>{formatDateTime(a.at)} · {a.by_name ?? a.by}</b><span>Reason: {a.reason}</span><p>{a.text}</p></li>)}</ol>
+                <ol className="rs-amendments l-list l-grid l-g16">{r.amendments!.map((a, i) => <li key={i}><b>{formatDateTime(a.at)} · {a.by_name ?? a.by}</b><span>Reason: {a.reason}</span><p>{a.text}</p></li>)}</ol>
               </section>
             )}
             {(r.signed_at || (r.status === 'completed' && asksSignature && !extra.signature_status)) && (
-              <section className="rs-part">
+              <section className="rs-part l-mt32">
                 <h2>Signature</h2>
                 {r.signed_at ? <p><b>{r.signer_name}{r.signer_credentials ? `, ${r.signer_credentials}` : ''}</b><span className="rs-quiet">Signed {formatDateTime(r.signed_at)}</span></p> : <p className="rs-quiet">Not signed</p>}
               </section>
@@ -439,13 +439,13 @@ function ResponseScreen({ initial, pen }: { initial: ResponseView; pen: Document
             {(source || def.license?.attribution) && <footer className="rs-source">{source && <p>Source: {source}</p>}{def.license?.attribution && <p>{def.license.attribution}</p>}</footer>}
           </article>
           {r.form_key === 'dhcs_8765_b' && (
-            <section className="rs-files">
+            <section className="rs-files l-mt32">
               <h2>Supporting documents</h2>
               {editable && !(answers.b43 || answers.b48) && <Space wrap className="ss-gap-bottom"><span className="rs-quiet">No destination contact entered</span><Button onClick={() => void act('destination', async () => { await runAction('fill_destination_contact', { response_id: r.id }); return cGet<ResponseView>(`/responses/${r.id}`); }, 'Destination contact filled')}>Fill destination contact</Button></Space>}
               <RecordFiles object="form_response" id={r.id} label={`${r.number} ${r.form_name}`} />
             </section>
           )}
-          <div className="rs-comments"><Comments responseId={r.id} /></div>
+          <div className="rs-comments l-mt32"><Comments responseId={r.id} /></div>
         </Columns>
         {linkOpen && <SendDialog responseId={r.id} onClose={() => { setLinkOpen(false); if (params.get('send')) { params.delete('send'); setParams(params, { replace: true }); } void client.invalidateQueries({ queryKey: ['clinical', 'response', r.id] }); }} />}
         {verifying && <VerifyDialog view={view} onClose={() => setVerifying(false)} onDone={(next) => { setView(next); setVerifying(false); refresh(); }} />}
@@ -486,7 +486,7 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
       onOk={async () => { setBusy(true); try { onDone(await cPost<ResponseView>(`/responses/${r.id}/verify`, { acceptFields: accept })); void message.success('Answers verified'); } catch (e) { void message.error(errorText(e)); setBusy(false); } }}>
       {updates.length > 0 && <>
         <h3 className="rs-verify-head">Updates the record</h3>
-        <ul className="rs-verify">{updates.map((place) => (
+        <ul className="rs-verify l-list">{updates.map((place) => (
           <li key={place.f.key}>
             <Checkbox checked={accept.includes(place.f.key)} onChange={(e) => setChosen(e.target.checked ? [...accept, place.f.key] : accept.filter((k) => k !== place.f.key))} aria-label={`Update the record with: ${tr(place.f.label)}`} />
             <div>{drawn(place)}{targets(place.f.key).map((t) => <p key={t.target} className="rs-quiet">{t.name}. Now: {t.has && t.known ? <FieldValue field={t.known} record={t.held!} compact /> : 'not recorded'}</p>)}</div>
@@ -495,7 +495,7 @@ function VerifyDialog({ view, onDone, onClose }: { view: ResponseView; onDone: (
       </>}
       {others.length > 0 && <>
         <h3 className="rs-verify-head">{updates.length ? 'View only' : 'Answers'}</h3>
-        <ul className="rs-verify">{others.map((place) => <li key={place.f.key}><div>{drawn(place)}</div></li>)}</ul>
+        <ul className="rs-verify l-list">{others.map((place) => <li key={place.f.key}><div>{drawn(place)}</div></li>)}</ul>
       </>}
     </Modal>
   );

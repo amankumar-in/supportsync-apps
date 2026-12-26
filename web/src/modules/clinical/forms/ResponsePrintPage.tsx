@@ -28,12 +28,12 @@ export function ResponsePrintPage() {
           {page.sections.map((s, si) => (
             <div key={si}>
               {s.title && <h3 className="cl-print-h">{s.title}</h3>}
-              {s.description && <p className="cl-muted">{s.description}</p>}
+              {s.description && <p className="l-faint">{s.description}</p>}
               <table className="cl-print-table">
                 <tbody>
                   {s.rows.map((row) => (row.kind === 'heading' || row.kind === 'instructions'
                     ? <tr key={row.key}><td colSpan={3} className="cl-print-subhead">{row.label}</td></tr>
-                    : <tr key={row.key}><td className="cl-print-num">{row.number}</td><td className="cl-print-q">{row.label}{row.note && <div className="cl-muted">{row.note}</div>}</td><td className="cl-print-a">{row.value ? words(row.value) : 'Not answered'}</td></tr>))}
+                    : <tr key={row.key}><td className="cl-print-num">{row.number}</td><td className="cl-print-q">{row.label}{row.note && <div className="l-faint">{row.note}</div>}</td><td className="cl-print-a">{row.value ? words(row.value) : 'Not answered'}</td></tr>))}
                 </tbody>
               </table>
             </div>
@@ -50,10 +50,10 @@ export function ResponsePrintPage() {
       {p.resultNote && <section className="cl-print-section"><h2 className="cl-print-h">Result note</h2><p className="cl-prewrap">{p.resultNote}</p></section>}
       <section className="cl-print-section">
         <h2 className="cl-print-h">Signatures</h2>
-        {p.signatures.length ? p.signatures.map((s, i) => <p key={i}>{s.role}: {s.name}{s.credentials ? `, ${s.credentials}` : ''}{s.signedAt ? ` · ${formatDateTime(s.signedAt)}` : ''}</p>) : <p className="cl-muted">Not signed</p>}
+        {p.signatures.length ? p.signatures.map((s, i) => <p key={i}>{s.role}: {s.name}{s.credentials ? `, ${s.credentials}` : ''}{s.signedAt ? ` · ${formatDateTime(s.signedAt)}` : ''}</p>) : <p className="l-faint">Not signed</p>}
       </section>
       {p.amendments.length > 0 && <section className="cl-print-section"><h2 className="cl-print-h">Amendments</h2>{p.amendments.map((a, i) => <div key={i} className="cl-print-amend"><strong>{formatDateTime(a.at)} · {a.by}</strong><div>Reason: {a.reason}</div><div className="cl-prewrap">{a.text}</div></div>)}</section>}
-      {(p.source || p.license) && <p className="cl-muted cl-print-source">{[p.source, p.license].filter(Boolean).join(' · ')}</p>}
+      {(p.source || p.license) && <p className="l-faint cl-print-source">{[p.source, p.license].filter(Boolean).join(' · ')}</p>}
     </PrintPage>
   );
 }

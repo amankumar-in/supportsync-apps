@@ -45,7 +45,7 @@ export function LengthFields({ value, onChange, skipClock, skipStep, check }: { 
   return (
     <>
       <Form.Item label="Length" required validateStatus={problem === 'Length is required.' ? 'error' : undefined} help={problem === 'Length is required.' ? problem : undefined}>
-        <div className="wfb-length">
+        <div className="wfb-length l-top l-flex l-wrap l-g8">
           <InputNumber min={0} max={10000} precision={0} aria-label="Length" value={value.amount ?? null} onChange={(amount) => onChange({ amount: amount ?? null })} />
           <Select aria-label="Unit" value={value.unit ?? 'calendar_days'} onChange={(unit) => onChange({ unit })} options={units.map((u) => ({ value: u, label: UNIT_WORDS[u][1] }))} />
           <Choose label="Before or after" value={value.direction ?? 'after'} onChange={(direction) => onChange({ direction })} options={[{ value: 'after', label: 'After' }, { value: 'before', label: 'Before' }]} />
@@ -72,7 +72,7 @@ export function DaysInput({ value, onChange, id, label }: { value?: number[]; on
 export function Lines<T>({ items, onChange, render, add, addLabel, empty, readOnly, numbered, name, most }: { items: T[]; onChange: (items: T[]) => void; render: (item: T, update: (item: T) => void, index: number) => ReactNode; add: () => T; addLabel: string; empty: string; readOnly?: boolean; numbered?: boolean; /** What one line is called: "answer". */ name: string; /** No more lines than this. */ most?: number }) {
   const move = (index: number, by: number) => { const next = [...items]; const [one] = next.splice(index, 1); next.splice(index + by, 0, one!); onChange(next); };
   return (
-    <div className="wfb-lines">
+    <div className="wfb-lines l-grid l-g12 l-left">
       {!items.length && <span className="au-cond-none">{empty}</span>}
       {items.length > 0 && <ol>{items.map((item, index) => (
         <li key={index}>

@@ -233,10 +233,10 @@ function Mapping({ template, groups, editable, onBlank, onChange }: { template: 
   };
   if (!blank || pick !== null) {
     return (
-      <div className="dx-field">
+      <div className="l-grid l-g4 l-mb12">
         <span>Blank form (a PDF in Documents)</span>
         <LookupInput object="document" value={pick || undefined} onChange={(v) => setPick(v ?? '')} placeholder="Search documents" />
-        <span className="dx-actions">{blank && <Button onClick={() => setPick(null)}>Cancel</Button>}<Button disabled={!pick || !editable} onClick={() => { onBlank(pick!); setPick(null); }}>Use this form</Button></span>
+        <span className="dx-actions l-m0">{blank && <Button onClick={() => setPick(null)}>Cancel</Button>}<Button disabled={!pick || !editable} onClick={() => { onBlank(pick!); setPick(null); }}>Use this form</Button></span>
       </div>
     );
   }

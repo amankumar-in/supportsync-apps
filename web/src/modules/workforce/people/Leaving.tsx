@@ -33,7 +33,7 @@ export function Leaving({ userId, name, query }: { userId: string; name: string;
         const cancel = () => modal.confirm({ title: `Cancel offboarding of ${name}?`, content: 'The last day is removed and open steps are canceled. Work already handed over stays with its new owner.', okText: 'Cancel offboarding', cancelText: 'Keep', onOk: () => run('cancel', () => act('cancel_offboarding', { user_id: userId }), 'Offboarding canceled') });
         const hand = () => run('hand', () => act<{ moved: number; not_moved: Array<{ label: string; reason: string; n: number }> }>('hand_over_staff_work', { from_user_id: userId, to_user_id: r.takeover_id }).then((x) => { setStayed(x.not_moved.map((n) => `${n.label} (${n.n}): ${n.reason}`)); return x; }), (x: { moved: number }) => `${formatNumber(x.moved)} handed over to ${r.takeover}`);
         return (
-          <div className="wf-stack">
+          <div className="wf-stack l-flex l-col l-g16">
             <Lead icon="calendar" title={d.signed_out ? `Left on ${formatDate(r.last_day)}` : `Last day: ${formatDate(r.last_day)}`}
               actions={d.can_change ? <>{!d.signed_out && <MoreActions items={[{ key: 'cancel', label: 'Cancel offboarding', danger: true, onClick: cancel }]} />}{!d.signed_out && <Button onClick={() => setChanging(true)}>Change</Button>}</> : undefined}>
               {r.takeover ? <>Work goes to <Link to={`/workforce/staff/${r.takeover_id}`}>{r.takeover}</Link>.</> : 'Nobody is chosen to take over the work.'} {d.signed_out ? 'Sign-in has ended.' : 'Sign-in ends after the last day.'}

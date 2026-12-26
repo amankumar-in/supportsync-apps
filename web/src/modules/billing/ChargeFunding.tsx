@@ -25,7 +25,7 @@ export function ChargeFunding({ charge, canEdit }: { charge: Charge; canEdit: bo
   const approve = async () => { setBusy(true); try { await run('decide_service_funding', { approve: true }, () => 'Funding changed'); } catch (e) { message.error(errorText(e)); } finally { setBusy(false); } };
   const asked = charge.funding_request; const locked = Boolean(charge.voided_at);
   return (
-    <div className="bl-stack-tight">
+    <div className="bl-stack-tight l-grid l-g8">
       <span className="bl-row">{charge.funding?.length ? words(charge.funding) : 'Health plan'}{canEdit && !locked && !asked && <Button size="small" onClick={() => setAsk('change')}>Change</Button>}</span>
       {asked && <span>{asked.by_name} asks for {words(asked.shares)}. {asked.reason}</span>}
       {asked && canEdit && (asked.by !== meta.user.id || alone) && <span className="bl-row"><Button size="small" onClick={() => setAsk('return')}>Return</Button><Button data-saves size="small" loading={busy} onClick={() => void approve()}>Approve</Button></span>}

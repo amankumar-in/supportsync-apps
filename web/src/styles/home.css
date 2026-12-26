@@ -5,7 +5,6 @@
 .hm-figures { margin-top: 40px; }
 .hm-start { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: var(--ss-4) var(--ss-24); align-items: center; padding: var(--ss-4) 0; }
 .hm-start .ant-progress { max-width: 20rem; }
-.hm-next { color: var(--ant-color-text-secondary); }
 .hm-counts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--ss-col); margin: 0; padding: 0; list-style: none; }
 .hm-counts a, .hm-counts li > div { display: flex; align-items: center; justify-content: space-between; gap: var(--ss-12); min-height: 40px; border-bottom: 1px solid var(--ss-line); color: var(--ant-color-text); }
 .hm-counts a:hover { color: var(--ant-color-link); }
@@ -13,20 +12,16 @@
 .hm-counts .is-late b { color: var(--ss-bad); }
 .hm-counts .is-none b { color: var(--ant-color-text-tertiary); font-weight: 500; }
 .hm-counts small { margin-inline-start: var(--ss-8); color: var(--ss-bad); font-size: var(--ss-text-small); }
-.hm-lines { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
 .hm-lines li { min-width: 0; display: flex; align-items: center; gap: var(--ss-8); min-height: 40px; border-bottom: 1px solid var(--ss-line); }
 @media (max-width: 900px) { .hm-two { gap: var(--ss-32) var(--ss-col); } }
 @media (max-width: 600px) { .hm-start, .hm-counts { grid-template-columns: minmax(0, 1fr); } }
-.hm-below { margin-top: var(--ss-32); }
 .hm-two .hm-counts { grid-template-columns: minmax(0, 1fr); }
 .hm-sub { margin: var(--ss-16) 0 0; font-size: inherit; font-weight: 600; }
-.hm-scope { display: flex; flex-wrap: wrap; gap: var(--ss-8); }
 /* Home for people who work with members (pages/WorkHome.tsx, MyWork.tsx). */
 .hm-hello { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: var(--ss-4) var(--ss-24); padding: var(--ss-16) 0 var(--ss-24); }
 .hm-hello h1 { grid-column: 1; margin: 0; color: var(--ss-ink); font-size: var(--ss-text-greeting); line-height: var(--ss-line-greeting); font-weight: 650; letter-spacing: -0.02em; }
 .hm-hello p { grid-column: 1; margin: 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-lead); line-height: var(--ss-line-lead); }
 .hm-hello time { grid-column: 2; grid-row: 2; color: var(--ant-color-text-secondary); white-space: nowrap; }
-.hm-visits { margin: 0; padding: 0; list-style: none; }
 .hm-visit { position: relative; display: grid; grid-template-columns: 5rem var(--ss-face) minmax(0, 1fr) auto; align-items: center; gap: var(--ss-12); min-height: 64px; box-sizing: border-box; margin-inline: calc(var(--ss-12) * -1); padding: var(--ss-8) var(--ss-12); border-radius: 0; border-top: 1px solid var(--ss-line); }
 .hm-visit:first-child { border-top: 0; }
 .hm-visit:hover { background: var(--ss-hover); }
@@ -38,7 +33,6 @@
 /* The whole row opens the visit; its button keeps its own press. */
 .hm-visit-who a::after { content: ''; position: absolute; inset: 0; }
 .hm-visit-who small { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
-.hm-visit-end { position: relative; display: flex; align-items: center; gap: var(--ss-8); }
 .hm-visit.is-next { background: var(--ss-coral-tint); border-top-color: transparent; }
 .hm-visit.is-next + .hm-visit { border-top-color: transparent; }
 .hm-visit.is-over :is(time, .hm-visit-who a) { color: var(--ant-color-text-secondary); font-weight: 500; }
@@ -48,7 +42,6 @@
 .hm-facts dd { margin: 0; color: var(--ss-ink); font-weight: 600; text-align: end; }
 .hm-quiet { margin: var(--ss-8) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .hm-switch { display: flex; align-items: center; gap: var(--ss-8); margin-top: var(--ss-16); padding-top: var(--ss-12); border-top: 1px solid var(--ss-line); color: var(--ant-color-text-secondary); cursor: pointer; }
-.hm-first { display: grid; gap: var(--ss-4); margin: 0; padding: 0; list-style: none; }
 .hm-first a { display: grid; gap: 2px; padding: var(--ss-8) var(--ss-12); margin-inline: calc(var(--ss-12) * -1); border-radius: var(--ss-radius); color: var(--ant-color-text-secondary); }
 .hm-first a:hover { background: var(--ss-hover); }
 .hm-first b { color: var(--ss-ink); font-weight: 600; }

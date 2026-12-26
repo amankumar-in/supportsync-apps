@@ -58,7 +58,7 @@ function Trial({ draft, ruleId, problem }: { draft: Draft; ruleId?: string; prob
       <Side title="Test">
         <Form layout="vertical" component="div"><Form.Item label={type?.label ?? 'Record'}><LookupInput object={draft.object} value={record} onChange={(v) => { setRecord(v ?? undefined); setResult(null); }} /></Form.Item></Form>
         <Button disabled={!record} loading={busy === 'test'} onClick={() => void go('test')}>Run test</Button>
-        <p className="au-note au-gap-s">A test changes nothing and sends nothing.</p>
+        <p className="l-quiet au-gap-s">A test changes nothing and sends nothing.</p>
       </Side>
       <Side title="Matching records"><Button loading={busy === 'list'} onClick={() => void go('list')}>Show records</Button></Side>
       {result && <Drawer open size={640} title="Test result" onClose={() => setResult(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setResult(null)}>Close</Button></div>}>
@@ -69,7 +69,7 @@ function Trial({ draft, ruleId, problem }: { draft: Draft; ruleId?: string; prob
       {entries && <Drawer open size={640} title="Matching records" onClose={() => setEntries(null)} footer={<div className="ss-drawer-footer"><Button onClick={() => setEntries(null)}>Close</Button></div>}>
         <p className="wfb-say"><b>{count(entries.total, type?.label.toLowerCase() ?? 'record', type?.plural.toLowerCase())}</b>{entries.more ? ' among the first 1,000' : ''} {entries.total === 1 ? 'meets' : 'meet'} the conditions. {started ? 'The rule runs on them at its next check.' : 'The rule runs on one of them when it starts, not now.'}</p>
         <DataTable<{ id: string; name: string }> opens={{ to: (r) => recordPath(draft.object, r.id) }} rowKey="id" pagination={false} dataSource={entries.records} locale={{ emptyText: <Nothing title={`No ${type?.plural.toLowerCase() ?? 'records'}`} /> }} columns={[{ title: type?.label ?? 'Record', key: 'name', render: (_, r) => <b>{r.name}</b> }]} />
-        {entries.hidden > 0 && <p className="au-note au-gap-s">{count(entries.hidden, 'record')} you cannot open {entries.hidden === 1 ? 'is' : 'are'} counted but not listed.</p>}
+        {entries.hidden > 0 && <p className="l-quiet au-gap-s">{count(entries.hidden, 'record')} you cannot open {entries.hidden === 1 ? 'is' : 'are'} counted but not listed.</p>}
       </Drawer>}
     </>
   );

@@ -2,11 +2,8 @@
 .calp-shell { min-height: 100dvh; display: flex; align-items: flex-start; justify-content: center; padding: 48px 16px; background: var(--ant-color-bg-layout); }
 .calp-card.ant-card { width: 100%; max-width: 1020px; box-shadow: var(--ant-box-shadow-tertiary); }
 .calp-card.calp-narrow { max-width: 520px; }
-.calp-types { display: grid; gap: 10px; }
 .calp-type { display: grid; gap: 2px; text-align: start; padding: 14px 16px; border-radius: var(--ant-border-radius-lg); border: 1px solid var(--ant-color-border); background: var(--ant-color-bg-container); cursor: pointer; font: inherit; color: var(--ant-color-text); }
 .calp-type:hover, .calp-type:focus-visible { border-color: var(--ant-color-primary); outline: none; box-shadow: 0 0 0 2px var(--ant-color-primary-bg); }
-.calp-type-meta { color: var(--ant-color-text-secondary); font-size: 13px; }
-.calp-type-desc { color: var(--ant-color-text-secondary); font-size: 13px; }
 .calp-form { max-width: 460px; }
 .calp-name { display: grid; grid-template-columns: 1fr 1fr; gap: 0 12px; }
 .calp-hp { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
@@ -24,19 +21,16 @@
 .calb { box-sizing: border-box; min-height: 100dvh; max-width: 1278px; margin: 0 auto; padding: 28px 56px 64px; background: var(--ant-color-bg-container); color: var(--ant-color-text); }
 .ss-app:has(.calb) { background: var(--ant-color-bg-container); }
 .calb-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-bottom: 64px; }
-.calb-logo { flex: none; }
 .calb-logo img { display: block; height: 28px; max-width: 220px; object-fit: contain; }
 .calb-logo > strong { font-family: var(--ss-font-display); font-size: 18px; font-weight: 500; white-space: nowrap; }
 .calb-tools { display: flex; align-items: center; gap: 8px; min-width: 0; margin-inline-start: auto; }
 .calb-tools .ant-btn, .calb-zone-text { color: var(--ant-color-text-secondary); }
 .calb-tools .calb-zone.ant-select { min-width: 0; max-width: 340px; padding-inline-end: 0; color: var(--ant-color-text-secondary); }
-.calb-zone-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .calb-lang abbr { display: none; }
 .calb-intro h1 { margin: 0; font-family: var(--ss-font-display); font-size: 38px; line-height: 1.15; font-weight: 700; letter-spacing: -0.02em; }
 .calb-intro p { margin: 8px 0 0; color: var(--ant-color-text-secondary); font-size: 15px; }
 /* Back stands above the title without moving it, so the title and the day beside it start on one line. */
 .calb-back.ant-btn { display: flex; margin: -40px 0 6px -12px; color: var(--ant-color-text-secondary); }
-.calb-desc { white-space: pre-line; }
 .calb-intro .calb-when { display: grid; gap: 2px; margin-top: 24px; }
 .calb-when strong { font-size: 17px; font-weight: 600; color: var(--ant-color-text); }
 .sp-left > .calb-intro { margin-bottom: 40px; }
@@ -64,11 +58,9 @@
   .calb-two { grid-template-columns: 1fr; gap: 28px; }
   .calb-two h2 { font-size: 20px; margin-bottom: 16px; }
 }
-.calp-lang { display: flex; justify-content: flex-end; }
 
 .calb-checkin { max-width: 440px; margin: 24px auto 0; }
 .calb-checkin h1 { margin-bottom: 24px; }
-.calb-scale { display: grid; gap: 12px; }
 .calp-code { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 24px; }
 .calb-checkin h1 { font-family: var(--ss-font-display); font-weight: 700; }
 .calb .ant-result-extra { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }

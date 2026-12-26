@@ -39,9 +39,9 @@ function TagDialog({ object, id, home, has, onClose }: { object: string; id: str
       {q.data && !q.data.ready && <Alert type="warning" showIcon title="Sensitive tags are not set up on this server yet. Mark the record as restricted." />}
       {q.data?.ready && none && <Alert type="info" showIcon title={has.length ? 'It has every tag you’re approved to add.' : 'You are not approved for a sensitive tag. Ask the privacy officer to add one.'} />}
       {q.isLoading ? <Skeleton active /> : q.data?.ready && !none && <Form form={form} layout="vertical" requiredMark={false} initialValues={{ how: 'add' }}>
-        {mine.length > 0 && !plain && <Form.Item name="how"><Radio.Group className="sec-found" options={[{ value: 'add', label: 'Add a tag' }, { value: 'ask', label: 'Ask the privacy officer for another tag' }]} /></Form.Item>}
+        {mine.length > 0 && !plain && <Form.Item name="how"><Radio.Group className="l-grid l-g8" options={[{ value: 'add', label: 'Add a tag' }, { value: 'ask', label: 'Ask the privacy officer for another tag' }]} /></Form.Item>}
         {how === 'add' ? <>
-          <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="sec-found" options={mine.map((t) => ({ value: t.key, label: t.label }))} /></Form.Item>
+          <Form.Item name="tags" label="Sensitive tags" rules={[{ required: true, message: 'Choose at least one tag.' }]}><Checkbox.Group className="l-grid l-g8" options={mine.map((t) => ({ value: t.key, label: t.label }))} /></Form.Item>
           <Alert type="info" showIcon title="Only people approved for these tags can open the record, with a reason. Only the privacy officer can take a tag off." />
         </> : <>
           <Form.Item name="reason" label="Reason" rules={[{ required: true, whitespace: true, min: 5, message: 'Reason is required.' }]}><Input.TextArea rows={3} maxLength={500} /></Form.Item>

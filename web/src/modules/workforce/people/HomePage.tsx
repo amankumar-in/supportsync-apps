@@ -76,7 +76,7 @@ export function StaffFigures() {
   const shown = boxes(h, meta.user.id); const unconfirmed = h.canManage ? h.notConfirmed : [];
   if (!Object.values(shown).some((list) => list.length) && !unconfirmed.length) return null;
   return (
-    <div className="wf-stack ss-gap-bottom">
+    <div className="wf-stack l-flex l-col l-g16 ss-gap-bottom">
       <Box label="Mine" title={h.canManage ? 'Mine' : undefined} counts={shown.mine} />
       <Box label="Staff" counts={shown.staff} />
       <Box label="Credentials" counts={shown.credentials} />

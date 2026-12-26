@@ -198,11 +198,11 @@ export function UploadProvider({ children }: { children: ReactNode }) {
                   </span>
                 </div>
               )}
-              <ul className="dx-uploads-list">
+              <ul className="l-list">
                 {items.map((item) => (
                   <li key={item.key} className="dx-upload">
-                    <span className="dx-upload-icon"><Icon name="file" /></span>
-                    <div className="dx-upload-main">
+                    <span className="l-faint"><Icon name="file" /></span>
+                    <div className="l-grid l-min0">
                       <b title={item.file.name}>{item.file.name}</b>
                       <small>{item.message ?? (item.status === 'waiting' ? `Pending · ${item.target.label}` : item.target.label)}</small>
                       {(item.status === 'uploading' || item.status === 'paused') && <Progress percent={item.percent} size="small" showInfo={false} />}
