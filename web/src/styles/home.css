@@ -75,7 +75,9 @@
 @media (max-width: 600px) {
   .hm-hello { grid-template-columns: minmax(0, 1fr); padding: var(--ss-16) 0 var(--ss-16); }
   .hm-hello time { display: none; }
-  .hm-visit { grid-template-columns: 4.5rem var(--ss-face) minmax(0, 1fr) auto; gap: var(--ss-8); }
+  /* On a phone the row is time, who and what; only the visit that leads carries its button, and every row opens its visit. */
+  .hm-visit { grid-template-columns: 4.5rem minmax(0, 1fr) auto; gap: var(--ss-8); }
+  .hm-visit > :is(.ss-face, .hm-visit-none), .hm-visit:not(.is-next) .hm-visit-end > .ant-btn { display: none; }
   .mw-names { display: none; }
   .mw-details { padding-inline-start: var(--ss-sheet); } .mw-do .ant-btn { flex: 1 1 45%; }
 }

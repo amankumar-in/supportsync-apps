@@ -10,6 +10,8 @@ export function setPrivacy(on: boolean) { try { localStorage.setItem(KEY, on ? '
 export const usePrivacy = (): [boolean, (on: boolean) => void] => [useSyncExternalStore(subscribe, read), setPrivacy];
 /** "A. B." for a person whose name is not to be read over a shoulder. */
 export const initials = (first: unknown, last: unknown) => [first, last].map((v) => String(v ?? '').trim().charAt(0)).filter(Boolean).map((c) => `${c.toUpperCase()}.`).join(' ');
+/** The same from a full name. */
+export const initialsOf = (name: string) => name.split(/\s+/).filter(Boolean).map((w) => `${w.charAt(0).toUpperCase()}.`).join(' ');
 /** A sentence that names a member (a task's subject, say) with each word of the name cut to its initial. */
 export const hideName = (text: string, ...names: unknown[]) => names.join(' ').split(/[\s,]+/).filter((w) => w.length > 1)
   .reduce((out, word) => out.replace(new RegExp(`(?<![\\p{L}\\p{N}])${word.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'giu'), `${word.charAt(0).toUpperCase()}.`), text);
