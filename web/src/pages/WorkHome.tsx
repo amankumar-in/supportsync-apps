@@ -2,7 +2,7 @@
 // athenaOne's Today's appointments (a visit opens at its next step) and Linear's My issues (one list). The greeting says the day in one sentence; the next visit
 // carries the page's one solid button; everything that waits is one list in the order of time. Nothing is shown twice, and nothing the role may not see is asked for.
 import { MyDanger } from '../modules/crisis/CrisisMark';
-import { Button, Skeleton, Switch } from 'antd';
+import { Button, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
 import { agencyToday, formatClock, zoned } from '../lib/format';
@@ -13,7 +13,7 @@ import { count } from '../modules/eligibility/shared';
 import { useMyDay, type Day } from '../modules/tasks/MyDay';
 import { Face } from '../ui/Face';
 import { Columns, Nothing, Page, Panel, Status } from '../ui/Page';
-import { AgencyTotals } from './AgencyTotals';
+import { AgencyTotals, useAgencyLate } from './AgencyTotals';
 import { MyWeek, MyWork, useLate, useMyWork, useNothingWaiting, useUnread } from './MyWork';
 import { useOpenPlan } from '../modules/onboarding/HomeCard';
 import { HomeSteps, useSetupSteps } from '../modules/setup/home/HomeSteps';
@@ -60,7 +60,7 @@ function FirstDays() {
 
 /** Home of every role: the day, then one list of what waits. `below` holds what only some roles read, such as the supervisor's figures. */
 export function WorkHome({ below }: { below?: ReactNode }) {
-  const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const unread = useUnread(); const [privacy, setPrivacy] = usePrivacy();
+  const { meta, can } = useMeta(); const schedule = can('calendar_event.view'); const day = useMyDay(schedule); const work = useMyWork(); const late = useLate(); const unread = useUnread();
   const steps = useSetupSteps(seesSetup(can)); const plan = useOpenPlan(seesSetup(can));
   // While the onboarding plan is open it holds these steps, and is the one list with the one figure.
   const setup = plan === null && steps.data && steps.data.done < steps.data.total ? steps.data : null;
@@ -73,21 +73,22 @@ export function WorkHome({ below }: { below?: ReactNode }) {
   // A visit whose time has passed and that has no result comes before the next one: it is what is still open.
   const past = (a: Visit) => Boolean(a.member) && !a.all_day && Date.parse(a.end) <= at && !OVER.includes(a.visit?.outcome ?? a.status) && !['checked_in', 'in_session'].includes(a.status);
   const unrecorded = visits.filter(past); const lead = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? unrecorded[0] ?? next;
-  const quiet = useNothingWaiting(); const booked = Boolean(work.data?.week.length);
+  const quiet = useNothingWaiting(); const booked = Boolean(work.data?.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') > work.data!.today));
   const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late === 0);
   const said = !day.data && schedule ? null : [
     quiet && !booked && !visits.length ? 'Nothing is waiting for you and nothing is booked.' : null,
     quiet && !booked && !visits.length ? null : !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
       : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
   ].filter(Boolean).join(' ');
+  // Whoever leads the agency reads first what needs their eye there, not that their own list is empty.
+  const agencyLate = useAgencyLate(); const saidAgency = agencyLate ? `${count(agencyLate, 'task')} ${agencyLate === 1 ? 'is' : 'are'} late across the agency.` : null;
   const saidLate = late === null || (!day.data && schedule) ? null : unread.failed ? 'Some of your work could not be loaded.' : quiet ? (booked || visits.length ? 'Nothing is waiting for you.' : null) : late === 0 ? 'Nothing is late.' : late === 1 ? '1 thing is late.' : `${late} things are late.`;
   return (
     <Page open className="hm-page">
       <header className="hm-hello">
         <h1>{hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, {meta.user.name.split(' ')[0]}</h1>
-        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said === null ? '\u00a0' : <>{said}{said && saidLate ? ' ' : ''}{late && !unread.failed && !quiet ? <b>{saidLate}</b> : saidLate}</>}</p>
+        <p>{first ? 'Your visits and your work will show here as members are assigned to you.' : said === null ? '\u00a0' : <>{said}{said && saidLate ? ' ' : ''}{late && !unread.failed && !quiet ? <b>{saidLate}</b> : saidAgency && quiet ? null : saidLate}{saidAgency && <> <b>{saidAgency}</b></>}</>}</p>
         <time dateTime={agencyToday()}>{dayjs(agencyToday()).format('dddd, MMMM D')}</time>
-        <label className="hm-switch" title="For a screen that others can see"><Switch size="small" checked={privacy} onChange={setPrivacy} /><span>Names as initials</span></label>
       </header>
       <MyDanger />
       <Columns side={(

@@ -9,6 +9,7 @@ import { OnboardingHomeLine } from '../modules/onboarding/HomeCard';
 import type { SavedDashboard } from '../modules/reports/api';
 import { DashboardView } from '../modules/reports/Dashboard';
 import { SupervisorHome } from './SupervisorHome';
+import { BillerFigures } from './BillerFigures';
 import { WorkHome } from './WorkHome';
 import '../styles/home.css';
 
@@ -19,11 +20,14 @@ export function HomePage() {
   const supervisor = meta.role.key === 'supervisor' && !home.data?.chosen;
   // Who works with members has the day and the waiting list as their Home: figures stand under it only when they pinned a dashboard themselves.
   const care = ['care_manager', 'clinician', 'trainee', 'intake_coordinator'].includes(meta.role.based_on ?? meta.role.key) && !home.data?.chosen;
-  const dashboard = supervisor || care ? null : home.data?.dashboard;
+  // A biller reads the waiting list and four figures of the money; the charts are the billing dashboard's, unless they pinned one here themselves.
+  const biller = (meta.role.based_on ?? meta.role.key) === 'billing_specialist' && can('service_line.view') && !home.data?.chosen;
+  const dashboard = supervisor || care || biller ? null : home.data?.dashboard;
   const below = (
     <>
       {canReports && home.isLoading && <Skeleton active paragraph={{ rows: 8 }} />}
       {home.error && <Alert type="warning" showIcon title="Dashboard could not be loaded" description={(home.error as Error).message} />}
+      {biller && !home.isLoading && <BillerFigures />}
       {supervisor && !home.isLoading && <div className="hm-figures"><SupervisorHome /></div>}
       {dashboard && <div className="hm-figures"><DashboardView dashboard={dashboard} embedded extraActions={<Link to="/reports?tab=dashboards"><Button>Dashboards</Button></Link>} onChanged={() => void home.refetch()} /></div>}
       {can('setup.agency') && <OnboardingHomeLine />}

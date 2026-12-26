@@ -39,6 +39,7 @@ import { SetupBack } from '../modules/setup/home/SetupBack';
 import { RestrictedBar } from '../modules/security/RestrictedRecords';
 import { RunBar } from '../modules/tasks/run';
 import { Icon } from '../ui/Icon';
+import { usePrivacy } from '../lib/privacy';
 import { Face } from '../ui/Face';
 import { Nothing, Page, TitleMark } from '../ui/Page';
 import { useSize } from '../ui/size';
@@ -185,12 +186,15 @@ export function AppShell({ appearance, setAppearance, compact, setCompact }: { a
     <Dropdown trigger={['click']} menu={{ items: quickCreate }}><Button className="fr-new" icon={<Icon name="plus" />} aria-label="New" title="New task, member, referral and more"><span className="fr-tool-word">New</span><Icon name="down" size={12} /></Button></Dropdown>
   );
   const mine = usePlaces();
+  const [privacy, setPrivacy] = usePrivacy();
   const accountMenu = {
     items: [
       { key: 'who', disabled: true, label: <div className="ss-user-menu-head"><strong>{meta.user.name}</strong><span>{meta.user.email}</span></div> },
       { type: 'divider' as const },
       { key: 'appearance', icon: <Icon name="dark" />, label: 'Appearance', children: (['light', 'dark', 'system'] as const).map((value) => ({ key: `a-${value}`, label: value === 'light' ? 'Light' : value === 'dark' ? 'Dark' : 'System', icon: appearance === value ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setAppearance(value) })) },
       { key: 'density', icon: <Icon name="density" />, label: 'Density', children: [{ key: 'd-comfortable', label: 'Comfortable', icon: !compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(false) }, { key: 'd-compact', label: 'Compact', icon: compact ? <Icon name="check" /> : <span className="ss-icon-gap" />, onClick: () => setCompact(true) }] },
+      // For a screen that others can see: one setting for Home and the lists of members, kept in this browser.
+      ...(can('member.view') ? [{ key: 'privacy', icon: privacy ? <Icon name="check" /> : <span className="ss-icon-gap" />, label: 'Names as initials', onClick: () => setPrivacy(!privacy) }] : []),
       ...(agencies ? [{ key: 'agency', icon: <Icon name="swap" />, label: 'Switch agency', children: agencies }] : []),
       { key: 'settings', icon: <Icon name="settings" />, label: <Link to="/settings/profile">Settings</Link> },
       ...(mine.includes('member') ? [{ key: 'member', icon: <Icon name="person" />, label: <Link to="/my" onClick={() => choosePlace('member')}>Member website</Link> }] : []),

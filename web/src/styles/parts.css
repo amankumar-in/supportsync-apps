@@ -587,3 +587,16 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .pg-notice-fold.is-others > span { color: var(--ss-ink); font-weight: 500; }
 .pg-notice .pg-notice-harm { color: var(--ss-bad); }
 @media (max-width: 600px) { .pg-notice-fold.is-others > span, .ss-record.pg-open > .rc-notices .pg-notice-fold.is-others > span { grid-row: 1; } }
+
+/* A few figures in one row (ui Figures): the name small over the figure, a quiet word under it. Each opens what it is made of. */
+.pg-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(8.5rem, 1fr)); gap: var(--ss-16); margin: 0; }
+.pg-figures > div { display: grid; align-content: start; gap: 2px; min-width: 0; }
+.pg-figures dt { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.pg-figures dd { margin: 0; color: var(--ss-ink); font-size: var(--ss-text-section); font-weight: 600; line-height: 24px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.pg-figures dd.is-late, .pg-figures dd.is-late a { color: var(--ss-bad); }
+.pg-figures dd a { color: inherit; }
+.pg-figures dd a:hover { color: var(--ant-color-link); }
+.pg-figures dd button { display: inline-flex; align-items: center; gap: var(--ss-4); padding: 0; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.pg-figures dd button:focus-visible { outline: 2px solid var(--ant-color-primary); outline-offset: 2px; border-radius: var(--ss-radius); }
+.pg-figures dd.pg-figure-note { color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; line-height: 18px; }
+@media (max-width: 600px) { .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

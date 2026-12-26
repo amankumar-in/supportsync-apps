@@ -74,7 +74,8 @@
 .mw-more { margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); padding: var(--ss-4) 0; border: 0; background: none; color: var(--ant-color-link); font: inherit; font-weight: 500; cursor: pointer; }
 @media (max-width: 600px) {
   .hm-hello { grid-template-columns: minmax(0, 1fr); padding: var(--ss-16) 0 var(--ss-16); }
-  .hm-hello time { display: none; }
+  /* On a phone the day stands over the greeting, small. */
+  .hm-hello time { grid-column: 1; grid-row: 1; font-size: var(--ss-text-small); }
   /* On a phone the row is time, who and what; only the visit that leads carries its button, and every row opens its visit. */
   .hm-visit { grid-template-columns: 4.5rem minmax(0, 1fr) auto; gap: var(--ss-8); }
   .hm-visit > :is(.ss-face, .hm-visit-none), .hm-visit:not(.is-next) .hm-visit-end > .ant-btn { display: none; }
@@ -91,11 +92,16 @@
 }
 
 .hm-visit.is-next { border-radius: var(--ss-radius); }
-.hm-hello .hm-switch { grid-column: 2; grid-row: 1; justify-self: end; margin: 0; padding: 0; border: 0; font-size: var(--ss-text-small); }
 /* On a phone an empty part is its heading and one line, and the next part follows. */
 @media (max-width: 600px) { .hm-page .pg-panel .dy-none { padding-block: var(--ss-4) 0; } .hm-page .pg-columns, .hm-page .pg-main, .hm-page .pg-side { row-gap: var(--ss-8); } }
-@media (max-width: 600px) { .hm-hello .hm-switch { grid-column: 1; grid-row: auto; justify-self: start; margin-top: var(--ss-12); } }
 .mw-all { margin: 0; padding: var(--ss-12) var(--ss-sheet) 0; }
 /* What is late is said in the color of late work. */
 .hm-hello p b { color: var(--ss-bad); font-weight: 500; }
 .hm-total { color: var(--ss-ink); font-size: var(--ss-text-lead); font-weight: 650; }
+/* Six figures of the agency stand three and three, never five and one. What a figure is made of opens under the row. */
+.hm-agency .pg-figures { grid-template-columns: repeat(3, minmax(0, 1fr)); row-gap: var(--ss-24); }
+@media (max-width: 600px) { .hm-agency .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.hm-made { display: grid; gap: var(--ss-8); max-width: 28rem; margin-top: var(--ss-24); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
+.hm-made .hm-sub { margin: 0; }
+.mw-of { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
+.mw-of.is-late { color: var(--ss-bad); }
