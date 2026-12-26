@@ -32,7 +32,7 @@ setting that says "Not confirmed". When an outside company is needed, our side i
 ## Pages
 - On a phone, content sits straight on the page: no card or box around a whole screen's content. Sign-in and every page like it stand in `pages/AuthShell.tsx`.
 - A page is built from `web/src/ui` (`Page`, `Head`, `Columns`, `Section`, `Lead`, `Status`, `Icon`, `Chart`): read `docs/design-rules.md` and "Design standard" in
-  `docs/engineering.md` first. At most one solid button, last on the right. No subtitle that explains the feature. Older screens still use
+  `docs/engineering.md` first. At most one solid button, after the lesser ones; only the “…” of More actions stands after it, at the edge. No subtitle that explains the feature. Older screens still use
   `ss-page` and `ss-page-head`, which stand in the same frame.
 - The menu has a short fixed list of areas (`shell/nav.tsx`). A new screen becomes a page in the area where the work
   happens (daily ones first, the rest `more: true`), or a page under Admin when it is set up once. Do not add an area without a decision by the owner.

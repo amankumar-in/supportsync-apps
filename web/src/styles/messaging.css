@@ -448,6 +448,7 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .notice-reply { display: flex; flex-wrap: wrap; gap: var(--ss-8); margin-top: var(--ss-8); }
 .notice-reply > .ant-input { flex: 1 1 220px; }
 .notice-bar { flex-wrap: nowrap; }
+.notice-bar.is-picked { flex-wrap: wrap; }
 .notice-bar > .notice-from { flex: 0 1 var(--ss-fact-label-wide); min-width: calc(var(--ss-touch) * 3); }
 .notice-clear { display: flex; gap: var(--ss-4); margin-inline-start: auto; }
 .notice-day > h2 { margin: var(--ss-16) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 600; }
