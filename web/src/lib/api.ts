@@ -83,7 +83,8 @@ async function send<T>(path: string, init: Init, key?: string): Promise<T> {
   if (!response.ok) {
     takeBack(); noteClosed(response.status, body);
     // A page that asks for its own password or proof of identity (a secure email, a shared file, a document to sign) answers 401 too. That is not a lost staff sign-in.
-    if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in')) {
+    // The accessibility statement is public: its question for a staff member's own reports must not send a visitor to the sign-in.
+    if (response.status === 401 && !OWN_401.includes(body?.code) && !path.startsWith('/api/auth') && !location.pathname.startsWith('/sign-in') && !(path === '/api/accessibility' && location.pathname.startsWith('/accessibility'))) {
       window.dispatchEvent(new Event('supportsync:ended')); const to = signInUrl(body?.code === 'session_idle' || body?.code === 'session_expired' ? body.code : undefined); void keepTyped().finally(() => location.assign(to));
     }
     // The agency requires two-step verification and this person has not set it up: send them to set it up.
