@@ -119,6 +119,8 @@ export function InboxPage() {
   const [selected, setSelected] = useState<string[]>([]);
   const [cursor, setCursor] = useState(0);
   const [dialog, setDialog] = useState<null | 'new' | 'help' | 'snooze' | 'discuss'>(null);
+  // On a phone: whether the search field is open, and whether the boxes to select stand on the rows.
+  const [finding, setFinding] = useState(false); const [picking, setPicking] = useState(false);
   const searchRef = useRef<InputRef>(null);
   const conversation = useRef<ConversationHandle>(null);
   const [draft, setDraft] = useState<DraftRow | null>(null); const lastClicked = useRef<string | null>(null);
@@ -250,7 +252,6 @@ export function InboxPage() {
   );
   const activeFilters = Number(unreadOnly) + Number(Boolean(queueId)) + Number(Boolean(tag)) + Number(sort !== 'newest');
   // A phone keeps one line above the list: the view, then search, filter and the dots. Boxes to select stand on the rows only while the person selects.
-  const [finding, setFinding] = useState(false); const [picking, setPicking] = useState(false);
   const filterButton = <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button type={phone ? 'text' : undefined} icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>;
 
   return (
