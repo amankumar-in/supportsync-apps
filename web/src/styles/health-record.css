@@ -1,9 +1,6 @@
 /* The health record of a member (modules/clinical/chart): one page, a line of jumps on top, and the entry that opens beside it. */
 .hr { min-width: 0; }
-.hr-jump { display: flex; flex-wrap: wrap; gap: var(--ss-4); margin-bottom: var(--ss-16); }
-.hr-jump button { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 var(--ss-8); border: 1px solid var(--ss-line); border-radius: var(--ss-radius); background: none; color: var(--ss-ink); font: inherit; cursor: pointer; }
-.hr-jump button:hover { background: var(--ss-selected); }
-.hr-jump span { color: var(--ant-color-text-secondary); }
+.hr-empty > h2 { margin: var(--ss-16) 0 0; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
 .hr-part { scroll-margin-top: calc(var(--ss-top) + var(--ss-16)); }
 .hr-part .pg-tag { margin-inline-start: var(--ss-8); }
 .hr-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); }

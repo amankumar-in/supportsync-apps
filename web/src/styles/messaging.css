@@ -253,7 +253,8 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-topics { display: grid; gap: 8px; }
 
 /* ----- Messages tab on a record ----- */
-.msg-record-head { display: flex; align-items: center; justify-content: flex-end; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.msg-record-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 4px; }
+.msg-record-title { margin: 0; margin-inline-end: auto; font-size: var(--ss-text-section); line-height: 24px; font-weight: 600; }
 .msg-record-row:hover { background: var(--ant-color-fill-quaternary); }
 .msg-record-preview { color: var(--ant-color-text-tertiary); max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: inline-block; vertical-align: bottom; }
 
@@ -492,4 +493,4 @@ ul.msg-channel-why { list-style: none; display: grid; gap: 4px; }
 .msg-conversation > .pg-notice { flex: none; margin: 0; padding: var(--ss-4) var(--ss-16) var(--ss-8); border-radius: 0; }
 .msg-conversation > .pg-notice li { flex-wrap: wrap; }
 .msg-conversation > .pg-notice li > div:first-of-type { flex: 1 1 calc(100% - 28px); }
-.msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; }
+@media (min-width: 601px) { .msg-conversation > .pg-notice .pg-notice-do { padding-inline-start: 28px; } }
