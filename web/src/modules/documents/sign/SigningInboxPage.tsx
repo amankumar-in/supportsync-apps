@@ -14,6 +14,7 @@ import { Icon } from '../../../ui/Icon';
 import { Count, Head, MoreActions, Nothing, Page, Status } from '../../../ui/Page';
 import { errorText } from '../api';
 import { MySignature, RequestStatus } from './parts';
+import { SigningReport } from './ReportsPage';
 import { SignDrawer } from './SignDrawer';
 import { SendManyDrawer, SettingsDrawer } from './SigningDialogs';
 import { StartSigningButton } from './StartSigning';
@@ -41,6 +42,7 @@ export function SigningInboxPage() {
   const q = search.trim().toLowerCase();
   const match = (list: InboxRow[]) => list.filter((r) => (!member || r.member_id === member) && (!basis || (r.consent_basis ?? 'not_recorded') === basis) && (!q || `${r.number} ${r.title} ${r.member_name ?? ''} ${(r.waiting_on ?? []).join(' ')} ${(r.signers ?? []).map((s) => s.name).join(' ')}`.toLowerCase().includes(q)));
   const asked = params.get('tab') as Tab | null;
+  const report = params.get('tab') === 'reports';
   const tab: Tab = asked && asked in rows ? asked : data && !data.mine.length && data.waiting.length ? 'waiting' : 'mine';
   // One solid button on the page: the request of mine that runs out first.
   const next = [...rows.mine].filter((r) => r.my_turn && r.my_role !== 'editor').sort((a, b) => String(a.expires_at ?? '9').localeCompare(String(b.expires_at ?? '9')))[0]?.id;
@@ -81,7 +83,6 @@ export function SigningInboxPage() {
         <MoreActions items={[
           ...(can('signature_request.create') ? [{ key: 'many', label: 'Send to many', onClick: () => setPanel('many') }] : []),
           ...(can('document_template.view') ? [{ key: 'templates', label: 'Templates', onClick: () => void navigate('/documents/templates') }] : []),
-          { key: 'reports', label: 'Reports', onClick: () => void navigate('/documents/signing/reports') },
           { key: 'signature', label: 'My signature', onClick: () => setPanel('signature') },
           ...(can('setup.customize') ? [{ key: 'settings', label: 'Signing settings', onClick: () => setPanel('settings') }] : []),
         ]} />
@@ -89,7 +90,8 @@ export function SigningInboxPage() {
       </>} />
       {error ? <Nothing title="Signature requests could not load" action={<Button onClick={() => void refetch()}>Try again</Button>}>{errorText(error)}</Nothing> : isLoading ? <Skeleton active paragraph={{ rows: 6 }} /> : (
         <>
-          <Tabs activeKey={tab} onChange={(t) => setParams({ tab: t }, { replace: true })} items={TABS.map(([key, label]) => ({ key, label: <>{label}<Count n={match(rows[key]).length} /></> }))} />
+          <Tabs activeKey={report ? 'reports' : tab} onChange={(t) => setParams({ tab: t }, { replace: true })} items={[...TABS.map(([key, label]) => ({ key: key as string, label: <>{label}<Count n={match(rows[key]).length} /></> })), { key: 'reports', label: 'Reports' }]} />
+          {report ? <SigningReport /> : <>
           <div className="sg-filters">
             <Input allowClear prefix={<Icon name="search" />} placeholder="Title, number, or person" aria-label="Search signature requests" value={search} onChange={(e) => setSearch(e.target.value)} />
             {can('member.view') && <LookupInput object="member" placeholder="Member" value={member ?? undefined} onChange={setMember} />}
@@ -98,6 +100,7 @@ export function SigningInboxPage() {
           {match(rows[tab]).length ? (
             <DataTable<InboxRow> opens={{ to: (r) => `/documents/signing/${r.id}` }} rowKey="id" dataSource={match(rows[tab])} columns={phone ? [line, ...(tab === 'mine' ? [go] : [])] : columns[tab]} pagination={match(rows[tab]).length > 25 ? { pageSize: 25 } : false} />
           ) : <Nothing title={q || member || basis ? 'No results' : empty[tab]} />}
+          </>}
         </>
       )}
       {panel === 'many' && <SendManyDrawer onClose={() => setPanel(null)} />}

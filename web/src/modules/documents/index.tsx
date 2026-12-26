@@ -13,7 +13,7 @@ registerModule({
     // Older links and saved favorites.
     { path: 'documents/sent', element: () => <Navigate to="/o/document_send" replace /> },
     { path: 'documents/signing', element: lazy(() => import('./sign/SigningInboxPage').then((m) => ({ default: m.SigningInboxPage }))) },
-    { path: 'documents/signing/reports', element: lazy(() => import('./sign/ReportsPage').then((m) => ({ default: m.ReportsPage }))) },
+    { path: 'documents/signing/reports', element: () => <Navigate to="/documents/signing?tab=reports" replace /> },
     { path: 'documents/signing/:id', element: lazy(() => import('./sign/SignRequestPage').then((m) => ({ default: m.SignRequestPage }))) },
   ],
 });
