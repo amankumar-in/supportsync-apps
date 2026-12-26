@@ -102,7 +102,7 @@ const PANEL_KEY = 'ss-inbox-panel'; const ROOMY = window.matchMedia('(min-width:
 export function InboxPage() {
   const { message } = App.useApp();
   const { meta, can } = useMeta();
-  // The list and the open conversation stand side by side from a flat tablet up, one above the other on an upright tablet, and a phone shows one at a time. A wide screen adds what is known about the person.
+  // The list and the open conversation stand side by side from a flat tablet up; an upright tablet and a phone show one at a time. A wide screen adds what is known about the person.
   const size = useSize(); const wide = size === 'web'; const phone = size === 'phone'; const stacked = size === 'upright';
   const [params, setParams] = useSearchParams();
   const view = ([...DAILY, ...REST].includes(params.get('view') as Shown) ? params.get('view') : 'mine') as Shown;
@@ -205,7 +205,7 @@ export function InboxPage() {
   const dropped = boot?.dropped ?? []; const manages = !can('setup.customize') && (boot?.queues ?? []).some((x) => x.manages); const counts = boot?.counts; const countOf = (v: Shown) => (!COUNTED.includes(v) ? 0 : v === 'drafts' ? drafts.data?.drafts.length ?? 0 : counts?.[v] ?? 0);
   /** One conversation in a window of its own, to write beside other work (COMM-047). */
   const solo = params.get('solo') === '1' && Boolean(openId);
-  const showList = !solo && (!phone || !openId);
+  const showList = !solo && (!(phone || stacked) || !openId);
   const showConversation = Boolean(openId); const aside = wide && !solo && panel && showConversation; const rail = wide && !solo && (roomy || !panel);
 
   const views = (
@@ -256,7 +256,7 @@ export function InboxPage() {
   const filterButton = <Popover trigger="click" placement="bottomRight" content={filterMenu} title="Filter and sort"><Button type={rail ? undefined : 'text'} icon={<Icon name="filter" />} className={activeFilters ? 'ls-on' : undefined} aria-label="Filter and sort">{activeFilters > 0 && <b>{activeFilters}</b>}</Button></Popover>;
 
   return (
-    <div className={`msg-inbox ${picking || selected.length ? 'is-picking' : ''} ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? `msg-inbox-stacked${openId ? ' is-open' : ''}` : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
+    <div className={`msg-inbox ${picking || selected.length ? 'is-picking' : ''} ${wide && !solo ? 'msg-inbox-wide' : solo ? 'msg-inbox-solo' : ''} ${phone ? 'msg-inbox-phone' : ''} ${stacked ? 'msg-inbox-stacked' : ''} ${rail || !wide ? '' : 'msg-inbox-norail'} ${aside ? 'msg-inbox-aside' : ''}`}>
       {wide && !solo && <Head title="Messages" actions={can('conversation.create') && <><Button onClick={() => setDialog('discuss')}>Staff discussion</Button><Button type="primary" icon={<PlusOutlined />} onClick={() => setDialog('new')}>New message</Button></>} />}
       {!(wide && !solo) && <h1 className="ss-sr-only">Messages</h1>}
       {rail && views}

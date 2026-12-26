@@ -3,7 +3,7 @@ import { Stopped } from '../../../platform/Stopped';
 import { CheckCircleFilled, CloseCircleFilled, LoadingOutlined } from '@ant-design/icons';
 import { useQueryClient } from '@tanstack/react-query';
 import { App, Empty, Input, InputNumber, Skeleton, Switch } from 'antd';
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { api } from '../../../lib/api';
 import { useMeta } from '../../../lib/meta';
 import type { RecordRow } from '../../../lib/types';
@@ -97,21 +97,24 @@ export function Section({ title, description, extra, children, flush, edits }: {
 }
 
 /** One setting: its name and explanation on the left, the control on the right (below it on a phone). */
-export function Row({ label, help, htmlFor, children, top, stack, kind, shown, open }: { label: ReactNode; help?: ReactNode; htmlFor?: string; children: ReactNode; top?: boolean; stack?: boolean; kind?: 'switch'; /** The value as words, while the group is read. */ shown?: ReactNode; /** Holds a link or a button, no setting: stays usable while the group is read. */ open?: boolean }) {
+export function Row({ label, help, htmlFor, children, top, stack, kind, shown, open, fixed }: { /** This person may not change it. */ fixed?: boolean; label: ReactNode; help?: ReactNode; htmlFor?: string; children: ReactNode; top?: boolean; stack?: boolean; kind?: 'switch'; /** The value as words, while the group is read. */ shown?: ReactNode; /** Holds a link or a button, no setting: stays usable while the group is read. */ open?: boolean }) {
   const reading = useReading() && !open;
+  // Several boxes that are all empty say "Not set" once, not once for each box with the words between them.
+  const parts = useRef<HTMLSpanElement>(null); const [blank, setBlank] = useState(false);
+  useLayoutEffect(() => { const all = reading && parts.current ? [...parts.current.querySelectorAll('[data-shown]')] : []; setBlank(all.length > 1 && all.every((x) => x.hasAttribute('data-empty'))); }, [reading, children]);
   return (
     <div className={cx('cals-row', top && 'cals-row-top', stack && 'cals-row-stack', kind === 'switch' && 'cals-row-switch')}>
       <div className="cals-row-text">
         <label className="cals-row-label" htmlFor={htmlFor}>{label}</label>
         {help && <div className="cals-row-help">{help}</div>}
       </div>
-      {reading && shown !== undefined ? <div className="cals-row-control"><Shown>{shown}</Shown></div> : <div className="cals-row-control">{children}</div>}
+      {reading && shown !== undefined ? <div className="cals-row-control"><Shown fixed={fixed}>{shown}</Shown></div> : <div className="cals-row-control">{blank && <Shown empty>Not set</Shown>}<span className="cals-row-parts" ref={parts} hidden={blank}>{children}</span></div>}
     </div>
   );
 }
 export function SwitchRow({ label, help, checked, onChange, disabled }: { label: string; help?: ReactNode; checked: boolean; onChange: (on: boolean) => void; disabled?: boolean }) {
   const id = useId();
-  return <Row label={label} help={help} htmlFor={id} kind="switch" shown={checked ? 'On' : 'Off'}><Switch id={id} checked={checked} onChange={onChange} disabled={disabled} /></Row>;
+  return <Row label={label} help={help} htmlFor={id} kind="switch" shown={checked ? 'On' : 'Off'} fixed={disabled}><Switch id={id} checked={checked} onChange={onChange} disabled={disabled} /></Row>;
 }
 
 /** A text box that saves when the person leaves it or presses Enter. */
@@ -125,7 +128,7 @@ export function SaveOnBlurInput({ value, onSave, id, maxLength, placeholder, dis
     if (required && !next) { setText(value ?? ''); return; }
     if (next !== (value ?? '')) onSave(next);
   };
-  if (reading) return <Shown>{value ? value : 'Not set'}</Shown>;
+  if (reading) return <Shown empty={!value} fixed={disabled}>{value ? value : 'Not set'}</Shown>;
   if (area) return <Input.TextArea id={id} aria-label={label} className={className} value={text} disabled={disabled} maxLength={maxLength} placeholder={placeholder} autoSize={{ minRows: rows, maxRows: 10 }} onChange={(e) => setText(e.target.value)} onBlur={commit} />;
   return <Input id={id} aria-label={label} className={className} value={text} disabled={disabled} maxLength={maxLength} placeholder={placeholder} onChange={(e) => setText(e.target.value)} onBlur={commit} onPressEnter={(e) => (e.target as HTMLInputElement).blur()} />;
 }
@@ -139,7 +142,7 @@ export function SaveOnBlurNumber({ value, onSave, id, min, max, suffix, disabled
     if (next === null && !allowEmpty) { setDraft(value ?? null); return; }
     if (next !== (value ?? null)) onSave(next);
   };
-  if (reading) return <Shown>{value === null || value === undefined ? 'Not set' : `${value}${suffix ? ` ${suffix}` : ''}`}</Shown>;
+  if (reading) return <Shown empty={value === null || value === undefined} fixed={disabled}>{value === null || value === undefined ? 'Not set' : `${value}${suffix ? ` ${suffix}` : ''}`}</Shown>;
   return <InputNumber id={id} aria-label={label} className="cals-number" value={draft} min={min} max={max} suffix={suffix} disabled={disabled} precision={0} onChange={(v) => setDraft(v === null || v === undefined ? null : Number(v))} onBlur={() => commit(draft)} onPressEnter={() => commit(draft)} onStep={(v) => { setDraft(Number(v)); commit(Number(v)); }} />;
 }
 

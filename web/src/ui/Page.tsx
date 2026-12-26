@@ -96,6 +96,7 @@ export function Side({ title, extra, children }: { title: ReactNode; extra?: Rea
   return <section className="pg-block"><header><h2>{title}</h2>{extra}</header>{children}</section>;
 }
 
+const FIXED = ':disabled, [aria-disabled="true"], .ant-select-disabled, .ant-radio-wrapper-disabled, .ant-radio-button-wrapper-disabled, .ant-checkbox-wrapper-disabled, .ant-segmented-disabled, .ant-input-number-disabled, .ant-picker-disabled, .ant-slider-disabled, .ant-upload-disabled';
 const CONTROLS = 'input, textarea, button, [role="switch"], .ant-select, .ant-radio-wrapper, .ant-radio-button-wrapper, .ant-checkbox-wrapper, .ant-segmented, .ant-input-number, .ant-picker, .ant-slider, .ant-upload';
 /** A section of the page: a heading over a line. */
 export function Section({ title, count, extra, children, className, edits }: { title: ReactNode; count?: number; extra?: ReactNode; children: ReactNode; className?: string; /** A group of settings: see `ui/reading.tsx`. Inside `GroupsEdit` every section is one unless it says `false`. */ edits?: boolean }) {
@@ -106,8 +107,8 @@ export function Section({ title, count, extra, children, className, edits }: { t
   useEffect(() => {
     const el = body.current; if (!el) return undefined;
     const see = () => {
-      // A group with nothing to set (an empty list, a line of links) offers no Edit.
-      setAny(el.querySelector(`${CONTROLS}, [data-shown]`) !== null);
+      // A group with nothing to set (an empty list, a line of links), or with nothing this person may change, offers no Edit.
+      setAny(el.querySelector('[data-shown]:not([data-fixed])') !== null || [...el.querySelectorAll<HTMLElement>(CONTROLS)].some((c) => !c.matches(FIXED)));
       for (const c of el.querySelectorAll<HTMLElement>(CONTROLS)) { if (reading && !c.closest('a, [data-open]')) { if (!c.inert) { c.inert = true; c.dataset.read = '1'; } } else if (c.dataset.read) { c.inert = false; delete c.dataset.read; } }
     };
     see(); const watch = new MutationObserver(see); watch.observe(el, { childList: true, subtree: true }); return () => watch.disconnect();

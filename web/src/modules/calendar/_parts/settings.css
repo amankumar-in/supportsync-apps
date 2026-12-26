@@ -37,7 +37,8 @@
 .cals-row-label { display: block; font-weight: 500; color: var(--ant-color-text); cursor: default; }
 .cals-row-help { margin-top: 2px; color: var(--ant-color-text-secondary); font-size: 13px; line-height: 1.5; }
 .cals-row-control { min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.cals-row-control > .ant-select, .cals-row-control > .ant-input, .cals-row-control > .ant-input-number, .cals-row-control > .ant-picker { width: 100%; }
+.cals-row-parts:not([hidden]) { display: contents; }
+.cals-row-parts > .ant-select, .cals-row-parts > .ant-input, .cals-row-parts > .ant-input-number, .cals-row-parts > .ant-picker { width: 100%; }
 .cals-row-stack .cals-row-control { justify-content: flex-start; }
 .cals-inline { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .cals-number.ant-input-number { width: 132px; }
