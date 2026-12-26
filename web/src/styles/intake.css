@@ -70,7 +70,7 @@
 .ri-need, .ri-age { display: none; }
 @media (max-width: 600px) {
   .ri-layout { display: block; }
-  .ri-filters { display: grid; gap: var(--ss-8); width: min(18rem, calc(100vw - var(--ss-32) - var(--ss-24))); margin: 0; }
+  .ri-filters { display: grid; }
   .ri-filters .ri-filter { width: 100%; }
   .ri-main { padding: 0; border: 0; border-radius: 0; background: none; }
   .ri-page .ss-short .ri-small, .ri-page .ss-short tbody > tr > td[data-place='under'] { display: none; }
