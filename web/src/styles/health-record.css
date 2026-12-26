@@ -5,7 +5,7 @@
 .hr-part .pg-tag { margin-inline-start: var(--ss-8); }
 .hr-acts { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--ss-8); }
 .hr-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--ss-12); margin: 0; padding: var(--ss-12) 0; }
-.hr-said span { color: var(--ant-color-text-secondary); }
+.hr-said > span { color: var(--ant-color-text-secondary); }
 .hr-said.is-open { gap: var(--ss-8); color: var(--ss-warn); }
 
 .hr-unit, .hr-normal, .hr-source { color: var(--ant-color-text-secondary); }
@@ -40,7 +40,26 @@
 .hr-rec-allergy { display: flex; align-items: center; gap: var(--ss-4); color: var(--ss-bad); font-size: var(--ss-text-small); font-weight: 600; }
 .hr-rec-wrong { grid-column: 1 / -1; display: flex; align-items: center; gap: 6px; margin: 0; color: var(--ss-bad); font-size: var(--ss-text-small); }
 .hr-checks { display: grid; gap: var(--ss-8); margin-top: var(--ss-16); }
+/* The line of jumps: quiet words with their count. */
+.hr-jump { display: flex; flex-wrap: wrap; gap: var(--ss-4) var(--ss-16); margin-top: var(--ss-16); }
+.hr-jump button { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0; border: 0; background: none; font: inherit; font-weight: 600; color: var(--ant-color-text-secondary); cursor: pointer; }
+.hr-jump button:hover { color: var(--ss-ink); }
+.hr-jump button > span { font-weight: 400; }
+/* A part with nothing in it is one line: its name, what is known about it, and its actions (after the profile rows of Unify and the empty groups of Clerk).
+   The rule asks for a body that is exactly one statement, so a part with anything more keeps its full form. */
+.hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) { display: grid; grid-template-columns: var(--ss-fact-label-wide) minmax(0, 1fr) auto; align-items: center; gap: 0 var(--ss-16); min-height: 48px; margin-top: 0; border-bottom: 1px solid var(--ss-line); }
+.hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) > header { display: contents; }
+.hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) > header > h2 { grid-column: 1; margin: 0; font-size: var(--ss-text-body); }
+.hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) > header > :not(h2) { grid-column: 3; grid-row: 1; }
+.hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) > :is(.hr-said, .hr-none) { grid-column: 2; grid-row: 1; margin: 0; padding: 0; }
+.hr-part:not(:has(> .pg-section > header + :is(.hr-said, .hr-none):last-child)) + .hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) { margin-top: var(--ss-32); border-top: 1px solid var(--ss-line); }
+.hr-jump + .hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child), .hr-part:first-child > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) { margin-top: var(--ss-16); border-top: 0; }
+.hr-said > b:only-child, .hr-said > b:first-child:not(:has(+ span)) { font-weight: 400; color: var(--ant-color-text-secondary); }
+.hr-said.is-open > b { font-weight: 600; color: inherit; }
 @media (max-width: 600px) {
+  .hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) { grid-template-columns: minmax(0, 1fr) auto; padding-block: var(--ss-8); }
+  .hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) > header > :not(h2) { grid-column: 2; }
+  .hr-part > .pg-section:has(> header + :is(.hr-said, .hr-none):last-child) > :is(.hr-said, .hr-none) { grid-column: 1 / -1; grid-row: 2; }
   .hr-jump { flex-wrap: nowrap; overflow-x: auto; margin-inline: calc(var(--ss-pad) * -1); padding-inline: var(--ss-pad); scrollbar-width: none; }
   .hr-jump button { flex: none; min-height: 44px; }
   .hr-rec li { grid-template-columns: minmax(0, 1fr); }
@@ -63,6 +82,8 @@
 .hr-age { display: grid; grid-template-columns: 1fr 1.2fr; gap: var(--ss-4); }
 .hr-acts.is-start { justify-content: flex-start; }
 @media (max-width: 1220px) { .hr-ranges li { grid-template-columns: repeat(2, minmax(0, 1fr)); } .hr-ranges li > :nth-child(6) { grid-column: 1 / -1; } .hr-ranges li > .ant-btn { grid-column: 2; justify-self: end; margin: 0 0 var(--ss-8); } }
-/* On a phone a row shows no Severity column, so a life-threatening allergy says so beside its name. A wide table has the column. */
+/* On a phone a row shows no Severity column, so an allergy says how severe it is beside its name. A wide table has the column. */
 .hr-worst { margin-inline-start: var(--ss-8); }
 @media (min-width: 601px) { .hr-worst { display: none; } }
+/* "Record none" and "Ask again" are actions, so they carry the color of a link, not the gray of the statement beside them. */
+.hr-said .ant-btn-link:not(:disabled) { padding-inline: 0; color: var(--ant-color-link); }
