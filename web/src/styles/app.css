@@ -952,6 +952,10 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 /* A phone row of a table whose rows open something (platform/DataTable.tsx, `short`): the name with how it stands at the right, under it the one thing to know. About 72 px. */
 .ls-sort-slot { display: contents; }
 .ss-short tbody > tr.ant-table-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px var(--ss-12); min-height: 72px; padding: var(--ss-12) 0; }
+/* The small line under a name in a list: used by every area, so it stands here and not in one area's file. */
+.bl-under { display: block; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+.bl-under.bl-two { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.ss-stack .bl-under.bl-two { overflow: visible; -webkit-line-clamp: none; }
 /* A long name takes a second line; on one line it ran under the state at the right. */
 .ss-short tbody > tr > td[data-place='first'] { grid-area: 1 / 1; min-height: 0 !important; padding-inline-end: 0 !important; min-width: 0; }
 .ant-table-wrapper.ss-short .ant-table-tbody > tr.ant-table-row > td[data-place='first'], .ss-page .ant-table-wrapper.ss-short .ant-table-tbody > tr.ant-table-row > td[data-place='first'] { white-space: normal; overflow-wrap: anywhere; }
