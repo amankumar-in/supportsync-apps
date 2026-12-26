@@ -700,3 +700,10 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 :root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous) { border-color: transparent; background: none; box-shadow: none; padding-inline: var(--ss-4); }
 :root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled) { color: var(--ant-color-link); }
 :root .pg-notice-do .ant-btn.ant-btn-default:not(.ant-btn-dangerous):not(:disabled):hover { background: var(--ss-selected); }
+
+/* A list of work: the button that is the point of a row (Book, Accept, Approve) is soft, never the solid of the page's one step, so a list of
+   ten rows does not hold ten solid buttons; any other button in a row is a word. A dangerous one keeps its red. */
+.ant-table-wrapper .ant-table-tbody .ant-btn-primary:not(.ant-btn-dangerous, :disabled) { border-color: transparent; background: var(--ant-color-fill-secondary); color: var(--ss-ink); box-shadow: none; }
+.ant-table-wrapper .ant-table-tbody .ant-btn-primary:not(.ant-btn-dangerous, :disabled):hover { background: var(--ant-color-fill); color: var(--ss-ink); }
+.ant-table-wrapper .ant-table-tbody .ant-btn-default:not(.ant-btn-dangerous, :disabled, .ant-btn-icon-only, .ant-btn-circle, .ant-dropdown-trigger) { padding-inline: var(--ss-4); border-color: transparent; background: none; color: var(--ant-color-link); box-shadow: none; }
+.ant-table-wrapper .ant-table-tbody .ant-btn-default:not(.ant-btn-dangerous, :disabled, .ant-btn-icon-only, .ant-btn-circle, .ant-dropdown-trigger):hover { background: var(--ant-color-fill-tertiary); color: var(--ant-color-link); }
