@@ -137,6 +137,8 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
   const keptHere = offline.visits.find((v) => v.content.event_id === event.id && (v.content.occurrence ?? null) === (event.occurrence ?? null));
   // Arrival and session steps are offered only from the visit's own day, so a future visit cannot be marked done by mistake.
+  // An appointment with one member is that person's: the name is the title, and what it is for stands under it.
+  const whose = isAppointment && event.member_id && !event.is_group ? memberName(event) : null;
   const visitDay = dayOf(event.start_at, tz);
   const notYet = visitDay > todayIn(tz);
   const everyStep = isAppointment && event.can_edit ? (STATUS_FLOW[event.status] ?? []).filter((a) => (boot?.status_from?.[a.action]?.includes(event.status) ?? boot?.status_actions.includes(a.action) ?? true) && !(notYet && ['check_in', 'start', 'complete', 'no_show'].includes(a.action))) : [];
@@ -253,8 +255,9 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         <span className={cx('cal-details-swatch', cv.color(color))} aria-hidden />
         <div className="cal-details-headtext">
           <Typography.Title level={4} className={cx('cal-details-title', ['cancelled_by_member', 'cancelled_by_agency', 'rescheduled'].includes(event.status) && 'is-struck')}>
-            {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {event.title || '(No title)'}
+            {event.visibility === 'private' && <LockOutlined className="cal-details-lock" aria-label="Private" />} {whose ? <Link to={`/o/member/${event.member_id}`} onClick={onClose}>{whose}</Link> : event.title || '(No title)'}
           </Typography.Title>
+          {whose && <Typography.Text className="cal-details-what">{event.title || 'Appointment'}</Typography.Text>}
           {/* A visit set in another time zone reads in its own zone first, with the viewer's time beside it. */}
           {elsewhere
             ? <><Typography.Text className="cal-details-when">{whenText(event, elsewhere, format)} {zoneLabel(elsewhere, event.start_at)}</Typography.Text><Typography.Text type="secondary" className="cal-details-repeat">Your time: {whenText(event, tz, format)}</Typography.Text></>
@@ -298,26 +301,11 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
-      {/* The steps of this appointment. The row stands whenever it has a button: a visit of a later day has no step of the day yet, and can still be confirmed or moved. */}
-      {event.can_edit && (visitPage || primary || beside.length > 0 || movable || (['completed', 'in_session'].includes(event.status) && isAppointment)) && (
-        <div className="cal-details-flow">
-          {visitPage && <Button type="primary" loading={openingVisit} onClick={() => void openVisit()}>Open visit</Button>}
-          {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
-          {beside.map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
-          {/* The next visit is proposed for the same time a week later; the person changes it in the form. */}
-          {event.status === 'completed' && isAppointment && event.member_id && can('calendar_event.create') && <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(7, 'day').toISOString(), end_at: zoned(event.end_at).add(7, 'day').toISOString() })}>Book next visit</Button>}
-          {movable && <Button icon={<ClockCircleOutlined />} onClick={() => reschedule.open(event)}>Reschedule</Button>}
-          {(event.status === 'completed' || event.status === 'in_session') && isAppointment && (event.note_id
-            ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
-            : can('note.create') && !visitPage && <Button type={primary ? 'default' : 'primary'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
-        </div>
-      )}
-
       {isAppointment && !off && event.can_edit && event.id && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
 
       <div className="cal-details-body">
         {where}
-        {event.member_id && <MemberRow event={event} onClose={onClose} />}
+        {event.member_id && <MemberRow event={event} onClose={onClose} titled={Boolean(whose)} />}
         {event.staff_id && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· Booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
         {event.is_group && (
           <Row icon={<TeamOutlined />}>
@@ -379,6 +367,21 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
             : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${event.created_by.startsWith('from:') ? event.created_by.slice(5) : staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
         </Typography.Text>
       </div>
+      {/* The steps of this appointment stand at the foot of the panel, within reach while the facts above scroll. The row stands whenever it has a button: a visit of a later day has no step of the day yet, and can still be confirmed or moved. */}
+      {event.can_edit && (visitPage || primary || beside.length > 0 || movable || (['completed', 'in_session'].includes(event.status) && isAppointment)) && (
+        <div className="cal-details-flow">
+          {visitPage && <Button type="primary" loading={openingVisit} onClick={() => void openVisit()}>Open visit</Button>}
+          {primary && <Button type="primary" onClick={() => void actions.setStatus(event, primary.action)}>{primary.label}</Button>}
+          {beside.map((a) => <Button key={a.action} onClick={() => void actions.setStatus(event, a.action)} danger={a.action === 'no_show'}>{a.label}</Button>)}
+          {/* The next visit is proposed for the same time a week later; the person changes it in the form. */}
+          {event.status === 'completed' && isAppointment && event.member_id && can('calendar_event.create') && <Button icon={<CalendarOutlined />} onClick={() => host.newEntry({ kind: 'appointment', title: event.title, member_id: event.member_id, episode_id: event.episode_id, program_id: event.program_id, authorization_id: event.authorization_id, appointment_type_id: event.appointment_type_id, staff_id: event.staff_id, location_type: event.location_type, start_at: zoned(event.start_at).add(7, 'day').toISOString(), end_at: zoned(event.end_at).add(7, 'day').toISOString() })}>Book next visit</Button>}
+          {movable && <Button icon={<ClockCircleOutlined />} onClick={() => reschedule.open(event)}>Reschedule</Button>}
+          {(event.status === 'completed' || event.status === 'in_session') && isAppointment && (event.note_id
+            ? <Button icon={<FileTextOutlined />} onClick={() => { onClose(); navigate(`/notes/${event.note_id}`); }}>Open note</Button>
+            : can('note.create') && !visitPage && <Button type={primary ? 'default' : 'primary'} icon={<FileTextOutlined />} onClick={() => { onClose(); void actions.startNote(event); }}>Write note</Button>)}
+        </div>
+      )}
+
       {reschedule.dialog}
       {charging && <NewChargeDrawer open onClose={() => setCharging(false)} memberId={event.member_id} visit={{ event_id: event.instance_id, values: Object.fromEntries(Object.entries({ service_date: visitDay, service_code: event.service_code, place_of_service: event.place_of_service, payer_id: event.payer_id, program_id: event.program_id, episode_id: event.episode_id, rendering_user_id: event.staff_id }).filter(([, x]) => x)) }} onCreated={() => { setCharging(false); void queryClient.invalidateQueries({ queryKey: ['cal', 'event'] }); }} />}
       {starting && event.member_id && <StartFormModal open onClose={() => setStarting(null)} memberId={event.member_id} memberName={memberName(event)} formId={starting} episodeId={event.episode_id ?? undefined} />}
@@ -439,7 +442,7 @@ function Row({ icon, children }: { icon: ReactNode; children: ReactNode }) {
 }
 
 /** The member, with phone numbers for people allowed to see them. */
-function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void }) {
+function MemberRow({ event, onClose, titled }: { event: CalEvent; onClose: () => void; /** The panel's title is this member's name already. */ titled?: boolean }) {
   const { can } = useMeta();
   const allowed = can('member.view');
   const { data } = useRecord(allowed ? 'member' : '__none__', allowed ? event.member_id ?? undefined : undefined);
@@ -448,11 +451,12 @@ function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void })
   // With a safe number on file only that one is offered to press (lib/phone-note.ts).
   const phones = record ? (dialOf(record).safe ? [dialOf(record).dial] : [record.phone, record.phone_alt]).filter(Boolean) as string[] : [];
   const others = (event.member_ids ?? []).filter((m) => m !== event.member_id);
+  if (titled && !phones.length && !others.length) return null;
   return (
-    <Row icon={<UserOutlined />}>
+    <Row icon={titled ? <PhoneOutlined /> : <UserOutlined />}>
       <div>
-        {name ? <Link to={`/o/member/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">Member (no access to details)</Typography.Text>}
-        {phones.length > 0 && <div className="cal-details-phones">{phones.map((p) => <a key={p} href={`tel:${p}`}><PhoneOutlined /> {formatPhone(p)}</a>)}</div>}
+        {titled ? null : name ? <Link to={`/o/member/${event.member_id}`} onClick={onClose} className="cal-details-member">{name}</Link> : <Typography.Text type="secondary">Member (no access to details)</Typography.Text>}
+        {phones.length > 0 && <div className="cal-details-phones">{phones.map((p) => <a key={p} href={`tel:${p}`}>{!titled && <PhoneOutlined />} {formatPhone(p)}</a>)}</div>}
         {others.length > 0 && <div className="cal-note">Also: {others.map((m) => event._labels?.members?.[m] ?? 'Member').join(', ')}</div>}
       </div>
     </Row>
