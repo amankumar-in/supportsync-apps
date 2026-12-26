@@ -13,7 +13,7 @@ import { formatDate, formatPhone, fromNow } from '../../../lib/format';
 import { useMeta } from '../../../lib/meta';
 import { useRecords } from '../../../lib/records';
 import { AddStaffDialog } from './AddStaffDialog';
-import { PersonCell, StaffPageFrame, StatusTag, caseloadText, statusOf, useWorkforce, type Person } from './shared';
+import { PeopleFrame, PersonCell, StatusTag, caseloadText, statusOf, useWorkforce, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Icon } from '../../../ui/Icon';
 import { Notice, Status } from '../../../ui/Page';
@@ -26,7 +26,7 @@ interface OrgNode { person: { userId: string; name: string; title: string | null
 
 const FILTERS = ['role', 'program', 'language', 'site', 'tag', 'status'] as const;
 
-export function DirectoryPage() {
+export function Directory() {
   const { can, meta } = useMeta();
   const [adding, setAdding] = useState(false); const [importing, setImporting] = useState(false);
   const { message, modal } = App.useApp();
@@ -88,7 +88,7 @@ export function DirectoryPage() {
     <Select aria-label="Status" value={status} onChange={(v: string) => filter('status')(v === 'current' ? undefined : v)} options={[{ value: 'current', label: 'Current' }, { value: 'invited', label: 'Invited' }, { value: 'external', label: 'External' }, { value: 'onboarding', label: 'Onboarding' }, { value: 'offboarding', label: 'Offboarding' }, { value: 'former', label: 'Inactive' }, { value: 'all', label: 'All' }]} />
   </>;
   return (
-    <StaffPageFrame title="Directory" actions={can('setup.users') && <>{can('data.import') && <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)}>Import</Button>}{can('data.export') && shown.length > 0 && <Button loading={saving} onClick={() => void download()}>Export</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
+    <PeopleFrame actions={can('setup.users') && <>{can('data.import') && <Button icon={<Icon name="upload" />} onClick={() => setImporting(true)}>Import</Button>}{can('data.export') && shown.length > 0 && <Button loading={saving} onClick={() => void download()}>Export</Button>}<Button type="primary" icon={<Icon name="plus" />} onClick={() => setAdding(true)}>Add staff member</Button></>}>
       {dir.error ? <Notice of={[{ tone: 'bad', title: 'Could not load directory', why: (dir.error as Error).message }]} /> : dir.isLoading ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
           <StaffFigures />
@@ -108,7 +108,7 @@ export function DirectoryPage() {
       {naming && <ViewDialog object="staff_profile" config={{ filters: Object.entries(set).map(([field, value]) => ({ field, op: 'eq', value })) }} onClose={() => setNaming(false)} onSaved={(id) => { setChosen(id); void views.refetch(); }} />}
       {importing && <StartImport object="staff" types={[{ key: 'staff', plural: 'Staff' }]} onClose={() => setImporting(false)} />}
       {adding && <AddStaffDialog onClose={() => setAdding(false)} />}
-    </StaffPageFrame>
+    </PeopleFrame>
   );
 }
 

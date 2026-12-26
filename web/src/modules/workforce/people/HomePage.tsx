@@ -43,8 +43,8 @@ function boxes(h: Home, me: string) {
     ]),
     staff: h.canManage ? shownCounts([
       { value: h.staff.invited, label: 'Invited', to: '/workforce/staff?status=invited' },
-      { value: h.staff.onboarding, label: 'Onboarding', to: '/workforce/onboarding' },
-      { value: h.staff.leaving, label: 'Offboarding', to: '/workforce/onboarding' },
+      { value: h.staff.onboarding, label: 'Onboarding', to: '/workforce/staff?view=onboarding' },
+      { value: h.staff.leaving, label: 'Offboarding', to: '/workforce/staff?view=onboarding' },
       { value: h.staff.no_supervisor, label: 'No supervisor', to: '/workforce/staff', alert: true },
     ]) : [],
     credentials: c ? shownCounts([

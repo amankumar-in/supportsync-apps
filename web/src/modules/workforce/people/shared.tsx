@@ -8,11 +8,18 @@ import { initials, formatNumber } from '../../../lib/format';
 import '../../../styles/workforce.css';
 import { toneOf } from '../../../ui/tone';
 import { Status, Head, Page } from '../../../ui/Page';
+import { ViewTabs, viewPath, type ViewDef } from '../../../platform/Views';
 
-/** A page of the Staff area. One that shares its menu entry with others (`under` in shell/nav.tsx) shows the switch by itself. */
+/** A page of the Staff area. */
 export function StaffPageFrame({ title, about, actions, children, tag }: { title: ReactNode; about?: ReactNode; actions?: ReactNode; children: ReactNode; tag?: ReactNode }) {
   return <Page className="wf-page"><Head title={title} status={tag} about={about} actions={actions} />{children}</Page>;
 }
+
+/** Staff, the page the area opens: the directory, the onboarding and offboarding checklists and productivity were pages of their own until 2026-12-26 and are its views (`platform/Views.tsx`). */
+export type PeopleView = 'directory' | 'onboarding' | 'productivity';
+export const PEOPLE_VIEWS: Array<ViewDef<PeopleView>> = [{ key: 'directory', label: 'Directory' }, { key: 'onboarding', label: 'Onboarding', may: ['workforce.manage', 'workforce.hr'] }, { key: 'productivity', label: 'Productivity' }];
+export const peopleView = (view: PeopleView, query = '') => viewPath('/workforce/staff', 'directory', view, query);
+export function PeopleFrame({ actions, children }: { actions?: ReactNode; children: ReactNode }) { return <Page className="wf-page"><Head title="Staff" actions={actions} /><ViewTabs views={PEOPLE_VIEWS} />{children}</Page>; }
 
 export const useWorkforce = <T,>(path: string, enabled = true) => useQuery({ queryKey: ['workforce', path], queryFn: () => api<T>(`/api/workforce/${path}`), enabled });
 export function useWorkforceRefresh() {

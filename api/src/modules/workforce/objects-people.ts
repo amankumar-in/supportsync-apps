@@ -770,7 +770,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'productivity_target', label: 'Productivity target', plural: 'Productivity targets', group: 'workforce', icon: 'rise', hidden: true, route: '/workforce/productivity',
+  key: 'productivity_target', label: 'Productivity target', plural: 'Productivity targets', group: 'workforce', icon: 'rise', hidden: true, route: '/workforce/staff?view=productivity',
   description: 'Productivity targets',
   nameTemplate: '{metric}',
   rowFilter: (ctx, param) => { const one = aboutStaff('user_id')(ctx, param); return one && `(t.user_id is null or ${one})`; },

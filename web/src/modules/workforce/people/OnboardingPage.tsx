@@ -2,7 +2,7 @@
 // each item with who does it and when it is due, templates for new hires and for people leaving, and a warning
 // about what depends on a person before their offboarding starts.
 import { MinusCircleOutlined } from '@ant-design/icons';
-import { Button, Card, Checkbox, Form, Input, InputNumber, Modal, Progress, Select, Space, Tabs, Typography } from 'antd';
+import { Button, Card, Checkbox, Form, Input, InputNumber, Modal, Progress, Select, Space, Typography } from 'antd';
 import { DatePicker } from '../../../platform/pickers';
 import type { ColumnsType } from 'antd/es/table';
 import dayjs from 'dayjs';
@@ -15,7 +15,8 @@ import { useRecords } from '../../../lib/records';
 import type { RecordRow } from '../../../lib/types';
 import { RecordForm } from '../../../platform/RecordForm';
 import { Loading, useActions, usePick, useRefreshOnSave } from './helpers';
-import { StaffPageFrame, useWorkforce, useWorkforceRefresh, type Person } from './shared';
+import { States } from '../../../platform/Views';
+import { PeopleFrame, useWorkforce, useWorkforceRefresh, type Person } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { DATE_FORMATS } from '../../../lib/dates-input';
 import { Icon } from '../../../ui/Icon';
@@ -29,25 +30,25 @@ interface Step { title: string; owner: 'new_hire' | 'hr' | 'it' | 'supervisor'; 
 const OWNERS = [{ value: 'new_hire', label: 'New hire' }, { value: 'hr', label: 'HR' }, { value: 'it', label: 'IT' }, { value: 'supervisor', label: 'Supervisor' }];
 const TASK_STATUS: Record<string, { label: string; color?: string }> = { done: { label: 'Done', color: 'green' }, cancelled: { label: 'Canceled' }, in_progress: { label: 'In progress', color: 'blue' }, open: { label: 'To do' }, todo: { label: 'To do' }, pending: { label: 'To do' } };
 
-export function OnboardingPage() {
+export function Onboarding() {
   const { can } = useMeta();
   const refresh = useWorkforceRefresh();
   const runs = useWorkforce<{ runs: Run[] }>('checklists');
   const [starting, setStarting] = useState(false);
   const manage = can('workforce.manage');
-  const [params, setParams] = useSearchParams();
+  const [params] = useSearchParams(); const tab = params.get('tab') === 'templates' && can('staff_checklist_template.view') ? 'templates' : 'runs';
   return (
-    <StaffPageFrame title="Onboarding" actions={manage ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>Start checklist</Button> : undefined}>
+    <PeopleFrame actions={manage ? <Button type="primary" icon={<Icon name="plus" />} onClick={() => setStarting(true)}>Start checklist</Button> : undefined}>
       <Loading query={runs}>
         {(d) => (
-          <Tabs activeKey={params.get('tab') ?? 'runs'} onChange={(tab) => { setParams(tab === 'runs' ? {} : { tab }, { replace: true }); refresh(); }} items={[
-            { key: 'runs', label: 'Checklists', children: <RunsTable runs={d.runs} /> },
-            ...(can('staff_checklist_template.view') ? [{ key: 'templates', label: 'Templates', children: <Templates /> }] : []),
-          ]} />
+          <>
+            {can('staff_checklist_template.view') && <div className="ss-list-toolbar"><States value={tab} onChange={refresh} options={[{ value: 'runs', label: 'Checklists' }, { value: 'templates', label: 'Templates' }]} /></div>}
+            {tab === 'templates' ? <Templates /> : <RunsTable runs={d.runs} />}
+          </>
         )}
       </Loading>
       {starting && <StartDialog onClose={() => setStarting(false)} onDone={refresh} />}
-    </StaffPageFrame>
+    </PeopleFrame>
   );
 }
 

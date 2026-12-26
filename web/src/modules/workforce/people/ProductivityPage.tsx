@@ -6,14 +6,14 @@ import { useState } from 'react';
 import { formatDate } from '../../../lib/format';
 import { RecordsCard } from '../../billing/RecordsCard';
 import { Loading, usePick, useRefreshOnSave } from './helpers';
-import { PersonCell, StaffPageFrame, useWorkforce } from './shared';
+import { PeopleFrame, PersonCell, useWorkforce } from './shared';
 import { DataTable } from '../../../platform/DataTable';
 import { Status } from '../../../ui/Page';
 
 interface Row { target_id: string; user_id: string; name: string; role: string; metric: string; period: string; target: number; actual: number | null; percent: number | null; from: string; personal: boolean }
 interface Data { today: string; monthStart: string; weekStart: string; rows: Row[]; targets: number; canManage: boolean }
 
-export function ProductivityPage() {
+export function Productivity() {
   const pick = usePick();
   const data = useWorkforce<Data>('productivity');
   const [q, setQ] = useState('');
@@ -22,7 +22,7 @@ export function ProductivityPage() {
   const [period, setPeriod] = useState<string>();
   useRefreshOnSave('productivity_target');
   return (
-    <StaffPageFrame title="Productivity">
+    <PeopleFrame>
       <Loading query={data}>
         {(d) => {
           const roles = [...new Set(d.rows.map((r) => r.role))].sort();
@@ -50,6 +50,6 @@ export function ProductivityPage() {
           );
         }}
       </Loading>
-    </StaffPageFrame>
+    </PeopleFrame>
   );
 }

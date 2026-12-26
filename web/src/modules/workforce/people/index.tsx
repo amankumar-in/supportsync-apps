@@ -1,5 +1,6 @@
 // Staff: people records (directory, profiles), credentialing, training, supervision, time off and onboarding.
 import { later, lazy } from '../../../lib/ahead';
+import { ToView } from '../../../platform/Views';
 import { registerModule, registerRecordExtras } from '../../registry';
 import { AssignCareManager } from './AssignDialog';
 
@@ -19,13 +20,13 @@ registerRecordExtras('training_course', (record) => ({ tabs: [{ key: 'versions',
 registerModule({
   routes: [
     { path: '/workforce', element: page(() => import('./HomePage'), 'StaffHomePage') },
-    { path: '/workforce/staff', element: page(() => import('./DirectoryPage'), 'DirectoryPage') },
+    { path: '/workforce/staff', element: page(() => import('./PeoplePage'), 'PeoplePage') },
     { path: '/workforce/staff/:userId', element: page(() => import('./StaffPage'), 'StaffPage') },
     { path: '/workforce/credentials', element: page(() => import('./CredentialsPage'), 'CredentialsPage') },
     { path: '/workforce/training', element: page(() => import('./TrainingPage'), 'TrainingPage') },
     { path: '/workforce/supervision', element: page(() => import('../../clinical/supervision/SupervisionPage'), 'OldSupervision') },
-    { path: '/workforce/onboarding', element: page(() => import('./OnboardingPage'), 'OnboardingPage') },
-    { path: '/workforce/productivity', element: page(() => import('./ProductivityPage'), 'ProductivityPage') },
+    { path: '/workforce/onboarding', element: () => <ToView base="/workforce/staff" first="directory" view="onboarding" /> },
+    { path: '/workforce/productivity', element: () => <ToView base="/workforce/staff" first="directory" view="productivity" /> },
     { path: '/workforce/settings', element: page(() => import('./SettingsPage'), 'SettingsPage') },
   ],
 });

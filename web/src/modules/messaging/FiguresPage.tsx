@@ -35,7 +35,7 @@ export function FiguresPage() {
   const f = figures.data;
   return (
     <Page>
-      <Head title="Messaging metrics" tab="Messaging metrics" actions={<Segmented aria-label="Period" options={PERIODS} value={days} onChange={setDays} />} />
+      <Head title="Messaging metrics" tab="Messaging metrics" back={can('reports.view') ? { to: '/reports?tab=reports', label: 'Reports' } : undefined} actions={<Segmented aria-label="Period" options={PERIODS} value={days} onChange={setDays} />} />
       {!f ? <Skeleton active paragraph={{ rows: 8 }} /> : (
         <>
           <DataTable<Line> rowKey="name" opens={null} pagination={false} dataSource={lines(f)}

@@ -27,7 +27,6 @@ registerModule({
     { key: 'msg-chat', label: 'Staff chat', path: '/chat', group: 'messaging', permission: 'feature.chat', order: 2 },
     { key: 'msg-broadcasts', label: 'Broadcasts', path: '/messages/broadcasts', group: 'messaging', permission: 'broadcast.view', order: 3 },
     { key: 'msg-templates', label: 'Message templates', path: '/messages/templates', group: 'messaging', permission: 'message_template.view', order: 4 },
-    { key: 'msg-figures', label: 'Messaging metrics', path: '/messages/figures', group: 'messaging', permission: 'messaging.members', order: 6 },
     { key: 'msg-notifications', label: 'Notifications', path: '/notifications', group: 'messaging', order: 5 },
     { key: 'setup-messaging', label: 'Texting and email', path: '/setup/messaging', group: 'setup', permission: 'setup.integrations', order: 7 },
   ],
