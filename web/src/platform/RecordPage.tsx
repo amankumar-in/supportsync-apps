@@ -254,7 +254,9 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   items.forEach((item, at) => { const kind = Object.keys(OWN_TAB).find((k) => OWN_TAB[k] === item.key); const rel = kind ? def.related?.find((r) => r.object === kind) : undefined; const n = rel ? counts.data?.counts[`${rel.object}.${rel.field}`] : 0; if (n) items[at] = { ...item, label: <span>{item.label}<Count n={n} /></span> }; });
   // Under the name: the ways to reach this person or place that work for it, never a dead one.
   const filled = (type: string) => def.fields.find((f) => f.type === type && !/fax/.test(f.key) && typeof record[f.key] === 'string' && record[f.key] && !record._masked?.includes(f.key));
-  const reachable = def.fields.some((f) => f.type === 'phone' || f.type === 'email'); const callField = filled('phone'); const mailField = filled('email');
+  // A record about a member is not somebody to reach: the face and the ways to call belong to the member, who is named under the title.
+  const reachable = !def.fields.some((f) => f.key === 'member_id') && def.fields.some((f) => f.type === 'phone' || f.type === 'email');
+  const whose = object !== 'member' && !person && aboutId && labels?.member_id ? <span><Link to={`/o/member/${aboutId}`}>{labels.member_id}</Link></span> : null; const callField = filled('phone'); const mailField = filled('email');
   // A message begins with a person: on an organization it goes to its main contact, and without one there is no button.
   const isPerson = def.fields.some((f) => f.key === 'last_name');
   const talk = items.some((i) => i.key === 'messages') && isPerson ? () => setTab('messages', null) : !isPerson && main && can('conversation.view') ? () => navigate(`/o/contact/${main.id}?tab=messages`) : null;
@@ -282,7 +284,7 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
       {inError.dialog}
       <Head
         back={belongsTo(record, can, object) ?? { to: listPath(def), label: def.plural }} title={own?.title || person || record._name || 'Untitled'} photo={own?.photo ?? (whole && reachable ? <Face name={String(record._name ?? '')} size="head" /> : undefined)} status={own?.status ?? <>{statusField && !(whole && phone) && <FieldValue field={statusField} record={record} />}<AfterOutage object={object} record={record} /></>}
-        about={own ? <>{own.about}{reach}</> : (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? `${def.label} ${number}` : <>{whole && phone && statusField && <span><FieldValue field={statusField} record={record} /></span>}{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
+        about={own ? <>{own.about}{reach}</> : (person ? [labels?.program_id, `${def.label} ${number}`].filter(Boolean).join(', ') : number && !String(record._name ?? '').includes(number) ? <>{whose}<span>{`${def.label} ${number}`}</span></> : <>{whose}{whole && phone && statusField && <span><FieldValue field={statusField} record={record} /></span>}{typeField ? <span><FieldValue field={typeField} record={record} plain /></span> : <span>{def.label}</span>}{whole && <MainContact def={def} id={id} />}{reach}</>)}
         actions={(
           <>
             <MoreActions
