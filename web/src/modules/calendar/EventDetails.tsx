@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { dialOf } from '../../lib/phone-note';
 import { showRecordPanel } from '../../platform/record-panels';
 import { formatDate, formatDateTime, zoned } from '../../lib/format';
 import { VisitLocation } from './VisitLocation';
@@ -440,7 +441,8 @@ function MemberRow({ event, onClose }: { event: CalEvent; onClose: () => void })
   const { data } = useRecord(allowed ? 'member' : '__none__', allowed ? event.member_id ?? undefined : undefined);
   const name = memberName(event);
   const record = data as Record<string, unknown> | undefined;
-  const phones = record ? [record.phone, record.phone_alt].filter(Boolean) as string[] : [];
+  // With a safe number on file only that one is offered to press (lib/phone-note.ts).
+  const phones = record ? (dialOf(record).safe ? [dialOf(record).dial] : [record.phone, record.phone_alt]).filter(Boolean) as string[] : [];
   const others = (event.member_ids ?? []).filter((m) => m !== event.member_id);
   return (
     <Row icon={<UserOutlined />}>

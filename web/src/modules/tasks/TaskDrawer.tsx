@@ -14,11 +14,12 @@ import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { api, ApiError } from '../../lib/api';
 import { Changes, type HistoryEntry } from '../../platform/Changes';
-import { formatPhone, fromNow, initials, agencyToday, formatDate } from '../../lib/format';
+import { fromNow, initials, agencyToday, formatDate } from '../../lib/format';
 import { useMeta } from '../../lib/meta';
 import { usePickLabel } from '../clinical/shared';
 import { listRecords, useRecord } from '../../lib/records';
-import { phoneNotes } from '../../lib/phone-note';
+import { dialOf, phoneNotes } from '../../lib/phone-note';
+import { Dial } from '../../platform/Dial';
 import { FieldValue, recordPath } from '../../platform/FieldValue';
 import { EditableValue, isFilled } from '../../platform/RecordDetails';
 import type { RecordRow } from '../../lib/types';
@@ -409,13 +410,13 @@ function MemberWork({ task }: { task: TaskRow }) {
   const { can } = useMeta(); const label = usePickLabel();
   const member = useRecord('member', task.member_id!).data;
   if (!member) return null;
-  const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
+  const notes = phoneNotes(member, 'phone');
   const about = new URLSearchParams({ task: task.id, member: task.member_id!, ...(task.episode_id ? { episode: task.episode_id } : {}) });
   // Known before the call starts, so that an interpreter is on the line (NFR-194).
   const spoken = String(member.spoken_language ?? member.written_language ?? ''); const speaks = [spoken && spoken !== 'english' ? `Speaks ${label('language', spoken)}` : '', member.interpreter_needed ? 'interpreter needed' : ''].filter(Boolean).join(', ');
   return (
     <div className="tk-work">
-      {phone ? <span className={notes.length ? 'tk-work-alert' : undefined}><a href={`tel:${phone}`}>{formatPhone(phone)}</a> {notes.join(', ')}</span> : <span>No phone</span>}
+      <span className={notes.length || dialOf(member).safe ? 'tk-work-alert' : undefined}><Dial of={member} /></span>
       {speaks && <span className={member.interpreter_needed ? 'tk-work-alert' : undefined}>{speaks.charAt(0).toUpperCase() + speaks.slice(1)}</span>}
       <Link to={`/o/member/${task.member_id}`}>Open member</Link>
       {can('note.create') && !['done', 'cancelled'].includes(task.status) && <Link to={`/notes/new?${about}`}><Button size="small" icon={<Icon name="note" />}>Write note</Button></Link>}

@@ -5,7 +5,6 @@ import { Button, Popover, Tooltip } from 'antd';
 import { useContext, useState } from 'react';
 import { Link } from 'react-router';
 import { agencyToday, formatDate, formatPhone } from '../../lib/format';
-import { phoneNotes } from '../../lib/phone-note';
 import { count } from '../eligibility/shared';
 import { flagWords } from '../clinical/shared';
 import { useMeta } from '../../lib/meta';
@@ -22,6 +21,7 @@ import { MemberTodos } from '../tasks/MemberTodos';
 import { later } from '../../lib/ahead';
 import { useCase } from './case';
 import { MemberCoverageFacts } from './CoverageFacts';
+import { Dial } from '../../platform/Dial';
 import { AddStickyNote, MemberPhoto, useAlerts } from './ChartNotes';
 import { ContactDialog } from './ContactDialog';
 import { MemberSummary } from './MemberSummary';
@@ -72,7 +72,6 @@ function About({ member }: { member: RecordRow }) {
   const { option, can, personName } = useMeta();
   const danger = Boolean(useOpenCrisis(member.id).data?.crisis);
   const current = useCase(member.id).data; const ep = current?.episode; const episode = useRecord('episode', ep && can('episode.view') ? ep.id : undefined).data;
-  const phone = member.phone ? String(member.phone) : null; const notes = phoneNotes(member, 'phone');
   const manager = ep?.care_manager_id ?? (member.care_manager_id as string | null);
   const allowed = can('diagnosis.view') || can('allergy.view') || can('medication.view');
   const chart = useChart(allowed ? String(member.id) : undefined).data;
@@ -92,7 +91,8 @@ function About({ member }: { member: RecordRow }) {
     // and the page must warn also when nothing else does (COMP-160).
     member.unsafe_to_text === true ? 'Unsafe to text' : null,
     member.confidential_address === true ? 'Confidential address' : null,
-    typeof member.safe_phone === 'string' && member.safe_phone ? `Safe number ${formatPhone(member.safe_phone)}` : null,
+    // The safe number itself is the number to press in the line above (Dial); here stands only that one is to be used.
+    typeof member.safe_phone === 'string' && member.safe_phone ? 'Call the safe number only' : null,
     typeof member.quiet_start === 'string' && typeof member.quiet_end === 'string' ? `No messages ${formatClockTime(member.quiet_start)} to ${formatClockTime(member.quiet_end)}` : null,
     member.discreet_notices === true && !member.safety_hold ? 'Discreet notices' : null,
     allergies && allergies.list.length > 0 ? `Allergies: ${allergyWords(allergies.list)}` : null,
@@ -109,7 +109,7 @@ function About({ member }: { member: RecordRow }) {
         {primary && <span className="mh-dx">{[primary.code, primary.description].filter(Boolean).join(' ')}</span>}
       </p>
       <p className="mh-id">
-        {phone ? <span><a href={`tel:${phone}`} data-dial={String(member.id)}>{formatPhone(phone)}</a>{notes.length > 0 && <b className="mh-note">{notes.join(', ')}</b>}</span> : <span>No phone</span>}
+        <Dial of={member} id={String(member.id)} />
         {speaks && <span>{speaks}</span>}
         {talk.filter((t) => !(member.interpreter_needed && t.startsWith('interpreter'))).map((t) => <span key={t}>{t}</span>)}
         {Boolean(member.written_language && member.written_language !== (member.spoken_language ?? 'english')) && <span className="mh-more">Reads {label('language', member.written_language)}</span>}

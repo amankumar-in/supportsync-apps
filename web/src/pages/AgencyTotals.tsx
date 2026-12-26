@@ -32,12 +32,12 @@ export function AgencyTotals() {
       {q.isPending ? <Skeleton active title={false} paragraph={{ rows: 2 }} />
         : q.error || !q.data ? <Alert type="error" showIcon title="The totals could not be loaded." action={<Button size="small" onClick={() => void q.refetch()}>Try again</Button>} />
           : <Figures label="Your agency" items={q.data.totals.map((t) => ({ key: t.key, label: t.label, value: said(t.value, t.under), late: t.key === 'late' && Boolean(t.value), on: open === t.key, onPick: () => setOpen(open === t.key ? null : t.key) }))} />}
-      {/* Why a figure reads "Fewer than": said once, beside the figures, while one of them does. */}
-      {q.data?.totals.some((t) => t.value === null || t.parts.some((p) => p.value === null)) && <p className="hm-why">Counts under {q.data.totals[0]?.limit ?? 11} are not shown exactly, so that no person can be told from a number.</p>}
+      {/* Why a figure is not shown: said once. The rule counts people, not records (reports/suppress.ts): 12 late tasks about 9 members are not shown. */}
+      {q.data?.totals.some((t) => t.value === null || t.parts.some((p) => p.value === null)) && <p className="hm-why">A figure about fewer than {q.data.totals[0]?.limit ?? 11} people is not shown exactly, so that no person can be told from a number.</p>}
       {shown && (
         <div className="hm-made">
           <h3 className="hm-sub">{shown.label}: {shown.by.charAt(0).toLowerCase() + shown.by.slice(1)}</h3>
-          {shown.parts.length ? <dl className="hm-facts">{shown.parts.map((p) => <div key={p.label}><dt>{p.label}</dt><dd>{said(p.value, shown.limit)}</dd></div>)}</dl> : <p className="dy-none">None</p>}
+          {shown.parts.length ? <dl className="hm-facts">{shown.parts.map((p) => <div key={p.label}><dt>{p.label}</dt><dd>{said(p.value)}</dd></div>)}</dl> : <p className="dy-none">None</p>}
           {list && can(list.may) && <Link to={list.to}>{list.label}</Link>}
         </div>
       )}

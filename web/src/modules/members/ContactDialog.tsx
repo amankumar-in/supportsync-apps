@@ -2,6 +2,7 @@
 // how and when it is safe to make contact and what was already tried; logging takes a method, an outcome and a save.
 // Every attempt logged here is the same record the outreach count, the clocks, the workflow and billing read.
 // Precedent: call logging in a CRM (Salesforce "Log a Call", HubSpot call outcome), with the outreach rules on top.
+import { Dial } from '../../platform/Dial';
 import { AiTextItem } from '../ai/AiTextItem';
 import { CheckCircleFilled, StopOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -19,7 +20,7 @@ import { Fold } from '../../ui/Page';
 import '../../styles/members.css';
 
 export interface ContactContext {
-  member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; location_times?: string | null; location_ask_for?: string | null; mail_returned_on?: string | null; safety_hold: boolean };
+  member: { id: string; name: string; text_gap: string | null; email_gap: string | null; phone: string | null; safe_phone?: string | null; phone_alt: string | null; email: string | null; language: string | null; best_time: string | null; preferred_contact: string | null; ok_voicemail: boolean | null; ok_text: boolean | null; ok_email: boolean | null; ok_mail: boolean | null; phone_no_calls: boolean; phone_alt_no_calls: boolean; phone_alt_ok_voicemail: boolean | null; quiet_start: string | null; quiet_end: string | null; no_fixed_address: boolean; location_notes: string | null; location_times?: string | null; location_ask_for?: string | null; mail_returned_on?: string | null; safety_hold: boolean };
   notes: string[]; cautions: string[]; helpers: Array<{ id: string; first_name: string | null; last_name: string | null; relationship: string | null; phone: string | null; may_discuss: boolean | null; language: string | null; may_be_told: { words: string; basis: 'consent' | 'authority' | 'emergency' | 'none' } | null }>;
   episode: null | { id: string; number: string; stage: string; agreed: boolean; attempts: number; required: number | null; in_person: number; minimum_met: boolean; started: string | null; last_contact_on: string | null; engagement_status: string | null };
   referralId: string | null; nextAttemptOn: string | null; today: string; canLog: boolean; startable?: Array<{ id: string; name: string; type: string }>;
@@ -72,7 +73,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
   // What was used follows the method: an address for an email, a number for a call or text, nothing for a visit. What the person typed stays.
   useEffect(() => {
     if (!d || !chosenMethod) return;
-    const phones = [d.member.phone_no_calls ? null : d.member.phone, d.member.phone_alt_no_calls ? null : d.member.phone_alt, ...d.helpers.map((h) => h.phone)].filter(Boolean).map((x) => formatPhone(x));
+    const phones = [...(d.member.safe_phone ? [d.member.safe_phone] : [d.member.phone_no_calls ? null : d.member.phone, d.member.phone_alt_no_calls ? null : d.member.phone_alt]), ...d.helpers.map((h) => h.phone)].filter(Boolean).map((x) => formatPhone(x));
     const now = String(form.getFieldValue('contactUsed') ?? '');
     if (now && now !== d.member.email && !phones.includes(now)) return;
     form.setFieldValue('contactUsed', chosenMethod === 'email' ? d.member.email ?? undefined : ['phone', 'text'].includes(chosenMethod) ? phones[0] : undefined);
@@ -187,7 +188,7 @@ export function ContactDialog({ memberId, method, onClose }: { memberId: string;
             )}
             </>;
             return phone
-              ? <section className="cs-contact-how" aria-label="Contact details">{alerts}<p className="cs-contact-number">{d.member.phone ? <a href={`tel:${d.member.phone}`}>{formatPhone(d.member.phone)}</a> : 'No phone'}{d.member.phone_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</p><Fold title="Details, family and earlier attempts">{rest}</Fold></section>
+              ? <section className="cs-contact-how" aria-label="Contact details">{alerts}<p className="cs-contact-number"><Dial of={d.member} />{!d.member.safe_phone && d.member.phone_no_calls && <Tag color="red" variant="filled">Do not call</Tag>}</p><Fold title="Details, family and earlier attempts">{rest}</Fold></section>
               : <section className="cs-contact-how" aria-label="Contact details">{alerts}{rest}</section>;
           })()}
           {d.canLog && (

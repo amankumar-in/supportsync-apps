@@ -62,15 +62,15 @@ export async function listRequests(ctx: Ctx) {
   const at = now();
   const rows = await loadRows(ctx.agency.id, at, new Date(at.getTime() + 365 * 86_400_000), { where: `t.status = 'requested'` });
   const shown = (await presentAll(ctx, rows.map((row) => asInstance(row)))).filter((e) => e.can_edit && e.access === 'details');
-  const asked = ctx.can('appointment_request.view') ? await query<RequestRow & { member_name: string; phone: string | null; phone_no_calls: boolean | null; confidential_phone: boolean | null; safety_hold: boolean | null }>(
-    `select r.id, r.member_id, r.reason, r.preferred, r.status, r.event_id, r.created_at, r.asked_by, r.answer_note, ${calledNameSql('m')} as member_name, m.phone, m.phone_no_calls, m.confidential_phone, m.safety_hold
+  const asked = ctx.can('appointment_request.view') ? await query<RequestRow & { member_name: string; phone: string | null; safe_phone: string | null; phone_no_calls: boolean | null; confidential_phone: boolean | null; safety_hold: boolean | null }>(
+    `select r.id, r.member_id, r.reason, r.preferred, r.status, r.event_id, r.created_at, r.asked_by, r.answer_note, ${calledNameSql('m')} as member_name, m.phone, m.safe_phone, m.phone_no_calls, m.confidential_phone, m.safety_hold
        from o_appointment_request r join o_member m on m.id = r.member_id and m.deleted_at is null where r.agency_id = $1 and r.deleted_at is null and r.status in ('open', 'proposed') order by r.created_at`, [ctx.agency.id]) : [];
   const seen = await visibleMembers(ctx, asked.map((a) => a.member_id));
   // How to reach the person before deciding. A lead's number only for who may see leads; the engine decides which of them.
   // A number that the role may not see, or that nobody may call or put on paper, is said in words, never shown.
   const closed = async (object: string) => { const f = (await objectFor(ctx, object)).fieldMap.get('phone'); return !f || f.display === 'masked'; };
   const [memberClosed, leadClosed] = [asked.length ? await closed('member') : true, ctx.can('lead.view') ? await closed('lead') : true];
-  const memberPhone = (m: (typeof asked)[number]) => (memberClosed ? (m.phone ? 'Restricted' : null) : m.phone_no_calls ? 'Do not call' : memberReach(m as unknown as Record<string, unknown>, 'print').phone ?? (m.phone ? 'Confidential number' : null));
+  const memberPhone = (m: (typeof asked)[number]) => (memberClosed ? (m.phone || m.safe_phone ? 'Restricted' : null) : m.safe_phone && m.safety_hold !== true ? m.safe_phone : m.phone_no_calls ? 'Do not call' : memberReach(m as unknown as Record<string, unknown>, 'print').phone ?? (m.phone ? 'Confidential number' : null));
   const booked = shown.filter((e) => !e.request_id);
   const leadIds = ctx.can('lead.view') ? [...await visibleIds(ctx, 'lead', booked.flatMap((e) => (e.lead_id ? [String(e.lead_id)] : [])))] : [];
   const phones = new Map((leadIds.length ? await query<{ id: string; phone: string | null }>(`select id, phone from o_lead where agency_id = $1 and id = any($2::uuid[])`, [ctx.agency.id, leadIds]) : []).map((l) => [l.id, leadClosed && l.phone ? 'Restricted' : l.phone]));

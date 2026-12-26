@@ -5,7 +5,7 @@ import { MyDanger } from '../modules/crisis/CrisisMark';
 import { Button, Skeleton } from 'antd';
 import dayjs from 'dayjs';
 import { Link, useNavigate } from 'react-router';
-import { agencyToday, formatClock, zoned } from '../lib/format';
+import { agencyToday, formatClock, formatDate, zoned } from '../lib/format';
 import type { ReactNode } from 'react';
 import { isCompany, useMeta } from '../lib/meta';
 import { hideName, initialsOf, usePrivacy } from '../lib/privacy';
@@ -74,10 +74,15 @@ export function WorkHome({ below }: { below?: ReactNode }) {
   const past = (a: Visit) => Boolean(a.member) && !a.all_day && Date.parse(a.end) <= at && !OVER.includes(a.visit?.outcome ?? a.status) && !['checked_in', 'in_session'].includes(a.status);
   const unrecorded = visits.filter(past); const lead = open.find((a) => ['checked_in', 'in_session'].includes(a.status)) ?? unrecorded[0] ?? next;
   const quiet = useNothingWaiting(); const booked = Boolean(work.data?.week.some((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') > work.data!.today));
+  // With nothing today the greeting names the next one in the days ahead, by the name the member goes by, or as initials when the person chose that.
+  const [privacy] = usePrivacy();
+  const ahead = !visits.length && work.data ? work.data.week.filter((e) => zoned(String(e.start_at)).format('YYYY-MM-DD') > work.data!.today && !OVER.includes(String(e.status)) && (!care || e.kind !== 'event' || e.member_id)).sort((x, y) => String(x.start_at).localeCompare(String(y.start_at)))[0] : undefined;
+  const aheadName = ahead && ahead.member_id ? [ahead.first_name, ahead.last_name].filter(Boolean).join(' ') : '';
+  const nextSaid = ahead ? ` Next: ${zoned(String(ahead.start_at)).diff(zoned().startOf('day'), 'day') < 7 ? zoned(String(ahead.start_at)).format('dddd') : formatDate(String(ahead.start_at))} ${formatClock(String(ahead.start_at))}${aheadName ? `, ${privacy ? initialsOf(aheadName) : aheadName}` : ''}.` : '';
   const w = work.data; const first = Boolean(care && w && day.data && w.caseload === 0 && !visits.length && late === 0);
   const said = !day.data && schedule ? null : [
     quiet && !booked && !visits.length ? 'Nothing is waiting for you and nothing is booked.' : null,
-    quiet && !booked && !visits.length ? null : !schedule ? null : !visits.length ? `No ${word}s today.` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
+    quiet && !booked && !visits.length ? null : !schedule ? null : !visits.length ? `No ${word}s today.${nextSaid}` : open.length === 0 ? `${count(visits.length, word)} today, all done.`
       : unrecorded.length ? `${count(unrecorded.length, word)} ${unrecorded.length === 1 ? 'has' : 'have'} no result yet.` : `${count(visits.length, word)} today${next && !next.all_day ? `, the next at ${formatClock(next.start)}` : ''}.`,
   ].filter(Boolean).join(' ');
   // Whoever leads the agency reads first what needs their eye there, not that their own list is empty.

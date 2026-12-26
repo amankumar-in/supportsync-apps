@@ -10,3 +10,10 @@ export function phoneNotes(record: Record<string, unknown>, key: string): string
     (yes('confidential_phone') || yes('confidential')) && 'Confidential',
   ].filter((x): x is string => Boolean(x));
 }
+
+/** The number of a member that may be dialed. Where a safe number is recorded, it is that one, and the other number is only read (COMP-160):
+ *  every place that offers a member's number to press or to fill in asks here. */
+export function dialOf(record: Record<string, unknown> | null | undefined): { dial: string | null; safe: boolean; other: string | null } {
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v : null); const safe = text(record?.safe_phone); const phone = text(record?.phone);
+  return safe ? { dial: safe, safe: true, other: phone && phone.replace(/\D/g, '') !== safe.replace(/\D/g, '') ? phone : null } : { dial: phone, safe: false, other: null };
+}

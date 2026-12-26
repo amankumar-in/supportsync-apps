@@ -103,8 +103,13 @@
 @media (max-width: 600px) { .hm-agency .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .hm-made { display: grid; gap: var(--ss-8); max-width: 28rem; margin-top: var(--ss-24); padding-top: var(--ss-16); border-top: 1px solid var(--ss-line); }
 .hm-made .hm-sub { margin: 0; }
-.mw-of { margin-inline-start: var(--ss-8); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); font-weight: 400; }
-.mw-of.is-late { color: var(--ss-bad); }
+/* Under a group's last line on Home: how many more it has, opening the whole list at that group. */
+.mw-rest { display: block; margin: var(--ss-4) var(--ss-sheet) 0 calc(var(--ss-sheet) + var(--ss-24) + var(--ss-12)); padding: var(--ss-4) 0; font-weight: 500; }
+.mw-rest.is-late { color: var(--ss-bad); }
+.mw-group { scroll-margin-top: var(--ss-top, var(--ss-48)); }
 /* Two figures of the same kind look the same; the one that opens a list is underlined when pointed at. */
 .hm-plain { color: inherit; } .hm-plain:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hm-why { margin: var(--ss-12) 0 0; color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
+/* Supervisor's Workload on a phone: under each name what needs the supervisor first, overdue tasks and then deadlines at risk, in words. */
+.hm-load { display: none; }
+@media (max-width: 600px) { .hm-workload .hm-load { display: inline; color: var(--ant-color-text-secondary); } .hm-load .is-late { color: var(--ss-bad); font-weight: 600; } .hm-workload .hm-fig { display: none; } .hm-workload td[data-place='under']::before { content: none; } }

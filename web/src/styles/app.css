@@ -1046,3 +1046,6 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ls-said { max-width: 22rem; white-space: pre-wrap; overflow-wrap: anywhere; }
 .ls-view > small.ls-sum-by { margin-inline-start: calc(var(--ss-4) * -1); }
 .ss-short tbody > tr > td[data-place='first'] .ls-name.is-twin > small { display: inline; font-weight: 400; }
+/* A member's number to press (platform/Dial.tsx): the safe one first, the other one beside it as plain words. */
+.ss-dial-other { color: var(--ant-color-text-secondary); }
+span > a + .ss-phone-note { margin-inline-start: 6px; }

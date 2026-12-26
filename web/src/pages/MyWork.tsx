@@ -7,8 +7,8 @@ import { Spark } from '../modules/assistant/Panel';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Segmented, Skeleton } from 'antd';
 import dayjs from 'dayjs';
-import { useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
+import { useEffect, useState } from 'react';
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { act } from '../lib/act';
 import { api } from '../lib/api';
 import { useMeta } from '../lib/meta';
@@ -71,6 +71,13 @@ function pick<P extends { g: { key: When }; own: unknown[]; ready: unknown[]; gr
 }
 
 /** The person's week beside today's schedule: a line for each day with a visit. */
+/** The whole list opened from a group's "more" link begins at that group: drawn after the groups, so that they are there. */
+function StartAt() {
+  const { hash } = useLocation();
+  useEffect(() => { if (hash) document.getElementById(hash.slice(1))?.scrollIntoView({ block: 'start' }); }, [hash]);
+  return null;
+}
+
 export function MyWeek() {
   const work = useMyWork(); const [privacy] = usePrivacy(); const w = work.data; if (!w) return <Skeleton active title={false} paragraph={{ rows: 2 }} />;
   // Days without a visit are left out, so the list says what is coming and no more.
@@ -263,15 +270,14 @@ export function MyWork() {
       {/* first, so that nobody reads the list as the whole of it */}
       {failed && <div className="mw-pad"><Alert type="error" showIcon title="Some of your lists could not be loaded." action={<Button size="small" onClick={unread.retry}>Try again</Button>} /></div>}
       {sections.map(({ g, own, ready, grouped, few }) => {
+        // The figure counts pieces of work, as the greeting does: a line for nine members counts nine. It is the group's whole number; where Home shows
+        // only the first lines, a link under the last one says how many more there are and opens the whole list at this group.
+        const inLine = (l: Line) => (g.key === 'late' ? l.late : l.count); const inRow = (l: (typeof grouped)[number]) => (isBundle(l) ? l.items.length : 1);
+        const n = grouped.reduce((k, l) => k + inRow(l), 0) + own.reduce((k, l) => k + inLine(l), 0) + ready.length;
+        const seen = everything ? n : own.slice(0, most[g.key]?.own ?? 0).reduce((k, l) => k + inLine(l), 0) + (most[g.key]?.ready ?? 0) + few.reduce((k, l) => k + inRow(l), 0);
         return (
-          <section key={g.key} aria-label={g.label} className={`mw-group is-${g.key}`}>
-            {(() => {
-              // The figure counts pieces of work, as the greeting does: a line for nine members counts nine. Where Home shows only the first lines, it says how many of how many.
-              const inLine = (l: Line) => (g.key === 'late' ? l.late : l.count); const inRow = (l: (typeof grouped)[number]) => (isBundle(l) ? l.items.length : 1);
-              const n = grouped.reduce((k, l) => k + inRow(l), 0) + own.reduce((k, l) => k + inLine(l), 0) + ready.length;
-              const seen = everything ? n : own.slice(0, most[g.key]?.own ?? 0).reduce((k, l) => k + inLine(l), 0) + (most[g.key]?.ready ?? 0) + few.reduce((k, l) => k + inRow(l), 0);
-              return <h3>{g.label}{seen < n ? <span className={g.key === 'late' ? 'mw-of is-late' : 'mw-of'}>{seen} of {n}</span> : <Count n={n} tone={g.key === 'late' ? 'late' : undefined} />}</h3>;
-            })()}
+          <section key={g.key} id={`waiting-${g.key}`} aria-label={g.label} className={`mw-group is-${g.key}`}>
+            <h3>{g.label}<Count n={n} tone={g.key === 'late' ? 'late' : undefined} /></h3>
             {(everything ? own : own.slice(0, most[g.key]!.own)).map((l) => <Link key={l.key} to={l.to} className="mw-line"><span className="mw-sign"><Icon name={lineSign(l.key)} size={16} /></span><span className="dy-what"><span>{l.label}</span>{(l.key.startsWith('q:') || (l.late > 0 && l.late < l.count) || Boolean(l.about)) && <small>{[l.about && !privacy ? l.about : null, l.key.startsWith('q:') ? 'Whole agency' : null, l.late > 0 && l.late < l.count ? `${l.late} late` : null].filter(Boolean).join(' · ')}</small>}</span><span className="dy-date">{l.count}</span><Icon name="right" size={12} /></Link>)}
             {(everything ? ready : ready.slice(0, most[g.key]!.ready)).map((d) => <Link key={d.id} to={draftPlace(d)} className="mw-line"><span className="mw-sign ai-spark"><Spark /></span><span className="dy-what"><span>Check the {d.title.charAt(0).toLowerCase() + d.title.slice(1)}</span><small>{[d.member && !privacy ? d.member : null, PROPOSED].filter(Boolean).join(' · ')}</small></span><span className="dy-date">Today</span><Icon name="right" size={12} /></Link>)}
             {few.map((l) => {
@@ -289,10 +295,12 @@ export function MyWork() {
                 </div>
               );
             })}
+            {seen < n && <Link to={`/?waiting=all#waiting-${g.key}`} className={g.key === 'late' ? 'mw-rest is-late' : 'mw-rest'}>{n - seen} more{g.key === 'late' ? ' late' : ''}</Link>}
             {everything && few.length < grouped.length && <button type="button" className="mw-more" onClick={() => setMore([...more, g.key])}>Show {grouped.length - few.length} more</button>}
           </section>
         );
       })}
+      {everything && total > 0 && <StartAt />}
       {total === 0 && !failed && <div className="mw-pad"><Skeleton active title={false} paragraph={{ rows: 2 }} /></div>}
       {total > 0 && shown.length === 0 && !(kind === 'other' && lines.length) && <p className="dy-none mw-pad">Nothing of this kind</p>}
       {everything ? (

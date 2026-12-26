@@ -362,15 +362,13 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 .mh p.mh-id { margin-inline-start: calc(var(--ss-16) * -1); }
 /* The head keeps its words on their lines: when the actions do not fit beside them, they go under. */
 .ss-record.pg-open > .pg-head > .pg-head-main { flex-basis: 360px; }
-@media (max-width: 1100px) { .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; } .ss-record.pg-open > .pg-head .pg-word { display: none; } }
-/* Where the top bar has no room for a record's buttons, they stand on the name's line, at its right; the person's lines under the name keep the whole width. */
-@media (min-width: 801px) and (max-width: 1039px) {
-  .ss-record.pg-open > .pg-head { position: relative; }
-  .ss-record.pg-open > .pg-head > .pg-actions { position: absolute; inset-block-start: 0; inset-inline-end: 0; width: auto; max-width: none; }
-  .ss-record.pg-open > .pg-head .pg-title { padding-inline-end: 26rem; }
-}
-/* A narrow tablet: the actions stand on a line of their own above the name. */
-@media (min-width: 601px) and (max-width: 800px) {
+@media (max-width: 1100px) { .ss-record.pg-open > .pg-head .pg-actions { flex-wrap: nowrap; } }
+/* The word of the task button stays wherever the buttons have the name's line or a row of their own; only the phone shows signs alone. */
+@media (max-width: 600px) { .ss-record.pg-open > .pg-head .pg-word { display: none; } }
+@media (min-width: 601px) { .ss-record.pg-open > .pg-head .pg-word { display: inline; } }
+/* Where the top bar has no room for a record's buttons, they stand on a line of their own above the name, so that a long name and the person's
+   lines under it keep the whole width and nothing lies on anything else. */
+@media (min-width: 601px) and (max-width: 1279px) {
   .ss-record.pg-open > .pg-head { flex-wrap: wrap; }
   .ss-record.pg-open > .pg-head > .pg-actions { order: -1; flex: 1 1 100%; max-width: none; justify-content: flex-end; }
   .ss-record.pg-open > .pg-head > .pg-head-main { flex: 1 1 100%; }
@@ -608,3 +606,5 @@ tr.is-picked > td { background: var(--ss-selected) !important; }
 @media (max-width: 600px) { .pg-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* A phone has one search, in the top bar; the chart search stands under the dots there. */
 @media (max-width: 600px) { .ss-record.pg-open > .pg-head > .pg-actions > .mh-find { display: none; } }
+/* On the member's task button: how many of the open tasks are late. */
+.mt-late { margin-inline-start: var(--ss-8); color: var(--ss-bad); font-weight: 600; }

@@ -1,6 +1,7 @@
 // The waitlist: members who want an earlier or currently unavailable time. Each entry can be matched
 // to open times (next available that fits their preferences), booked directly, or offered a time by
 // text or email; the first to accept gets it.
+import { Dial } from '../../platform/Dial';
 import { CalendarOutlined, DownloadOutlined, MoreOutlined, PlusOutlined, SendOutlined } from '@ant-design/icons';
 import { useQuery } from '@tanstack/react-query';
 import { Alert, App, Button, Drawer, Dropdown, Empty, Input, Select, Skeleton, Space, Tag, Typography } from 'antd';
@@ -9,7 +10,7 @@ import { Link } from 'react-router';
 import { download } from '../../lib/api';
 import { useMeta } from '../../lib/meta';
 import { listRecords, useRecord } from '../../lib/records';
-import { formatDateTime, formatPhone } from '../../lib/format';
+import { formatDateTime } from '../../lib/format';
 import { phoneCells } from '../../lib/phoneTable';
 import { RecordForm } from '../../platform/RecordForm';
 import { useCalActions } from './actions';
@@ -170,7 +171,7 @@ function MemberContact({ memberId }: { memberId: string }) {
   const m = data as Record<string, unknown> | undefined;
   if (!m) return null;
   return (
-    <Alert type="info" className="ss-gap-bottom" showIcon title={<span>{String(m._name ?? 'Member')}{m.phone ? <> · <a href={`tel:${String(m.phone)}`}>{formatPhone(m.phone)}</a></> : ' · No phone'}</span>}
+    <Alert type="info" className="ss-gap-bottom" showIcon title={<span>{String(m._name ?? 'Member')}{' · '}<Dial of={m} /></span>}
       description={`Texts: ${m.ok_text ? 'Agreed' : 'Not agreed'} · Email: ${m.ok_email ? 'Agreed' : 'Not agreed'}${m.safety_hold ? ' · Safety hold (no messages)' : ''}`} />
   );
 }

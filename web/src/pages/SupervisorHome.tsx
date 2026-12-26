@@ -53,14 +53,14 @@ export function SupervisorHome() {
       {/* Who carries how much is the supervisor's first question: it stands directly under what waits for them. */}
       <Section title="Workload" extra={<Link to="/tasks?view=workload">Workload by day</Link>}>
         <DataTable
-          opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={d.workload} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }} cards={['Cases led', 'Overdue tasks', 'No contact this month']}
+          opens={{ to: (w) => `/tasks?view=person&person=${w.user_id}` }} rowKey="user_id" dataSource={[...d.workload].sort((a, b) => b.overdue_tasks - a.overdue_tasks || b.clocks_at_risk - a.clocks_at_risk)} pagination={false} scroll={{ x: 'max-content' }} locale={{ emptyText: 'No care managers' }} cards={['Overdue tasks', 'Deadlines at risk', 'Cases led']} className="hm-workload"
           columns={[
             { title: 'Staff member', key: 'name', render: (_, w) => <span className="ss-person"><Avatar size={28} className="ss-avatar">{initials(personName(w.user_id))}</Avatar><b>{personName(w.user_id)}</b></span> },
             { title: 'Cases led', dataIndex: 'caseload', align: 'right' }, ...(d.program_id || d.site_id ? [] : [{ title: 'Backup', dataIndex: 'backup', align: 'right' as const }]),
             { title: 'Contacts per member this month', key: 'contacts', align: 'right', render: (_, w) => contacts(w) },
             { title: 'High acuity', dataIndex: 'high_acuity', align: 'right' },
             { title: 'No contact this month', dataIndex: 'no_contact', align: 'right' },
-            { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => (w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0) },
+            { title: 'Overdue tasks', key: 'late', align: 'right', render: (_, w) => <><span className="hm-fig">{w.overdue_tasks ? <Count n={w.overdue_tasks} tone="late" /> : 0}</span><span className="hm-load"><span className={w.overdue_tasks ? 'is-late' : undefined}>{count(w.overdue_tasks, 'overdue task')}</span>, {count(w.clocks_at_risk, 'deadline')} at risk</span></> },
             { title: 'Deadlines at risk', key: 'clocks', align: 'right', render: (_, w) => (w.clocks_at_risk ? <Count n={w.clocks_at_risk} tone="late" /> : 0) },
             { title: 'Holds', dataIndex: 'holds', align: 'right' },
           ]}
