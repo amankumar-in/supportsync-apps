@@ -73,13 +73,13 @@ function FromFile({ paste, onCancel }: { paste: boolean; onCancel: () => void })
   );
   const off = (read ?? []).filter((r) => !r.balanced || r.issues.length);
   return (
-    <>
+    <div data-unsaved={text.trim() ? true : undefined}>
       <Notice of={[other && { tone: 'warn', title: `This is ${KIND_WORDS[other] ?? 'another kind of file'}, not a remittance`, why: 'Answers to claims are imported under Batches.', action: <Link to={paths.batches}><Button size="small">Batches</Button></Link> }, twice && { tone: 'warn', title: twice, why: 'Nothing was added.' }, off.length > 0 && { tone: 'warn', title: off.length === 1 ? 'The payer’s figures don’t add up' : `${count(off.length, 'payment')} with figures that don’t add up`, why: 'You can save it. Lines that don’t add up stay on hold until you enter the reason for the difference.', details: <ul className="bl-plain">{off.flatMap((r) => r.issues).map((x) => <li key={x}>{x}</li>)}</ul> }]} />
       {paste ? <div className="bl-rem-paste"><Input.TextArea rows={8} aria-label="Text of the 835" placeholder="Paste the text of the 835. It starts with ISA*00*" value={text} onChange={(e) => { setText(e.target.value); clear(); }} /><Button loading={busy === 'read'} disabled={!text.trim()} onClick={() => void open(text)}>Read</Button></div>
         : <Upload.Dragger accept=".edi,.txt,.835,.x12,.era,text/plain" multiple={false} showUploadList={false} beforeUpload={(f) => { void readFileText(f).then((c) => open(c, f.name)).catch((e: unknown) => setError(errorText(e))); return false; }}><p><Icon name="upload" size={24} /></p><p><b>{name ?? 'Drop the 835 here, or select a file'}</b></p></Upload.Dragger>}
       <FormError>{error}</FormError>
       {read && <>{read.map((r, i) => <Preview key={r.setControl} remit={r} title={read.length === 1 ? 'Claims in the file' : `Payment ${i + 1} of ${read.length}`} />)}
         <footer className="bl-rem-foot"><span>Posting leaves out lines with a difference or without a charge.</span><Button onClick={onCancel}>Cancel</Button><Button data-saves loading={busy === 'save'} disabled={busy !== null} onClick={() => void save(false)}>Save for review</Button><Button type="primary" loading={busy === 'post'} disabled={busy !== null} onClick={() => void save(true)}>Save and post</Button></footer></>}
-    </>
+    </div>
   );
 }

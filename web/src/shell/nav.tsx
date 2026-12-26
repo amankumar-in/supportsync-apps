@@ -61,7 +61,7 @@ const AREAS: AreaDef[] = [
     { label: 'Reports', path: '/reports', also: ['/dashboards'], own: true }, { label: 'Required reports', path: '/reports/required', keywords: 'due plan state deadline submit' }, { label: 'ECM provider summary', path: '/reports/ecm-summary', more: true }, { label: 'Booked and available time', path: '/reports/booked-time', permission: 'calendar_event.view', keywords: 'utilization capacity staff hours open time schedule productivity', more: true }, { label: 'Quality measures', path: '/reports/quality', permission: 'reports.view&member.view', keywords: 'eCQM HEDIS care gaps depression screening blood pressure diabetes tobacco BMI', more: true }, { label: 'Scheduled reports', path: '/reports/schedules' }, { label: 'Metric definitions', path: '/reports/metrics', permission: 'reports.view', keywords: 'KPI measures how it is counted numerator denominator', more: true },
   ] },
   { key: 'staff', label: 'Staff', icon: 'staff', pages: [
-    { label: 'Overview', path: '/workforce', keywords: 'workforce people HR staff', own: true }, { label: 'Directory', path: '/workforce/staff', keywords: 'employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
+    { label: 'Directory', path: '/workforce/staff', also: ['/workforce'], own: true, keywords: 'overview workforce HR employees people org chart staff profiles users accounts invite add user deactivate password reset access' },
     { label: 'Credentials', path: '/workforce/credentials', permission: ['credentialing.manage', 'credentialing.read', 'workforce.manage'], keywords: 'licenses certifications expiration exclusion OIG LEIE SAM payer enrollment CAQH credentialing' },
     { label: 'Training', path: '/workforce/training', keywords: 'courses requirements transcript completions compliance Relias' },
     { label: 'Time', path: '/workforce/time', permission: 'staff_time.view', keywords: 'time clock time card timesheet clock in clock out attendance overtime meal period payroll staff time funding source hours' },
@@ -214,20 +214,10 @@ export function buildAdmin(objects: ObjectDef[], can: (permission: string) => bo
   }).filter((g) => g.pages.length > 0);
 }
 
-/** Whoever does not manage staff presses Staff to find a colleague: the area opens the Directory, and the overview of their own counts stays under More. */
-function findColleagues(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
-  if (can('workforce.manage')) return areas;
-  return areas.map((area) => {
-    const directory = area.key === 'staff' ? area.pages.find((p) => p.path === '/workforce/staff') : undefined;
-    if (!directory) return area;
-    const pages = [{ ...directory, own: true as const }, ...area.pages.filter((p) => p !== directory).map((p) => (p.path === '/workforce' ? { ...p, own: undefined, more: true as const } : p))];
-    return { ...area, path: directory.path, pages };
-  });
-}
 
 /** The Billing area follows the work: whoever sees no charges, claims or payments finds only the grants there, under that name, if they keep them, and otherwise no such area (a list of payers alone is no work of theirs). */
 export function followWork(areas: NavArea[], can: (permission: string) => boolean): NavArea[] {
-  const staffed = findColleagues(areas, can);
+  const staffed = areas;
   if (['service_line.view', 'claim.view', 'remittance.view'].some((p) => can(p))) return staffed;
   return staffed.flatMap((area) => {
     if (area.key !== 'billing') return area;

@@ -118,7 +118,7 @@ export function RemitManual({ onSaved, onCancel, batchItem }: { onSaved: (saved:
   };
 
   return (
-    <div ref={box}>
+    <div ref={box} data-unsaved={claims.length > 0 ? true : undefined}>
       {!batchItem && <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ paymentDate: agencyToday(), method: 'check' }}><PaymentFields locked={claims.length > 0} /></Form>}
       <Section title="Claims" count={claims.length || undefined} extra={<div className="bl-rem-claim-pick">{payerId ? <LookupInput key={claims.length} object="claim" value={undefined} disabled={adding} placeholder="Add claim by number or member" filters={[{ field: 'payer_id', op: 'eq', value: payerId }, { field: 'status', op: 'in', value: SENT }]} onChange={(id) => { if (id) void addClaim(String(id)); }} /> : <span className="bl-under">Choose the payer first.</span>}</div>}>
         {claims.length > 0 && <p className="bl-rem-keys">In the Paid box, enter a letter for the rest of the charge: <kbd>C</kbd> contract write-down, <kbd>D</kbd> deductible, <kbd>I</kbd> coinsurance, <kbd>P</kbd> copay, <kbd>X</kbd> denied.</p>}

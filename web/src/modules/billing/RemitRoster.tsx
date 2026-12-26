@@ -39,7 +39,7 @@ export function RemitRoster({ onSaved, onCancel }: { onSaved: (r: { id: string; 
     finally { setBusy(false); }
   };
   return (
-    <>
+    <div data-unsaved={file ? true : undefined}>
       <Form form={form} layout="vertical" requiredMark="optional" initialValues={{ paymentDate: agencyToday(), method: 'electronic_funds_transfer' }}><PaymentFields /></Form>
       <Upload.Dragger accept=".csv,text/csv" multiple={false} showUploadList={false} beforeUpload={(f) => { void readFileText(f).then((content) => setFile({ name: f.name, content })).catch((e: unknown) => setError(errorText(e))); return false; }}>
         <p><Icon name="upload" size={24} /></p><p><b>{file ? file.name : 'Drop the roster here, or select a file'}</b></p><p className="bl-under">A CSV file with a member ID, a month and an amount in each row.</p>
@@ -58,6 +58,6 @@ export function RemitRoster({ onSaved, onCancel }: { onSaved: (r: { id: string; 
         </Section>}
       </div>}
       <footer className="bl-rem-foot"><span>{read && read.open.length > 0 && `${count(read.open.length, 'row')} without a charge will stay on the remittance.`}</span><Button onClick={onCancel}>Cancel</Button><Button type="primary" loading={busy} disabled={!read || read.problems.length > 0} onClick={() => void save()}>Add roster</Button></footer>
-    </>
+    </div>
   );
 }

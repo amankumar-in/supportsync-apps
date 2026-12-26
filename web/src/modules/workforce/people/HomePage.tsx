@@ -1,12 +1,10 @@
-// Staff › Overview. Follows the BambooHR home for HR managers and the Medallion dashboard: counts that need action,
+// Staff › Directory, the figures above the list (the Overview until 2026-12-26). Follows the BambooHR home for HR managers and the Medallion dashboard: counts that need action,
 // each a link to the list behind it, then requests to decide and who is out.
-import { Skeleton, Typography } from 'antd';
-import { Link } from 'react-router';
-import { formatDate } from '../../../lib/format';
+import { Typography } from 'antd';
+import { Link, Navigate } from 'react-router';
 import { useMeta } from '../../../lib/meta';
 import { hm } from '../../time/types';
-import { StaffPageFrame, useWorkforce } from './shared';
-import { DataTable } from '../../../platform/DataTable';
+import { useWorkforce } from './shared';
 import { Notice } from '../../../ui/Page';
 
 interface Home {
@@ -44,7 +42,6 @@ function boxes(h: Home, me: string) {
       { value: h.mine.time_off, label: 'My time off ahead', to: '/workforce/time-off' },
     ]),
     staff: h.canManage ? shownCounts([
-      { value: h.staff.active, label: 'Active staff', to: '/workforce/staff', keep: true },
       { value: h.staff.invited, label: 'Invited', to: '/workforce/staff?status=invited' },
       { value: h.staff.onboarding, label: 'Onboarding', to: '/workforce/onboarding' },
       { value: h.staff.leaving, label: 'Offboarding', to: '/workforce/onboarding' },
@@ -69,34 +66,23 @@ function boxes(h: Home, me: string) {
   };
 }
 
-export function StaffHomePage() {
+/** What needs this person, and for who manages staff the whole agency, above the list of staff. Nothing to do draws nothing. */
+export function StaffFigures() {
   const home = useWorkforce<Home>('home');
   const { meta } = useMeta();
-  const h = home.data;
-  const shown = h ? boxes(h, meta.user.id) : null;
-  const unconfirmed = h?.canManage ? h.notConfirmed : [];
-  const nothing = h && shown && !Object.values(shown).some((list) => list.length) && !h.timeOff.upcoming.length && !unconfirmed.length;
+  const h = home.data; if (!h) return null;
+  const shown = boxes(h, meta.user.id); const unconfirmed = h.canManage ? h.notConfirmed : [];
+  if (!Object.values(shown).some((list) => list.length) && !unconfirmed.length) return null;
   return (
-    <StaffPageFrame title="Staff overview">
-      {home.error ? <Notice of={[{ tone: 'bad', title: 'Could not load the overview', why: (home.error as Error).message }]} /> : !h || !shown ? <Skeleton active paragraph={{ rows: 6 }} /> : (
-        <div className="wf-stack">
-          {nothing && <Typography.Paragraph>Nothing needs you right now. <Link to="/workforce/time-off">Time off</Link> · <Link to={`/workforce/staff/${meta.user.id}`}>My profile</Link> · <Link to="/workforce/staff">Directory</Link></Typography.Paragraph>}
-          <Box label="Mine" title="Mine" counts={shown.mine} />
-          <Box label="Staff" counts={shown.staff} />
-          <Box label="Credentials" counts={shown.credentials} />
-          <Box label="Training and time off" counts={shown.work} />
-          {unconfirmed.length > 0 && <Notice of={[{ tone: 'warn', title: 'Settings not confirmed', why: <>{unconfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></> }]} />}
-          {h.timeOff.upcoming.length > 0 && <section aria-label="Upcoming time off">
-            <Typography.Title level={5}>Upcoming time off</Typography.Title>
-            <DataTable opens={null} size="small" rowKey="id" pagination={false} dataSource={h.timeOff.upcoming}
-              columns={[
-                { title: 'Staff member', key: 'who', render: (_, r) => <Link to={`/workforce/staff/${r.user_id}`}>{r.person ?? r.name ?? ''}</Link> },
-                { title: 'Start date', key: 's', render: (_, r) => formatDate(r.start_date) },
-                { title: 'End date', key: 'e', render: (_, r) => formatDate(r.end_date) },
-              ]} />
-          </section>}
-        </div>
-      )}
-    </StaffPageFrame>
+    <div className="wf-stack ss-gap-bottom">
+      <Box label="Mine" title={h.canManage ? 'Mine' : undefined} counts={shown.mine} />
+      <Box label="Staff" counts={shown.staff} />
+      <Box label="Credentials" counts={shown.credentials} />
+      <Box label="Training and time off" counts={shown.work} />
+      {unconfirmed.length > 0 && <Notice of={[{ tone: 'warn', title: 'Settings not confirmed', why: <>{unconfirmed.join(', ')}. <Link to="/workforce/settings">Open settings</Link></> }]} />}
+    </div>
   );
 }
+
+/** The old address of the overview: its figures stand above the Directory now, and who is off stands on Time off. */
+export function StaffHomePage() { return <Navigate replace to="/workforce/staff" />; }

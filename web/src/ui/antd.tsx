@@ -173,12 +173,14 @@ export const Tabs = Object.assign(OneTabs, { TabPane: Strip.TabPane }) as typeof
 /** 8. Whether something was typed here since the last save. Fields that only search count for nothing. */
 let letGo = false;
 const TYPED = "form :is(input:not([type='search'], [role='combobox'], [readonly]), textarea, [contenteditable='true']), textarea, [contenteditable='true']";
+/** A panel that holds something a field cannot show as typed (a chosen file, rows that were added) marks it with `data-unsaved`. */
+const HELD = ':is(.ant-drawer-open, .ant-modal-wrap) [data-unsaved]';
 function useTyped(open: boolean | undefined) {
   const typed = useRef(false); const { modal } = Whole.useApp();
   useEffect(() => { typed.current = false; if (!open) return undefined; const saved = () => { typed.current = false; }; window.addEventListener(SAVED, saved); return () => window.removeEventListener(SAVED, saved); }, [open]);
   const note = (e: { target: EventTarget; nativeEvent: Event }) => { const at = e.target as HTMLElement; if (e.nativeEvent.isTrusted && at.matches?.(TYPED) && !/^search/i.test(at.getAttribute('placeholder') ?? '')) typed.current = true; };
   const ask = (close: () => void) => {
-    if (!typed.current) { close(); return; } const spanish = document.documentElement.lang === 'es';
+    if (!typed.current && !document.querySelector(HELD)) { close(); return; } const spanish = document.documentElement.lang === 'es';
     void modal.confirm({ title: spanish ? '¿Descartar lo que escribió?' : 'Discard what you typed?', content: spanish ? 'No está guardado.' : 'It is not saved.', okText: spanish ? 'Descartar' : 'Discard', cancelText: spanish ? 'Seguir escribiendo' : 'Keep editing', okButtonProps: { danger: true }, onOk: () => { typed.current = false; letGo = true; try { close(); } finally { letGo = false; } } });
   };
   return { note, ask };
