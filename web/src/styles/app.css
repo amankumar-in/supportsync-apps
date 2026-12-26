@@ -934,7 +934,7 @@ body.ss-proving .ant-modal-root:not(.ss-prove) { visibility: hidden; }
 .ss-due.is-today { color: var(--ss-warn); font-weight: 600; }
 @media (max-width: 600px) { .ss-list-toolbar { flex-wrap: nowrap; } }
 /* Two boxes to choose from beside the search do not fit one line of a phone: they take the next one, side by side. */
-@media (max-width: 600px) { .ss-list-toolbar:has(> .ant-select ~ .ant-select) { flex-wrap: wrap; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > .ant-select { flex: 1 1 0; min-width: 0; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > .ss-list-search { flex: 1 0 100%; } }
+@media (max-width: 600px) { .ss-list-toolbar:has(> .ant-select ~ .ant-select) { flex-wrap: wrap; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > .ant-select { flex: 1 1 40%; min-width: 0; } .ss-list-toolbar:has(> .ant-select ~ .ant-select) > :is(.ss-list-search, .ant-input-affix-wrapper, .ant-input-search) { flex: 1 0 100%; } }
 /* On a phone the list inside a page keeps its search readable: New is the plus alone there (the button carries its name). */
 @media (max-width: 600px) { .ss-list-embedded > .ss-list-toolbar > .ls-new > span:not(.ant-btn-icon) { display: none; } }
 /* On a phone the states of a view keep a line of their own: a button beside them never cuts a state or its count away. */

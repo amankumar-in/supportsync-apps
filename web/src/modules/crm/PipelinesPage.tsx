@@ -109,7 +109,7 @@ export function PipelinesPage() {
     <CrmFrame
         actions={<><MoreActions items={[{ key: 'reset', label: `Reset ${k.many.toLowerCase()} to standard`, onClick: reset }]} /><Button type="primary" onClick={() => setEditing({ what: 'stage', option: { value: '', label: '', color: 'blue', active: true, ...(process ? { pipelines: [process] } : {}) } })}>Add {k.one}</Button></>}>
       <Notice of={[problem && { tone: 'bad', title: problem }]} />
-      <Choose label="Records" value={kind} onChange={(v) => keep({ of: v === 'lead' ? 'leads' : null, pipeline: null })} options={[{ value: 'opportunity', label: 'Opportunities' }, { value: 'lead', label: 'Leads' }]} />
+      <Choose view label="Records" value={kind} onChange={(v) => keep({ of: v === 'lead' ? 'leads' : null, pipeline: null })} options={[{ value: 'opportunity', label: 'Opportunities' }, { value: 'lead', label: 'Leads' }]} />
       {kind === 'opportunity' && (
         <Section title="Pipelines" count={pipelines.length} extra={<Button onClick={() => setEditing({ what: 'pipeline', option: { value: '', label: '', active: true } })}>Add pipeline</Button>}>
           <SortRows onOrder={(keys) => void order('opportunity_pipeline', pipelines, keys)} rows={pipelines.map((p) => ({ key: p.value, name: p.label, facts: [p.active === false && 'Not in use', plural(all.filter((s) => s.active !== false && inProcess(s, p.value)).length, 'stage'), p.forward_only && 'Only moves forward'], onOpen: () => setEditing({ what: 'pipeline', option: p }) }))} />

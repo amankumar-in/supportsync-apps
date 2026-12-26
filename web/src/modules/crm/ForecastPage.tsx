@@ -49,8 +49,8 @@ export function ForecastPage() {
       ]} />
       <div className="crm-bar">
         <span className="crm-step l-mid l-iflex l-g8"><Button icon={<Icon name="left" />} aria-label="Earlier" onClick={() => go({ period: step(f.period, -1) })} /><b>{nameOf(f.period)}</b><Button icon={<Icon name="right" />} aria-label="Later" onClick={() => go({ period: step(f.period, 1) })} /></span>
-        <Choose label="Period" value={quarter ? 'quarter' : 'month'} onChange={(v) => { if ((v === 'quarter') !== quarter) go({ period: other(f.period) }); }} options={[{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }]} />
-        {meta.teams.length > 0 && <Choose label="Group by" value={by} onChange={(v) => go({ by: v === 'team' ? 'team' : null, team: null })} options={[{ value: 'owner', label: 'Owner' }, { value: 'team', label: 'Team' }]} />}
+        <Choose view label="Period" value={quarter ? 'quarter' : 'month'} onChange={(v) => { if ((v === 'quarter') !== quarter) go({ period: other(f.period) }); }} options={[{ value: 'month', label: 'Month' }, { value: 'quarter', label: 'Quarter' }]} />
+        {meta.teams.length > 0 && <Choose view label="Group by" value={by} onChange={(v) => go({ by: v === 'team' ? 'team' : null, team: null })} options={[{ value: 'owner', label: 'Owner' }, { value: 'team', label: 'Team' }]} />}
         {meta.teams.length > 0 && by === 'owner' && <Select aria-label="Team" value={team ?? ''} popupMatchSelectWidth={false} showSearch={searchBox(meta.teams.length + 1)} onChange={(v: string) => go({ team: v || null })} options={[{ value: '', label: 'All teams' }, ...meta.teams.map((t) => ({ value: t.id, label: t.name }))]} />}
       </div>
       {shown.length === 0 ? <Nothing title={`No opportunities close in ${nameOf(f.period)}`} /> : (

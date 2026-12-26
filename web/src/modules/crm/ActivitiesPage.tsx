@@ -27,8 +27,8 @@ export function ActivitiesPage() {
     <Page>
       <Head title="Activities" tab="Activities" />
       <div className="crm-rule ss-gap-bottom">
-        <Choose label="Kind" value={kind} onChange={(v) => set('tab', v === 'all' ? null : v)} options={KINDS} />
-        <Choose label="Whose" value={mine ? 'me' : 'all'} onChange={(v) => set('who', v === 'me' ? 'me' : null)} options={[{ value: 'all', label: 'Everyone' }, { value: 'me', label: 'Mine' }]} />
+        <Choose view label="Kind" value={kind} onChange={(v) => set('tab', v === 'all' ? null : v)} options={KINDS} />
+        <Choose view label="Whose" value={mine ? 'me' : 'all'} onChange={(v) => set('who', v === 'me' ? 'me' : null)} options={[{ value: 'all', label: 'Everyone' }, { value: 'me', label: 'Mine' }]} />
         <Input.Search allowClear placeholder="Search" aria-label="Search activities" onSearch={(v) => { setQ(v); setPage(1); }} />
       </div>
       {data.isLoading ? <Skeleton active /> : data.error ? <Nothing title="Activities could not be loaded" action={<Button onClick={() => void data.refetch()}>Try again</Button>} /> : !data.data?.entries.length ? <Nothing title="No activities" /> : (

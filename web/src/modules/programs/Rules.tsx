@@ -35,7 +35,7 @@ export function Rules({ programId }: { programId: string }) {
     <>
       <div className="pr-filters l-flex l-wrap l-g8 ss-gap-bottom">
         <Select aria-label="Health plan" value={plan ?? ''} onChange={(v) => put('plan', v || null)} showSearch={searchBox(d.plans.length + 1)} options={[{ value: '', label: 'All health plans' }, ...d.plans.map((p) => ({ value: p.id, label: p.own ? `${p.name} (${p.own} of its own)` : p.name }))]} />
-        <Choose label="Rules to show" value={only ? 'open' : 'all'} onChange={(v) => put('show', v === 'open' ? 'open' : null)} options={[{ value: 'all', label: `All (${d.rules.length})` }, { value: 'open', label: `Not confirmed (${d.open})` }]} />
+        <Choose view label="Rules to show" value={only ? 'open' : 'all'} onChange={(v) => put('show', v === 'open' ? 'open' : null)} options={[{ value: 'all', label: `All (${d.rules.length})` }, { value: 'open', label: `Not confirmed (${d.open})` }]} />
         {plan && d.can_edit && others.length > 0 && <Button onClick={() => setCopying(true)}>Copy rule list</Button>}
       </div>
       <DataTable<Rule> rowKey="key" dataSource={rows} pagination={false} opens={{ run: setOpen }} cards={['value', 'status']} locale={{ emptyText: <Nothing title="Every rule is confirmed" /> }} columns={[

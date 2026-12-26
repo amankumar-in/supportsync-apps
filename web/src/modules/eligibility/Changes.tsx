@@ -29,7 +29,7 @@ export function ChangesTab() {
   const { personName } = useMeta(); const [status, setStatus] = useState<'open' | 'resolved'>('open');
   const list = useQuery({ queryKey: ['eligibility', 'changes', status], queryFn: () => api<{ rows: ChangeRow[]; today: string }>(`/api/eligibility/changes?status=${status}`) });
   return <>
-    <div className="elig-show"><Choose label="Status" value={status} onChange={(v) => setStatus(v as 'open' | 'resolved')} options={[{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }]} /></div>
+    <div className="elig-show"><Choose view label="Status" value={status} onChange={(v) => setStatus(v as 'open' | 'resolved')} options={[{ value: 'open', label: 'Open' }, { value: 'resolved', label: 'Resolved' }]} /></div>
     <DataTable<ChangeRow> rowKey="id" loading={list.isLoading} dataSource={list.data?.rows ?? []} opens={{ to: (r) => `/eligibility/changes/${r.id}` }} cards={['Change', 'Payer']} pagination={{ pageSize: 25, hideOnSinglePage: true }} locale={{ emptyText: status === 'open' ? 'No open coverage changes' : 'No resolved coverage changes' }} columns={[
       { title: 'Member', key: 'm', fixed: 'left', render: (_, r) => <MemberLink id={String(r.member_id)} name={label(r, 'member_id')} /> }, { title: 'Change', render: (_, r) => <Kinds value={r.kinds} /> }, { title: 'Payer', render: (_, r) => label(r, 'payer_id') },
       { title: 'Found', render: (_, r) => <>{formatDate(r.found_on)} {status === 'open' && days(String(r.found_on), list.data!.today) > 0 && <div><Status tone={r.urgent ? 'bad' : 'none'}>{count(days(String(r.found_on), list.data!.today), 'day')} open</Status></div>}</> },
