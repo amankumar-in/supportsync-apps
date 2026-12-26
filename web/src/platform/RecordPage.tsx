@@ -261,12 +261,17 @@ function RecordPageInner({ object: objectProp, extras }: { object?: string; extr
   // Somebody who asked not to be contacted keeps the buttons in sight, blocked, with the reason.
   const asked = record.do_not_contact === true ? 'Asked not to be contacted' : null;
   const noMail = asked ?? (record.email_opt_out === true ? 'Asked not to be emailed' : null); const noVoicemail = !asked && record.ok_voicemail === false && Boolean(callField);
-  const reach = whole && (callField || mailField || talk || MEETS.includes(object)) ? (
+  // A person or place without a phone number or an email says so here, with the way to add it: nobody looks for it among the empty fields.
+  const firstOf = (type: string) => def.fields.find((f) => f.type === type && !/fax/.test(f.key) && !record._masked?.includes(f.key));
+  const lacksField = (!callField && firstOf('phone')?.key) || (!mailField && firstOf('email')?.key) || null;
+  const lacks = !whole || !reachable ? null : !callField && firstOf('phone') && !mailField && firstOf('email') ? 'No phone or email' : !callField && firstOf('phone') ? 'No phone' : !mailField && firstOf('email') ? 'No email' : null;
+  const reach = whole && (callField || mailField || talk || lacks || MEETS.includes(object)) ? (
     <span className="rc-reach">
       {callField && <Button shape="circle" disabled={Boolean(asked)} href={asked ? undefined : `tel:${String(dialOf(record).safe ? dialOf(record).dial : record[callField.key]).replace(/[^\d+]/g, '')}`} icon={<Icon name="phone" />} aria-label={asked ? `Call: ${asked}` : dialOf(record).safe ? 'Call the safe number' : 'Call'} title={asked ?? (dialOf(record).safe ? 'Call the safe number' : 'Call')} />}
       {mailField && <Button shape="circle" disabled={Boolean(noMail)} href={noMail ? undefined : `mailto:${String(record[mailField.key])}`} icon={<Icon name="mail" />} aria-label={noMail ? `Email: ${noMail}` : 'Email'} title={noMail ?? 'Email'} />}
       {talk && <Button shape="circle" disabled={Boolean(asked)} onClick={talk} icon={<Icon name="chat" />} aria-label={asked ? `Message: ${asked}` : !isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message'} title={asked ?? (!isPerson && main ? `Message ${String(main._name ?? '')}` : 'Message')} />}
-      {MEETS.includes(object) && <Meet object={object} recordId={id} onDone={() => undefined}>{(more, pick) => (more.length > 0 ? <Button shape="circle" disabled={Boolean(asked)} onClick={() => pick('meeting')} icon={<Icon name="calendar" />} aria-label={asked ? `Schedule meeting: ${asked}` : 'Schedule meeting'} title={asked ?? 'Schedule meeting'} /> : null)}</Meet>}
+      {MEETS.includes(object) && <Meet object={object} recordId={id} onDone={() => undefined}>{(more, pick) => (more.length > 0 ? <Button shape="round" disabled={Boolean(asked)} onClick={() => pick('meeting')} icon={<Icon name="calendar" />} aria-label={asked ? `Schedule meeting: ${asked}` : undefined} title={asked ?? undefined}>Schedule meeting</Button> : null)}</Meet>}
+      {lacks && <span className="rc-lacks">{lacks}{canEdit && <> <Link to={`?edit=1&field=${lacksField}`} replace>Add</Link></>}</span>}
       {(asked || noMail || noVoicemail) && <span className="rc-asked">{asked ?? [noVoicemail && 'No voicemail', noMail].filter(Boolean).join(', ')}</span>}
     </span>
   ) : null;
