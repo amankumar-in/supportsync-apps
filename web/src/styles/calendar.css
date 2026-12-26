@@ -750,3 +750,10 @@
 .ds-said { margin: var(--ss-12) 0 var(--ss-4); color: var(--ant-color-text-secondary); font-size: var(--ss-text-small); }
 .ds-none { margin: var(--ss-24) 0; color: var(--ant-color-text-secondary); }
 @media (max-width: 767px) { .cal-subpage.ds-phone.ss-page { padding-inline: var(--ss-pad); } }
+
+/* The appointment's side panel stands under the top bar and the page gives it its width. */
+.cal-side-root.ant-drawer { top: var(--ss-bar); }
+.cal-details > *, .cal-details-body > * { min-width: 0; }
+.cal-details .pg-fold > button b { width: auto; }
+@media (min-width: 768px) { :root[data-cal-side] .fr-body > .ss-content { margin-inline-end: var(--ss-panel); } }
+.cal-details .pg-fold { margin-top: var(--ss-8); }

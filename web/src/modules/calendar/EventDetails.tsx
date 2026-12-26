@@ -1,5 +1,6 @@
 // What opens when an entry is clicked: when and where, who, the member, guests and their answers,
 // the description, reminders, and every action the person is allowed to take.
+import { Fold } from '../../ui/Page';
 import { dialOf } from '../../lib/phone-note';
 import { showRecordPanel } from '../../platform/record-panels';
 import { formatDate, formatDateTime, zoned } from '../../lib/format';
@@ -230,12 +231,21 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
     // A home visit without an address typed on it goes to the member's own.
     const address = event.address || care?.home?.address;
     const mapped = address && boot?.agency_settings.map_links ? <a href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`} target="_blank" rel="noopener noreferrer">{address}</a> : address;
-    if (address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}>{mapped}{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Home visit</Typography.Text>}</Row>);
+    if (address) bits.push(<Row key="addr" icon={<EnvironmentOutlined />}>{mapped}{event.location_type === 'member_home' && <Typography.Text type="secondary"> · Member’s home</Typography.Text>}</Row>);
     else if (event.location_type === 'member_home') bits.push(<Row key="home" icon={<EnvironmentOutlined />}>Home visit<Typography.Text type="secondary">{care?.home?.confidential ? ' · Address kept confidential' : care?.home ? ' · No address on file' : ''}</Typography.Text></Row>);
     if (event.location_notes) bits.push(<Row key="notes" icon={<span />}><Typography.Text type="secondary">{event.location_notes}</Typography.Text></Row>);
     if (event.travel_minutes_before || event.travel_minutes_after) bits.push(<Row key="travel" icon={<span />}><Typography.Text type="secondary">Travel: {event.travel_minutes_before ?? 0} min before · {event.travel_minutes_after ?? 0} min after</Typography.Text></Row>);
     return bits;
   })();
+
+  // One payer said once: the coverage line names it already.
+  const payerSaid = Boolean(care?.coverage?.payer) && care?.coverage?.payer === event._labels?.payer_id && !event._labels?.payer_2_id && !event._labels?.payer_3_id && !(Number(event.copay ?? 0) > 0) && !event._labels?.referring_provider_id;
+  const coverageOff = Boolean(care?.coverage) && care?.coverage?.active !== true;
+  const standing = [
+    care?.coverage ? (care.coverage.active === true ? 'Coverage active' : care.coverage.active === false ? 'Coverage not active' : 'Coverage not checked') : null,
+    event.authorization_id ? care?.authorization?.number || 'Authorization' : null,
+    event._labels?.program_id ?? null,
+  ].filter(Boolean).join(' · ');
 
   return (
     <div className="cal-details" role="dialog" aria-label={event.title || 'Entry'}>
@@ -301,12 +311,12 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
 
       {isAppointment && event.member_id && ['member_home', 'community', 'address'].includes(event.location_type ?? '') && !closed && <VisitLocation eventId={event.id} occurrence={event.occurrence ?? null} />}
 
-      {isAppointment && !off && event.can_edit && event.id && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
+      {isAppointment && !off && event.can_edit && event.id && !visitPage && <SafetyCheckIn key={event.instance_id} eventId={event.instance_id} />}
 
       <div className="cal-details-body">
         {where}
         {event.member_id && <MemberRow event={event} onClose={onClose} titled={Boolean(whose)} />}
-        {event.staff_id && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· Booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
+        {event.staff_id && (event.staff_id !== me || (event.organizer_id && event.organizer_id !== event.staff_id)) && <Row icon={<UserOutlined />}><Space size={6}><StaffAvatar person={staffById.get(event.staff_id)} size={20} /><span>{event._labels?.staff_id ?? staffById.get(event.staff_id)?.name}</span>{event.organizer_id && event.organizer_id !== event.staff_id && <Typography.Text type="secondary">· Booked by {event._labels?.organizer_id ?? staffById.get(event.organizer_id)?.name}</Typography.Text>}</Space></Row>}
         {event.is_group && (
           <Row icon={<TeamOutlined />}>
             <Space wrap>
@@ -317,32 +327,14 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
           </Row>
         )}
         {(event.attendees?.length ?? 0) > 0 && (event.guest_permissions?.see_guests !== false || isOrganizer) && <Guests event={event} isOrganizer={isOrganizer} />}
-        {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · Service code {event.service_code}</Typography.Text>}</Row>}
-        {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>{care?.authorization?.number || 'Authorization'}</Link>{care?.authorization && <Typography.Text type="secondary"> · {authorizationWords(care.authorization, option('auth_status', care.authorization.status)?.label)}</Typography.Text>}</Row>}
-        {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
         {(event.interpreter_needed || event.transportation_needed) && <Row icon={<span />}><Space wrap>{event.interpreter_needed && <Tag color="purple">Interpreter{event.language ? `: ${event.language}` : ''}</Tag>}{event.transportation_needed && <Tag color="cyan">Transportation needed</Tag>}</Space></Row>}
         {event.description && <div className="cal-details-desc"><RichTextView html={event.description} /></div>}
         {event.out_of_office_message && <Row icon={<MessageOutlined />}><Typography.Text type="secondary">Auto-reply: {event.out_of_office_message}</Typography.Text></Row>}
-        {(event.reminders?.length ?? 0) > 0 && <Row icon={<BellOutlined />}><span>{event.reminders!.map(reminderText).join('; ')}</span></Row>}
-        {(!event.reminders || event.reminders.length === 0) && event.use_default_reminders !== false && calendar?.default_reminders?.length ? <Row icon={<BellOutlined />}><Typography.Text type="secondary">{calendar.default_reminders.map(reminderText).join('; ')} (calendar default)</Typography.Text></Row> : null}
         {(event.attachments?.length ?? 0) > 0 && <Row icon={<FileTextOutlined />}><Space orientation="vertical" size={2}>{event.attachments!.map((a, i) => (a.url ? <a key={i} href={a.url} target="_blank" rel="noopener noreferrer">{a.name ?? a.url}</a> : a.document_id ? <Link key={i} to={`/o/document/${a.document_id}`} onClick={onClose}>{a.name ?? 'Document'}</Link> : <span key={i}>{a.name}</span>))}</Space></Row>}
-        {calendar && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
         {(event.cancel_reason || event.no_show_reason) && (
           <Alert type="info" showIcon className="ss-gap-top" title={event.no_show_reason ? `No-show · ${option('appointment_no_show_reason', event.no_show_reason)?.label ?? event.no_show_reason}` : `Canceled${event.cancelled_by_party || event.status === 'cancelled_by_member' ? ` · by ${event.status === 'cancelled_by_member' ? 'member' : event.cancelled_by_party === 'staff' ? 'staff' : 'agency'}` : ''} ${event.cancel_reason ? ` · ${option('appointment_cancel_reason', event.cancel_reason)?.label ?? event.cancel_reason}` : ''}`} description={event.cancel_note ?? undefined} />
         )}
         {event.rescheduled_to_id && <Alert type="info" showIcon className="ss-gap-top" title="Moved to a new time" action={<Button size="small" onClick={() => void fetchAndShow(event.rescheduled_to_id!, host)}>Open new appointment</Button>} />}
-        {care?.coverage && (
-          <Row icon={<SafetyCertificateOutlined />}>
-            <Space wrap size={8}>
-              <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · Checked {fromNow(care.coverage.checked_at)}</> : 'Coverage not checked'}</span>
-              {!off && care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check coverage</Button>}
-              {event.member_id && <ScanCardButton size="small" kind="insurance" memberId={event.member_id} onSaved={() => void queryClient.invalidateQueries({ queryKey: ['cards'] })} />}
-              {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open check</Link>}
-            </Space>
-            {(cards.data?.cards ?? []).map((c) => <CardThumbs key={c.coverage_id} card={c} />)}
-          </Row>
-        )}
-        {Boolean(event._labels?.payer_id || event.copay) && <Row icon={<DollarOutlined />}>{[event._labels?.payer_id, event._labels?.payer_2_id, event._labels?.payer_3_id].filter(Boolean).join(', ')}{Number(event.copay ?? 0) > 0 ? ` · Copay $${Number(event.copay).toFixed(2)}` : ''}{event._labels?.referring_provider_id ? ` · Referred by ${event._labels.referring_provider_id}` : ''}</Row>}
         {!off && care?.needs?.some((n) => !n.done && !(care.consent && n.key === care.consent.type)) && (
           <Row icon={<ExclamationCircleOutlined />}>
             <span>Outstanding</span>
@@ -360,12 +352,64 @@ export function EventDetails({ event: initial, onClose }: { event: CalEvent; onC
         {event.booked_online && event.booking_answers ? <BookingAnswers answers={event.booking_answers as BookingAnswerData} pageId={event.booking_page_id ?? null} /> : null}
         {(['lead', 'contact', 'organization', 'opportunity'] as const).filter((k) => event._labels?.[`${k}_id`]).map((k) => <Row key={k} icon={<UserOutlined />}><Link to={`/o/${k}/${String(event[`${k}_id`])}`} onClick={onClose}>{event._labels?.[`${k}_id`]}</Link></Row>)}
         {amGuest && <RsvpBar event={event} guest={amGuest} />}
-        {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
-        <Typography.Text type="secondary" className="cal-details-meta">
-          {event.created_at ? (event.booked_online
-            ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
-            : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${event.created_by.startsWith('from:') ? event.created_by.slice(5) : staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
-        </Typography.Text>
+        {/* What nobody has to read to keep the appointment: one line says how it stands, and opens. */}
+        {whose ? (
+          <Fold key={String(coverageOff)} title="Coverage and reminders" summary={standing} open={coverageOff}>
+            <div className="cal-details-body">
+            {care?.coverage && (
+              <Row icon={<SafetyCertificateOutlined />}>
+                <Space wrap size={8}>
+                  <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · Checked {fromNow(care.coverage.checked_at)}</> : 'Coverage not checked'}</span>
+                  {!off && care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check coverage</Button>}
+                  {event.member_id && <ScanCardButton size="small" kind="insurance" memberId={event.member_id} onSaved={() => void queryClient.invalidateQueries({ queryKey: ['cards'] })} />}
+                  {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open check</Link>}
+                </Space>
+                {(cards.data?.cards ?? []).map((c) => <CardThumbs key={c.coverage_id} card={c} />)}
+              </Row>
+            )}
+            {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>{care?.authorization?.number || 'Authorization'}</Link>{care?.authorization && <Typography.Text type="secondary"> · {authorizationWords(care.authorization, option('auth_status', care.authorization.status)?.label)}</Typography.Text>}</Row>}
+            {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
+            {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · Service code {event.service_code}</Typography.Text>}</Row>}
+            {Boolean(event._labels?.payer_id || event.copay) && !payerSaid && <Row icon={<DollarOutlined />}>{[event._labels?.payer_id, event._labels?.payer_2_id, event._labels?.payer_3_id].filter(Boolean).join(', ')}{Number(event.copay ?? 0) > 0 ? ` · Copay $${Number(event.copay).toFixed(2)}` : ''}{event._labels?.referring_provider_id ? ` · Referred by ${event._labels.referring_provider_id}` : ''}</Row>}
+            {(event.reminders?.length ?? 0) > 0 && <Row icon={<BellOutlined />}><span>{event.reminders!.map(reminderText).join('; ')}</span></Row>}
+            {(!event.reminders || event.reminders.length === 0) && event.use_default_reminders !== false && calendar?.default_reminders?.length ? <Row icon={<BellOutlined />}><Typography.Text type="secondary">{calendar.default_reminders.map(reminderText).join('; ')} (calendar default)</Typography.Text></Row> : null}
+            {calendar && calendar.name !== (event._labels?.staff_id ?? staffById.get(event.staff_id ?? '')?.name) && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
+            {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
+            <Typography.Text type="secondary" className="cal-details-meta">
+              {event.created_at ? (event.booked_online
+                ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
+                : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${event.created_by.startsWith('from:') ? event.created_by.slice(5) : staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
+            </Typography.Text>
+            </div>
+          </Fold>
+        ) : (
+          <>
+          {type && <Row icon={<CalendarOutlined />}>{type.name}{event.service_code && <Typography.Text type="secondary"> · Service code {event.service_code}</Typography.Text>}</Row>}
+          {event.authorization_id && <Row icon={<CheckCircleOutlined />}><Link to={`/o/authorization/${event.authorization_id}`} onClick={onClose}>{care?.authorization?.number || 'Authorization'}</Link>{care?.authorization && <Typography.Text type="secondary"> · {authorizationWords(care.authorization, option('auth_status', care.authorization.status)?.label)}</Typography.Text>}</Row>}
+          {event.program_id && event._labels?.program_id && <Row icon={<span />}><Typography.Text type="secondary">Program: {event._labels.program_id}</Typography.Text></Row>}
+          {(event.reminders?.length ?? 0) > 0 && <Row icon={<BellOutlined />}><span>{event.reminders!.map(reminderText).join('; ')}</span></Row>}
+          {(!event.reminders || event.reminders.length === 0) && event.use_default_reminders !== false && calendar?.default_reminders?.length ? <Row icon={<BellOutlined />}><Typography.Text type="secondary">{calendar.default_reminders.map(reminderText).join('; ')} (calendar default)</Typography.Text></Row> : null}
+          {calendar && calendar.name !== (event._labels?.staff_id ?? staffById.get(event.staff_id ?? '')?.name) && <Row icon={<CalendarOutlined />}><Typography.Text type="secondary">{calendar.name}</Typography.Text></Row>}
+          {care?.coverage && (
+            <Row icon={<SafetyCertificateOutlined />}>
+              <Space wrap size={8}>
+                <span>{care.coverage.checked_at ? <>Coverage: <strong>{care.coverage.active === true ? 'Active' : care.coverage.active === false ? 'Not active' : care.coverage.status ?? 'Not answered'}</strong>{care.coverage.payer ? ` · ${care.coverage.payer}` : ''} · Checked {fromNow(care.coverage.checked_at)}</> : 'Coverage not checked'}</span>
+                {!off && care.can_check && event.member_id && <Button size="small" loading={checking} onClick={() => void checkCoverage()}>Check coverage</Button>}
+                {event.member_id && <ScanCardButton size="small" kind="insurance" memberId={event.member_id} onSaved={() => void queryClient.invalidateQueries({ queryKey: ['cards'] })} />}
+                {care.coverage.check_id && <Link to={`/o/eligibility_check/${care.coverage.check_id}`} onClick={onClose}>Open check</Link>}
+              </Space>
+              {(cards.data?.cards ?? []).map((c) => <CardThumbs key={c.coverage_id} card={c} />)}
+            </Row>
+          )}
+          {Boolean(event._labels?.payer_id || event.copay) && !payerSaid && <Row icon={<DollarOutlined />}>{[event._labels?.payer_id, event._labels?.payer_2_id, event._labels?.payer_3_id].filter(Boolean).join(', ')}{Number(event.copay ?? 0) > 0 ? ` · Copay $${Number(event.copay).toFixed(2)}` : ''}{event._labels?.referring_provider_id ? ` · Referred by ${event._labels.referring_provider_id}` : ''}</Row>}
+          {isAppointment && event.member_id && event.can_edit && <Delivery event={event} />}
+          <Typography.Text type="secondary" className="cal-details-meta">
+            {event.created_at ? (event.booked_online
+              ? `Booked online ${shortDate(dayOf(event.created_at, tz), true)}${bookerName(event.booking_answers as BookingAnswerData | null) ? ` by ${bookerName(event.booking_answers as BookingAnswerData)}` : ''}`
+              : `Added ${shortDate(dayOf(event.created_at, tz), true)}${event.created_by ? ` by ${event.created_by.startsWith('from:') ? event.created_by.slice(5) : staffById.get(event.created_by)?.name ?? 'a colleague'}` : ''}`) : ''}
+          </Typography.Text>
+          </>
+        )}
       </div>
       {/* The steps of this appointment stand at the foot of the panel, within reach while the facts above scroll. The row stands whenever it has a button: a visit of a later day has no step of the day yet, and can still be confirmed or moved. */}
       {event.can_edit && (visitPage || primary || beside.length > 0 || movable || (['completed', 'in_session'].includes(event.status) && isAppointment)) && (
