@@ -73,7 +73,7 @@ export function MemberNotesTab({ member }: { member?: RecordRow }) {
         <PickFilter list="note_type" placeholder="Note type" value={type} onChange={(v) => { setType(v); setPage(1); }} />
         {!phone && <Select className="cln-filter-small" allowClear placeholder="Status" aria-label="Status" value={status ?? undefined} onChange={(v) => { setStatus(v ?? null); setPage(1); }} options={[{ value: 'draft', label: 'Draft' }, { value: 'pending_cosign', label: 'Pending co-signature' }, { value: 'signed', label: 'Signed' }, { value: 'amended', label: 'Amended' }, { value: 'superseded', label: 'Superseded' }, { value: 'entered_in_error', label: 'Entered in error' }]} />}
         <Popover trigger="click" placement="bottomLeft" content={<div className="nt-more-filters"><PersonFilter placeholder="Author" value={authorId} onChange={(v) => { setAuthorId(v); setPage(1); }} /></div>}>
-          <Badge count={authorId ? 1 : 0}><Button>Filter</Button></Badge>
+          <Badge count={authorId ? 1 : 0}><Button type="text" icon={<Icon name="filter" />}>Filter</Button></Badge>
         </Popover>
         <span className="cl-grow" />
         <MoreActions items={[...(can('feature.print') ? [{ key: 'print', label: 'Print notes', onClick: () => setPrinting(true) }] : []), ...(can('note.create') ? [{ key: 'outreach', label: 'Log outreach attempt', onClick: () => void navigate(outreach) }, { key: 'quick', label: 'Quick note', onClick: () => void navigate(`${start}&quick=1`) }] : [])]}>

@@ -339,7 +339,7 @@ export function Browser({ scope, target, onOpenFolder, compact, emptyText, toolb
       onDrop={(e) => { setOver(false); if (!canUpload || !e.dataTransfer.types.includes('Files')) return; e.preventDefault(); if (e.dataTransfer.items?.length) void uploads.addEntries(e.dataTransfer.items, target); else uploads.add(e.dataTransfer.files, target); }}>
       <div className="dx-toolbar">
         <Input.Search className="dx-search" allowClear placeholder="Search documents" value={search} onChange={(e) => { setSearch(e.target.value); if (!e.target.value) set({ q: undefined }); }} onSearch={(v) => set({ q: v.trim() || undefined })} aria-label="Search documents" />
-        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button icon={<Icon name="filter" />}>Filter</Button></Popover>
+        <Popover trigger="click" placement="bottomLeft" content={filterForm}><Button type="text" icon={<Icon name="filter" />}>Filter</Button></Popover>
         <span className="dx-toolbar-end">
           {toolbarExtra}
           <Segmented aria-label="View" value={layout} onChange={(v) => { setLayout(v as 'list' | 'grid'); localStorage.setItem(VIEW_KEY, String(v)); }} options={[{ value: 'list', icon: <Icon name="list" />, title: 'List' }, { value: 'grid', icon: <Icon name="board" />, title: 'Grid' }]} />

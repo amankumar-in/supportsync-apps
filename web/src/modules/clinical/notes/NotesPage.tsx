@@ -58,7 +58,7 @@ function AllNotes() {
             <DatePicker.RangePicker format={DATE_FORMATS} aria-label="Date of service" value={range ? [dayjs(range[0]), dayjs(range[1])] : null} onChange={(dates) => set(setRange)(dates?.[0] && dates[1] ? [dates[0].format('YYYY-MM-DD'), dates[1].format('YYYY-MM-DD')] : null)} presets={[{ label: 'Last 7 days', value: [agencyDay().subtract(6, 'day'), agencyDay()] }, { label: 'Last 30 days', value: [agencyDay().subtract(29, 'day'), agencyDay()] }, { label: 'This month', value: [agencyDay().startOf('month'), agencyDay()] }]} />
           </div>
         )}>
-          <Badge count={folded}><Button>Filter</Button></Badge>
+          <Badge count={folded}><Button type="text" icon={<Icon name="filter" />}>Filter</Button></Badge>
         </Popover>
         {active ? <Button type="link" onClick={clear}>Clear filters</Button> : null}
       </div>
