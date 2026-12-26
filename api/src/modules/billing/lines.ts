@@ -695,7 +695,7 @@ async function syncFixList(ctx: Ctx, owner: string | null): Promise<void> {
   const open = await query<{ id: string }>(`select id from o_task where agency_id = $1 and deleted_at is null and source = 'Billing' and subject like 'Billing fixes:%' and assignee_id is not distinct from $2 and status not in ('done','cancelled')`, [ctx.agency.id, owner]);
   if (!charges) { if (open.length) await query(`update o_task set status = 'done', completed_at = $2, updated_at = $2 where id = any($1::uuid[])`, [open.map((t) => t.id), now()]); return; }
   const subject = `Billing fixes: ${charges} charge${charges === 1 ? ' is' : 's are'} on hold until you fix ${charges === 1 ? 'it' : 'them'}`;
-  const details = taskLines([...fixes.slice(0, 25).map((f): [string, string] => [String(f.line_number), f.message]), fixes.length > 25 ? `…and ${fixes.length - 25} more.` : null, 'Each charge is checked again when you save the fix.', { open: 'Open billing fixes', to: '/billing/fixes' }]);
+  const details = taskLines([...fixes.slice(0, 25).map((f): [string, string] => [String(f.line_number), f.message]), fixes.length > 25 ? `…and ${fixes.length - 25} more.` : null, 'Each charge is checked again when you save the fix.', { open: 'Open billing fixes', to: '/tasks?kind=fix' }]);
   if (open[0]) await update(ctx, 'task', open[0].id, { subject, description_rich: details }, 'Billing fixes changed');
   else await create(ctx, 'task', { subject, description_rich: details, type: 'to_do', status: 'open', priority: 'normal', due_date: today(ctx), assignee_id: owner, source: 'Billing' });
 }

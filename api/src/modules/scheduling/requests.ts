@@ -54,7 +54,7 @@ export async function openRequest(ctx: Ctx, input: { member_id: string; reason: 
   const saved = await createRecord(ctx, 'appointment_request', { member_id: input.member_id, reason: input.reason, preferred: input.preferred, asked_by: input.asked_by, status: 'open' }, { system: true });
   // With no care manager yet, the people who take in new members hear about it.
   const tellIds = input.tell ? [input.tell] : (await holdersOf(ctx.agency.id, 'intake_coordinator')).map((m) => m.user_id);
-  if (tellIds.length) await notifyUsers(ctx.agency.id, tellIds, { kind: 'booking', title: 'Appointment request from the member website', body: input.preferred ? `Good days or times: ${input.preferred}`.slice(0, 200) : null, link: '/approvals?tab=scheduling&list=booking' });
+  if (tellIds.length) await notifyUsers(ctx.agency.id, tellIds, { kind: 'booking', title: 'Appointment request from the member website', body: input.preferred ? `Good days or times: ${input.preferred}`.slice(0, 200) : null, link: '/tasks?view=scheduling&list=booking' });
   return saved.id;
 }
 
@@ -185,7 +185,7 @@ export async function answerProposal(ctx: Ctx, row: EventRow, accept: boolean, v
     await updateRecord(ctx, 'calendar_event', row.id, { status: 'cancelled_by_member', cancel_reason: 'member_request', cancelled_by_party: 'member', cancelled_at: at, late_cancel: false, proposed_at: null, proposed_by: null }, { system: true, reason: 'The requester declined the proposed time' });
     if (request) await updateRecord(ctx, 'appointment_request', request.id, { status: 'open', event_id: null, answer_note: `Declined ${formatWhen(row.start_at, ctx.agency.timezone).text}` }, { system: true });
   }
-  await notifyUsers(row.agency_id, [row.proposed_by as string | null, row.staff_id], { kind: 'booking', title: accept ? 'Proposed time accepted' : 'Proposed time declined', body: `${row.title} · ${formatWhen(row.start_at, ctx.agency.timezone).text}`, link: accept || !request ? eventLink(row, ctx.agency.timezone) : '/approvals?tab=scheduling&list=booking' });
+  await notifyUsers(row.agency_id, [row.proposed_by as string | null, row.staff_id], { kind: 'booking', title: accept ? 'Proposed time accepted' : 'Proposed time declined', body: `${row.title} · ${formatWhen(row.start_at, ctx.agency.timezone).text}`, link: accept || !request ? eventLink(row, ctx.agency.timezone) : '/tasks?view=scheduling&list=booking' });
 }
 
 /** A time booked or taken off the calendar by any other route keeps its request in step. */

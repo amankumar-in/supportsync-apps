@@ -623,7 +623,7 @@ describe.skipIf(!url)('workflows, automation and approvals with a database', () 
     await expect(move(supervisor, careManager.user.id)).rejects.toThrow(/asked can’t approve/);
     await expect(move(supervisor, supervisor.user.id)).rejects.toThrow(/already an approver/);
     await move(supervisor, admin.user.id); expect(await approver()).toEqual([admin.user.id]);
-    const [told] = await db.query<{ link: string }>(`select link from notification where agency_id = $1 and user_id = $2 and kind = 'approval' order by created_at desc limit 1`, [agencyId, admin.user.id]); expect(told!.link).toBe(`/approvals?request=${request.id}`);
+    const [told] = await db.query<{ link: string }>(`select link from notification where agency_id = $1 and user_id = $2 and kind = 'approval' order by created_at desc limit 1`, [agencyId, admin.user.id]); expect(told!.link).toBe(`/tasks?kind=approve&request=${request.id}`);
     await move(admin, supervisor.user.id); await expect(move(admin, admin.user.id)).rejects.toThrow(/Reason is required/);
     await move(admin, admin.user.id, { reason: 'Away this week' }); await move(admin, supervisor.user.id); expect(await approver()).toEqual([supervisor.user.id]);
     // Approvals whose approver the rules name cannot be pointed at somebody else or turned off (CUST-138).

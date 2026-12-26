@@ -84,7 +84,7 @@ export function ReleasePage() {
           {others.length > 0 && <Section title="Other copies of this report" count={others.length}><DataTable<History> opens={{ to: (h) => `/reports/releases/${h.id}` }} rowKey="id" size="small" dataSource={others} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[{ title: 'Number', key: 'n', render: (_, h) => <b>{h.number}</b> }, { title: 'For', dataIndex: 'recipient' }, { title: 'Period', key: 'p', render: (_, h) => h.period_text ?? 'All time' }, { title: 'Status', key: 's', render: (_, h) => <ReleaseStatus of={h.status} /> }, { title: 'Downloads', dataIndex: 'downloads', align: 'right' }]} /></Section>}
         </Columns>
       )}
-      <p className="rp-asof"><Link to="/approvals?tab=releases">All report releases</Link></p>
+      <p className="rp-asof"><Link to="/tasks?view=releases">All report releases</Link></p>
       <Modal open={deciding} width={480} title={asking === 'approve' ? `Approve for ${r.recipient}?` : 'Decline request?'} okText={asking === 'approve' ? 'Approve release' : 'Decline request'} okButtonProps={{ danger: asking === 'decline' }} confirmLoading={busy} onCancel={() => setAsking(null)} onOk={() => form.submit()} destroyOnHidden>
         <Form form={form} layout="vertical" onFinish={(v: { note?: string; expiresOn?: string }) => void run(() => api(`/api/reports/releases/${r.id}/decide`, { json: { approve: asking === 'approve', note: v.note || null, expiresOn: v.expiresOn ?? null } }), asking === 'approve' ? 'Release approved' : 'Request declined')}>
           {asking === 'approve' && <p>{r.names_members ? `The copy names ${count(r.members.length, 'member')}. It can then be downloaded and sent.` : 'This copy can then be downloaded and sent. It never changes.'}</p>}

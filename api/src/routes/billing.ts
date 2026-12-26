@@ -1,7 +1,7 @@
 // Billing and revenue cycle: charges, checks and holds, claims, files to and from payers,
 // remittances and posting, corrections, write-offs and reports. The contract for these routes is
 // written up in docs/api/billing.md.
-import { fixLines, held } from '../modules/billing/blockers.js';
+import { blockers, fixLines, held, taskOf } from '../modules/billing/blockers.js';
 import { dayRowId } from '../modules/scheduling/actions.js';
 import '../modules/billing/known-plans.js';
 import '../modules/billing/payer-credit.js';
@@ -117,9 +117,15 @@ export async function billingRoutes(app: FastifyInstance) {
     // Each fix points at the record where it is made (the note or the attempt the charge came from, or the member),
     // because the person fixing it is often not a biller and cannot open charges.
     const rows = await openTags('billing', () => fixLines(ctx, ctx.user.id));
+    // A problem that several charges share has one task (blockers.ts). When that task stands in this person's own list, the list of what waits shows the two as one row: the fix names it.
+    const shared = [...new Set(rows.map((r) => r.problem).filter((k) => !k.startsWith('charge:')))]; const tasks = new Map<string, string>();
+    if (shared.length) await openTags('billing', async () => { for (const b of await blockers(ctx, { keys: shared })) { const id = await taskOf(ctx, b); if (id) tasks.set(b.key, id); } });
+    const own = tasks.size ? new Set((await query<{ id: string }>(`select id from o_task where agency_id = $1 and id = any($2::uuid[]) and assignee_id = $3 and deleted_at is null`, [ctx.agency.id, [...tasks.values()], ctx.user.id])).map((t) => t.id)) : new Set<string>();
+    const taskFor = (problem: string): string | null => { const id = tasks.get(problem); return id && own.has(id) ? id : null; };
     // A fix stays with its owner when the member moves to someone else. The name does not.
     const open = await mineOf(ctx, 'member', [...new Set(rows.map((r) => r.member_id).filter((m): m is string => Boolean(m)))]);
-    return { fixes: rows.map((r) => {
+    return { fixes: rows.map((row) => {
+      const r: typeof row = { ...row, task_id: taskFor(row.problem) };
       const seen = r.member_id && !open.has(r.member_id) ? { ...r, member_id: null, member_name: 'Restricted' } : r;
       // A problem that several members' charges share is not about one of them.
       return r.charges < 2 ? seen : { ...seen, message: `${String(r.message)} ${held(r.charges)}.`, ...(/^(enrollment|contract):/.test(r.problem) ? { member_id: null, member_name: held(r.charges) } : {}) };

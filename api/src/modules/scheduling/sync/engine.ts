@@ -316,7 +316,7 @@ export async function syncConnection(connection: ConnectionRow, adapter: Calenda
        on conflict (connection_id, event_id, occurrence) where status = 'open' do update set kind = excluded.kind, start_at = excluded.start_at, end_at = excluded.end_at returning (xmax = 0) as fresh`,
       [agency.id, connection.id, row.id, kind, times?.start ?? null, times?.end ?? null, now(), occurrence]);
     if (!occurrence) await query(`update calendar_sync_link set waiting = true where connection_id = $1 and event_id = $2`, [connection.id, row.id]);
-    if (made?.fresh) await notifyUsers(agency.id, [user.id], { event: 'calendar.outside', title: kind === 'moved' ? `An appointment was moved in ${providerName(connection.provider)}` : `An appointment was deleted in ${providerName(connection.provider)}`, body: 'It has not changed in SupportSync. Accept or decline the change.', link: '/approvals?tab=scheduling&list=outside' });
+    if (made?.fresh) await notifyUsers(agency.id, [user.id], { event: 'calendar.outside', title: kind === 'moved' ? `An appointment was moved in ${providerName(connection.provider)}` : `An appointment was deleted in ${providerName(connection.provider)}`, body: 'It has not changed in SupportSync. Accept or decline the change.', link: '/tasks?view=scheduling&list=outside' });
   };
   const withdraw = (eventId: string, occurrence = '') => query(`update calendar_outside_change set status = 'withdrawn', answered_at = $4 where connection_id = $1 and event_id = $2 and occurrence = $3 and status = 'open'`, [connection.id, eventId, occurrence, now()]);
   /** One visit of an appointment series was changed or deleted outside. */

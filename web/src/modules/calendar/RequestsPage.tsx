@@ -21,7 +21,7 @@ import { DataTable } from '../../platform/DataTable';
 /** The old Scheduling, Requests address: everything on it now lives in Approvals. */
 export function RequestsPage() {
   const list = useSearchParams()[0].get('list');
-  return <Navigate to={`/approvals?tab=scheduling${list ? `&list=${encodeURIComponent(list)}` : ''}`} replace />;
+  return <Navigate to={`/tasks?view=scheduling${list ? `&list=${encodeURIComponent(list)}` : ''}`} replace />;
 }
 
 export function SchedulingRequests() {

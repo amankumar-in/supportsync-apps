@@ -697,8 +697,17 @@ export async function workflowRoutes(app: FastifyInstance) {
     // Default: what is waiting for this person to decide.
     else { params.push(ctx.user.id); where.push(`r.status = 'pending' and jsonb_exists(r.steps -> r.current_step -> 'approverIds', $${params.length}) and not (r.steps -> r.current_step -> 'decisions') @> jsonb_build_array(jsonb_build_object('by', $${params.length}::text))`); }
     if (q.status) add('r.status = ?', q.status);
-    const rows = await query(`select r.*, p.name as process_name, p.key as process_key from approval_request r join approval_process p on p.id = r.process_id where ${where.join(' and ')} order by r.submitted_at desc limit 500`, params);
-    return { requests: rows };
+    const rows = await query<{ id: string; object: string; record_id: string; process_id: string; status: string }>(`select r.*, p.name as process_name, p.key as process_key from approval_request r join approval_process p on p.id = r.process_id where ${where.join(' and ')} order by r.submitted_at desc limit 500`, params);
+    // An approval process can also make a task for the approver (actions.ts, `approval:<process>`). Where that task names the same record and stands in this person's list, the request says so,
+    // and the list of what waits shows the two as one row. Matched by the record, never by words.
+    const waiting = rows.filter((r) => r.status === 'pending'); const taskOfRequest = new Map<string, string>();
+    for (const object of new Set(waiting.map((r) => r.object))) {
+      const link = getObject('task')?.fields.find((f) => f.type === 'lookup' && f.ref === object && !['parent_task_id', 'blocked_by_id'].includes(f.key) && /^[a-z_]+$/.test(f.key) && !f.custom); if (!link) continue;
+      const of = waiting.filter((r) => r.object === object);
+      const tasks = await query<{ id: string; record_id: string; source_key: string }>(`select t.id, t.${link.key}::text as record_id, t.source_key from o_task t where t.agency_id = $1 and t.assignee_id = $2 and t.deleted_at is null and t.status not in ('done', 'cancelled') and t.source = 'approval' and t.${link.key} = any($3::uuid[])`, [ctx.agency.id, ctx.user.id, of.map((r) => r.record_id)]);
+      for (const r of of) { const t = tasks.find((x) => x.record_id === r.record_id && x.source_key === `approval:${r.process_id}`); if (t) taskOfRequest.set(r.id, t.id); }
+    }
+    return { requests: rows.map((r) => ({ ...r, task_id: taskOfRequest.get(r.id) ?? null })) };
   });
 
   app.get<{ Params: { id: string } }>('/api/approvals/requests/:id', async (request) => {

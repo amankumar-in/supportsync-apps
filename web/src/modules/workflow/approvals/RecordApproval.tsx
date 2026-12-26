@@ -41,7 +41,7 @@ export function RecordApprovalBanner({ object, record }: { object: string; recor
   const newest = requests.data.filter((r, i, all) => all.findIndex((x) => x.process_id === r.process_id) === i);
   return <>
     <Notice of={newest.map((r) => {
-      const last = r.steps.flatMap((s) => s.decisions).at(-1); const details = <Link to={`/approvals?request=${r.id}`}>See request</Link>;
+      const last = r.steps.flatMap((s) => s.decisions).at(-1); const details = <Link to={`/tasks?kind=approve&request=${r.id}`}>See request</Link>;
       if (r.status === 'pending') return { tone: 'info' as const, title: `Waits for approval: ${r.process_name ?? ''}${r.steps.length > 1 ? `, ${currentStep(r)?.label ?? ''}` : ''}`, why: <>{waitingOn(r).map((id) => personName(id)).join(', ')} {waitingOn(r).length === 1 ? 'was' : 'were'} asked by {r.submitted_by_name} on {formatDate(r.submitted_at)}. {details}</>, action: <DecideButtons request={r} actions={actions} /> };
       return r.status === 'rejected' && { tone: 'warn' as const, title: `Rejected: ${r.process_name ?? ''}`, why: <>{last?.comment ? `${last.byName}: ${last.comment} ` : `${last?.byName ?? ''} `}{details}</> };
     })} />

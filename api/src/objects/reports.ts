@@ -29,7 +29,7 @@ defineObject({
   nameTemplate: '{number} {report_name}',
   numberPrefix: 'RPA',
   hidden: true,
-  route: '/approvals',
+  route: '/tasks?view=releases',
   // A request is made, decided and withdrawn in modules/reports/release.ts, which knows who may not approve. Saved from anywhere else it could be approved by the person who asked.
   hooks: {
     beforeSave: (ctx) => { if (!ctx.system) throw forbidden('Decide a report release on its own page.'); },

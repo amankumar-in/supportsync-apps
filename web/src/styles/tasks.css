@@ -9,7 +9,7 @@
 .tk-view.is-on { background: var(--ss-selected); color: var(--ss-ink); font-weight: 600; }
 .tk-count { font-size: 12px; color: var(--ant-color-text-secondary); }
 .tk-count.is-bad { color: var(--ant-color-error-text); font-weight: 600; }
-.tk-content { min-width: 0; display: grid; gap: 10px; }
+.tk-content { min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .tk-toolbar { display: flex; flex-wrap: wrap; gap: 8px; }
 .tk-search.ant-input-search { width: 240px; }
 .tk-filter.ant-select { min-width: 150px; }
@@ -74,7 +74,7 @@
 .tk-struck { text-decoration: line-through; color: var(--ant-color-text-tertiary); }
 .tk-comment { white-space: pre-wrap; color: var(--ant-color-text); }
 @media (max-width: 991px) {
-  .tk-layout { grid-template-columns: 1fr; }
+  .tk-layout { grid-template-columns: minmax(0, 1fr); }
   .tk-views { position: static; display: flex; overflow-x: auto; gap: 4px; }
   .tk-view-group { display: contents; }
   .tk-view-title { display: none; }
@@ -351,3 +351,17 @@ button.tk-card-title { border: 0; background: none; padding: 0; font: inherit; c
 .tk-cal-cell.tk-cal-day { border-block-start: 0; border-inline-start: 0; background: transparent; font: inherit; color: inherit; align-items: center; min-width: 0; cursor: pointer; }
 .tk-cal-cell.tk-cal-day.is-picked { background: var(--ant-color-primary-bg); }
 .tk-cal-count { font-weight: 600; color: var(--ant-color-primary); }
+
+/* A row that is no task (an approval, a billing fix) in the same list: its kind beside the name, its day, and its own action in place of priority and due date. */
+.tk-row.tk-row-wait { grid-template-columns: var(--ant-control-height) minmax(220px, 1fr) 110px 230px; align-items: start; padding-block: 8px; }
+.tk-wait-day { font-size: var(--ss-text-small); color: var(--ant-color-text-secondary); white-space: nowrap; }
+.tk-wait-act { display: flex; justify-content: flex-end; }
+.tk-row-wait .tk-wait-day { padding-top: 6px; }
+.tk-wait-words { flex-basis: 100%; order: 3; }
+a.tk-main, a.tk-main:hover { color: var(--ant-color-text); }
+.tk-main.tk-main-still { cursor: default; }
+@media (max-width: 760px) {
+  .tk-row.tk-row-wait { grid-template-columns: minmax(0, 1fr) auto; }
+  .tk-row-wait .tk-check-gap { display: none; }
+  .tk-row-wait .tk-wait-act { grid-column: 1 / -1; justify-content: flex-start; }
+}

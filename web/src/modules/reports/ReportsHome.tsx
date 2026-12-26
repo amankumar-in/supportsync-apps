@@ -65,7 +65,7 @@ export function ReportsHomePage() {
           ...(data.can.approve ? [{ key: 'outside', label: 'Sharing outside the agency', onClick: () => setDialog('outside') }] : []),
           ...(data.can.customize ? [{ key: 'settings', label: 'Report settings', onClick: () => setDialog('settings') }] : []),
         ]}>
-          {data.pendingApprovals > 0 && data.can.approve && <Button onClick={() => navigate('/approvals?tab=releases')}>{data.pendingApprovals} to approve</Button>}
+          {data.pendingApprovals > 0 && data.can.approve && <Button onClick={() => navigate('/tasks?view=releases')}>{data.pendingApprovals} to approve</Button>}
           {build && <Button onClick={() => setDialog('dashboard')}>New dashboard</Button>}
         </MoreActions>
         {build && <Button type="primary" icon={<Icon name="plus" />} onClick={() => navigate(`/reports/new${folder && folder !== 'none' ? `?folder=${folder}` : ''}`)}>New report</Button>}

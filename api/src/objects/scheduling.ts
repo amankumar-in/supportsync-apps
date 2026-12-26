@@ -425,7 +425,7 @@ defineObject({
 });
 
 defineObject({
-  key: 'appointment_request', taggable: true, label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/approvals?tab=scheduling&list=booking',
+  key: 'appointment_request', taggable: true, label: 'Appointment request', plural: 'Appointment requests', group: 'scheduling', icon: 'inbox', phi: true, stageField: 'status', route: '/tasks?view=scheduling&list=booking',
   description: 'Appointments asked for in the member website',
   nameTemplate: '{status}',
   fields: [

@@ -220,7 +220,7 @@ export async function supervisorChanged(agencyId: string, person: string, before
 async function tellApprovers(agencyId: string, process: ProcessRow, request: RequestRow, step: RequestStep): Promise<void> {
   // The notice names the kind of approval and the record's number only, never a member.
   const label = /^[A-Z]{1,5}-\d+/.exec(request.record_label ?? '')?.[0];
-  for (const id of step.approverIds) await notify(agencyId, id, { title: `Approval needed: ${process.name}${label ? ` (${label})` : ''}`, body: step.label, link: `/approvals?request=${request.id}`, kind: 'approval', event: 'approval.waiting' });
+  for (const id of step.approverIds) await notify(agencyId, id, { title: `Approval needed: ${process.name}${label ? ` (${label})` : ''}`, body: step.label, link: `/tasks?kind=approve&request=${request.id}`, kind: 'approval', event: 'approval.waiting' });
   await (await import('./runtime-approval.js')).followRequest(agencyId, request.object, request.record_id).catch(logFailure('Handing an approval step to its approver'));
 }
 

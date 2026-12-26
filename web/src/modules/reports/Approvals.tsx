@@ -10,7 +10,7 @@ import { count } from './format';
 import { ReleaseStatus } from './ReportView';
 
 /** The old Reports, Outside-sharing approvals address (now Approvals, Report releases). */
-export function ApprovalsPage() { return <Navigate to="/approvals?tab=releases" replace />; }
+export function ApprovalsPage() { return <Navigate to="/tasks?view=releases" replace />; }
 
 export function ReportReleases() {
   const list = useQuery({ queryKey: ['reports', 'releases'], queryFn: () => api<{ releases: Release[]; canApprove: boolean; canApproveNames: boolean; me: string }>('/api/reports/releases') });
