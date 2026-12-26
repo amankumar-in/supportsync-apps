@@ -1,16 +1,16 @@
-// The member's Consents page: what they agreed to, until when, the signed copy, taking it back, and whether documents come
+// The member's consents, a part of Documents: what they agreed to, until when, the signed copy, taking it back, and whether documents come
 // here or on paper. Precedent: MyChart (Documents, Communication Preferences: paperless) and the state's own revocation form.
 import { DownloadOutlined, FileProtectOutlined } from '@ant-design/icons';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { App, Button, Checkbox, Form, Input, Modal, Tag } from 'antd';
-import { useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useEffect, useRef, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
 import { FormText } from '../platform/FormText';
 import { ReadAloud } from '../platform/ReadAloud';
 import { papi, type MyConsent, type MyConsents } from './api';
 import { longDate, usePortal } from './context';
 import { Loading, Trouble } from './pages';
-import { BackLink, Card } from './parts';
+import { Card } from './parts';
 import { say } from './say';
 import { useSaveCopy } from './file-view';
 
@@ -21,7 +21,7 @@ function ConsentCard({ consent: c, onDone }: { consent: MyConsent; onDone: () =>
     setBusy('stop');
     try {
       const r = await papi<{ stopped: boolean; path: string | null }>(`/api/portal/consents/${c.id}/stop`, { json: { language: lang } });
-      if (r.path) { void navigate(r.path, { state: { lang, back: '/my/consents' } }); return; }
+      if (r.path) { void navigate(r.path, { state: { lang, back: '/my/documents#consents' } }); return; }
       void message.success(t.stopped); onDone();
     } catch (e) { void message.error(say(e, t)); } finally { setBusy(null); }
   };
@@ -85,19 +85,22 @@ function Electronic({ electronic: e, onDone }: { electronic: MyConsents['electro
   );
 }
 
-export function ConsentsPage() {
-  const { t, lang } = usePortal(); const queries = useQueryClient();
+/** What the member agreed to: a part of Documents, where the papers are. `/my/consents` leads here. */
+export function Consents() {
+  const { t, lang } = usePortal(); const queries = useQueryClient(); const { hash } = useLocation(); const head = useRef<HTMLHeadingElement | null>(null);
   const q = useQuery({ queryKey: ['portal-consents', lang], queryFn: () => papi<MyConsents>(`/api/portal/consents?language=${lang}`) });
-  if (q.isLoading) return <Loading />;
-  if (q.error || !q.data) return <Trouble error={q.error} retry={() => void q.refetch()} />;
+  const ready = Boolean(q.data); useEffect(() => { if (ready && hash === '#consents') head.current?.scrollIntoView(); }, [ready, hash]);
   const done = () => { void q.refetch(); void queries.invalidateQueries({ queryKey: ['portal-home'] }); };
   return (
     <>
-      <BackLink to="/my/settings" label={t.backSettings} />
-      <h1 className="pt-hello">{t.consents}</h1>
-      {q.data.consents.length === 0 ? <Card><p className="pt-quiet">{t.consentsNone}</p></Card> : q.data.consents.map((c) => <ConsentCard key={c.id} consent={c} onDone={done} />)}
-      {(q.data.electronic.on || q.data.electronic.terms) && <Electronic electronic={q.data.electronic} onDone={done} />}
-      {q.data.language_help && <p className="pt-quiet pt-lines">{q.data.language_help}</p>}
+      <h2 className="pt-section" id="consents" ref={head}>{t.consents}</h2>
+      {q.isLoading ? <Loading /> : q.error || !q.data ? <Trouble error={q.error} retry={() => void q.refetch()} /> : (
+        <>
+          {q.data.consents.length === 0 ? <Card><p className="pt-quiet">{t.consentsNone}</p></Card> : q.data.consents.map((c) => <ConsentCard key={c.id} consent={c} onDone={done} />)}
+          {(q.data.electronic.on || q.data.electronic.terms) && <Electronic electronic={q.data.electronic} onDone={done} />}
+          {q.data.language_help && <p className="pt-quiet pt-lines">{q.data.language_help}</p>}
+        </>
+      )}
     </>
   );
 }

@@ -10,7 +10,7 @@ const list = (name, all) => (process.env[name] ?? all).split(',');
 const VIEW = { phone: [390, 844], tablet: [834, 1194], web: [1440, 900] };
 const who = JSON.parse(readFileSync('shots/member.json', 'utf8'));
 const paths = process.argv.slice(2).length ? process.argv.slice(2).map((p) => p.replace(/^.*?\/my/, '/my'))
-  : ['/my', '/my/messages', '/my/appointments', '/my/appointments/book', '/my/documents', '/my/consents', '/my/care-plan', '/my/health', '/my/insurance', '/my/bills', '/my/settings', '/my/profile', '/my/sign-in', '/my/forgot-password', ...(who.pages ?? [])];
+  : ['/my', '/my/messages', '/my/appointments', '/my/appointments/book', '/my/documents', '/my/care-plan', '/my/health', '/my/insurance', '/my/bills', '/my/settings', '/my/profile', '/my/sign-in', '/my/forgot-password', ...(who.pages ?? [])];
 mkdirSync(out, { recursive: true });
 const browser = await chromium.launch();
 const found = [];

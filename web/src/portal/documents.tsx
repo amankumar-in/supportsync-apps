@@ -13,6 +13,7 @@ import { say } from './say';
 import { plainName } from './doc-name';
 import { Row, Upload } from './todos';
 import { PdfFile } from './pdf';
+import { Consents } from './consents';
 import { formatPhone } from '../lib/format';
 
 const useDocuments = () => useQuery({ queryKey: ['portal-documents'], queryFn: () => papi<{ available: boolean; documents: Doc[] }>('/api/portal/documents') });
@@ -48,10 +49,10 @@ export function DocumentsPage({ self }: { self: boolean }) {
       )}
       <Reading />
       {self && <Link to="/my/documents/release" className="pt-link">{t.releaseLink}</Link>}
-      {self && <Link to="/my/consents" className="pt-link">{t.consentsLink}</Link>}
       <Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link>
       <Link to="/my/settings/records" className="pt-link">{t.records}</Link>
       <Link to="/my/settings/grievance" className="pt-link">{t.grievancePart}</Link>
+      {self && <Consents />}
     </>
   );
 }

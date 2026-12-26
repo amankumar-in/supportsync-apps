@@ -447,7 +447,7 @@ export function SettingsPage({ me }: { me: Me }) {
         <>
           {me.acting?.scopes.includes('documents') && <RecordsCard />}
           <Card>
-            {self && <p><Link to="/my/consents" className="pt-link">{t.consentsLink}</Link></p>}
+            {self && <p><Link to="/my/documents#consents" className="pt-link">{t.consentsLink}</Link></p>}
             <p><Link to="/my/privacy" className="pt-link">{t.privacyNotice}</Link></p>
           </Card>
         </>

@@ -22,7 +22,6 @@ import { displayTimeZone, formatPhone, setDisplayTimeZone } from '../lib/format'
 import { OwnFace } from '../shell/Brand';
 import '../styles/portal.css';
 import { acting, agencyHint, atPlace, papi, PortalError, setScreenLanguage, type Home, type Me } from './api';
-import { ConsentsPage } from './consents';
 import { dropTyped, holdTyped } from '../lib/typed';
 import { IdleGuard } from '../lib/IdleGuard';
 import { PortalContext, usePortal } from './context';
@@ -93,7 +92,7 @@ function Shell({ me, children, ask = false }: { me: Me; children: ReactNode; ask
   const phone = useSize() === 'phone'; const { pathname } = useLocation(); const [more, setMore] = useState(false);
   useEffect(() => { setMore(false); }, [pathname]);
   // Pages that no tab names. A form, a paper or a to-do is not named here: a tab title stays in the browser's history.
-  const pages: Record<string, string> = { '/my/privacy': t.privacyNotice, '/my/consents': t.consents, '/my/profile': t.profile, '/my/bills': t.bills };
+  const pages: Record<string, string> = { '/my/privacy': t.privacyNotice, '/my/profile': t.profile, '/my/bills': t.bills };
   const here = [...tabs].sort((a, b) => b.to.length - a.to.length).find((x) => pathname === x.to || (x.to !== '/my' && pathname.startsWith(`${x.to}/`)))?.label ?? pages[pathname]; useEffect(() => { document.title = here ? `${here} · ${t.appName}` : t.appName; }, [here, t.appName]);
   const first = ['/my', '/my/messages', '/my/appointments', '/my/documents'].flatMap((to) => tabs.find((x) => x.to === to) ?? []); const rest = tabs.filter((x) => !first.includes(x));
   const language = <Select value={wanted} onChange={(value: Lang) => setLang(value)} options={[{ value: 'en', label: 'English' }, { value: 'es', label: 'Español' }]} aria-label={t.language} className="pt-lang" />;
@@ -202,7 +201,7 @@ function SignedIn() {
         <Route path="documents/:id" element={<DocumentPage />} />
         <Route path="file/:kind/:id" element={<FilePage />} />
         <Route path="privacy" element={<PrivacyPage me={data} />} />
-        {data.acting?.self && <Route path="consents" element={<ConsentsPage />} />}
+        {data.acting?.self && <Route path="consents" element={<Navigate to="/my/documents#consents" replace />} />}
         {data.acting?.self && <Route path="profile" element={<ProfilePage />} />}
         <Route path="care-plan" element={<CarePlanPage />} />
         <Route path="health" element={<HealthPage refills={data.refills !== false} />} />
